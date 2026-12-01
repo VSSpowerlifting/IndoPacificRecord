@@ -78,7 +78,7 @@ def philippines_rows(count=PH_GROWTH_ROWS):
 
     Newest official date first, then source identity, as read_live_links
     orders them; every 74th row is NSC, so NSC rows fall both inside and
-    outside the latest DESK_LINK_LIMIT and the desk's AFP-then-NSC grouping
+    outside the latest desk_limit("philippines") and the desk's AFP-then-NSC grouping
     differs from DB order. URLs are longer than the real AFP average.
     """
     rows = []
@@ -362,13 +362,15 @@ class CoreIndexTests(unittest.TestCase):
                                  + [desk + "-official-links/%s.html" % m
                                     for m in ("2026-11", "2026-10", "2026-09")])
         # The shared limit is unchanged for every other index desk.
-        for desk in ("indonesia", "korea", "philippines", "us-indopacific"):
+        # Philippines lists forty (grouped AFP then NSC; see below).
+        self.assertEqual(link_index.desk_limit("philippines"), 40)
+        for desk in ("indonesia", "korea", "us-indopacific"):
             self.assertEqual(link_index.desk_limit(desk), link_index.DESK_LINK_LIMIT)
         self.assertEqual(link_index.DESK_LINK_LIMIT, 60)
 
     def test_philippines_listing_is_latest_rows_grouped_afp_then_nsc(self):
         shown = link_index.desk_listing("philippines", PH_ROWS)
-        latest = PH_ROWS[:link_index.DESK_LINK_LIMIT]
+        latest = PH_ROWS[:link_index.desk_limit("philippines")]
         self.assertEqual(sorted(r["source_identity"] for r in shown),
                          sorted(r["source_identity"] for r in latest))
         self.assertEqual(shown, [r for r in latest if r["publisher_label"] == PH_AFP]
@@ -423,10 +425,10 @@ class CoreIndexTests(unittest.TestCase):
             "philippines", rows, link_index.desk_listing("philippines", rows))
         self.assertEqual([g["id"] for g in groups], ["ph-afp-links", "ph-nsc-links"])
         afp_group, nsc_group = groups
-        self.assertEqual((afp_group["total"], len(afp_group["rows"])), (70, 60))
+        self.assertEqual((afp_group["total"], len(afp_group["rows"])), (70, 40))
         self.assertEqual(afp_group["older"]["route"], link_index.month_route(
-            "philippines", afp[60]["publisher_posted_date"][:7]))
-        # The real 25 Nov shape: the only NSC row is older than the latest 60,
+            "philippines", afp[40]["publisher_posted_date"][:7]))
+        # The real 25 Nov shape: the only NSC row is older than the latest 40,
         # so its group lists nothing and points to the month that holds it.
         self.assertEqual((nsc_group["total"], nsc_group["rows"]), (1, []))
         self.assertEqual(nsc_group["older"], {
@@ -495,8 +497,7 @@ class CoreIndexTests(unittest.TestCase):
         self.assertIsNone(link_index.desk_context("philippines", []))
         ph = link_index.desk_context("philippines", PH_ROWS)
         self.assertEqual((ph["total"], ph["shown"], ph["hub"]),
-                         (len(PH_ROWS), link_index.DESK_LINK_LIMIT,
-                          "philippines-official-links.html"))
+                         (len(PH_ROWS), 40, "philippines-official-links.html"))
         self.assertEqual([r for g in ph["groups"] for r in g["rows"]],
                          link_index.desk_listing("philippines", PH_ROWS))
         self.assertNotIn("groups", link_index.desk_context("indonesia", ID_ROWS))
@@ -671,7 +672,7 @@ class RenderedIndexTests(unittest.TestCase):
         self.assertIn('<h3 id="ph-nsc-links">%s · %d links</h3>' % (PH_NSC, nsc_total), desk)
         self.assertIn('href="#ph-afp-links">AFP links (%d)</a>' % afp_total, desk)
         self.assertIn('href="#ph-nsc-links">NSC links (%d)</a>' % nsc_total, desk)
-        self.assertIn('data-official-link-index-note="60/%d"' % len(PH_ROWS), desk)
+        self.assertIn('data-official-link-index-note="40/%d"' % len(PH_ROWS), desk)
         for group in ("ph-afp-links", "ph-nsc-links"):
             self.assertIn('data-official-link-older="%s"' % group, desk)
         # Every listed row keeps its reader semantics.
@@ -845,14 +846,14 @@ class RenderedIndexTests(unittest.TestCase):
         receipt = readback.verify(DB, self.out, required_desks=("philippines",))
         family = receipt["source_families"]["ph_afp_articles"]
         self.assertEqual(family["admitted_official_link_count"], len(PH_ROWS))
-        self.assertEqual(family["desk_official_link_count"], 60)
+        self.assertEqual(family["desk_official_link_count"], 40)
         self.assertEqual(family["full_index"]["months"],
                          {m: len(items) for m, items in
                           link_index.partition("philippines", PH_ROWS)})
 
     def test_philippines_desk_mutations_hold(self):
         desk = "philippines.html"
-        first_hidden = PH_ROWS[link_index.DESK_LINK_LIMIT]
+        first_hidden = PH_ROWS[link_index.desk_limit("philippines")]
         self.assertEqual(first_hidden["publisher_label"], PH_AFP)
 
         def lis(html):
@@ -1736,6 +1737,33 @@ class BudgetGateTests(unittest.TestCase):
             self.assertEqual(over.returncode, 1)
             self.assertEqual(over.stdout.count("::warning"), 1)
             self.assertEqual(budget.html_css_cap("japan.html"), 120000)
+
+    def test_archive_and_home_take_12_kb_js_every_other_route_10_kb(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import verify_frontend_delivery as budget
+        for route, cap in (("index.html", 12000), ("archive.html", 12000),
+                           ("analysis.html", 10000), ("corpus.html", 10000),
+                           ("philippines.html", 10000), ("record/1.html", 10000),
+                           ("dossier/archive.html", 10000), ("x/index.html", 10000)):
+            self.assertEqual(budget.js_cap_for(route), cap, route)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "output"
+            # archive.html's 1 Dec 2026 script load (browse.js + shell.js).
+            root.mkdir()
+            (root / "browse.js").write_text("x" * 9871)
+            for route in ("archive.html", "analysis.html"):
+                (root / route).write_text('<script src="browse.js"></script>')
+            result = budget.verify(root)
+            js = {v["route"]: (v["js_bytes"], v["js_limit"], v["headroom_warning"])
+                  for v in result["routes"]}
+            self.assertEqual(js, {"archive.html": (9871, 12000, False),
+                                  "analysis.html": (9871, 10000, True)})
+            (root / "browse.js").write_text("x" * 12001)
+            self.assertEqual([v["route"] for v in budget.verify(root)["failures"]],
+                             ["analysis.html", "archive.html"])
+            # The HTML+CSS caps are unchanged.
+            self.assertEqual(budget.html_css_cap("archive.html"), 300000)
+            self.assertEqual(budget.html_css_cap("philippines.html"), 120000)
 
 
 class WriterWorkflowTextTests(unittest.TestCase):

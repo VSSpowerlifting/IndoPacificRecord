@@ -2492,7 +2492,8 @@ class TestRecordPages(PreviewCase):
         rec = next(r for r in self.data["corpus"] if not r["has_text"]
                    and r["source_slug"] != MINDEF_SOURCE_SLUG
                    and not r.get("korea_identity")
-                   and not r.get("vietnam", {}).get("original_withheld"))
+                   and not r.get("vietnam", {}).get("original_withheld")
+                   and not r.get("china_text_withheld"))
         html = self.record(rec["id"])
         self.assertIn("Original text is unavailable in this stored record.",
                       html)
@@ -3262,6 +3263,15 @@ class TestRecordSemantics(PreviewCase):
                     self.assertNotIn('class="original-text"', html)
                     self.assertNotIn("Original text is unavailable", html)
                     self.assertIsNone(rec["text_original"])
+                elif rec.get("china_text_withheld"):
+                    # core.china_public_projection: a held body, not an
+                    # empty capture. The contract is test_china_public_projection.
+                    self.assertIn('<h2 id="record-text">Source text</h2>', html)
+                    self.assertIn("data-china-text-withheld", html)
+                    self.assertNotIn('class="original-text"', html)
+                    self.assertNotIn("Original text is unavailable", html)
+                    self.assertNotIn("Stored source text", html)
+                    self.assertIsNone(rec["text_original"])
                 else:
                     self.assertIn('<h2 id="record-text">Stored source text</h2>', html)
                 self.assertNotIn("<h2>Original text</h2>", html)
@@ -3270,7 +3280,8 @@ class TestRecordSemantics(PreviewCase):
         return [r for r in self.data["corpus"]
                 if not r.get("korea_identity")
                 and r["source_slug"] != MINDEF_SOURCE_SLUG
-                and not r.get("vietnam", {}).get("original_withheld")]
+                and not r.get("vietnam", {}).get("original_withheld")
+                and not r.get("china_text_withheld")]
 
     def test_the_extraction_caveat_renders_on_every_record(self):
         caveat = ("Text captured from the source page. Extraction may omit "
@@ -4844,7 +4855,8 @@ class TestAuthoredProseStaysGuarded(PreviewCase):
         empty = next(r for r in self.corpus["corpus"] if not r["has_text"]
                      and r["source_slug"] != MINDEF_SOURCE_SLUG
                      and not r.get("korea_identity")
-                     and not r.get("vietnam", {}).get("original_withheld"))
+                     and not r.get("vietnam", {}).get("original_withheld")
+                     and not r.get("china_text_withheld"))
         authored = self.authored("record/%d.html" % empty["id"])
         self.assertIn("Original text is unavailable in this stored record.",
                       authored)
@@ -5596,8 +5608,11 @@ class TestCorpusGuide(PreviewCase):
         corpus = self.corpus["corpus"]
         expected = {
             "total": len(corpus),
+            # A China body withheld from the public site is held, not an
+            # empty capture; only a non-blank stored body is ever withheld.
             "empty_text": sum(1 for r in corpus
-                              if not (r.get("text_original") or "").strip()),
+                              if not (r.get("text_original") or "").strip()
+                              and not r.get("china_text_withheld")),
             "no_english": sum(1 for r in corpus
                               if not (r.get("title_english") or "").strip()),
             "analyzed": sum(1 for r in corpus if r["state"] == "analyzed"),
