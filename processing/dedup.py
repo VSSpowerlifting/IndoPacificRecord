@@ -457,12 +457,59 @@ class DedupResult:
     decisions: list[DedupDecision]
 
 
+def _title_key(article) -> str:
+    """The default grouping key: the normalized Chinese-title hash."""
+    return title_hash(article.get("title_zh") or article.get("title_original")
+                      or "")
+
+
+def catchup_title_key(articles: list[dict], catchup_slugs):
+    """
+    The grouping key for a batch that includes catch-up sources, or None to
+    keep the default title-only key.
+
+    Before the catch-up window (`pipeline.production_window`) a batch held one
+    listing date, so title-only grouping collapsed syndicated reposts and
+    nothing else. A widened window can hold two distinct items that share a
+    title on different dates (a recurring column, a standing headline), and
+    title-only grouping would keep one and lose the other for good. So a title
+    that catch-up sources list on two or more non-empty dates is grouped per
+    (title, date) instead, for every article carrying that title, catch-up
+    source or not; canonical selection still runs within each date. Every
+    other title keeps its title-only group.
+
+    Returns None when no title needs splitting, so the caller makes the
+    unchanged default call.
+    """
+    slugs = set(catchup_slugs or ())
+    if not slugs:
+        return None
+    dates_by_title: dict[str, set] = {}
+    for article in articles:
+        if article.get("source_slug") not in slugs:
+            continue
+        published = (article.get("published_date") or "")[:10]
+        h = _title_key(article)
+        if h and published:
+            dates_by_title.setdefault(h, set()).add(published)
+    split = {h for h, dates in dates_by_title.items() if len(dates) > 1}
+    if not split:
+        return None
+
+    def key(article):
+        h = _title_key(article)
+        if h not in split:
+            return h
+        return (h, (article.get("published_date") or "")[:10])
+    return key
+
+
 def dedup_articles(articles: list[dict]) -> list[dict]:
     """Compatibility wrapper for the pure, batch-local title engine."""
     return dedup_articles_detailed(articles).articles
 
 
-def dedup_articles_detailed(articles: list[dict]) -> DedupResult:
+def dedup_articles_detailed(articles: list[dict], key=None) -> DedupResult:
     """
     Group articles by Chinese-title hash and keep the highest-priority copy
     from each group. PLA Daily reposts the same piece across multiple
@@ -476,6 +523,11 @@ def dedup_articles_detailed(articles: list[dict]) -> DedupResult:
     same for body. Articles with no usable Chinese title pass through
     unchanged (we have no reliable grouping signal for them).
 
+    `key` replaces the grouping key (default: the title hash); an article
+    whose key is empty passes through. It is a pure function of one article,
+    never a database lookup. Only `catchup_title_key()` supplies one, and
+    only when a catch-up batch spans dates; see there.
+
     Returns a new list; does not mutate the input.
 
     Provenance limitation (unresolved, deliberately out of scope here): this
@@ -488,14 +540,14 @@ def dedup_articles_detailed(articles: list[dict]) -> DedupResult:
     storage / document versioning, Phase 3 of the Defense Discourse
     foundation), not something a title-dedup filter should invent.
     """
-    groups: dict[str, list[int]] = {}
+    key = _title_key if key is None else key
+    groups: dict = {}
     passthrough: list[int] = []
     decisions = [DedupDecision(i, "missing_title_passthrough")
                  for i in range(len(articles))]
 
     for position, article in enumerate(articles):
-        title = article.get("title_zh") or article.get("title_original") or ""
-        h = title_hash(title)
+        h = key(article)
         if not h:
             passthrough.append(position)
             continue

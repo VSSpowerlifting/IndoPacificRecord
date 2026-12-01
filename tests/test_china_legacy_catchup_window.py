@@ -456,6 +456,78 @@ class CatchUpDedupThroughThePipeline(PipelineRunCase):
         self.two_runs(x, z, opt_in=False)
         self.assertEqual(self.stored_urls(), [x["url"]])
 
+    def retire(self, url):
+        """Retirement as it leaves the database: a `retired_article_urls`
+        row and no `articles` row, so the stored title is gone."""
+        conn = sqlite3.connect(str(self.db_path))
+        try:
+            aid = conn.execute("SELECT id FROM articles WHERE url = ?",
+                               (url,)).fetchone()[0]
+            conn.execute("PRAGMA foreign_keys=OFF")
+            conn.execute(
+                "INSERT INTO retired_article_urls (url_sha256,"
+                " original_article_id, source_slug, retired_at,"
+                " selection_sha256) VALUES (?, ?, 'pla_daily', ?, ?)",
+                (url_sha256(url), aid, STORED_DAY, "a" * 64))
+            conn.execute("DELETE FROM articles WHERE id = ?", (aid,))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def test_a_retired_original_still_suppresses_its_same_date_sibling(self):
+        """X outranked its same-title same-date repost Y, was stored, then
+        retired. When the window lists both again, Y must not take X's place:
+        it was a duplicate of X, and retiring X does not make it new."""
+        x = item(PD + "/yw_208727/7400001.html", STORED_DAY)
+        y = item(PD + "/jw_208551/7400002.html", STORED_DAY)
+        both = {x["url"]: x, y["url"]: y}
+        self.run_pipeline({"pla_daily": catchup_factory(
+            [x["url"], y["url"]], both)})
+        self.assertEqual(self.stored_urls(), [x["url"]])
+        self.retire(x["url"])
+        self.run_pipeline({"pla_daily": catchup_factory(
+            [x["url"], y["url"]], both)})
+        self.assertEqual(self.stored_urls(), [])
+
+    def test_a_stored_lower_authority_copy_does_not_set_aside_pla_daily(self):
+        """Xinhua (tier C) stored N first; PLA Daily (tier B) lists P with the
+        same title and date later. The set-aside step compares a source's
+        items with that source's own stored rows only, so P is stored."""
+        n = dict(item("http://www.news.cn/mil/2026-05/09/c_1.htm", STORED_DAY),
+                 source_slug="xinhua_mil")
+        p = item(PD + "/yw_208727/7500001.html", STORED_DAY)
+        self.run_pipeline({"xinhua_mil": scraper_factory(
+            urls=[n["url"]], pages={n["url"]: "<html/>"},
+            parsed={n["url"]: n})}, sources=["xinhua_mil"])
+        self.run_pipeline({"pla_daily": catchup_factory(
+            [p["url"]], {p["url"]: p})}, sources=["pla_daily"])
+        self.assertEqual(self.stored_urls(), [n["url"], p["url"]])
+
+    def test_same_title_items_on_two_window_dates_are_both_stored(self):
+        """After an outage the window spans several days. Two distinct PLA
+        Daily items sharing a title on different dates are two items, not a
+        syndicated repost, and neither may be lost to the other."""
+        older = item(PD + "/jw_208551/7600001.html", "2026-05-08")
+        newer = item(PD + "/yw_208727/7600002.html", RUN_DAY)
+        self.run_pipeline({"pla_daily": catchup_factory(
+            [older["url"], newer["url"]],
+            {older["url"]: older, newer["url"]: newer})})
+        self.assertEqual(sorted(self.stored_urls()),
+                         sorted([older["url"], newer["url"]]))
+
+    def test_a_same_date_batch_still_keeps_the_pla_daily_copy(self):
+        """One date per title: batch selection is the old title-only rule,
+        so PLA Daily (tier B) still beats Xinhua (tier C) in one run."""
+        p = item(PD + "/yw_208727/7700001.html", RUN_DAY)
+        n = dict(item("http://www.news.cn/mil/2026-05/10/c_2.htm", RUN_DAY),
+                 source_slug="xinhua_mil")
+        self.run_pipeline({
+            "pla_daily": catchup_factory([p["url"]], {p["url"]: p}),
+            "xinhua_mil": scraper_factory(
+                urls=[n["url"]], pages={n["url"]: "<html/>"},
+                parsed={n["url"]: n})})
+        self.assertEqual(self.stored_urls(), [p["url"]])
+
 
 class SetAsideStoredDuplicates(unittest.TestCase):
     """The step before batch title dedup, with injected lookups (no DB)."""
@@ -467,18 +539,38 @@ class SetAsideStoredDuplicates(unittest.TestCase):
 
     @staticmethod
     def run_step(articles, stored_urls=(), stored_titles=(), slugs=OPTED_IN):
+        """`stored_titles` rows are (source_slug, title, date), the shape
+        `db.get_stored_titles_for_dates()` returns."""
         from processing.deduplicator import set_aside_stored_duplicates
         return set_aside_stored_duplicates(
             articles, set(slugs),
             url_lookup=lambda url: url in stored_urls,
             stored_titles_lookup=lambda dates: [
-                (t, d) for t, d in stored_titles if d in dates])
+                row for row in stored_titles if row[2] in dates])
 
     def test_no_catch_up_source_returns_the_batch_untouched(self):
         batch = [self.art(A, SHARED, STORED_DAY, slug="mod_china"),
                  self.art(B, SHARED, STORED_DAY, slug="xinhua_mil")]
         out = self.run_step(batch, stored_urls={A},
-                            stored_titles=[(SHARED, STORED_DAY)])
+                            stored_titles=[("mod_china", SHARED, STORED_DAY)])
+        self.assertIs(out, batch)
+
+    def test_a_known_url_sets_aside_its_same_source_same_date_siblings(self):
+        """A retired URL has no `articles` row, so its title is known only
+        from the batch item itself; its siblings are still set aside."""
+        batch = [self.art(A, SHARED, STORED_DAY),                # retired
+                 self.art(B, SHARED, STORED_DAY),                # sibling
+                 self.art(C, SHARED, RUN_DAY),                   # other date
+                 self.art(D, SHARED, STORED_DAY, slug="china_mil_online")]
+        out = self.run_step(batch, stored_urls={A})
+        self.assertEqual([a["url"] for a in out], [C, D])
+
+    def test_another_sources_stored_title_sets_nothing_aside(self):
+        batch = [self.art(A, SHARED, STORED_DAY)]
+        out = self.run_step(batch, stored_titles=[
+            ("xinhua_mil", SHARED, STORED_DAY),
+            ("global_times_mil", SHARED, STORED_DAY),
+            ("china_mil_online", SHARED, STORED_DAY)])
         self.assertIs(out, batch)
 
     def test_nothing_stored_returns_the_batch_untouched(self):
@@ -495,14 +587,79 @@ class SetAsideStoredDuplicates(unittest.TestCase):
             self.art(E, SHARED, STORED_DAY, slug="mod_china"),   # not opted in
         ]
         out = self.run_step(batch, stored_urls={B},
-                            stored_titles=[(SHARED, STORED_DAY)])
+                            stored_titles=[("pla_daily", SHARED, STORED_DAY)])
         self.assertEqual([a["url"] for a in out], [A, D, E])
 
     def test_an_undated_item_never_matches_a_stored_title(self):
         batch = [self.art(A, SHARED, "")]
-        out = self.run_step(batch, stored_titles=[(SHARED, ""),
-                                                  (SHARED, STORED_DAY)])
+        out = self.run_step(batch, stored_titles=[
+            ("pla_daily", SHARED, ""), ("pla_daily", SHARED, STORED_DAY)])
         self.assertEqual([a["url"] for a in out], [A])
+
+
+class CatchUpTitleKey(unittest.TestCase):
+    """The batch title-dedup key for a run with catch-up sources: a title that
+    a catch-up source lists on two or more dates is grouped per date."""
+
+    art = staticmethod(SetAsideStoredDuplicates.art)
+
+    @staticmethod
+    def key_for(batch, slugs=OPTED_IN):
+        from processing.dedup import catchup_title_key
+        return catchup_title_key(batch, set(slugs))
+
+    def kept(self, batch, slugs=OPTED_IN):
+        from processing.dedup import dedup_articles_detailed
+        return [a["url"] for a in dedup_articles_detailed(
+            batch, key=self.key_for(batch, slugs)).articles]
+
+    def test_no_catch_up_source_keeps_the_default_key(self):
+        batch = [self.art(A, SHARED, "2026-05-08", slug="xinhua_mil"),
+                 self.art(B, SHARED, RUN_DAY, slug="xinhua_mil")]
+        self.assertIsNone(self.key_for(batch))
+        self.assertIsNone(self.key_for(batch, slugs=()))
+
+    def test_one_date_per_title_keeps_the_default_key(self):
+        batch = [self.art(A, SHARED, RUN_DAY),
+                 self.art(B, SHARED, RUN_DAY, slug="xinhua_mil"),
+                 self.art(C, SHARED, "2026-05-08", slug="xinhua_mil"),
+                 self.art(D, "其他", "2026-05-08"),
+                 self.art(E, SHARED, "")]
+        self.assertIsNone(self.key_for(batch))
+
+    def test_same_title_on_two_catch_up_dates_is_kept_per_date(self):
+        older = PD + "/jw_208551/1.html"
+        newer = PD + "/yw_208727/2.html"
+        batch = [self.art(older, SHARED, "2026-05-08"),
+                 self.art(newer, SHARED, RUN_DAY)]
+        self.assertEqual(self.kept(batch), [older, newer])
+
+    def test_a_split_title_still_selects_by_authority_within_a_date(self):
+        older = PD + "/jw_208551/1.html"
+        newer = PD + "/yw_208727/2.html"
+        xinhua = "http://www.news.cn/mil/2026-05/10/c_3.htm"
+        other = PD + "/jw_208551/4.html"
+        batch = [self.art(xinhua, SHARED, RUN_DAY, slug="xinhua_mil"),
+                 self.art(older, SHARED, "2026-05-08"),
+                 self.art(newer, SHARED, RUN_DAY),
+                 self.art(other, "其他", RUN_DAY)]
+        self.assertEqual(sorted(self.kept(batch)),
+                         sorted([older, newer, other]))
+
+    def test_the_explicit_default_key_matches_the_old_call(self):
+        from processing.dedup import dedup_articles_detailed, title_hash
+        batch = [self.art(PD + "/jw_208551/1.html", SHARED, "2026-05-08"),
+                 self.art(PD + "/yw_208727/2.html", SHARED, RUN_DAY),
+                 self.art("http://www.news.cn/mil/x.htm", SHARED, RUN_DAY,
+                          slug="xinhua_mil"),
+                 self.art(A, "", RUN_DAY),
+                 self.art(B, "其他", RUN_DAY)]
+        old = dedup_articles_detailed(batch)
+        for key in (None, lambda a: title_hash(
+                a.get("title_zh") or a.get("title_original") or "")):
+            new = dedup_articles_detailed(batch, key=key)
+            self.assertEqual(new.positions, old.positions)
+            self.assertEqual(new.decisions, old.decisions)
 
 
 if __name__ == "__main__":

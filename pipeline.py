@@ -44,7 +44,8 @@ from config import (
     DB_PATH, LIVE_BACKLOG_DAYS, OUTPUT_DIR, ANALYSIS_MODEL, RELEVANCE_MODEL,
     TRANSLATION_MODEL, SUMMARY_MODEL, CATEGORIZATION_MODEL, FALLBACK_MODEL,
 )
-from processing.dedup import dedup_articles
+from processing.dedup import (catchup_title_key, dedup_articles,
+                              dedup_articles_detailed)
 from processing.deduplicator import deduplicate, set_aside_stored_duplicates
 from processing.metadata import normalize_article
 from processing.relevance import (
@@ -1033,8 +1034,13 @@ def run(
     # No catch-up source or no stored match returns `normalized` unchanged.
     normalized = set_aside_stored_duplicates(normalized, catchup_slugs)
     # Collapse PLA Daily syndicated reposts (same Chinese title across
-    # multiple service-branch sub-paths) before the URL/hash dedup.
-    title_deduped = dedup_articles(normalized)
+    # multiple service-branch sub-paths) before the URL/hash dedup. A title a
+    # catch-up source lists on two or more window dates is grouped per date
+    # (`catchup_title_key()`); otherwise `title_key` is None and the call is
+    # the unchanged title-only one.
+    title_key = catchup_title_key(normalized, catchup_slugs)
+    title_deduped = dedup_articles(normalized) if title_key is None \
+        else dedup_articles_detailed(normalized, key=title_key).articles
     logger.info(
         "Title-dedup: %d in → %d out (%d syndicated reposts removed)",
         len(normalized), len(title_deduped), len(normalized) - len(title_deduped),

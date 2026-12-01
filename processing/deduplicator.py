@@ -38,16 +38,26 @@ def set_aside_stored_duplicates(articles: list[dict], catchup_slugs,
         because its URL and content hash both differ.
 
     Two rules, applied only to articles whose `source_slug` is in
-    `catchup_slugs`:
+    `catchup_slugs`, and on every run in which such a source is collected,
+    whatever lookback its window was given (lookback 0 included):
 
       1. An exact URL already stored or retired (`db.url_exists`) is a known
          duplicate. `deduplicate()` would drop it anyway; it is removed here
-         so it never competes in title selection.
-      2. A new URL whose normalized title AND publication date match a stored
-         article is a duplicate of that stored article: the outcome the batch
-         rule gives when both copies arrive in one run. The date is required
-         because before the catch-up window only same-listing-date items ever
-         shared a batch. An item with no date never matches.
+         so it never competes in title selection. Its own (source, title,
+         date) key is kept for rule 2: a retired URL has no `articles` row,
+         so without the key a same-date sibling it once suppressed would be
+         stored in its place.
+      2. A new URL whose source, normalized title AND publication date match
+         a stored article of the SAME source (or a rule-1 item) is set aside
+         as a repost of it. The stored copy stays the one copy, whatever its
+         81.cn section: a run cannot replace a stored article, so letting
+         the batch rule pick the repost would only store a second copy. The
+         date is required because before the catch-up window only
+         same-listing-date items ever shared a batch, so a same-title item
+         on another date is a different item. An item with no date never
+         matches. Stored rows of OTHER sources never match: a stored Xinhua
+         or Global Times copy must not set aside a PLA Daily or China
+         Military Online copy that outranks it.
 
     Every other article, and every article from a source not in
     `catchup_slugs`, passes through in its original order. When nothing is
@@ -62,35 +72,47 @@ def set_aside_stored_duplicates(articles: list[dict], catchup_slugs,
                             if stored_titles_lookup is None
                             else stored_titles_lookup)
 
-    known_url: set[int] = set()
-    title_keys: dict[int, tuple[str, str]] = {}
-    for position, article in enumerate(articles):
-        if article.get("source_slug") not in slugs:
-            continue
-        if url_lookup(article["url"]):
-            known_url.add(position)
-            continue
+    def key_of(article):
         published = (article.get("published_date") or "")[:10]
         h = title_hash(article.get("title_zh")
                        or article.get("title_original") or "")
-        if published and h:
-            title_keys[position] = (h, published)
+        if not (h and published):
+            return None
+        return (article.get("source_slug"), h, published)
 
-    stored_keys: set[tuple[str, str]] = set()
-    dates = {d for _, d in title_keys.values()}
+    known_url: set[int] = set()
+    known_keys: set[tuple[str, str, str]] = set()
+    title_keys: dict[int, tuple[str, str, str]] = {}
+    for position, article in enumerate(articles):
+        if article.get("source_slug") not in slugs:
+            continue
+        key = key_of(article)
+        if url_lookup(article["url"]):
+            known_url.add(position)
+            if key:
+                known_keys.add(key)
+            continue
+        if key:
+            title_keys[position] = key
+
+    stored_keys: set[tuple[str, str, str]] = set(known_keys)
+    dates = {d for _, _, d in title_keys.values()}
     if dates:
-        for title, published in stored_titles_lookup(dates):
+        for slug, title, published in stored_titles_lookup(dates):
+            if slug not in slugs:
+                continue
             h = title_hash(title or "")
             published = (published or "")[:10]
             if h and published:
-                stored_keys.add((h, published))
+                stored_keys.add((slug, h, published))
     stored_title = {p for p, key in title_keys.items() if key in stored_keys}
 
     if not known_url and not stored_title:
         return articles
     logger.info(
-        "Catch-up set-aside: %d already-stored URL(s), %d same-title same-date "
-        "copy(ies) of stored articles", len(known_url), len(stored_title))
+        "Catch-up set-aside: %d already-stored URL(s), %d same-source "
+        "same-title same-date copy(ies) of stored articles",
+        len(known_url), len(stored_title))
     removed = known_url | stored_title
     return [a for p, a in enumerate(articles) if p not in removed]
 
