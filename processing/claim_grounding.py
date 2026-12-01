@@ -18,14 +18,22 @@ original sentence ban (processing.daily_intake). The only differences are:
   and name comparisons only: typographic quotes and apostrophes, NBSP, and an
   abbreviated month next to a number written in full. The excerpt and
   whole-sentence bans always read the raw text;
-- "today"/"yesterday" in a date span resolves only from the record's own
-  dateline or publication date, and holds when they disagree or are absent;
+- a date span that is exactly "today" or "yesterday" resolves only from the
+  record's own dateline or publication date, only when that word is the
+  primary passage's ONLY temporal expression (no other relative word,
+  weekday, last/next/this week/month/year, "ago", "earlier", "later" or
+  date), and holds when the dateline and publication date disagree or are
+  absent;
 - passages start and end on sentence boundaries; image captions and trailing
   site boilerplate support nothing;
-- stricter relational checks: every span comes from ONE primary passage (the
-  dateline may carry the date only for a passage dated "today" with no date
-  of its own); every number or date in the sentence equals a verified
-  quantity or date span; the status needs a supporting verb in the action
+- stricter relational checks: every span occurs in its cited passage on
+  token boundaries; every span comes from ONE primary passage (the dateline
+  may carry the date only for a passage whose only temporal expression is
+  "today"); every number or date in the sentence equals a verified quantity
+  or date span AND, as the ph-quality-v1 floor, every number token of the
+  sentence is a number token of the primary passage (plus the dateline when
+  it legitimately carries the date; a resolved "today"/"yesterday" date is
+  the only exemption); the status needs a supporting verb in the action
   span; a completion word must be in that span;
 - candidate selection among the passing claims.
 
@@ -81,7 +89,14 @@ _DATE_EXPRESSION = re.compile(
     + r"(?:,\s*(?P<y2>\d{4}))?\b"
     r"|\b(?P<m3>" + _MONTH + r")(?:\s+(?P<y3>\d{4}))?\b"
     r"|(?<![\w,.])(?P<y4>(?:19|20)\d{2})(?![\w,])")
-_RELATIVE = re.compile(r"\b(today|yesterday)\b", re.I)
+_RELATIVE = re.compile(r"(today|yesterday)\Z", re.I)
+_WEEKDAY = "Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday"
+# Every temporal expression other than an explicit date. A relative date
+# resolves only when its own word is the passage's only one of these.
+_TEMPORAL = re.compile(
+    r"\b(?:today|tonight|yesterday|tomorrow|" + _WEEKDAY + r"|ago|earlier|later|"
+    r"(?:last|next|this|past|coming|previous|following)\s+(?:week|weekend|fortnight|"
+    r"month|year|morning|afternoon|evening|night))\b", re.I)
 _RELATIVE_IN_OUTPUT = re.compile(r"\b(?:today|yesterday|tomorrow|tonight)\b", re.I)
 _DATELINE = re.compile(r"\s*(?P<text>\d{1,2}\s+(?:" + _MONTH + "|" + _ABBR + r")\s+\d{4})(?=\s)")
 _BOILERPLATE = re.compile(r"\bMore Resources\b|\bBack to top\b")
@@ -354,10 +369,13 @@ def _anchor(pack, record):
     return datetime.date(*map(int, (dated or posted).split("-")))
 
 
-def _slot_date(span, pack, record):
+def _slot_date(span, primary, pack, record):
     from processing.daily_intake import need
-    relative = _RELATIVE.search(span)
+    relative = _RELATIVE.match(normalize(span).strip())
     if relative:
+        # The dateline or publication date dates the event only when the
+        # passage that states it has no other temporal expression.
+        need(_dated_only_by(primary, relative.group(1).lower()), RELATIVE_DATE)
         day = _anchor(pack, record)
         if relative.group(1).lower() == "yesterday":
             day -= datetime.timedelta(days=1)
@@ -369,12 +387,24 @@ def _slot_date(span, pack, record):
     return found
 
 
-def _dated_by_dateline(passage):
-    """True only when the passage says "today", not "yesterday", and no date."""
+def _dated_only_by(passage, word):
+    """True only when ``word`` is the passage's only temporal expression."""
     text = normalize(passage)
-    return (re.search(r"\btoday\b", text, re.I) is not None
-            and re.search(r"\byesterday\b", text, re.I) is None
-            and _DATE_EXPRESSION.search(text) is None)
+    markers = {m.group(0).lower() for m in _TEMPORAL.finditer(text)}
+    return markers == {word} and _DATE_EXPRESSION.search(text) is None
+
+
+def _dated_by_dateline(passage):
+    """True only when "today" is the passage's only temporal expression."""
+    return _dated_only_by(passage, "today")
+
+
+def _occurs(span, cited):
+    """The span occurs in the cited text on token boundaries (closed map)."""
+    span, cited = normalize(span), normalize(cited)
+    pattern = ((r"(?<!\w)" if re.match(r"\w", span) else "") + re.escape(span)
+               + (r"(?!\w)" if re.search(r"\w\Z", span) else ""))
+    return re.search(pattern, cited) is not None
 
 
 def verify_claim(claim, pack, record, daily):
@@ -393,7 +423,8 @@ def verify_claim(claim, pack, record, daily):
     sentence = claim["sentence"]
     need(len(sentence.split()) <= MAX_SENTENCE_WORDS, "daily_explanation_word_limit")
 
-    # Stage 3: every span is an exact copy (closed map) of its cited passage.
+    # Stage 3: every span is an exact copy (closed map) of its cited passage,
+    # on token boundaries: "2,000" never verifies inside "12,000".
     spans = [(k, claim[k]) for k in SINGLE_SLOTS if claim[k] is not None]
     spans += [(k, v) for k in LIST_SLOTS for v in claim[k]]
     dateline = pack["dateline"]
@@ -404,10 +435,10 @@ def verify_claim(claim, pack, record, daily):
             cited = passages.get(slot["passage_id"], {})
             cited = cited["text"] if cited and cited["kind"] != "boilerplate" else None
         need(cited is not None and len(slot["span"].split()) <= MAX_SPAN_WORDS
-             and normalize(slot["span"]) in normalize(cited), SLOT_UNVERIFIED)
+             and _occurs(slot["span"], cited), SLOT_UNVERIFIED)
     # Relational support: every span comes from the one primary passage. The
-    # dateline D may carry the date only for a passage that dates its event
-    # "today" and states no date of its own; captions support nothing.
+    # dateline D may carry the date only for a passage whose only temporal
+    # expression is "today"; captions support nothing.
     for key, slot in spans:
         pid = slot["passage_id"]
         ok = pid == primary["id"]
@@ -416,7 +447,10 @@ def verify_claim(claim, pack, record, daily):
             if ok:
                 _anchor(pack, record)  # dateline and publication date must agree
         need(ok, CROSS_PASSAGE)
-    verified_date = _slot_date(claim["date"]["span"], pack, record) if claim["date"] else None
+    date_slot = claim["date"]
+    verified_date = (_slot_date(date_slot["span"], primary["text"], pack, record)
+                     if date_slot else None)
+    resolved = date_slot is not None and _RELATIVE.match(normalize(date_slot["span"]).strip())
 
     # Status: a supporting verb in the action span, and the sentence's
     # completion, future and negation wording carried by that span.
@@ -441,6 +475,11 @@ def verify_claim(claim, pack, record, daily):
     check_attribution(sentence, daily)
     text = normalize(sentence)
     need(_RELATIVE_IN_OUTPUT.search(text) is None, RELATIVE_DATE)
+    # The ph-quality-v1 number floor reads the whole sentence against the
+    # primary passage, plus D only when D legitimately carries the date.
+    floor, floor_evidence = text, normalize(primary["text"])
+    if date_slot is not None and date_slot["passage_id"] == DATELINE_ID:
+        floor_evidence += "\n" + normalize(dateline["text"])
     months = set()
     for match in reversed(list(_DATE_EXPRESSION.finditer(text))):
         found = _components(match)
@@ -453,7 +492,11 @@ def verify_claim(claim, pack, record, daily):
         if month:
             months.add(month)
         text = text[:match.start()] + " " + text[match.end():]
+        if resolved:
+            # Only a resolved "today"/"yesterday" date is absent from the passage.
+            floor = floor[:match.start()] + " " + floor[match.end():]
     check_numbers(text, " ".join(normalize(q["span"]) for q in claim["quantities"]))
+    check_numbers(floor, floor_evidence)
     check_names(text, normalize(primary["text"]), daily, exempt=months)
     check_completion_and_modality(sentence, primary["text"])
     check_no_excerpt(sentence, source)

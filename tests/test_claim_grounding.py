@@ -207,6 +207,71 @@ class RealSubstitutionsStillHold(unittest.TestCase):
                    "Sample Tide from 10 to 14 November 2026.")
         self.assertEqual(code(c), "daily_claim_status_unsupported")
 
+    def test_a_span_inside_a_longer_number_or_day_holds(self):
+        # Review of PR #1122: a bare substring test verified "2,000" inside
+        # "12,000" and "4 Nov 2026" inside "14 Nov 2026".
+        body = SG_BODY.replace("will deploy 2,000 personnel for Exercise Sample Tide "
+                               "from 10 to 14 Nov 2026.",
+                               "will deploy 12,000 personnel for Exercise Sample Tide "
+                               "from 14 Nov 2026.")
+        rec, p = sg_record(body=body), pid_of("will deploy", body)
+
+        def tide(sentence, quantity, date):
+            return claim(sentence, "planned", "The Fixture Navy", "will deploy", p,
+                         date=span(date, p), quantities=[span(quantity, p)])
+
+        right = ("MINDEF announced 12,000 personnel of the Fixture Navy will deploy for "
+                 "Exercise Sample Tide from 14 November 2026.")
+        self.assertIsNone(code(tide(right, "12,000 personnel", "from 14 Nov 2026"), rec))
+        self.assertEqual(code(tide(right.replace("12,000", "2,000"), "2,000 personnel",
+                                   "from 14 Nov 2026"), rec), "daily_slot_span_unverified")
+        self.assertEqual(code(tide(right.replace("14 November", "4 November"),
+                                   "12,000 personnel", "4 Nov 2026"), rec),
+                         "daily_slot_span_unverified")
+        # A span that is token-bounded but starts mid-number ("000" after the
+        # comma of "12,000") still meets the ph-quality-v1 passage number floor.
+        self.assertEqual(code(tide(right.replace("12,000", "000"), "000 personnel",
+                                   "from 14 Nov 2026"), rec),
+                         "daily_quantity_or_date_unsupported")
+        # So does a day taken out of a hyphenated range ("4" of "1-4 Nov").
+        ranged = SG_BODY.replace("from 10 to 14 Nov 2026", "from 1-4 Nov 2026")
+        rec, p = sg_record(body=ranged), pid_of("will deploy", ranged)
+        self.assertEqual(code(tide(right.replace("12,000", "2,000")
+                                   .replace("from 14 November", "on 4 November"),
+                                   "2,000 personnel", "4 Nov 2026"), rec),
+                         "daily_quantity_or_date_unsupported")
+
+    def test_a_relative_date_needs_its_word_to_be_the_only_temporal_expression(self):
+        # Review of PR #1122: "MINDEF today said ... yesterday" pinned the
+        # release date on an event of the day before, and a dateline date was
+        # pinned on an event of "last week".
+        def record(ending):
+            body = ("6 Nov 2026 MINDEF today said the Fixture Navy conducted Exercise "
+                    "Sample Tide in Fixture Bay" + ending + ".\nMore Resources\nBack to top")
+            return sg_record(body=body), pid_of("Fixture Bay", body)
+
+        def tide(p, date):
+            return claim("MINDEF said the Fixture Navy conducted Exercise Sample Tide in "
+                         "Fixture Bay on 6 November 2026.", "completed", "the Fixture Navy",
+                         "conducted Exercise Sample Tide", p, date=date,
+                         place=[span("Fixture Bay", p)])
+
+        rec, p = record("")
+        self.assertIsNone(code(tide(p, span("today", p)), rec))
+        self.assertIsNone(code(tide(p, span("6 Nov 2026", "D")), rec))
+        for ending in (" yesterday", " on Monday", " last week", " earlier this month",
+                       " two days ago", " on 5 Nov 2026"):
+            with self.subTest(ending=ending):
+                rec, p = record(ending)
+                self.assertEqual(code(tide(p, span("today", p)), rec),
+                                 "daily_relative_date_unresolved")
+                self.assertEqual(code(tide(p, span("6 Nov 2026", "D")), rec),
+                                 "daily_cross_passage_relation")
+        # Only a span that is exactly "today" or "yesterday" is resolved.
+        rec, p = record(" until today")
+        self.assertEqual(code(tide(p, span("until today", p)), rec),
+                         "daily_slot_span_unverified")
+
     def test_relative_date_disagreement_or_absence_holds(self):
         self.assertEqual(code(hosted(), sg_record(posted="2026-11-07")),
                          "daily_relative_date_unresolved")
