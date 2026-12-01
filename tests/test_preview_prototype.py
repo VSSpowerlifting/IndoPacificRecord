@@ -7109,10 +7109,17 @@ class TestStop4RoutesAreIntact(PreviewCase):
             load_admitted_links as regional_admitted)
         from scripts.verify_us_official_link_index import merged_rows, us_group_rows
         index_months = set()
-        for desk, rows in (("indonesia", regional_admitted(TRACKED_DB, "indonesia")),
-                           ("korea", korea_index_rows(TRACKED_DB)),
-                           ("philippines", regional_admitted(TRACKED_DB, "philippines")),
-                           ("us-indopacific", merged_rows(us_group_rows(TRACKED_DB)))):
+        index_rows = (("indonesia", regional_admitted(TRACKED_DB, "indonesia")),
+                      ("korea", korea_index_rows(TRACKED_DB)),
+                      ("philippines", regional_admitted(TRACKED_DB, "philippines")),
+                      ("us-indopacific", merged_rows(us_group_rows(TRACKED_DB))),
+                      ("japan", regional_admitted(TRACKED_DB, "japan")),
+                      ("vietnam", regional_admitted(TRACKED_DB, "vietnam")))
+        # Every desk the renderer indexes is counted here, so a desk that
+        # gains month pages cannot pass as unexplained output files.
+        self.assertEqual(sorted(d for d, _ in index_rows),
+                         sorted(link_index.INDEX_DESKS))
+        for desk, rows in index_rows:
             expected = {r for r in link_index.index_routes(desk, rows) if "/" in r}
             folder = self.out / link_index.month_dir(desk)
             built = ({link_index.month_dir(desk) + "/" + q.name
