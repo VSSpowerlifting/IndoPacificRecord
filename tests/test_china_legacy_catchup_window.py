@@ -40,6 +40,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 import pipeline                                                    # noqa: E402
+from adapters.legacy import LegacyScraperAdapter                   # noqa: E402
 from core.collection.contract import (                             # noqa: E402
     CandidateReference, CollectionWindow)
 from core.registry import SourceRegistry                           # noqa: E402
@@ -675,6 +676,95 @@ class CatchUpDedupThroughThePipeline(PipelineRunCase):
         self.assertEqual(sorted(self.stored_urls()),
                          sorted([older["url"], newer["url"]]))
 
+    # A batch whose catch-up sources list only their base window (lookback 0:
+    # a same-day rerun after a failed Daily, or an explicit --date backfill)
+    # must be deduplicated exactly as before the catch-up window existed: a
+    # stored or retired PLA Daily item still wins its title group in the
+    # batch and is then dropped, so a lower-tier same-title same-date copy
+    # from another source is not stored in its place.
+
+    def xinhua(self, url, published):
+        return dict(item(url, published), source_slug="xinhua_mil")
+
+    def with_xinhua(self, p, n):
+        return {"pla_daily": catchup_factory([p["url"]], {p["url"]: p}),
+                "xinhua_mil": scraper_factory(
+                    urls=[n["url"]], pages={n["url"]: "<html/>"},
+                    parsed={n["url"]: n})}
+
+    def run_pipeline_on(self, adapters_by_slug, target, sources=None):
+        """`run_pipeline` for an explicit target date (a --date run)."""
+        import core.registry as reg
+
+        class ControlledRegistry(SourceRegistry):
+            def get_adapter(self, slug):
+                src = self.get_source(slug)
+                factory = adapters_by_slug.get(slug)
+                if factory is None:
+                    return super().get_adapter(slug)
+                return LegacyScraperAdapter(src, scraper_class=factory)
+
+        registry = ControlledRegistry()
+        reg._DEFAULT = registry
+        self.pipeline.get_registry = lambda refresh=False: registry
+        self.pipeline.run(sources=sources or sorted(adapters_by_slug),
+                          target_date=date.fromisoformat(target),
+                          dry_run=False, no_analysis=True)
+
+    def test_a_same_day_rerun_stores_no_lower_tier_copy_of_a_stored_item(self):
+        """Today's PLA Daily P is stored by a run whose Xinhua collection
+        failed. A rerun the same day lists P again with Xinhua's same-title
+        same-date copy N: P wins the batch and is dropped as stored; N is
+        not stored, as before the catch-up window."""
+        p = item(PD + "/yw_208727/9900001.html", RUN_DAY)
+        n = self.xinhua("http://www.news.cn/mil/2026-05/10/c_99.htm", RUN_DAY)
+        self.run_pipeline({"pla_daily": catchup_factory(
+            [p["url"]], {p["url"]: p})}, sources=["pla_daily"])
+        self.assertEqual(self.stored_urls(), [p["url"]])
+        self.run_pipeline(self.with_xinhua(p, n))
+        self.assertEqual(self.stored_urls(), [p["url"]])
+
+    def test_a_same_day_rerun_stores_no_lower_tier_copy_of_a_retired_item(self):
+        """As above, but P was retired: only the ledger knows it. Its
+        syndicated Xinhua copy must not be stored in its place."""
+        p = item(PD + "/yw_208727/9900011.html", RUN_DAY)
+        n = self.xinhua("http://www.news.cn/mil/2026-05/10/c_991.htm", RUN_DAY)
+        self.run_pipeline({"pla_daily": catchup_factory(
+            [p["url"]], {p["url"]: p})}, sources=["pla_daily"])
+        self.retire(p["url"], retired_at=RUN_DAY)
+        self.assertEqual(self.stored_urls(), [])
+        self.run_pipeline(self.with_xinhua(p, n))
+        self.assertEqual(self.stored_urls(), [])
+
+    def test_an_explicit_date_backfill_of_a_collected_date_stores_nothing_new(self):
+        """A --date backfill of a date already collected: P (stored) and
+        Xinhua's same-title copy N are both listed on that date. Nothing new
+        is stored, as before the catch-up window."""
+        p = item(PD + "/yw_208727/9900021.html", STORED_DAY)
+        n = self.xinhua("http://www.news.cn/mil/2026-05/09/c_992.htm",
+                        STORED_DAY)
+        self.run_pipeline_on({"pla_daily": catchup_factory(
+            [p["url"]], {p["url"]: p})}, STORED_DAY, sources=["pla_daily"])
+        self.assertEqual(self.stored_urls(), [p["url"]])
+        self.run_pipeline_on(self.with_xinhua(p, n), STORED_DAY)
+        self.assertEqual(self.stored_urls(), [p["url"]])
+
+    def test_a_malformed_retirement_date_holds_every_catch_up_only_item(self):
+        """A `retired_at` that is not YYYY-MM-DD is read by the real
+        `db.get_latest_retirement_date`, which refuses it; the set-aside then
+        holds every item only the catch-up window reaches (Y, 05-09), even
+        though a lenient reading ("2026-5-1") would hold nothing. The target
+        date's item (Z) is still collected."""
+        x = item(PD + "/yw_208727/9900031.html", STORED_DAY)
+        self.run_pipeline({"pla_daily": catchup_factory(
+            [x["url"]], {x["url"]: x})})
+        self.retire(x["url"], retired_at="2026-5-1")
+        y = item(PD + "/jw_208551/9900032.html", STORED_DAY)
+        z = item(PD + "/jw_208551/9900033.html", RUN_DAY)
+        self.run_pipeline({"pla_daily": catchup_factory(
+            [y["url"], z["url"]], {y["url"]: y, z["url"]: z})})
+        self.assertEqual(self.stored_urls(), [z["url"]])
+
     def test_a_same_date_batch_still_keeps_the_pla_daily_copy(self):
         """One date per title: batch selection is the old title-only rule,
         so PLA Daily (tier B) still beats Xinhua (tier C) in one run."""
@@ -768,6 +858,20 @@ class SetAsideStoredDuplicates(unittest.TestCase):
                             stored_titles=[("pla_daily", SHARED, STORED_DAY)])
         self.assertEqual([a["url"] for a in out], [A, D, E])
 
+    def test_a_base_window_batch_is_returned_untouched(self):
+        """Items on the base window (the target date for China sources) are
+        never set aside, whether their URL is stored or retired, their title
+        and date match a stored copy, or a retirement covers their date: they
+        reach batch title selection exactly as before the catch-up window."""
+        batch = [self.art(A, SHARED, RUN_DAY),                   # known URL
+                 self.art(B, SHARED, RUN_DAY, slug="xinhua_mil"),
+                 self.art(C, SHARED, RUN_DAY),                   # stored title
+                 self.art(D, SHARED, RUN_DAY, slug="china_mil_online")]
+        out = self.run_step(batch, stored_urls={A},
+                            stored_titles=[("pla_daily", SHARED, RUN_DAY)],
+                            retired_through=RUN_DAY)
+        self.assertIs(out, batch)
+
     def test_an_undated_item_never_matches_a_stored_title(self):
         batch = [self.art(A, SHARED, "")]
         out = self.run_step(batch, stored_titles=[
@@ -812,9 +916,12 @@ class CatchUpTitleKey(unittest.TestCase):
     art = staticmethod(SetAsideStoredDuplicates.art)
 
     @staticmethod
-    def key_for(batch, slugs=OPTED_IN):
+    def key_for(batch, slugs=OPTED_IN, base_start=None):
         from processing.dedup import catchup_title_key
-        return catchup_title_key(batch, set(slugs))
+        if base_start is None:
+            return catchup_title_key(batch, set(slugs))
+        return catchup_title_key(batch, set(slugs), base_window_start={
+            slug: base_start for slug in slugs})
 
     def kept(self, batch, slugs=OPTED_IN):
         from processing.dedup import dedup_articles_detailed
@@ -834,6 +941,19 @@ class CatchUpTitleKey(unittest.TestCase):
                  self.art(D, "其他", RUN_DAY, slug="mod_china"),
                  self.art(E, SHARED, "")]
         self.assertIsNone(self.key_for(batch))
+
+    def test_a_base_window_batch_keeps_the_default_key(self):
+        """Only an item the catch-up window alone reaches can split a
+        title. A lookback-0 batch (PLA Daily on its target date beside
+        Xinhua's own multi-date window) keeps title-only grouping, exactly
+        as before the catch-up window."""
+        batch = [self.art(A, SHARED, RUN_DAY),
+                 self.art(B, SHARED, RUN_DAY, slug="xinhua_mil"),
+                 self.art(C, SHARED, "2026-05-08", slug="xinhua_mil")]
+        self.assertIsNone(self.key_for(batch, base_start=RUN_DAY))
+        # Control: once A is reachable only through the catch-up window,
+        # Xinhua's other date splits the title again.
+        self.assertIsNotNone(self.key_for(batch, base_start="2026-05-11"))
 
     def test_another_source_s_date_splits_a_catch_up_title(self):
         """The split is decided from every article carrying a title that a

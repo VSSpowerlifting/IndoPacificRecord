@@ -1036,19 +1036,22 @@ def run(
 
     # ── Stages 4–6: Normalize, dedup, keyword filter ──────────────────────────
     normalized  = [normalize_article(a) for a in all_scraped]
-    # A catch-up window re-lists already-stored items. Take them, new
-    # same-title same-date copies of them, and catch-up-only items on or
-    # before the latest retirement date out before batch title selection
-    # can let a stored item decide a group (see the function's docstring).
-    # No catch-up source or no match returns `normalized` unchanged.
+    # A catch-up window re-lists already-stored items. Among items only the
+    # catch-up window reaches (dated before the source's base window), take
+    # stored or retired URLs, new same-title same-date copies of them, and
+    # items on or before the latest retirement date out before batch title
+    # selection can let a stored item decide a group (see the function's
+    # docstring). Base-window items are never touched, so a batch with no
+    # catch-up-only item returns `normalized` unchanged.
     normalized = set_aside_stored_duplicates(
         normalized, catchup_slugs, base_window_start=catchup_base_start)
     # Collapse PLA Daily syndicated reposts (same Chinese title across
     # multiple service-branch sub-paths) before the URL/hash dedup. A title a
-    # catch-up item carries, found on two or more dates across the batch,
-    # is grouped per date (`catchup_title_key()`); otherwise `title_key` is
-    # None and the call is the unchanged title-only one.
-    title_key = catchup_title_key(normalized, catchup_slugs)
+    # catch-up-only item carries, found on two or more dates across the
+    # batch, is grouped per date (`catchup_title_key()`); otherwise
+    # `title_key` is None and the call is the unchanged title-only one.
+    title_key = catchup_title_key(normalized, catchup_slugs,
+                                  base_window_start=catchup_base_start)
     title_deduped = dedup_articles(normalized) if title_key is None \
         else dedup_articles_detailed(normalized, key=title_key).articles
     logger.info(

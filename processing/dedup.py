@@ -463,7 +463,33 @@ def _title_key(article) -> str:
                       or "")
 
 
-def catchup_title_key(articles: list[dict], catchup_slugs):
+def catchup_only_date(article, catchup_slugs, base_window_start=None) -> str:
+    """
+    The publication date (YYYY-MM-DD) of an article that only the catch-up
+    window reaches, or "" for every other article.
+
+    That is an article from a catch-up source (`catchup_slugs`) dated before
+    its source's base window (`base_window_start[slug]`, the first date a run
+    without catch-up would collect). A run without catch-up never collects
+    such an item, so nothing that happens to it can change how the rest of
+    the batch is deduplicated compared with before the window existed. A
+    slug missing from `base_window_start` is treated as having no base
+    window. Undated articles, articles from other sources and base-window
+    articles return "".
+    """
+    if article.get("source_slug") not in set(catchup_slugs or ()):
+        return ""
+    published = (article.get("published_date") or "")[:10]
+    if not published:
+        return ""
+    start = (base_window_start or {}).get(article.get("source_slug"))
+    if start is not None and published >= str(start)[:10]:
+        return ""
+    return published
+
+
+def catchup_title_key(articles: list[dict], catchup_slugs, *,
+                      base_window_start=None):
     """
     The grouping key for a batch that includes catch-up sources, or None to
     keep the default title-only key.
@@ -478,9 +504,15 @@ def catchup_title_key(articles: list[dict], catchup_slugs):
     Every article carrying that title, catch-up source or not, is then
     grouped by its own date, and canonical selection still runs within each
     date: same-title items on different dates each survive whatever their
-    source, and same-date copies still collapse by the authority rule. A
-    title no catch-up item carries keeps its title-only group, as do titles
-    found on one date only.
+    source, and same-date copies still collapse by the authority rule.
+
+    Only an item the catch-up window alone reaches (`catchup_only_date`,
+    with the run's `base_window_start`) can trigger a split. A batch whose
+    catch-up sources list only their base window (a lookback-0 run, a
+    same-day rerun, an explicit --date backfill) keeps title-only grouping
+    exactly as before the window existed, even when another source lists the
+    title on several dates. A title no such item carries keeps its
+    title-only group, as do titles found on one date only.
 
     Returns None when no title needs splitting, so the caller makes the
     unchanged default call.
@@ -490,7 +522,7 @@ def catchup_title_key(articles: list[dict], catchup_slugs):
         return None
     catchup_titles = {
         h for h in (_title_key(a) for a in articles
-                    if a.get("source_slug") in slugs) if h}
+                    if catchup_only_date(a, slugs, base_window_start)) if h}
     if not catchup_titles:
         return None
     dates_by_title: dict[str, set] = {}

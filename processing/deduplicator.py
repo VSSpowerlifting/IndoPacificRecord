@@ -14,7 +14,8 @@ from typing import Optional
 
 from storage import db
 from processing.dedup import (DedupDecision, DedupResult,
-                              authority_priority, title_hash)
+                              authority_priority, catchup_only_date,
+                              title_hash)
 
 logger = logging.getLogger(__name__)
 
@@ -40,56 +41,62 @@ def set_aside_stored_duplicates(articles: list[dict], catchup_slugs,
         against its stored original and then be stored as a second copy,
         because its URL and content hash both differ.
 
-    Three rules, applied only to articles whose `source_slug` is in
-    `catchup_slugs`, and on every run in which such a source is collected,
-    whatever lookback its window was given (lookback 0 included):
+    Every rule applies only to CATCH-UP-ONLY items: articles from a source in
+    `catchup_slugs` dated before that source's base window
+    (`base_window_start[slug]`, the first date a run without catch-up would
+    collect; see `processing.dedup.catchup_only_date`). A run without
+    catch-up never collects such an item, so removing it cannot change how
+    any other article is deduplicated compared with before the window
+    existed. Every other article, base-window items of catch-up sources
+    included (the target date for China sources, a same-day rerun, an
+    explicit --date backfill), reaches batch title selection exactly as
+    before: a stored or retired base-window item still wins its title group
+    there and is then dropped by `deduplicate()`, so a lower-tier same-date
+    copy from another source is not stored in its place. A slug missing from
+    `base_window_start` is treated as having no base window. Three rules:
 
-      1. An exact URL already stored or retired (`db.url_exists`) is a known
-         duplicate. `deduplicate()` would drop it anyway; it is removed here
-         so it never competes in title selection. Its own (title, date) and
-         authority tier are kept for rule 2.
-      2. A new URL whose normalized title AND publication date match a
-         stored article (of any source) or a rule-1 item is set aside when
-         that copy's governed authority tier (`dedup.authority_priority`) is
-         at least the new item's. A run cannot replace a stored article, so
-         letting batch selection pick the repost would only store a second
-         copy. A stored copy of LOWER authority never sets an item aside, so
-         a stored Xinhua or Global Times row cannot keep a PLA Daily or
-         China Military Online copy out. The date is required because before
-         the catch-up window only same-listing-date items ever shared a
-         batch, so a same-title item on another date is a different item.
-         An item with no date never matches.
+      1. A catch-up-only item whose exact URL is already stored or retired
+         (`db.url_exists`) is a known duplicate. `deduplicate()` would drop
+         it anyway; it is removed here so it never competes in title
+         selection. Its own (title, date) and authority tier are kept for
+         rule 2.
+      2. A catch-up-only item with a new URL whose normalized title AND
+         publication date match a stored article (of any source) or a
+         rule-1 item is set aside when that copy's governed authority tier
+         (`dedup.authority_priority`) is at least the new item's. A run
+         cannot replace a stored article, so letting batch selection pick
+         the repost would only store a second copy. A stored copy of LOWER
+         authority never sets an item aside, so a stored Xinhua or Global
+         Times row cannot keep a PLA Daily or China Military Online copy
+         out. The date is required: a same-title item on another date is a
+         different item.
       3. Retirement deletes the `articles` row and the ledger
          (`retired_article_urls`) keeps neither title nor publication date,
          so a retired original whose URL is no longer listed cannot be
-         matched by rule 1 or 2, and its same-date sibling would be stored
-         in its place. Fail closed: an item dated before its source's base
-         window (`base_window_start[slug]`, i.e. a date only the catch-up
-         window reaches, which a run without catch-up never collects) is
-         held when its date is on or before the latest retirement date
+         matched by rule 1 or 2. Fail closed: a catch-up-only item is held
+         when its date is on or before the latest retirement date
          (`db.get_latest_retirement_date`). A retirement date is the day the
          rows were removed, on or after every retired item's publication
-         date. An unreadable ledger holds every such item. Undated items and
-         base-window items are never held by this rule. A slug missing from
-         `base_window_start` is treated as having no base window.
+         date. An unreadable or malformed ledger holds every catch-up-only
+         item. A held item is skipped on that run; once its date leaves the
+         window it is never collected.
 
-    What this guarantees: an item a catch-up source collects is not stored
-    when a copy of it of equal or higher authority, with the same normalized
-    title and date, is stored, retired, or listed in the same batch; and no
-    item only the catch-up window reaches is stored on or before a
-    retirement date. It does NOT de-duplicate across runs in general: a
-    stored copy of LOWER authority (e.g. Xinhua stored a day before PLA
-    Daily lists the same item) does not set the higher-authority item
-    aside, and items from sources not in `catchup_slugs` are never set
-    aside, so such cross-run pairs are both stored exactly as before the
-    catch-up window. Stored rows are never deleted or replaced here.
+    What this guarantees: a batch with no catch-up-only item is returned
+    unchanged (the same list object), so it is deduplicated exactly as
+    before the catch-up window. A catch-up-only item is not stored when a
+    copy of it of equal or higher authority, with the same normalized title
+    and date, is stored, retired, or listed in the same batch, nor when its
+    date is on or before a retirement date. It does NOT de-duplicate across
+    runs in general: a stored copy of LOWER authority (e.g. Xinhua stored a
+    day before PLA Daily lists the same item) does not set the
+    higher-authority item aside, and articles from sources not in
+    `catchup_slugs` are never set aside, so such cross-run pairs are both
+    stored, as they were before the catch-up window. Stored rows are never
+    deleted or replaced here.
 
-    Only catch-up items are ever removed; stored rows of every source are
-    read for the comparison. Every other article, and every article from a
-    source not in `catchup_slugs`, passes through in its original order.
-    When nothing is removed the input list itself is returned, so batch
-    title dedup is unchanged for runs with no catch-up source or no stored
-    match.
+    Only catch-up-only items are ever removed; stored rows of every source
+    are read for the comparison. Every other article passes through in its
+    original order.
     """
     slugs = set(catchup_slugs or ())
     if not slugs or not any(a.get("source_slug") in slugs for a in articles):
@@ -119,7 +126,8 @@ def set_aside_stored_duplicates(articles: list[dict], catchup_slugs,
     title_keys: dict[int, tuple[str, str]] = {}
     catchup_only: dict[int, str] = {}
     for position, article in enumerate(articles):
-        if article.get("source_slug") not in slugs:
+        published = catchup_only_date(article, slugs, base_window_start)
+        if not published:
             continue
         key = key_of(article)
         if url_lookup(article["url"]):
@@ -129,10 +137,7 @@ def set_aside_stored_duplicates(articles: list[dict], catchup_slugs,
             continue
         if key:
             title_keys[position] = key
-        published = (article.get("published_date") or "")[:10]
-        start = base_window_start.get(article.get("source_slug"))
-        if published and (start is None or published < str(start)[:10]):
-            catchup_only[position] = published
+        catchup_only[position] = published
 
     dates = {d for _, d in title_keys.values()}
     if dates:
