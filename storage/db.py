@@ -1001,6 +1001,39 @@ def get_source_run_results(run_id: int) -> list:
         ).fetchall()
 
 
+#: Outcomes in which a source's listing was reached and read. A run with one
+#: of these looked at what the source had listed; any other outcome did not.
+CATCHUP_SUCCESS_STATUSES = ("ok", "ok_no_publications", "ok_all_duplicates")
+
+
+def get_last_successful_collection_date(source_slug: str):
+    """
+    UTC calendar date of this source's most recent successful collection,
+    or None when there is no such row (or no `source_run_results` table).
+
+    `scrape_runs` does not store a run's target date. A scheduled run's
+    target date is the runner's UTC date, so the UTC date of `completed_at`
+    stands in for it. Read-only.
+    """
+    from datetime import date as _date
+    with get_conn() as conn:
+        if not conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' "
+            "AND name='source_run_results'"
+        ).fetchone():
+            return None
+        row = conn.execute(
+            "SELECT MAX(completed_at) FROM source_run_results "
+            "WHERE source_slug = ? AND completed_at IS NOT NULL "
+            "AND status IN (%s)" % ",".join("?" * len(CATCHUP_SUCCESS_STATUSES)),
+            (source_slug, *CATCHUP_SUCCESS_STATUSES),
+        ).fetchone()
+    stamp = row[0] if row else None
+    if not stamp:
+        return None
+    return _date.fromisoformat(str(stamp)[:10])
+
+
 def get_last_success_by_source() -> dict:
     """
     Most recent run in which each source produced a new document.

@@ -179,7 +179,14 @@ def prior_processing_attempts(*stored_queue_lanes) -> dict[int, int]:
 ATOMIC_BATCH_SLUGS = frozenset({"sg_mindef_releases"})
 
 
-def production_window(adapter, target_date: date) -> CollectionWindow:
+#: Upper bound on a catch-up lookback: the window is never wider than
+#: [target - 7, target], however long a source has gone uncollected.
+CATCHUP_MAX_LOOKBACK_DAYS = 7
+
+
+def production_window(adapter, target_date: date,
+                      last_success_lookup: Optional[Callable] = None,
+                      ) -> CollectionWindow:
     """
     The window a scheduled run hands one adapter: its target date plus the
     adapter's own `production_lookback_days` (zero unless it declares more).
@@ -189,10 +196,38 @@ def production_window(adapter, target_date: date) -> CollectionWindow:
     that meant a release was collectable on its slug date and never again, so
     the first week of production lost three releases the shadow collector
     still holds (see `SGMindefAdapter.production_lookback_days`).
+
+    An adapter that sets `production_catchup = True` (and only such an
+    adapter) is instead handed max(base, days since its last successful
+    collection), capped at CATCHUP_MAX_LOOKBACK_DAYS. Matching one exact
+    listing date lost every item listed on a day the scheduled run did not
+    collect the source. No history, a lookup error, or a target date at or
+    before the last success (an explicit `--date` recovery) keeps the base.
     """
-    return CollectionWindow(
-        target_date=target_date,
-        lookback_days=getattr(adapter, "production_lookback_days", 0))
+    base = getattr(adapter, "production_lookback_days", 0)
+    if getattr(adapter, "production_catchup", False) is not True:
+        return CollectionWindow(target_date=target_date, lookback_days=base)
+
+    slug = getattr(adapter, "slug", None)
+    lookup = last_success_lookup or db.get_last_successful_collection_date
+    try:
+        last_success = lookup(slug)
+    except Exception as exc:
+        logger.warning("%s: last successful collection unreadable (%s); "
+                       "using the base window", slug, exc)
+        last_success = None
+    if last_success is None:
+        return CollectionWindow(target_date=target_date, lookback_days=base)
+
+    gap = (target_date - last_success).days
+    # The cap bounds the catch-up; it never shrinks a declared base window.
+    lookback = max(base, min(CATCHUP_MAX_LOOKBACK_DAYS, gap))
+    if lookback > base:
+        logger.info(
+            "%s: catch-up window %s..%s (last successful collection %s)",
+            slug, (target_date - timedelta(days=lookback)).isoformat(),
+            target_date.isoformat(), last_success.isoformat())
+    return CollectionWindow(target_date=target_date, lookback_days=lookback)
 
 
 def _store_atomic_batches(kw_passed: list, kw_rejected: list, run_id,

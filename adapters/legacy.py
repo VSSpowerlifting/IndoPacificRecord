@@ -87,6 +87,11 @@ class LegacyScraperAdapter(SourceAdapter):
         # Every scraper that declares nothing keeps the single-day window.
         self.production_lookback_days = int(
             getattr(self._scraper_class, "PRODUCTION_LOOKBACK_DAYS", 0))
+        # A scraper that can widen its window after a missed day declares it;
+        # `pipeline.production_window()` then derives the lookback from this
+        # source's last successful collection. Undeclared means unchanged.
+        self.production_catchup = (
+            getattr(self._scraper_class, "PRODUCTION_CATCHUP", False) is True)
 
     # ── construction ─────────────────────────────────────────────────────────
 

@@ -10,7 +10,9 @@ URL structure (verified May 2026):
 
 Date filtering is done via link text on listing pages, which include
 the publication datetime (e.g. "2026-05-07 06:00").  Since the article
-URL path carries no date, this is the most reliable same-day filter.
+URL path carries no date, this is the most reliable date filter. A scheduled
+run accepts every date in [target - lookback, target] (see
+`pipeline.production_window`); lookback is zero unless a day was missed.
 
 Article structure (verified May 2026):
   Title:  <h2> (no class, first h2 on page)
@@ -19,7 +21,7 @@ Article structure (verified May 2026):
 """
 
 import re
-from datetime import date
+from datetime import date, timedelta
 from typing import Optional
 from urllib.parse import urljoin
 
@@ -44,6 +46,9 @@ _SECTIONS: dict[str, str] = {
 
 _BASE = "http://www.81.cn"
 
+#: Hard ceiling on the listing-date window, whatever the caller asks for.
+MAX_LOOKBACK_DAYS = 7
+
 #: The class token both article templates put on the body container.
 _CONTENT_CLASS = "m-t-list"
 
@@ -66,13 +71,30 @@ def _is_content_container(value) -> bool:
 class PLADailyScraper(BaseScraper):
     """Scrapes articles from PLA Daily (81.cn) for a given target date."""
 
-    def __init__(self, target_date: Optional[date] = None) -> None:
+    #: Read by `adapters.legacy.LegacyScraperAdapter`. The scheduled run then
+    #: hands this scraper a lookback reaching back to its last successful
+    #: collection (capped), instead of exactly one listing date.
+    PRODUCTION_CATCHUP = True
+    ACCEPTS_LOOKBACK = True
+
+    def __init__(self, target_date: Optional[date] = None,
+                 lookback_days: int = 0) -> None:
         super().__init__("pla_daily", target_date=target_date)
+        self.lookback_days = min(MAX_LOOKBACK_DAYS, max(0, int(lookback_days)))
+        # url -> the listing date it was discovered under. Used only as the
+        # publication-date fallback for pages that carry no 发布 marker.
+        self._listing_dates: dict[str, date] = {}
+
+    def window_dates(self) -> list[date]:
+        """[target, target-1, ..., target-lookback], newest first."""
+        return [self.target_date - timedelta(days=i)
+                for i in range(self.lookback_days + 1)]
 
     # ── Listing pages ─────────────────────────────────────────────────────────
 
     def get_article_urls(self) -> list[str]:
-        today_str = self.target_date.strftime("%Y-%m-%d")  # e.g. "2026-05-07"
+        # e.g. [(date(2026, 5, 7), "2026-05-07")]; one entry unless widened.
+        window = [(d, d.strftime("%Y-%m-%d")) for d in self.window_dates()]
         seen: set[str] = set()
         ordered_urls: list[str] = []
 
@@ -90,16 +112,18 @@ class PLADailyScraper(BaseScraper):
                 full_url = urljoin(listing_url, href)
                 link_text = a.get_text()
 
-                if (
-                    _is_article_url(full_url)
-                    and today_str in link_text
-                    and full_url not in seen
-                ):
-                    seen.add(full_url)
-                    ordered_urls.append(full_url)
-                    count += 1
+                if not _is_article_url(full_url) or full_url in seen:
+                    continue
+                listed = next(
+                    (d for d, d_str in window if d_str in link_text), None)
+                if listed is None:
+                    continue
+                seen.add(full_url)
+                ordered_urls.append(full_url)
+                self._listing_dates[full_url] = listed
+                count += 1
 
-            self.logger.debug("Section %s: %d today's articles", label, count)
+            self.logger.debug("Section %s: %d articles in window", label, count)
 
         # Preserve section and on-page order, not Python set/hash iteration.
         # The caller stores and cap-selects fresh documents in discovery order.
@@ -117,7 +141,7 @@ class PLADailyScraper(BaseScraper):
             return None
 
         text  = self._extract_text(soup)
-        pub_date = self._extract_date(soup)
+        pub_date = self._extract_date(soup, url)
 
         return {
             "url":            url,
@@ -174,7 +198,8 @@ class PLADailyScraper(BaseScraper):
         ]
         return "\n".join(paragraphs)
 
-    def _extract_date(self, soup: BeautifulSoup) -> str:
+    def _extract_date(self, soup: BeautifulSoup,
+                      url: Optional[str] = None) -> str:
         # Primary: <div class="container artichle-info"> → <p> with "发布："
         info_div = soup.find("div", class_=lambda c: c and "artichle-info" in c)
         if info_div:
@@ -204,7 +229,13 @@ class PLADailyScraper(BaseScraper):
         # `self.target_date` is set in `BaseScraper.__init__` and already
         # defaults to today when no date was requested, so same-day behaviour
         # is byte-for-byte unchanged.
-        return self.target_date.isoformat()
+        #
+        # A page discovered under an earlier listing date in a catch-up window
+        # takes that listing date instead: stamping it with the run's target
+        # date would repeat the defect above for every multimedia item a
+        # missed day is recovered with. With no lookback the listing date IS
+        # the target date.
+        return self._listing_dates.get(url, self.target_date).isoformat()
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
