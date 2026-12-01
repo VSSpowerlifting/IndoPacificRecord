@@ -84,6 +84,7 @@ from core.korea_corpus_bridge import (  # noqa: E402,F401
     ENGLISH_STATUS_DEFINITIONS, ENGLISH_STATUS_LABELS, ENGLISH_WITHHELD_NOTE,
     publication_gate, publication_gate_detail, hidden_predicate)
 from core.mindef_permissions import mindef_metadata_label, source_link_approved  # noqa: E402
+from core.china_public_projection import body_withheld_notice as china_body_withheld_notice  # noqa: E402
 KOREA_MANIFEST = "desks/korea/manifest.json"
 
 TEMPLATES = Path(__file__).parent / "templates"
@@ -649,6 +650,17 @@ def load_corpus(db_path: Path) -> dict:
                 rec["summary_english"] = None
             else:
                 rec["title_english"] = english_title(rec)
+                # Publisher-restricted China families: the stored body is not
+                # rendered on any public surface (core.china_public_projection).
+                # A blank capture has no body to withhold; it stays an
+                # ordinary empty capture so it is disclosed and counted as one.
+                # (`recent` rows select no body at all and keep the flag.)
+                notice = china_body_withheld_notice(rec["source_slug"],
+                                                    rec.get("scraped_at"))
+                if notice and ("text_original" not in rec
+                               or (rec["text_original"] or "").strip()):
+                    rec["text_original"] = None
+                    rec["china_text_withheld"] = notice
             value_hash = rec.get("title_translation_value_sha256")
             if value_hash and rec["title_english"] and value_hash != hashlib.sha256(rec["title_english"].encode("utf-8")).hexdigest():
                 # The stored title was edited after this receipt. Preserve it
@@ -2082,7 +2094,10 @@ def corpus_guide_stats(corpus: list, run_days: list) -> dict:
         "withheld_original_titles": sum(
             1 for r in corpus if _blank(r.get("title_original"))
             and r.get("vietnam", {}).get("permissions", {}).get("public_title_display") is False),
-        "empty_text": sum(1 for r in corpus if _blank(r.get("text_original"))),
+        # A body withheld from the public site is held, not an empty capture
+        # (only a non-blank stored body is ever withheld).
+        "empty_text": sum(1 for r in corpus if _blank(r.get("text_original"))
+                          and not r.get("china_text_withheld")),
         "prompt_version_missing": sum(1 for r in analyzed
                                       if _blank(r.get("prompt_version"))),
         "top_institution": top_institution,
