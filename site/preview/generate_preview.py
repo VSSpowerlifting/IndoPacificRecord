@@ -652,9 +652,13 @@ def load_corpus(db_path: Path) -> dict:
                 rec["title_english"] = english_title(rec)
                 # Publisher-restricted China families: the stored body is not
                 # rendered on any public surface (core.china_public_projection).
+                # A blank capture has no body to withhold; it stays an
+                # ordinary empty capture so it is disclosed and counted as one.
+                # (`recent` rows select no body at all and keep the flag.)
                 notice = china_body_withheld_notice(rec["source_slug"],
                                                     rec.get("scraped_at"))
-                if notice:
+                if notice and ("text_original" not in rec
+                               or (rec["text_original"] or "").strip()):
                     rec["text_original"] = None
                     rec["china_text_withheld"] = notice
             value_hash = rec.get("title_translation_value_sha256")
@@ -2090,7 +2094,8 @@ def corpus_guide_stats(corpus: list, run_days: list) -> dict:
         "withheld_original_titles": sum(
             1 for r in corpus if _blank(r.get("title_original"))
             and r.get("vietnam", {}).get("permissions", {}).get("public_title_display") is False),
-        # A body withheld from the public site is held, not an empty capture.
+        # A body withheld from the public site is held, not an empty capture
+        # (only a non-blank stored body is ever withheld).
         "empty_text": sum(1 for r in corpus if _blank(r.get("text_original"))
                           and not r.get("china_text_withheld")),
         "prompt_version_missing": sum(1 for r in analyzed

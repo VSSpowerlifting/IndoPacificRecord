@@ -30,6 +30,15 @@ AFTER = "2026-12-02 03:00:00"     # first stored after the cutover
 BEFORE = "2026-12-01 23:59:59"    # first stored before it
 
 
+def _stored_bodies(db):
+    """Record id -> the body as stored in SQLite, read independently of the loader."""
+    con = sqlite3.connect(db)
+    try:
+        return dict(con.execute("SELECT id, text_original FROM articles"))
+    finally:
+        con.close()
+
+
 class NoticeRule(unittest.TestCase):
 
     def test_restricted_families_are_exactly_the_three_with_explicit_notices(self):
@@ -69,12 +78,15 @@ class NoticeRule(unittest.TestCase):
         shutil.copy(TRACKED_DB, copy)
         try:
             corpus = gp.load_corpus(copy)["corpus"]
+            stored = _stored_bodies(copy)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         checked = 0
         for rec in corpus:
             expected = cpp.body_withheld_notice(rec["source_slug"],
                                                 rec.get("scraped_at"))
+            if not (stored[rec["id"]] or "").strip():
+                expected = None   # a blank capture has no body to withhold
             if rec["source_slug"] in cpp.RESTRICTED_FAMILIES:
                 checked += 1
             self.assertEqual(rec.get("china_text_withheld"), expected,
@@ -124,6 +136,13 @@ class RenderedSite(unittest.TestCase):
         con.execute("UPDATE articles SET text_original=?, scraped_at=? "
                     "WHERE id=?", (sentinel + " body text.", AFTER, rec_id))
         cls.kept["china_mil_online_after_cutover"] = (rec_id, sentinel)
+        # A restricted-family capture stored after the cutover with an empty
+        # body: nothing to withhold, so it must stay a disclosed, counted
+        # empty capture rather than read as a publisher hold.
+        rec_id, url, digest = latest("mod_china", offset=1)
+        con.execute("UPDATE articles SET text_original='', scraped_at=? "
+                    "WHERE id=?", (AFTER, rec_id))
+        cls.blank_after_cutover = rec_id
         con.commit()
         con.close()
 
@@ -132,6 +151,7 @@ class RenderedSite(unittest.TestCase):
         cls.out = cls.tmp / "build"
         gp.build(cls.out, "Test Title", db, snapshot=snapshot)
         cls.db = db
+        cls.data = gp.load_corpus(db)
 
     @classmethod
     def tearDownClass(cls):
@@ -159,6 +179,47 @@ class RenderedSite(unittest.TestCase):
                               html.replace("&#39;", "'"))
                 self.assertIn('href="%s"' % url.replace("&", "&amp;"), html)
                 self.assertIn("Record %d" % rec_id, html)
+                # A held body is not presented as an empty or stored capture.
+                self.assertNotIn("Original text is unavailable", html)
+                self.assertNotIn("Stored source text", html)
+                self.assertNotIn('class="original-text"', html)
+
+    def test_blank_post_cutover_capture_stays_a_disclosed_empty_capture(self):
+        rec_id = self.blank_after_cutover
+        rec = next(r for r in self.data["corpus"] if r["id"] == rec_id)
+        self.assertIsNone(rec.get("china_text_withheld"))
+        self.assertFalse(rec["has_text"])
+        html = self.page(rec_id)
+        self.assertNotIn("data-china-text-withheld", html)
+        self.assertIn('<h2 id="record-text">Stored source text</h2>', html)
+        self.assertIn("Original text is unavailable in this stored record.",
+                      html)
+
+    def test_empty_capture_count_follows_the_stored_bodies(self):
+        """Restricted rows count as empty exactly when SQLite holds no body.
+
+        Derived from the stored bodies, not from the projected
+        ``text_original`` the generator itself counts.
+        """
+        stored = _stored_bodies(self.db)
+        restricted = [r for r in self.data["corpus"]
+                      if r["source_slug"] in cpp.RESTRICTED_FAMILIES]
+        self.assertTrue(any(r.get("china_text_withheld") for r in restricted))
+        for rec in restricted:
+            counted = (not (rec.get("text_original") or "").strip()
+                       and not rec.get("china_text_withheld"))
+            with self.subTest(id=rec["id"]):
+                self.assertEqual(counted,
+                                 not (stored[rec["id"]] or "").strip())
+        stats = gp.corpus_guide_stats(self.data["corpus"],
+                                      self.data["run_days"])
+        others = sum(1 for r in self.data["corpus"]
+                     if r["source_slug"] not in cpp.RESTRICTED_FAMILIES
+                     and not (r.get("text_original") or "").strip())
+        blank_restricted = sum(1 for r in restricted
+                               if not (stored[r["id"]] or "").strip())
+        self.assertGreaterEqual(blank_restricted, 1)
+        self.assertEqual(stats["empty_text"], others + blank_restricted)
 
     def test_stored_rows_ids_urls_and_hashes_are_unchanged(self):
         con = sqlite3.connect(self.db)

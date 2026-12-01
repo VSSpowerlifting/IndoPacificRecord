@@ -24,6 +24,9 @@ Scope and limits, stated plainly:
   permission for Global Times on 11 November 2026. ``china_mil_online`` is
   not listed: its site shows only a general rights reservation, and whether
   that suffices is a founder decision.
+* A blank stored body has nothing to withhold. The site loader projects only
+  a non-blank body, so an empty capture is still disclosed and counted as an
+  empty capture rather than presented as a publisher hold.
 * No collection, model input, retention or spending behaviour changes here.
 """
 from __future__ import annotations
