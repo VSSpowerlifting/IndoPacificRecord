@@ -129,9 +129,18 @@ class TestIsolation(RunnerCase):
                        adapter=make_adapter(ALL_FEEDS))
 
     def test_it_writes_only_inside_the_state_directory(self):
-        before = {p for p in ROOT.rglob("*") if ".git" not in p.parts}
+        # Interpreter bytecode caches are excluded: the offline suite runs
+        # four worker processes against the same checkout, and any of them
+        # may write scripts/__pycache__/*.pyc while this snapshot is open
+        # (Daily 46589551875: japan_jcg_links.cpython-39.pyc). Those files
+        # are written by Python's import system, not by the runner. Every
+        # other path in the repository is still compared exactly.
+        def tree():
+            return {p for p in ROOT.rglob("*")
+                    if ".git" not in p.parts and "__pycache__" not in p.parts}
+        before = tree()
         self.go()
-        after = {p for p in ROOT.rglob("*") if ".git" not in p.parts}
+        after = tree()
         self.assertEqual(before, after,
                          "the runner created or removed a path in the repo")
 
