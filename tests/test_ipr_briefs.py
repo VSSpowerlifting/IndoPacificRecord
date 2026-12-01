@@ -18,7 +18,6 @@ verbatim from published sidecars, so no Chinese text is composed here.
 from __future__ import annotations
 
 import contextlib
-import html
 import io
 import json
 import re
@@ -43,6 +42,7 @@ from core.edition_identity import (                               # noqa: E402
     LAST_HISTORICAL_ISSUE, LAST_PREDECESSOR_ISSUE, SERIES_NAME,
     IdentityError, brief_identity_fields, is_brief, resolve_identity)
 from scripts import author_brief                                  # noqa: E402
+from tests.rendered_text import assert_rendered                   # noqa: E402
 
 POSTS = REPO_ROOT / "output" / "the-pla-watch" / "posts"
 FEED = REPO_ROOT / "output" / "the-pla-watch" / "feed.xml"
@@ -161,10 +161,9 @@ class TestExistingIssuesKeepWhatTheyWerePublishedAs(unittest.TestCase):
                 # The published page still carries the stored title verbatim
                 # and the series it was published as. (No. 2's title has no
                 # series prefix; the attribution is on the page, not the key.)
-                page = html.unescape((POSTS / (stem + ".html"))
-                                     .read_text(encoding="utf-8"))
-                self.assertIn(sidecar["title"], page)
-                self.assertIn(SERIES_NAME, page)
+                page = (POSTS / (stem + ".html")).read_text(encoding="utf-8")
+                assert_rendered(self, sidecar["title"], page)
+                assert_rendered(self, SERIES_NAME, page)
 
     def test_the_publisher_boundary_is_unchanged(self):
         for stem, sidecar in self.sidecars.items():

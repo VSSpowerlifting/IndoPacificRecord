@@ -11,6 +11,7 @@ from unittest import mock
 from core import timelines as t
 from scripts import validate_output
 from tests.test_timelines import approve_fixture, pilot_without_mindef_evidence
+from tests.rendered_text import assert_not_rendered
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'site/preview'))
@@ -142,7 +143,8 @@ class TimelineRendering(unittest.TestCase):
     def test_references_only_public_page_omits_publisher_text_and_local_body_links(self):
         from bs4 import BeautifulSoup
         sc = json.loads(self.pilot.read_text())
-        doc = BeautifulSoup(self.detail(self.approved).read_text(), 'html.parser')
+        approved_html = self.detail(self.approved).read_text()
+        doc = BeautifulSoup(approved_html, 'html.parser')
         private = BeautifulSoup(self.detail().read_text(), 'html.parser')
         self.assertFalse(doc.select('blockquote,.tl-original,.tl-translation,a[href*="record/"]'))
         self.assertTrue(private.select('blockquote,.tl-original,a[href*="record/"]'))
@@ -151,6 +153,7 @@ class TimelineRendering(unittest.TestCase):
                 self.assertIsNotNone(doc.select_one('#source-%s' % ev['record_id']))
                 self.assertIsNotNone(doc.find('a', href=ev['url']))
                 self.assertNotIn(ev['excerpt'], doc.get_text())
+                assert_not_rendered(self, ev['excerpt'], approved_html)
         text = self.detail(self.approved).read_text()
         path = self.detail(self.approved)
         from core.brief_collection import load_briefs, brief_entry

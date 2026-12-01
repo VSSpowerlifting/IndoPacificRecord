@@ -9,6 +9,7 @@ from pathlib import Path
 
 from scripts.build_indonesia_site_review import render_private
 from scripts.preview_indonesia_reference_pilot import load
+from tests.rendered_text import assert_rendered
 
 
 class IndonesiaSiteEquivalentReview(unittest.TestCase):
@@ -35,8 +36,8 @@ class IndonesiaSiteEquivalentReview(unittest.TestCase):
         self.assertNotIn("<script src=\"desk-references.js\"", html)
         self.assertEqual(html.count('target="_blank"'), len(expected))
         for row in expected:
-            self.assertIn(row["source_url"], html)
-            self.assertIn(row["title_original"], html)
+            assert_rendered(self, row["source_url"], html)
+            assert_rendered(self, row["title_original"], html)
         receipt = json.loads((page.parent / "PRIVATE_HOLD_RECEIPT.json").read_text())
         self.assertFalse(receipt["human_review_approved"])
         self.assertFalse(receipt["rights_reuse_approved"])

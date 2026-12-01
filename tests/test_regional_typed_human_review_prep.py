@@ -16,6 +16,7 @@ from core.regional_typed_human_review_prep import (
 from core.regional_typed_research_holds import canonical
 from scripts.regional_typed_human_review_prep import main, save_private
 from tests.test_regional_typed_research_holds import fixture
+from tests.rendered_text import assert_not_rendered
 
 
 class TypedHumanReviewPreparationTests(unittest.TestCase):
@@ -57,7 +58,8 @@ class TypedHumanReviewPreparationTests(unittest.TestCase):
         for row in rows:
             self.assertIn(row["source_url"], out)
             self.assertIn(row["title_original"], out)
-            self.assertNotIn(row["summary"], out)
+            assert_not_rendered(self, row["summary"], out)
+            self.assertNotIn(json.dumps(row["summary"], ensure_ascii=False)[1:-1], out)
             for caveat in row["caveats"]:
                 self.assertNotIn(caveat, out)
         self.assertNotIn("text_original", out)

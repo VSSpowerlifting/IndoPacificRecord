@@ -12,6 +12,18 @@ The timeout is intentionally a **failure**, not a successful no-op or silent fal
 
 It does **not** adjust the five Daily schedule windows, the `daily-update` concurrency policy, model/analysis cap, sources, traffic, archive DB, or billing cost. The change limits a recurrence of one known stall; it does not prove APT mirror reliability or identify the person/system that ultimately cancelled October 7's job.
 
+## Update — 1 December 2026: same install as PR CI
+
+The step now runs `playwright install chromium` without `--with-deps`, the
+command PR offline checks already use since the 11 November apt mirror DNS
+failure. The apt path was the stall surface on 7 October, and it also installed
+native packages PR CI never had, so the two runners could never share a
+qualification identity. The 15-minute timeout, scheduling guard and position
+before migrations are unchanged. A new `Verify Chromium launches` step, identical
+to PR CI's, follows immediately and fails the run on a missing shared library
+or broken download, before migrations, collection or spending. Production
+rendering does not drive a browser.
+
 ## Verification
 
 ```sh

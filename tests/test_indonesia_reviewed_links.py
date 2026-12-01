@@ -13,6 +13,7 @@ from core.reviewed_source_links import (
     INDONESIA_SCHEMA, ReviewedLinkError, load_public_desk_references,
     load_reviewed_links,
 )
+from tests.rendered_text import assert_rendered
 
 
 def fixture():
@@ -139,8 +140,8 @@ class IndonesiaPublicLinkGate(unittest.TestCase):
         html = (destination / "indonesia.html").read_text(encoding="utf-8")
         self.assertIn('data-reference-list', html)
         self.assertIn('lang="id"', html)
-        self.assertIn(approved_fixture["source_url"], html)
-        self.assertIn(approved_fixture["title_original"], html)
+        assert_rendered(self, approved_fixture["source_url"], html)
+        assert_rendered(self, approved_fixture["title_original"], html)
         # Shadow collection may exist, but no record has entered the public corpus.
         self.assertIn("Corpus records</dt><dd>Not admitted", html)
         self.assertNotIn("Records</dt><dd>None collected", html)

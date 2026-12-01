@@ -278,17 +278,26 @@ class TestRosterMatchesConfiguration(DeskCase):
     def test_singapore_record_membership_matches_the_promotion(self):
         """
         Pins the exact promotion this activation preserves: 57 promoted
-        records (the closed one-off batch, identified by carrying no
-        scrape_run_id) under the desk's declared source identity, both
+        records (the closed one-off batch, identified by its own
+        shadow_promotions ledger rows, each still present as an article with
+        no scrape_run_id) under the desk's declared source identity, both
         charset-damaged records held out, and the three named news releases
         present. Records the scheduled daily run has collected since carry a
         run id and grow the desk's total; they neither join nor alter the
-        promoted batch, so the total is not pinned.
+        promoted batch, so the total is not pinned. A missing run id alone is
+        not the batch: manual or custody admissions also write none.
         """
         with self.db() as con:
+            batch = con.execute(
+                "SELECT COUNT(*) FROM shadow_promotions "
+                "WHERE source_slug = 'sg_mindef_releases' "
+                "  AND promoted_at = '2026-09-22T03:29:33+00:00'").fetchone()[0]
             promoted = con.execute(
                 "SELECT COUNT(*) FROM articles a "
                 "JOIN sources s ON a.source_id = s.id "
+                "JOIN shadow_promotions sp ON sp.url = a.url "
+                "  AND sp.source_slug = 'sg_mindef_releases' "
+                "  AND sp.promoted_at = '2026-09-22T03:29:33+00:00' "
                 "WHERE s.slug = 'sg_mindef_releases' "
                 "  AND a.scrape_run_id IS NULL").fetchone()[0]
             count = con.execute(
@@ -312,6 +321,7 @@ class TestRosterMatchesConfiguration(DeskCase):
                     "JOIN sources s ON a.source_id = s.id "
                     "WHERE s.slug = 'sg_mindef_releases' "
                     "  AND a.url LIKE ?", ("%/" + token + "/",)).fetchone()[0]
+        self.assertEqual(batch, 57)
         self.assertEqual(promoted, 57)
         self.assertGreaterEqual(count, promoted)
         self.assertEqual(desk_ids, {"singapore"})

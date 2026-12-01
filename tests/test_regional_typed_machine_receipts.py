@@ -18,6 +18,7 @@ from scripts.prepare_vietnam_briefs_evidence import canonical_json
 from tests.test_japan_sunday_source_attestation import approved_snapshot
 from tests.test_regional_typed_research_holds import fixture
 from tests.test_vietnam_briefs_evidence_feeder import queue as fake_queue, NOTES
+from tests.rendered_text import assert_not_rendered
 
 WEEK = "2026-10-10"
 OCT5 = "46f6a0e59e25b03868bf7ad600963d6921ee5124"
@@ -84,7 +85,8 @@ class RegionalMachineReceiptTests(unittest.TestCase):
         data = json.dumps(report, ensure_ascii=False)
         for item in raw:
             self.assertNotIn(item["source_url"], data)
-            self.assertNotIn(item["summary"], data)
+            assert_not_rendered(self, item["summary"], data)
+            self.assertNotIn(json.dumps(item["summary"], ensure_ascii=False)[1:-1], data)
             self.assertNotIn(item["title_original"], data)
 
     def test_japan_checked_historical_extraction_not_pdf_bytes_or_rights(self):
@@ -212,7 +214,8 @@ class RegionalMachineReceiptTests(unittest.TestCase):
             packed = json.dumps(receipt, ensure_ascii=False)
             for row in original:
                 self.assertNotIn(row["source_url"], packed)
-                self.assertNotIn(row["summary"], packed)
+                assert_not_rendered(self, row["summary"], packed)
+                self.assertNotIn(json.dumps(row["summary"], ensure_ascii=False)[1:-1], packed)
             with self.assertRaises(SystemExit):
                 audit_command(args)  # Exclusive mode refuses overwrite.
 

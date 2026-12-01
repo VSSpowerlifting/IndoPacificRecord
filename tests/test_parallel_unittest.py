@@ -197,8 +197,10 @@ class TestEditorialLane(unittest.TestCase):
     READS_EDITORIAL_INPUT = re.compile(
         r'"briefs"|briefs/|staff\.json|catalogue/admissions|admissions\.json'
         r'|editorial/manifest|docs/evidence|BRIEFS_DIR|catalogue/media|assets/editorial')
-    # Lane-selection tests name editorial paths as literals but read none.
-    NOT_READERS = {"tests.test_parallel_unittest", "tests.test_pr_ci_scope"}
+    # Lane-selection and path-classifier tests name editorial paths as
+    # literals (synthetic paths in a scratch repository) but read none.
+    NOT_READERS = {"tests.test_parallel_unittest", "tests.test_pr_ci_scope",
+                   "tests.test_code_qualification"}
 
     def test_every_editorial_input_reader_is_in_the_lane(self):
         readers = [

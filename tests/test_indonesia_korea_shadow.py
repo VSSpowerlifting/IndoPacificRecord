@@ -25,6 +25,7 @@ from scraper.sources import desk_shadow_http as http
 from scraper.sources.id_kemhan import KemhanAdapter, LISTING as ID_LISTING, article_url as id_url
 from scraper.sources.kr_policy_briefing import KoreaPolicyAdapter, LISTING as KR_LISTING, article_url as kr_url, hwpx_text
 from scraper.sources.kr_policy_briefing import MULTIPLE_HWPX_ATTACHMENTS, MultipleHwpxAttachments
+from scraper.sources.kr_policy_briefing import NO_HWPX_ATTACHMENT, NoHwpxAttachment
 from scripts import shadow_collect_desk as runner
 from scripts import review_desk_shadow as reviewer
 from scripts import watch_korea_shadow_slots as watch
@@ -147,6 +148,68 @@ def two_hwpx(page, file_id="198599999", title=None, labels=True):
     block.insert_after(second)
     if title is not None:
         soup.select_one(".view_title h1").string = title
+    return str(soup).encode()
+
+
+def pdf_zip_only(page, file_id="198599998", title=None, links=True):
+    """A real release page whose attachments are a PDF and a ZIP, no HWPX.
+
+    Mirrors the observed 156791056 / 156791221 pattern (``..._게시.pdf`` beside
+    a ``....zip`` photo archive) with synthetic labels on public fixture
+    markup; no private capture is used. ``links=False`` removes every
+    download link instead, leaving a page that publishes no attachment.
+    """
+    soup = BeautifulSoup(page, "html.parser")
+    anchor = soup.select('a[href*="/common/download.do"]')[0]
+    block = anchor.find_parent("p")
+    if not links:
+        for link in soup.select('a[href*="/common/download.do"]'):
+            link.decompose()
+        return str(soup).encode()
+    original = parse_qs(urlsplit(anchor["href"]).query)["fileId"][0]
+    for text in block.find_all(string=lambda s: s.strip().endswith(".hwpx")):
+        text.replace_with("synthetic release_게시.pdf")
+    second = copy.copy(block)
+    for link in second.select("a[href]"):
+        link["href"] = link["href"].replace("fileId=" + original, "fileId=" + file_id)
+    for text in second.find_all(string=lambda s: s.strip().endswith(".pdf")):
+        text.replace_with("synthetic release photos.zip")
+    block.insert_after(second)
+    if title is not None:
+        soup.select_one(".view_title h1").string = title
+    return str(soup).encode()
+
+
+def download_links(page):
+    """Each distinct download link the page publishes, in page order."""
+    soup = BeautifulSoup(page, "html.parser")
+    return list(dict.fromkeys("https://www.korea.kr" + a["href"]
+                              for a in soup.select('a[href*="/common/download.do"]')))
+
+
+def relabel(page, text):
+    """Replace the first download anchor's file name (keeping its icon).
+
+    ``text=""`` leaves only the icon, as lost or changed markup would.
+    """
+    soup = BeautifulSoup(page, "html.parser")
+    anchor = soup.select('a[href*="/common/download.do"]')[0]
+    names = [t for t in anchor.find_all(string=True) if t.strip()]
+    assert len(names) == 1, names
+    if text:
+        names[0].replace_with(text)
+    else:
+        names[0].extract()
+    return str(soup).encode()
+
+
+def generic_button_first(page):
+    """Move the first generic '내려받기' button before its file-name anchor."""
+    soup = BeautifulSoup(page, "html.parser")
+    anchor = soup.select('a[href*="/common/download.do"]')[0]
+    button = soup.select_one("a.down")
+    assert button["href"] == anchor["href"] and button.get_text(strip=True) == "내려받기"
+    anchor.insert_before(button.extract())
     return str(soup).encode()
 
 
@@ -346,7 +409,63 @@ class Korea(Case):
             a.metadata(two_hwpx(page, file_id="x1").decode(), url)
         self.assertNotIsInstance(bad.exception, MultipleHwpxAttachments)
         with self.assertRaisesRegex(ValueError, "exactly one published HWPX attachment required"):
-            a.metadata(two_hwpx(page, labels=False).decode(), url)
+            a.metadata(pdf_zip_only(page, links=False).decode(), url)
+
+    def test_release_with_no_hwpx_attachment_is_reported_never_read(self):
+        a, _ = adapter("korea")
+        row = next(r for r in ROWS if r.get("capture") == "korea-article-2.bin")
+        url, page = kr_url(row["url"]), fixture("korea-article-2.bin")
+        single = a.metadata(page.decode(), url)
+        other = pdf_zip_only(page)
+        with self.assertRaises(NoHwpxAttachment) as caught:
+            a.metadata(other.decode(), url)
+        missing = caught.exception
+        self.assertIsInstance(missing, ValueError)
+        self.assertNotIsInstance(missing, MultipleHwpxAttachments)
+        self.assertEqual((missing.title, missing.published), single[:2])
+        self.assertEqual([link for link, _ in missing.links], download_links(other))
+        self.assertEqual([label for _, label in missing.links],
+                         ["synthetic release_게시.pdf", "synthetic release photos.zip"])
+        self.assertIn("no published HWPX attachment", str(missing))
+        # Every observed link must still meet the document contract.
+        with self.assertRaisesRegex(ValueError, "unexpected document link") as bad:
+            a.metadata(pdf_zip_only(page, file_id="x1").decode(), url)
+        self.assertNotIsInstance(bad.exception, NoHwpxAttachment)
+        # A page with no download link at all keeps the original refusal.
+        with self.assertRaisesRegex(ValueError, "exactly one published HWPX attachment required") as gone:
+            a.metadata(pdf_zip_only(page, links=False).decode(), url)
+        self.assertNotIsInstance(gone.exception, NoHwpxAttachment)
+
+    def test_no_hwpx_hold_needs_every_label_to_name_another_format(self):
+        a, _ = adapter("korea")
+        row = next(r for r in ROWS if r.get("capture") == "korea-article-2.bin")
+        url, page = kr_url(row["url"]), fixture("korea-article-2.bin")
+        hwpx_name = next(t.strip() for t in BeautifulSoup(page, "html.parser").find_all(string=True)
+                         if t.strip().endswith(".hwpx"))
+        refused = "download link label names no recognised non-HWPX format"
+        # A label that names no recognised format does not prove the page
+        # publishes zero HWPX files: the release fails the batch, never held.
+        for name, changed in (
+            ("size-suffixed HWPX name", relabel(page, hwpx_name + " (35KB)")),
+            ("icon only, empty label", relabel(page, "")),
+            ("digit-only suffix", relabel(page, "synthetic release 2026.12.01")),
+            ("unrecognised extension", relabel(page, "synthetic release.hwpx1")),
+            ("generic button first on a PDF/ZIP page", generic_button_first(pdf_zip_only(page))),
+            ("one empty label beside a PDF", relabel(pdf_zip_only(page), "")),
+        ):
+            with self.subTest(name):
+                with self.assertRaisesRegex(ValueError, refused) as caught:
+                    a.metadata(changed.decode(), url)
+                self.assertNotIsInstance(caught.exception, NoHwpxAttachment)
+                self.assertNotIsInstance(caught.exception, MultipleHwpxAttachments)
+        # The generic button never hides a real HWPX file name.
+        self.assertEqual(a.metadata(generic_button_first(page).decode(), url),
+                         a.metadata(page.decode(), url))
+        # An HWP-only page is a hold: the format is recorded, nothing requested.
+        with self.assertRaises(NoHwpxAttachment) as hwp:
+            a.metadata(relabel(page, "synthetic release_게시.hwp").decode(), url)
+        self.assertEqual([label for _, label in hwp.exception.links],
+                         ["synthetic release_게시.hwp"])
 
     def test_real_empty_search_is_healthy_without_a_pagination_block(self):
         a, _ = adapter("korea")
@@ -1068,8 +1187,16 @@ class Runner(Case):
              two_hwpx(held_page, file_id="x1"), "unexpected document link"),
             ("two HWPX links on a page that disagrees with the listing",
              two_hwpx(held_page, title="다른 제목"), "release metadata disagrees with listing"),
-            ("no HWPX attachment at all", two_hwpx(held_page, labels=False),
+            ("no download link at all", pdf_zip_only(held_page, links=False),
              "exactly one published HWPX attachment required; other formats unmeasured"),
+            ("PDF/ZIP links on a page that disagrees with the listing",
+             pdf_zip_only(held_page, title="다른 제목"), "release metadata disagrees with listing"),
+            ("PDF/ZIP links, one breaking the document contract",
+             pdf_zip_only(held_page, file_id="x1"), "unexpected document link"),
+            ("size-suffixed HWPX label", relabel(held_page, "synthetic_게시.hwpx (35KB)"),
+             "download link label names no recognised non-HWPX format; HWPX absence unproven"),
+            ("icon-only download link", relabel(held_page, ""),
+             "download link label names no recognised non-HWPX format; HWPX absence unproven"),
         ):
             with self.subTest(label), tempfile.TemporaryDirectory() as folder:
                 self.state = Path(folder) / "state"
@@ -1158,7 +1285,222 @@ class Runner(Case):
         self.assertEqual((entry["attachment_holds"], entry["failures"]), (1, []))
         self.assertEqual(entry["attachment_hold_items"][0]["source_identity"], "korea-policy:1")
         self.assertEqual(entry["error_detail"], "only held releases remained; no corpus write")
-        self.assertEqual(runner.ATTACHMENT_HOLD_REASONS, frozenset((MULTIPLE_HWPX_ATTACHMENTS,)))
+        self.assertEqual(runner.ATTACHMENT_HOLD_REASONS,
+                         frozenset((MULTIPLE_HWPX_ATTACHMENTS, NO_HWPX_ATTACHMENT)))
+
+    # --- No published HWPX attachment (observed: newsId=156791056, 156791221) ---
+
+    def test_mnd_release_with_no_hwpx_attachment_is_held_and_the_rest_is_stored(self):
+        (kept, kept_document, _), (held, _, held_page) = korea_pair()
+        page = pdf_zip_only(held_page)
+        links = download_links(page)
+        self.assertEqual(len(links), 2)
+        entry, session = self.korea("nohwpx-1", {held: Response(held, page)})
+        self.assertEqual((entry["result"], entry["health"]), (st.OK, "ok"))
+        self.assertNotIn("error_detail", entry)
+        self.assertEqual([entry[k] for k in ("selected", "retrieved", "extracted", "inserted",
+                                             "duplicates", "attachment_holds", "stored_total")],
+                         [2, 1, 1, 1, 0, 1, 1])
+        self.assertEqual(entry["failures"], [])
+        self.assertEqual([entry[k] for k in ("fetch_failures", "extraction_failures",
+                                             "access_failures")], [0, 0, 0])
+        item, = entry["attachment_hold_items"]
+        self.assertRegex(item.pop("published_date"), r"\A2026-10-0[2-6]\Z")
+        self.assertEqual(item, {
+            "url": held, "component": "hwpx_attachment",
+            "status": st.EXTRACTION_FAILURE, "hold_reason": NO_HWPX_ATTACHMENT,
+            "detail": "no published HWPX attachment; 2 other download link(s) "
+                      "not requested (formats unmeasured)",
+            "source_identity": "korea-policy:" + parse_qs(urlsplit(held).query)["newsId"][0],
+            "article_capture_sha256": hashlib.sha256(page).hexdigest(),
+            "run_id": "nohwpx-1",
+            "observed_download_urls": links,
+            "observed_download_labels": ["synthetic release_게시.pdf",
+                                         "synthetic release photos.zip"],
+            "observed_download_formats": ["pdf", "zip"],
+            "attachments_requested": False, "body_stored": False})
+        # No observed link was requested; only the complete release is stored.
+        called = [url for _, url, _ in session.calls]
+        self.assertEqual(called.count(kept_document), 1)
+        self.assertEqual(called.count(held), 1)
+        for link in links:
+            self.assertNotIn(link, called)
+        self.assertEqual(self.stored_urls(), [kept])
+        with sqlite3.connect(self.state / "shadow.db") as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM shadow_records WHERE url=?",
+                                        (held,)).fetchone()[0], 0)
+        self.assertTrue((self.state / "clock.json").exists())
+        ledger, = (self.state / "ledger").glob("*.json")
+        receipt = json.loads(ledger.read_text())
+        self.assertEqual(receipt["attachment_hold_items"][0]["hold_reason"], NO_HWPX_ATTACHMENT)
+        self.assertEqual(watch.attachment_holds(receipt), (1, {held}))
+        report = reviewer.review(self.state, "korea", Path(self.tmp.name) / "packet", TARGET)
+        self.assertTrue(any(f.endswith("attempt: nohwpx-1") for f in report["findings"]))
+        # Once the release publishes its HWPX it is stored normally.
+        later, _ = self.korea("nohwpx-2")
+        self.assertEqual((later["result"], later["inserted"], later["duplicates"],
+                          later["attachment_holds"]), (st.OK, 1, 1, 0))
+        self.assertEqual(self.stored_urls(), sorted([kept, held]))
+
+    def test_mnd_batch_of_only_no_hwpx_releases_fails_before_any_custody(self):
+        (first, _, first_page), (second, _, second_page) = korea_pair()
+        entry, _ = self.korea("nohwpx-only", {first: Response(first, pdf_zip_only(first_page)),
+                                              second: Response(second, pdf_zip_only(second_page))})
+        self.assertEqual((entry["result"], entry["health"]), (st.EXTRACTION_FAILURE, "fail"))
+        self.assertEqual(entry["error_detail"], "only held releases remained; no corpus write")
+        self.assertEqual([entry[k] for k in ("selected", "retrieved", "inserted",
+                                             "attachment_holds")], [2, 0, 0, 2])
+        self.assertEqual(entry["failures"], [])
+        self.assertFalse((self.state / "shadow.db").exists())
+        self.assertFalse((self.state / "clock.json").exists())
+
+    def test_mnd_no_hwpx_hold_never_rescues_a_batch_with_any_other_failure(self):
+        (_, kept_document, _), (held, _, held_page) = korea_pair()
+        page = pdf_zip_only(held_page)
+        for label, mutations, status, counter in (
+            ("sibling integrity failure",
+             {kept_document: Response(kept_document, b"not a zip archive",
+                                      ctype="application/x-download")},
+             st.EXTRACTION_FAILURE, "extraction_failures"),
+            ("sibling transient transport failure after its one retry",
+             {kept_document: requests.ConnectionError("reset")},
+             st.FETCH_FAILURE, "fetch_failures"),
+            ("sibling unreadable attachment",
+             {kept_document: Response(kept_document, b"<html>unavailable</html>")},
+             st.UNEXPECTED_CONTENT_TYPE, "fetch_failures"),
+        ):
+            with self.subTest(label), tempfile.TemporaryDirectory() as folder:
+                self.state = Path(folder) / "state"
+                entry, _ = self.korea("nohwpx-mixed", dict(mutations, **{held: Response(held, page)}))
+                self.assertEqual((entry["result"], entry["health"]), (status, "fail"))
+                self.assertEqual(entry["error_detail"], "incomplete batch; no corpus write")
+                self.assertEqual((entry[counter], len(entry["failures"])), (1, 1))
+                self.assertEqual(entry["attachment_holds"], 1)
+                self.assertEqual(entry["inserted"], 0)
+                self.assertFalse((self.state / "shadow.db").exists())
+                self.assertFalse((self.state / "clock.json").exists())
+
+    def test_mnd_no_hwpx_release_already_in_custody_is_never_held(self):
+        (_, _, _), (held, _, held_page) = korea_pair()
+        first, _ = self.korea("clean-1")
+        self.assertEqual((first["result"], first["inserted"]), (st.OK, 2))
+        before = (self.state / "shadow.db").read_bytes()
+        entry, _ = self.korea("nohwpx-2", {held: Response(held, pdf_zip_only(held_page))})
+        self.assertEqual((entry["result"], entry["health"]), (st.EXTRACTION_FAILURE, "fail"))
+        self.assertEqual(entry["error_detail"], "incomplete batch; no corpus write")
+        self.assertEqual((entry["attachment_holds"], entry["extraction_failures"]), (0, 1))
+        self.assertEqual((self.state / "shadow.db").read_bytes(), before)
+
+    def test_mnd_multi_and_no_hwpx_holds_are_unchanged_together(self):
+        (first, _, first_page), (second, _, second_page) = korea_pair()
+        entry, _ = self.korea("both-kinds", {first: Response(first, two_hwpx(first_page)),
+                                             second: Response(second, pdf_zip_only(second_page))})
+        self.assertEqual((entry["health"], entry["attachment_holds"], entry["failures"]),
+                         ("fail", 2, []))
+        self.assertEqual(sorted(i["hold_reason"] for i in entry["attachment_hold_items"]),
+                         sorted([MULTIPLE_HWPX_ATTACHMENTS, NO_HWPX_ATTACHMENT]))
+        multi = next(i for i in entry["attachment_hold_items"]
+                     if i["hold_reason"] == MULTIPLE_HWPX_ATTACHMENTS)
+        # The multi-HWPX item keeps its exact shape: no fields from this hold.
+        self.assertEqual(sorted(multi), sorted([
+            "url", "component", "status", "hold_reason", "detail", "source_identity",
+            "published_date", "article_capture_sha256", "attachment_urls",
+            "attachment_labels", "attachments_requested", "variant_selected"]))
+        self.assertFalse((self.state / "shadow.db").exists())
+
+    def test_mnd_no_hwpx_hold_exit_code_matches_recorded_health(self):
+        (_, _, _), (held, _, held_page) = korea_pair()
+        self.assertEqual(self.run_main_korea("nohwpx-1",
+                                             {held: Response(held, pdf_zip_only(held_page))}), 0)
+        ledger, = (self.state / "ledger").glob("*.json")
+        self.assertEqual(json.loads(ledger.read_text())["health"], "ok")
+
+    def test_mnd_no_hwpx_hold_needs_the_adapters_own_matching_record(self):
+        url = "https://www.korea.kr/briefing/pressReleaseView.do?newsId=1"
+        detail = ("no published HWPX attachment; 2 other download link(s) "
+                  "not requested (formats unmeasured)")
+        links = ["https://www.korea.kr/common/download.do?fileId=1&tblKey=GMN",
+                 "https://www.korea.kr/common/download.do?fileId=2&tblKey=GMN"]
+        ordinary = {"reason": NO_HWPX_ATTACHMENT, "detail": detail,
+                    "observed_download_urls": links,
+                    "observed_download_labels": ["a.pdf", "a.zip"],
+                    "observed_download_formats": ["pdf", "zip"]}
+
+        def stub(records, page_sha256="0" * 64, status=st.EXTRACTION_FAILURE):
+            class Stub:
+                robots_status, listing_report, evidence = "read", {}, []
+                attachment_ambiguities = records
+
+                def discover(self, window):
+                    return DiscoveryResult("stub", st.OK, [CandidateReference(
+                        url, "stub", None, window.target_date.isoformat())])
+
+                def fetch(self, reference):
+                    return CaptureResult(reference, status, reference.url,
+                                         payload_sha256=page_sha256, error_detail=detail)
+            return Stub()
+
+        cases = (("error text alone, no adapter record", {}, {}),
+                 ("record for another release", {url + "0": ordinary}, {}),
+                 ("record detail differs", {url: dict(ordinary, detail="other")}, {}),
+                 ("no observed link", {url: dict(ordinary, observed_download_urls=[],
+                                                 observed_download_labels=[],
+                                                 observed_download_formats=[])}, {}),
+                 ("duplicate observed links",
+                  {url: dict(ordinary, observed_download_urls=links[:1] * 2)}, {}),
+                 ("labels do not match links",
+                  {url: dict(ordinary, observed_download_labels=["a.pdf"])}, {}),
+                 ("formats do not match links",
+                  {url: dict(ordinary, observed_download_formats=["pdf"])}, {}),
+                 ("an observed label is an HWPX file",
+                  {url: dict(ordinary, observed_download_labels=["a.pdf", "a.HWPX"])}, {}),
+                 ("an observed format is HWPX",
+                  {url: dict(ordinary, observed_download_formats=["pdf", "hwpx"])}, {}),
+                 ("an observed format is unnamed",
+                  {url: dict(ordinary, observed_download_formats=["pdf", None])}, {}),
+                 ("an observed format is empty",
+                  {url: dict(ordinary, observed_download_formats=["", "zip"])}, {}),
+                 ("an observed label is empty",
+                  {url: dict(ordinary, observed_download_labels=["", "a.zip"],
+                             observed_download_formats=[None, "zip"])}, {}),
+                 ("an observed label is whitespace",
+                  {url: dict(ordinary, observed_download_labels=[" ", "a.zip"])}, {}),
+                 ("a format disagrees with its label",
+                  {url: dict(ordinary, observed_download_formats=["zip", "zip"])}, {}),
+                 ("a format is not a recognised non-HWPX format",
+                  {url: dict(ordinary, observed_download_labels=["a.pdf", "a.hwpx1"],
+                             observed_download_formats=["pdf", "hwpx1"])}, {}),
+                 ("an uppercase format",
+                  {url: dict(ordinary, observed_download_formats=["PDF", "zip"])}, {}),
+                 ("release page was never captured", {url: ordinary}, {"page_sha256": None}),
+                 ("not an extraction failure", {url: ordinary}, {"status": st.FETCH_FAILURE}))
+        for name, records, options in cases:
+            with self.subTest(name), tempfile.TemporaryDirectory() as folder:
+                state = Path(folder) / "state"
+                entry = runner.run("korea", state, TARGET, 0, 4, adapter=stub(records, **options))
+                self.assertEqual(entry["health"], "fail")
+                self.assertEqual(entry["error_detail"], "incomplete batch; no corpus write")
+                self.assertEqual((entry["attachment_holds"], entry["attachment_hold_items"]),
+                                 (0, []))
+                self.assertEqual(len(entry["failures"]), 1)
+                self.assertFalse((state / "shadow.db").exists())
+        # The same record is held on the MND desk only, by exact desk name.
+        for desk, extra in (("indonesia", {}), ("japan_jcg", {}),
+                            ("korea_dapa", {"dapa_original_access_authorized": True})):
+            with self.subTest(desk), tempfile.TemporaryDirectory() as folder:
+                state = Path(folder) / "state"
+                entry = runner.run(desk, state, TARGET, 0, 4, adapter=stub({url: ordinary}), **extra)
+                self.assertEqual((entry["result"], entry["health"]), (st.EXTRACTION_FAILURE, "fail"))
+                self.assertEqual(entry["error_detail"], "incomplete batch; no corpus write")
+                self.assertNotIn("attachment_holds", entry)
+                self.assertFalse((state / "shadow.db").exists())
+        entry = runner.run("korea", self.state, TARGET, 0, 4, run_id="stub-run",
+                           adapter=stub({url: ordinary}))
+        self.assertEqual((entry["attachment_holds"], entry["failures"]), (1, []))
+        item, = entry["attachment_hold_items"]
+        self.assertEqual((item["source_identity"], item["run_id"], item["hold_reason"]),
+                         ("korea-policy:1", "stub-run", NO_HWPX_ATTACHMENT))
+        self.assertEqual(entry["error_detail"], "only held releases remained; no corpus write")
 
     def test_ambiguous_rerun_is_refused_before_state_creation(self):
         from contextlib import redirect_stderr
