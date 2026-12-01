@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from core import japan_mod_official_links as gate
+from core import official_link_index as link_index
 from core.regional_official_link_release import RegionalLinkHold
 from core.regional_official_link_render import read_live_links
 from migrations.versions import m0010_regional_official_source_links as base
@@ -194,19 +195,51 @@ class JapanModAdmission(unittest.TestCase):
             self.con.backup(dest)
             dest.close()
             rows = read_live_links(self.con, "japan")
-            html = '<section class="regional-official-live-links">'
-            for r in rows:
-                html += ('<li data-regional-official-source-id="{source_identity}"><h3>'
-                    '<a href="{canonical_official_url}" rel="noopener noreferrer">{label}</a>'
-                    '</h3><p>Publisher: {publisher_label} · {date_kind} '
-                    '<time datetime="{publisher_posted_date}">{publisher_posted_date}</time>'
-                    ' · Official-link metadata only</p></li>').format(**r)
-            html += '</section>'
+
+            def section(items):
+                html = '<section class="regional-official-live-links">'
+                for r in items:
+                    html += ('<li data-regional-official-source-id="{source_identity}"><h3>'
+                        '<a href="{canonical_official_url}" rel="noopener noreferrer">{label}</a>'
+                        '</h3><p>Publisher: {publisher_label} · {date_kind} '
+                        '<time datetime="{publisher_posted_date}">{publisher_posted_date}</time>'
+                        ' · Official-link metadata only</p></li>').format(**r)
+                return html + '</section>'
+
+            # The desk lists the newest rows (all 7 here, under the limit) and
+            # links once to the hub; month pages carry every row once.
+            html = section(link_index.desk_listing("japan", rows)) + (
+                '<p><a href="japan-official-links.html">Full index by month</a></p>')
+            months = link_index.partition("japan", rows)
+            hub = ('<main><ol data-official-link-index="japan" data-official-link-total="%d">'
+                   % len(rows))
+            (root / "japan-official-links").mkdir()
+            for month, items in months:
+                route = link_index.month_route("japan", month)
+                hub += ('<li data-official-link-month="%s" data-official-link-month-count="%d">'
+                        '<a href="%s">%s</a></li>' % (month, len(items), route, month))
+                (root / route).write_text("<main>" + section(items) + "</main>")
+            (root / "japan-official-links.html").write_text(hub + "</ol></main>")
             page = root / "japan.html"
             page.write_text(html)
-            self.assertEqual(verify(db, page)["admitted_links"], 7)
+            receipt = verify(db, page)
+            self.assertEqual((receipt["admitted_links"], receipt["desk_links"]), (7, 7))
+            self.assertEqual(receipt["routes"], sorted(
+                ["japan.html"] + link_index.index_routes("japan", rows)))
             with patch("scripts.verify_japan_mod_official_links.subprocess.check_output", return_value=b"different"):
                 with self.assertRaisesRegex(RegionalLinkHold, "pages_bytes"):
+                    verify(db, page, pages_repo=root)
+
+            def published(args, **kwargs):
+                if "ls-tree" in args:
+                    return "\n".join(r for r in receipt["routes"] if "/" in r).encode()
+                return (root / args[-1].split(":", 1)[1]).read_bytes()
+            with patch("scripts.verify_japan_mod_official_links.subprocess.check_output",
+                       side_effect=published):
+                self.assertEqual(verify(db, page, pages_repo=root)["admitted_links"], 7)
+            with patch("scripts.verify_japan_mod_official_links.subprocess.check_output",
+                       side_effect=lambda args, **k: b"" if "ls-tree" in args else published(args)):
+                with self.assertRaisesRegex(RegionalLinkHold, "month_inventory"):
                     verify(db, page, pages_repo=root)
             with patch("scripts.verify_japan_mod_official_links.urlopen") as request:
                 response = request.return_value.__enter__.return_value
@@ -214,10 +247,29 @@ class JapanModAdmission(unittest.TestCase):
                 response.read.return_value = b"stale public page"
                 with self.assertRaisesRegex(RegionalLinkHold, "https_bytes_disagree"):
                     verify(db, page, live=True)
-                response.read.return_value = html.encode()
+                served = {}
+
+                def opened(url, timeout):
+                    served[url] = (root / url[len("https://indopacificrecord.org/"):]).read_bytes()
+                    response.read.return_value = served[url]
+                    return request.return_value
+                request.side_effect = opened
                 self.assertEqual(verify(db, page, live=True)["admitted_links"], 7)
+                self.assertEqual(len(served), len(receipt["routes"]))
+            month_page = root / link_index.month_route("japan", months[0][0])
+            original = month_page.read_text()
+            # A month page whose row identity differs from the DB holds.
+            month_page.write_text(original.replace(
+                'data-regional-official-source-id="%s"' % months[0][1][0]["source_identity"],
+                'data-regional-official-source-id="other"'))
+            with self.assertRaises(ValueError):
+                verify(db, page)
+            month_page.write_text(original)
             page.write_text(html.replace('Publisher:', 'Unexpected copied prose Publisher:', 1))
             with self.assertRaisesRegex(RegionalLinkHold, "unapproved_content"):
+                verify(db, page)
+            page.write_text(html.replace('href="japan-official-links.html"', 'href="japan.html"'))
+            with self.assertRaisesRegex(RegionalLinkHold, "full_index_link"):
                 verify(db, page)
 
     def test_migration_preserves_other_desk_rows_and_is_idempotent(self):

@@ -401,21 +401,34 @@ class SharedBridge(unittest.TestCase):
                 desk_html=(Path(tmp)/'rendered/vietnam.html').read_text()
                 published=gp.vietnam_published_rows(gp.load_corpus(rendered_db)['corpus'])
                 self.assertEqual({r['id'] for r in published},linked|{article_id})
-                listed=[r['id'] for r in published[:20]]
                 self.assertIn('data-vietnam-published-records',desk_html)
+                # The desk lists only the five newest published records and the five
+                # newest admitted links (#1124); the full index month pages carry every
+                # admitted row once. An explanation link sits on its source row wherever
+                # that row renders: the desk for the newest rows, the month page always.
+                listed=[r['id'] for r in published[:5]]
                 if article_id in listed:
                     self.assertIn('record/%s.html'%article_id,desk_html)
                     assert_rendered(self,reading['title_english'],desk_html)
                 else:
-                    self.assertEqual(len(listed),20)
+                    self.assertEqual(len(listed),5)
                     self.assertNotIn('record/%s.html'%article_id,desk_html)
-                # A published record with an admitted public reference gets
-                # exactly one link from that reference to its explanation.
+                # A published record with an admitted public reference gets exactly one
+                # link from that reference to its explanation, on each page it lists.
                 explained={r['vietnam']['source_identity']:r['record_path'] for r in published}
+                month_html=''.join(p.read_text() for p in sorted((Path(tmp)/'rendered/vietnam-official-links').glob('*.html')))
+                self.assertNotIn(version['text_original'],month_html)
+                month_refs=re.findall(r'data-regional-official-source-id="([^"]+)"',month_html)
+                self.assertNotIn(record['source_identity'],month_refs)
+                month_shown=[i for i in month_refs if i in explained]
+                self.assertTrue(month_shown)
+                self.assertEqual(month_html.count('Read the published English machine explanation'),len(month_shown))
+                for ident in month_shown:
+                    self.assertIn('<a href="../%s">Read the published English machine explanation</a>'%explained[ident],month_html)
                 refs=re.findall(r'data-regional-official-source-id="([^"]+)"',desk_html)
                 self.assertNotIn(record['source_identity'],refs)
+                self.assertTrue(set(refs)<=set(month_refs))
                 shown=[i for i in refs if i in explained]
-                self.assertTrue(shown)
                 self.assertEqual(desk_html.count('Read the published English machine explanation'),len(shown))
                 for ident in shown:
                     self.assertIn('<a href="%s">Read the published English machine explanation</a>'%explained[ident],desk_html)
