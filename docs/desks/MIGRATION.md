@@ -857,11 +857,12 @@ Not changed:
 The founder's directive of 1 December replaces the earlier merge delegations
 with the standing engineering authority in `AGENTS.md`. Under it:
 
-- The dated China source-trail and Brief-claim audits now reconcile corpus
-  shrinkage against `retired_article_urls` tombstones
-  (`core/corpus_custody.py`). They no longer require a frozen record count.
-  Today they report 2,530 live records plus 4,400 retired on 16 October,
-  which covers the 5,230-record October baseline with net growth of 1,700.
+- The dated China source-trail and Brief-claim audits now check custody by
+  record ID (`core/corpus_custody.py`). They no longer require a frozen
+  record count. Every one of the 5,230 October baseline IDs must be live or
+  tombstoned in `retired_article_urls`.
+  - Today 842 are live and 4,388 are retired; none is missing.
+  - 1,688 records have been added since October.
 - Four PR-path workflows for completed October China operations were retired:
   batch 01 editorial packet, curation review ledger, full retirement
   preflight and active retirement planner. Their scripts and unit tests

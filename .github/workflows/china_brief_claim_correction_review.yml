@@ -7,6 +7,7 @@ on:
     paths:
       - core/corpus_custody.py
       - tests/test_corpus_custody.py
+      - tests/fixtures/china-corpus-index-2026-10-14.json
       - scripts/audit_brief_claim_correction_proposals.py
       - tests/test_brief_claim_correction_proposals.py
       - research/china/brief-claim-review-proposals-2026-10-15.json

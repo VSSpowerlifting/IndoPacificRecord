@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 import unittest
 
-from core.corpus_custody import load_tombstones, reconcile
+from core.corpus_custody import BASELINE_INDEX, load_baseline_ids, load_tombstones, reconcile
 from tests.test_published_global_times_trail_integrity import actual as trail_actual
 from scripts.audit_published_global_times_trail_integrity import audit as trail_audit
 from tests.test_brief_claim_correction_proposals import actual as brief_actual
@@ -45,6 +45,40 @@ class ReconcileTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, ERR):
             reconcile(BASE, {"date": "2026-10-13", "records": 200}, [1], None, ERR)
 
+    def test_growth_cannot_mask_a_dropped_baseline_record(self):
+        ids = frozenset(range(1, 101))
+        live = (ids - {7}) | set(range(1000, 1050))  # +50 new, one silently lost
+        with self.assertRaisesRegex(ValueError, "1 baseline record.*e.g. \\[7\\]"):
+            reconcile(BASE, {"date": "2026-12-01", "records": len(live)}, live,
+                      None, ERR, baseline_ids=ids)
+
+    def test_only_tombstones_of_baseline_ids_explain_baseline_loss(self):
+        ids = frozenset(range(1, 101))
+        live = ids - {7}
+        later_record = {5000: "2026-10-16"}  # collected after baseline, retired
+        with self.assertRaisesRegex(ValueError, ERR):
+            reconcile(BASE, {"date": "2026-12-01", "records": 99}, live,
+                      later_record, ERR, baseline_ids=ids)
+        out = reconcile(BASE, {"date": "2026-12-01", "records": 99}, live,
+                        {7: "2026-10-16", 5000: "2026-10-16"}, ERR,
+                        baseline_ids=ids)
+        self.assertEqual(out["baseline_records_live"], 99)
+        self.assertEqual(out["baseline_records_retired"], 1)
+        self.assertEqual(out["records_added_since_baseline"], 0)
+
+    def test_baseline_tombstone_dated_at_or_before_baseline_does_not_count(self):
+        ids = frozenset(range(1, 101))
+        with self.assertRaisesRegex(ValueError, ERR):
+            reconcile(BASE, {"date": "2026-12-01", "records": 99}, ids - {7},
+                      {7: "2026-10-14"}, ERR, baseline_ids=ids)
+
+    def test_pinned_baseline_index_matches_both_dockets(self):
+        snap = {"date": "2026-10-14", "records": 5230}
+        self.assertEqual(len(load_baseline_ids(snap)), 5230)
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            load_baseline_ids({"date": "2026-10-14", "records": 5231})
+        self.assertTrue(BASELINE_INDEX.is_file())
+
     def test_load_tombstones_is_read_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             db = Path(tmp) / "t.db"
@@ -84,7 +118,14 @@ class AuditWiringTest(unittest.TestCase):
         report = audit(*args, tombstones=stones)
         self.assertEqual(report["custody"]["retired_since_baseline"], 2)
         self.assertEqual(report["custody"]["net_growth_since_baseline"], 0)
+        ids = load_baseline_ids(args[1].get("source_snapshot")
+                                or args[1]["baseline_snapshot"])
+        report = audit(*args, tombstones=stones, baseline_ids=ids)
+        self.assertEqual(report["custody"]["baseline_records_retired"], 2)
+        self.assertEqual(report["custody"]["baseline_records_live"], 5228)
         one = dict([next(iter(stones.items()))])
+        with self.assertRaisesRegex(ValueError, "neither live nor retired"):
+            audit(*args, tombstones=one, baseline_ids=ids)
         with self.assertRaisesRegex(ValueError, message):
             audit(*args, tombstones=one)
         early = {k: "2026-10-01" for k in stones}

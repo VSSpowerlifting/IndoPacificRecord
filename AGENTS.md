@@ -188,7 +188,8 @@ and editorial obligations, not internal engineering restrictions:
   evidence or attempt records.
 
 Access controls are never bypassed and evidence is never manufactured under
-any authority.
+any authority. Removing or narrowing a binding constraint, or widening this
+authority's own scope, remains a founder decision.
 
 **Decisions and reporting.** When a reserved decision is needed, the agent
 advances other desks first and then brings the outstanding decisions together.

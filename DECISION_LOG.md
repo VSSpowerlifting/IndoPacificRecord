@@ -28,11 +28,17 @@ qualified changes without another routine approval.
   `retired_article_urls`: pla_daily 3,883, china_mil_online 391 and
   global_times_mil 126, under one selection SHA-256. Any future retirement is
   a new decision with its own parameters.
-- **Growth-aware custody replaces frozen counts.** The dated source-trail and
-  Brief-claim audits now pass when live records plus tombstones dated after
-  the docket baseline cover the baseline count. Each docket baseline is left
-  unchanged. An unexplained shrink still fails, and so does a retired ID
-  reappearing in the live corpus.
+- **ID-level custody replaces frozen counts.** The dated source-trail and
+  Brief-claim audits load the exact 5,230 baseline record IDs from the pinned
+  14 October index fixture (blob `fa94525320`). Every baseline ID must be
+  live, or tombstoned after the baseline date, so corpus growth cannot mask
+  the loss of a baseline record. Each docket baseline is left unchanged. A
+  missing ID fails and is named, and so does a retired ID reappearing in the
+  live corpus.
+  - On 1 December, 842 baseline records were live and 4,388 were tombstoned,
+    so none is missing. 1,688 records have been added since.
+  - The other 12 of the 4,400 tombstones are records collected after the
+    baseline, so they do not count toward it.
 - **Code qualification is separate from historical reconciliation.** Four
   read-only PR-path workflows for completed October operations were retired:
   - `china_editorial_batch01.yml`;

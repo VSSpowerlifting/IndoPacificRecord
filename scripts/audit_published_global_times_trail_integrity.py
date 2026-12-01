@@ -19,7 +19,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from core.corpus_custody import DEFAULT_DB, load_tombstones, reconcile  # noqa: E402
+from core.corpus_custody import (  # noqa: E402
+    BASELINE_INDEX, DEFAULT_DB, load_baseline_ids, load_tombstones, reconcile)
 
 INDEX = ROOT / "output" / "corpus-index.json"
 CASES = ROOT / "research/china/published_global_times_trail-risk-2026-10-15.json"
@@ -98,7 +99,7 @@ def record_evidence(html):
     }
 
 
-def audit(index, docket, pages, issues, tombstones=None):
+def audit(index, docket, pages, issues, tombstones=None, baseline_ids=None):
     if index.get("fields") != FIELDS:
         raise ValueError("corpus schema changed")
     trails = index.get("trail_ids")
@@ -128,7 +129,8 @@ def audit(index, docket, pages, issues, tombstones=None):
     custody = reconcile(
         base, snapshot,
         (row[0] for row in index.get("records", ()) if isinstance(row, list) and row),
-        tombstones, "corpus moved backwards; source custody requires reconciliation")
+        tombstones, "corpus moved backwards; source custody requires reconciliation",
+        baseline_ids=baseline_ids)
     records = {}
     sources = index["sources"]
     for row in index["records"]:
@@ -248,6 +250,8 @@ def main(argv=None):
     parser.add_argument("--issue-dir", type=Path, default=ISSUES)
     parser.add_argument("--db", type=Path, default=DEFAULT_DB,
                         help="read-only source of retired_article_urls tombstones")
+    parser.add_argument("--baseline-index", type=Path, default=BASELINE_INDEX,
+                        help="pinned corpus index holding the baseline record IDs")
     parser.add_argument("--private-json", type=Path,
                         help="optional NEW report path outside the repository")
     args = parser.parse_args(argv)
@@ -268,7 +272,9 @@ def main(argv=None):
         if when not in issues:
             issues[when] = json.loads(
                 (args.issue_dir / (when + ".json")).read_text(encoding="utf-8"))
-    report = audit(index, docket, pages, issues, load_tombstones(args.db))
+    report = audit(index, docket, pages, issues, load_tombstones(args.db),
+                   load_baseline_ids(docket["source_snapshot"],
+                                     args.baseline_index))
     if args.private_json:
         args.private_json.parent.mkdir(parents=True, exist_ok=True)
         args.private_json.write_text(
