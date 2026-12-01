@@ -309,6 +309,32 @@ class ChinaMilOnlineRecoversAnOutage(unittest.TestCase):
                      for u in urls]
         self.assertEqual(dates, [ds(0), ds(1), ds(2)])
 
+    def test_parsed_records_carry_the_listing_date_they_were_found_under(self):
+        """Window membership is judged by the listing date, not the page's
+        own date. Page 1002 says it was published two days before the day it
+        was listed under: `listing_date` is the listing's, `published_date`
+        stays the page's."""
+        page_date = ds(3)
+        dated_page = (
+            "<html><body><div class='article-header'><div class='title'>"
+            "<h1>Synthetic dated item</h1></div>"
+            "<div class='pub-info'><dl><dt>Time</dt><dd>%s 08:00:00</dd></dl></div>"
+            "</div><p class='ueditor-text-p_display'>Synthetic body text for "
+            "a dated page.</p></body></html>" % page_date)
+        scraper = cmo.ChinaMilOnlineScraper(target_date=T, lookback_days=3)
+        with cm_offline(scraper):
+            urls = scraper.get_article_urls()
+            records = [scraper.parse_article(u, scraper.fetch(u))
+                       for u in urls]
+            self.assertEqual([r["listing_date"] for r in records],
+                             [ds(0), ds(1), ds(2)])
+            record = scraper.parse_article(urls[1], dated_page)
+        self.assertEqual(record["listing_date"], ds(1))
+        self.assertEqual(record["published_date"], page_date)
+        # A page parsed without a listing carries no such key.
+        self.assertNotIn("listing_date", cmo.ChinaMilOnlineScraper(
+            target_date=T).parse_article(CM_URLS[0], CM_UNDATED_PAGE))
+
     def test_without_lookback_only_the_target_date(self):
         scraper = cmo.ChinaMilOnlineScraper(target_date=T)
         with cm_offline(scraper):
@@ -498,6 +524,31 @@ class CatchUpDedupThroughThePipeline(PipelineRunCase):
         finally:
             conn.close()
 
+    def observed_run(self, adapters_by_slug, sources=None):
+        """`run_pipeline`, recording what the run was actually handed: the
+        lookback of every window `production_window` built and the set of
+        sources `set_aside_stored_duplicates` treated as widened. A test that
+        means to exercise the widened path asserts on it, so it cannot
+        silently degrade to the base window again."""
+        windows, widened = [], []
+        real_window = pipeline.production_window
+        real_set_aside = pipeline.set_aside_stored_duplicates
+
+        def window(*args, **kwargs):
+            result = real_window(*args, **kwargs)
+            windows.append(result.lookback_days)
+            return result
+
+        def set_aside(normalized, catchup_slugs, **kwargs):
+            widened.append(sorted(catchup_slugs))
+            return real_set_aside(normalized, catchup_slugs, **kwargs)
+
+        with patch.object(pipeline, "production_window", window), \
+                patch.object(pipeline, "set_aside_stored_duplicates",
+                             set_aside):
+            self.run_pipeline(adapters_by_slug, sources=sources)
+        return windows, widened[-1] if widened else None
+
     def two_runs(self, x, other, opt_in=True):
         self.run_pipeline({"pla_daily": catchup_factory(
             [x["url"]], {x["url"]: x}, opt_in)})
@@ -582,8 +633,10 @@ class CatchUpDedupThroughThePipeline(PipelineRunCase):
             [x["url"], y["url"]], both)})
         self.assertEqual(self.stored_urls(), [x["url"]])
         self.retire(x["url"])
-        self.run_pipeline({"pla_daily": catchup_factory(
+        self.next_day()
+        windows, widened = self.observed_run({"pla_daily": catchup_factory(
             [x["url"], y["url"]], both)})
+        self.assertEqual((windows, widened), ([1], ["pla_daily"]))
         self.assertEqual(self.stored_urls(), [])
 
     def test_a_retired_original_that_is_not_relisted_still_holds_its_sibling(self):
@@ -630,9 +683,11 @@ class CatchUpDedupThroughThePipeline(PipelineRunCase):
         self.run_pipeline({"pla_daily": catchup_factory(
             [x["url"]], {x["url"]: x})})
         self.retire(x["url"], retired_at=RUN_DAY)
+        self.next_day()
         z = item(PD + "/jw_208551/9720002.html", RUN_DAY)
-        self.run_pipeline({"pla_daily": catchup_factory(
+        windows, widened = self.observed_run({"pla_daily": catchup_factory(
             [z["url"]], {z["url"]: z})})
+        self.assertEqual((windows, widened), ([1], ["pla_daily"]))
         self.assertEqual(self.stored_urls(), [z["url"]])
 
     def test_a_non_opted_same_title_item_on_another_date_survives(self):
@@ -808,10 +863,15 @@ class CatchUpDedupThroughThePipeline(PipelineRunCase):
         self.run_pipeline({"pla_daily": catchup_factory(
             [x["url"]], {x["url"]: x})})
         self.retire(x["url"], retired_at="2026-5-1")
+        # Retiring deleted the only stored article, so without `next_day()`
+        # the marker falls back to the real clock and the run is not widened:
+        # the retirement ledger would never be read.
+        self.next_day()
         y = item(PD + "/jw_208551/9900032.html", STORED_DAY)
         z = item(PD + "/jw_208551/9900033.html", RUN_DAY)
-        self.run_pipeline({"pla_daily": catchup_factory(
+        windows, widened = self.observed_run({"pla_daily": catchup_factory(
             [y["url"], z["url"]], {y["url"]: y, z["url"]: z})})
+        self.assertEqual((windows, widened), ([1], ["pla_daily"]))
         self.assertEqual(self.stored_urls(), [z["url"]])
 
     def test_a_same_date_batch_still_keeps_the_pla_daily_copy(self):
@@ -879,6 +939,26 @@ class CatchUpDedupThroughThePipeline(PipelineRunCase):
                                        STORED_DAY))
         self.run_pipeline({"pla_daily": catchup_factory(
             [n["url"]], {n["url"]: n})}, sources=["pla_daily"])
+        self.assertEqual(self.stored_urls(), [n["url"]])
+
+    def test_the_widen_gate_alone_keeps_main_s_path_for_a_lookback_zero_run(self):
+        """N is listed BEFORE the base start (05-09 against a base start of
+        05-10), so listing-date protection does not shield it, and a retired
+        ledger floor on that date would hold it. The run is not widened
+        (no history), so the set-aside must not run at all and N is stored
+        as on main. Only the widen gate separates this from the widened case
+        below."""
+        self.forget_last_success()
+        x = item(PD + "/yw_208727/9815001.html", STORED_DAY, title="别的标题")
+        self.run_pipeline({"pla_daily": catchup_factory(
+            [x["url"]], {x["url"]: x})}, sources=["pla_daily"])
+        self.retire(x["url"], retired_at=STORED_DAY)
+        self.forget_last_success()
+        n = dict(item(PD + "/jw_208551/9815002.html", STORED_DAY),
+                 listing_date=STORED_DAY)
+        windows, widened = self.observed_run({"pla_daily": catchup_factory(
+            [n["url"]], {n["url"]: n})}, sources=["pla_daily"])
+        self.assertEqual((windows, widened), ([0], []))
         self.assertEqual(self.stored_urls(), [n["url"]])
 
     def test_a_widened_window_still_holds_an_item_listed_before_the_target(self):
