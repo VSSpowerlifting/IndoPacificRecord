@@ -48,6 +48,23 @@ qualified changes without another routine approval.
 
   They failed on any PR that touched them only because the corpus had been
   legitimately retired. Their scripts and tests remain.
+- **Other frozen one-off gates.**
+  - `vietnam_sunday_roster_attestation.yml` re-attested the 10 October
+    Sunday packet against the live MPS shadow branch, which has since moved
+    on. That proof was completed in October and is recorded in its doc. The
+    workflow is retired. Its synthetic tests still run in two regional
+    workflows, and the script remains for manual use.
+  - The stored LLM capacity audit assumed one run per date. The tracked
+    history legitimately holds 65 run receipts on 53 dates, from recovery
+    Dailies and retries. Each receipt is now keyed by date and recording
+    time. An exact duplicate receipt is still refused.
+- **No. 17 source photograph withdrawn from output.** The 18 November
+  regeneration copied the unaltered Trident Resolve photograph into
+  `output/assets/editorial/`. That contradicts the 12 October owner decision
+  that it is not shipped, and the Briefs release contract caught it. No page
+  referenced it. `site/render.py` now refuses to carry it forward, and the
+  canonical render removed it. The same render also brought the Philippines
+  desk page up to its governed 40-link list (#1136).
 - **Risk-proportionate verification** replaces exhaustive review rituals:
   - focused tests;
   - required CI on the exact final head;
