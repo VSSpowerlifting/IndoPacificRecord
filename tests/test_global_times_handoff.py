@@ -743,7 +743,7 @@ class Collect(CollectBase):
 
 # ── verify and sign, from a committed fresh clone ────────────────────────────
 
-class Custody(CollectBase):
+class CustodyBase(CollectBase):
     """A committed custody repository with one healthy attempt."""
 
     def setUp(self):
@@ -765,6 +765,9 @@ class Custody(CollectBase):
 
     def normal_sha(self):
         return hashlib.sha256(pages()[A1]).hexdigest()
+
+
+class Custody(CustodyBase):
 
     # verify
 
@@ -1256,6 +1259,170 @@ class Custody(CollectBase):
 
 
 # ── wiring: manifest, imports, fetch step, workflow ──────────────────────────
+
+class Backfill(CustodyBase):
+    """Custody articles that aged out of the window before public admission.
+
+    The custody is ``CustodyBase``'s: one healthy attempt over A1 (un-held,
+    retained) and A2 (held, no bytes). ``later`` is five days after that
+    fetch, so the three-day window is empty and only the backfill against
+    public main's database can carry either.
+    """
+
+    def later(self):
+        if not hasattr(self, "_later"):   # one instant: envelopes compare equal
+            self._later = (self.now() + timedelta(days=5)).replace(microsecond=0)
+        return self._later
+
+    def public_db(self, stored=(), retired=(), articles=True, name="public.db"):
+        path = self.tmp / name
+        conn = sqlite3.connect(str(path))
+        try:
+            if articles:
+                conn.execute("CREATE TABLE articles (id INTEGER PRIMARY KEY,"
+                             " url TEXT NOT NULL UNIQUE, content_hash TEXT NOT NULL)")
+                conn.executemany("INSERT INTO articles (url, content_hash) VALUES (?, ?)",
+                                 [(u, "0" * 64) for u in stored])
+                conn.execute("CREATE TABLE retired_article_urls (url_sha256 TEXT PRIMARY KEY,"
+                             " original_article_id INTEGER NOT NULL UNIQUE,"
+                             " source_slug TEXT NOT NULL, retired_at TEXT NOT NULL,"
+                             " selection_sha256 TEXT NOT NULL)")
+                conn.executemany(
+                    "INSERT INTO retired_article_urls VALUES (?, ?, ?, ?, ?)",
+                    [(hashlib.sha256(u.encode()).hexdigest(), i, handoff.SOURCE_SLUG,
+                      "2026-11-01", "e" * 64) for i, u in enumerate(retired, start=1)])
+            else:
+                conn.execute("CREATE TABLE unrelated (x)")
+            conn.commit()
+        finally:
+            conn.close()
+        return path
+
+    def sign(self, now=None, public_db=None, head=None):
+        report = {}
+        env = handoff.build_envelope(self.fresh(), head or self.head, KEY,
+                                     now or self.later(), public_db=public_db,
+                                     report=report)
+        return env, report
+
+    def idents(self, env):
+        return [r["source_identity"] for r in env["records"]]
+
+    def test_capture_fetched_five_days_ago_and_absent_from_public_main_is_signed(self):
+        window_only, report = self.sign()
+        self.assertEqual(window_only["records"], [])   # the old behaviour
+        self.assertEqual(report["public_db"], "not_given")
+        env, report = self.sign(public_db=self.public_db())
+        self.assertEqual(self.idents(env), ["gt:900001"])
+        rec = env["records"][0]
+        self.assertEqual((rec["url"], rec["text_original"], rec["raw_retained"]),
+                         (A1, BODY, True))
+        # The held page was counted when it was in the window; a backfill
+        # skip never reaches the public status.
+        self.assertEqual(env["exclusions"], {"parser_mismatches": 0, "held_without_bytes": 0})
+        self.assertEqual({k: report[k] for k in handoff.BACKFILL_KEYS},
+                         {"included": 1, "deferred_by_cap": 0, "already_public": 0,
+                          "held_without_bytes": 1, "parser_mismatches": 0})
+        self.assertEqual(report["public_db"], "used")
+        self.assertEqual(handoff.verify_envelope(handoff.canonical(env), KEY), env)
+        records, status, _ = handoff.load_envelope(self.write(env), KEY, now=FRESH)
+        self.assertEqual((records, status), (env["records"], None))
+        # Replayed, it is exactly what the legacy parser produced.
+        self.assertEqual(handoff.public_raw(records[0]), legacy_parse(A1, pages()[A1]))
+
+    def test_article_already_in_public_main_is_not_resigned(self):
+        for label, db in (("stored", self.public_db(stored=[A1], name="stored.db")),
+                          ("retired", self.public_db(retired=[A1], name="retired.db"))):
+            with self.subTest(label):
+                env, report = self.sign(public_db=db)
+                self.assertEqual(env["records"], [])
+                self.assertEqual(report["already_public"], 1)
+                self.assertEqual(report["included"], 0)
+
+    def test_window_records_are_still_redelivered_when_already_stored(self):
+        # Unchanged: the replay folds an all-stored day to ok_all_duplicates.
+        env, report = self.sign(now=self.now(), public_db=self.public_db(stored=[A1]))
+        self.assertEqual(self.idents(env), ["gt:900001"])
+        self.assertEqual(env["exclusions"], {"parser_mismatches": 0, "held_without_bytes": 1})
+        self.assertEqual(report["included"], 0)
+
+    def test_backfill_needs_the_same_parser_reproduction(self):
+        real_parse = handoff.reparse
+        with patch.object(handoff, "reparse", side_effect=lambda wire, row: dict(
+                real_parse(wire, row), text_original="drifted")):
+            env, report = self.sign(public_db=self.public_db())
+        self.assertEqual(env["records"], [])
+        self.assertEqual(report["parser_mismatches"], 1)
+        self.assertEqual(env["exclusions"], {"parser_mismatches": 0, "held_without_bytes": 0})
+
+    def three_articles(self):
+        """A3 collected by a second run: version_seq order A1, A2, A3."""
+        shutil.rmtree(self.tmp / "cache")   # the listing is disk-cached per target date
+        self.run_once(FakeSession(pages(**{
+            LISTING: listing("/page/202611/900001.shtml", "/page/202611/900003.shtml"),
+            A3: page("Fixture headline three")})), run_id="1002-1")
+        return commit(self.repo)
+
+    def test_backfill_is_newest_first_within_the_record_cap(self):
+        head = self.three_articles()
+        db = self.public_db()
+        env, report = self.sign(public_db=db, head=head)
+        self.assertEqual(self.idents(env), ["gt:900001", "gt:900003"])
+        with patch.object(handoff, "MAX_RECORDS", 1):
+            env, report = self.sign(public_db=db, head=head)
+        self.assertEqual(self.idents(env), ["gt:900003"])
+        self.assertEqual((report["included"], report["deferred_by_cap"]), (1, 1))
+        self.assertEqual(handoff.verify_envelope(handoff.canonical(env), KEY), env)
+
+    def test_backfill_stops_at_the_byte_cap(self):
+        head = self.three_articles()
+        db = self.public_db()
+        with patch.object(handoff, "MAX_RECORDS", 1):
+            only_newest, _ = self.sign(public_db=db, head=head)
+        size = len(handoff.canonical(only_newest))
+        with patch.object(handoff, "MAX_ENVELOPE_BYTES", size):
+            env, report = self.sign(public_db=db, head=head)
+        self.assertEqual(env, only_newest)
+        self.assertEqual((report["included"], report["deferred_by_cap"]), (1, 1))
+        with patch.object(handoff, "MAX_ENVELOPE_BYTES", size - 1):
+            env, report = self.sign(public_db=db, head=head)
+        self.assertEqual(env["records"], [])
+        self.assertEqual(report["included"], 0)
+        self.assertLessEqual(len(handoff.canonical(env)), size - 1)
+
+    def test_unavailable_public_db_falls_back_to_the_window(self):
+        garbage = self.tmp / "garbage.db"
+        garbage.write_bytes(b"not a database at all" * 64)
+        for label, db in (("missing", self.tmp / "absent.db"),
+                          ("directory", self.tmp),
+                          ("garbage", garbage),
+                          ("no_articles_table", self.public_db(articles=False, name="o.db"))):
+            for now in (self.now(), self.later()):
+                with self.subTest(label, now=now):
+                    baseline, _ = self.sign(now=now)
+                    env, report = self.sign(now=now, public_db=db)
+                    self.assertEqual(report["public_db"], "unavailable")
+                    self.assertEqual(env, baseline)
+        self.assertFalse((self.tmp / "absent.db").exists())
+
+    def test_cli_passes_the_public_db_and_prints_counts_only(self):
+        import contextlib
+        import io
+        os.environ[handoff.KEY_ENV] = KEY
+        out = self.tmp / "out.json"
+        buf = io.StringIO()
+        later = self.later().strftime("%Y-%m-%dT%H:%M:%SZ")
+        with contextlib.redirect_stdout(buf):
+            code = handoff.main(["sign", "--clone", str(self.fresh()), "--commit", self.head,
+                                 "--out", str(out), "--now", later,
+                                 "--public-db", str(self.public_db())])
+        self.assertEqual(code, 0)
+        self.assertEqual([r["url"] for r in json.loads(out.read_bytes())["records"]], [A1])
+        printed = buf.getvalue()
+        self.assertIn("backfill public_db=used; 1 included", printed)
+        self.assertNotIn("globaltimes", printed)
+        self.assertNotIn("Fixture", printed)
+
 
 class Wiring(Isolated):
 
