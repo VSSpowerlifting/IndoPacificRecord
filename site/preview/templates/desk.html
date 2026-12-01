@@ -1166,7 +1166,8 @@ this page leaves a reader unable to tell whether it was solved or abandoned.</p>
 {# Name only the U.S. link families that actually have admitted rows in this
    render, so the coverage claim cannot outlive or undercount the data. #}
 {% set us_link_feeds = ['USCC'] + (['Treasury'] if us_treasury_official_links | default([]) else []) + (['Commerce BIS'] if us_bis_authenticated_links | default([]) else []) %}
-  <li>Automatic collection covers official link metadata from the {% if us_link_feeds | length > 1 %}{{ us_link_feeds[:-1] | join(', ') }} and {{ us_link_feeds[-1] }} press listings{% else %}{{ us_link_feeds[0] }} press listing{% endif %} only; no U.S. military or command source is collected.</li>
+  <li>Public output is limited to official link metadata from the {% if us_link_feeds | length > 1 %}{{ us_link_feeds[:-1] | join(', ') }} and {{ us_link_feeds[-1] }} press listings{% else %}{{ us_link_feeds[0] }} press listing{% endif %}{% if daily_machine_records | default([]) %}, plus independently written USCC machine explanations{% endif %}; no U.S. military or command source is collected.</li>
+  <li>USCC English press-release text is collected by a separate private collector; its titles and article text are not republished.</li>
   {% if us_bis_authenticated_links | default([]) %}
   <li>BIS links are a bounded sample of current homepage press cards.</li>
   {% endif %}
