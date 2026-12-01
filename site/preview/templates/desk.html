@@ -156,8 +156,9 @@
     Each record identifies its source version and processing; it is not an
     official translation or independent confirmation of the publisher's claims.</p>
   {# Bounded like the other desks' machine lists: the newest five only.
-     Every record stays on the archive below and is linked from its
-     official-link row here and on the full index by month. #}
+     Every published record stays reachable through the archive link below
+     (and its week page and the sitemap); records explaining an admitted
+     official link are also linked from that row here or on the full index. #}
   {{ record_days(vietnam_records[:5], lead=5) }}
   <p><a href="archive.html?desk=vietnam&amp;scope=published">Browse all {{ vietnam_records | length }} published Vietnam records</a></p>
 </section>
