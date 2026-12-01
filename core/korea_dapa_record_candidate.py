@@ -53,12 +53,17 @@ EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 AGENCY_LABEL = re.compile(r"\([^()0-9]{2,20}\)\Z")
 JOINT_LEAD = re.compile(r"\A\S+\([^)]*\)\s*(?:과|와|및)\s*\S+\([^)]*\)")
 QUOTE = re.compile(r"[“”\"]")
+WHITESPACE = re.compile(r"\s+")
 # Heading punctuation the template varies: middle dots and their look-alikes.
 FOLD = str.maketrans({"·": "", "․": "", "‧": "", "ㆍ": "", "•": "", "∙": ""})
 
 
 class CandidateHold(ValueError):
     """Integrity failure; no candidate is produced for this version."""
+
+
+def _no_space(text):
+    return WHITESPACE.sub("", text)
 
 
 def _sha(text):
@@ -248,7 +253,12 @@ def build_candidate(db_path, db_sha256, source_identity, hwpx_path, as_of=None,
             holds.extend(f"page_binding:{c}" for c in binding["holds"])
 
     joined = " ".join(shape["headline"])
-    if joined != row["title_original"]:
+    # A heading split across HWPX lines can differ from the stored title only
+    # in spacing. That alone is no hold; any other character difference, the
+    # middle-dot look-alikes included, holds exactly as before.
+    whitespace_normalized = (joined != row["title_original"]
+                             and _no_space(joined) == _no_space(row["title_original"]))
+    if joined != row["title_original"] and not whitespace_normalized:
         holds.append("headline_punctuation_variant"
                      if joined.translate(FOLD) == row["title_original"].translate(FOLD)
                      else "headline_title_mismatch")
@@ -305,6 +315,7 @@ def build_candidate(db_path, db_sha256, source_identity, hwpx_path, as_of=None,
             "paragraphs": paragraphs,
             "headline_sha256": _sha(joined),
             "headline_matches_db_title_exactly": joined == row["title_original"],
+            "headline_whitespace_normalized": whitespace_normalized,
             "subhead_count": len(shape["subheads"]),
             "lead_dates_checked": len(lead_dates),
             "embargo_value_present": shape["embargo"] is not None,

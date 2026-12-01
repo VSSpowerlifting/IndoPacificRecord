@@ -205,8 +205,8 @@ class DeclaredCadence(unittest.TestCase):
         self.assertEqual(got["sg_mindef_releases"], ("10:37", 14))
         # USCC private collector: cron '35 11 * * *', read above its ledger floor.
         self.assertEqual(got["us_uscc_press_en"], ("11:35", 14))
-        # DAPA has no scheduled private collector, so it declares no cadence.
-        self.assertIsNone(got["kr_policy_dapa_releases"][0])
+        # DAPA private collector: cron '17 22 * * *' (korea_dapa_private_first_collector.yml).
+        self.assertEqual(got["kr_policy_dapa_releases"], ("22:17", 14))
 
     def test_only_uscc_declares_a_ledger_floor(self):
         from core.daily_sources import USCC_LEDGER_AFTER
@@ -584,16 +584,15 @@ class DeclaredReceiptDirs(unittest.TestCase):
         self.assertEqual(source_for("ph_afp_articles").collection_receipt_dirs, ("private_attempts",))
         self.assertEqual(source_for("ph_nsc_official_statements").collection_receipt_dirs,
                          ("private_attempts",))
-        for family in ("id_kemhan_news", "us_uscc_press_en"):
+        for family in ("id_kemhan_news", "us_uscc_press_en", "kr_policy_dapa_releases"):
             self.assertEqual(source_for(family).collection_receipt_dirs,
                              ("state/private_attempts",))
         signs = {f for f, s in SOURCES.items() if s.signs_collection()}
         self.assertEqual(signs, {"ph_afp_articles", "ph_nsc_official_statements",
                                  "id_kemhan_news", "jp_jcg_press_en", "sg_mindef_releases",
-                                 "us_uscc_press_en"})
-        # JCG and Singapore write state/ledger/<run>.json and declare no receipt
-        # dir; DAPA has no scheduled collector.
-        for family in ("sg_mindef_releases", "jp_jcg_press_en", "kr_policy_dapa_releases"):
+                                 "us_uscc_press_en", "kr_policy_dapa_releases"})
+        # JCG and Singapore write state/ledger/<run>.json and declare no receipt dir.
+        for family in ("sg_mindef_releases", "jp_jcg_press_en"):
             self.assertEqual(source_for(family).collection_receipt_dirs, ())
 
 

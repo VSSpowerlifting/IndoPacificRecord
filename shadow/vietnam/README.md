@@ -17,7 +17,7 @@ and no record count.
 |---|---|
 | Adapter | `scraper/sources/vn_vgp.py` (`VNVgpAdapter`) |
 | Manifest | `shadow/vietnam/manifest.json` (`enabled: true` for the shadow runner only; deliberately not under `desks/`) |
-| Runner / workflow | `scripts/shadow_collect_vietnam.py` / `.github/workflows/vietnam_shadow.yml` (dispatch only) |
+| Runner / workflow | `scripts/shadow_collect_vietnam.py`; its dispatch-only workflow `vietnam_shadow.yml` never ran and was retired on 1 Dec 2026 (the source binding is now `research_only`) |
 | State branch | `shadow/vietnam`, orphan, outside every checkout. It does not exist on origin yet. |
 | Review kit | `scripts/review_vietnam_shadow_state.py` (Day 7 / 14 / 30 packets; no publisher) |
 | Tests | `tests/test_vn_vgp_adapter.py`, `tests/test_vietnam_shadow_runner.py`, `tests/test_vietnam_shadow_review.py` (offline; real sockets refused) |

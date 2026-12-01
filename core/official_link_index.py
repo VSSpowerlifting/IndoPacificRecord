@@ -1,7 +1,7 @@
 """Bounded desk lists and full month indexes for admitted official links.
 
-Indonesia, Korea and Philippines desk pages show only the newest
-DESK_LINK_LIMIT admitted official-link rows, Japan and Vietnam the newest
+Indonesia and Korea desk pages show only the newest DESK_LINK_LIMIT
+admitted official-link rows, Japan, Vietnam and Philippines the newest
 DESK_LINK_LIMITS rows; the U.S. desk shows only the
 newest GROUP_LINK_LIMITS rows of each publisher. The full admitted set moves
 to a hub route listing months and one page per publisher-posted month. This
@@ -37,9 +37,14 @@ INDEX_DESKS = ("indonesia", "korea", "philippines", "us-indopacific",
 # vietnam.html at 116,632 B with ten links (about 1,200 B per formal-document
 # row) and 111,307 B with five, leaving about 8.7 KB under the cap for longer
 # subjects. Both Vietnam lists are now fixed-length, so the page no longer
-# grows with admissions. Every admitted row stays on the desk's hub and month
-# pages, and no page cap changes.
-DESK_LINK_LIMITS = {"japan": 10, "vietnam": 5}
+# grows with admissions. Philippines lists forty: on 1 Dec 2026 its desk page
+# reached 114,275 B HTML+CSS (95.2% of 120,000 B, a headroom warning) with
+# sixty AFP/NSC rows; a scratch render of the same corpus (80 admitted rows)
+# with forty rows measured 106,985 B (89.2%), about 365 B a row. The hub and
+# its four month pages still list all 80 rows, in the same order.
+# Every admitted row stays on the desk's hub and month pages, and no page cap
+# changes.
+DESK_LINK_LIMITS = {"japan": 10, "vietnam": 5, "philippines": 40}
 # The official date each desk's rows are ordered and partitioned by. Japan's
 # is the Ministry of Defense news RSS pubDate and Vietnam's the publisher or
 # document issue date; each is the date its desk row displays.

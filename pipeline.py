@@ -46,7 +46,9 @@ from config import (
 )
 from processing.dedup import (catchup_title_key, dedup_articles,
                               dedup_articles_detailed)
-from processing.deduplicator import deduplicate, set_aside_stored_duplicates
+from processing.deduplicator import (CHINA_LEGACY_CROSS_RUN_SLUGS,
+                                     apply_stub_supersessions, deduplicate,
+                                     set_aside_stored_duplicates)
 from processing.metadata import normalize_article
 from processing.relevance import (
     apply_relevance_threshold,
@@ -604,10 +606,14 @@ def _vn_handoff_inactive() -> Optional[str]:
     return None
 
 
-def _vn_dispositions_detail(family: str, run: str, by_family) -> Optional[str]:
+def _vn_dispositions_detail(family: str, run: str, by_family,
+                            crossed: int = 0) -> Optional[str]:
     """The private bridge's signed outcome counts for this family, as a fixed-code
     detail; None when the receipt carries none (an older signer) or nothing
-    beyond published records, which by_family already reports."""
+    beyond published records, which by_family already reports. Signed published
+    outcomes beyond the records that crossed in the envelope (``crossed``: an
+    owner-withheld recovery, or a record the size budget deferred) are counted
+    so the health check can tell a publication gap from a quiet source."""
     if not isinstance(by_family, dict) or by_family.get(family) is None:
         return None
     from core.vietnam_daily_handoff import DISPOSITIONS, valid_dispositions
@@ -619,9 +625,12 @@ def _vn_dispositions_detail(family: str, run: str, by_family) -> Optional[str]:
     counts = ", ".join("%d %s" % (block[code], code) for code in DISPOSITIONS
                        if block.get(code))
     logger.info("%s: handoff run %s — private bridge: %s", family, run, counts or "no outcomes")
-    held = ", ".join("%d %s" % (block[code], code) for code in DISPOSITIONS
-                     if code != PUBLISHED and block.get(code))
-    return "private bridge: " + held if held else None
+    parts = ["%d %s" % (block[code], code) for code in DISPOSITIONS
+             if code != PUBLISHED and block.get(code)]
+    if block.get(PUBLISHED, 0) > crossed:
+        parts.append("%d published not delivered (owner-withheld or deferred)"
+                     % (block[PUBLISHED] - crossed))
+    return "private bridge: " + ", ".join(parts) if parts else None
 
 
 def _vn_handoff_outcome(family: str, now: datetime) -> GovernedOutcome:
@@ -691,7 +700,9 @@ def _vn_handoff_outcome(family: str, now: datetime) -> GovernedOutcome:
         if isinstance(latest, dict) and latest.get("result") == collection_status.OK_ALL_FILTERED:
             holds.append("collection_all_filtered")
         outcome = _receipt_outcome(admitted, unchanged, holds=holds)
-        private = _vn_dispositions_detail(family, run, receipt.get("dispositions_by_family"))
+        private = _vn_dispositions_detail(
+            family, run, receipt.get("dispositions_by_family"),
+            sum(n for n in tally.values() if type(n) is int))
         if private:
             # Reporting only: the private bridge's outcomes never change the
             # status or the admitted/unchanged counts read from by_family.
@@ -1045,10 +1056,14 @@ def run(
     # stored or retired URLs, new same-title same-date copies of them, and
     # items on or before the latest retirement date out before batch title
     # selection can let a stored item decide a group (see the function's
-    # docstring). Base-window items are never touched, so a batch with no
-    # catch-up-only item returns `normalized` unchanged.
+    # docstring). China legacy base-window items with a new URL are also set
+    # aside when a stored copy of equal or higher authority has the same
+    # title and date, unless that copy is an unanalyzed stub (rule 4).
+    stub_supersessions: list = []
     normalized = set_aside_stored_duplicates(
-        normalized, catchup_slugs, base_window_start=catchup_base_start)
+        normalized, catchup_slugs, base_window_start=catchup_base_start,
+        cross_run_slugs=CHINA_LEGACY_CROSS_RUN_SLUGS,
+        stub_supersessions=stub_supersessions)
     # Collapse PLA Daily syndicated reposts (same Chinese title across
     # multiple service-branch sub-paths) before the URL/hash dedup. A title a
     # catch-up-only item carries, found on two or more dates across the
@@ -1111,6 +1126,9 @@ def run(
     atomic_inserted, atomic_failed_slugs = _store_atomic_batches(
         kw_passed, kw_rejected, run_id)
     inserted.extend(atomic_inserted)
+    # Dequeue a stored stub only now that its fuller copy is in the database.
+    apply_stub_supersessions(stub_supersessions,
+                             {a.get("url") for _, a in inserted})
 
     logger.info("Stored %d new articles (%d keyword-rejected, stored with passed=0)",
                 len(inserted), len(kw_rejected))

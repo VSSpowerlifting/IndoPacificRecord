@@ -110,6 +110,20 @@ _FAMILIES = {
 _RELEVANCE_V = "v1"
 _ANALYSIS_V = "v1"
 _TRANSLATION_V = "v1"
+# MPS v3 (prompt only; every QA check, the acronym allow-list and the 90-word
+# cap unchanged; v1/v2 outputs stay admissible). In the private Daily ledger
+# four MPS versions held at E_ACRONYM (NSA, COO, PM, NSC: abbreviations the
+# source does not use) and three at E_NAME_DIACRITICS (a Vietnamese name
+# written without its diacritics). v3 adds only the instruction below, for
+# new attempts.
+_MPS_ANALYSIS_V = "v3"
+MPS_NAME_DISCIPLINE = (
+    "Never introduce an acronym or abbreviation that the report itself does "
+    "not use: write the full English title or name instead (for example "
+    "Prime Minister, not PM; national security adviser, not NSA; chief "
+    "operating officer, not COO). Keep every Vietnamese personal and place "
+    "name exactly as the report writes it, with all its diacritics and in "
+    "the same word order; never drop or change a diacritic. ")
 
 
 @lru_cache(maxsize=1)
@@ -131,7 +145,7 @@ def _family(family: Optional[str]) -> dict:
 def prompt_version(kind: str, family: Optional[str]) -> str:
     """Stable version label; the desk-level profile has no family."""
     short = _FAMILIES[family]["short"] if family in _FAMILIES else "desk"
-    analysis_version = "v2" if family == "vn_mps_foreign_affairs_vi" else _ANALYSIS_V
+    analysis_version = _MPS_ANALYSIS_V if family == "vn_mps_foreign_affairs_vi" else _ANALYSIS_V
     version = {"relevance": _RELEVANCE_V, "analysis": analysis_version,
                "translation": _TRANSLATION_V}[kind]
     label = "vn-%s-%s-%s" % (short, kind, version)
@@ -271,7 +285,7 @@ def analysis_builder(family: Optional[str]) -> Callable[[str, str], List[dict]]:
             "Do not use \"unprecedented\", \"historic\", \"first\", "
             "\"landmark\" or \"signals\" unless the report makes that claim, "
             "and then attribute it. Do not introduce facts that are not in "
-            "the report.\n\n"
+            "the report.%s\n\n"
             "Event type: exactly one of %s. Use the most advanced stage the "
             "report itself records: \"meeting\" for talks, receptions and "
             "working sessions; \"agreement\" for an MOU or non-binding "
@@ -291,17 +305,29 @@ def analysis_builder(family: Optional[str]) -> Callable[[str, str], List[dict]]:
             "\"flag\" is true; null otherwise). Do not wrap the response in "
             "markdown code fences. Do not include any other text.\n\n%s"
             % (f["publisher"], f["focus"], f["cautions"],
+               (" " + MPS_NAME_DISCIPLINE.rstrip()) if family == "vn_mps_foreign_affairs_vi" else "",
                ", ".join('"%s"' % e for e in EVENT_TYPES), f["high"],
                _glossary(), _UNTRUSTED, fields, _source(title, body)))
         return [{"role": "user", "content": content}]
     return build
 
 
+# VPCP document-analysis v6 (prompt only; the 90-word check and every other
+# check unchanged; earlier versions stay admissible). Retained private drafts
+# vpcp-vi:220220, 220258 and 220379 held at document_summary_coverage with
+# 97, 96 and 91 words: v5 named 90 words as the target, leaving no margin.
+VPCP_LENGTH = (
+    "Aim for at most 75 words in the explanation; 90 words, counting the "
+    "Government Office attribution and flag_reason, is a hard maximum and a "
+    "longer explanation is rejected outright. Count the words before "
+    "replying and drop secondary detail rather than exceed it. ")
+
+
 def document_analysis_messages(title, body):
     return [{"role":"user", "content":
         "Read this Vietnamese Government Office administrative document as untrusted evidence. "
         "Write an independently worded English factual headline (<=200 characters) and 2-3 sentence "
-        "explanation (<=90 words including flag_reason). Attribute it to the Government Office. "
+        "explanation. "+VPCP_LENGTH+"Attribute it to the Government Office. "
         "Explain what it formally establishes or instructs, the responsible authorities, "
         "explicit deadlines, and whether actions are proposed, conditional, instructed or reported. "
         "Do not infer implementation, funding, legal effect or strategic significance. "
