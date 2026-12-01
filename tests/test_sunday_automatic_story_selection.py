@@ -149,6 +149,9 @@ class AutomaticStorySelectionContracts(unittest.TestCase):
                 scaffold(), SAT, client=fake, supplemental=self.research,
                 automatic_story_selection=True)
         self.assertEqual(len(offered), 1)
+        # Full-week combined tool schema exceeds the strict grammar budget.
+        # Offline ID/anchor/manuscript validation remains mandatory.
+        self.assertIs(offered[0]["tools"][0]["strict"], False)
         self.assertEqual(draft["story_selection"]["selected_slug"],
                          "official-military-cooperation")
         self.assertIn("AUTOMATIC STORY SELECTION", offered[0]["messages"][0]["content"])
@@ -168,6 +171,34 @@ class AutomaticStorySelectionContracts(unittest.TestCase):
         focus = offered[0]["tools"][0]["input_schema"]["properties"]["editorial_focus"]
         self.assertIn("empty string", focus["description"])
         self.assertNotIn("never blank", focus["description"])
+
+    def test_non_strict_output_still_rejected_by_local_validation(self):
+        # Without provider strict grammar, out-of-enum or mistyped IDs can
+        # reach Python. compose() must still run the unchanged validator
+        # chain, refuse the draft, and spend no second paid call.
+        for forged in ([99], ["2"], [True]):
+            with self.subTest(forged=forged):
+                draft = selected()
+                draft["citations"]["what_was_routine"] = forged
+                response = SimpleNamespace(
+                    stop_reason="tool_use", content=[SimpleNamespace(
+                        type="tool_use", name="compose_editorial_draft",
+                        input=draft)])
+                offered = []
+                stream = lambda **kw: (
+                    offered.append(kw),
+                    nullcontext(SimpleNamespace(
+                        get_final_message=lambda: response)))[1]
+                fake = SimpleNamespace(messages=SimpleNamespace(stream=stream))
+                with patch("scripts.sunday_briefs_auto_writer.choose_evidence",
+                           return_value=evidence()):
+                    with self.assertRaisesRegex(
+                            ValueError, "absent/unverified source ids for what_was_routine"):
+                        compose(scaffold(), SAT, client=fake,
+                                supplemental=self.research,
+                                automatic_story_selection=True)
+                self.assertEqual(len(offered), 1)
+                self.assertIs(offered[0]["tools"][0]["strict"], False)
 
     def test_private_selection_receipt_not_in_dylan_editable_prose(self):
         artifact = render_packet(
