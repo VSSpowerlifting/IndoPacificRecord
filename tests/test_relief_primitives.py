@@ -201,9 +201,15 @@ class ShadowAuditTests(unittest.TestCase):
     def test_timeline_node_exception_does_not_admit_other_shadows(self):
         glow = "0 0 16px color-mix(in srgb,var(--focus-band) 25%,transparent)"
         node = ".tl-entry::before{box-shadow:%s}" % glow
-        with tempfile.TemporaryDirectory(dir=REPO_ROOT) as tmp:
-            root = Path(tmp)
-            with mock.patch(__name__ + ".PREVIEW", root):
+        # The scratch tree lives outside the checkout: the Daily suite runs
+        # in parallel workers, and a directory created inside the repository
+        # breaks tests that snapshot the tree (see the Japan shadow runner's
+        # isolation check). REPO_ROOT is patched only for the audit's
+        # relative-path message.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            with mock.patch(__name__ + ".PREVIEW", root), \
+                    mock.patch(__name__ + ".REPO_ROOT", root):
                 path = root / "timelines.css"
                 path.write_text(node, encoding="utf-8")
                 self.test_no_other_preview_stylesheet_or_template_casts_a_shadow()
