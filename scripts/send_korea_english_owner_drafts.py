@@ -25,6 +25,8 @@ ROOT = Path(__file__).resolve().parents[1]
 RECEIPT_PATH = ROOT / "research/korea_english_draft_handoff_receipts.json"
 SCHEMA = "ipr-korea-private-english-editorial-handoff/1"
 MAX_DRAFTS = 2
+HELD_ONLY_STATUS = "HELD_ONLY_SOURCE_BUDGET"
+HELD_ONLY_EXIT = 3
 
 
 def need(ok, reason):
@@ -174,9 +176,17 @@ def run(*, ledger=RECEIPT_PATH, client, sender, recipient, password, send=None):
             f.write("\n")
         os.replace(temp,p)
         sent.append(entry["source_identity"])
-    return {"status":"OWNER_PRIVATE_DRAFTS_DELIVERED" if sent else "NO_NEW_ENGLISH_DRAFTS",
+    # A hold must never look like a healthy quiet run: a run that delivered
+    # nothing but has held sources reports a distinct status (main() exits 3).
+    if sent:
+        status="OWNER_PRIVATE_DRAFTS_DELIVERED"
+    elif holds:
+        status=HELD_ONLY_STATUS
+    else:
+        status="NO_NEW_ENGLISH_DRAFTS"
+    return {"status":status,
             "count":len(sent),"ids":sent,"public_writes":0,
-            "held_source_budget":holds}
+            "held_source_budget":holds,"held_count":len(holds)}
 
 
 def safe_hold_reason(error):
@@ -213,7 +223,7 @@ def main(argv=None):
         result=run(client=anthropic.Anthropic(),sender=sender,
                    recipient=recipient,password=password)
         print(json.dumps(result,sort_keys=True))
-        return 0
+        return HELD_ONLY_EXIT if result["status"]==HELD_ONLY_STATUS else 0
     except Exception as exc:
         # Provider and SMTP exceptions may include private Korean source text.
         # Only predefined reason codes can enter the Actions log.

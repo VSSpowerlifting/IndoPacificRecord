@@ -174,8 +174,10 @@ class OwnerDraftTests(unittest.TestCase):
             result = sut.run(ledger=self.path, client=object(),
                              sender="ipr@gmail.com", recipient="owner@gmail.com",
                              password="notused")
-        self.assertEqual(result["status"], "NO_NEW_ENGLISH_DRAFTS")
+        self.assertEqual(result["status"], sut.HELD_ONLY_STATUS)
+        self.assertNotEqual(result["status"], "NO_NEW_ENGLISH_DRAFTS")
         self.assertEqual(result["count"], 0)
+        self.assertEqual(result["held_count"], 1)
         self.assertEqual(len(result["held_source_budget"]), 1)
         self.assertEqual(json.loads(self.path.read_text())["delivered"], [])
 
@@ -188,6 +190,92 @@ class OwnerDraftTests(unittest.TestCase):
         self.assertEqual(len(pending),2)
         self.assertEqual([r["source_identity"] for r in pending],
                          ["korea-policy:156990000","korea-policy:156990001"])
+
+    def over(self, n=156785987, sha="9"):
+        return {**SOURCE, "source_identity": f"korea-policy:{n}",
+                "original_text_sha256": sha * 64,
+                "publisher_posted_date": "2026-09-01",
+                "text_original": "\n".join(["국방부 발표"] * 151)}
+
+    def eligible(self, n, sha, day):
+        return {**SOURCE, "source_identity": f"korea-policy:{n}",
+                "original_text_sha256": sha * 64,
+                "publisher_posted_date": day}
+
+    def run_rows(self, rows):
+        with patch.object(sut, "read_release_index", return_value=rows), \
+             patch.object(sut, "public_registry", return_value=[]), \
+             patch.object(sut, "draft", side_effect=self.fake_draft), \
+             patch.object(sut, "send_owner", side_effect=lambda *a, **k: self.sent.append(a)):
+            return sut.run(ledger=self.path, client=object(),
+                           sender="ipr@gmail.com", recipient="owner@gmail.com",
+                           password="notused")
+
+    def test_oversized_first_with_three_eligible_keeps_cap_and_reports_hold(self):
+        rows = [self.over(), self.eligible(1, "1", "2026-10-01"),
+                self.eligible(2, "2", "2026-10-02"),
+                self.eligible(3, "3", "2026-10-03")]
+        result = self.run_rows(rows)
+        self.assertEqual(sut.MAX_DRAFTS, 2)
+        self.assertEqual(result["status"], "OWNER_PRIVATE_DRAFTS_DELIVERED")
+        self.assertEqual(result["ids"], ["korea-policy:1", "korea-policy:2"])
+        self.assertEqual(result["held_count"], 1)
+        self.assertEqual(result["held_source_budget"][0]["source_identity"],
+                         "korea-policy:156785987")
+        self.assertEqual(self.generated, 2)
+
+    def test_held_only_run_exits_nonzero_and_is_not_empty_queue(self):
+        env = {"IPR_SMTP_USER": "ipr@gmail.com", "IPR_PREVIEW_TO": "owner@gmail.com",
+               "IPR_SMTP_APP_PASSWORD": "a" * 16, "ANTHROPIC_API_KEY": "x"}
+        import io, sys, types
+        fake = types.ModuleType("anthropic")
+        fake.Anthropic = lambda: object()
+        out = io.StringIO()
+        with patch.dict("os.environ", env, clear=False), \
+             patch.dict(sys.modules, {"anthropic": fake}), \
+             patch.object(sut, "read_release_index", return_value=[self.over()]), \
+             patch.object(sut, "public_registry", return_value=[]), \
+             patch.object(sut, "RECEIPT_PATH", self.path), \
+             patch.object(sut, "draft", side_effect=AssertionError("paid call prohibited")), \
+             patch("sys.stdout", out):
+            code = sut.main(["--send-owner-only-unreviewed"])
+        self.assertEqual(code, sut.HELD_ONLY_EXIT)
+        self.assertNotEqual(code, 0)
+        self.assertEqual(json.loads(out.getvalue())["status"], sut.HELD_ONLY_STATUS)
+
+    def test_repeat_run_is_idempotent_and_holds_stay_held(self):
+        rows = [self.over(), self.eligible(1, "1", "2026-10-01")]
+        first = self.run_rows(rows)
+        before = self.path.read_text()
+        again = self.run_rows(rows)
+        self.assertEqual(first["count"], 1)
+        self.assertEqual(again["status"], sut.HELD_ONLY_STATUS)
+        self.assertEqual(again["count"], 0)
+        self.assertEqual(again["held_count"], 1)
+        self.assertEqual(self.path.read_text(), before)
+        self.assertEqual(len(json.loads(before)["delivered"]), 1)
+        self.assertEqual(self.generated, 1)
+        self.assertEqual(len(self.sent), 1)
+
+    def test_non_budget_validation_hold_still_fails_closed(self):
+        from core.korea_english_publication import KoreaEnglishHold
+        rows = [self.eligible(1, "1", "2026-10-01")]
+        with patch.object(sut, "source_paragraphs",
+                          side_effect=KoreaEnglishHold("korea_source_text_invalid")), \
+             patch.object(sut, "read_release_index", return_value=rows), \
+             patch.object(sut, "public_registry", return_value=[]), \
+             patch.object(sut, "draft", side_effect=AssertionError("no model")):
+            with self.assertRaises(KoreaEnglishHold):
+                sut.run(ledger=self.path, client=object(),
+                        sender="ipr@gmail.com", recipient="owner@gmail.com",
+                        password="notused")
+        self.assertEqual(json.loads(self.path.read_text())["delivered"], [])
+
+    def test_workflow_surfaces_held_only_instead_of_quiet_skip(self):
+        wf = (Path(__file__).resolve().parents[1] /
+              ".github/workflows/korea_english_owner_draft_handoff.yml").read_text()
+        self.assertIn("held_count=", wf)
+        self.assertIn("Fail visibly when only source-budget holds remain", wf)
 
 
 if __name__=="__main__":
