@@ -189,6 +189,38 @@ def get_stored_titles_for_dates(dates) -> list:
     return [(r[0], r[1], r[2]) for r in rows]
 
 
+def get_latest_retirement_date():
+    """
+    The latest `retired_at` date in the URL retirement ledger
+    (`retired_article_urls`, migration 0009), or None when the ledger is
+    absent or empty. Read-only.
+
+    The ledger keeps no title or publication date for a retired article, so
+    the catch-up set-aside (`processing.deduplicator.
+    set_aside_stored_duplicates`) fails closed on this date instead. Raises
+    ValueError on a `retired_at` that is not YYYY-MM-DD, so the caller can
+    fail closed rather than read a malformed ledger as no retirement.
+    """
+    from datetime import date as _date
+    with get_conn() as conn:
+        if not conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' "
+            "AND name='retired_article_urls'"
+        ).fetchone():
+            return None
+        values = [r[0] for r in conn.execute(
+            "SELECT DISTINCT retired_at FROM retired_article_urls")]
+    if not values:
+        return None
+    dates = []
+    for value in values:
+        if not isinstance(value, str) or len(value) != 10:
+            raise ValueError("retirement ledger date is not YYYY-MM-DD: %r"
+                             % (value,))
+        dates.append(_date.fromisoformat(value))
+    return max(dates)
+
+
 def hash_exists(content_hash: str) -> bool:
     """True if an article with this content hash is already stored."""
     with get_conn() as conn:
@@ -1031,12 +1063,26 @@ CATCHUP_SUCCESS_STATUSES = ("ok", "ok_no_publications", "ok_all_duplicates")
 
 def get_last_successful_collection_date(source_slug: str):
     """
-    UTC calendar date of this source's most recent successful collection,
-    or None when there is no such row (or no `source_run_results` table).
+    The date this source was last collected through, or None when it has no
+    successful collection (or no `source_run_results` table). Read-only;
+    used only by `pipeline.production_window`.
 
-    `scrape_runs` does not store a run's target date. A scheduled run's
-    target date is the runner's UTC date, so the UTC date of `completed_at`
-    stands in for it. Read-only.
+    Neither `scrape_runs` nor `source_run_results` stores a run's target
+    date, so the UTC date of the latest successful `completed_at` stands in
+    for it. That stamp is wrong in two known cases: an explicit `--date`
+    backfill completes today but collected an earlier date, and a run that
+    finishes after 00:00 UTC is stamped with the next day. Either would move
+    the marker forward and shrink the next window over days never collected.
+    So the marker is the EARLIER of that completion date and the latest
+    publication date among this source's articles stored by its successful
+    runs (`articles.scrape_run_id`). A run stores only items on or before its
+    own target date, so that publication date never passes the latest
+    target date actually collected: a backfill that collected an earlier
+    date (or stored nothing) cannot move it, and a run finishing past
+    midnight stored nothing dated the next day. Taking the earlier date can
+    only widen the next window (still capped at
+    `pipeline.CATCHUP_MAX_LOOKBACK_DAYS`), never narrow it. With no such
+    dated article the completion date is used as before.
     """
     from datetime import date as _date
     with get_conn() as conn:
@@ -1051,10 +1097,27 @@ def get_last_successful_collection_date(source_slug: str):
             "AND status IN (%s)" % ",".join("?" * len(CATCHUP_SUCCESS_STATUSES)),
             (source_slug, *CATCHUP_SUCCESS_STATUSES),
         ).fetchone()
-    stamp = row[0] if row else None
-    if not stamp:
-        return None
-    return _date.fromisoformat(str(stamp)[:10])
+        stamp = row[0] if row else None
+        if not stamp:
+            return None
+        latest = conn.execute(
+            "SELECT MAX(substr(a.published_date, 1, 10)) FROM articles a "
+            "JOIN sources s ON s.id = a.source_id WHERE s.slug = ? "
+            "AND a.published_date GLOB "
+            "'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*' "
+            "AND a.scrape_run_id IN (SELECT scrape_run_id FROM "
+            "source_run_results WHERE source_slug = ? AND status IN (%s))"
+            % ",".join("?" * len(CATCHUP_SUCCESS_STATUSES)),
+            (source_slug, source_slug, *CATCHUP_SUCCESS_STATUSES),
+        ).fetchone()[0]
+    completed = _date.fromisoformat(str(stamp)[:10])
+    try:
+        published = _date.fromisoformat(latest) if latest else None
+    except ValueError:
+        published = None
+    if published is not None and published < completed:
+        return published
+    return completed
 
 
 def get_last_success_by_source() -> dict:

@@ -473,10 +473,14 @@ def catchup_title_key(articles: list[dict], catchup_slugs):
     nothing else. A widened window can hold two distinct items that share a
     title on different dates (a recurring column, a standing headline), and
     title-only grouping would keep one and lose the other for good. So a title
-    that catch-up sources list on two or more non-empty dates is grouped per
-    (title, date) instead, for every article carrying that title, catch-up
-    source or not; canonical selection still runs within each date. Every
-    other title keeps its title-only group.
+    that any catch-up item carries is grouped per (title, date) when the
+    articles carrying it, from ANY source, span two or more non-empty dates.
+    Every article carrying that title, catch-up source or not, is then
+    grouped by its own date, and canonical selection still runs within each
+    date: same-title items on different dates each survive whatever their
+    source, and same-date copies still collapse by the authority rule. A
+    title no catch-up item carries keeps its title-only group, as do titles
+    found on one date only.
 
     Returns None when no title needs splitting, so the caller makes the
     unchanged default call.
@@ -484,13 +488,16 @@ def catchup_title_key(articles: list[dict], catchup_slugs):
     slugs = set(catchup_slugs or ())
     if not slugs:
         return None
+    catchup_titles = {
+        h for h in (_title_key(a) for a in articles
+                    if a.get("source_slug") in slugs) if h}
+    if not catchup_titles:
+        return None
     dates_by_title: dict[str, set] = {}
     for article in articles:
-        if article.get("source_slug") not in slugs:
-            continue
-        published = (article.get("published_date") or "")[:10]
         h = _title_key(article)
-        if h and published:
+        published = (article.get("published_date") or "")[:10]
+        if h in catchup_titles and published:
             dates_by_title.setdefault(h, set()).add(published)
     split = {h for h, dates in dates_by_title.items() if len(dates) > 1}
     if not split:

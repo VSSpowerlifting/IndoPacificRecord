@@ -12,7 +12,14 @@ Covered here:
   * that no other adapter's window moves;
   * a three-day outage recovering the listed items, in discovery order;
   * a page with no publication date keeping the date it was listed under;
-  * a retired URL found through the wider window is still refused.
+  * a retired URL found through the wider window is still refused;
+  * the success marker is not advanced by a past-dated backfill or a run
+    that finishes after UTC midnight;
+  * stored, retired and same-batch copies set aside catch-up items only at
+    equal or higher authority, and a retirement holds every item only the
+    catch-up window reaches on or before its date (the ledger keeps no
+    title or date);
+  * same-title items on different dates survive whatever their source.
 
 Offline: synthetic listing pages, fake fetches, temporary databases. Never
 the tracked database and never a network request.
@@ -310,6 +317,7 @@ class StorageAgainstATemporaryDatabase(DbBackedCase):
              completed_at))
         conn.commit()
         conn.close()
+        return run_id
 
     def test_last_success_reads_only_successful_outcomes(self):
         lookup = self.sdb.get_last_successful_collection_date
@@ -326,6 +334,49 @@ class StorageAgainstATemporaryDatabase(DbBackedCase):
             pipeline.production_window(
                 SourceRegistry().get_adapter("pla_daily"), T),
             CollectionWindow(T, 4))
+
+    def store_article(self, run_id, slug, url, published):
+        conn = sqlite3.connect(str(self.db_path))
+        conn.execute(
+            "INSERT INTO articles (url, content_hash, source_id, "
+            "scrape_run_id, title_original, published_date) "
+            "SELECT ?, ?, id, ?, 'T', ? FROM sources WHERE slug = ?",
+            (url, url_sha256(url), run_id, published, slug))
+        conn.commit()
+        conn.close()
+
+    def test_an_explicit_date_backfill_does_not_advance_the_marker(self):
+        """`--date 2026-11-20` run on 12-01 completes on 12-01. It collected
+        11-20, not 12-01: the next run must still reach back to 11-26."""
+        lookup = self.sdb.get_last_successful_collection_date
+        daily = self.run_row("pla_daily", "ok", "2026-11-26 22:00:00")
+        self.store_article(daily, "pla_daily", PD + "/yw_208727/1.html",
+                           "2026-11-26")
+        failed = self.run_row("pla_daily", "listing_failure",
+                              "2026-11-28 22:00:00")
+        self.store_article(failed, "pla_daily", PD + "/yw_208727/9.html",
+                           "2026-11-28")
+        backfill = self.run_row("pla_daily", "ok", "2026-12-01 09:00:00")
+        self.store_article(backfill, "pla_daily", PD + "/yw_208727/2.html",
+                           "2026-11-20")
+        self.assertEqual(lookup("pla_daily"), date(2026, 11, 26))
+        # A backfill that stored nothing new is just as harmless.
+        self.run_row("pla_daily", "ok_all_duplicates", "2026-12-01 10:00:00")
+        self.assertEqual(lookup("pla_daily"), date(2026, 11, 26))
+        self.assertEqual(
+            pipeline.production_window(
+                SourceRegistry().get_adapter("pla_daily"), date(2026, 12, 2)),
+            CollectionWindow(date(2026, 12, 2), 6))
+
+    def test_a_run_finishing_after_midnight_counts_for_its_own_date(self):
+        """The 11-29 run finished at 00:20 UTC on 11-30; it collected 11-29."""
+        lookup = self.sdb.get_last_successful_collection_date
+        run = self.run_row("pla_daily", "ok", "2026-11-30 00:20:00")
+        self.store_article(run, "pla_daily", PD + "/yw_208727/3.html",
+                           "2026-11-29 18:00")
+        self.store_article(run, "mod_china", "http://www.mod.gov.cn/x.html",
+                           "2026-11-30")
+        self.assertEqual(lookup("pla_daily"), date(2026, 11, 29))
 
     def test_a_retired_url_found_by_the_wider_window_is_still_refused(self):
         conn = sqlite3.connect(str(self.db_path))
@@ -456,7 +507,7 @@ class CatchUpDedupThroughThePipeline(PipelineRunCase):
         self.two_runs(x, z, opt_in=False)
         self.assertEqual(self.stored_urls(), [x["url"]])
 
-    def retire(self, url):
+    def retire(self, url, slug="pla_daily", retired_at=STORED_DAY):
         """Retirement as it leaves the database: a `retired_article_urls`
         row and no `articles` row, so the stored title is gone."""
         conn = sqlite3.connect(str(self.db_path))
@@ -467,8 +518,8 @@ class CatchUpDedupThroughThePipeline(PipelineRunCase):
             conn.execute(
                 "INSERT INTO retired_article_urls (url_sha256,"
                 " original_article_id, source_slug, retired_at,"
-                " selection_sha256) VALUES (?, ?, 'pla_daily', ?, ?)",
-                (url_sha256(url), aid, STORED_DAY, "a" * 64))
+                " selection_sha256) VALUES (?, ?, ?, ?, ?)",
+                (url_sha256(url), aid, slug, retired_at, "a" * 64))
             conn.execute("DELETE FROM articles WHERE id = ?", (aid,))
             conn.commit()
         finally:
@@ -488,6 +539,82 @@ class CatchUpDedupThroughThePipeline(PipelineRunCase):
         self.run_pipeline({"pla_daily": catchup_factory(
             [x["url"], y["url"]], both)})
         self.assertEqual(self.stored_urls(), [])
+
+    def test_a_retired_original_that_is_not_relisted_still_holds_its_sibling(self):
+        """X (要闻) outranked its same-title same-date repost Y (军委) and was
+        stored, then retired. X has since scrolled off its listing; only Y
+        is listed again. The ledger keeps no title or date for X, so Y,
+        reachable only through the catch-up window, must be held rather
+        than stored in X's place."""
+        x = item(PD + "/yw_208727/9700001.html", STORED_DAY)
+        y = item(PD + "/jw_208551/9700002.html", STORED_DAY)
+        self.run_pipeline({"pla_daily": catchup_factory(
+            [x["url"], y["url"]], {x["url"]: x, y["url"]: y})})
+        self.assertEqual(self.stored_urls(), [x["url"]])
+        self.retire(x["url"], retired_at=RUN_DAY)
+        self.run_pipeline({"pla_daily": catchup_factory(
+            [y["url"]], {y["url"]: y})})
+        self.assertEqual(self.stored_urls(), [])
+
+    def test_a_retired_original_from_a_source_that_does_not_opt_in_holds_the_sibling(self):
+        """MOD China (no catch-up) stored M; PLA Daily's same-title same-date
+        copy P lost to it in that batch. M is retired. PLA Daily's window
+        re-lists P alone: it must be held, not stored in M's place."""
+        m = dict(item("http://www.mod.gov.cn/gfbw/jsxd/9710001.html",
+                      STORED_DAY), source_slug="mod_china")
+        p = item(PD + "/yw_208727/9710002.html", STORED_DAY)
+        self.run_pipeline({
+            "mod_china": scraper_factory(
+                urls=[m["url"]], pages={m["url"]: "<html/>"},
+                parsed={m["url"]: m}),
+            "pla_daily": catchup_factory([p["url"]], {p["url"]: p})})
+        self.assertEqual(self.stored_urls(), [m["url"]])
+        self.retire(m["url"], slug="mod_china", retired_at=RUN_DAY)
+        self.run_pipeline({"pla_daily": catchup_factory(
+            [p["url"]], {p["url"]: p})}, sources=["pla_daily"])
+        self.assertEqual(self.stored_urls(), [])
+
+    def test_a_retirement_never_holds_an_item_of_the_target_date(self):
+        """The retirement hold is limited to dates only the catch-up window
+        reaches. An item listed on the run's own target date is collected
+        exactly as before the window existed."""
+        x = item(PD + "/yw_208727/9720001.html", STORED_DAY)
+        self.run_pipeline({"pla_daily": catchup_factory(
+            [x["url"]], {x["url"]: x})})
+        self.retire(x["url"], retired_at=RUN_DAY)
+        z = item(PD + "/jw_208551/9720002.html", RUN_DAY)
+        self.run_pipeline({"pla_daily": catchup_factory(
+            [z["url"]], {z["url"]: z})})
+        self.assertEqual(self.stored_urls(), [z["url"]])
+
+    def test_a_non_opted_same_title_item_on_another_date_survives(self):
+        """After an outage PLA Daily's window recovers Z (05-09) while
+        Xinhua's own window holds N (05-08), same title. They are two items:
+        N must not be lost to Z's higher tier."""
+        z = item(PD + "/jw_208551/9310001.html", STORED_DAY)
+        n = dict(item("http://www.news.cn/mil/2026-05/08/c_931.htm",
+                      "2026-05-08"), source_slug="xinhua_mil")
+        self.run_pipeline({
+            "pla_daily": catchup_factory([z["url"]], {z["url"]: z}),
+            "xinhua_mil": scraper_factory(
+                urls=[n["url"]], pages={n["url"]: "<html/>"},
+                parsed={n["url"]: n})})
+        self.assertEqual(sorted(self.stored_urls()),
+                         sorted([z["url"], n["url"]]))
+
+    def test_a_recovered_item_is_not_lost_to_a_higher_tier_title_on_another_date(self):
+        """MOD China (tier A) lists M on 05-08; PLA Daily's window recovers Z
+        on 05-09 with the same title. Z must not be dropped for M."""
+        z = item(PD + "/jw_208551/9320001.html", STORED_DAY)
+        m = dict(item("http://www.mod.gov.cn/gfbw/jsxd/9320002.html",
+                      "2026-05-08"), source_slug="mod_china")
+        self.run_pipeline({
+            "pla_daily": catchup_factory([z["url"]], {z["url"]: z}),
+            "mod_china": scraper_factory(
+                urls=[m["url"]], pages={m["url"]: "<html/>"},
+                parsed={m["url"]: m})})
+        self.assertEqual(sorted(self.stored_urls()),
+                         sorted([z["url"], m["url"]]))
 
     def test_a_stored_lower_authority_copy_does_not_set_aside_pla_daily(self):
         """Xinhua (tier C) stored N first; PLA Daily (tier B) lists P with the
@@ -571,15 +698,22 @@ class SetAsideStoredDuplicates(unittest.TestCase):
                 "published_date": published}
 
     @staticmethod
-    def run_step(articles, stored_urls=(), stored_titles=(), slugs=OPTED_IN):
+    def run_step(articles, stored_urls=(), stored_titles=(), slugs=OPTED_IN,
+                 retired_through=None, base_start=RUN_DAY):
         """`stored_titles` rows are (source_slug, title, date), the shape
-        `db.get_stored_titles_for_dates()` returns."""
+        `db.get_stored_titles_for_dates()` returns. `retired_through` is
+        the latest retirement date (None: no retirement, or a callable)."""
         from processing.deduplicator import set_aside_stored_duplicates
+        lookup = (retired_through if callable(retired_through)
+                  else (lambda: None if retired_through is None
+                        else date.fromisoformat(retired_through)))
         return set_aside_stored_duplicates(
             articles, set(slugs),
             url_lookup=lambda url: url in stored_urls,
             stored_titles_lookup=lambda dates: [
-                row for row in stored_titles if row[2] in dates])
+                row for row in stored_titles if row[2] in dates],
+            base_window_start={slug: base_start for slug in slugs},
+            retired_through_lookup=lookup)
 
     def test_no_catch_up_source_returns_the_batch_untouched(self):
         batch = [self.art(A, SHARED, STORED_DAY, slug="mod_china"),
@@ -641,6 +775,36 @@ class SetAsideStoredDuplicates(unittest.TestCase):
         self.assertEqual([a["url"] for a in out], [A])
 
 
+    def test_a_retirement_holds_catch_up_only_dates_up_to_its_date(self):
+        """The ledger keeps no title or date for a retired item, so every
+        catch-up item on a date only the catch-up window reaches, up to the
+        latest retirement date, is held. The run's own base-window date and
+        later catch-up dates are untouched, as are other sources."""
+        batch = [self.art(A, SHARED, "2026-05-07"),
+                 self.art(B, "其他", STORED_DAY, slug="china_mil_online"),
+                 self.art(C, SHARED, "2026-05-08", slug="mod_china"),
+                 self.art(D, SHARED, RUN_DAY),
+                 self.art(E, SHARED, "")]
+        out = self.run_step(batch, retired_through="2026-05-09")
+        self.assertEqual([a["url"] for a in out], [C, D, E])
+        out = self.run_step(batch, retired_through="2026-05-07")
+        self.assertEqual([a["url"] for a in out], [B, C, D, E])
+
+    def test_no_retirement_holds_nothing(self):
+        batch = [self.art(A, SHARED, "2026-05-07"),
+                 self.art(B, SHARED, RUN_DAY)]
+        self.assertIs(self.run_step(batch), batch)
+
+    def test_an_unreadable_retirement_ledger_holds_every_catch_up_only_date(self):
+        def boom():
+            raise sqlite3.DatabaseError("ledger unreadable")
+        batch = [self.art(A, SHARED, "2026-05-07"),
+                 self.art(B, "其他", STORED_DAY),
+                 self.art(C, SHARED, RUN_DAY)]
+        out = self.run_step(batch, retired_through=boom)
+        self.assertEqual([a["url"] for a in out], [C])
+
+
 class CatchUpTitleKey(unittest.TestCase):
     """The batch title-dedup key for a run with catch-up sources: a title that
     a catch-up source lists on two or more dates is grouped per date."""
@@ -666,10 +830,23 @@ class CatchUpTitleKey(unittest.TestCase):
     def test_one_date_per_title_keeps_the_default_key(self):
         batch = [self.art(A, SHARED, RUN_DAY),
                  self.art(B, SHARED, RUN_DAY, slug="xinhua_mil"),
-                 self.art(C, SHARED, "2026-05-08", slug="xinhua_mil"),
-                 self.art(D, "其他", "2026-05-08"),
+                 self.art(C, "其他", "2026-05-08", slug="xinhua_mil"),
+                 self.art(D, "其他", RUN_DAY, slug="mod_china"),
                  self.art(E, SHARED, "")]
         self.assertIsNone(self.key_for(batch))
+
+    def test_another_source_s_date_splits_a_catch_up_title(self):
+        """The split is decided from every article carrying a title that a
+        catch-up item carries, whatever its source: a Xinhua or MOD item on
+        another date is another item and survives."""
+        z = PD + "/jw_208551/1.html"
+        for slug, url in (("xinhua_mil", "http://www.news.cn/mil/c_8.htm"),
+                          ("mod_china", "http://www.mod.gov.cn/gfbw/8.html")):
+            with self.subTest(slug=slug):
+                batch = [self.art(z, SHARED, STORED_DAY),
+                         self.art(url, SHARED, "2026-05-08", slug=slug)]
+                self.assertIsNotNone(self.key_for(batch))
+                self.assertEqual(sorted(self.kept(batch)), sorted([z, url]))
 
     def test_same_title_on_two_catch_up_dates_is_kept_per_date(self):
         older = PD + "/jw_208551/1.html"

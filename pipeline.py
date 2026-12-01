@@ -935,6 +935,11 @@ def run(
     # Sources handed a catch-up window this run (`production_catchup`). Only
     # their articles go through `set_aside_stored_duplicates()` below.
     catchup_slugs: set[str] = set()
+    # First date of each catch-up source's BASE window (target minus its
+    # declared `production_lookback_days`). Items dated earlier are reachable
+    # only through the catch-up widening; the set-aside holds those on or
+    # before the latest retirement date (rule 3 in its docstring).
+    catchup_base_start: dict[str, str] = {}
 
     for slug in sources:
         if slug not in registry:
@@ -973,6 +978,9 @@ def run(
             adapter = registry.get_adapter(slug)
             if getattr(adapter, "production_catchup", False) is True:
                 catchup_slugs.add(slug)
+                catchup_base_start[slug] = (target_date - timedelta(
+                    days=getattr(adapter, "production_lookback_days", 0))
+                ).isoformat()
             result, documents = adapter.collect(
                 production_window(adapter, target_date))
         except Exception as exc:
@@ -1028,16 +1036,18 @@ def run(
 
     # ── Stages 4–6: Normalize, dedup, keyword filter ──────────────────────────
     normalized  = [normalize_article(a) for a in all_scraped]
-    # A catch-up window re-lists already-stored items. Take them, and new
-    # same-title same-date copies of them, out before batch title selection
+    # A catch-up window re-lists already-stored items. Take them, new
+    # same-title same-date copies of them, and catch-up-only items on or
+    # before the latest retirement date out before batch title selection
     # can let a stored item decide a group (see the function's docstring).
-    # No catch-up source or no stored match returns `normalized` unchanged.
-    normalized = set_aside_stored_duplicates(normalized, catchup_slugs)
+    # No catch-up source or no match returns `normalized` unchanged.
+    normalized = set_aside_stored_duplicates(
+        normalized, catchup_slugs, base_window_start=catchup_base_start)
     # Collapse PLA Daily syndicated reposts (same Chinese title across
     # multiple service-branch sub-paths) before the URL/hash dedup. A title a
-    # catch-up source lists on two or more window dates is grouped per date
-    # (`catchup_title_key()`); otherwise `title_key` is None and the call is
-    # the unchanged title-only one.
+    # catch-up item carries, found on two or more dates across the batch,
+    # is grouped per date (`catchup_title_key()`); otherwise `title_key` is
+    # None and the call is the unchanged title-only one.
     title_key = catchup_title_key(normalized, catchup_slugs)
     title_deduped = dedup_articles(normalized) if title_key is None \
         else dedup_articles_detailed(normalized, key=title_key).articles
