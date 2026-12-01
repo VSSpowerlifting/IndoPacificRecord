@@ -9,8 +9,10 @@ this replays each frozen row through the current adapters and requires the
 same verdict, refusal message and request interval.
 
 ``plain_py39.json`` does the same for the collectors that only called the
-public ``RobotFileParser.parse``/``can_fetch`` API; they now go through
-``robots_prefix.legacy_can_fetch``, which must agree with every 3.9 verdict.
+public ``RobotFileParser.parse``/``can_fetch`` API: ``legacy_can_fetch`` must
+agree with every 3.9 verdict. That verdict is an oracle, not permission; the
+callers use ``robots_prefix.can_fetch``, which also requires the RFC 9309
+verdict under the publisher's current rules and fails closed on disagreement.
 """
 
 import json
@@ -95,7 +97,63 @@ class RobotsPrefixOracleTest(unittest.TestCase):
         for name in PLAIN_CALLERS:
             source = (ROOT / name).read_text(encoding="utf-8")
             self.assertNotIn("robotparser", source, name)
-            self.assertIn("legacy_can_fetch", source, name)
+            self.assertIn("can_fetch", source, name)
+            self.assertNotIn("legacy_can_fetch", source, name)
+
+    def test_only_robots_prefix_uses_the_legacy_oracle(self):
+        offenders = []
+        for top in ("scraper", "core", "scripts", "site", "migrations"):
+            for path in sorted((ROOT / top).rglob("*.py")):
+                if path.name != "robots_prefix.py" and "legacy_can_fetch" in \
+                        path.read_text(encoding="utf-8"):
+                    offenders.append(str(path.relative_to(ROOT)))
+        self.assertEqual(offenders, [])
+
+    def test_can_fetch_is_never_more_permissive_than_either_verdict(self):
+        tightened = 0
+        for key in PLAIN["verdicts"]:
+            index, agent, url = key.split("|", 2)
+            lines = PLAIN["texts"][int(index)].lstrip("\ufeff").splitlines()
+            agent = PLAIN["agents"][agent]
+            legacy = robots_prefix.legacy_can_fetch(lines, agent, url)
+            current = robots_prefix.rfc9309_can_fetch(lines, agent, url)
+            got = robots_prefix.can_fetch(lines, agent, url)
+            self.assertEqual(got, legacy and current, key)
+            tightened += legacy and not got
+        # The 3.9 verdict alone allowed URLs the current rules prohibit.
+        self.assertGreater(tightened, 0)
+
+    def test_current_rules_override_a_permissive_legacy_verdict(self):
+        cases = (
+            # 3.9: first rule in file order wins, so "Allow: /" admits all.
+            ("User-agent: *\nAllow: /\nDisallow: /private\n",
+             "https://h.test/private/a", "https://h.test/public"),
+            # 3.9 keeps only the first "*" group and drops the second.
+            ("User-agent: *\nDisallow: /a\n\nUser-agent: *\nDisallow: /b\n",
+             "https://h.test/b/1", "https://h.test/c"),
+            # 3.9 has no wildcards: "/*.pdf$" matched nothing.
+            ("User-agent: *\nDisallow: /*.pdf$\n",
+             "https://h.test/doc/a.pdf", "https://h.test/doc/a.pdf?page=1"),
+        )
+        for text, refused, allowed in cases:
+            lines = text.splitlines()
+            with self.subTest(text=text):
+                self.assertTrue(robots_prefix.legacy_can_fetch(lines, "IPRBot/1", refused))
+                self.assertFalse(robots_prefix.can_fetch(lines, "IPRBot/1", refused))
+                self.assertTrue(robots_prefix.can_fetch(lines, "IPRBot/1", allowed))
+
+    def test_rfc9309_group_and_match_rules(self):
+        text = ("User-agent: *\nDisallow: /\n\n"
+                "User-agent: IPRBot\nDisallow: /x\nAllow: /x/ok\n"
+                "Disallow: /tie\nAllow: /tie\n").splitlines()
+        check = robots_prefix.rfc9309_can_fetch
+        self.assertTrue(check(text, "IPRBot/2.0", "https://h.test/y"))
+        self.assertFalse(check(text, "IPRBot/2.0", "https://h.test/x/no"))
+        self.assertTrue(check(text, "IPRBot/2.0", "https://h.test/x/ok/1"))
+        self.assertTrue(check(text, "IPRBot/2.0", "https://h.test/tie"))
+        self.assertFalse(check(text, "OtherBot", "https://h.test/y"))
+        self.assertTrue(check(text, "OtherBot", "https://h.test/robots.txt"))
+        self.assertTrue(check([], "OtherBot", "https://h.test/anything"))
 
     def test_no_module_calls_stdlib_robotparser(self):
         # 3.13's RFC 9309 parser gives different verdicts from 3.9; every

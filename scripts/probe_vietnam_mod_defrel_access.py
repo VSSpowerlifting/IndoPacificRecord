@@ -18,7 +18,7 @@ from urllib.parse import urljoin
 from scripts.review_vietnam_mod_portal_links import (
     article_identity, MODCanaryRefused,
 )
-from scraper.sources.robots_prefix import legacy_can_fetch
+from scraper.sources.robots_prefix import can_fetch
 
 BASE = "https://mod.gov.vn"
 ROBOTS = BASE + "/robots.txt"
@@ -106,7 +106,7 @@ def validate_robots(data):
         raise ProbeBlocked("robots-is-html")
     if not any(line.lstrip().lower().startswith("user-agent:") for line in content.splitlines()):
         raise ProbeBlocked("robots-missing-user-agent")
-    if not legacy_can_fetch(content.splitlines(), UA, LISTING):
+    if not can_fetch(content.splitlines(), UA, LISTING):
         raise ProbeBlocked("robots-disallow-listing")
     return True
 

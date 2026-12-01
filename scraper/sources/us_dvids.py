@@ -443,7 +443,7 @@ class USDvidsAdapter(SourceAdapter):
     # -- policy ---------------------------------------------------------------
 
     def assert_robots_allows(self, robots_text: str, url: str) -> None:
-        if not robots_prefix.legacy_can_fetch(
+        if not robots_prefix.can_fetch(
                 (robots_text or "").splitlines(), USER_AGENT, url):
             raise RobotsDisallowed(
                 "robots.txt disallows %s for this collector" % url)

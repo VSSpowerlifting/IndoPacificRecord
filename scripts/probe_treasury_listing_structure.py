@@ -6,7 +6,7 @@ import re
 import urllib.request
 from bs4 import BeautifulSoup
 from scripts.probe_us_navy_first_party_access import AGENT, _fetch, NoRedirect, MAX_ROBOTS_BYTES
-from scraper.sources.robots_prefix import legacy_can_fetch
+from scraper.sources.robots_prefix import can_fetch
 
 ROBOTS="https://home.treasury.gov/robots.txt"
 LISTING="https://home.treasury.gov/news/press-releases"
@@ -14,7 +14,7 @@ def main():
     op=urllib.request.build_opener(NoRedirect)
     policy,status=_fetch(op,ROBOTS,MAX_ROBOTS_BYTES)
     if status!="ok": raise RuntimeError("treasury_robots_"+status)
-    if not legacy_can_fetch(policy.decode("utf-8").splitlines(),AGENT,LISTING):raise RuntimeError("treasury_listing_disallowed")
+    if not can_fetch(policy.decode("utf-8").splitlines(),AGENT,LISTING):raise RuntimeError("treasury_listing_disallowed")
     body,status=_fetch(op,LISTING,160000)
     if status!="ok":raise RuntimeError("treasury_listing_"+status)
     soup=BeautifulSoup(body,"html.parser")

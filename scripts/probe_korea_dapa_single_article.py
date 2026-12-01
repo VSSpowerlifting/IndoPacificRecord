@@ -16,7 +16,7 @@ import urllib.request
 from html.parser import HTMLParser
 
 from scripts.probe_vietnam_mod_defrel_access import NoRedirect
-from scraper.sources.robots_prefix import legacy_can_fetch
+from scraper.sources.robots_prefix import can_fetch
 
 HOST = "https://www.dapa.go.kr"
 ROBOTS = HOST + "/robots.txt"
@@ -94,7 +94,7 @@ def check_robots(raw):
         line.strip().lower().startswith("user-agent:") for line in body.splitlines()
     ):
         raise Hold("dapa_article_robots_not_readable") from None
-    if not legacy_can_fetch(body.splitlines(), AGENT, ARTICLE):
+    if not can_fetch(body.splitlines(), AGENT, ARTICLE):
         raise Hold("dapa_article_robots_denies_document")
     return True
 

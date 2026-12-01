@@ -21,7 +21,7 @@ from scripts.probe_vietnam_mod_defrel_access import NoRedirect
 from core.korea_dapa_private_identity_bridge import (
     DAPAHold, ListingRows, canonical_article_identity,
 )
-from scraper.sources.robots_prefix import legacy_can_fetch
+from scraper.sources.robots_prefix import can_fetch
 
 HOST = "https://www.dapa.go.kr"
 ROBOTS = HOST + "/robots.txt"
@@ -73,7 +73,7 @@ def robots_allow(data):
         line.strip().lower().startswith("user-agent:") for line in body.splitlines()
     ):
         raise AccessHold("publisher_robots_unreadable_or_challenged")
-    if not legacy_can_fetch(body.splitlines(), USER_AGENT, LISTING):
+    if not can_fetch(body.splitlines(), USER_AGENT, LISTING):
         raise AccessHold("publisher_robots_disallow_listing")
     return True
 

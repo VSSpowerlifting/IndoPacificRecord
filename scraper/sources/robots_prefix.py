@@ -14,10 +14,17 @@ the verdicts are identical on every interpreter.
 It deliberately keeps the 3.9 behaviour: plain prefix matching, the first
 applicable rule wins, and an empty ``Disallow`` allows. It is not an
 RFC 9309 matcher; callers still refuse ``*``/``$`` patterns before calling.
+
+A 3.9 verdict is a qualification oracle, not permission. Plain callers use
+``can_fetch``, which also requires the RFC 9309 verdict (merged matching
+groups, ``*``/``$`` patterns, longest match wins) and so is never more
+permissive than either the qualified behaviour or the publisher's current
+rules.
 """
 
 from __future__ import annotations
 
+import re
 import urllib.parse
 from typing import List, Optional, Sequence, Tuple
 
@@ -26,6 +33,7 @@ class Rule:
     """One Allow/Disallow line, normalised exactly like 3.9 ``RuleLine``."""
 
     def __init__(self, path: str, allowance: bool) -> None:
+        self.raw = path
         if path == "" and not allowance:
             # An empty Disallow means "allow everything".
             allowance = True
@@ -154,3 +162,56 @@ def legacy_can_fetch(lines: Sequence[str], user_agent: str, url: str) -> bool:
             return allows(group.rules, url)
     default = next((g for g in groups if "*" in g.useragents), None)
     return allows(default.rules, url) if default else True
+
+
+def _rfc9309_path(url: str) -> str:
+    parsed = urllib.parse.urlparse(url)
+    path = parsed.path or "/"
+    if parsed.query:
+        path += "?" + parsed.query
+    return urllib.parse.unquote(path)
+
+
+def _rfc9309_matches(pattern: str, path: str) -> bool:
+    anchored = pattern.endswith("$")
+    body = pattern[:-1] if anchored else pattern
+    regex = "".join(".*" if char == "*" else re.escape(char) for char in body)
+    return re.match(regex + (r"\Z" if anchored else ""), path, re.DOTALL) is not None
+
+
+def rfc9309_can_fetch(lines: Sequence[str], user_agent: str, url: str) -> bool:
+    """RFC 9309 verdict for ``user_agent`` under the publisher's current rules.
+
+    All groups naming our product token (case-insensitive) are merged, else
+    all ``*`` groups; ``*`` and ``$`` patterns are honoured; the longest
+    matching pattern wins and Allow wins an exact tie; no match allows.
+    """
+    groups = parse(lines)
+    token = user_agent.split("/")[0].strip().lower()
+    chosen = [g for g in groups
+              if any(a.strip().lower() == token for a in g.useragents if a != "*")]
+    if not chosen:
+        chosen = [g for g in groups if "*" in g.useragents]
+    path = _rfc9309_path(url)
+    if path == "/robots.txt":
+        return True
+    best = None
+    for group in chosen:
+        for rule in group.rules:
+            pattern = urllib.parse.unquote(rule.raw)
+            if not pattern or not _rfc9309_matches(pattern, path):
+                continue
+            key = (len(pattern), rule.allowance)
+            if best is None or key > best:
+                best = key
+    return True if best is None else best[1]
+
+
+def can_fetch(lines: Sequence[str], user_agent: str, url: str) -> bool:
+    """Allow only when the qualified 3.9 verdict *and* RFC 9309 both allow.
+
+    Disagreement fails closed: a historical parser verdict never grants
+    access that the publisher's current rules prohibit.
+    """
+    return (legacy_can_fetch(lines, user_agent, url)
+            and rfc9309_can_fetch(lines, user_agent, url))

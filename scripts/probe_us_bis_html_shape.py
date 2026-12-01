@@ -14,7 +14,7 @@ from bs4 import BeautifulSoup
 from scripts.probe_us_navy_first_party_access import (
     AGENT, NoRedirect, _fetch, MAX_ROBOTS_BYTES
 )
-from scraper.sources.robots_prefix import legacy_can_fetch
+from scraper.sources.robots_prefix import can_fetch
 
 SCHEMA="ipr-bis-official-small-listing-canary/1"
 HOST="www.bis.gov"
@@ -38,7 +38,7 @@ def run(opener=None):
     policy=text.splitlines()
     for path in ROUTES:
         url="https://"+HOST+path
-        if not legacy_can_fetch(policy,AGENT,url):
+        if not can_fetch(policy,AGENT,url):
             outcome["routes"].append({"path":path,"status":"robots_disallowed"})
             continue
         body,stat=_fetch(opener,url,MAX_BYTES)

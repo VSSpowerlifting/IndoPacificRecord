@@ -26,7 +26,7 @@ from datetime import datetime
 from urllib.parse import urlparse
 
 from bs4 import BeautifulSoup
-from scraper.sources.robots_prefix import legacy_can_fetch
+from scraper.sources.robots_prefix import can_fetch
 from scripts.collect_uscc_press_metadata import canonical
 
 POLICY = 'uscc-standing-family/1'
@@ -126,8 +126,8 @@ def _check_access(raw, url, access, robots_txt):
     except UnicodeDecodeError:
         raise USCCInputHold('robots_receipt_mismatch') from None
     agent = access['user_agent']
-    _need(type(agent) is str and agent and legacy_can_fetch(policy, agent, url)
-          and legacy_can_fetch(policy, '*', url), 'robots_restricted')
+    _need(type(agent) is str and agent and can_fetch(policy, agent, url)
+          and can_fetch(policy, '*', url), 'robots_restricted')
 
 
 def _select(body):

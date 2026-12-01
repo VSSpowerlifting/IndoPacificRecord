@@ -21,7 +21,7 @@ from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 from pypdf import PdfReader
-from scraper.sources.robots_prefix import legacy_can_fetch
+from scraper.sources.robots_prefix import can_fetch
 
 HOST = "www.kaiho.mlit.go.jp"
 PREFIX = "https://" + HOST
@@ -150,7 +150,7 @@ def audit(*, opener=None, fetch=_http_once, pdf_metrics=_pdf_metrics,
         entry = {"id": identity, "article_url": article,
                  "assessment": "incomplete_not_reviewed"}
         observations.append(entry)
-        if robots is not None and not legacy_can_fetch(robots, CLIENT, article):
+        if robots is not None and not can_fetch(robots, CLIENT, article):
             entry["failure"] = "article_robots_disallow"
             continue
         sleep(INTERVAL)
@@ -169,7 +169,7 @@ def audit(*, opener=None, fetch=_http_once, pdf_metrics=_pdf_metrics,
             entry["failure"] = str(exc)
             continue
         entry["pdf_url"] = linked
-        if robots is not None and not legacy_can_fetch(robots, CLIENT, linked):
+        if robots is not None and not can_fetch(robots, CLIENT, linked):
             entry["failure"] = "pdf_robots_disallow"
             continue
         sleep(INTERVAL)
