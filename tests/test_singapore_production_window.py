@@ -70,14 +70,20 @@ class TestTheProductionWindow(unittest.TestCase):
 
     def test_every_china_source_is_still_handed_a_single_day(self):
         """China's collection path must not move: its legacy scrapers keep
-        their own windows internally and are handed exactly what they were."""
+        their own windows internally and are handed exactly what they were.
+
+        PLA Daily and China Military Online opt into a catch-up window after
+        a missed day (tests/test_china_legacy_catchup_window.py); with no
+        collection history they too are handed exactly one day. The lookup
+        is injected so this never opens the tracked database."""
         registry = SourceRegistry()
         china = registry.slugs_for_desk("china")
         self.assertTrue(china)
         for slug in china:
             with self.subTest(slug=slug):
                 window = pipeline.production_window(
-                    registry.get_adapter(slug), date(2026, 9, 29))
+                    registry.get_adapter(slug), date(2026, 9, 29),
+                    last_success_lookup=lambda _slug: None)
                 self.assertEqual(window, CollectionWindow(date(2026, 9, 29)))
 
 

@@ -64,6 +64,19 @@ class IntakeHold(ValueError):
     """Fixed diagnostic only: no originals or model responses in logs."""
 
 
+class ClaimHold(IntakeHold):
+    """Too few candidate claims passed (processing.claim_grounding).
+
+    ``claim_holds`` is [{claim_id, code}] with fixed codes only; the candidate
+    text stays in the private reading written before QA.
+    """
+
+    def __init__(self, reason, claim_holds, prompt_version=None):
+        super().__init__(reason)
+        self.claim_holds = claim_holds
+        self.prompt_version = prompt_version
+
+
 def need(ok, reason):
     if not ok:
         raise IntakeHold(reason)
@@ -215,6 +228,12 @@ def bound_private_calls(analyzer, policy):
     return budget
 
 
+def emitted_prompt_version(family):
+    """The relevance+analysis pair the family's profile emits now."""
+    profile = profile_for_source(family)
+    return profile.prompt_version + "+" + profile.analysis_prompt_version
+
+
 def quality_check(record, reading):
     """Run the source definition's quality check; unknown sources hold."""
     source = source_for(record["source_family"])
@@ -222,15 +241,19 @@ def quality_check(record, reading):
     return source.quality_check(record, reading)
 
 
-def english_official_quality(record, reading):
-    """Conservative exact-fact checks; no model confidence is accepted as proof.
+# The shared English quality checks, extracted unchanged so that the
+# claim-grounded verifier (processing.claim_grounding) CALLS the same code.
+# english_official_quality calls them in its original order; the ph-quality-v1
+# golden test pins its digests and first-hold codes.
+NUMERIC = r"(?<!\w)[+-]?\d+(?:[.,:/-]\d+)*(?:%)?"
+NAME_TOKEN = r"\b[A-Z][A-Za-z'-]+\b"
+NAME_EXEMPT = frozenset({"The", "According", "It", "This"})
+COMPLETION_WORDS = ("completed", "delivered", "signed", "acquired", "agreed", "deployed")
+MODALITY = r"\b(will|plans?|planned|intends?|proposed|not|never|denied)\b"
 
-    These checks cannot certify arbitrary paraphrase semantics. Each sentence
-    must carry a verbatim evidence span; novel numerical/name/rank tokens and
-    unsupported completion language hold. Evidence spans stay private.
-    """
-    daily = source_for(record["source_family"])
-    profile = profile_for_source(daily.family)
+
+def check_summary_and_facts(reading):
+    """Relevance, 5-90 word summary, 2-3 facts that exactly compose it."""
     need(type(reading) is dict and reading.get("passed_relevance") is True
          and reading.get("requires_translation") is False, "daily_analysis_incomplete")
     summary = reading.get("summary_english")
@@ -242,61 +265,68 @@ def english_official_quality(record, reading):
          "daily_evidence_invalid")
     need(" ".join(f["sentence"] for f in facts) == summary,
          "daily_summary_coverage_incomplete")
-    source = record["title"] + "\n" + record["body"]
-    attribution = daily.label
-    flagged = reading.get("is_significant")
-    flag_reason = reading.get("significance_reasoning") if flagged else ""
+    return summary, facts
+
+
+def check_explanation_word_limit(summary, flag_reason):
     need(type(flag_reason) is str and len((summary + " " + flag_reason).split()) <= 90,
          "daily_explanation_word_limit")
-    checked_facts = list(facts)
-    if flagged:
-        checked_facts.append({"sentence": reading.get("significance_reasoning"),
-                              "evidence": reading.get("flag_evidence")})
-    for fact in checked_facts:
-        need(type(fact) is dict and set(fact) == {"sentence", "evidence"},
-             "daily_evidence_invalid")
-        sentence, evidence = fact["sentence"], fact["evidence"]
-        need(type(sentence) is str and type(evidence) is str
-             and 20 <= len(evidence) <= 500 and evidence in source,
-             "daily_evidence_not_in_original")
-        need(attribution in sentence or daily.publisher in sentence,
-             "daily_attribution_missing")
-        numeric = r"(?<!\w)[+-]?\d+(?:[.,:/-]\d+)*(?:%)?"
-        source_numbers = set(re.findall(numeric, evidence))
-        for number in re.findall(numeric, sentence):
-            need(number in source_numbers, "daily_quantity_or_date_unsupported")
-        # Exact proper-name/office/rank components must occur in source evidence.
-        institutional_words = set(daily.publisher.split())
-        name_text = sentence
-        # AFP sometimes prints a place in all caps at the start of a dateline.
-        # Normalize only the exact place span, keeping the surrounding name check.
-        if daily.family == "ph_afp_articles":
-            dateline = re.match(r"[A-Z]+(?: [A-Z]+)+(?=,)", evidence)
-            if dateline:
-                place = re.escape(dateline.group().title())
-                name_text = re.sub(r"(?<![\w'-])" + place + r"(?![\w'-])",
-                                   dateline.group(), name_text)
-        for token in re.findall(r"\b[A-Z][A-Za-z'-]+\b", name_text):
-            if token not in {"The", "According", "It", "This", attribution} | institutional_words:
-                need(token in evidence, "daily_name_or_office_unsupported")
-        for word in ("completed", "delivered", "signed", "acquired", "agreed", "deployed"):
-            if re.search(r"\b" + word + r"\b", sentence, re.I):
-                need(re.search(r"\b" + word + r"\b", evidence, re.I) is not None,
-                     "daily_completed_action_unsupported")
-                if re.search(r"\b(will|plans?|planned|intends?|proposed|not|never|denied)\b", evidence, re.I):
-                    need(re.search(r"\b(will|plans?|planned|intends?|proposed|not|never|denied)\b", sentence, re.I) is not None,
-                         "daily_modality_or_contradiction_hold")
-        # No copied sentence or long excerpt in the output, even with attribution.
-        words = re.findall(r"\w+", sentence.casefold())
-        source_words = " " + " ".join(re.findall(r"\w+", source.casefold())) + " "
-        need(all(" " + " ".join(words[i:i+12]) + " " not in source_words
-                 for i in range(max(0, len(words) - 11))), "daily_original_excerpt_prohibited")
-        normalized = " " + " ".join(words) + " "
-        for original_sentence in re.split(r"(?<=[.!?])\s+", record["body"]):
-            original_words = re.findall(r"\w+", original_sentence.casefold())
-            if len(original_words) >= 6:
-                need(" " + " ".join(original_words) + " " not in normalized,
-                     "daily_original_sentence_prohibited")
+
+
+def check_evidence_span(evidence, source):
+    need(type(evidence) is str and 20 <= len(evidence) <= 500 and evidence in source,
+         "daily_evidence_not_in_original")
+
+
+def check_attribution(sentence, daily):
+    need(daily.label in sentence or daily.publisher in sentence,
+         "daily_attribution_missing")
+
+
+def check_numbers(sentence, evidence):
+    """Every number token in the sentence is a number token of the evidence."""
+    source_numbers = set(re.findall(NUMERIC, evidence))
+    for number in re.findall(NUMERIC, sentence):
+        need(number in source_numbers, "daily_quantity_or_date_unsupported")
+
+
+def check_names(name_text, evidence, daily, exempt=frozenset()):
+    """Exact proper-name/office/rank components must occur in the evidence."""
+    allowed = NAME_EXEMPT | {daily.label} | set(daily.publisher.split()) | set(exempt)
+    for token in re.findall(NAME_TOKEN, name_text):
+        if token not in allowed:
+            need(token in evidence, "daily_name_or_office_unsupported")
+
+
+def check_completion_and_modality(sentence, evidence):
+    for word in COMPLETION_WORDS:
+        if re.search(r"\b" + word + r"\b", sentence, re.I):
+            need(re.search(r"\b" + word + r"\b", evidence, re.I) is not None,
+                 "daily_completed_action_unsupported")
+            if re.search(MODALITY, evidence, re.I):
+                need(re.search(MODALITY, sentence, re.I) is not None,
+                     "daily_modality_or_contradiction_hold")
+
+
+def check_no_excerpt(sentence, source):
+    """No run of 12 consecutive casefolded \\w+ words of title plus body."""
+    words = re.findall(r"\w+", sentence.casefold())
+    source_words = " " + " ".join(re.findall(r"\w+", source.casefold())) + " "
+    need(all(" " + " ".join(words[i:i+12]) + " " not in source_words
+             for i in range(max(0, len(words) - 11))), "daily_original_excerpt_prohibited")
+
+
+def check_no_original_sentence(sentence, body):
+    """No whole original body sentence of 6 or more words."""
+    normalized = " " + " ".join(re.findall(r"\w+", sentence.casefold())) + " "
+    for original_sentence in re.split(r"(?<=[.!?])\s+", body):
+        original_words = re.findall(r"\w+", original_sentence.casefold())
+        if len(original_words) >= 6:
+            need(" " + " ".join(original_words) + " " not in normalized,
+                 "daily_original_sentence_prohibited")
+
+
+def check_categories_and_provenance(reading, daily, profile, source):
     cats, flagged = reading.get("categories"), reading.get("is_significant")
     need(type(cats) is list and cats and all(c in profile.categories for c in cats)
          and type(flagged) is bool and (not flagged or
@@ -308,6 +338,49 @@ def english_official_quality(record, reading):
     need(type(reading.get("model_id")) is str and bool(reading["model_id"])
          and reading.get("prompt_version") in daily.prompt_versions,
          "daily_model_provenance_incomplete")
+
+
+def english_official_quality(record, reading):
+    """Conservative exact-fact checks; no model confidence is accepted as proof.
+
+    These checks cannot certify arbitrary paraphrase semantics. Each sentence
+    must carry a verbatim evidence span; novel numerical/name/rank tokens and
+    unsupported completion language hold. Evidence spans stay private.
+    """
+    daily = source_for(record["source_family"])
+    profile = profile_for_source(daily.family)
+    summary, facts = check_summary_and_facts(reading)
+    source = record["title"] + "\n" + record["body"]
+    flagged = reading.get("is_significant")
+    flag_reason = reading.get("significance_reasoning") if flagged else ""
+    check_explanation_word_limit(summary, flag_reason)
+    checked_facts = list(facts)
+    if flagged:
+        checked_facts.append({"sentence": reading.get("significance_reasoning"),
+                              "evidence": reading.get("flag_evidence")})
+    for fact in checked_facts:
+        need(type(fact) is dict and set(fact) == {"sentence", "evidence"},
+             "daily_evidence_invalid")
+        sentence, evidence = fact["sentence"], fact["evidence"]
+        need(type(sentence) is str, "daily_evidence_not_in_original")
+        check_evidence_span(evidence, source)
+        check_attribution(sentence, daily)
+        check_numbers(sentence, evidence)
+        name_text = sentence
+        # AFP sometimes prints a place in all caps at the start of a dateline.
+        # Normalize only the exact place span, keeping the surrounding name check.
+        if daily.family == "ph_afp_articles":
+            dateline = re.match(r"[A-Z]+(?: [A-Z]+)+(?=,)", evidence)
+            if dateline:
+                place = re.escape(dateline.group().title())
+                name_text = re.sub(r"(?<![\w'-])" + place + r"(?![\w'-])",
+                                   dateline.group(), name_text)
+        check_names(name_text, evidence, daily)
+        check_completion_and_modality(sentence, evidence)
+        # No copied sentence or long excerpt in the output, even with attribution.
+        check_no_excerpt(sentence, source)
+        check_no_original_sentence(sentence, record["body"])
+    check_categories_and_provenance(reading, daily, profile, source)
     return digest({"source": record["content_sha256"], "facts": facts, "version": "ph-quality-v1"})
 
 
@@ -406,6 +479,16 @@ def process(records, state, *, family, policy, analyzer_factory=None, reading_ob
         if prior.get("version") not in (None, version):
             result[key] = {**prior, "status": "held", "reason": "source_version_changed"}
             continue
+        pause = prior.get("pause")
+        if (prior.get("status") == "paused" and type(pause) is dict
+                and pause.get("kind") == "deterministic"
+                and (pause.get("prompt_version"), pause.get("quality_version"))
+                != (emitted_prompt_version(family), source.quality_version)):
+            # A repeated identical claim failure paused the item without a
+            # model call. A new prompt or verifier version is a changed input:
+            # it resumes, keeping every attempt already counted.
+            prior = {k: v for k, v in prior.items() if k not in (
+                "status", "reason", "pause", "failure_signature", "claim_holds", "quality_hold")}
         if prior.get("status") == "complete" and p["private_model_processing"]:
             prior["output"]["policy_sha256"] = policy_binding(p)
         if prior.get("status") in ("complete", "not_selected", "paused", "held", "terminal"):
@@ -456,6 +539,11 @@ def process(records, state, *, family, policy, analyzer_factory=None, reading_ob
             if reading and reading.get("passed_relevance") is False:
                 entry.update(status="not_selected")
                 continue
+            if type(reading) is dict and "claims" in reading:
+                # Claim-grounded contract: deterministic verification and
+                # selection; the family's quality check re-verifies the result.
+                from processing.claim_grounding import select
+                reading = select(r, reading)
             quality = quality_check(r, reading)
             output = {
                 **{k: r[k] for k in PUBLIC_FIELDS[:7]},
@@ -494,6 +582,20 @@ def process(records, state, *, family, policy, analyzer_factory=None, reading_ob
                          reason="analysis_or_quality_failed")
             if isinstance(exc, IntakeHold):
                 entry["quality_hold"] = str(exc)  # fixed diagnostic, never source text
+            if isinstance(exc, ClaimHold):
+                # Fixed per-claim codes only. The same codes under the same
+                # prompt and verifier versions twice in a row cannot change on
+                # a third paid call: pause without one. The attempt counts.
+                entry["claim_holds"] = exc.claim_holds
+                signature = digest({"prompt_version": exc.prompt_version,
+                                    "quality_version": source.quality_version,
+                                    "codes": sorted(h["code"] for h in exc.claim_holds)})
+                if prior.get("failure_signature") == signature and entry["status"] == "retriable":
+                    entry.update(status="paused", reason="deterministic_failure_repeated",
+                                 pause={"kind": "deterministic",
+                                        "prompt_version": exc.prompt_version,
+                                        "quality_version": source.quality_version})
+                entry["failure_signature"] = signature
     usage_record = None
     if analyzer is not None:
         from analysis.usage import build_run_record

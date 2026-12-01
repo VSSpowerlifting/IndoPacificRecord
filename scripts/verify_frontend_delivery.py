@@ -69,6 +69,15 @@ def html_css_cap(route):
     return 300000 if parts[-1] in INDEX_NAMES else 120000
 
 
+def js_cap_for(route):
+    # The home page and Archive take 12 KB of JS; every other route keeps
+    # 10 KB. archive.html loads only the static browse.js filter (9,485 B,
+    # unchanged since 16 Nov 2026) and shell.js (386 B): 9,871 B, 98.7% of
+    # 10 KB, so it raised a headroom warning on every run although its script
+    # does not grow with the corpus. No other page loads browse.js.
+    return 12000 if route in ('index.html', 'archive.html') else 10000
+
+
 def verify(root, only=None):
     """Measure every HTML route, or just the site-relative routes in `only`."""
     root = Path(root).resolve()
@@ -78,7 +87,7 @@ def verify(root, only=None):
     for page in pages:
         route = page.relative_to(root).as_posix()
         html_cap = html_css_cap(route)
-        js_cap = 12000 if route == 'index.html' else 10000
+        js_cap = js_cap_for(route)
         values = measure_page(page, root)
         item = dict(route=route, html_css_limit=html_cap, js_limit=js_cap, **values)
         item['local_delivery_bytes'] = values['html_css_bytes'] + values['js_bytes'] + values['asset_bytes']

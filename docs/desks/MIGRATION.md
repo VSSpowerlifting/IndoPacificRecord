@@ -702,3 +702,152 @@ every USCC, Treasury (47) and BIS official link.
   - Known limits: the U.S. writers do not yet read the index back over
     HTTPS, and month pages are not split. `vietnam.html` has 3,433 B of
     headroom, and its regional link list is unbounded.
+
+### Eight-desk completion mandate — 1 December 2026
+
+This entry follows the founder mandate of 30 November. Evidence and the
+consolidated founder decisions are in #673. Engineering merged under the
+standing delegation:
+
+- **#1123** (3d51c86a4f). Tests no longer pin corpus facts that change
+  legitimately as the corpus grows: counts, the "newest row" and fixed bytes.
+  They also compare database text after the same HTML escaping the renderer
+  applies.
+  - Cause: Daily 46567300056 was blocked before collection because the
+    database text `leadership's` did not match the rendered
+    `leadership&#39;s` (#1116).
+- **#1117** (c3e824db7b). A Korea MND release that publishes no HWPX
+  attachment is held per item as before, but it no longer fails the whole
+  custody batch.
+  - Cause: four scheduled collector runs had failed on PDF-only releases.
+- **#1120** (d32c211629). Daily qualification reuse can now match a PR
+  receipt. The environment identity no longer hashes apt or dpkg state, and
+  bot- and desk-written data paths no longer count as code inputs.
+  - The delivery budget gate now measures the fresh render
+    (`verify_frontend_delivery.py --receipt`). Before, it measured the tree
+    as it was before collection.
+- **#1124** (f7280393f1). The Japan and Vietnam desks list a bounded number
+  of official links.
+  - The full sets move to `japan-official-links.html` and
+    `vietnam-official-links.html`, each with month routes.
+  - The budget gate warns when any route goes above 90% of its cap.
+- **Private #55, #56 and #57** (ipr-source-evidence-private).
+  - #55: Global Times signs against public main's corpus, so custody that was
+    never admitted is redelivered.
+  - #56: the Shared Daily runner burn is cut, and the Vietnam watchdog alarms
+    on the last three slots.
+  - #57: signed-file writers retry a transient GitHub API failure twice.
+
+- **#1127** (534a9d9ec5). A test no longer treats a source-counted quantity
+  as a frozen corpus total.
+- **#1128** (56883051ff). Twelve obsolete workflow files (eleven jobs) are
+  retired. The seven workflows the audit classed as operating-authority
+  changes stay in place for the founder (see #673).
+- **#1119** (7a09450774). China legacy collectors catch up through a bounded
+  window after a missed day.
+  - Catch-up-only items are deduplicated against stored and retired items.
+  - The retirement-date floor fails closed: an unreadable ledger holds
+    every catch-up-only item.
+  - The retired-URL ledger is never written.
+  - It went through six review rounds. The last round was test-only, and
+    mutation checks confirmed the tests catch each failure.
+- **#1122** (a588aaa2c6). MINDEF and USCC English output is checked by
+  claim grounding (`ipr-claims-v2`): structured claims are bound to verbatim
+  passage spans and normalized deterministically.
+  - Every factual check is at least as strict as the legacy `ph-quality-v1`
+    and as eed85585dc. Fuzz testing found no input the earlier version held
+    that now publishes.
+  - Relative dates are held, not resolved.
+  - Bare months are always compared with the verified date, because no
+    model-supplied field may exempt a month. A genuine month-word name in a
+    claim dated another month is an accepted false hold.
+  - It went through eight review rounds.
+
+Recoveries, using existing workflows for sources that are already active,
+within their caps and attempt rules:
+
+- **Korea MND custody.** Collector run 46631921091 recovered custody after
+  the #1117 fix.
+  - The standing original-text workflow was dispatched twice after the
+    recovery: run 46643917251 and run 46644770376.
+  - Run 46643917251 released four KOGL Type 1 originals: 156790541,
+    156790578, 156790588 and 156791186. Its commit is 6504fd90a3, and the
+    pages returned HTTP 200 over HTTPS.
+  - The scheduled run at 09:56Z had preceded the custody recovery, so it
+    saw only one, held candidate.
+  - Run 46644770376 released three more originals: 156791187, 156791208
+    and 156791430. Its commit is 4f2933481f, and those pages also returned
+    HTTP 200.
+  - The backlog is now drained. One candidate is still held, as before.
+  - Daily 46678559945 admitted all seven as Korea articles, and the Korea
+    liveness flag cleared (see below).
+- **JCG.** Run 46635390220 recovered the official links, using the #57
+  signer retry.
+- **Vietnam.** The bridge signed a handoff in run 46615840657.
+- **Global Times.** The four items stranded on 26 November (gt:1374958,
+  1374971, 1374972 and 1374982) are now articles 6786–6789.
+- **Daily 46639112296** (main f7280393f1, commit 50279ce1ec).
+  - All admissions ran: MINDEF, JCG and USCC admitted nothing new, and every
+    row was unchanged.
+  - The budget gate checked 4,315 routes with 0 failures.
+  - The Vietnam and Japan reconciles succeeded. Vietnam converged after
+    Pages propagation.
+  - Live HTTPS bytes are identical to `main` and `gh-pages`.
+  - The run reports `failure` only because of the notify-only health gate
+    (see below).
+- **Daily 46678559945** (main a588aaa2c6, commits f70d1a41a6 and
+  c7c087e089, Pages deploy ac3bbf4a3b). This was a manual recovery
+  Daily: the once-a-day guard already recorded 1 December, so no
+  scheduled run could have admitted the drained Korea originals today.
+  - Korea Policy Briefing MND: 7 admitted, 38 unchanged, 2 held. The
+    source is HEALTHY again, with its newest article from 1 December.
+  - The validator passed with 10 warnings.
+  - The budget gate on the fresh render checked 4,335 routes with
+    0 failures.
+  - The Vietnam and Japan reconciles succeeded.
+  - Live HTTPS bytes for `index.html`, `korea.html`, `china.html` and
+    `singapore.html` are identical to `gh-pages`.
+  - MINDEF and USCC had no new items, so `ipr-claims-v2` has not yet
+    processed a live record. Its first live outcome is evidence that
+    depends on the next publication.
+  - Global Times was reported as stale collection for 1 December. The
+    private collector's `17 1 * * *` schedule had not been delivered by
+    15:45Z (on earlier days it arrived between 08:46Z and 10:55Z), and
+    this Daily was dispatched before it. This is not a new defect.
+    Private #55 redelivers custody that was never admitted, so the next
+    collection carries any 1 December items forward. A second same-day
+    collection was not dispatched.
+
+Held, with the remaining evidence named:
+
+- **Health gate.** It reported three sources; two remain:
+  - Korea Policy Briefing MND: cleared by Daily 46678559945.
+  - Vietnam MPS: it last published on 9 November. The silence is genuine,
+    because the private bridge settles every slot.
+  - NSC: `access_challenged`, a publisher access control. It is not
+    bypassed.
+- **Korea English owner drafts.** Private runs 46644707909 and 46645497996
+  ended with "Korea private draft HOLD". Since about 2 November one
+  over-budget item at the head of the queue has blocked every later item,
+  because the sender stops at the first hold.
+  - Draft PR #909 removes the head-of-line block and changes no limit.
+  - Merging it starts paid owner drafts: at most 2 per run, from the 36
+    eligible items. That is a founder spending decision (#673), so #909
+    stays a draft.
+- **Qualification reuse.** Its first certification needs a scheduled Daily
+  whose head has a matching PR receipt. Dispatched recovery Dailies run the
+  full suite by design.
+- **Page headroom near caps:**
+  - `philippines.html` 95.2%
+  - `record/476.html` 94.7%
+  - `dossier/china-singapore-naval-cooperation.html` 93.8%
+  - `vietnam.html` 92.8%
+  - archive JS 98.7%
+  
+  The gate warns on these routes. It fails only above the cap.
+
+Not changed:
+
+- No attempts, ledgers or spending records were reset or edited.
+- No source, model lane or public scope was activated.
+- No held output was released.

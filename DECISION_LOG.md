@@ -1,4 +1,41 @@
 # DECISION_LOG — Indo-Pacific Record
+## 2026-12-01 — Engineering: eight-desk mandate, delegated merges and month rule
+
+**Context.** This follows the founder mandate of 30 November ("Complete the
+Eight Desks"). Engineering merged under the standing 12 November delegation.
+Reserved items are consolidated, with recommendations, in #673.
+
+**Decisions.**
+- **Claim grounding (#1122).** No model-supplied field may exempt a month.
+  Every bare month that the date grammar parses in a claim sentence is
+  compared with the verified date.
+  - Round 7 exempted a month inside a model-supplied name. A reviewer showed
+    a model could exploit that, so round 8 deleted the exemption.
+  - The accepted cost is a false hold for a genuine month-word name (for
+    example "Ms May Lim") in a claim dated another month.
+  - Relative dates are held, not resolved.
+  - Every factual check stays at least as strict as `ph-quality-v1` and
+    eed85585dc.
+- **China catch-up (#1119).**
+  - After a missed day, the legacy collectors widen to a bounded window.
+  - Catch-up-only items are deduplicated against stored and retired items.
+  - The retirement floor fails closed: an unreadable ledger holds every
+    catch-up-only item.
+  - The retired-URL ledger is never written.
+- **Recovery Dailies.** When the once-a-day guard has already recorded the
+  NY day, a manual dispatch on main is the only way to admit newly
+  released custody that day. It uses the existing workflow and caps.
+
+**Not changed.**
+- No ledger, attempt or spending record was reset.
+- No source, model lane or public scope was activated.
+- No limit was raised.
+- No held output was released.
+- No policy file was edited.
+
+Details and run evidence are in `docs/desks/MIGRATION.md` under "Eight-desk
+completion mandate — 1 December 2026".
+
 ## 2026-11-22 — Founder: Global Times custody in the private evidence repo (action D)
 
 **Decision.** On 22 November 2026 the founder chose action D for

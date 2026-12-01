@@ -177,6 +177,50 @@ def verified_bibliographic_numbers(version):
         return set()
 
 
+_IMPLEMENTED=re.compile(r'\b(completed|implemented|commissioned|funded|operational)\b',re.I)
+# Allow-list of required or planned states; anything else holds. A match is
+# pending only when one of these shapes sits directly before the term (one
+# -ly adverb may sit on either side of "be"):
+#  (a) a modal "be": "must be completed", "will be fully operational";
+#  (b) a planned or required "to be": "is to be completed", "are due to be
+#      funded", "expected to be operational";
+#  (c) the absolute construction observed in vpcp-vi:220361, "with <the>
+#      Named Body to be completed [first,] before <date>": a capitalised name
+#      (no commas) and a dated deadline, so "by the agency" or "within budget"
+#      do not count.
+# Every other "to be" ("turned out to be", "said to be", "confirmed by X to
+# be", "the first ... to be") and "been", "being", "is", "was", "has" hold.
+_MODAL_BE=re.compile(r'\b(?:must|shall|should|will|would|can|could|may|might)\s+'
+                     r'(?:\w+ly\s+)?be\s+(?:\w+ly\s+)?$',re.I)
+_PLANNED_TO_BE=re.compile(r'\b(?:is|are|due|set|scheduled|expected|required|planned)\s+'
+                          r'to\s+(?:\w+ly\s+)?be\s+(?:\w+ly\s+)?$',re.I)
+_NAME=r'[A-Z][\w\'’-]*'
+_WITH_NAMED_TO_BE=re.compile(r'\b(?i:with)\s+(?:(?i:the|all|each|every|its|their)\s+)?'
+                             r'%s(?:\s+(?:(?:of|and|for|the)\s+)?%s){0,5}\s+'
+                             r'(?i:to\s+(?:\w+ly\s+)?be\s+(?:\w+ly\s+)?)$'%(_NAME,_NAME))
+_MONTH=r'(?:January|February|March|April|May|June|July|August|September|October|November|December)'
+_DATED_DEADLINE=re.compile(r'\s*,?\s*(?:first\s*,?\s*)?(?:before|by|no later than|within|until)\s+'
+                           r'(?:\d|%s\b|the end of\b)'%_MONTH,re.I)
+
+
+def _pending(sentence,m):
+    before=sentence[:m.start()]
+    if _MODAL_BE.search(before) or _PLANNED_TO_BE.search(before):return True
+    return bool(_WITH_NAMED_TO_BE.search(before) and _DATED_DEADLINE.match(sentence,m.end()))
+
+
+def implementation_claim(sentence):
+    """True if any match asserts implementation rather than a required state.
+
+    Observed false hold (vpcp-vi:220361, run 46099185588-1): an instructed
+    fact with a deadline, "... to be completed first, before <date>", held as
+    a completion claim. Pending modality is an allow-list (see above); each
+    match is judged on its own, so "X must be completed by D; Y has been
+    completed" still holds.
+    """
+    return any(not _pending(sentence,m) for m in _IMPLEMENTED.finditer(sentence))
+
+
 def output_failures(version,reading):
     """Page-pinned private support; conservative errors hold the entire output."""
     facts=reading.get('document_facts');summary=reading.get('summary_english','')
@@ -214,8 +258,7 @@ def output_failures(version,reading):
             return ['document_modality_mismatch']
         if fact['status']=='instructed' and not re.search(r'asked|instruct|direct|request|requir|calls for|task',sentence,re.I):
             return ['document_modality_mismatch']
-        if fact['status'] in ('instructed','proposed','conditional') and re.search(
-                r'\b(completed|implemented|commissioned|funded|operational)\b',sentence,re.I):
+        if fact['status'] in ('instructed','proposed','conditional') and implementation_claim(sentence):
             return ['document_implementation_claim']
         # Never publish a long source passage, including across sentence boundaries.
     words=summary.casefold().split();original=version['text_original'].casefold()
@@ -249,7 +292,8 @@ def retained_format_draft(item,version):
     review=item.get('private_document_review') or {}
     saved=review.get('reading')
     if (item.get('outcome')!='held_review' or review.get('failures') not in
-        (['document_summary_coverage'],['document_numeric_evidence_mismatch'],['E_ACRONYM'])
+        (['document_summary_coverage'],['document_numeric_evidence_mismatch'],['E_ACRONYM'],
+         ['document_implementation_claim'])
         or not isinstance(saved,dict) or saved.get('model_id')!=ANALYSIS_MODEL
         or not isinstance(saved.get('prompt_version'),str)
         or type(saved.get('relevance_score')) not in (int,float)

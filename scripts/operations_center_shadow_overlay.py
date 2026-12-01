@@ -25,7 +25,8 @@ from scripts.source_health_report import build_report
 BINDING_SCHEMA = "ipr-shadow-source-workflow-bindings/1"
 SLOT_SCHEMA = "ipr-shadow-slot-candidates/1"
 EVIDENCE_SCHEMA = "ipr-operations-shadow-candidates/1"
-TRIGGERS = frozenset(("scheduled", "manual_only", "research_only", "private_handoff_pending", "private_scheduled"))
+TRIGGERS = frozenset(("scheduled", "manual_only", "research_only", "private_handoff_pending", "private_scheduled",
+                      "retired_public_collector"))
 # The only source families allowed to retire public collection, each bound to
 # its exact preserved state branch (mirrors audit_shadow_workflow_bindings).
 PRIVATE_HANDOFFS = {
@@ -150,6 +151,12 @@ def _check_bindings(report, expected):
         if trigger == "research_only":
             require(branch is None and row.get("workflow") is None and
                     row.get("cron") is None, "research-only source has collector binding")
+        elif trigger == "retired_public_collector":
+            require(identity == ("shadow/us_indopacom/manifest.json", "us_dvids_indopacom")
+                    and branch == "shadow/us-indopacom"
+                    and row.get("workflow") is None and row.get("cron") is None
+                    and row.get("evidence") == "public_collector_retired_state_branch_kept",
+                    "retired collector must be the exact US DVIDS source with no workflow")
         elif trigger == "private_scheduled":
             allowed = {
                 ("shadow/kr_dapa_policy_briefing/manifest.json", "kr_policy_dapa_releases"): (

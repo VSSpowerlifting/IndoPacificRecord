@@ -44,8 +44,9 @@ from config import (
     DB_PATH, LIVE_BACKLOG_DAYS, OUTPUT_DIR, ANALYSIS_MODEL, RELEVANCE_MODEL,
     TRANSLATION_MODEL, SUMMARY_MODEL, CATEGORIZATION_MODEL, FALLBACK_MODEL,
 )
-from processing.dedup import dedup_articles
-from processing.deduplicator import deduplicate
+from processing.dedup import (catchup_title_key, dedup_articles,
+                              dedup_articles_detailed)
+from processing.deduplicator import deduplicate, set_aside_stored_duplicates
 from processing.metadata import normalize_article
 from processing.relevance import (
     apply_relevance_threshold,
@@ -179,7 +180,14 @@ def prior_processing_attempts(*stored_queue_lanes) -> dict[int, int]:
 ATOMIC_BATCH_SLUGS = frozenset({"sg_mindef_releases"})
 
 
-def production_window(adapter, target_date: date) -> CollectionWindow:
+#: Upper bound on a catch-up lookback: the window is never wider than
+#: [target - 7, target], however long a source has gone uncollected.
+CATCHUP_MAX_LOOKBACK_DAYS = 7
+
+
+def production_window(adapter, target_date: date,
+                      last_success_lookup: Optional[Callable] = None,
+                      ) -> CollectionWindow:
     """
     The window a scheduled run hands one adapter: its target date plus the
     adapter's own `production_lookback_days` (zero unless it declares more).
@@ -189,10 +197,40 @@ def production_window(adapter, target_date: date) -> CollectionWindow:
     that meant a release was collectable on its slug date and never again, so
     the first week of production lost three releases the shadow collector
     still holds (see `SGMindefAdapter.production_lookback_days`).
+
+    An adapter that sets `production_catchup = True` (and only such an
+    adapter) is instead handed max(base, days since its last successful
+    collection), capped at CATCHUP_MAX_LOOKBACK_DAYS. Matching one exact
+    listing date lost every item listed on a day the scheduled run did not
+    collect the source. No history, a lookup error, or a target date at or
+    before the last success (e.g. an explicit `--date` earlier than the last
+    success) keeps the base. A past `--date` later than the last success is
+    widened like any other run.
     """
-    return CollectionWindow(
-        target_date=target_date,
-        lookback_days=getattr(adapter, "production_lookback_days", 0))
+    base = getattr(adapter, "production_lookback_days", 0)
+    if getattr(adapter, "production_catchup", False) is not True:
+        return CollectionWindow(target_date=target_date, lookback_days=base)
+
+    slug = getattr(adapter, "slug", None)
+    lookup = last_success_lookup or db.get_last_successful_collection_date
+    try:
+        last_success = lookup(slug)
+    except Exception as exc:
+        logger.warning("%s: last successful collection unreadable (%s); "
+                       "using the base window", slug, exc)
+        last_success = None
+    if last_success is None:
+        return CollectionWindow(target_date=target_date, lookback_days=base)
+
+    gap = (target_date - last_success).days
+    # The cap bounds the catch-up; it never shrinks a declared base window.
+    lookback = max(base, min(CATCHUP_MAX_LOOKBACK_DAYS, gap))
+    if lookback > base:
+        logger.info(
+            "%s: catch-up window %s..%s (last successful collection %s)",
+            slug, (target_date - timedelta(days=lookback)).isoformat(),
+            target_date.isoformat(), last_success.isoformat())
+    return CollectionWindow(target_date=target_date, lookback_days=lookback)
 
 
 def _store_atomic_batches(kw_passed: list, kw_rejected: list, run_id,
@@ -566,10 +604,14 @@ def _vn_handoff_inactive() -> Optional[str]:
     return None
 
 
-def _vn_dispositions_detail(family: str, run: str, by_family) -> Optional[str]:
+def _vn_dispositions_detail(family: str, run: str, by_family,
+                            crossed: int = 0) -> Optional[str]:
     """The private bridge's signed outcome counts for this family, as a fixed-code
     detail; None when the receipt carries none (an older signer) or nothing
-    beyond published records, which by_family already reports."""
+    beyond published records, which by_family already reports. Signed published
+    outcomes beyond the records that crossed in the envelope (``crossed``: an
+    owner-withheld recovery, or a record the size budget deferred) are counted
+    so the health check can tell a publication gap from a quiet source."""
     if not isinstance(by_family, dict) or by_family.get(family) is None:
         return None
     from core.vietnam_daily_handoff import DISPOSITIONS, valid_dispositions
@@ -581,9 +623,12 @@ def _vn_dispositions_detail(family: str, run: str, by_family) -> Optional[str]:
     counts = ", ".join("%d %s" % (block[code], code) for code in DISPOSITIONS
                        if block.get(code))
     logger.info("%s: handoff run %s — private bridge: %s", family, run, counts or "no outcomes")
-    held = ", ".join("%d %s" % (block[code], code) for code in DISPOSITIONS
-                     if code != PUBLISHED and block.get(code))
-    return "private bridge: " + held if held else None
+    parts = ["%d %s" % (block[code], code) for code in DISPOSITIONS
+             if code != PUBLISHED and block.get(code)]
+    if block.get(PUBLISHED, 0) > crossed:
+        parts.append("%d published not delivered (owner-withheld or deferred)"
+                     % (block[PUBLISHED] - crossed))
+    return "private bridge: " + ", ".join(parts) if parts else None
 
 
 def _vn_handoff_outcome(family: str, now: datetime) -> GovernedOutcome:
@@ -653,7 +698,9 @@ def _vn_handoff_outcome(family: str, now: datetime) -> GovernedOutcome:
         if isinstance(latest, dict) and latest.get("result") == collection_status.OK_ALL_FILTERED:
             holds.append("collection_all_filtered")
         outcome = _receipt_outcome(admitted, unchanged, holds=holds)
-        private = _vn_dispositions_detail(family, run, receipt.get("dispositions_by_family"))
+        private = _vn_dispositions_detail(
+            family, run, receipt.get("dispositions_by_family"),
+            sum(n for n in tally.values() if type(n) is int))
         if private:
             # Reporting only: the private bridge's outcomes never change the
             # status or the admitted/unchanged counts read from by_family.
@@ -894,6 +941,14 @@ def run(
     registry = get_registry()
     source_results = []
     manual_slugs: list[str] = []
+    # Sources actually handed a widened catch-up window this run. Only
+    # their articles go through `set_aside_stored_duplicates()` below.
+    catchup_slugs: set[str] = set()
+    # First date of each catch-up source's BASE window (target minus its
+    # declared `production_lookback_days`). Items dated earlier are reachable
+    # only through the catch-up widening; the set-aside holds those on or
+    # before the latest retirement date (rule 3 in its docstring).
+    catchup_base_start: dict[str, str] = {}
 
     for slug in sources:
         if slug not in registry:
@@ -930,8 +985,17 @@ def run(
 
         try:
             adapter = registry.get_adapter(slug)
-            result, documents = adapter.collect(
-                production_window(adapter, target_date))
+            window = production_window(adapter, target_date)
+            base_lookback = getattr(adapter, "production_lookback_days", 0)
+            # Only a window actually widened beyond the base lookback makes
+            # any item catch-up-only; otherwise this source is deduplicated
+            # exactly as before the catch-up window existed.
+            if (getattr(adapter, "production_catchup", False) is True
+                    and window.lookback_days > base_lookback):
+                catchup_slugs.add(slug)
+                catchup_base_start[slug] = (target_date - timedelta(
+                    days=base_lookback)).isoformat()
+            result, documents = adapter.collect(window)
         except Exception as exc:
             # An adapter that crashes must not take the run down with it: the
             # other sources' collection is still worth keeping.
@@ -985,9 +1049,24 @@ def run(
 
     # ── Stages 4–6: Normalize, dedup, keyword filter ──────────────────────────
     normalized  = [normalize_article(a) for a in all_scraped]
+    # A catch-up window re-lists already-stored items. Among items only the
+    # catch-up window reaches (dated before the source's base window), take
+    # stored or retired URLs, new same-title same-date copies of them, and
+    # items on or before the latest retirement date out before batch title
+    # selection can let a stored item decide a group (see the function's
+    # docstring). Base-window items are never touched, so a batch with no
+    # catch-up-only item returns `normalized` unchanged.
+    normalized = set_aside_stored_duplicates(
+        normalized, catchup_slugs, base_window_start=catchup_base_start)
     # Collapse PLA Daily syndicated reposts (same Chinese title across
-    # multiple service-branch sub-paths) before the URL/hash dedup.
-    title_deduped = dedup_articles(normalized)
+    # multiple service-branch sub-paths) before the URL/hash dedup. A title a
+    # catch-up-only item carries, found on two or more dates across the
+    # batch, is grouped per date (`catchup_title_key()`); otherwise
+    # `title_key` is None and the call is the unchanged title-only one.
+    title_key = catchup_title_key(normalized, catchup_slugs,
+                                  base_window_start=catchup_base_start)
+    title_deduped = dedup_articles(normalized) if title_key is None \
+        else dedup_articles_detailed(normalized, key=title_key).articles
     logger.info(
         "Title-dedup: %d in → %d out (%d syndicated reposts removed)",
         len(normalized), len(title_deduped), len(normalized) - len(title_deduped),

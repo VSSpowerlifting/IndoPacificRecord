@@ -85,6 +85,10 @@ class DailySource:
     identity_max_length: int  # bound for policy exclusion identifiers
     links: str                # adapter: (repo, commit) -> verified link dicts
     quality: str              # adapter: (record, reading) -> quality digest
+    # Version of the deterministic verifier behind `quality`. It names the
+    # verifier in a claim failure signature, so a changed verifier resumes an
+    # item paused for a repeated identical failure (processing.daily_intake).
+    quality_version: str = "ph-quality-v1"
     first_party: bool = False  # require the link record's first-party binding
     reject_credit_line: bool = False
     release_gate: Optional[str] = None  # adapter: () -> hold reason | None
@@ -541,7 +545,9 @@ SOURCES: Dict[str, DailySource] = {s.family: s for s in (
         # private afp_private_first_collector.yml: cron '40 6 * * *'
         collection_cron_utc="06:40", collection_receipt_dirs=("private_attempts",),
         links="core.daily_sources:_afp_links",
-        quality="processing.daily_intake:english_official_quality"),
+        quality="processing.daily_intake:english_official_quality",
+        # Order only (see the field): a fresh version is tried first.
+        first_attempts_first=True),
     DailySource(
         family="ph_nsc_official_statements", desk_id="philippines",
         custody_ref="archive/ph-nsc", language="en", label="NSC",
@@ -565,6 +571,7 @@ SOURCES: Dict[str, DailySource] = {s.family: s for s in (
         collection_cron_utc="17:17", collection_receipt_dirs=("state/private_attempts",),
         links="core.daily_sources:_kemhan_links",
         quality="processing.indonesia_quality:quality_check",
+        first_attempts_first=True,  # order only (see the field)
         known_hold="core.daily_sources:_kemhan_known_hold",
         output_check="core.daily_sources:_kemhan_output_check"),
     DailySource(
@@ -581,6 +588,11 @@ SOURCES: Dict[str, DailySource] = {s.family: s for s in (
         approved_input="core.daily_sources:_dapa_approved_input",
         parent="core.daily_sources:_dapa_parent",
         admission_migration="migrations.versions.m0021_dapa_daily_machine_parent:is_already_applied",
+        # Owner rollback switch, as for JCG and USCC; off by default.
+        public_switch="KR_DAPA_EXPLANATIONS_ENABLED",
+        # private korea_dapa_private_first_collector.yml: cron '17 22 * * *';
+        # every attempt writes state/private_attempts/<run_id>.json.
+        collection_cron_utc="22:17", collection_receipt_dirs=("state/private_attempts",),
         desk_registered=False),
     DailySource(
         family="sg_mindef_releases", desk_id="singapore",
@@ -592,13 +604,19 @@ SOURCES: Dict[str, DailySource] = {s.family: s for s in (
                          "sg-relevance-v2+sg-analysis-v4",
                          "sg-relevance-v2+sg-analysis-v5",
                          "sg-relevance-v2+sg-analysis-v6",
-                         # v7 is what the processor now emits (prompt-only:
-                         # short-form fallback for long names and offices);
-                         # v2-v6 stay admissible for outputs signed before.
-                         "sg-relevance-v2+sg-analysis-v7"),
+                         # v7: short-form fallback for long names and offices.
+                         "sg-relevance-v2+sg-analysis-v7",
+                         # v8 is what the processor now emits: candidate
+                         # claims verified by processing.claim_grounding.
+                         # v2-v7 stay admissible for outputs signed before.
+                         "sg-relevance-v2+sg-analysis-v8"),
         identity_max_length=64,
         links="core.daily_sources:_sg_links",
-        quality="processing.daily_intake:english_official_quality",
+        # Claim-grounded readings get ipr-claims-v2; a legacy-shaped reading
+        # (earlier prompt versions) gets the unchanged english_official_quality.
+        quality="processing.claim_grounding:claims_quality",
+        quality_version="ipr-claims-v2",
+        first_attempts_first=True,  # order only (see the field)
         known_hold="core.daily_sources:_sg_known_hold",
         output_check="core.daily_sources:_sg_output_check",
         output_check_before_signing=True,
@@ -650,15 +668,20 @@ SOURCES: Dict[str, DailySource] = {s.family: s for s in (
         language="en", label="USCC",
         publisher="U.S.-China Economic and Security Review Commission",
         public_issuer="U.S.-China Economic and Security Review Commission",
-        # v2 is what the processor now emits (prompt-only: sentence openers,
-        # no possessives); v1 stays admissible for any output signed before
-        # the switch (none passed factual QA).
-        prompt_versions=("us-uscc-relevance-v1+us-uscc-analysis-v2",
+        # v3 is what the processor now emits: candidate claims verified by
+        # processing.claim_grounding, no flag field. v2 (sentence openers, no
+        # possessives) and v1 stay admissible for any output signed before
+        # each switch (none passed factual QA).
+        prompt_versions=("us-uscc-relevance-v1+us-uscc-analysis-v3",
+                         "us-uscc-relevance-v1+us-uscc-analysis-v2",
                          "us-uscc-relevance-v1+us-uscc-analysis-v1"),
         identity_max_length=140,
         links="core.daily_sources:_uscc_links",
         approved_input="core.daily_sources:_uscc_approved_input",
-        quality="processing.daily_intake:english_official_quality",
+        quality="processing.claim_grounding:claims_quality",
+        quality_version="ipr-claims-v2",
+        # The public attribution check, applied before signing as for MINDEF.
+        output_check_before_signing=True,
         known_hold="core.daily_sources:_uscc_known_hold",
         known_hold_reason="core.daily_sources:_uscc_known_hold_reason",
         output_check="core.daily_sources:_uscc_output_check",

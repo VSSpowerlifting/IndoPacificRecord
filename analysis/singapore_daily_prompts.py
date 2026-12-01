@@ -137,3 +137,25 @@ def analysis_messages(title, body):
         json.dumps({"title": title, "passages": [
             {"id": ident, "text": text} for ident, text in passages
         ]}, ensure_ascii=False))}]
+
+
+# sg-analysis-v8: the claim-grounded contract the processor now emits. The
+# model proposes typed candidate claims anchored to exact spans of
+# sentence-bounded passages, with no flag field; processing.claim_grounding
+# verifies every span and sentence deterministically and selects two.
+# VERSION and analysis_messages above stay the v7 evidence-ID builder, kept
+# for rollback; v2-v7 outputs stay admissible.
+CLAIMS_VERSION = "sg-relevance-v2+sg-analysis-v8"
+CLAIMS_ANALYSIS_VERSION = CLAIMS_VERSION.split("+")[1]
+
+
+def claims_analysis_messages(title, body):
+    from processing.claim_grounding import claims_instructions, prompt_payload
+    return [{"role": "user", "content": (
+        claims_instructions(
+            "MINDEF", "exactly 'MINDEF said', 'MINDEF announced' or "
+            "'According to MINDEF,'", CATEGORIES)
+        + "For a speech or statement, the actor is the actual speaker or "
+        "office the passage names; keep the source of a claim distinct from "
+        "the actor it describes.\n"
+        + json.dumps(prompt_payload(title, body), ensure_ascii=False))}]

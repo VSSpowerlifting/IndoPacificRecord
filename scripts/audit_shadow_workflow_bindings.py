@@ -15,7 +15,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA = "ipr-shadow-source-workflow-bindings/1"
-TRIGGERS = frozenset(("scheduled", "manual_only", "research_only", "private_handoff_pending", "private_scheduled"))
+TRIGGERS = frozenset(("scheduled", "manual_only", "research_only", "private_handoff_pending", "private_scheduled",
+                      "retired_public_collector"))
 FIELDS = frozenset(("manifest", "source_slug", "state_branch", "workflow", "cron", "trigger"))
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]*\Z")
 CRON = re.compile(r"([0-9*,-/]+ ){4}[0-9*,-/]+\Z")
@@ -155,6 +156,21 @@ def validate(root=ROOT, contract_path=None):
             require(workflow is None and branch is None and cron is None,
                     "research-only source must not claim a workflow or branch")
             classification = "no_collection_workflow_declared"
+        elif trigger == "retired_public_collector":
+            # The public DVIDS shadow workflow (us_shadow.yml) was retired on
+            # 1 Dec 2026 after no run since the 7 Oct 2026 egress pause. Its
+            # state branch is kept as custody; no collector may be declared
+            # and the workflow file must not return under this binding.
+            require(binding["manifest"] == "shadow/us_indopacom/manifest.json"
+                    and slug == "us_dvids_indopacom"
+                    and branch == "shadow/us-indopacom",
+                    "retired collector limited to exact US DVIDS source and branch")
+            require(workflow is None and cron is None,
+                    "retired collector cannot claim a workflow or schedule")
+            retired = root / ".github/workflows/us_shadow.yml"
+            require(not retired.exists() and not retired.is_symlink(),
+                    "retired US shadow workflow is present")
+            classification = "public_collector_retired_state_branch_kept"
         elif trigger == "private_scheduled":
             # A public-only source map cannot attest an external private run.
             # Pin the existing Korea sources and the three coordinated Vietnam

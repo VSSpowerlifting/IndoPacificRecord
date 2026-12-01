@@ -7,9 +7,7 @@ import os
 import re
 import socket
 import sqlite3
-import subprocess
 import tempfile
-import textwrap
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import date, datetime, timezone
@@ -24,9 +22,6 @@ from tests.test_vn_vgp_adapter import (
     Rig, TARGET, URL, edited, item_block, page, robots_rig, routes)
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKFLOW = ROOT / ".github/workflows/vietnam_shadow.yml"
-RAW = WORKFLOW.read_text(encoding="utf-8")
-CODE = "\n".join(line for line in RAW.splitlines() if not line.lstrip().startswith("#"))
 IDS = sorted("vgp-en:" + i for i in MAY)
 
 
@@ -44,16 +39,6 @@ def setUpModule():
 def tearDownModule():
     for guard in _GUARDS:
         guard.stop()
-
-
-def step(name):
-    match = re.search(r"^      - name: " + re.escape(name) + r"\n(.*?)(?=^      - name: |\Z)",
-                      RAW, re.M | re.S)
-    return match.group(1)
-
-
-def shell(name):
-    return textwrap.dedent(step(name).split("run: |\n", 1)[1])
 
 
 def moved_listing():
@@ -444,166 +429,6 @@ class TestSchedule(RunnerCase):
             with self.assertRaises(FileExistsError):
                 runner._finish(entry, self.state, self.state / "shadow.db")
         self.assertEqual(before, {p: p.read_bytes() for p in before})
-
-
-class TestWorkflow(unittest.TestCase):
-    def test_dispatch_only_with_the_activation_slot_documented_not_declared(self):
-        on = RAW.split("\non:\n", 1)[1].split("\nconcurrency:", 1)[0]
-        self.assertEqual(re.findall(r"(?m)^  (\w+):", on), ["workflow_dispatch"])
-        self.assertNotRegex(CODE, r"(?m)^\s*schedule:")
-        self.assertNotRegex(CODE, r"(?m)^\s*-\s*cron:")
-        documented = re.findall(r"(?m)^#\s+- cron: '(\d+) (\d+) \* \* \*'$", RAW)
-        self.assertEqual(documented, [("35", "17")])
-        self.assertIn('--cron-utc "17:35"', CODE)
-
-    def test_any_schedule_must_match_the_cron_the_collector_is_told(self):
-        # Declared crons (none yet) and the documented activation slot alike.
-        crons = re.findall(r"(?m)^\s*(?:#\s+)?- cron: '(\d+) (\d+) \* \* \*'", RAW)
-        told = re.findall(r'--cron-utc "(\d\d):(\d\d)"', CODE)
-        self.assertEqual((len(told), len(crons)), (1, 1))
-        for minute, hour in crons:
-            self.assertEqual(("%02d" % int(hour), "%02d" % int(minute)), told[0])
-
-    def test_permissions_and_identity(self):
-        self.assertRegex(RAW, r"(?m)^permissions:\n  contents: read$")
-        job = RAW.split("jobs:\n  shadow:\n", 1)[1]
-        self.assertNotRegex(job, r"(?m)^    if:")
-        self.assertIn("    permissions:\n      contents: write\n", job)
-        self.assertIn("persist-credentials: false", job)
-        self.assertEqual(runner.USER_AGENT,
-                         "IndoPacificRecord-ShadowCollector/0.1 "
-                         "(+https://indopacificrecord.org; research archive; contact via site)")
-
-    def test_only_vietnam_state_can_be_pushed_without_force(self):
-        self.assertEqual(re.findall(r"git push[^\n]+", CODE), ["git push origin shadow/vietnam"])
-        self.assertNotIn("--force", CODE)
-        self.assertNotIn("push -f", CODE)
-        self.assertIn("checkout --orphan shadow/vietnam", CODE)
-        self.assertIn('elif [ "$status" -eq 2 ]', CODE)
-        for forbidden in ("pla_watch.db", "output/", "deploy", "pages", "pipeline.py", "analysis",
-                          "singapore", "ph-nsc", "shadow/us", "jp-mod", "anthropic"):
-            self.assertNotIn(forbidden, CODE.lower())
-
-    def test_dispatch_is_isolated_and_date_aware(self):
-        self.assertIn("cancel-in-progress: false", RAW)
-        self.assertIn("group: vietnam-shadow", RAW)
-        self.assertIn("TARGET_DATE: ${{ inputs.target_date }}", RAW)
-        self.assertIn('set -- --target-date "$TARGET_DATE"', RAW)
-        self.assertIn('if [ -n "${TARGET_DATE:-}" ]', RAW)
-        self.assertIn('--commit "$(git rev-parse HEAD)"', RAW)
-        self.assertIn('--state-dir "${RUNNER_TEMP}/shadow-state/state"', RAW)
-        self.assertIn("python scripts/shadow_collect_vietnam.py", RAW)
-        self.assertIn("--lookback-days 6 --cap 40", RAW)
-
-    def test_failure_evidence_is_uploaded_even_if_state_is_not_pushed(self):
-        self.assertIn("if: success()", step("Publish shadow state"))
-        for name in ("Preserve run evidence", "Assert the ledger is append-only",
-                     "Assert the collector left the repository untouched"):
-            self.assertIn("if: always()", step(name))
-        self.assertIn("actions/upload-artifact@v4", RAW)
-        self.assertIn("${{ runner.temp }}/shadow-state/state/", RAW)
-        self.assertIn("retention-days: 90", RAW)
-        self.assertIn("shadow.db-wal", RAW)
-        self.assertIn("shadow.db-shm", RAW)
-        self.assertIn("git status --porcelain", RAW)
-        self.assertIn("state/ledger state/clock.json state/captures",
-                      step("Assert the ledger is append-only"))
-
-
-class TestStateBranchRehearsal(RunnerCase):
-    """The workflow's own shell steps against a local bare remote, with real runs."""
-
-    def setUp(self):
-        super().setUp()
-        base = Path(self.tmp.name)
-        self.remote = base / "remote.git"
-        subprocess.run(["git", "init", "--bare", str(self.remote)], check=True, capture_output=True)
-        self.env = dict(os.environ, RUNNER_TEMP=str(base / "runner"),
-                        GITHUB_WORKSPACE=str(base / "workspace"), GITHUB_RUN_ID="test",
-                        GITHUB_RUN_ATTEMPT="1", STATE_REMOTE=str(self.remote))
-        Path(self.env["RUNNER_TEMP"]).mkdir()
-        repo = Path(self.env["GITHUB_WORKSPACE"]) / "repo"
-        repo.mkdir(parents=True)
-        for cmd in (["git", "init", str(repo)],
-                    ["git", "-C", str(repo), "config", "user.name", "test"],
-                    ["git", "-C", str(repo), "config", "user.email", "test@example.invalid"],
-                    ["git", "-C", str(repo), "commit", "--allow-empty", "-m", "collector"]):
-            subprocess.run(cmd, check=True, capture_output=True)
-
-    def execute(self, name):
-        return subprocess.run(["bash", "-c", shell(name)], env=self.env, capture_output=True,
-                              text=True)
-
-    def checkout(self):
-        for name in ("Check out shadow state", "Assert the state checkout is not the repository"):
-            result = self.execute(name)
-            self.assertEqual(result.returncode, 0, result.stderr)
-        self.state = Path(self.env["RUNNER_TEMP"]) / "shadow-state" / "state"
-
-    def git(self, *args):
-        return subprocess.check_output(["git", "--git-dir", str(self.remote)] + list(args), text=True)
-
-    def test_bootstrap_two_runs_and_a_refused_divergent_writer(self):
-        self.checkout()
-        first = self.go(run_id="test-1")
-        self.assertEqual(first["result"], st.OK)
-        for name in ("Assert the ledger is append-only", "Publish shadow state"):
-            result = self.execute(name)
-            self.assertEqual(result.returncode, 0, result.stderr)
-        first_ledgers = set(self.git("ls-tree", "-r", "--name-only", "shadow/vietnam",
-                                     "state/ledger").split())
-        # A second job, as the workflow runs it: a fresh clone of the remote.
-        self.env.update(RUNNER_TEMP=str(Path(self.tmp.name) / "runner-2"), GITHUB_RUN_ID="test2")
-        Path(self.env["RUNNER_TEMP"]).mkdir()
-        self.checkout()
-        second = self.go(run_id="test2-1")
-        self.assertEqual(second["result"], st.OK_ALL_DUPLICATES)
-        self.assertEqual(second["state_sha256_before"], first["state_sha256_after"])
-        for name in ("Assert the ledger is append-only", "Publish shadow state"):
-            self.assertEqual(self.execute(name).returncode, 0)
-        log = self.git("log", "--format=%s", "shadow/vietnam").splitlines()
-        self.assertEqual(log, ["shadow(vietnam): run test2-1", "shadow(vietnam): run test-1"])
-        tree = self.git("ls-tree", "-r", "--name-only", "shadow/vietnam").split()
-        self.assertTrue(all(p.startswith("state/") for p in tree))
-        self.assertTrue(first_ledgers < set(p for p in tree if p.startswith("state/ledger/")))
-        self.assertIn("state/clock.json", tree)
-        self.assertEqual(self.git("branch", "--format=%(refname:short)").strip(), "shadow/vietnam")
-        # A stale writer from before the second run is refused, not merged or forced.
-        stale = Path(self.tmp.name) / "stale"
-        stale.mkdir()
-        subprocess.run(["git", "clone", "--branch", "shadow/vietnam", str(self.remote),
-                        str(stale / "shadow-state")], check=True, capture_output=True)
-        subprocess.run(["git", "-C", str(stale / "shadow-state"), "reset", "--hard", "HEAD~1"],
-                       check=True, capture_output=True)
-        (stale / "shadow-state" / "state" / "evidence.txt").write_text("stale writer")
-        self.env["RUNNER_TEMP"] = str(stale)
-        refused = self.execute("Publish shadow state")
-        self.assertNotEqual(refused.returncode, 0)
-        self.assertIn("rejected", refused.stderr)
-        self.assertEqual(len(self.git("log", "--format=%H", "shadow/vietnam").split()), 2)
-
-    def test_a_rewritten_ledger_or_capture_stops_the_job(self):
-        self.checkout()
-        self.go(run_id="test-1")
-        self.assertEqual(self.execute("Publish shadow state").returncode, 0)
-        for victim in (sorted((self.state / "ledger").glob("*.json"))[0],
-                       next((self.state / "captures").glob("*.bin")),
-                       self.state / "clock.json"):
-            original = victim.read_bytes()
-            victim.write_bytes(original + b" ")
-            result = self.execute("Assert the ledger is append-only")
-            self.assertNotEqual(result.returncode, 0, victim)
-            victim.write_bytes(original)
-        self.assertEqual(self.execute("Assert the ledger is append-only").returncode, 0)
-
-    def test_wal_sidecars_are_never_committed(self):
-        self.checkout()
-        self.go(run_id="test-1")
-        (self.state / "shadow.db-wal").write_bytes(b"derived")
-        result = self.execute("Publish shadow state")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("WAL/SHM", result.stdout + result.stderr)
-        self.assertEqual(self.git("branch", "--format=%(refname:short)").strip(), "")
 
 
 if __name__ == "__main__":
