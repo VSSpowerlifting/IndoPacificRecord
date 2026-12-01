@@ -44,8 +44,16 @@ original sentence ban (processing.daily_intake). The only differences are:
   must equal it too or lie inside a covering-span occurrence, as above
   (see _stray_year). As the ph-quality-v1 floor, every
   number token of the sentence is a number token of the primary passage,
-  with no exemption; the status needs a supporting verb in the action
-  span; a completion word must be in that span;
+  with no exemption. A bare month inside a capitalized name sequence
+  ("Ms June Lim") is a name, never a date: it is not compared and gets no
+  exemption, and names are checked against the primary passage with the
+  character map only (no month expansion), so a passage's "Jun" never
+  supplies a name "June". The status needs a supporting verb in the action
+  span; a completion word or future wording in the sentence must be in that
+  span (sentence to span only: the span's own completion or future wording
+  is not required in the sentence beyond the status verb, which accepts any
+  "-ed" or "has X" form, as in legacy); negation must appear in both or in
+  neither;
 - candidate selection among the passing claims.
 
 Ledger holds carry fixed codes only. Candidate text stays in the private
@@ -135,16 +143,25 @@ _STATUS_VERBS = {
     "recommended": r"\brecommend\w*\b",
 }
 _FUTURE = r"\b(?:will|plans?|planned|intends?|scheduled|proposed)\b"
-_NEGATION = r"\b(?:not|never|denied)\b"
+# Negation, checked both ways between the sentence and the action span. "No"
+# before a number ("No. 3 Squadron") is not a negation.
+_NEGATION = (r"\b(?:not|never|none|neither|nor|cannot|deny|denies|denied|denying)\b"
+             r"|\bno\b(?!\.\s*\d)|n't\b")
 _FUNCTION_WORDS = frozenset(("has", "have", "had", "was", "were", "are", "is", "been", "the",
                              "and", "for", "with", "from", "that", "this", "its", "will",
                              "would", "also", "into", "onto", "about"))
 
 
-def normalize(text):
-    """The closed normalization map, applied to both sides of a comparison."""
+def _characters(text):
+    """The closed character map alone (no month expansion)."""
     for original, replacement in _CHARACTERS.items():
         text = text.replace(original, replacement)
+    return text
+
+
+def normalize(text):
+    """The closed normalization map, applied to both sides of a comparison."""
+    text = _characters(text)
     text = _ABBR_AFTER_NUMBER.sub(lambda m: _ABBREVIATION[m.group(1)], text)
     return _ABBR_BEFORE_NUMBER.sub(lambda m: _ABBREVIATION[m.group(1)], text)
 
@@ -388,6 +405,21 @@ def _slot_date(span):
     return found
 
 
+def _in_a_name(text, match):
+    """A bare month (no day, no year) inside a capitalized name sequence.
+
+    "Ms June Lim", "Dr April Tan", "Fixture May Exercise": the month word is
+    preceded or followed, across whitespace only, by a word that starts with
+    a capital letter. Such a word is a name, never a date: it is not compared
+    with the verified date and it gets no exemption from the name check.
+    """
+    if not match.group("m3") or match.group("y3"):
+        return False
+    before = re.search(r"([A-Za-z][\w'-]*)\s+\Z", text[:match.start()])
+    after = re.match(r"\s+([A-Za-z])", text[match.end():])
+    return bool((before and before.group(1)[0].isupper()) or (after and after.group(1).isupper()))
+
+
 def _unparsed_day(text, expressions, spans):
     """True when a day-like word escapes exact comparison with the verified date.
 
@@ -542,8 +574,9 @@ def verify_claim(claim, pack, record, daily):
     date_slot = claim["date"]
     verified_date = _slot_date(date_slot["span"]) if date_slot else None
 
-    # Status: a supporting verb in the action span, and the sentence's
-    # completion, future and negation wording carried by that span.
+    # Status: a supporting verb in the action span; the sentence's completion
+    # words and future wording carried by that span; and negation carried
+    # both ways (a negated sentence needs a negated span and vice versa).
     action = normalize(claim["action"]["span"])
     status = claim["status"]
     need(status in _STATUS_VERBS and re.search(_STATUS_VERBS[status], action, re.I) is not None,
@@ -555,8 +588,8 @@ def verify_claim(claim, pack, record, daily):
         need(re.search(_FUTURE, sentence, re.I) is not None, STATUS_UNSUPPORTED)
     elif re.search(_FUTURE, sentence, re.I):
         need(re.search(_FUTURE, action, re.I) is not None, STATUS_UNSUPPORTED)
-    if re.search(_NEGATION, action, re.I):
-        need(re.search(_NEGATION, sentence, re.I) is not None, STATUS_UNSUPPORTED)
+    need((re.search(_NEGATION, action, re.I) is None)
+         == (re.search(_NEGATION, normalize(sentence), re.I) is None), STATUS_UNSUPPORTED)
     words = set(re.findall(r"\w+", normalize(sentence).casefold()))
     need(any(w in words for w in re.findall(r"\w+", action.casefold())
              if len(w) >= 3 and w not in _FUNCTION_WORDS), STATUS_UNSUPPORTED)
@@ -568,8 +601,9 @@ def verify_claim(claim, pack, record, daily):
     # The ph-quality-v1 number floor reads the whole sentence against the
     # primary passage only.
     floor, floor_evidence = text, normalize(primary["text"])
-    months = set()
-    expressions = list(_DATE_EXPRESSION.finditer(text))
+    # A bare month inside a capitalized name ("Ms June Lim") is a name, not a
+    # date: it stays in the text for the name check below.
+    expressions = [m for m in _DATE_EXPRESSION.finditer(text) if not _in_a_name(text, m)]
     # A day-like word next to a month that no parsed expression covers is
     # never compared, so it is never trusted (and its month is never exempt
     # from the name check).
@@ -584,13 +618,13 @@ def verify_claim(claim, pack, record, daily):
             if set(found) == {"year"}:
                 continue  # a bare year may still be a verified quantity token
             need(False, "daily_quantity_or_date_unsupported")
-        month = match.group("m1") or match.group("m2") or match.group("m3")
-        if month:
-            months.add(month)
         text = text[:match.start()] + " " + text[match.end():]
     check_numbers(text, " ".join(normalize(q["span"]) for q in claim["quantities"]))
     check_numbers(floor, floor_evidence)
-    check_names(text, normalize(primary["text"]), daily, exempt=months)
+    # Every compared date expression is already cut from the text, so no
+    # month needs an exemption; the evidence gets the character map only, so
+    # a passage's "Jun" never supplies a name "June".
+    check_names(text, _characters(primary["text"]), daily)
     check_completion_and_modality(sentence, primary["text"])
     check_no_excerpt(sentence, source)
     check_no_original_sentence(sentence, record["body"])

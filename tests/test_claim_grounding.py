@@ -853,6 +853,92 @@ class YearsAndBareNumbers(unittest.TestCase):
                          "daily_quantity_or_date_unsupported")
 
 
+class MonthNamesAndNegation(unittest.TestCase):
+    """Round-5 review of PR #1122 at eed85585dc: a month word used as a given
+    name ("Ms June Lim") was parsed as a bare month, equalled the verified
+    month and was exempt from the name check; and a negated sentence was
+    accepted against an affirmative action span."""
+
+    def name(self, passage, sentence, action, date, posted="2026-06-06"):
+        body = "6 Jun 2026 " + passage + "\n" + OTHER + "\n"
+        c = claim(sentence, "completed", "Dr Fixture Host", action, "P1",
+                  date=span(date, "P1"))
+        return code(c, sg_record(body=body, posted=posted)), sg_record(body=body), c
+
+    MAY = ("Minister for Defence Dr Fixture Host hosted Ms May Lim, the Sample Defence "
+           "Minister, at the Fixture Ministry on 5 Jun 2026.")
+
+    def test_a_month_word_substituted_into_a_name_holds(self):
+        # H1/H2 of the round-5 probe: no date in the sentence.
+        for wrong in ("June", "April"):
+            with self.subTest(wrong=wrong):
+                held, rec, c = self.name(self.MAY, "MINDEF said Dr Fixture Host hosted Ms "
+                                         + wrong + " Lim, the Sample Defence Minister.",
+                                         "hosted Ms May Lim", "5 Jun 2026")
+                self.assertEqual(held, "daily_name_or_office_unsupported")
+                with self.assertRaises(d.ClaimHold) as caught:
+                    cg.select(rec, reading([c, other_claim()]))
+                self.assertEqual(caught.exception.claim_holds,
+                                 [{"claim_id": "C1", "code": "daily_name_or_office_unsupported"}])
+        # F1/F1'/F2: "Mary" written as "June" while the passage abbreviates "Jun".
+        mary = ("Minister for Defence Dr Fixture Host hosted Ms Mary Visitor at the Sample "
+                "Ministry on 5 Jun 2026.")
+        for when in (" on 5 June 2026", " on 5 Jun 2026", ""):
+            with self.subTest(when=when):
+                self.assertEqual(self.name(mary, "MINDEF said Dr Fixture Host hosted Ms June "
+                                           "Visitor" + when + ".", "hosted Ms Mary Visitor",
+                                           "5 Jun 2026")[0],
+                                 "daily_name_or_office_unsupported")
+        # The same with April and August names against Apr and Aug dates.
+        for real, wrong, month in (("Dr Agnes Tan", "Dr April Tan", "Apr"),
+                                   ("Mr Albert Lee", "Mr August Lee", "Aug")):
+            passage = ("Minister for Defence Dr Fixture Host hosted " + real + " at the Sample "
+                       "Ministry on 5 " + month + " 2026.")
+            full = {"Apr": "April", "Aug": "August"}[month]
+            for when in ("", " on 5 " + full + " 2026", " on 5 " + month + " 2026"):
+                with self.subTest(wrong=wrong, when=when):
+                    self.assertEqual(self.name(passage, "MINDEF said Dr Fixture Host hosted "
+                                               + wrong + when + ".", "hosted " + real,
+                                               "5 %s 2026" % month)[0],
+                                     "daily_name_or_office_unsupported")
+
+    def test_a_faithful_month_word_name_publishes(self):
+        # Should-publish guards: the name as the passage spells it.
+        self.assertIsNone(self.name(self.MAY, "MINDEF said Dr Fixture Host hosted Ms May Lim, "
+                                    "the Sample Defence Minister.", "hosted Ms May Lim",
+                                    "5 Jun 2026")[0])
+        june = self.MAY.replace("May Lim", "June Lim")
+        for when in ("", " on 5 June 2026"):
+            with self.subTest(when=when):
+                self.assertIsNone(self.name(june, "MINDEF said Dr Fixture Host hosted Ms June "
+                                            "Lim" + when + ".", "hosted Ms June Lim",
+                                            "5 Jun 2026")[0])
+        mary = ("Minister for Defence Dr Fixture Host hosted Ms Mary Visitor at the Sample "
+                "Ministry on 5 Jun 2026.")
+        self.assertIsNone(self.name(mary, "MINDEF said Dr Fixture Host hosted Ms Mary Visitor "
+                                    "on 5 June 2026.", "hosted Ms Mary Visitor", "5 Jun 2026")[0])
+
+    def test_a_negated_sentence_needs_a_negated_action_span(self):
+        body = ("6 Nov 2026 Minister for Defence Dr Fixture Host hosted the Defence Minister of "
+                "Examplestan at the Fixture Ministry on 5 Nov 2026.\n" + OTHER + "\n")
+        rec = sg_record(body=body)
+        for negated in ("did not host", "didn't host", "never hosted", "has not hosted",
+                        "no longer hosts", "cannot host", "denied hosting"):
+            c = claim("MINDEF said Dr Fixture Host " + negated + " the Examplestan Defence "
+                      "Minister on 5 November 2026.", "completed", "Dr Fixture Host",
+                      "hosted the Defence Minister of", "P1", date=span("5 Nov 2026", "P1"))
+            with self.subTest(negated=negated):
+                self.assertEqual(code(c, rec), "daily_claim_status_unsupported")
+                with self.assertRaises(d.ClaimHold) as caught:
+                    cg.select(rec, reading([c, other_claim()]))
+                self.assertEqual(caught.exception.claim_holds,
+                                 [{"claim_id": "C1", "code": "daily_claim_status_unsupported"}])
+        c = claim("MINDEF said Dr Fixture Host hosted the Examplestan Defence Minister on "
+                  "5 November 2026.", "completed", "Dr Fixture Host",
+                  "hosted the Defence Minister of", "P1", date=span("5 Nov 2026", "P1"))
+        self.assertIsNone(code(c, rec))
+
+
 class ReusedSentenceChecksAreCalled(unittest.TestCase):
     def test_excerpt_regression_holds(self):
         c = agreed("According to MINDEF, the two ministers discussed regional security and "
