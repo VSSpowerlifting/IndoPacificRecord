@@ -72,6 +72,13 @@ CRON_UTC = "01:17"
 GRACE_HOURS = 14
 LOOKBACK_DAYS = 2                 # collection window [target-2, target]
 RECORD_WINDOW = timedelta(days=3)  # envelope: versions fetched in the last 3 days
+#: Plus, when sign is given public main's database: the latest version of
+#: every older custody article whose exact URL that database has not stored
+#: (newest first, within the same record and byte caps). A version is only
+#: written when its bytes change, so an article fetched once while the public
+#: Daily was down would otherwise age out of every envelope unadmitted.
+BACKFILL_KEYS = ("included", "deferred_by_cap", "already_public",
+                 "held_without_bytes", "parser_mismatches")
 MAX_ENVELOPE_BYTES = 512000
 MAX_RECORDS = 400
 
@@ -795,8 +802,90 @@ def _ledgers_added(clone: Path, commit: str, parents) -> set:
 
 # ── private side: sign ────────────────────────────────────────────────────────
 
-def build_envelope(clone: Path, commit: str, key: str, now: datetime) -> dict:
-    """Return the signed envelope, with exclusion counts, from the committed clone."""
+def _public_urls(public_db, urls) -> Optional[set]:
+    """The subset of ``urls`` public main has stored or retired.
+
+    Exact URL, exactly as ``storage.db.url_exists`` (the adapter's and the
+    pipeline's dedup) decides it: an ``articles.url`` row or a retired-URL
+    hash. None when the database is not given or cannot be read as an IPR
+    corpus: sign then falls back to the fixed fetched-at window (fail safe).
+    Opened read-only and immutable, so the checkout is never written.
+    """
+    if public_db is None:
+        return None
+    try:
+        path = Path(public_db)
+        if not path.is_file():
+            return None
+        from core.retired_article_urls import is_retired
+        conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
+        try:
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table'"
+                            " AND name = 'articles'").fetchone() is None:
+                return None
+            present = set()
+            for url in urls:
+                if conn.execute("SELECT 1 FROM articles WHERE url = ?",
+                                (url,)).fetchone() is not None or is_retired(conn, url):
+                    present.add(url)
+            return present
+        finally:
+            conn.close()
+    except Exception:
+        return None
+
+
+def _signable(clone: Path, ident: str, version) -> Tuple[Optional[dict], Optional[str]]:
+    """(record, None) for a version the running parser reproduces exactly;
+    (None, exclusion key) otherwise. Raises when un-held bytes are missing."""
+    row = dict(version, source_slug=SOURCE_SLUG)
+    held = row["text_held"]
+    path = clone / "state" / "captures" / (row["capture_sha256"] + ".bin")
+    if held is not None and not path.is_file():
+        return None, "held_without_bytes"
+    if not path.is_file():
+        raise HandoffError("capture_not_retained")
+    wire = path.read_bytes()
+    if hashlib.sha256(wire).hexdigest() != row["capture_sha256"]:
+        raise HandoffError("capture_not_retained")
+    try:
+        matches = _matches_reparse(reparse(wire, row), row)
+    except Exception:
+        matches = False
+    if not matches:
+        return None, "parser_mismatches"
+    rec = {"url": row["url"], "source_slug": SOURCE_SLUG,
+           "title_original": row["title_original"],
+           "text_original": "" if held else row["text_original"],
+           "published_date": row["published_date"],
+           "content_verdict": row["content_verdict"], "text_held": held,
+           "source_identity": ident, "capture_sha256": row["capture_sha256"],
+           "content_sha256": row["content_sha256"],
+           "fetched_at": row["fetched_at"], "source_run": row["source_run"],
+           "collector_commit": row["collector_commit"],
+           "raw_retained": held is None}
+    _check_record(rec)
+    return rec, None
+
+
+def build_envelope(clone: Path, commit: str, key: str, now: datetime,
+                   public_db=None, report: Optional[dict] = None) -> dict:
+    """Return the signed envelope, with exclusion counts, from the committed clone.
+
+    Records are the latest version of every article fetched within
+    ``RECORD_WINDOW`` (redelivered even when already stored: the public
+    replay folds an all-stored day to ``ok_all_duplicates``), plus, when
+    ``public_db`` is a readable copy of public main's database, a backfill:
+    the latest version of each older custody article whose exact URL that
+    database has not stored or retired, newest first, for as long as the
+    envelope stays within ``MAX_RECORDS`` and ``MAX_ENVELOPE_BYTES``. Every
+    record passes the same held-without-bytes, retained-bytes and parser
+    reproduction checks. Backfill exclusions are reported in ``report``
+    only, never in the envelope's ``exclusions`` (each such article was
+    already counted while it was in the window), so a long-held or drifted
+    old page cannot change any later day's public status. Without a usable
+    database the envelope is exactly the window's.
+    """
     if not _key_ok(key):
         raise HandoffError("gt_handoff_key_unavailable")
     try:
@@ -826,10 +915,15 @@ def build_envelope(clone: Path, commit: str, key: str, now: datetime) -> dict:
         finally:
             conn.close()
     floor = now - RECORD_WINDOW
-    latest = {}
+    latest, overall = {}, {}
     for row in rows:
         fetched = _parse_utc(row["fetched_at"])
-        if fetched is None or not (floor <= fetched <= now):
+        if fetched is None or fetched > now:
+            continue
+        current = overall.get(row["source_identity"])
+        if current is None or row["version_seq"] > current["version_seq"]:
+            overall[row["source_identity"]] = row
+        if fetched < floor:
             continue
         current = latest.get(row["source_identity"])
         if current is None or row["version_seq"] > current["version_seq"]:
@@ -837,41 +931,48 @@ def build_envelope(clone: Path, commit: str, key: str, now: datetime) -> dict:
     records = []
     exclusions = dict.fromkeys(EXCLUSION_KEYS, 0)
     for ident in sorted(latest):
-        row = dict(latest[ident], source_slug=SOURCE_SLUG)
-        held = row["text_held"]
-        path = clone / "state" / "captures" / (row["capture_sha256"] + ".bin")
-        if held is not None and not path.is_file():
-            exclusions["held_without_bytes"] += 1
+        rec, excluded = _signable(clone, ident, latest[ident])
+        if excluded:
+            exclusions[excluded] += 1
             continue
-        if not path.is_file():
-            raise HandoffError("capture_not_retained")
-        wire = path.read_bytes()
-        if hashlib.sha256(wire).hexdigest() != row["capture_sha256"]:
-            raise HandoffError("capture_not_retained")
-        try:
-            matches = _matches_reparse(reparse(wire, row), row)
-        except Exception:
-            matches = False
-        if not matches:
-            exclusions["parser_mismatches"] += 1
-            continue
-        rec = {"url": row["url"], "source_slug": SOURCE_SLUG,
-               "title_original": row["title_original"],
-               "text_original": "" if held else row["text_original"],
-               "published_date": row["published_date"],
-               "content_verdict": row["content_verdict"], "text_held": held,
-               "source_identity": ident, "capture_sha256": row["capture_sha256"],
-               "content_sha256": row["content_sha256"],
-               "fetched_at": row["fetched_at"], "source_run": row["source_run"],
-               "collector_commit": row["collector_commit"],
-               "raw_retained": held is None}
-        _check_record(rec)
         records.append(rec)
     if len(records) > MAX_RECORDS:
         raise HandoffError("gt_handoff_envelope_too_large")
     env = {"schema": SCHEMA, "family": FAMILY, "custody_ref": CUSTODY_REF,
            "custody_commit": commit, "generated_utc": _stamp(now),
-           "collection": facts, "records": records, "exclusions": exclusions}
+           "collection": facts, "records": [], "exclusions": exclusions}
+    backfill = dict.fromkeys(BACKFILL_KEYS, 0)
+    # Articles with no version inside the window, newest version first.
+    candidates = sorted((overall[i] for i in overall if i not in latest),
+                        key=lambda r: r["version_seq"], reverse=True)
+    present = _public_urls(public_db, [r["url"] for r in candidates])
+    backfill["public_db"] = ("not_given" if public_db is None
+                             else "unavailable" if present is None else "used")
+    if present is not None:
+        # Projected canonical size: the record-less envelope with a MAC, each
+        # record's own bytes and one separator between records. The signed
+        # envelope is still measured and verified below.
+        size = len(canonical(dict(env, mac="0" * 64)))
+        size += sum(len(canonical(r)) for r in records) + max(len(records) - 1, 0)
+        pending = [r for r in candidates if r["url"] not in present]
+        backfill["already_public"] = len(candidates) - len(pending)
+        added = []
+        for n, row in enumerate(pending):
+            rec, excluded = _signable(clone, row["source_identity"], row)
+            if excluded:
+                backfill[excluded] += 1
+                continue
+            grown = size + len(canonical(rec)) + (1 if records or added else 0)
+            if len(records) + len(added) >= MAX_RECORDS or grown > MAX_ENVELOPE_BYTES:
+                backfill["deferred_by_cap"] = len(pending) - n
+                break
+            size = grown
+            added.append(rec)
+        backfill["included"] = len(added)
+        records = sorted(records + added, key=lambda r: r["source_identity"])
+    if report is not None:
+        report.update(backfill)
+    env["records"] = records
     env["mac"] = mac(key, env)
     if len(canonical(env)) > MAX_ENVELOPE_BYTES:
         raise HandoffError("gt_handoff_envelope_too_large")
@@ -988,9 +1089,11 @@ def _cmd_sign(args) -> int:
     if now is None or not _HEX40.fullmatch(args.commit or ""):
         print("sign: argument_invalid", file=sys.stderr)
         return 1
+    backfill = {}
     try:
         env = build_envelope(Path(args.clone), args.commit,
-                             os.environ.get(KEY_ENV, ""), now)
+                             os.environ.get(KEY_ENV, ""), now,
+                             public_db=args.public_db, report=backfill)
     except HandoffError as exc:
         print("sign refused: %s" % exc, file=sys.stderr)
         return 1
@@ -1002,6 +1105,11 @@ def _cmd_sign(args) -> int:
     print("sign: %d record(s); %d parser mismatch(es); %d held without bytes" % (
         len(env["records"]), exclusions["parser_mismatches"],
         exclusions["held_without_bytes"]))
+    print("sign: backfill public_db=%s; %d included; %d deferred by cap; "
+          "%d already public; %d held without bytes; %d parser mismatch(es)" % (
+              backfill["public_db"], backfill["included"], backfill["deferred_by_cap"],
+              backfill["already_public"], backfill["held_without_bytes"],
+              backfill["parser_mismatches"]))
     return 0
 
 
@@ -1026,6 +1134,9 @@ def main(argv=None) -> int:
     s.add_argument("--commit", required=True)
     s.add_argument("--out", required=True)
     s.add_argument("--now")
+    s.add_argument("--public-db",
+                   help="read-only copy of public main's pla_watch.db; adds the "
+                        "backfill of custody articles it has not stored")
     args = ap.parse_args(argv)
     return {"collect": _cmd_collect, "verify": _cmd_verify, "sign": _cmd_sign}[args.cmd](args)
 
