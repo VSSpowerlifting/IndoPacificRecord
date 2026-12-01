@@ -639,7 +639,18 @@ class GovernedSourcesAreJudgedByTheirRuns(unittest.TestCase):
                                           runs=runs["fetched_mil"]))
 
     def test_the_live_corpus_never_gets_more_lenient(self):
-        """Over the tracked database: run evidence only ever adds a verdict."""
+        """Over the tracked database: run evidence only ever adds a verdict.
+
+        The one deliberate exception is a shared-Daily family
+        (``articles_closed``) with runs that attempted collection. #1093 stops
+        judging its closed pre-cutover article rows (see
+        test_a_shared_daily_family_is_judged_on_governed_runs_not_its_closed_articles),
+        so for it the property is the stronger one: its article rows have no
+        influence at all, and its verdict equals the article-free verdict on
+        the same runs. Every other source, including every manual source that
+        still writes articles, keeps the original property: stale articles
+        are never rescued by a recent run.
+        """
         if not liveness.DEFAULT_DB.exists():
             self.skipTest("tracked database not present")
         runs = liveness.governed_runs(liveness.DEFAULT_DB)
@@ -649,14 +660,51 @@ class GovernedSourcesAreJudgedByTheirRuns(unittest.TestCase):
         today = date.today()
         for slug, name, total, last_seen in liveness.rows(liveness.DEFAULT_DB, today):
             exp = expected.get(slug, liveness.UNDECLARED)
-            old = liveness.classify(slug, total, last_seen, today, 7, exp)
+            source_runs = runs.get(slug, liveness.NO_GOVERNED_RUNS)
             new = liveness.classify(slug, total, last_seen, today, 7, exp,
-                                    runs=runs.get(slug, liveness.NO_GOVERNED_RUNS))
+                                    runs=source_runs)
             with self.subTest(source=slug):
+                if exp.articles_closed and source_runs.collected:
+                    self.assertEqual(
+                        liveness.classify(slug, 0, None, today, 7, exp,
+                                          runs=source_runs),
+                        new)
+                    continue
+                old = liveness.classify(slug, total, last_seen, today, 7, exp)
                 if old[0] in {"UNHEALTHY", "PAUSED"}:
                     self.assertEqual(old[0], new[0])
                 if not exp.manual:
                     self.assertEqual(old, new)
+
+    def test_closed_articles_are_ignored_only_once_a_run_attempted_collection(self):
+        closed = liveness.Expectation(manual=True, articles_closed=True)
+        stale = ("gov_mil", 3, "2026-09-05")
+        both = self.history(
+            ("gov_mil", "2026-09-19 23:00:00", st.OK, 0, None),
+            ("idle_mil", "2026-09-19 23:00:00", st.SKIPPED_DISABLED, 0, None))
+        healthy, skipped = both["gov_mil"], both["idle_mil"]
+        self.assertTrue(healthy.collected)
+        self.assertFalse(skipped.collected)
+        # A closed family with a collecting run: articles have no influence.
+        self.assertEqual(
+            liveness.classify("gov_mil", 0, None, TODAY, 7, closed, runs=healthy),
+            liveness.classify(*stale, TODAY, 7, closed, runs=healthy))
+        # Skipped rows only (awaiting activation): the stale articles still decide.
+        self.assertEqual(
+            "UNHEALTHY",
+            liveness.classify(*stale, TODAY, 7, closed, runs=skipped)[0])
+        self.assertEqual(
+            "UNHEALTHY",
+            liveness.classify(*stale, TODAY, 7, closed)[0])
+        # Without the closed flag, a recent run never rescues stale articles.
+        for exp in (self.MANUAL, liveness.UNDECLARED):
+            with self.subTest(exp=exp):
+                self.assertEqual(
+                    liveness.classify(*stale, TODAY, 7, exp)[0],
+                    liveness.classify(*stale, TODAY, 7, exp, runs=healthy)[0])
+        self.assertEqual(
+            "UNHEALTHY",
+            liveness.classify(*stale, TODAY, 7, self.MANUAL, runs=healthy)[0])
 
 
 # ── Against the live corpus ───────────────────────────────────────────────────
@@ -729,3 +777,50 @@ class TheLiveCorpusAgrees(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VersionedOfficialDocumentsCountAsObservation(unittest.TestCase):
+    """A family that preserves versioned documents is judged on them too."""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def db(self, versions, with_table=True):
+        import sqlite3
+        path = run_db(Path(self.tmp.name) / "v.db", [])
+        conn = sqlite3.connect(str(path))
+        conn.execute("INSERT INTO sources VALUES (1, 'gov_docs', 'Gov Docs', 1)")
+        conn.execute("INSERT INTO sources VALUES (2, 'gov_mil', 'Gov Mil', 1)")
+        conn.execute("INSERT INTO articles (source_id, scraped_at) VALUES (1, '2026-09-01 08:00:00')")
+        conn.execute("INSERT INTO articles (source_id, scraped_at) VALUES (2, '2026-09-18 08:00:00')")
+        if with_table:
+            conn.execute("CREATE TABLE official_document_versions "
+                         "(source_family TEXT, source_identity TEXT, first_observed_utc TEXT)")
+            conn.executemany("INSERT INTO official_document_versions VALUES ('gov_docs', ?, ?)",
+                             versions)
+        conn.commit()
+        conn.close()
+        return {slug: (total, seen) for slug, _n, total, seen in liveness.rows(path, TODAY)}
+
+    def judge(self, total, last_seen):
+        return liveness.classify("gov_docs", total, last_seen, TODAY, 7)[0]
+
+    def test_a_recent_version_keeps_an_old_article_family_healthy(self):
+        got = self.db([("doc-1", "2026-08-01T00:00:00Z"), ("doc-2", "2026-09-17T21:04:35Z")])
+        self.assertEqual((1, "2026-09-17"), got["gov_docs"])
+        self.assertEqual("HEALTHY", self.judge(*got["gov_docs"]))
+
+    def test_a_stale_version_is_still_unhealthy(self):
+        got = self.db([("doc-1", "2026-09-05T00:00:00Z")])
+        self.assertEqual((1, "2026-09-05"), got["gov_docs"])
+        self.assertEqual("UNHEALTHY", self.judge(*got["gov_docs"]))
+
+    def test_versions_never_credit_another_family(self):
+        got = self.db([("doc-1", "2026-09-19T00:00:00Z")])
+        self.assertEqual((1, "2026-09-18"), got["gov_mil"])
+
+    def test_a_database_without_the_table_reads_articles_only(self):
+        got = self.db([], with_table=False)
+        self.assertEqual((1, "2026-09-01"), got["gov_docs"])

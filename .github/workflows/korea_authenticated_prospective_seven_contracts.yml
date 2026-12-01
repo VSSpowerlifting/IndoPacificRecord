@@ -1,7 +1,7 @@
 name: Korea Authenticated Prospective Seven — Synthetic Contract
 
 # Pure offline tests of source-verified Actions + ledger prospective streak.
-# Real authenticated census remains separate and strictly manual/read-only.
+# The real authenticated census is run locally via scripts/run_korea_authenticated_actions_census.py.
 on:
   pull_request:
     paths:

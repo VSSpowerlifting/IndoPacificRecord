@@ -35,8 +35,11 @@ def need(ok, reason):
 
 
 class MetadataOnlySourceParser(HTMLParser):
-    def __init__(self):
+    def __init__(self, root=""):
         super().__init__(convert_charrefs=True)
+        # A month page sits one folder down, so its explanation links carry
+        # "../"; only that exact prefix is accepted, never a free pattern.
+        self.explanation = re.compile(re.escape(root) + r"record/[1-9][0-9]*\.html")
         self.section_depth = 0
         self.sections = 0
         self.active = None
@@ -73,7 +76,7 @@ class MetadataOnlySourceParser(HTMLParser):
                            "day": None, "label": "", "links": 0, "times": 0,
                            "explanation": None}
         elif self.active is not None and tag == "a":
-            if re.fullmatch(r"record/[1-9][0-9]*\.html", a.get("href") or ""):
+            if self.explanation.fullmatch(a.get("href") or ""):
                 need(self.active["explanation"] is None,
                      "more_than_one_published_explanation")
                 self.active["explanation"] = a["href"]
@@ -115,8 +118,9 @@ class MetadataOnlySourceParser(HTMLParser):
              "unclosed_regional_source_html")
 
 
-def validate_page(actual_html, expected, *, explanations=None, ordered=False):
-    parser = MetadataOnlySourceParser()
+def validate_page(actual_html, expected, *, explanations=None, ordered=False,
+                  root=""):
+    parser = MetadataOnlySourceParser(root)
     parser.feed(actual_html)
     parser.close()
     need((parser.sections == 1) == bool(expected),
@@ -135,7 +139,8 @@ def validate_page(actual_html, expected, *, explanations=None, ordered=False):
         seen.add(sid)
         registered = expected_by_id[sid]
         if row["explanation"] is not None:
-            need(row["explanation"] == (explanations or {}).get(sid),
+            bound = (explanations or {}).get(sid)
+            need(bound is not None and row["explanation"] == root + bound,
                  "explanation_does_not_match_admitted_source_version")
         need(row["url"] == registered["canonical_official_url"] and
              row["day"] == registered["publisher_posted_date"] and
@@ -176,7 +181,8 @@ class OfficialLinkHubParser(HTMLParser):
                  "official_link_index_hub_unmarked_month_entry")
         need(a.get("data-source-scope") != "official-link-only"
              and not {"data-regional-official-source-id",
-                      "data-korea-auto-official-link"} & set(a),
+                      "data-korea-auto-official-link",
+                      *link_index.ROW_MARKERS["us-indopacific"]} & set(a),
              "official_link_index_hub_contains_source_rows")
         if "data-official-link-index" in a:
             need(tag == "ol" and a["data-official-link-index"] == self.desk,
@@ -207,7 +213,11 @@ class OfficialLinkHubParser(HTMLParser):
 
 
 # The source URL each index desk's month pages link out to, per admitted row.
-INDEX_URL_KEY = {"indonesia": "canonical_official_url", "korea": "source_url"}
+INDEX_URL_KEY = {"indonesia": "canonical_official_url", "korea": "source_url",
+                 "philippines": "canonical_official_url",
+                 "us-indopacific": "source_url",
+                 "japan": "canonical_official_url",
+                 "vietnam": "canonical_official_url"}
 _SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 
 
@@ -324,8 +334,13 @@ def index_partition(desk, rows):
 
 
 def latest_rows(desk, rows):
+    """The rows the desk page lists, in its display order.
+
+    The newest DESK_LINK_LIMIT rows in DB order; a desk with publisher groups
+    (Philippines: AFP, then NSC) lists those same rows group by group.
+    """
     try:
-        return link_index.latest(desk, rows)
+        return link_index.desk_listing(desk, rows)
     except link_index.IndexHold:
         raise ReadbackHold("admitted_rows_not_indexable_by_official_date") from None
 
@@ -500,15 +515,20 @@ def verify(db_path, site_dir, *, pages_dir=None, require_records=False,
         index = None
         if desk in link_index.INDEX_DESKS:
             # The desk page lists exactly the newest DESK_LINK_LIMIT rows in
-            # DB order; the hub and month pages carry every admitted row.
+            # DB order (grouped by publisher where the desk declares groups);
+            # the hub and month pages carry every admitted row in DB order.
             shown = latest_rows(desk, expected)
             validate_page(html, shown, explanations=explanations, ordered=True)
             if expected:
                 need(hub_link_count(html, desk) == 1,
                      "desk_page_full_index_link_missing_or_repeated")
+            # Month pages keep a row's published explanation link (Vietnam),
+            # bound to the same admission, one folder down.
             index = verify_index(
                 site_dir, desk, expected,
-                lambda page, items: validate_page(page, items, ordered=True),
+                lambda page, items: validate_page(
+                    page, items, explanations=explanations, ordered=True,
+                    root="../"),
                 pages_dir=pages_dir)
             count = index["admitted_official_link_count"]
         else:
@@ -581,29 +601,29 @@ def verify_philippines_original_routes(db_path, pages_dir):
 
 
 def verify_vietnam_https(db_path, site_dir, *, fetch=None):
-    """Independent fixed-origin HTTP readback, requiring exact committed bytes."""
-    if fetch is None:
-        import urllib.request
-        class NoRedirect(urllib.request.HTTPRedirectHandler):
-            def redirect_request(self, *args, **kwargs):
-                return None
-        def fetch(url):
-            req = urllib.request.Request(url, headers={"User-Agent": "IPR-Publication-Readback/1"})
-            with urllib.request.build_opener(NoRedirect).open(req, timeout=20) as response:
-                need(response.status == 200 and response.geturl() == url,
-                     "vietnam_https_status_or_origin_differs")
-                data = response.read(500001)
-                need(len(data) <= 500000, "vietnam_https_page_oversized")
-                return data
+    """Independent fixed-origin HTTP readback, requiring exact committed bytes.
+
+    The desk page and every full-index route are fetched; the desk must list
+    exactly its bounded latest rows and the index every admitted row.
+    """
     expected = (Path(site_dir) / "vietnam.html").read_bytes()
-    actual = fetch("https://indopacificrecord.org/vietnam.html")
+    actual = (fetch or https_fetcher("vietnam"))(LIVE_ORIGIN + "/vietnam.html")
     need(actual == expected, "vietnam_https_bytes_differ_from_committed_output")
     rows = load_admitted_links(db_path, "vietnam")
     need(bool(rows), "vietnam_https_has_no_admitted_records")
-    validate_page(actual.decode("utf-8"), rows,
-                  explanations=vietnam_explanations(db_path, rows))
-    return {"https_url": "https://indopacificrecord.org/vietnam.html",
+    explanations = vietnam_explanations(db_path, rows)
+    validate_page(actual.decode("utf-8"), latest_rows("vietnam", rows),
+                  explanations=explanations, ordered=True)
+    routes = index_routes(db_path, "vietnam")
+    hashes = https_exact(site_dir, routes[1:], "vietnam", fetch=fetch)
+    index = verify_index(
+        site_dir, "vietnam", rows,
+        lambda page, items: validate_page(page, items, explanations=explanations,
+                                          ordered=True, root="../"))
+    return {"https_url": LIVE_ORIGIN + "/vietnam.html",
             "page_sha256": hashlib.sha256(actual).hexdigest(),
+            "index_page_sha256": hashes,
+            "full_index": index,
             "admitted_official_link_count": len(rows)}
 
 

@@ -46,6 +46,10 @@ RECORD_476_HTML_CSS_CAP = 125000
 # default 120 KB cap, and a month page over it holds its writer. Every other
 # desk, record and nested route keeps its cap.
 KOREA_HTML_CSS_CAP = 160000
+# Advisory only (Daily failure class B2): a route above this share of its
+# HTML+CSS or JS cap is reported so a growing page is bounded before it fails.
+# It never fails the gate and never changes a cap.
+HEADROOM_WARNING_FRACTION = 0.9
 
 
 def html_css_cap(route):
@@ -68,7 +72,7 @@ def html_css_cap(route):
 def verify(root, only=None):
     """Measure every HTML route, or just the site-relative routes in `only`."""
     root = Path(root).resolve()
-    routes, failures = [], []
+    routes, failures, warnings = [], [], []
     pages = (sorted(root.rglob('*.html')) if only is None
              else [root / route for route in sorted(set(only))])
     for page in pages:
@@ -78,12 +82,19 @@ def verify(root, only=None):
         values = measure_page(page, root)
         item = dict(route=route, html_css_limit=html_cap, js_limit=js_cap, **values)
         item['local_delivery_bytes'] = values['html_css_bytes'] + values['js_bytes'] + values['asset_bytes']
+        over = values['html_css_bytes'] > html_cap or values['js_bytes'] > js_cap
+        item['headroom_warning'] = not over and (
+            values['html_css_bytes'] > HEADROOM_WARNING_FRACTION * html_cap
+            or values['js_bytes'] > HEADROOM_WARNING_FRACTION * js_cap)
         routes.append(item)
-        if values['html_css_bytes'] > html_cap or values['js_bytes'] > js_cap:
+        if over:
             failures.append(item)
+        elif item['headroom_warning']:
+            warnings.append(item)
     if not routes:
         raise ValueError('No HTML routes found')
     return {'routes_checked': len(routes), 'failures': failures,
+            'headroom_warnings': warnings,
             'largest_html_css': max(routes, key=lambda r: r['html_css_bytes']),
             'largest_local_delivery': max(routes, key=lambda r: r['local_delivery_bytes']),
             'routes': routes}
@@ -105,6 +116,14 @@ if __name__ == '__main__':
     result = verify(args.root, only=args.only)
     Path(args.receipt).write_text(json.dumps(result, indent=2) + '\n')
     print('Checked %s routes: %s delivery budget failures' % (result['routes_checked'], len(result['failures'])))
+    # Warnings are printed (as Actions annotations) and kept in the receipt;
+    # they do not change the exit status.
+    for v in result['headroom_warnings']:
+        print('::warning title=Page budget headroom::%s uses %s of %s HTML+CSS bytes'
+              ' (%.1f%%) and %s of %s JS bytes; over %d%% of its cap'
+              % (v['route'], v['html_css_bytes'], v['html_css_limit'],
+                 100.0 * v['html_css_bytes'] / v['html_css_limit'],
+                 v['js_bytes'], v['js_limit'], round(100 * HEADROOM_WARNING_FRACTION)))
     if result['failures']:
         print([(v['route'], v['html_css_bytes'], v['js_bytes']) for v in result['failures']])
         sys.exit(1)

@@ -426,7 +426,7 @@ class QARubric(unittest.TestCase):
     def test_evaluation_set(self):
         cases = {
             "E_NUMBER_MISMATCH": good(text_english=good()["text_english"].replace(
-                "1,500", "1,800")),
+                "1,500 officers", "1,800 officers")),
             "E_DATE_MISMATCH": good(summary_english="The ministry said the 2025 plan "
                                                     "continues."),
             "E_INFLATION": good(summary_english="The ministry announced a historic "
@@ -1329,6 +1329,25 @@ class VietnamRecordRender(unittest.TestCase):
         self.conn = sqlite3.connect(str(self.db_path))
         self.addCleanup(self.conn.close)
         m0017.up(self.conn)
+        # The MPS fixtures replay real bocongan.gov.vn article URLs that Daily
+        # may admit for real. Remove only those colliding articles from this
+        # scratch copy, so the replay is never a DUPLICATE or URL conflict.
+        import re
+        from tests.test_vn_ministry_adapters import FIX, URLS
+        urls = set()
+        for name in fixtures.BODIES[MPS]:
+            urls.add(URLS[name])
+            urls.update(re.findall(r'og:url" content="([^"]+)"',
+                                   (FIX / name).read_bytes().decode("utf-8", "replace")))
+        self.assertEqual(len(urls), len(fixtures.BODIES[MPS]))
+        marks = ",".join("?" * len(urls))
+        colliding = [r[0] for r in self.conn.execute(
+            "SELECT id FROM articles WHERE url IN (%s) UNION SELECT article_id FROM "
+            "vietnam_article_provenance WHERE canonical_official_url IN (%s)" % (marks, marks),
+            sorted(urls) * 2)]
+        self.conn.executemany("DELETE FROM vietnam_article_provenance WHERE article_id=?",
+                              [(i,) for i in colliding])
+        self.conn.executemany("DELETE FROM articles WHERE id=?", [(i,) for i in colliding])
         self.conn.commit()
         self.conn.execute("PRAGMA foreign_keys = ON")
         auth = patch.object(vn, "authenticate", side_effect=self.authenticated_fixture)

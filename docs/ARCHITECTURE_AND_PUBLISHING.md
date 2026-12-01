@@ -84,20 +84,43 @@ reviewed merge, including a squash merge; no production secrets are involved.
 
 The input map includes Git paths, modes, types and blob IDs for code, tests,
 workflows, dependencies, schemas/migrations, templates/assets, prompts, policies,
-source config, documentation and unknown paths. Only ordinary non-executable
-blobs at the explicit routine-data paths in `code_qualification.py` are omitted:
-the public DB, the two Daily date markers and usage ledger, four generated
-indexes/sitemap, and named generated HTML routes. Canonical edition JSON,
-generated styles/scripts/assets and all other files under `output/` remain
-inputs. No directory is excluded wholesale. Additions, deletions and mode
-changes participate in the comparison.
+source config and unknown paths. Two classes are treated differently:
 
-Python, installed package versions and wheel RECORD metadata, Chromium, runner
-image/architecture and resolved OS packages must match. Checkout/setup actions
-are pinned to immutable commits. Unpinned dependency or runner drift therefore
-requires the full fallback even when requirements and code are unchanged.
-The search is bounded to the latest 30 main-push runs; missing/failed/skipped/cancelled,
-focused/docs-only, foreign-head, mismatched, expired or unavailable evidence
+* **Data** — ordinary non-executable blobs at `pla_watch.db`, `output/**` and
+  `.github/state/**` are omitted. Daily, desk handoffs and bot commits rewrite
+  them every day (for example `output/indonesia-official-links/2026-11.html`,
+  which a closed path list missed). They are gated on the fresh render instead:
+  the deploy validator and the full-route page-budget check run before Daily's
+  commit, and PR CI renders and validates an isolated tree for every code merge.
+  A symlink, executable or submodule at a data path remains an input.
+* **Non-execution documentation** — regular non-executable Markdown at the top
+  level or under `docs/` (except `docs/evidence/**`), and files under
+  `.claude/`, contribute only their presence: wording changes are free, while
+  additions, deletions and mode changes still invalidate (tests check that
+  linked documents exist). Documents that executed code or tests read stay full
+  inputs (`DOCS_READ`); a contract test re-derives quoted document references
+  from tracked Python, shell and JavaScript so a new reader cannot fall outside
+  that list.
+
+The environment identity (version 2) binds declared pins only: runner OS,
+architecture, image name and image **major** version (the weekly build date),
+Python major.minor, the SHA-256 of every `requirements*.txt`, the installed
+`playwright` version and the Chromium and headless-shell revisions it declares.
+Image patch releases, apt package versions and wheel RECORD hashes are not bound:
+the apt digest made PR CI (no apt) and Daily (`--with-deps`) differ on every run,
+so reuse never matched. Both workflows now run the same
+`playwright install chromium` and the same fail-closed launch check. Drift
+inside a requirement range is therefore not bound; the fresh-render validator,
+page-budget check and the next merge's full PR CI are its backstops.
+Checkout/setup actions are pinned to immutable commits.
+
+Every main push that changes an execution input runs the full lane, even when
+the same diff would take the docs or focused lane on a PR, so it emits the
+receipt. A main push that changes only data or unread document wording runs no
+suite and needs no receipt: its input map equals the earlier full run's, which
+Daily's search finds directly.
+The search is bounded to the latest 100 main-push runs; missing/failed/skipped/cancelled,
+non-full, foreign-head, mismatched, expired or unavailable evidence
 selects the existing full offline suite before collection. A failed fallback
 blocks collection/spending. No manual qualification marker or bypass exists.
 The run summary records actual checkout, evidence run/attempt/job, tested commit,
@@ -112,10 +135,15 @@ Failure recovery still preserves captures/accepted output and excludes invalid
 HTML from the DB-only recovery commit. This engineering change does not dispatch
 Daily or certify live delivery. Initial reuse requires a successful full
 main-push offline run with this workflow version after review/integration;
-older runs fall back safely. The existing workflow now also handles main
-pushes with the same single read-only job. Explicit data-only main diffs skip
-dependencies, tests and rendering; modes/types/unknown paths still invalidate
-that data lane. PR full/focused/docs behavior and required status are unchanged.
+older runs fall back safely; version-1 receipts never match the version-2
+identity. The existing workflow now also handles main
+pushes with the same single read-only job. Data-only and wording-only main
+diffs skip dependencies, tests and rendering; modes/types/unknown paths still
+invalidate that data lane. PR full/focused/docs behavior and required status
+are unchanged. Daily also checks every route of its fresh render against the
+governed page budgets (`scripts/verify_frontend_delivery.py`) immediately after
+`validate_output.py`; a failure holds the commit, deploy and success marker,
+and the failure-recovery step still persists the database only.
 
 ## 3. Commands
 

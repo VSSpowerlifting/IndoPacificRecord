@@ -2,7 +2,8 @@
 
 Unlike the original October 7–13 Day-7 review, a clean later window may be
 assessed independently without backdating the October 12 failed slot.
-Inputs must be supplied by the existing authenticated full Actions census.
+Inputs must be supplied by the authenticated full Actions census runner
+(scripts/run_korea_authenticated_actions_census.py).
 This pure evaluator alone does NOT authenticate exports or approve production.
 """
 from __future__ import annotations

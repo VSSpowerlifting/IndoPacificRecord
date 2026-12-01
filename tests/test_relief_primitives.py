@@ -201,9 +201,15 @@ class ShadowAuditTests(unittest.TestCase):
     def test_timeline_node_exception_does_not_admit_other_shadows(self):
         glow = "0 0 16px color-mix(in srgb,var(--focus-band) 25%,transparent)"
         node = ".tl-entry::before{box-shadow:%s}" % glow
-        with tempfile.TemporaryDirectory(dir=REPO_ROOT) as tmp:
-            root = Path(tmp)
-            with mock.patch(__name__ + ".PREVIEW", root):
+        # The scratch tree lives outside the checkout: the Daily suite runs
+        # in parallel workers, and a directory created inside the repository
+        # breaks tests that snapshot the tree (see the Japan shadow runner's
+        # isolation check). REPO_ROOT is patched only for the audit's
+        # relative-path message.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            with mock.patch(__name__ + ".PREVIEW", root), \
+                    mock.patch(__name__ + ".REPO_ROOT", root):
                 path = root / "timelines.css"
                 path.write_text(node, encoding="utf-8")
                 self.test_no_other_preview_stylesheet_or_template_casts_a_shadow()
@@ -361,11 +367,29 @@ class ProductionAssetTests(unittest.TestCase):
     def test_the_homepage_draws_no_relief_art(self):
         # The pinned fixture Brief lists Singapore: the case that used to draw
         # the strait and both desks' emblems beside it.
+        from bs4 import BeautifulSoup
         self.assertEqual(re.findall(r'<use href="assets/[^"]+"', self.index), [])
-        self.assertNotRegex(self.index, r'\brl-[a-z]+')
-        for retired in ("emblems.svg", "strait.svg", "Singapore Strait",
-                        "not a navigation or boundary chart"):
-            self.assertNotIn(retired, self.index)
+        retired = ("emblems.svg", "strait.svg", "Singapore Strait",
+                   "not a navigation or boundary chart")
+        soup = BeautifulSoup(self.index, "html.parser")
+        for tag in soup.find_all(True):
+            for value in tag.attrs.values():
+                value = " ".join(value) if isinstance(value, list) else value
+                self.assertNotRegex(value, r'\brl-[a-z]+')
+                for phrase in retired:
+                    self.assertNotIn(phrase, value)
+        # The newest record of each desk is source text ("... Singapore
+        # Strait ..."), not relief art: drop only its text nodes, after the
+        # attribute check above, and check the rest of the page whole.
+        rows = soup.select(".records-desks ul.record-list")
+        self.assertTrue(rows)
+        for row in rows:
+            for text in row.find_all(string=True):
+                text.replace_with("")
+        page = str(soup)
+        self.assertNotRegex(page, r'\brl-[a-z]+')
+        for phrase in retired:
+            self.assertNotIn(phrase, page)
 
     def test_no_built_page_links_the_relief_stylesheet(self):
         for page in self.out.rglob("*.html"):

@@ -142,10 +142,35 @@ jobs:
       # A stalled system APT mirror must not hold the daily-update
       # concurrency slot for hours (observed on 2026-10-07). This prerequisite
       # has to fail *before* migrations, collection, models and publication.
+      #
+      # Same command as PR offline checks, so the qualification identity
+      # (runner image major, Playwright version and Chromium revision) can
+      # match. No apt: `--with-deps` reached the Ubuntu mirror (stalled on
+      # 2026-10-07, DNS failure on 11 November) and installed native packages
+      # PR CI never had. ubuntu-24.04 supplies Chromium's runtime libraries;
+      # the launch check below proves it rather than presuming it. Production
+      # rendering does not drive a browser; tests and preflight checks do.
       - name: Install Playwright browser
         if: steps.timecheck.outputs.should_run == 'true'
         timeout-minutes: 15
-        run: playwright install chromium --with-deps
+        run: playwright install chromium
+
+      # Browser fixtures turn a launch failure into SkipTest. A missing shared
+      # library must instead stop the run here, before migrations, collection
+      # or spending, whether or not the suite is later reused.
+      - name: Verify Chromium launches
+        if: steps.timecheck.outputs.should_run == 'true'
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+
+          with sync_playwright() as pw:
+              browser = pw.chromium.launch()
+              print("chromium %s launched" % browser.version)
+              browser.close()
+          PY
 
       - name: Measure qualification environment
         id: qualification_environment
@@ -347,6 +372,7 @@ jobs:
           SG_MINDEF_LINKS_ENABLED: ${{ vars.SG_MINDEF_LINKS_ENABLED }}
           JP_JCG_LINKS_ENABLED: ${{ vars.JP_JCG_LINKS_ENABLED }}
           US_USCC_LINKS_ENABLED: ${{ vars.US_USCC_LINKS_ENABLED }}
+          CN_GLOBAL_TIMES_HANDOFF_ENABLED: ${{ vars.CN_GLOBAL_TIMES_HANDOFF_ENABLED }}
         run: python -m scripts.fetch_daily_machine_outputs
 
       # Singapore MINDEF official-link parents: the private collector signs
@@ -498,6 +524,7 @@ jobs:
           DAILY_SG_MINDEF_RELEASES_KEY: ${{ secrets.DAILY_SG_MINDEF_RELEASES_KEY }}
           DAILY_JP_JCG_PRESS_EN_KEY: ${{ secrets.DAILY_JP_JCG_PRESS_EN_KEY }}
           DAILY_US_USCC_PRESS_EN_KEY: ${{ secrets.DAILY_US_USCC_PRESS_EN_KEY }}
+          DAILY_GLOBAL_TIMES_MIL_KEY: ${{ secrets.DAILY_GLOBAL_TIMES_MIL_KEY }}
           VPCP_METADATA_ONLY: ${{ inputs.vpcp_metadata_only }}
           # Vietnam's two steps above write pla_watch.db before this one; the
           # pipeline reports what they recorded under the same activations.
@@ -519,6 +546,19 @@ jobs:
       - name: Validate rendered output
         if: steps.timecheck.outputs.should_run == 'true'
         run: python scripts/validate_output.py
+
+      # ── 5c. Page delivery budgets on the fresh render ─────────────────────
+      # Every route the pipeline just rendered, at its governed HTML+CSS/JS
+      # cap (scripts/verify_frontend_delivery.py). This used to be caught
+      # only by the offline suite reading the COMMITTED output, a day late and
+      # not at all when the suite is reused. A failure skips the commit,
+      # deploy and success marker (implicit success()); the persist step saves
+      # the database only, so the last good site stays live.
+      - name: Check page delivery budgets on the fresh render
+        if: steps.timecheck.outputs.should_run == 'true'
+        run: >-
+          python scripts/verify_frontend_delivery.py --root output
+          --receipt "${RUNNER_TEMP}/frontend-delivery.json"
 
       # ── 6a. Persist scraped articles even when the pipeline failed ────────
       # Collection and analysis are SEPARATE stages: pipeline.py stores scraped
@@ -689,6 +729,8 @@ jobs:
             if [ "${JAPAN_MOD_OFFICIAL_LINKS_ENABLED:-}" = 'true' ]; then
               python site/render.py
               python scripts/validate_output.py
+              python scripts/verify_frontend_delivery.py --root output \
+                --receipt "${RUNNER_TEMP}/frontend-delivery-rerender.json"
               python -m scripts.verify_japan_mod_official_links
               git add pla_watch.db output/
               if ! git diff --cached --quiet; then git commit --amend --no-edit; fi
@@ -723,6 +765,14 @@ jobs:
           # requires the deployed full index (hub and every month page).
           if [ -e output/indonesia-official-links.html ]; then
             deployed_routes+=(indonesia-official-links.html indonesia-official-links)
+          fi
+          # Likewise the bounded Philippines desk and its full index.
+          if [ -e output/philippines-official-links.html ]; then
+            deployed_routes+=(philippines-official-links.html philippines-official-links)
+          fi
+          # And the bounded Vietnam desk and its full index.
+          if [ -e output/vietnam-official-links.html ]; then
+            deployed_routes+=(vietnam-official-links.html vietnam-official-links)
           fi
           git archive origin/gh-pages "${deployed_routes[@]}" | tar -x -C "$vietnam_pages"
           python -m scripts.verify_regional_source_index_readback --db pla_watch.db \
@@ -909,13 +959,10 @@ jobs:
             PROBLEMS=$((PROBLEMS + 1))
           fi
 
-          # ── Sources: has any non-inert source gone quiet? ──────────────────
-          # Writes its own annotations and step summary. The script keeps no
-          # exemption list: a source is inert only when its adapter declares
-          # IS_STUB or its desk manifest disables it, so acknowledging silence
-          # is an edit in the place that already governs the source.
+          # Source liveness checks both observation and governed-run freshness.
+          # The checker writes the individual findings and the step summary.
           if ! python scripts/check_source_liveness.py; then
-            echo "::error title=Source silent::A source has stopped producing articles. Fix the scraper; or, if the silence is expected, declare IS_STUB on its adapter or set enabled:false in its desk manifest."
+            echo "::error title=Source liveness::Check the source liveness findings for observation freshness, governed-run failures, or checker errors."
             PROBLEMS=$((PROBLEMS + 1))
           fi
 

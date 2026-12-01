@@ -125,7 +125,9 @@ class SingaporeDefinition(unittest.TestCase):
         self.assertEqual(s.prompt_versions, ("sg-relevance-v2+sg-analysis-v2",
                                              "sg-relevance-v2+sg-analysis-v3",
                                              "sg-relevance-v2+sg-analysis-v4",
-                                             "sg-relevance-v2+sg-analysis-v5"))
+                                             "sg-relevance-v2+sg-analysis-v5",
+                                             "sg-relevance-v2+sg-analysis-v6",
+                                             "sg-relevance-v2+sg-analysis-v7"))
         p = d.load_policy()["sources"][FAMILY]
         # Founder approval of 22 November: recurring release. The switches are on
         # and the attended-pilot gate is empty, so scheduled runs handle the
@@ -165,7 +167,9 @@ class SingaporeDefinition(unittest.TestCase):
         self.assertEqual(d.allowed_prompt_versions(FAMILY), ("sg-relevance-v2+sg-analysis-v2",
                                                             "sg-relevance-v2+sg-analysis-v3",
                                                             "sg-relevance-v2+sg-analysis-v4",
-                                                            "sg-relevance-v2+sg-analysis-v5"))
+                                                            "sg-relevance-v2+sg-analysis-v5",
+                                                            "sg-relevance-v2+sg-analysis-v6",
+                                                            "sg-relevance-v2+sg-analysis-v7"))
 
     def test_output_check_requires_mindef_attribution_and_no_flag(self):
         self.assertIsNone(_sg_output_check({"model_flagged": False, "summary": "MINDEF says x."}))
@@ -978,6 +982,18 @@ class SingaporeRenderedDelivery(unittest.TestCase):
         key = "synthetic-singapore-key-" * 2
         conn = sqlite3.connect(str(db))
         conn.execute("PRAGMA foreign_keys=ON")
+        with conn:
+            # Isolate the synthetic chain from genuine released MINDEF Records
+            # that accumulate in the tracked corpus. Those are bound to the
+            # real policy, not this synthetic one, and are covered by the
+            # tracked-database desk tests instead. Scratch copy only.
+            # Every family on this desk is removed, so a further daily family
+            # on the desk cannot crowd the synthetic Record off the desk list.
+            from core.daily_sources import source_for
+            desk_families = sorted(f for f in SOURCES if source_for(f).desk_id == 'singapore')
+            assert FAMILY in desk_families
+            conn.executemany("DELETE FROM daily_machine_records WHERE source_family=?",
+                             [(f,) for f in desk_families])
         records = links.with_title_hash(d.verified_source(repo, _head, FAMILY))
         with conn:
             links.admit_links(conn, records, now="2026-11-09T00:00:00Z")
@@ -1002,6 +1018,8 @@ class SingaporeRenderedDelivery(unittest.TestCase):
     def test_admitted_one_record_and_tracked_database_untouched(self):
         self.assertEqual(self.admitted, {"admitted": 1, "holds": []})
         self.assertEqual(len(self.rows), 1)
+        self.assertEqual((self.rows[0]["source_family"], self.rows[0]["source_identity"]),
+                         (FAMILY, IDENT))
         self.assertEqual(hashlib.sha256(self.tracked.read_bytes()).hexdigest(), self.tracked_before)
 
     def test_record_page_shows_permitted_components_and_the_right_desk(self):

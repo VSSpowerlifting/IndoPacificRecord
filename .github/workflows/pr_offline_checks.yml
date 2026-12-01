@@ -171,7 +171,9 @@ jobs:
       # baseline browser runtime libraries; their presence is NOT presumed:
       # the mandatory launch smoke check immediately below fails closed on
       # any missing shared library, corrupted download or sandbox failure.
-      # Daily's separately governed install remains unchanged.
+      # Daily runs this identical command and launch check, so the declared
+      # qualification identity (image major, Playwright, Chromium revision)
+      # describes the same browser on both sides.
       - name: Install Chromium for the browser-backed tests
         if: ${{ steps.scope.outputs.browser == 'true' }}
         run: playwright install chromium
@@ -279,7 +281,11 @@ jobs:
         run: python scripts/validate_output.py
 
       # Main-push head_sha is authenticated by GitHub's run/job API. PR runs
-      # cannot certify reuse, even if they fabricate this step's name.
+      # cannot certify reuse, even if they fabricate this step's name. Every
+      # main push that changes an execution input is promoted to the full lane
+      # (pr_ci_scope.main_push_scope), so each one emits this receipt; a push
+      # that changes only data or unread document wording takes the data lane
+      # and Daily matches it to the previous full run by input equivalence.
       - name: Qualification environment ${{ steps.qualification_environment.outputs.digest }}
         if: ${{ github.event_name == 'push' && steps.scope.outputs.mode == 'full' }}
         # github.sha is a GitHub-generated hexadecimal object ID, never PR text.

@@ -325,8 +325,10 @@ Built with every switch off. **Founder first activation, 22 November 2026**
 ceilings, `desk_registered=True`, the source is registered in
 `desks/us-indopacific/manifest.json`, and the private collector
 (`uscc_private_first_collector.yml`, VSSpowerlifting/ipr-source-evidence-private#50)
-writes custody and its own run ledger on `archive/uscc-press` (not yet the shared
-ledger schema, so USCC has no declared collection cadence). Nothing runs until
+writes custody and its run ledger on `archive/uscc-press`. Ledgers up to
+`20261122T183844Z-45056204824-1.json` are pre-schema and sit below
+`USCC_LEDGER_AFTER`; later ones use the shared schema (see the cadence note
+below). Nothing runs until
 the owner variables are set; `US_USCC_LINKS_ENABLED` unset withholds both public
 halves. Seeding production custody from the 3 November archive and any backfill
 are not authorized.
@@ -445,13 +447,10 @@ existing records, their text, hashes, dates and source identities,
 rendering is untouched. `xinhua_mil`, `china_mil_online` and all other desks
 are unaffected.
 
-`china_title_completion_batch.yml` runs from main but checks out the separate
-`ops/china-title-completion-20261018` branch, which predates the hold, so an
-env mapping alone protects nothing there. Its job is therefore gated from
-main: `batch` runs only when `vars.IPR_CHINA_SOURCE_USE_HOLD != 'true'`, and a
-`hold-notice` job (no checkout, key or push) runs instead. The ops branch's own
-copy of the workflow keeps its `github.ref == 'refs/heads/main'` guard, so it
-cannot be dispatched from that ref. Actions compares strings case-insensitively
+The one-time `china_title_completion_batch.yml` workflow (completed 18 October
+2026) was removed on 1 December 2026 as obsolete.
+
+For `IPR_CHINA_SOURCE_USE_HOLD`, Actions compares strings case-insensitively
 while the Python switch requires exactly lowercase `true`; set the variable to
 exactly `true`. Every workflow that holds `secrets.ANTHROPIC_API_KEY` must map
 the switch or be listed in `tests/test_china_source_use_hold.py` with a reason.
@@ -478,6 +477,29 @@ Nothing here adopts a publisher grant or restriction, activates the hold, or
 changes the live site. Activation, legacy-record treatment and publisher
 correspondence remain separate founder decisions.
 
+**China Desk: Global Times cutover to private custody (DECISION_LOG
+2026-11-22, action D).** `global_times_mil` in `desks/china/manifest.json` now
+uses `adapters.global_times_handoff:GlobalTimesHandoffAdapter`. Its slug,
+`access_method` (`html`), institution and tier are unchanged. The public Daily
+makes no request to the publisher. It replays the signed
+`global_times_mil.captures.json`, which is fetched from
+`state/global-times-captures` only when `CN_GLOBAL_TIMES_HANDOFF_ENABLED` is
+exactly `true`. The fetch is not in the shared-Daily `SOURCES`. Custody
+(versions, bytes, ledgers) lives only in the private evidence repository.
+
+The public China source-use hold precedes admission. The separately set private
+China hold governs collection and requires an explicit `true` or `false`.
+Existing IDs, URLs and hashes remain stable. Cutover order:
+1. This public PR merges.
+2. Provision the shared signing key, then merge the private collector PR.
+3. Set the private hold explicitly, enable the private schedule and dispatch once.
+4. Verify the signed capture with an independent fresh clone, then enable
+   `CN_GLOBAL_TIMES_HANDOFF_ENABLED` and verify Daily and HTTPS delivery.
+
+Until step 4, the source reports `listing_failure` `gt_handoff_not_delivered`.
+For rollback, disable and drain the private collector, revert the public
+manifest adapter, then unset the public handoff variable.
+
 ## Daily collection attestation (reader first) — 16 November 2026
 
 A fresh signed Daily envelope no longer means a fresh collection: the private
@@ -494,7 +516,13 @@ row, after admission, keeping its counts and `held:` detail.
   block, so a malformed block never blocks records (it reads as not attested).
   Vietnam family entries may carry the same optional block under the
   existing, unbumped handoff MAC; the printed receipt adds
-  `collection_by_family`.
+  `collection_by_family`. (22 November: the reader accepts an optional signed
+  `dispositions` count per bridge outcome code; the receipt adds
+  `dispositions_by_family`, and the run detail appends `private bridge: N code`
+  for non-published codes without changing status or counts. The 26 November
+  scheduled Daily exercised the compatible reader before the signer flip.
+  Older verifiers refuse the key, so disable `SIGN_DISPOSITIONS` and restore
+  a compatible handoff before reverting the reader.)
 - Order: reader (this change; every live envelope is still `/1`, so every
   disposition is unchanged) -> shared and Vietnam producers, only after one
   public Daily has run reader code -> strict flip -> liveness. Cron values are
@@ -502,11 +530,15 @@ row, after admission, keeping its counts and `held:` detail.
   must be edited together; the attended Singapore pilot never gets a verdict.
   (22 November: Singapore MINDEF is recurring and declares `10:37`; it signs `/2`
   and gets a verdict. See DECISION_LOG 2026-11-22.)
-  USCC declares no cadence yet: its private collector (`'35 11 * * *'`,
-  VSSpowerlifting/ipr-source-evidence-private#50) writes ledger results
-  `success`/`hold` without `target_date`, `target_date_source` or `health`, which
-  `attempts.read_custody` cannot read. It signs `/1` until that collector writes
-  the shared ledger schema; only then is `collection_cron_utc="11:35"` declared.
+  USCC declares `collection_cron_utc="11:35"` (private collector `'35 11 * * *'`)
+  and signs `/2`, read above `collection_ledger_after`: custody keeps the
+  pre-schema ledger(s) of the first collector (results `success`/`hold`, no
+  `target_date`, `target_date_source` or `health`), which `read_custody` would
+  otherwise report unreadable. It follows the private collector's switch to the
+  shared schema (ipr-source-evidence-private#52, `a0ec7e5`). USCC is signed
+  only by its own collector's processing run, so the first `/2` envelope comes
+  from the next USCC collection; until then the Daily keeps the last `/1`
+  envelope, which carries no verdict.
 - Strict-flip condition: set `pipeline._REQUIRE_COLLECTION_ATTESTATION` only
   after a structure-only listing shows `/2` for every enabled, non-attended
   family with a declared cadence. Until then a missing block is "no verdict".
@@ -573,3 +605,100 @@ Collection and processing details are reported independently, including when
 a new handoff reuses an older collection attempt. Legacy handoffs still
 verify and strict enforcement stays off. Enable emission through the
 existing private bridge only after the public reader is on main.
+
+## Eight-desk operational completion — 24 November 2026
+
+Progress and evidence are in #673. Engineering fixes that were merged under the standing delegation:
+
+- **Corpus growth reaching tests.** The tracked DB now carries real released Records. Tests that apply synthetic source policies would fail when they loaded those Records under a different policy (`daily_output_schema_or_policy_invalid`). #1098 (Japan) and #1099 (USCC, Singapore) isolate the synthetic families before seeding.
+- **Catching the next instance at PR time.** #1105 dates the official-link-index test's synthetic Korea rows from the newest admitted row, after a data-only Korea admission turned main red. #1104 adds `tests/test_corpus_growth_canary.py`. It grows a scratch copy with one released Record per family that `load()` would show, reruns the tracked-DB reader modules against it, and fails only on tests that pass on an ungrown copy. Data and policy gaps never fail. It runs on `pull_request` and `push` only, because Daily re-tests a tree that already passed. It costs the PR suite about 7–9 minutes on the 4-core runner.
+- **VPCP liveness.** VPCP records are versioned official documents rather than articles. #1100 lets `scripts/check_source_liveness.py` date a source's latest observation from `official_document_versions`; the article totals do not change. The MPS silence is genuine and stays reported.
+- **USCC queue order.** #1101 sets `first_attempts_first`, so a never-attempted release runs before a release that has already been attempted and held.
+
+Boundaries that still hold:
+
+- No attempt history is reset. A new prompt version, such as Singapore `sg-analysis-v6`, applies only to attempts still available.
+- No Daily is dispatched for G6 evidence.
+- A failed Kemhan or JCG collection is still never signed (see the signer note above).
+- The cutover gate exits non-zero while a public Daily is in flight.
+- Qualification reuse has not certified a Daily since 11 November, for two reasons: the environment digest differs (`--with-deps`), and the MUTABLE coverage of Daily-generated paths is incomplete. Daily therefore runs the full-suite fallback.
+
+These remain founder or follow-up decisions; none is changed here.
+
+### Shared Daily outage and repairs — 26 November 2026
+
+The Daily of 25 November failed. Its only test failure was the 120,000 B
+budget on `philippines.html`. A data-only AFP writer commit (920a66304f) had
+grown the page to 123,405 B. Writer commits made with GITHUB_TOKEN start no
+push CI, so no PR test saw the growth. Engineering repairs merged under the
+standing delegation:
+
+- **#1107** (664924bb4b) fixes the Philippines outage.
+  - The desk page lists at most 60 official links and the newest 5 machine
+    explanations. "Browse all" links go to the full set.
+  - The new route `philippines-official-links.html` lists the full set, with
+    month routes. The builders are in `core/official_link_index.py`.
+  - The page is now 113,582 B (HTML plus CSS, as the delivery budget counts it). Tests grow the corpus synthetically
+    to prove the page stays bounded as the corpus grows.
+  - The same merge carries the Japan guard repair, first opened as #1109,
+    which closed as superseded. `scripts/guard_japan_official_reference_release.py`
+    now checks the JCG machine-explanation section against released
+    `daily_machine_records` and `japan_jcg_source_records` instead of a static
+    list. This fixes the `contract` job, which had been red on main since
+    article 9477 was admitted.
+  - The live pages were read back over HTTPS and are byte-identical to
+    gh-pages and `output/`. The validator reports 10 warnings, the baseline.
+- **#1110** (058f797e16) adds a Korea MND per-item hold.
+  - An item that publishes more than one HWPX attachment (156790542, with
+    `_게시` and `_제공`) is held with `multiple_hwpx_attachments`. It no
+    longer fails the whole custody run.
+  - Choosing a variant remains a founder rule.
+- **#1111** (9e343a0e68) changes prompts only.
+  - The USCC prompt is now `us-uscc-relevance-v1+us-uscc-analysis-v2`. It
+    sets sentence openers and bans possessives.
+  - The Singapore prompt is now `sg-relevance-v2+sg-analysis-v7`. It gives
+    short accurate forms for names and offices of 12 tokens or more.
+  - Earlier versions stay admissible. QA is unchanged. The new versions apply
+    only to attempts still available: USCC `returns` 2/5 and `departs` 1/5;
+    MINDEF `21nov26-nr` 2/5 and `23nov26-nr` 1/5.
+- **#1108** (b6e6bda3a7): the JCG sign receipt now lists scope- and
+  rights-held rows with their verbatim hold codes. Before, those rows were
+  dropped silently at signing.
+
+Not changed:
+
+- No attempts were reset and no ledgers were edited.
+- No Daily, collector or processing run was dispatched.
+- No paid recovery calls were made.
+- No withheld output was released. The 3 Vietnam MPS candidates stay outside
+  `RELEASED`.
+
+The next genuine scheduled Daily is the evidence for four expected
+admissions:
+
+- Global Times gt:1374958, 1374971, 1374972 and 1374982. Custody 73e5f48445
+  is within the 3-day record window, which ends about 28 November 09:52Z.
+- JCG 9465.
+- 3 AFP Records.
+- 1 Kemhan Record.
+
+The U.S. desk had the same unbounded pattern. On 26 November
+`us-indopacific.html` was 117,356 B, 2,644 B under the cap, and it listed
+every USCC, Treasury (47) and BIS official link.
+
+- **#1113** (ed5a3f0b43) bounds the U.S. desk.
+  - The desk shows the newest 10 links for each publisher. PACOM keeps its
+    fixed 9. The `uscc_explained` badge now counts only the machine
+    explanations actually shown.
+  - The new route `us-indopacific-official-links.html` lists every row, with
+    month routes. Each row keeps its own publisher's attribution and
+    metadata-only disclosure.
+  - Checks that pinned every row now compare against `group_latest(...)`
+    and keep the floors: USCC at least 10, Treasury at least 10, PACOM
+    exactly 9. The BIS and PACOM file-only writers gate the page budget
+    before committing and also publish the index routes.
+  - The desk is now 101,079 B. A synthetic test with 200 rows per publisher
+    measures 116,261 B.
+  - Known limits: the U.S. writers do not yet read the index back over
+    HTTPS, and month pages are not split. `vietnam.html` has 3,433 B of
+    headroom, and its regional link list is unbounded.

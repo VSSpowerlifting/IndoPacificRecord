@@ -10,7 +10,6 @@ on:
       - 'scripts/audit_korea_source_fidelity.py'
       - 'tests/test_korea_source_fidelity.py'
       - '.github/workflows/korea_hwpx_real_source_proof.yml'
-      - '.github/workflows/korea_source_fidelity_review.yml'
 
 permissions:
   contents: read

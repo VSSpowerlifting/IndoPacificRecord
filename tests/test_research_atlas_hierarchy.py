@@ -91,9 +91,15 @@ class ResearchAtlasHierarchy(unittest.TestCase):
         self.assertIn("Coverage is selective.",
                       " ".join(soup.select_one("footer.site .footer-standing").get_text(" ").split()))
         note = " ".join(home.select_one(".home-desks-note").get_text(" ").split())
-        self.assertIn("most of the records come from Chinese sources", note)
         shown = home.select(".records-desks > .records-day")
         public_desks = [d for d in gp.PublicView(gp.TRACKED_DB).desk_directory() if d.record_count]
+        # home.html prints the clause only while China holds a majority.
+        china = next(d for d in public_desks if d.route == "china.html")
+        majority = china.record_count * 2 > len(gp.load_corpus(gp.TRACKED_DB)["corpus"])
+        if majority:
+            self.assertIn("most of the records come from Chinese sources", note)
+        else:
+            self.assertNotIn("most of the records come from Chinese sources", note)
         self.assertEqual([li.select_one(".desk-cell > a").get("href") for li in shown],
                          [d.route for d in public_desks])
         self.assertIn("%d desks hold public records so far" % len(public_desks), note)

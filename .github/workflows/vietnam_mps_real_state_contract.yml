@@ -15,7 +15,6 @@ on:
       - "scripts/audit_vietnam_weekly_model_readiness.py"
       - ".github/workflows/vietnam_weekly_editorial_readiness.yml"
       - "tests/test_vietnam_weekly_model_readiness.py"
-      - ".github/workflows/vietnam_shadow_logical_slot_watchdog.yml"
       - "research/vietnam_briefs_candidates/editorial_notes_2026-10-10.json"
       - ".github/actions/vietnam-editorial-evidence/**"
       - ".github/workflows/vietnam_mps_real_state_contract.yml"

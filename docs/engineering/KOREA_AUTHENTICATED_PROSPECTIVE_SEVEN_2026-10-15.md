@@ -1,5 +1,7 @@
 # Korea authenticated prospective seven: action-plus-ledger candidate, no release
 
+> Note (1 December 2026): the manual census workflow described below, `korea_authenticated_actions_census.yml`, was removed as obsolete; the evaluator and the runner script remain.
+
 October 15, 2026. The fixed October 7–13 Day-7 checkpoint historically failed because Korea's October 12 scheduled collection failed. Manual recovery and later lookback are not successful scheduled attempts and cannot rewrite it.
 
 ## Separate prospective evidence test
@@ -8,7 +10,7 @@ The existing Korea ledger watchdog reports only a rolling ledger-based observati
 
 It computes a 17:47 UTC daily schedule with six-hour grace. For every day it requires exactly one scheduled, completed and successful **first attempt** on the correct workflow and main branch, with only the matching Korea evidence artifact, plus a separately preserved original Korea ledger for the matching run ID, scheduled provenance, matching logical date and healthy success. It refuses a date with missing/failed Actions, reruns, duplicate attempts, manual recovery, missing/incorrect ledger, foreign desk, improper provenance or incorrect artifact. An unclassified scheduled attempt in the combined Indonesia/Korea workflow also blocks either plausible nominal date until the attempt's desk is established; an explicitly identified Indonesia artifact does not contaminate Korea's result. It never fetches a government publisher or content body.
 
-The existing manual read-only authenticated census now calls this pure evaluator with the **same authenticated full GitHub API run and artifact pages** and the identical source-pinned Korea ledgers it already examines. It returns a distinct prospective_seven_slot_observation alongside its unchanged historical attempt census. The operator stdout prints a candidate boolean and hold dates with the October 12 failure reminder, not source contents or personal details. The census workflow remains manual-only with actions:read and sparse ledger access; no collector or Sunday work is scheduled by this change.
+The existing manual read-only authenticated census now calls this pure evaluator with the **same authenticated full GitHub API run and artifact pages** and the identical source-pinned Korea ledgers it already examines. It returns a distinct prospective_seven_slot_observation alongside its unchanged historical attempt census. The operator stdout prints a candidate boolean and hold dates with the October 12 failure reminder, not source contents or personal details. The census workflow was manual-only with actions:read and sparse ledger access; no collector or Sunday work was scheduled by this change. (The manual census workflow was removed on 1 December 2026 as obsolete; the evaluator and the runner script remain.)
 
 ## Meaning and limits
 

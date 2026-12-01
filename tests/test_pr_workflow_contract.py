@@ -740,14 +740,21 @@ class TestBrowserBackedTestsActuallyRun(unittest.TestCase):
         self.assertNotIn("--with-deps", self.install_body())
         self.assertIn("chromium.launch()", self.smoke_body())
 
-    def test_daily_remains_separately_guarded_for_system_dependencies(self):
+    def test_daily_installs_the_same_chromium_and_launches_it(self):
         """
-        Do not silently alter the governed production Daily install while
-        repairing the read-only PR runner. The PR runner still has its
-        fail-closed launch check before the full browser-backed suite.
+        Qualification reuse compares a declared environment identity, so
+        Daily installs Chromium with the identical command (no apt mirror,
+        no extra native packages) and carries the same fail-closed launch
+        check before migrations, collection or spending.
         """
         daily = (WORKFLOW_DIR / "daily_update.yml").read_text(encoding="utf-8")
-        self.assertIn("playwright install chromium --with-deps", daily)
+        steps = {s["name"]: s for s in _parse(daily)["jobs"]["update"]["steps"]}
+        for step in steps.values():
+            self.assertNotIn("--with-deps", step.get("run", ""))
+        self.assertEqual(steps["Install Playwright browser"]["run"].strip(),
+                         self.install_body().strip())
+        self.assertEqual(steps["Verify Chromium launches"]["run"].strip(),
+                         self.smoke_body().strip())
 
     # ── and it actually starts ────────────────────────────────────────────
     def test_the_smoke_check_launches_a_browser(self):

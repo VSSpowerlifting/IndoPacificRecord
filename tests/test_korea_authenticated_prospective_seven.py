@@ -157,13 +157,6 @@ class KoreaAuthenticatedProspectiveSeven(unittest.TestCase):
         self.assertIn('"prospective_seven_slot_observation": rolling', text)
         self.assertIn('"october_12_original_failure_remains_unrepaired": True',
                       text)
-        workflow = (root / ".github" / "workflows" /
-                    "korea_authenticated_actions_census.yml").read_text()
-        self.assertIn("workflow_dispatch:", workflow)
-        self.assertNotIn("  schedule:", workflow)
-        self.assertIn("  actions: read", workflow)
-        self.assertIn("/state/ledger/**", workflow)
-        self.assertNotIn("state/captures", workflow)
 
 
 if __name__ == "__main__":

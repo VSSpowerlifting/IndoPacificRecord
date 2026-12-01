@@ -52,6 +52,33 @@ class DeskCase(unittest.TestCase):
     def page(self, name: str) -> str:
         return (self.out / name).read_text(encoding="utf-8")
 
+    def assertPhilippinesLinksReachableOnce(self, page, links, desk="philippines"):
+        """The bounded desk lists exactly the newest desk_limit(desk)
+        admitted links (Philippines grouped AFP then NSC), each once; its
+        single full-index link leads to a hub and month pages that together
+        carry every admitted link exactly once, with no orphan or missing
+        month page."""
+        from core import official_link_index as oli
+        marker = r'data-regional-official-source-id="([^"]+)"'
+        shown = [r["source_identity"]
+                 for r in oli.desk_listing(desk, links)]
+        self.assertEqual(len(shown), min(len(links), oli.desk_limit(desk)))
+        self.assertEqual(re.findall(marker, page), shown)
+        hub = oli.hub_route(desk)
+        self.assertEqual(page.count('href="%s"' % hub), 1)
+        routes = oli.index_routes(desk, links)
+        self.assertEqual(routes[0], hub)
+        self.assertTrue((self.out / hub).is_file())
+        self.assertEqual(sorted(p.relative_to(self.out).as_posix() for p in
+                                (self.out / oli.month_dir(desk)).glob("*.html")),
+                         sorted(routes[1:]))
+        indexed = []
+        for route in routes[1:]:
+            indexed += re.findall(marker, self.page(route))
+        self.assertEqual(len(indexed), len(set(indexed)))
+        self.assertEqual(indexed, [r["source_identity"] for r in links])
+        return shown
+
     @staticmethod
     def db():
         """
@@ -252,17 +279,26 @@ class TestRosterMatchesConfiguration(DeskCase):
     def test_singapore_record_membership_matches_the_promotion(self):
         """
         Pins the exact promotion this activation preserves: 57 promoted
-        records (the closed one-off batch, identified by carrying no
-        scrape_run_id) under the desk's declared source identity, both
+        records (the closed one-off batch, identified by its own
+        shadow_promotions ledger rows, each still present as an article with
+        no scrape_run_id) under the desk's declared source identity, both
         charset-damaged records held out, and the three named news releases
         present. Records the scheduled daily run has collected since carry a
         run id and grow the desk's total; they neither join nor alter the
-        promoted batch, so the total is not pinned.
+        promoted batch, so the total is not pinned. A missing run id alone is
+        not the batch: manual or custody admissions also write none.
         """
         with self.db() as con:
+            batch = con.execute(
+                "SELECT COUNT(*) FROM shadow_promotions "
+                "WHERE source_slug = 'sg_mindef_releases' "
+                "  AND promoted_at = '2026-09-22T03:29:33+00:00'").fetchone()[0]
             promoted = con.execute(
                 "SELECT COUNT(*) FROM articles a "
                 "JOIN sources s ON a.source_id = s.id "
+                "JOIN shadow_promotions sp ON sp.url = a.url "
+                "  AND sp.source_slug = 'sg_mindef_releases' "
+                "  AND sp.promoted_at = '2026-09-22T03:29:33+00:00' "
                 "WHERE s.slug = 'sg_mindef_releases' "
                 "  AND a.scrape_run_id IS NULL").fetchone()[0]
             count = con.execute(
@@ -286,6 +322,7 @@ class TestRosterMatchesConfiguration(DeskCase):
                     "JOIN sources s ON a.source_id = s.id "
                     "WHERE s.slug = 'sg_mindef_releases' "
                     "  AND a.url LIKE ?", ("%/" + token + "/",)).fetchone()[0]
+        self.assertEqual(batch, 57)
         self.assertEqual(promoted, 57)
         self.assertGreaterEqual(count, promoted)
         self.assertEqual(desk_ids, {"singapore"})
@@ -634,13 +671,21 @@ class TestPhilippinesShadowIsNotPublicCoverage(DeskCase):
                         vietnam_links = {row[0] for row in con.execute(
                             "SELECT source_identity FROM regional_official_source_links "
                             "WHERE desk='vietnam'")}
-                    self.assertEqual(set(re.findall(
-                        r'data-regional-official-source-id="([^"]+)"', page)), vietnam_links)
+                    # The desk is bounded; its full index carries every link.
+                    from core.regional_official_link_render import load_admitted_links
+                    ordered = load_admitted_links(TRACKED_DB, "vietnam")
+                    self.assertEqual({r["source_identity"] for r in ordered}, vietnam_links)
+                    shown = self.assertPhilippinesLinksReachableOnce(page, ordered, "vietnam")
+                    self.assertLessEqual(set(shown), vietnam_links)
                 elif philippines_links:
                     self.assertIn("Official links and machine explanations, published automatically", page)
-                    self.assertEqual(set(re.findall(
-                        r'data-regional-official-source-id="([^"]+)"', page)),
-                        philippines_links)
+                    # The desk is bounded; its full index carries the rest.
+                    from core.regional_official_link_render import load_admitted_links
+                    ordered = load_admitted_links(TRACKED_DB, "philippines")
+                    self.assertEqual({r["source_identity"] for r in ordered},
+                                     philippines_links)
+                    shown = self.assertPhilippinesLinksReachableOnce(page, ordered)
+                    self.assertLessEqual(set(shown), philippines_links)
                 else:
                     self.assertIn("Shadow evaluation — not in corpus", page)
                 if name == "philippines":
@@ -679,7 +724,13 @@ class TestPendingDeskReferenceBrowser(DeskCase):
         self.assertNotIn("Individually reviewed official-source references", html)
         self.assertNotIn("No individual source references have completed", html)
         self.assertNotIn('data-reference-list', html)
-        self.assertNotIn("archive.html?desk=" + slug, html)
+        # No link to the default (selected-corpus) archive view, which holds no
+        # Philippines record. The only archive link is the published-material
+        # scope, where the released machine explanations are listed (as on the
+        # Indonesia and Japan desks).
+        self.assertNotIn('href="archive.html?desk=' + slug + '"', html)
+        self.assertEqual(re.findall(r'archive\.html\?desk=%s[^"]*' % slug, html),
+                         ["archive.html?desk=%s&amp;scope=published" % slug])
         self.assertIn("Individually reviewed official-source references", self.page("indonesia.html"))
 
     def test_progressive_enhancement_files_are_produced(self):
