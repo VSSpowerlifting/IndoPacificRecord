@@ -851,3 +851,21 @@ Not changed:
 - No attempts, ledgers or spending records were reset or edited.
 - No source, model lane or public scope was activated.
 - No held output was released.
+
+### Engineering governance and historical China checks — 1 December 2026
+
+The founder's directive of 1 December replaces the earlier merge delegations
+with the standing engineering authority in `AGENTS.md`. Under it:
+
+- The dated China source-trail and Brief-claim audits now reconcile corpus
+  shrinkage against `retired_article_urls` tombstones
+  (`core/corpus_custody.py`). They no longer require a frozen record count.
+  Today they report 2,530 live records plus 4,400 retired on 16 October,
+  which covers the 5,230-record October baseline with net growth of 1,700.
+- Four PR-path workflows for completed October China operations were retired:
+  batch 01 editorial packet, curation review ledger, full retirement
+  preflight and active retirement planner. Their scripts and unit tests
+  remain. `china_retirement_release.yml` remains, and its 4,300–4,500 gate
+  correctly refuses to re-plan the executed selection.
+- Record 2180, cited by the batch 01 packet, was retired with a tombstone on
+  16 October. It is not missing, so nothing was regenerated.

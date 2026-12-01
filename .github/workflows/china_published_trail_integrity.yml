@@ -6,6 +6,8 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - core/corpus_custody.py
+      - tests/test_corpus_custody.py
       - scripts/audit_published_global_times_trail_integrity.py
       - tests/test_published_global_times_trail_integrity.py
       - research/china/published_global_times_trail-risk-2026-10-15.json
@@ -39,7 +41,7 @@ jobs:
           test ! -e pla_watch.db-wal
           test ! -e pla_watch.db-shm
       - name: Published citation and edit-boundary regression tests
-        run: python -m unittest -v tests.test_published_global_times_trail_integrity
+        run: python -m unittest -v tests.test_published_global_times_trail_integrity tests.test_corpus_custody
       - name: Audit actual five issues and thirteen captured source records
         shell: bash
         run: |
