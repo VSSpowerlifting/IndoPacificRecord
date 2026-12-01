@@ -290,6 +290,13 @@ class SourceAdapter(ABC):
     #: date it is stamped with, is never collected at all.
     production_lookback_days: int = 0
 
+    #: Opt-in only. When True, `pipeline.production_window()` widens this
+    #: adapter's lookback to the number of days since its last successful
+    #: collection (bounded by `pipeline.CATCHUP_MAX_LOOKBACK_DAYS`), so a day
+    #: on which the scheduled run did not collect it is still reachable on the
+    #: next run. False keeps exactly `production_lookback_days`.
+    production_catchup: bool = False
+
     def __init__(self, source) -> None:
         self.source = source            # core.domain.Source
         self.slug = source.slug
