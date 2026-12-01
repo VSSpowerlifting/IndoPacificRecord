@@ -178,31 +178,35 @@ def verified_bibliographic_numbers(version):
 
 
 _IMPLEMENTED=re.compile(r'\b(completed|implemented|commissioned|funded|operational)\b',re.I)
-# A required or planned state, never a declarative one. A modal "be" directly
-# before the term ("must be completed", "will be fully operational") is
-# required or planned. A bare infinitive "to be" counts only when a deadline
-# or time cue follows the term ("to be completed first, before <date>",
-# "to be operational in 2026"); without one ("said to be operational") it
-# still holds. One -ly adverb may sit on either side of "be". "been",
-# "being", "is", "was" and "has" never qualify.
+# Allow-list of required or planned states; anything else holds. A match is
+# pending only when one of these shapes sits directly before the term (one
+# -ly adverb may sit on either side of "be"):
+#  (a) a modal "be": "must be completed", "will be fully operational";
+#  (b) a planned or required "to be": "is to be completed", "are due to be
+#      funded", "expected to be operational";
+#  (c) the absolute construction observed in vpcp-vi:220361, "with <the>
+#      Named Body to be completed [first,] before <date>": a capitalised name
+#      (no commas) and a dated deadline, so "by the agency" or "within budget"
+#      do not count.
+# Every other "to be" ("turned out to be", "said to be", "confirmed by X to
+# be", "the first ... to be") and "been", "being", "is", "was", "has" hold.
 _MODAL_BE=re.compile(r'\b(?:must|shall|should|will|would|can|could|may|might)\s+'
                      r'(?:\w+ly\s+)?be\s+(?:\w+ly\s+)?$',re.I)
-_TO_BE=re.compile(r'\bto\s+(?:\w+ly\s+)?be\s+(?:\w+ly\s+)?$',re.I)
-_DEADLINE_CUE=re.compile(r'\s*,?\s*(?:first\b|by\b|before\b|within\b|until\b|no later than\b|'
-                         r'in\s+\d{4}\b|this\s+(?:year|month|quarter)\b|next\s+(?:year|month|quarter)\b)',re.I)
-# A reported or perceived state phrased with "to be" ("said to be completed
-# before 2025", "proved to be operational by then") still asserts it.
-_REPORTED_STATE=re.compile(r'\b(?:seems?|seemed|appears?|appeared|proves?|proved|proven|said|reported|'
-                           r'believed|known|found|shown|used|deemed|considered|confirmed|certified|declared|'
-                           r'claimed|stated|thought|understood|announced|alleged)'
-                           r'\s+to\s+(?:\w+ly\s+)?be\s+(?:\w+ly\s+)?$',re.I)
+_PLANNED_TO_BE=re.compile(r'\b(?:is|are|due|set|scheduled|expected|required|planned)\s+'
+                          r'to\s+(?:\w+ly\s+)?be\s+(?:\w+ly\s+)?$',re.I)
+_NAME=r'[A-Z][\w\'’-]*'
+_WITH_NAMED_TO_BE=re.compile(r'\b(?i:with)\s+(?:(?i:the|all|each|every|its|their)\s+)?'
+                             r'%s(?:\s+(?:(?:of|and|for|the)\s+)?%s){0,5}\s+'
+                             r'(?i:to\s+(?:\w+ly\s+)?be\s+(?:\w+ly\s+)?)$'%(_NAME,_NAME))
+_MONTH=r'(?:January|February|March|April|May|June|July|August|September|October|November|December)'
+_DATED_DEADLINE=re.compile(r'\s*,?\s*(?:first\s*,?\s*)?(?:before|by|no later than|within|until)\s+'
+                           r'(?:\d|%s\b|the end of\b)'%_MONTH,re.I)
 
 
 def _pending(sentence,m):
     before=sentence[:m.start()]
-    if _REPORTED_STATE.search(before):return False
-    if _MODAL_BE.search(before):return True
-    return bool(_TO_BE.search(before) and _DEADLINE_CUE.match(sentence,m.end()))
+    if _MODAL_BE.search(before) or _PLANNED_TO_BE.search(before):return True
+    return bool(_WITH_NAMED_TO_BE.search(before) and _DATED_DEADLINE.match(sentence,m.end()))
 
 
 def implementation_claim(sentence):
@@ -210,8 +214,9 @@ def implementation_claim(sentence):
 
     Observed false hold (vpcp-vi:220361, run 46099185588-1): an instructed
     fact with a deadline, "... to be completed first, before <date>", held as
-    a completion claim. Each match is judged on its own, so "X must be
-    completed by D; Y has been completed" still holds.
+    a completion claim. Pending modality is an allow-list (see above); each
+    match is judged on its own, so "X must be completed by D; Y has been
+    completed" still holds.
     """
     return any(not _pending(sentence,m) for m in _IMPLEMENTED.finditer(sentence))
 

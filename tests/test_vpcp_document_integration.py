@@ -858,7 +858,7 @@ class DeadlineModality(unittest.TestCase):
     PAGE=('Synthetic fictional page: the Deputy Prime Minister asked the test agency to report on the fictional work, '
           'and the test institute must finish the fictional test work before 15 December 2026.')
     SENTENCE=('The Deputy Prime Minister requested the fictional test company to prioritise '
-              'the handover, with the fictional test institute to be completed first, before 15 December 2026.')
+              'the handover, with the Fictional Test Institute to be completed first, before 15 December 2026.')
     SUMMARY='The Government Office conveyed fictional test instructions to a test agency and a test company.'
 
     def reading(self,sentence=None,status='instructed',summary=None):
@@ -891,7 +891,10 @@ class DeadlineModality(unittest.TestCase):
                 ('instructed','The Deputy Prime Minister asked that the test plan shall be implemented.'),
                 ('instructed','The Deputy Prime Minister requested the test line, which is expected to be operational in 2026.'),
                 ('proposed','The test agency proposed that the test work should be funded from a fictional test budget.'),
-                ('conditional','The test plant would be commissioned if the fictional test review approves it.')]:
+                ('conditional','The test plant would be commissioned if the fictional test review approves it.'),
+                ('instructed','The Deputy Prime Minister asked the test agency to act, with the Test Plant to be operational by 15 December 2026.'),
+                ('instructed','The Deputy Prime Minister requested the work, with Test Line Two to be commissioned within December 2026.'),
+                ('proposed','The test agency proposed the test plant, which is due to be commissioned by the test institute.')]:
             with self.subTest(sentence):
                 self.assertFalse(doc.implementation_claim(sentence))
                 self.assertNotIn('document_implementation_claim',
@@ -914,6 +917,18 @@ class DeadlineModality(unittest.TestCase):
                 ('instructed','The Deputy Prime Minister asked for a review of the plan, which used to be funded.'),
                 ('instructed','The Deputy Prime Minister asked for a report on the test line, which has to be operational.'),
                 ('instructed','The Deputy Prime Minister asked for a report on the test line, said to be operational by 15 December 2026.'),
+                # Review of e947754: unlisted reporting verbs, an agent "by", "within
+                # budget" and superlatives defeated the old reported-verb denylist.
+                ('instructed','The Deputy Prime Minister asked for a report on the plant, which turned out to be completed within budget.'),
+                ('proposed','The test agency proposed expanding the plant, verified to be commissioned by the test institute.'),
+                ('instructed','The Deputy Prime Minister asked for a report on the line, confirmed by inspectors to be operational this year.'),
+                ('instructed','The Deputy Prime Minister asked for a report on the plant, the first in the region to be completed this year.'),
+                ('instructed','The Deputy Prime Minister asked for a report on the test plant, which came to be operational this year.'),
+                # The 220361 shape needs a named body and a dated deadline.
+                ('instructed','The Deputy Prime Minister asked for a report, with the Test Plant to be completed by the test agency.'),
+                ('instructed','The Deputy Prime Minister asked for a report, with the Test Plant to be completed within budget.'),
+                ('instructed','The Deputy Prime Minister asked for a report, with the plant found to be completed before 15 December 2026.'),
+                ('instructed','The Deputy Prime Minister asked for a report, with inspectors who found it to be operational by 15 December 2026.'),
                 *[('instructed','The Deputy Prime Minister asked for a report on the test plant, %s to be %s.'%(verb,term))
                   for verb,term in (('claimed','completed'),('stated','operational'),('thought','funded'),
                                     ('understood','implemented'),('announced','commissioned'),('alleged','completed'))]]:
