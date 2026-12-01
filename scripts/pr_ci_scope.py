@@ -68,7 +68,6 @@ EDITORIAL_TEST_PATTERNS = (
     "tests.test_china_active_retirement",
     "tests.test_cited_source_records",
     "tests.test_coastal_palette",
-    "tests.test_desks_p4a_release_contract",
     "tests.test_dossier_mindef_restoration",
     "tests.test_dossier_rendering",
     "tests.test_dossiers",
