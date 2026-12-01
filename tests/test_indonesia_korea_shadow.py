@@ -187,6 +187,32 @@ def download_links(page):
                               for a in soup.select('a[href*="/common/download.do"]')))
 
 
+def relabel(page, text):
+    """Replace the first download anchor's file name (keeping its icon).
+
+    ``text=""`` leaves only the icon, as lost or changed markup would.
+    """
+    soup = BeautifulSoup(page, "html.parser")
+    anchor = soup.select('a[href*="/common/download.do"]')[0]
+    names = [t for t in anchor.find_all(string=True) if t.strip()]
+    assert len(names) == 1, names
+    if text:
+        names[0].replace_with(text)
+    else:
+        names[0].extract()
+    return str(soup).encode()
+
+
+def generic_button_first(page):
+    """Move the first generic '내려받기' button before its file-name anchor."""
+    soup = BeautifulSoup(page, "html.parser")
+    anchor = soup.select('a[href*="/common/download.do"]')[0]
+    button = soup.select_one("a.down")
+    assert button["href"] == anchor["href"] and button.get_text(strip=True) == "내려받기"
+    anchor.insert_before(button.extract())
+    return str(soup).encode()
+
+
 def hwpx_links(page):
     """Each distinct HWPX download link the page publishes, in sorted order."""
     soup = BeautifulSoup(page, "html.parser")
@@ -409,6 +435,37 @@ class Korea(Case):
         with self.assertRaisesRegex(ValueError, "exactly one published HWPX attachment required") as gone:
             a.metadata(pdf_zip_only(page, links=False).decode(), url)
         self.assertNotIsInstance(gone.exception, NoHwpxAttachment)
+
+    def test_no_hwpx_hold_needs_every_label_to_name_another_format(self):
+        a, _ = adapter("korea")
+        row = next(r for r in ROWS if r.get("capture") == "korea-article-2.bin")
+        url, page = kr_url(row["url"]), fixture("korea-article-2.bin")
+        hwpx_name = next(t.strip() for t in BeautifulSoup(page, "html.parser").find_all(string=True)
+                         if t.strip().endswith(".hwpx"))
+        refused = "download link label names no recognised non-HWPX format"
+        # A label that names no recognised format does not prove the page
+        # publishes zero HWPX files: the release fails the batch, never held.
+        for name, changed in (
+            ("size-suffixed HWPX name", relabel(page, hwpx_name + " (35KB)")),
+            ("icon only, empty label", relabel(page, "")),
+            ("digit-only suffix", relabel(page, "synthetic release 2026.12.01")),
+            ("unrecognised extension", relabel(page, "synthetic release.hwpx1")),
+            ("generic button first on a PDF/ZIP page", generic_button_first(pdf_zip_only(page))),
+            ("one empty label beside a PDF", relabel(pdf_zip_only(page), "")),
+        ):
+            with self.subTest(name):
+                with self.assertRaisesRegex(ValueError, refused) as caught:
+                    a.metadata(changed.decode(), url)
+                self.assertNotIsInstance(caught.exception, NoHwpxAttachment)
+                self.assertNotIsInstance(caught.exception, MultipleHwpxAttachments)
+        # The generic button never hides a real HWPX file name.
+        self.assertEqual(a.metadata(generic_button_first(page).decode(), url),
+                         a.metadata(page.decode(), url))
+        # An HWP-only page is a hold: the format is recorded, nothing requested.
+        with self.assertRaises(NoHwpxAttachment) as hwp:
+            a.metadata(relabel(page, "synthetic release_게시.hwp").decode(), url)
+        self.assertEqual([label for _, label in hwp.exception.links],
+                         ["synthetic release_게시.hwp"])
 
     def test_real_empty_search_is_healthy_without_a_pagination_block(self):
         a, _ = adapter("korea")
@@ -1136,6 +1193,10 @@ class Runner(Case):
              pdf_zip_only(held_page, title="다른 제목"), "release metadata disagrees with listing"),
             ("PDF/ZIP links, one breaking the document contract",
              pdf_zip_only(held_page, file_id="x1"), "unexpected document link"),
+            ("size-suffixed HWPX label", relabel(held_page, "synthetic_게시.hwpx (35KB)"),
+             "download link label names no recognised non-HWPX format; HWPX absence unproven"),
+            ("icon-only download link", relabel(held_page, ""),
+             "download link label names no recognised non-HWPX format; HWPX absence unproven"),
         ):
             with self.subTest(label), tempfile.TemporaryDirectory() as folder:
                 self.state = Path(folder) / "state"
@@ -1395,6 +1456,22 @@ class Runner(Case):
                   {url: dict(ordinary, observed_download_labels=["a.pdf", "a.HWPX"])}, {}),
                  ("an observed format is HWPX",
                   {url: dict(ordinary, observed_download_formats=["pdf", "hwpx"])}, {}),
+                 ("an observed format is unnamed",
+                  {url: dict(ordinary, observed_download_formats=["pdf", None])}, {}),
+                 ("an observed format is empty",
+                  {url: dict(ordinary, observed_download_formats=["", "zip"])}, {}),
+                 ("an observed label is empty",
+                  {url: dict(ordinary, observed_download_labels=["", "a.zip"],
+                             observed_download_formats=[None, "zip"])}, {}),
+                 ("an observed label is whitespace",
+                  {url: dict(ordinary, observed_download_labels=[" ", "a.zip"])}, {}),
+                 ("a format disagrees with its label",
+                  {url: dict(ordinary, observed_download_formats=["zip", "zip"])}, {}),
+                 ("a format is not a recognised non-HWPX format",
+                  {url: dict(ordinary, observed_download_labels=["a.pdf", "a.hwpx1"],
+                             observed_download_formats=["pdf", "hwpx1"])}, {}),
+                 ("an uppercase format",
+                  {url: dict(ordinary, observed_download_formats=["PDF", "zip"])}, {}),
                  ("release page was never captured", {url: ordinary}, {"page_sha256": None}),
                  ("not an extraction failure", {url: ordinary}, {"status": st.FETCH_FAILURE}))
         for name, records, options in cases:

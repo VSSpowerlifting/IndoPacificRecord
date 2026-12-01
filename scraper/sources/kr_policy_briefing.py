@@ -58,6 +58,15 @@ class NoHwpxAttachment(ValueError):
         self.links = tuple(links)  # (url, label) pairs in page order
 
 
+# File extensions a download label may name for a release to be held as
+# publishing no HWPX. This only classifies a hold: none of these formats is
+# requested, measured or read. A label naming anything else (or nothing, or a
+# truncated/suffixed HWPX name) is unexplained markup and fails the batch.
+RECOGNISED_NON_HWPX_FORMATS = frozenset((
+    "hwp", "pdf", "zip", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt",
+    "jpg", "jpeg", "png", "gif"))
+
+
 def label_format(label):
     """The file extension a download label names, lowercased, or None."""
     match = re.search(r"\.([A-Za-z0-9]{1,8})\Z", label)
@@ -256,6 +265,14 @@ class KoreaPolicyAdapter(ListingShadowAdapter):
             # is requested; no other format is read as a body.
             for link in published_links:
                 document_link(link)
+            # A hold claims the page published zero HWPX files, so every link
+            # must name a recognised other format. An empty label (icon only),
+            # a generic button label, a size-suffixed or unknown file name may
+            # be an HWPX release in changed markup: fail loudly, never hold.
+            for label in published_links.values():
+                if label_format(label) not in RECOGNISED_NON_HWPX_FORMATS:
+                    raise ValueError("download link label names no recognised non-HWPX "
+                                     "format; HWPX absence unproven")
             raise NoHwpxAttachment(title, published, published_links.items())
         # Every published HWPX link must meet the document contract before
         # anything else is decided; one invalid link refuses the release.

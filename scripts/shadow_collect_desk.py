@@ -24,7 +24,8 @@ from core.shadow_schedule import resolve_target_date, ScheduleError, SOURCE_EXPL
 from scraper.sources.desk_shadow_http import DOCUMENT_TYPES, USER_AGENT
 from scraper.sources.id_kemhan import KemhanAdapter
 from scraper.sources.kr_policy_briefing import (KoreaPolicyAdapter, MULTIPLE_HWPX_ATTACHMENTS,
-                                                NO_HWPX_ATTACHMENT)
+                                                NO_HWPX_ATTACHMENT, RECOGNISED_NON_HWPX_FORMATS,
+                                                label_format)
 from scraper.sources.kr_dapa_policy_briefing import KoreaDapaPolicyAdapter
 from scraper.sources.jp_jcg_en import JCGEnglishAdapter
 
@@ -204,9 +205,13 @@ def no_hwpx_hold(record, db_path, ref, capture, run_id):
     formats = record.get("observed_download_formats") or ()
     if (not urls or len(urls) != len(set(urls))
             or len(labels) != len(urls) or len(formats) != len(urls)
-            or any(type(label) is not str or label.lower().endswith(".hwpx")
-                   for label in labels)
-            or "hwpx" in formats
+            or any(type(label) is not str or not label.strip()
+                   or label.lower().endswith(".hwpx") for label in labels)
+            # Each format must be the one its own label names and a recognised
+            # non-HWPX format: an empty label or unnamed format is unproven.
+            or any(type(fmt) is not str or not fmt or fmt != label_format(label)
+                   or fmt not in RECOGNISED_NON_HWPX_FORMATS
+                   for label, fmt in zip(labels, formats))
             or not capture.payload_sha256 or in_custody(db_path, ref.url)):
         return None
     news_ids = re.findall(r"[?&]newsId=([0-9]+)\Z", ref.url)
