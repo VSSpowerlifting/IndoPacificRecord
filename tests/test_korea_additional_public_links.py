@@ -12,6 +12,7 @@ from core.korea_reference_gate import KoreaGateHold
 from core.korea_public_bibliography import load_public_korea_links
 from core import korea_additional_public_links as public
 from scripts.preview_korea_fourteen_official_links import validate
+from tests.rendered_text import assert_rendered
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -114,7 +115,7 @@ class KoreaAdditionalPublicLinkReleaseTests(unittest.TestCase):
                 "https://www.korea.kr/briefing/pressReleaseView.do?newsId="),
                 14 + len(shown) + len(originals))
             for row in shown:
-                self.assertIn(row["source_url"], page)
+                assert_rendered(self, row["source_url"], page)
             self.assertIn("unresolved excavation-year discrepancy", page)
             self.assertIn("not IPR archived records", page)
             self.assertIn("KOGL Type 1", page)

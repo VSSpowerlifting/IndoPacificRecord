@@ -264,6 +264,17 @@ class JapanMachineSectionReconciliationTests(unittest.TestCase):
         self.assertIn("Unreviewed official Japan link: " + JCG_URL, errors)
 
     def test_real_committed_page_and_database_pass(self):
+        # The committed pair is checked on pull_request/push (and locally).
+        # A Daily whose render step failed commits pla_watch.db without
+        # output/, so the next Daily's pre-collection suite would see a stale
+        # committed page and block the render that fixes it; the Daily is
+        # covered by the fresh render in tests/test_guard_japan_fresh_render.py
+        # instead (kept apart: this module runs before render dependencies
+        # are installed in the render-only release workflow's contract job).
+        import os
+        if (os.environ.get("GITHUB_ACTIONS") == "true"
+                and os.environ.get("GITHUB_EVENT_NAME") not in ("pull_request", "push")):
+            self.skipTest("committed output/database pair is checked on pull_request and push")
         page, db = REPO / "output/japan.html", REPO / "pla_watch.db"
         before = db.read_bytes()
         html = page.read_text(encoding="utf-8")

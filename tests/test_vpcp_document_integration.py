@@ -6,6 +6,7 @@ Actual hash-pinned private PDF acceptance is a separate local receipt.
 import copy
 import hashlib
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,6 +22,7 @@ from core import vietnam_source_use as su
 from core import vietnam_corpus_bridge as bridge
 from tests.test_vietnam_government_documents import metadata
 from tests.test_vietnam_daily_pipeline import clone_schema,PROMOTED,grant
+from tests.rendered_text import assert_rendered
 from migrations.versions import m0019_vpcp_article_provenance as migration
 NOW='2026-10-23T23:00:00Z'
 
@@ -374,6 +376,17 @@ class SharedBridge(unittest.TestCase):
                 rendered_db=Path(tmp)/'render.db'
                 shutil.copyfile(Path(__file__).resolve().parents[1]/'pla_watch.db',rendered_db)
                 public=sqlite3.connect(rendered_db,isolation_level=None);migration.up(public)
+                # The desk lists the newest twenty published Vietnam records.
+                # Isolate the synthetic record from genuine published ones in
+                # this scratch copy only, as the SG and JCG delivery tests do,
+                # so newer real records cannot push it off vietnam.html. The
+                # synthetic subject is deliberately topic-free, so it has no
+                # public reference; keep the genuine records that do, so the
+                # desk's machine-explanation link is still exercised.
+                linked={r[0] for r in public.execute('SELECT p.article_id FROM vietnam_article_provenance p JOIN regional_official_source_links r ON r.source_family=p.source_family AND r.source_identity=p.source_identity')}
+                real=[r[0] for r in public.execute('SELECT article_id FROM vietnam_article_provenance') if r[0] not in linked]
+                public.executemany('DELETE FROM vietnam_article_provenance WHERE article_id=?',[(i,) for i in real])
+                public.executemany('DELETE FROM articles WHERE id=?',[(i,) for i in real])
                 # Replay the same fixture metadata into this scratch copy only.
                 admit(public,[(m,capture)],source_sha='c'*40,run_id='synthetic',observed_utc=NOW)
                 outcome,article_id,error=bridge._insert(public,VPCP,record,article['row'],article['provenance'])
@@ -386,24 +399,39 @@ class SharedBridge(unittest.TestCase):
                 self.assertNotIn('id="record-translation"',html)
                 self.assertNotIn(version['text_original'],html)
                 desk_html=(Path(tmp)/'rendered/vietnam.html').read_text()
+                published=gp.vietnam_published_rows(gp.load_corpus(rendered_db)['corpus'])
+                self.assertEqual({r['id'] for r in published},linked|{article_id})
                 self.assertIn('data-vietnam-published-records',desk_html)
-                # The desk lists only the five newest published records and
-                # five newest links; this record shows there unless five newer
-                # ones exist. Explanation links on admitted link rows render on
-                # the desk or, for older rows, on the full index month page.
-                import re
-                start=desk_html.index('data-vietnam-published-records')
-                section=desk_html[start:desk_html.index('scope=published',start)]
-                shown=re.findall(r'href="record/(\d+)\.html"',section)
-                self.assertLessEqual(len(shown),5)
-                if str(article_id) in shown:
-                    self.assertIn(reading['title_english'],desk_html)
+                # The desk lists only the five newest published records and the five
+                # newest admitted links (#1124); the full index month pages carry every
+                # admitted row once. An explanation link sits on its source row wherever
+                # that row renders: the desk for the newest rows, the month page always.
+                listed=[r['id'] for r in published[:5]]
+                if article_id in listed:
+                    self.assertIn('record/%s.html'%article_id,desk_html)
+                    assert_rendered(self,reading['title_english'],desk_html)
                 else:
-                    self.assertEqual(len(shown),5)
-                    self.assertTrue(all(d>=m['issue_date'] for d in re.findall(r'<time datetime="([0-9-]{10})"',section)))
-                month_html=(Path(tmp)/'rendered/vietnam-official-links'/('%s.html'%m['issue_date'][:7])).read_text()
-                self.assertIn('Read the published English machine explanation',desk_html+month_html)
+                    self.assertEqual(len(listed),5)
+                    self.assertNotIn('record/%s.html'%article_id,desk_html)
+                # A published record with an admitted public reference gets exactly one
+                # link from that reference to its explanation, on each page it lists.
+                explained={r['vietnam']['source_identity']:r['record_path'] for r in published}
+                month_html=''.join(p.read_text() for p in sorted((Path(tmp)/'rendered/vietnam-official-links').glob('*.html')))
                 self.assertNotIn(version['text_original'],month_html)
+                month_refs=re.findall(r'data-regional-official-source-id="([^"]+)"',month_html)
+                self.assertNotIn(record['source_identity'],month_refs)
+                month_shown=[i for i in month_refs if i in explained]
+                self.assertTrue(month_shown)
+                self.assertEqual(month_html.count('Read the published English machine explanation'),len(month_shown))
+                for ident in month_shown:
+                    self.assertIn('<a href="../%s">Read the published English machine explanation</a>'%explained[ident],month_html)
+                refs=re.findall(r'data-regional-official-source-id="([^"]+)"',desk_html)
+                self.assertNotIn(record['source_identity'],refs)
+                self.assertTrue(set(refs)<=set(month_refs))
+                shown=[i for i in refs if i in explained]
+                self.assertEqual(desk_html.count('Read the published English machine explanation'),len(shown))
+                for ident in shown:
+                    self.assertIn('<a href="%s">Read the published English machine explanation</a>'%explained[ident],desk_html)
                 self.assertNotIn('the document text has not been read or analyzed',desk_html)
                 self.assertNotIn('IPR has not downloaded, verified or translated them',desk_html)
                 self.assertNotIn(version['text_original'],desk_html)

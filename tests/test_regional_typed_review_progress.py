@@ -10,6 +10,7 @@ from core.regional_typed_review_progress import (
     TypedReviewProgressError, evaluate_progress,
 )
 from tests.test_regional_typed_research_holds import fixture
+from tests.rendered_text import assert_not_rendered
 
 
 def sample():
@@ -50,7 +51,8 @@ class TypedHumanReviewProgressTests(unittest.TestCase):
         self.assertFalse(report["model_input_authorized"])
         self.assertFalse(report["publication_authorized"])
         serialized = json.dumps(report, ensure_ascii=False)
-        self.assertNotIn(rows[0]["summary"], serialized)
+        assert_not_rendered(self, rows[0]["summary"], serialized)
+        self.assertNotIn(json.dumps(rows[0]["summary"], ensure_ascii=False)[1:-1], serialized)
         self.assertNotIn(rows[0]["source_url"], serialized)
 
     def test_missing_rights_or_fidelity_check_explicitly_pending(self):

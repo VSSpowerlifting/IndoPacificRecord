@@ -431,6 +431,24 @@ class TestTheGuardHasSomethingToGuard(FrozenCountCase):
 
 
 class TestNoFrozenCorpusCounts(FrozenCountCase):
+    """
+    Runs on pull_request and push (and locally), where a change can introduce
+    a literal. The scheduled or dispatched Daily cannot change the scanned
+    files, only the corpus: there the scan would compare unchanged literals
+    with figures that grow every day, and fail on a coincidence (for example
+    a synthetic "1,500" in a fixture the day analyzed records reach 1,500)
+    before collection, with no new coverage. Same gate as the corpus-growth
+    canary.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        import os
+        if (os.environ.get("GITHUB_ACTIONS") == "true"
+                and os.environ.get("GITHUB_EVENT_NAME") not in ("pull_request", "push")):
+            raise unittest.SkipTest(
+                "frozen-literal scan runs on pull_request and push only")
+        super().setUpClass()
 
     def test_no_test_freezes_a_moving_corpus_figure(self):
         for path in sorted(TESTS_DIR.rglob("*.py")):

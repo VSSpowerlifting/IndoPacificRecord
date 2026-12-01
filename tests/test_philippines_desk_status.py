@@ -103,9 +103,13 @@ class PhilippinesPublicPages(DeskCase):
         shown = self.assertPhilippinesLinksReachableOnce(page, links)
         listed = desk_listing("philippines", links)
         self.assertEqual(page.count("data-regional-official-source-id="), len(shown))
-        # Group headings keep the admitted totals, not the listed subset.
-        self.assertIn('id="ph-afp-links">Armed Forces of the Philippines · %d links' % len(afp), page)
-        self.assertIn('id="ph-nsc-links">National Security Council · %d link<' % len(nsc), page)
+        # Group headings keep the admitted totals, not the listed subset, with
+        # the template's own pluralisation (one link, otherwise links).
+        def heading(anchor, name, total):
+            return 'id="%s">%s · %d %s<' % (anchor, name, total,
+                                            "link" if total == 1 else "links")
+        self.assertIn(heading("ph-afp-links", "Armed Forces of the Philippines", len(afp)), page)
+        self.assertIn(heading("ph-nsc-links", "National Security Council", len(nsc)), page)
         self.assertEqual(validate_page(page, listed, ordered=True), len(listed))
 
     def test_summary_counts_come_from_their_own_tables_and_never_enter_corpus(self):

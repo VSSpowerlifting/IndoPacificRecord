@@ -655,9 +655,20 @@ class TestNeutralLanguagePersistence(unittest.TestCase):
         # The tracked database lags a newly registered manifest until Daily's
         # migration step syncs it, so configuration bounds the database from
         # above and the collecting desks bound it from below.
+        #
+        # The reviewed literal lists below are pinned to the manifests here,
+        # so a PR that registers a source or desk without updating them fails
+        # in its own CI. The database is then bounded by those manifests: a
+        # synced manifest addition cannot fail a later Daily, and any DB row
+        # no manifest declares still fails.
+        from core.registry import SourceRegistry
+        registry = SourceRegistry()
+        declared_slugs, declared_desks = set(registry.slugs), set(registry.configs)
+        self.assertEqual(declared_desks, {"china", "indonesia", "japan", "korea",
+                                          "philippines", "singapore", "us-indopacific",
+                                          "vietnam"})
         self.assertLessEqual({"china", "korea", "singapore", "vietnam"}, desks)
-        self.assertLessEqual(desks, {"china", "indonesia", "japan", "korea",
-                                     "philippines", "singapore", "us-indopacific", "vietnam"})
+        self.assertLessEqual(desks, declared_desks)
         fetched = {"pla_daily", "mod_china", "xinhua_mil",
                    "global_times_mil", "china_mil_online",
                    "sg_mindef_releases", "kr_policy_mnd_releases",
@@ -670,8 +681,9 @@ class TestNeutralLanguagePersistence(unittest.TestCase):
                                 "id_kemhan_news", "jp_mod_news_ja", "jp_jcg_press_en", "us_uscc_press_en",
                                 "uscc_press_official_metadata",
                                 "us_treasury_press_official_metadata"}
+        self.assertEqual(declared_slugs, fetched | manual_registrations)
         self.assertLessEqual(fetched, slugs)
-        self.assertLessEqual(slugs, fetched | manual_registrations)
+        self.assertLessEqual(slugs, declared_slugs)
 
 
 class TestSyncAtomicityAtPersistence(unittest.TestCase):
