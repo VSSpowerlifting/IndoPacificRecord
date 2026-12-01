@@ -292,6 +292,15 @@ def model_second_pass(analyzer, family: str) -> Callable[[dict, str, str, dict],
 
 # ── One run ──────────────────────────────────────────────────────────────────
 
+def _stored_projection_usable(prior_item: dict, source_use: SourceUse, identity: str) -> bool:
+    """A published projection stored under the current decision and permissions."""
+    stored = prior_item.get("article")
+    return bool(stored and prior_item.get("outcome") == qa.PUBLISHED
+                and stored["provenance"]["rights_decision_sha256"] == source_use.decision_sha256
+                and stored["provenance"]["permissions_json"] == json.dumps(
+                    source_use.snapshot(identity), sort_keys=True))
+
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
@@ -440,11 +449,16 @@ def _run_family(conn: sqlite3.Connection, state_repo, commit: str, family: str, 
                 document_policy["external_model_transmission"] and document_policy["public_ipr_analysis"]):
             done(qa.HELD_RIGHTS, ["E_RIGHTS_WITHHELD"])
             continue
+        if (prior_item.get("content_sha256") == sha and prior_item.get("recovery_exception")
+                and not _stored_projection_usable(prior_item, source_use, identity)):
+            # A published recovery whose stored projection no longer matches
+            # the current rights decision or permissions: the one attempt is
+            # spent, so it is never re-analysed. Settling leaves the private
+            # ledger entry (projection and recovery evidence) untouched.
+            done(SETTLED, ["E_RECOVERY_PROJECTION_STALE"])
+            continue
         stored = prior_item.get("article") if prior_item.get("content_sha256") == sha else None
-        if (stored and prior_item.get("outcome") == qa.PUBLISHED
-                and stored["provenance"]["rights_decision_sha256"] == source_use.decision_sha256
-                and stored["provenance"]["permissions_json"] == json.dumps(
-                    source_use.snapshot(identity), sort_keys=True)):
+        if stored and _stored_projection_usable(prior_item, source_use, identity):
             # Analysed under the same decision, but this corpus copy lacks it
             # (the private runner works on a fresh copy of public main until
             # the handoff is admitted there): offer the stored projection again.

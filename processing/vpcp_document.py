@@ -177,6 +177,45 @@ def verified_bibliographic_numbers(version):
         return set()
 
 
+_IMPLEMENTED=re.compile(r'\b(completed|implemented|commissioned|funded|operational)\b',re.I)
+# A required or planned state, never a declarative one. A modal "be" directly
+# before the term ("must be completed", "will be fully operational") is
+# required or planned. A bare infinitive "to be" counts only when a deadline
+# or time cue follows the term ("to be completed first, before <date>",
+# "to be operational in 2026"); without one ("said to be operational") it
+# still holds. One -ly adverb may sit on either side of "be". "been",
+# "being", "is", "was" and "has" never qualify.
+_MODAL_BE=re.compile(r'\b(?:must|shall|should|will|would|can|could|may|might)\s+'
+                     r'(?:\w+ly\s+)?be\s+(?:\w+ly\s+)?$',re.I)
+_TO_BE=re.compile(r'\bto\s+(?:\w+ly\s+)?be\s+(?:\w+ly\s+)?$',re.I)
+_DEADLINE_CUE=re.compile(r'\s*,?\s*(?:first\b|by\b|before\b|within\b|until\b|no later than\b|'
+                         r'in\s+\d{4}\b|this\s+(?:year|month|quarter)\b|next\s+(?:year|month|quarter)\b)',re.I)
+# A reported or perceived state phrased with "to be" ("said to be completed
+# before 2025", "proved to be operational by then") still asserts it.
+_REPORTED_STATE=re.compile(r'\b(?:seems?|seemed|appears?|appeared|proves?|proved|proven|said|reported|'
+                           r'believed|known|found|shown|used|deemed|considered|confirmed|certified|declared|'
+                           r'claimed|stated|thought|understood|announced|alleged)'
+                           r'\s+to\s+(?:\w+ly\s+)?be\s+(?:\w+ly\s+)?$',re.I)
+
+
+def _pending(sentence,m):
+    before=sentence[:m.start()]
+    if _REPORTED_STATE.search(before):return False
+    if _MODAL_BE.search(before):return True
+    return bool(_TO_BE.search(before) and _DEADLINE_CUE.match(sentence,m.end()))
+
+
+def implementation_claim(sentence):
+    """True if any match asserts implementation rather than a required state.
+
+    Observed false hold (vpcp-vi:220361, run 46099185588-1): an instructed
+    fact with a deadline, "... to be completed first, before <date>", held as
+    a completion claim. Each match is judged on its own, so "X must be
+    completed by D; Y has been completed" still holds.
+    """
+    return any(not _pending(sentence,m) for m in _IMPLEMENTED.finditer(sentence))
+
+
 def output_failures(version,reading):
     """Page-pinned private support; conservative errors hold the entire output."""
     facts=reading.get('document_facts');summary=reading.get('summary_english','')
@@ -214,8 +253,7 @@ def output_failures(version,reading):
             return ['document_modality_mismatch']
         if fact['status']=='instructed' and not re.search(r'asked|instruct|direct|request|requir|calls for|task',sentence,re.I):
             return ['document_modality_mismatch']
-        if fact['status'] in ('instructed','proposed','conditional') and re.search(
-                r'\b(completed|implemented|commissioned|funded|operational)\b',sentence,re.I):
+        if fact['status'] in ('instructed','proposed','conditional') and implementation_claim(sentence):
             return ['document_implementation_claim']
         # Never publish a long source passage, including across sentence boundaries.
     words=summary.casefold().split();original=version['text_original'].casefold()
@@ -249,7 +287,8 @@ def retained_format_draft(item,version):
     review=item.get('private_document_review') or {}
     saved=review.get('reading')
     if (item.get('outcome')!='held_review' or review.get('failures') not in
-        (['document_summary_coverage'],['document_numeric_evidence_mismatch'],['E_ACRONYM'])
+        (['document_summary_coverage'],['document_numeric_evidence_mismatch'],['E_ACRONYM'],
+         ['document_implementation_claim'])
         or not isinstance(saved,dict) or saved.get('model_id')!=ANALYSIS_MODEL
         or not isinstance(saved.get('prompt_version'),str)
         or type(saved.get('relevance_score')) not in (int,float)
