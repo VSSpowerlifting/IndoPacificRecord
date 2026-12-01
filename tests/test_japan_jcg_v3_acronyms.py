@@ -16,6 +16,7 @@ from processing import daily_intake as d
 from tests.test_japan_jcg_daily import FAMILY, TITLE, BODY
 from tests.test_japan_jcg_v2_queue import record, v2_reading
 
+V4 = "jp-jcg-relevance-v1+jp-jcg-analysis-v4"
 V3 = "jp-jcg-relevance-v1+jp-jcg-analysis-v3"
 V2 = "jp-jcg-relevance-v1+jp-jcg-analysis-v2"
 V1 = "jp-jcg-relevance-v1+jp-jcg-analysis-v1"
@@ -37,11 +38,13 @@ def acronym_record():
 
 
 class JcgV3Prompt(unittest.TestCase):
-    def test_v3_is_emitted_first_and_earlier_versions_stay_admissible(self):
+    def test_v3_stays_admissible_after_v4_and_keeps_its_builder(self):
+        # v4 (claim-grounded, tests/test_japan_jcg_claims_v4.py) is now emitted
+        # first; the v3 builder stays importable for rollback.
         self.assertEqual(prompts.VERSION, V3)
         self.assertEqual(prompts.ANALYSIS_VERSION, "jp-jcg-analysis-v3")
-        self.assertEqual(SOURCES[FAMILY].prompt_versions, (V3, V2, V1))
-        self.assertEqual(d.allowed_prompt_versions(FAMILY), (V3, V2, V1))
+        self.assertEqual(SOURCES[FAMILY].prompt_versions, (V4, V3, V2, V1))
+        self.assertEqual(d.allowed_prompt_versions(FAMILY), (V4, V3, V2, V1))
 
     def test_v3_instructs_acronyms_as_written_and_keeps_the_v2_checks(self):
         text = json.dumps(prompts.analysis_messages(TITLE, BODY))
@@ -85,7 +88,7 @@ class UnchangedValidator(unittest.TestCase):
                 self.assertEqual(str(caught.exception), code)
 
     def test_an_unregistered_prompt_version_is_still_refused(self):
-        self.assertNotIn("jp-jcg-relevance-v1+jp-jcg-analysis-v4",
+        self.assertNotIn("jp-jcg-relevance-v1+jp-jcg-analysis-v5",
                          d.allowed_prompt_versions(FAMILY))
 
 
