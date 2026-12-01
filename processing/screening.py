@@ -65,8 +65,6 @@ from analysis.prompts import (
     build_singapore_system_prompt,
 )
 
-DEFAULT_DESK = "china"
-
 
 def _declared_scope(desk_id: str) -> str:
     from core.desk_registry import get_desk_registry
