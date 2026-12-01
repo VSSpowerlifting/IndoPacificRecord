@@ -523,7 +523,24 @@ class TestReviewedHome(HomeCase):
     def test_human_brief_and_machine_record_labels_are_explicit(self):
         from bs4 import BeautifulSoup
         soup = BeautifulSoup(self.home, 'html.parser')
-        self.assertIn('Machine translation', self.home)
+        # The machine-translation label is owed exactly when a listed row
+        # shows a machine-translated title pair (the _records.html key rule).
+        # Which desk row is newest is corpus data, so the label follows the
+        # rows actually listed rather than assuming one is translated (Daily
+        # 46578435703: the newest China record was untranslated).
+        by_id = {r['id']: r for r in self.data['corpus']}
+        listed = [by_id[int(Path(a['href']).stem)]
+                  for a in soup.select('.home-newest .record-row h3 a')]
+        self.assertTrue(listed)
+        owed = any(r['title_english'] and r['title_original']
+                   and r['title_original'].strip()
+                   and r['title_original'].strip() != r['title_english'].strip()
+                   and gp.title_kind(r) == 'machine_translation' for r in listed)
+        newest = str(soup.select_one('.home-newest'))
+        if owed:
+            self.assertIn('Machine translation', newest)
+        else:
+            self.assertNotIn('Machine translation', newest)
         briefs = soup.select_one('section#analysis.home-briefs')
         self.assertEqual(
             briefs.select_one('.home-head .evidence--analysis').get_text(strip=True),
