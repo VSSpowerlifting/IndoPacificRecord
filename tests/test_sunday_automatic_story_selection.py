@@ -14,6 +14,7 @@ from scripts.sunday_briefs_auto_writer import (
 )
 from scripts.sunday_editorial_handoff import render_packet
 from scripts.sunday_editor_readable import prose_only_text
+from tests.briefs_narrative_fixtures import article_manuscript
 from tests.test_briefs_editorial_evidence import SAT, manuscript, scaffold
 from tests.test_weekly_briefs_auto_writer import evidence
 
@@ -75,6 +76,32 @@ def selected():
     return draft
 
 
+def selected_article():
+    """The production full-week shape: article-first prose plus story selection.
+
+    ``selected()`` above is the legacy fixed-outline shape and only exercises
+    the legacy validator branch; compose() requests article-first by default.
+    """
+    draft = article_manuscript(extra=True)
+    draft["story_selection"] = selected()["story_selection"]
+    # The opening block and audit notes must ground the selected story (ID 1).
+    draft["article"][0]["citations"] = [1]
+    draft["audit"]["citations"] = [1]
+    return draft
+
+
+def single_call(output):
+    """A fake client returning ``output`` once; records every offered request."""
+    offered = []
+    response = SimpleNamespace(
+        stop_reason="tool_use", content=[SimpleNamespace(
+            type="tool_use", name="compose_editorial_draft", input=output)])
+    stream = lambda **kw: (
+        offered.append(kw),
+        nullcontext(SimpleNamespace(get_final_message=lambda: response)))[1]
+    return SimpleNamespace(messages=SimpleNamespace(stream=stream)), offered
+
+
 class AutomaticStorySelectionContracts(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -132,25 +159,28 @@ class AutomaticStorySelectionContracts(unittest.TestCase):
                 draft, evidence(), supplemental=self.research,
                 automatic_story_selection=True)
 
-    def test_selection_and_manuscript_use_same_single_tool_call(self):
-        offered = []
-        response = SimpleNamespace(
-            stop_reason="tool_use", content=[SimpleNamespace(
-                type="tool_use", name="compose_editorial_draft",
-                input=selected())])
-        stream = lambda **kw: (
-            offered.append(kw),
-            nullcontext(SimpleNamespace(
-                get_final_message=lambda: response)))[1]
-        fake = SimpleNamespace(messages=SimpleNamespace(stream=stream))
+    def compose_full_week(self, output, **kwargs):
+        fake, offered = single_call(output)
         with patch("scripts.sunday_briefs_auto_writer.choose_evidence",
                    return_value=evidence()):
-            draft = compose(
-                scaffold(), SAT, client=fake, supplemental=self.research,
-                automatic_story_selection=True)
-        self.assertEqual(len(offered), 1)
+            try:
+                return compose(scaffold(), SAT, client=fake, supplemental=self.research,
+                               automatic_story_selection=True, **kwargs), offered
+            finally:
+                # Exactly one paid call, never strict, whatever the outcome.
+                self.assertEqual(len(offered), 1)
+                self.assertIs(offered[0]["tools"][0]["strict"], False)
+
+    def test_selection_and_manuscript_use_same_single_tool_call(self):
+        draft, offered = self.compose_full_week(selected_article())
+        # Full-week combined tool schema exceeds the strict grammar budget.
+        # Offline ID/anchor/manuscript validation remains mandatory, and the
+        # production article-first shape went through the article validator.
         self.assertEqual(draft["story_selection"]["selected_slug"],
                          "official-military-cooperation")
+        self.assertIn("article", draft)
+        self.assertIn("_prose_quality", draft)
+        self.assertIn("article", offered[0]["tools"][0]["input_schema"]["required"])
         self.assertIn("AUTOMATIC STORY SELECTION", offered[0]["messages"][0]["content"])
         self.assertEqual(offered[0]["model"], "claude-sonnet-4-6")
         instruction = offered[0]["messages"][0]["content"]
@@ -168,6 +198,45 @@ class AutomaticStorySelectionContracts(unittest.TestCase):
         focus = offered[0]["tools"][0]["input_schema"]["properties"]["editorial_focus"]
         self.assertIn("empty string", focus["description"])
         self.assertNotIn("never blank", focus["description"])
+
+    def test_non_strict_output_still_rejected_by_local_validation(self):
+        # Without provider strict grammar, out-of-enum or mistyped IDs can
+        # reach Python. compose() must still run the article-first validator
+        # chain on the production shape, refuse the draft, and spend no
+        # second paid call. A non-opening block keeps story selection from
+        # catching the forged ID first.
+        for forged in ([99], ["2"], [True]):
+            with self.subTest(forged=forged):
+                draft = selected_article()
+                draft["article"][2]["citations"] = forged
+                with self.assertRaisesRegex(
+                        ValueError, "absent/unverified source ids for article block 3"):
+                    self.compose_full_week(draft)
+
+    def test_non_strict_output_cannot_add_unexpected_top_level_keys(self):
+        for key, value in (("publication_authorized", True),
+                           ("citations", {"development": [1]})):
+            with self.subTest(key=key):
+                draft = selected_article()
+                draft[key] = value
+                with self.assertRaisesRegex(ValueError, "unexpected or incomplete article"):
+                    self.compose_full_week(draft)
+
+    def test_requested_shape_decides_validator_not_output_shape(self):
+        # Without strict grammar a legacy-shaped reply (top-level citations,
+        # fixed outline fields) could otherwise take the laxer legacy branch
+        # and skip block, length, heading, audit and extra-key checks.
+        legacy = selected()
+        legacy["unrequested"] = "kept"
+        with self.assertRaisesRegex(
+                ValueError, "legacy-shaped manuscript for an article-first request"):
+            self.compose_full_week(legacy)
+        with self.assertRaisesRegex(
+                ValueError, "article-shaped manuscript for a legacy-shaped request"):
+            self.compose_full_week(selected_article(), article_first=False)
+        # The explicit legacy request still accepts its own shape.
+        draft, _ = self.compose_full_week(selected(), article_first=False)
+        self.assertNotIn("article", draft)
 
     def test_private_selection_receipt_not_in_dylan_editable_prose(self):
         artifact = render_packet(

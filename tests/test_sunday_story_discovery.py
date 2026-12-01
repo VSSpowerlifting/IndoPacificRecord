@@ -16,10 +16,11 @@ from core.brief_story_discovery import (
     content_digest, discovery_packet, decision_score, validate_selection, NoQualifyingStory,
     receipt, MAX_DISCOVERY_RECORDS,
 )
-from scripts.sunday_briefs_auto_writer import choose_evidence, compose
+from scripts.sunday_briefs_auto_writer import (
+    ARTICLE_PROSE_FIELDS, AUDIT_TEXT_FIELDS, choose_evidence, compose,
+)
 from scripts.sunday_editorial_handoff import main
 from tests.test_sunday_source_offer_audit import row, sidecar
-from tests.test_weekly_briefs_auto_writer import valid_manuscript
 
 SAT = '2026-10-10'
 
@@ -204,8 +205,10 @@ class DiscoveryContracts(unittest.TestCase):
         fake=SimpleNamespace(messages=SimpleNamespace(stream=lambda **kw:nullcontext(SimpleNamespace(
             get_final_message=lambda:SimpleNamespace(stop_reason='tool_use',content=[SimpleNamespace(
                 type='tool_use',name='compose_editorial_draft',input={
-                    **dict.fromkeys(valid_manuscript(), ''), 'story_selection':outcome,
-                    'citations': {k: [] for k in valid_manuscript()['citations']}})])))))
+                    # The article-first abstention compose() requests by default.
+                    **dict.fromkeys(ARTICLE_PROSE_FIELDS, ''), 'article': [],
+                    'audit': {**dict.fromkeys(AUDIT_TEXT_FIELDS, ''), 'citations': []},
+                    'story_selection':outcome})])))))
         with patch('scripts.sunday_briefs_auto_writer.choose_evidence',return_value=chosen):
             with self.assertRaises(NoQualifyingStory):
                 compose(sidecar(rows),SAT,client=fake,automatic_story_selection=True)
