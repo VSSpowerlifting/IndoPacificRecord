@@ -81,22 +81,38 @@ _ABBR_BEFORE_NUMBER = re.compile(r"\b(" + _ABBR + r")(?= \d)")
 _CHARACTERS = {"’": "'", "‘": "'", "“": '"', "”": '"', " ": " "}
 
 _MONTH = "|".join(MONTHS)
-_RANGE = r"(?:\s*(?:-|–|to|and)\s*(?P<{0}>\d{{1,2}}))?"
+_ORDINAL = r"(?:st|nd|rd|th)?"
+_RANGE = r"(?:\s*(?:-|–|to|and)\s*(?P<{0}>\d{{1,2}})" + _ORDINAL + r")?"
 _DATE_EXPRESSION = re.compile(
-    r"\b(?P<d1>\d{1,2})" + _RANGE.format("d2") + r"\s+(?P<m1>" + _MONTH + r")"
-    r"(?:,?\s+(?P<y1>\d{4}))?\b"
-    r"|\b(?P<m2>" + _MONTH + r")\s+(?P<e1>\d{1,2})" + _RANGE.format("e2")
+    r"\b(?P<d1>\d{1,2})" + _ORDINAL + _RANGE.format("d2") + r"(?:\s+of)?\s+(?P<m1>"
+    + _MONTH + r")(?:,?\s+(?P<y1>\d{4}))?\b"
+    r"|\b(?P<m2>" + _MONTH + r")\s+(?P<e1>\d{1,2})" + _ORDINAL + _RANGE.format("e2")
     + r"(?:,\s*(?P<y2>\d{4}))?\b"
     r"|\b(?P<m3>" + _MONTH + r")(?:\s+(?P<y3>\d{4}))?\b"
     r"|(?<![\w,.])(?P<y4>(?:19|20)\d{2})(?![\w,])")
+# A day next to a month in any form: it must lie inside a parsed date
+# expression (which is then compared), never be left to the number checks.
+_MONTH_DAY = re.compile(
+    r"\b(?:" + _MONTH + "|" + _ABBR + r")\b\.?\s*(?:the\s+)?\d{1,2}" + _ORDINAL + r"\b"
+    r"|\b\d{1,2}" + _ORDINAL + r"\s+(?:of\s+)?(?:the\s+)?(?:" + _MONTH + "|" + _ABBR + r")\b")
 _RELATIVE = re.compile(r"(today|yesterday)\Z", re.I)
 _WEEKDAY = "Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday"
 # Every temporal expression other than an explicit date. A relative date
-# resolves only when its own word is the passage's only one of these.
+# resolves only when its own word is the passage's only one of these. The
+# day/week/month nouns are matched on their own ("the previous day", "over
+# the weekend"), so an unlisted qualifier of them still counts.
 _TEMPORAL = re.compile(
     r"\b(?:today|tonight|yesterday|tomorrow|" + _WEEKDAY + r"|ago|earlier|later|"
-    r"(?:last|next|this|past|coming|previous|following)\s+(?:week|weekend|fortnight|"
-    r"month|year|morning|afternoon|evening|night))\b", re.I)
+    r"overnight|recent|recently|previous|previously|eve|since|until|till|prior|"
+    r"days?|nights?|weekends?|weeks?|fortnights?|months?|year|mornings?|afternoons?|"
+    r"evenings?|hours?|(?:last|next|this|past|coming|previous|following)\s+years)\b", re.I)
+# Between the action and its relative word: a clause connector or a
+# reporting word means the word dates another verb.
+_CLAUSE_BREAK = re.compile(
+    r";|\b(?:that|which|who|whom|whose|where|when|while|whereas|and|but|as|after|before|"
+    r"since|until|then|said|says|say|announc\w*|stated|states|told|tells|declared|"
+    r"declares|added|adds|noted|notes|confirmed|confirms|reported|reports|released|"
+    r"issued|published|statement)\b", re.I)
 _RELATIVE_IN_OUTPUT = re.compile(r"\b(?:today|yesterday|tomorrow|tonight)\b", re.I)
 _DATELINE = re.compile(r"\s*(?P<text>\d{1,2}\s+(?:" + _MONTH + "|" + _ABBR + r")\s+\d{4})(?=\s)")
 _BOILERPLATE = re.compile(r"\bMore Resources\b|\bBack to top\b")
@@ -369,13 +385,13 @@ def _anchor(pack, record):
     return datetime.date(*map(int, (dated or posted).split("-")))
 
 
-def _slot_date(span, primary, pack, record):
+def _slot_date(span, primary, pack, record, claim):
     from processing.daily_intake import need
     relative = _RELATIVE.match(normalize(span).strip())
     if relative:
         # The dateline or publication date dates the event only when the
-        # passage that states it has no other temporal expression.
-        need(_dated_only_by(primary, relative.group(1).lower()), RELATIVE_DATE)
+        # word dates the claimed action itself.
+        need(_relative_binds(primary, relative.group(1).lower(), claim), RELATIVE_DATE)
         day = _anchor(pack, record)
         if relative.group(1).lower() == "yesterday":
             day -= datetime.timedelta(days=1)
@@ -394,17 +410,44 @@ def _dated_only_by(passage, word):
     return markers == {word} and _DATE_EXPRESSION.search(text) is None
 
 
-def _dated_by_dateline(passage):
-    """True only when "today" is the passage's only temporal expression."""
-    return _dated_only_by(passage, "today")
+def _relative_binds(passage, word, claim):
+    """True only when the relative ``word`` dates the claim's own action.
+
+    The word must be the passage's only temporal expression; it and the
+    action span each occur once, in the same sentence; nothing between them
+    is a clause connector or a reporting word ("MINDEF announced today
+    that ..." dates the announcement, not the action). For a planned or
+    future action the word must lie inside the action span itself.
+    """
+    if not _dated_only_by(passage, word):
+        return False
+    text, action = normalize(passage), claim["action"]["span"]
+    words = [m.span() for m in re.finditer(r"\b" + word + r"\b", text, re.I)]
+    actions = _positions(action, text)
+    if len(words) != 1 or len(actions) != 1:
+        return False
+    (ws, we), (a_start, a_end) = words[0], actions[0]
+    if a_start <= ws and we <= a_end:
+        return True
+    if claim["status"] == "planned" or re.search(_FUTURE, normalize(action), re.I):
+        return False
+    if not any(s <= min(ws, a_start) and max(we, a_end) <= e for s, e in _units(text, 0, ())):
+        return False
+    between = text[a_end:ws] if a_end <= ws else text[we:a_start]
+    return _CLAUSE_BREAK.search(between) is None
+
+
+def _positions(span, cited):
+    """Where the span occurs in the cited text on token boundaries (closed map)."""
+    span, cited = normalize(span), normalize(cited)
+    pattern = ((r"(?<!\w)" if re.match(r"\w", span) else "") + re.escape(span)
+               + (r"(?!\w)" if re.search(r"\w\Z", span) else ""))
+    return [m.span() for m in re.finditer(pattern, cited)]
 
 
 def _occurs(span, cited):
     """The span occurs in the cited text on token boundaries (closed map)."""
-    span, cited = normalize(span), normalize(cited)
-    pattern = ((r"(?<!\w)" if re.match(r"\w", span) else "") + re.escape(span)
-               + (r"(?!\w)" if re.search(r"\w\Z", span) else ""))
-    return re.search(pattern, cited) is not None
+    return bool(_positions(span, cited))
 
 
 def verify_claim(claim, pack, record, daily):
@@ -437,18 +480,18 @@ def verify_claim(claim, pack, record, daily):
         need(cited is not None and len(slot["span"].split()) <= MAX_SPAN_WORDS
              and _occurs(slot["span"], cited), SLOT_UNVERIFIED)
     # Relational support: every span comes from the one primary passage. The
-    # dateline D may carry the date only for a passage whose only temporal
-    # expression is "today"; captions support nothing.
+    # dateline D may carry the date only for a passage whose "today" dates
+    # the claimed action (see _relative_binds); captions support nothing.
     for key, slot in spans:
         pid = slot["passage_id"]
         ok = pid == primary["id"]
         if key == "date" and pid == DATELINE_ID:
-            ok = _dated_by_dateline(primary["text"])
+            ok = _relative_binds(primary["text"], "today", claim)
             if ok:
                 _anchor(pack, record)  # dateline and publication date must agree
         need(ok, CROSS_PASSAGE)
     date_slot = claim["date"]
-    verified_date = (_slot_date(date_slot["span"], primary["text"], pack, record)
+    verified_date = (_slot_date(date_slot["span"], primary["text"], pack, record, claim)
                      if date_slot else None)
     resolved = date_slot is not None and _RELATIVE.match(normalize(date_slot["span"]).strip())
 
@@ -481,7 +524,13 @@ def verify_claim(claim, pack, record, daily):
     if date_slot is not None and date_slot["passage_id"] == DATELINE_ID:
         floor_evidence += "\n" + normalize(dateline["text"])
     months = set()
-    for match in reversed(list(_DATE_EXPRESSION.finditer(text))):
+    expressions = list(_DATE_EXPRESSION.finditer(text))
+    # A day written next to a month ("Nov. 4", "November the 4th") outside any
+    # parsed date expression is never compared, so it is never trusted.
+    for loose in _MONTH_DAY.finditer(text):
+        need(any(m.start() <= loose.start() and loose.end() <= m.end() for m in expressions),
+             "daily_quantity_or_date_unsupported")
+    for match in reversed(expressions):
         found = _components(match)
         if not (verified_date is not None
                 and all(verified_date.get(k) == v for k, v in found.items())):

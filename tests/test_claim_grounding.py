@@ -86,6 +86,14 @@ def returned(sentence="According to MINDEF, Colonel Fixture Aide has returned to
                  place=[span("Examplestan", p)])
 
 
+def tide(p, date):
+    """A completed exercise claim dated by ``date`` (relative-date fixtures)."""
+    return claim("MINDEF said the Fixture Navy conducted Exercise Sample Tide in "
+                 "Fixture Bay on 6 November 2026.", "completed", "Fixture Navy",
+                 "conducted Exercise Sample Tide", p, date=date,
+                 place=[span("Fixture Bay", p)])
+
+
 def reading(claims, family=SG, version=SG_V8, categories=("military_diplomacy",)):
     return {"passed_relevance": True, "requires_translation": False,
             "relevance_score": 0.9, "relevance_reasoning": "synthetic",
@@ -245,32 +253,144 @@ class RealSubstitutionsStillHold(unittest.TestCase):
         # Review of PR #1122: "MINDEF today said ... yesterday" pinned the
         # release date on an event of the day before, and a dateline date was
         # pinned on an event of "last week".
-        def record(ending):
-            body = ("6 Nov 2026 MINDEF today said the Fixture Navy conducted Exercise "
-                    "Sample Tide in Fixture Bay" + ending + ".\nMore Resources\nBack to top")
+        # The second review of PR #1122 added the phrasings a closed list of
+        # markers missed; each must hold too.
+        def record(ending, opener="The Fixture Navy today conducted"):
+            body = ("6 Nov 2026 " + opener + " Exercise Sample Tide in Fixture Bay"
+                    + ending + ".\nMore Resources\nBack to top")
             return sg_record(body=body), pid_of("Fixture Bay", body)
-
-        def tide(p, date):
-            return claim("MINDEF said the Fixture Navy conducted Exercise Sample Tide in "
-                         "Fixture Bay on 6 November 2026.", "completed", "the Fixture Navy",
-                         "conducted Exercise Sample Tide", p, date=date,
-                         place=[span("Fixture Bay", p)])
 
         rec, p = record("")
         self.assertIsNone(code(tide(p, span("today", p)), rec))
         self.assertIsNone(code(tide(p, span("6 Nov 2026", "D")), rec))
-        for ending in (" yesterday", " on Monday", " last week", " earlier this month",
-                       " two days ago", " on 5 Nov 2026"):
-            with self.subTest(ending=ending):
-                rec, p = record(ending)
-                self.assertEqual(code(tide(p, span("today", p)), rec),
-                                 "daily_relative_date_unresolved")
-                self.assertEqual(code(tide(p, span("6 Nov 2026", "D")), rec),
-                                 "daily_cross_passage_relation")
+        for opener in ("The Fixture Navy today conducted",
+                       "MINDEF today said the Fixture Navy conducted"):
+            for ending in (" yesterday", " on Monday", " last week", " earlier this month",
+                           " two days ago", " on 5 Nov 2026", " the previous day",
+                           " the day before", " over the weekend", " overnight",
+                           " the following day", " the next day", " recently",
+                           " on the eve of the talks", " at the weekend", " previously",
+                           " the day after the talks"):
+                with self.subTest(opener=opener, ending=ending):
+                    rec, p = record(ending, opener)
+                    self.assertEqual(code(tide(p, span("today", p)), rec),
+                                     "daily_relative_date_unresolved")
+                    self.assertEqual(code(tide(p, span("6 Nov 2026", "D")), rec),
+                                     "daily_cross_passage_relation")
+        # The publication-date path (no dateline) holds the same way.
+        body = ("The Fixture Navy today conducted Exercise Sample Tide in Fixture Bay the "
+                "previous day.\nMore Resources\nBack to top")
+        rec, p = sg_record(body=body), pid_of("Fixture Bay", body)
+        self.assertEqual(code(tide(p, span("today", p)), rec), "daily_relative_date_unresolved")
         # Only a span that is exactly "today" or "yesterday" is resolved.
         rec, p = record(" until today")
         self.assertEqual(code(tide(p, span("until today", p)), rec),
                          "daily_slot_span_unverified")
+
+    def test_a_relative_date_must_date_the_claimed_action(self):
+        # Second review of PR #1122: "today" anywhere in the passage dated an
+        # action it does not modify.
+        cases = (
+            # "today" dates another sentence (the photographs), not the exercise.
+            "The Fixture Navy conducted Exercise Sample Tide in Fixture Bay. MINDEF "
+            "released photographs of the exercise today.",
+            # "today" dates the reporting verb, before or after it.
+            "MINDEF today said the Fixture Navy conducted Exercise Sample Tide in Fixture Bay.",
+            "MINDEF announced today that the Fixture Navy conducted Exercise Sample Tide in "
+            "Fixture Bay.",
+            "The Fixture Navy conducted Exercise Sample Tide in Fixture Bay, MINDEF said today.",
+            "MINDEF said in a statement today that the Fixture Navy conducted Exercise Sample "
+            "Tide in Fixture Bay.",
+            # Another clause's verb stands between the action and "today".
+            "The Fixture Navy conducted Exercise Sample Tide in Fixture Bay and MINDEF "
+            "released photographs today.",
+            "The Fixture Navy conducted Exercise Sample Tide in Fixture Bay, which ended today.",
+        )
+        for text in cases:
+            with self.subTest(text=text):
+                body = "6 Nov 2026 " + text + "\nMore Resources\nBack to top"
+                rec, p = sg_record(body=body), pid_of("Fixture Bay", body)
+                self.assertEqual(code(tide(p, span("today", p)), rec),
+                                 "daily_relative_date_unresolved")
+                self.assertEqual(code(tide(p, span("6 Nov 2026", "D")), rec),
+                                 "daily_cross_passage_relation")
+                no_dateline = sg_record(body=body[len("6 Nov 2026 "):])
+                self.assertEqual(code(tide(p, span("today", p)), no_dateline),
+                                 "daily_relative_date_unresolved")
+        # "today" that does modify the action still resolves.
+        for text in ("The Fixture Navy conducted Exercise Sample Tide in Fixture Bay today.",
+                     "The Fixture Navy today conducted Exercise Sample Tide in Fixture Bay."):
+            with self.subTest(text=text):
+                body = "6 Nov 2026 " + text + "\nMore Resources\nBack to top"
+                rec, p = sg_record(body=body), pid_of("Fixture Bay", body)
+                self.assertIsNone(code(tide(p, span("today", p)), rec))
+                self.assertIsNone(code(tide(p, span("6 Nov 2026", "D")), rec))
+
+    def test_a_planned_action_is_dated_today_only_inside_its_action_span(self):
+        # Second review of PR #1122: a future exercise whose date the release
+        # never states was signed as happening on the release date.
+        def hold(text, action, status="planned"):
+            body = "6 Nov 2026 " + text + "\nMore Resources\nBack to top"
+            rec, p = sg_record(body=body), pid_of("Fixture Bay", body)
+            verb = action.split(" Exercise")[0]
+            c = claim("MINDEF said the Fixture Navy " + verb + " Exercise Sample Tide in "
+                      "Fixture Bay on 6 November 2026.", status, "Fixture Navy", action,
+                      p, date=span("today", p), place=[span("Fixture Bay", p)])
+            return code(c, rec), rec, c
+
+        self.assertEqual(hold("MINDEF announced today that the Fixture Navy will hold Exercise "
+                              "Sample Tide in Fixture Bay.", "will hold Exercise Sample Tide")[0],
+                         "daily_relative_date_unresolved")
+        self.assertEqual(hold("MINDEF announced today that the Fixture Navy has completed "
+                              "Exercise Sample Tide in Fixture Bay.",
+                              "has completed Exercise Sample Tide", "completed")[0],
+                         "daily_relative_date_unresolved")
+        self.assertEqual(hold("The Fixture Navy will hold Exercise Sample Tide in Fixture Bay "
+                              "today.", "will hold Exercise Sample Tide")[0],
+                         "daily_relative_date_unresolved")
+        self.assertIsNone(hold("The Fixture Navy will hold Exercise Sample Tide in Fixture Bay "
+                               "today.", "will hold Exercise Sample Tide in Fixture Bay today")[0])
+        # End to end: the reviewer's two-claim reading is refused by selection.
+        _, rec, planned = hold("MINDEF announced today that the Fixture Navy will hold "
+                               "Exercise Sample Tide in Fixture Bay.",
+                               "will hold Exercise Sample Tide")
+        rec["body"] = rec["body"].replace(
+            "\nMore Resources", "\nThe two ministers discussed regional security and agreed "
+            "to deepen cooperation between the armed forces.\nMore Resources")
+        other = claim("According to MINDEF, the two ministers agreed to deepen cooperation "
+                      "between their armed forces.", "completed", "The two ministers",
+                      "agreed to deepen cooperation", pid_of("agreed to deepen", rec["body"]))
+        with self.assertRaises(d.ClaimHold) as caught:
+            cg.select(rec, reading([planned, other]))
+        self.assertEqual(caught.exception.claim_holds,
+                         [{"claim_id": "C1", "code": "daily_relative_date_unresolved"}])
+
+    def test_an_ordinal_or_abbreviated_day_must_equal_the_verified_date(self):
+        # Second review of PR #1122: "November 4th, 2026" was read as the month
+        # alone and its "4" borrowed from "4 ships".
+        body = SG_BODY.replace("will deploy 2,000 personnel for Exercise Sample Tide "
+                               "from 10 to 14 Nov 2026.",
+                               "will deploy 4 ships for Exercise Sample Tide from 14 Nov 2026.")
+        rec, p = sg_record(body=body), pid_of("will deploy", body)
+
+        def ships(when):
+            return claim("MINDEF said the Fixture Navy will deploy 4 ships for the exercise "
+                         "from " + when + ".", "planned", "The Fixture Navy", "will deploy", p,
+                         date=span("14 Nov 2026", p), quantities=[span("4 ships", p)])
+
+        for right in ("14 November 2026", "14 Nov 2026", "November 14th, 2026",
+                      "the 14th of November 2026"):
+            with self.subTest(right=right):
+                self.assertIsNone(code(ships(right), rec))
+        for wrong in ("November 4th, 2026", "the 4th of November 2026", "November 4th",
+                      "Nov 4th, 2026", "Nov. 4", "4th November 2026", "November the 4th"):
+            with self.subTest(wrong=wrong):
+                self.assertEqual(code(ships(wrong), rec), "daily_quantity_or_date_unsupported")
+        # A day next to a month form the date parser does not read holds even
+        # when it happens to be right: it is never compared, so never trusted.
+        for unparsed in ("Nov. 14", "November the 14th"):
+            with self.subTest(unparsed=unparsed):
+                self.assertEqual(code(ships(unparsed), rec), "daily_quantity_or_date_unsupported")
 
     def test_relative_date_disagreement_or_absence_holds(self):
         self.assertEqual(code(hosted(), sg_record(posted="2026-11-07")),
