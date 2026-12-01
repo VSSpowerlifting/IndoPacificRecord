@@ -260,6 +260,16 @@ class CannedRowsCoverEveryFamily(unittest.TestCase):
     def test_every_policy_family_is_growable_by_the_canary(self):
         self.assertEqual(code_gaps(), {}, "fix the canary's parent_table() or FAMILY_SUMMARY")
 
+    def test_every_canned_summary_carries_html_escaped_characters(self):
+        """Grown rows must exercise readers' escaping, or a raw string
+        comparison passes the canary and fails on the first genuine Record."""
+        from tests.test_corpus_growth_canary import FAMILY_SUMMARY, SUMMARY
+        from processing import daily_intake as di
+        for family in sorted(di.load_policy()["sources"]):
+            text = FAMILY_SUMMARY.get(family, SUMMARY)
+            for ch in ("'", "&", '"', "<"):
+                self.assertIn(ch, text, family)
+
     def test_parent_tables_come_from_the_resolvers(self):
         from core import daily_sources
         from tests.test_corpus_growth_canary import parent_table

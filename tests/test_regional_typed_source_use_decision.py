@@ -10,6 +10,7 @@ from core.regional_typed_source_use_decision import (
     sign_owner_decision, verify_owner_decision,
 )
 from tests.test_regional_typed_research_holds import fixture
+from tests.rendered_text import assert_not_rendered
 
 OWNER_KEY = b"test-only-typed-review-key-very-long-32-bytes-not-production"
 SAT = "2026-10-10"
@@ -115,7 +116,8 @@ class TypedSourceUseDecisionTests(unittest.TestCase):
         serialized = json.dumps(out)
         for entry in rows:
             self.assertNotIn(entry["source_url"], serialized)
-            self.assertNotIn(entry["summary"], serialized)
+            assert_not_rendered(self, entry["summary"], serialized)
+            self.assertNotIn(json.dumps(entry["summary"])[1:-1], serialized)
 
     def test_one_explicit_owner_approved_synopsis_still_does_not_dispatch(self):
         inventory, rows, form = docket()

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from urllib.parse import urlsplit
 import xml.etree.ElementTree as ET
 from PIL import Image
 from core.frontend_budget import measure_page
@@ -54,8 +55,17 @@ class CompleteDelivery(unittest.TestCase):
         self.assertEqual(result['routes_checked'], len(html_routes))
         index = json.loads((root / 'corpus-index.json').read_text('utf-8'))
         living = {str(r[0]) + '.html' for r in index['records']}
+        # Machine records come from the same committed snapshot as `living`.
+        # The tracked DB may be ahead of output/ (a Daily whose render step
+        # failed commits pla_watch.db alone), so it bounds the committed set
+        # instead of defining it: a committed machine page whose record is not
+        # released in the DB still fails.
         from core.daily_machine_records import load as load_machine_records
-        machine = {Path(r['record_path']).name for r in load_machine_records(ROOT / 'pla_watch.db')}
+        archive = json.loads((root / 'archive-research-index.json').read_text('utf-8'))
+        machine = {Path(urlsplit(r['ipr_url']).path).name for r in archive['records']
+                   if str(r['id']).startswith('machine:')}
+        self.assertLessEqual(machine, {Path(r['record_path']).name for r in
+                                       load_machine_records(ROOT / 'pla_watch.db')})
         from core.brief_collection import load_collection
         from core.cited_source_records import released, resolve
         from core.desk_registry import load_registry

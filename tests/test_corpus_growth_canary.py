@@ -107,13 +107,20 @@ def parent_table(src):
 FAILING_GAP_CODES = frozenset({"not_visible_after_insert"})
 # Resolvable parents tried per family before reporting no_buildable_row.
 MAX_BUILD_ATTEMPTS = 5
+# Every canned summary carries the characters HTML escaping changes (an
+# apostrophe, an ampersand, double quotes and "<"), so a reader that compares a
+# raw database string with page source fails here at PR time, not on the first
+# genuine Record that contains one (Daily run 46567300056, afp:1458,
+# "leadership's"). Readers must compare in the renderer's own escaping
+# (tests/rendered_text.py).
+HOSTILE = ' It cited the partner\'s "Sea & Shore" plan for <5 vessels.'
 SUMMARY = (
     "The publisher announced a routine cooperation activity with a regional "
-    "partner this week, according to its release."
+    "partner this week, according to its release." + HOSTILE
 )
 # Family-specific wording where a family's output check (attribution, topic
 # gates) rejects the generic sentence above.
-FAMILY_SUMMARY = {
+_FAMILY_WORDING = {
     "id_kemhan_news": "Kemhan announced a defence cooperation meeting with a regional partner "
                       "to strengthen bilateral military ties.",
     "ph_afp_articles": "The Armed Forces of the Philippines announced a joint maritime "
@@ -131,6 +138,7 @@ FAMILY_SUMMARY = {
                        "partner coast guard agency to strengthen maritime law enforcement "
                        "cooperation.",
 }
+FAMILY_SUMMARY = {f: text + HOSTILE for f, text in _FAMILY_WORDING.items()}
 # Runtime bound (~4 min alone, 18 modules otherwise finish in ~80 s with 4
 # workers). It copies the tracked database for generic site rendering, passed
 # on a grown copy when this canary was built, and is not a daily-record reader

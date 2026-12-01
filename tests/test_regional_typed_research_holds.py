@@ -10,6 +10,7 @@ from core.regional_typed_research_holds import (
     TypedResearchHoldError, audit_typed_holds,
 )
 from tests.test_regional_weekly_inventory import make, pending, row
+from tests.rendered_text import assert_not_rendered
 
 SAT = "2026-10-10"
 
@@ -40,7 +41,8 @@ class TypedResearchHoldTests(unittest.TestCase):
         serialized = json.dumps(report)
         for x in rows:
             self.assertNotIn(x["source_url"], serialized)
-            self.assertNotIn(x["summary"], serialized)
+            assert_not_rendered(self, x["summary"], serialized)
+            self.assertNotIn(json.dumps(x["summary"])[1:-1], serialized)
             self.assertNotIn(x["title_original"], serialized)
         self.assertNotIn("SENSITIVE RAW TEXT MUST NOT COPY", serialized)
 
