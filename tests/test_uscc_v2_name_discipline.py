@@ -19,6 +19,7 @@ from core.daily_sources import SOURCES
 from processing import daily_intake as d
 
 FAMILY = "us_uscc_press_en"
+V3 = "us-uscc-relevance-v1+us-uscc-analysis-v3"
 V2 = "us-uscc-relevance-v1+us-uscc-analysis-v2"
 V1 = "us-uscc-relevance-v1+us-uscc-analysis-v1"
 TITLE = "Invented commission delegation announcement"
@@ -55,8 +56,9 @@ class UsccV2Prompt(unittest.TestCase):
         self.assertEqual(prompts.VERSION, V2)
         self.assertEqual(prompts.RELEVANCE_VERSION, "us-uscc-relevance-v1")
         self.assertEqual(prompts.ANALYSIS_VERSION, "us-uscc-analysis-v2")
-        self.assertEqual(SOURCES[FAMILY].prompt_versions, (V2, V1))
-        self.assertEqual(d.allowed_prompt_versions(FAMILY), (V2, V1))
+        # v3 (claim-grounded, tests/test_claim_grounding.py) is emitted first.
+        self.assertEqual(SOURCES[FAMILY].prompt_versions, (V3, V2, V1))
+        self.assertEqual(d.allowed_prompt_versions(FAMILY), (V3, V2, V1))
         self.assertEqual(SOURCES[FAMILY].released_prompt_versions, ())
 
     def test_v2_instructs_openers_no_possessives_and_single_passage_names(self):
@@ -114,7 +116,7 @@ class UnchangedValidator(unittest.TestCase):
         self.assertIsInstance(d.english_official_quality(record(), reading(version=V1)), str)
         with self.assertRaises(d.IntakeHold) as caught:
             d.english_official_quality(
-                record(), reading(version="us-uscc-relevance-v1+us-uscc-analysis-v3"))
+                record(), reading(version="us-uscc-relevance-v1+us-uscc-analysis-v4"))
         self.assertEqual(str(caught.exception), "daily_model_provenance_incomplete")
 
 

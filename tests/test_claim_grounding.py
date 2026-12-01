@@ -1,0 +1,407 @@
+"""ipr-claims-v2: claim-grounded verification for MINDEF and USCC (synthetic only).
+
+Every fixture below is invented text. No custody or publisher text is used.
+The real-substitution cases (October vs Nov, a wrong day, a different name,
+completed over has returned, a changed number) must keep holding.
+"""
+import copy
+import unittest
+
+from processing import claim_grounding as cg
+from processing import daily_intake as d
+
+SG = "sg_mindef_releases"
+US = "us_uscc_press_en"
+SG_V8 = "sg-relevance-v2+sg-analysis-v8"
+US_V3 = "us-uscc-relevance-v1+us-uscc-analysis-v3"
+
+LEDE = ("Minister for Defence Dr Fixture Host hosted the Defence Minister of "
+        "Examplestan, Mr Sample Visitor, at the Fixture Ministry today.")
+SG_BODY = ("6 Nov 2026 " + LEDE + "\n"
+           "Dr Fixture Host and Mr Sample Visitor at the Fixture Ministry Complex.\n"
+           + LEDE + "\n"
+           "The two ministers discussed regional security and agreed to deepen "
+           "cooperation between the armed forces.\n"
+           "The Examplestan delegation’s chief, Colonel Fixture Aide, has returned "
+           "to Examplestan after the visit.\n"
+           "The Fixture Navy will deploy 2,000 personnel for Exercise Sample Tide "
+           "from 10 to 14 Nov 2026.\n"
+           "More Resources\nBack to top")
+SG_TITLE = "Synthetic introductory visit fixture"
+
+
+def span(text, pid):
+    return {"span": text, "passage_id": pid}
+
+
+def claim(sentence, status, actor, action, pid, *, obj=None, date=None, place=(),
+          participants=(), quantities=(), short_names=()):
+    return {"status": status, "primary_passage_id": pid, "actor": span(actor, pid),
+            "action": span(action, pid), "object": obj, "date": date,
+            "place": list(place), "participants": list(participants),
+            "quantities": list(quantities), "short_names": list(short_names),
+            "sentence": sentence}
+
+
+def sg_record(body=SG_BODY, posted="2026-11-06"):
+    return {"source_family": SG, "source_identity": "synthetic-cg", "title": SG_TITLE,
+            "body": body, "content_sha256": "c" * 64, "publisher_posted_date": posted}
+
+
+def pid_of(text, body=SG_BODY):
+    for p in cg.build_pack(body)["passages"]:
+        if text in p["text"]:
+            return p["id"]
+    raise AssertionError("no passage holds the fixture text")
+
+
+def hosted(sentence="MINDEF said Dr Fixture Host hosted the Examplestan Defence "
+                    "Minister, Mr Sample Visitor, on 6 November 2026.", date="today"):
+    p1 = pid_of("at the Fixture Ministry today")
+    return claim(sentence, "completed", "Dr Fixture Host",
+                 "hosted the Defence Minister of", p1,
+                 date=span(date, p1), participants=[span("Mr Sample Visitor", p1)])
+
+
+def agreed(sentence="According to MINDEF, the two ministers agreed to deepen cooperation "
+                    "between their armed forces."):
+    p = pid_of("agreed to deepen")
+    return claim(sentence, "completed", "The two ministers",
+                 "agreed to deepen cooperation", p)
+
+
+def deploy(sentence="MINDEF announced 2,000 personnel of the Fixture Navy will deploy for "
+                    "Exercise Sample Tide from 10 to 14 November 2026.",
+           quantity="2,000 personnel"):
+    p = pid_of("will deploy")
+    return claim(sentence, "planned", "The Fixture Navy", "will deploy", p,
+                 date=span("from 10 to 14 Nov 2026", p),
+                 quantities=[span(quantity, p)])
+
+
+def returned(sentence="According to MINDEF, Colonel Fixture Aide has returned to "
+                      "Examplestan after the visit.", status="completed"):
+    p = pid_of("has returned")
+    return claim(sentence, status, "Colonel Fixture Aide", "has returned", p,
+                 place=[span("Examplestan", p)])
+
+
+def reading(claims, family=SG, version=SG_V8, categories=("military_diplomacy",)):
+    return {"passed_relevance": True, "requires_translation": False,
+            "relevance_score": 0.9, "relevance_reasoning": "synthetic",
+            "model_id": "synthetic-offline", "prompt_version": version,
+            "title_english": None, "text_english": None, "summary_english": None,
+            "categories": list(categories), "is_significant": False,
+            "significance_reasoning": None, "facts": None, "flag_evidence": None,
+            "claims": [dict(c, claim_id="C%d" % (i + 1)) for i, c in enumerate(claims)]}
+
+
+def code(c, record=None):
+    """The first hold code of one candidate, or None when it passes."""
+    record = record or sg_record()
+    try:
+        cg.verify_claim(c, cg.build_pack(record["body"]), record, d.source_for(SG))
+    except d.IntakeHold as exc:
+        return str(exc)
+    return None
+
+
+class EvidencePack(unittest.TestCase):
+    def test_passages_are_exact_sentence_bounded_slices_with_kinds(self):
+        pack = cg.build_pack(SG_BODY)
+        self.assertEqual(pack["dateline"], {"id": "D", "text": "6 Nov 2026",
+                                            "date_iso": "2026-11-06"})
+        kinds = [p["kind"] for p in pack["passages"]]
+        self.assertEqual(kinds, ["body", "caption", "body", "body", "body", "body",
+                                 "boilerplate", "boilerplate"])
+        for p in pack["passages"]:
+            self.assertIn(p["text"], SG_BODY)
+            self.assertLessEqual(len(p["text"]), cg.PASSAGE_LIMIT)
+            self.assertRegex(p["text"], r"[.!?a-z]$")
+        payload = cg.prompt_payload(SG_TITLE, SG_BODY)
+        self.assertNotIn("Back to top", str(payload))
+        self.assertEqual(payload["dateline"], {"id": "D", "text": "6 Nov 2026"})
+
+    def test_an_overlong_sentence_splits_at_clause_punctuation(self):
+        clause = "the fixture unit inspected sample equipment at the example base"
+        body = "MINDEF said " + ", ".join([clause] * 12) + "."
+        pack = cg.build_pack(body)
+        self.assertGreater(len(pack["passages"]), 1)
+        for p in pack["passages"]:
+            self.assertTrue(p["split"])
+            self.assertIn(p["text"], body)
+            self.assertLessEqual(len(p["text"]), cg.PASSAGE_LIMIT)
+        self.assertTrue(pack["passages"][0]["text"].endswith(","))
+
+    def test_short_sentences_group_within_a_paragraph_only(self):
+        body = "One fixture line here. Two fixture line here.\nThree fixture line here."
+        texts = [p["text"] for p in cg.build_pack(body)["passages"]]
+        self.assertEqual(texts, ["One fixture line here. Two fixture line here.",
+                                 "Three fixture line here."])
+
+
+class Normalization(unittest.TestCase):
+    def test_closed_map_only(self):
+        self.assertEqual(cg.normalize("delegation’s “X” a b"),
+                         "delegation's \"X\" a b")
+        self.assertEqual(cg.normalize("10 Nov 2026 and Sept 3"), "10 November 2026 and September 3")
+        # A month abbreviation not next to a number, and anything else, is untouched.
+        self.assertEqual(cg.normalize("Nov fixture Dec"), "Nov fixture Dec")
+        self.assertEqual(cg.normalize("Govt Dept"), "Govt Dept")
+
+    def test_typographic_apostrophe_in_a_span_matches(self):
+        c = returned()
+        c["actor"] = span("Examplestan delegation's chief", c["primary_passage_id"])
+        self.assertIsNone(code(c))
+
+
+class PassingClaims(unittest.TestCase):
+    def test_the_fixture_claims_pass(self):
+        for c in (hosted(), agreed(), deploy(), returned()):
+            with self.subTest(sentence=c["sentence"]):
+                self.assertIsNone(code(c))
+
+    def test_relative_date_resolves_from_the_dateline(self):
+        self.assertIsNone(code(hosted()))
+        self.assertIsNone(code(hosted(), sg_record(posted=None)))
+
+    def test_the_dateline_itself_can_carry_the_date(self):
+        c = hosted()
+        c["date"] = span("6 Nov 2026", "D")
+        self.assertIsNone(code(c))
+
+
+class RealSubstitutionsStillHold(unittest.TestCase):
+    def test_month_substitution_october_vs_nov(self):
+        c = deploy("MINDEF announced 2,000 personnel of the Fixture Navy will deploy for "
+                   "Exercise Sample Tide from 10 to 14 October 2026.")
+        self.assertEqual(code(c), "daily_quantity_or_date_unsupported")
+
+    def test_wrong_day(self):
+        self.assertEqual(code(hosted(hosted()["sentence"].replace("6 November", "7 November"))),
+                         "daily_quantity_or_date_unsupported")
+        self.assertEqual(code(deploy(deploy()["sentence"].replace("10 to 14", "11 to 14"))),
+                         "daily_quantity_or_date_unsupported")
+
+    def test_different_name(self):
+        self.assertEqual(code(hosted(hosted()["sentence"].replace("Sample Visitor",
+                                                                   "Other Visitor"))),
+                         "daily_name_or_office_unsupported")
+
+    def test_completed_over_has_returned(self):
+        c = returned("According to MINDEF, Colonel Fixture Aide completed the visit to "
+                     "Examplestan.")
+        self.assertEqual(code(c), "daily_claim_status_unsupported")
+        c["action"] = span("completed", c["primary_passage_id"])
+        self.assertEqual(code(c), "daily_slot_span_unverified")
+
+    def test_number_changed(self):
+        changed = deploy(deploy()["sentence"].replace("2,000", "20,000"))
+        self.assertEqual(code(changed), "daily_quantity_or_date_unsupported")
+        self.assertEqual(code(deploy(quantity="20,000 personnel")), "daily_slot_span_unverified")
+
+    def test_planned_reported_as_done(self):
+        c = deploy("MINDEF said 2,000 personnel of the Fixture Navy deployed for Exercise "
+                   "Sample Tide from 10 to 14 November 2026.")
+        self.assertEqual(code(c), "daily_claim_status_unsupported")
+
+    def test_relative_date_disagreement_or_absence_holds(self):
+        self.assertEqual(code(hosted(), sg_record(posted="2026-11-07")),
+                         "daily_relative_date_unresolved")
+        no_dateline = SG_BODY[len("6 Nov 2026 "):]
+        c = hosted()
+        self.assertEqual(code(c, sg_record(body=no_dateline, posted=None)),
+                         "daily_relative_date_unresolved")
+        self.assertIsNone(code(c, sg_record(body=no_dateline)))
+        today = hosted("MINDEF said Dr Fixture Host hosted the Examplestan Defence "
+                       "Minister, Mr Sample Visitor, today.")
+        self.assertEqual(code(today), "daily_relative_date_unresolved")
+
+    def test_cross_passage_relation_holds(self):
+        c = agreed()
+        c["participants"] = [span("Mr Sample Visitor", pid_of("at the Fixture Ministry today"))]
+        self.assertEqual(code(c), "daily_cross_passage_relation")
+        c = deploy()
+        c["date"] = span("6 Nov 2026", "D")
+        self.assertEqual(code(c), "daily_quantity_or_date_unsupported")
+
+    def test_captions_support_names_only(self):
+        cap = pid_of("Ministry Complex")
+        c = hosted()
+        c["primary_passage_id"] = cap
+        self.assertEqual(code(c), "daily_slot_span_unverified")
+        c = hosted("MINDEF said Dr Fixture Host hosted the Examplestan Defence Minister, "
+                   "Mr Sample Visitor, at the Fixture Ministry Complex on 6 November 2026.")
+        self.assertEqual(code(c), "daily_name_or_office_unsupported")
+        c["short_names"] = [span("Fixture Ministry Complex", cap)]
+        self.assertIsNone(code(c))
+        c["place"] = [span("Fixture Ministry Complex", cap)]
+        self.assertEqual(code(c), "daily_cross_passage_relation")
+
+    def test_boilerplate_supports_nothing(self):
+        c = hosted()
+        c["short_names"] = [span("More Resources", pid_of("More Resources"))]
+        self.assertEqual(code(c), "daily_slot_span_unverified")
+
+    def test_long_span_holds(self):
+        c = agreed()
+        c["action"] = span("The two ministers discussed regional security and agreed to "
+                           "deepen cooperation between the", c["primary_passage_id"])
+        self.assertEqual(code(c), "daily_slot_span_unverified")
+
+
+class ReusedSentenceChecksAreCalled(unittest.TestCase):
+    def test_excerpt_regression_holds(self):
+        c = agreed("According to MINDEF, the two ministers discussed regional security and "
+                   "agreed to deepen cooperation between the armed forces.")
+        self.assertEqual(code(c), "daily_original_excerpt_prohibited")
+
+    def test_whole_original_sentence_holds(self):
+        body = SG_BODY.replace("More Resources", "The fixture talks ended on a cordial note.\nMore Resources")
+        p = pid_of("cordial note", body)
+        c = claim("According to MINDEF, the fixture talks ended on a cordial note.",
+                  "completed", "The fixture talks", "ended on a cordial note", p)
+        rec = sg_record(body=body)
+        try:
+            cg.verify_claim(c, cg.build_pack(body), rec, d.source_for(SG))
+        except d.IntakeHold as exc:
+            self.assertEqual(str(exc), "daily_original_sentence_prohibited")
+        else:
+            self.fail("whole sentence passed")
+
+    def test_attribution_and_word_limits(self):
+        self.assertEqual(code(agreed("The two ministers agreed to deepen cooperation between "
+                                     "their armed forces.")), "daily_attribution_missing")
+        long = agreed("According to MINDEF, the two ministers agreed to deepen cooperation "
+                      + "between their armed forces " * 10 + "again.")
+        self.assertEqual(code(long), "daily_explanation_word_limit")
+
+    def test_ninety_one_words_hold_in_the_quality_adapter(self):
+        rd = cg.select(sg_record(), reading([hosted(), agreed()]))
+        rd["summary_english"] = rd["summary_english"] + " word" * 70
+        with self.assertRaises(d.IntakeHold):
+            cg.claims_quality(sg_record(), rd)
+
+
+class Selection(unittest.TestCase):
+    def test_lede_then_a_complementary_second_claim(self):
+        bad = hosted(hosted()["sentence"].replace("Sample Visitor", "Other Visitor"))
+        rd = cg.select(sg_record(), reading([bad, hosted(), hosted(), agreed(), deploy()]))
+        self.assertEqual([f["sentence"] for f in rd["facts"]],
+                         [hosted()["sentence"], agreed()["sentence"]])
+        self.assertEqual(rd["summary_english"], hosted()["sentence"] + " " + agreed()["sentence"])
+        self.assertIs(rd["is_significant"], False)
+        digest = cg.claims_quality(sg_record(), rd)
+        self.assertRegex(digest, r"^[0-9a-f]{64}$")
+
+    def test_three_of_six_proposed_is_capped_at_five_candidates(self):
+        bad = agreed("The two ministers agreed to deepen cooperation.")
+        claims = [bad, bad, bad, bad, bad, hosted()]
+        with self.assertRaises(d.ClaimHold) as caught:
+            cg.select(sg_record(), reading(claims))
+        self.assertEqual(str(caught.exception), "daily_insufficient_passing_claims")
+        self.assertEqual(caught.exception.claim_holds,
+                         [{"claim_id": "C%d" % i, "code": "daily_attribution_missing"}
+                          for i in range(1, 6)])
+        self.assertEqual(caught.exception.prompt_version, SG_V8)
+
+    def test_hold_codes_carry_no_text(self):
+        with self.assertRaises(d.ClaimHold) as caught:
+            cg.select(sg_record(), reading([hosted(), hosted()]))
+        for h in caught.exception.claim_holds:
+            self.assertEqual(set(h), {"claim_id", "code"})
+
+    def test_tampered_selection_is_refused_by_the_quality_adapter(self):
+        rd = cg.select(sg_record(), reading([hosted(), agreed()]))
+        bad = copy.deepcopy(rd)
+        bad["selected_claims"][1]["sentence"] = "According to MINDEF, the talks ended."
+        with self.assertRaises(d.IntakeHold):
+            cg.claims_quality(sg_record(), bad)
+        bad = copy.deepcopy(rd)
+        bad["facts"][1]["sentence"] = agreed("According to MINDEF, the two ministers agreed "
+                                             "to deepen cooperation.")["sentence"]
+        with self.assertRaises(d.IntakeHold):
+            cg.claims_quality(sg_record(), bad)
+
+
+class ContractParsing(unittest.TestCase):
+    def test_structure_is_exact(self):
+        cats = d.profile_for_source(SG).categories
+        good = {"categories": ["military_diplomacy"], "claims": [hosted(), agreed()]}
+        claims, categories = cg.parse_claims(good, cats)
+        self.assertEqual([c["claim_id"] for c in claims], ["C1", "C2"])
+        for bad in ({**good, "flag": False}, {**good, "claims": [hosted()]},
+                    {**good, "claims": [hosted()] * 6}, {**good, "categories": ["nope"]},
+                    {**good, "claims": [dict(hosted(), extra=1), agreed()]},
+                    {**good, "claims": [dict(hosted(), actor="Dr Fixture Host"), agreed()]}):
+            with self.assertRaises(ValueError):
+                cg.parse_claims(bad, cats)
+
+
+USCC_BODY = ("The USCC delegation visited Sample City from 3 to 5 Nov 2026 to meet "
+             "fixture officials.\n\n"
+             "The Commission will hold a public hearing on fixture supply chains on "
+             "12 Dec 2026.")
+
+
+class Uscc(unittest.TestCase):
+    def record(self):
+        return {"source_family": US, "source_identity": "synthetic-us", "title": "Synthetic",
+                "body": USCC_BODY, "content_sha256": "e" * 64,
+                "publisher_posted_date": "2026-11-06"}
+
+    def claims(self):
+        pack = cg.build_pack(USCC_BODY)
+        p1, p2 = pack["passages"][0]["id"], pack["passages"][1]["id"]
+        return [
+            claim("The USCC delegation visited Sample City from 3 to 5 November 2026.",
+                  "completed", "The USCC delegation", "visited Sample City", p1,
+                  date=span("from 3 to 5 Nov 2026", p1), place=[span("Sample City", p1)]),
+            claim("According to the USCC, it will hold a public hearing on fixture supply "
+                  "chains on 12 December 2026.", "planned", "The Commission",
+                  "will hold a public hearing", p2, date=span("12 Dec 2026", p2)),
+        ]
+
+    def test_uscc_claims_pass_and_digest(self):
+        rd = cg.select(self.record(), reading(self.claims(), family=US, version=US_V3,
+                                              categories=("commission_activity",)))
+        self.assertRegex(cg.claims_quality(self.record(), rd), r"^[0-9a-f]{64}$")
+
+    def test_v3_prompt_has_no_flag_invitation(self):
+        from analysis import uscc_daily_prompts as prompts
+        text = prompts.claims_analysis_messages("Synthetic", USCC_BODY)[0]["content"]
+        self.assertNotIn("Flag only substantive", text)
+        self.assertNotIn("flag_reason", text)
+        self.assertIn("There is no flag in this contract", text)
+        self.assertIn("exact abbreviation USCC", text)
+        from processing.screening import profile_for_source
+        profile = profile_for_source(US)
+        self.assertTrue(profile.claims_contract)
+        self.assertEqual(profile.prompt_version + "+" + profile.analysis_prompt_version, US_V3)
+
+
+class AdmissionCompatibility(unittest.TestCase):
+    def test_every_released_version_is_still_admitted(self):
+        sg = tuple("sg-relevance-v2+sg-analysis-v%d" % n for n in range(2, 9))
+        us = tuple("us-uscc-relevance-v1+us-uscc-analysis-v%d" % n for n in (3, 2, 1))
+        self.assertEqual(d.allowed_prompt_versions(SG), sg)
+        self.assertEqual(d.allowed_prompt_versions(US), us)
+        self.assertEqual(d.source_for(SG).quality_version, "ipr-claims-v2")
+        self.assertEqual(d.source_for(US).quality_version, "ipr-claims-v2")
+        for family in ("ph_afp_articles", "jp_jcg_press_en", "id_kemhan_news"):
+            self.assertEqual(d.source_for(family).quality_version, "ph-quality-v1")
+
+    def test_a_legacy_shaped_reading_gets_the_unchanged_verifier(self):
+        from processing.claim_grounding import claims_quality
+        self.assertEqual(d.source_for(SG).quality, "processing.claim_grounding:claims_quality")
+        # No selected_claims: the call is english_official_quality's, exactly.
+        rd = {"passed_relevance": False}
+        with self.assertRaises(d.IntakeHold) as a:
+            claims_quality(sg_record(), rd)
+        with self.assertRaises(d.IntakeHold) as b:
+            d.english_official_quality(sg_record(), rd)
+        self.assertEqual(str(a.exception), str(b.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()
