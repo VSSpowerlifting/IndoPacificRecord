@@ -161,11 +161,15 @@ workflow and dependency changes invalidate affected qualification. Never run
 untrusted PR code with production secrets to manufacture a receipt.
 
 **Implementation:** Daily's `scripts/code_qualification.py` verifies trusted full
-main-push run/job evidence, equivalent immutable inputs and the resolved runtime before
-omitting the development suite. Any unavailable or mismatched evidence retains
-the full-suite fallback. All actual-snapshot runtime and delivery gates remain.
+main-push run/job evidence, equivalent execution inputs and the declared
+environment pins (runner image major, Python, requirements, Playwright and its
+Chromium revision) before omitting the development suite. `pla_watch.db`,
+`output/**` and `.github/state/**` are data, gated by the fresh-render validator
+and full-route page-budget check before Daily commits. Any unavailable or
+mismatched evidence retains the full-suite fallback. All actual-snapshot runtime
+and delivery gates remain.
 See [the publishing guidance](../ARCHITECTURE_AND_PUBLISHING.md#2a-mandatory-all-desk-structure--30-october-2026)
-for the trust boundary and narrow mutable-data classification. The CI contract is described in
+for the trust boundary and data/documentation classification. The CI contract is described in
 [the acceptance policy](../engineering/CI_AND_DESK_ACCEPTANCE_2026-10-18.md).
 
 Tests use isolated databases and frozen source fixtures. Production checks
