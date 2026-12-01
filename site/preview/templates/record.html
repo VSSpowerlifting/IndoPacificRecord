@@ -203,6 +203,21 @@
     <a href="{{ record.url }}" rel="noopener nofollow">official page</a>.</p>
     <p class="meta">{{ record.vietnam.attribution_text }}{% if record.vietnam.license_terms %} — {{ record.vietnam.license_terms }}{% endif %}</p>
   </section>
+  {% elif record.china_text_withheld %}
+  <section class="record-section" aria-labelledby="record-text" data-china-text-withheld>
+    <div class="layer-head"><span class="evidence evidence--record">Source record</span>
+      <h2 id="record-text">Source text</h2></div>
+    {# core.china_public_projection. Not a capture failure, and no claim of
+       private custody: the page states only what it does not reproduce and
+       the publisher notice it follows. #}
+    <p class="record-lead">The publisher's text is not reproduced on this page.
+    {{ record.china_text_withheld }} Read it on the
+    <a href="{{ record.url }}" rel="noopener nofollow">official page</a>.</p>
+    {% if record.title_english or record.summary_english %}
+    <p class="meta">Any English headline or summary on this page is IPR machine output,
+    not the publisher's text.</p>
+    {% endif %}
+  </section>
   {% elif record.source_slug == 'sg_mindef_releases' %}
   <section class="record-section" aria-labelledby="record-text">
     <div class="layer-head"><span class="evidence evidence--record">Source record</span>
