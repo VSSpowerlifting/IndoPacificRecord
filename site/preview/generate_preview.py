@@ -2685,7 +2685,9 @@ def strip_flow_indentation(page):
 INDEX_SUPPORT_STYLESHEETS = {"indonesia": "indonesia-shell.css",
                              "korea": "korea-shell.css",
                              "philippines": "support.css",
-                             "us-indopacific": "support.css"}
+                             "us-indopacific": "support.css",
+                             "japan": "support.css",
+                             "vietnam": "support.css"}
 
 
 def render_official_link_index(env, desk, rows, **ctx):
@@ -3612,15 +3614,15 @@ def build(out_dir: Path, title: str, db_path: Path,
         ])
         source_options = sorted({(r["source_slug"], r["source_name"]) for r in references})
         languages = sorted({r["language"] for r in references})
-        # Indonesia and Korea desk pages list only the newest
-        # DESK_LINK_LIMIT admitted official links; the full admitted set is
+        # Indonesia, Korea, Japan and Vietnam desk pages list only the newest
+        # official_link_index.desk_limit() admitted links; the full set is
         # carried by the hub and month routes written below. Archive groups
         # and archive-research-index.json keep every row.
         desk_regional_links = regional_official_links
         desk_korea_auto_links = (korea_auto_official_rows
                                  if desk.slug == "korea" else [])
         index_rows = None
-        if desk.slug in ("indonesia", "philippines"):
+        if desk.slug in ("indonesia", "philippines", "japan", "vietnam"):
             index_rows = regional_official_links
         elif desk.slug == "korea" and not review_korea:
             index_rows = korea_auto_official_rows
@@ -3632,9 +3634,11 @@ def build(out_dir: Path, title: str, db_path: Path,
             index_rows = official_link_index_mod.merge_groups(
                 desk.slug, (uscc_links, treasury_links, bis_links))
         official_link_index = official_link_index_mod.desk_context(desk.slug, index_rows)
-        if official_link_index and desk.slug in ("indonesia", "korea"):
+        if official_link_index and desk.slug in ("indonesia", "korea",
+                                                 "japan", "vietnam"):
+            # Japan and Vietnam list the newest DESK_LINK_LIMITS rows.
             shown = official_link_index_mod.latest(desk.slug, index_rows)
-            if desk.slug == "indonesia":
+            if desk.slug != "korea":
                 desk_regional_links = shown
             else:
                 desk_korea_auto_links = shown
@@ -3654,7 +3658,7 @@ def build(out_dir: Path, title: str, db_path: Path,
                              regional_official_links=desk_regional_links,
                              official_link_index=official_link_index,
                              daily_machine_records=daily_machine_records,
-                             vietnam_records=vietnam_records[:20],
+                             vietnam_records=vietnam_records,
                              vietnam_explained=vietnam_explained,
                              us_pacom_official_links=us_pacom_links,
                              uscc_official_links=uscc_links,
@@ -3679,7 +3683,8 @@ def build(out_dir: Path, title: str, db_path: Path,
         if desk.slug in official_link_index_mod.INDEX_DESKS and not (
                 desk.slug == "korea" and review_korea):
             written.extend(write_official_link_index(
-                env, out_dir, desk, index_rows or [], **ctx))
+                env, out_dir, desk, index_rows or [],
+                vietnam_explained=vietnam_explained, **ctx))
 
     # Reproducible original Korean source pages are emitted ONLY when an
     # independently owner-released, exact-text-hash-pinned registry exists.

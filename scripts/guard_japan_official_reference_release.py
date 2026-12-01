@@ -241,6 +241,35 @@ def _reconcile_machine_section(p, admitted) -> list:
     return errors
 
 
+# Admitted MOD news-feed links are a separate metadata service from the fixed
+# reference directories; a live-feed page must say so in every state.
+LIVE_FEED_SEPARATE = "The news-feed official-link metadata service is separate"
+
+
+def held_phrases(live_feed: bool, machine: bool) -> dict:
+    """The hold sentences the desk must carry for what it actually publishes.
+
+    Every state still requires an explicit hold: released JCG machine
+    explanations replace the all-records hold with the JCG original-text hold,
+    and admitted MOD links scope the remaining hold to MOD original text and
+    model use. A page that publishes neither keeps the original sentences.
+    """
+    mapping = {}
+    if machine:
+        mapping["All Japan production records remain held"] = (
+            "Japan Coast Guard original release text remains held")
+    elif live_feed:
+        mapping["All Japan production records remain held"] = (
+            "Japan original-text production records remain held")
+    if live_feed:
+        mapping["Japan remains shadow-only; no production or model use is authorized"] = (
+            "Ministry of Defense original-text and model use remain held")
+    elif machine:
+        mapping["Japan remains shadow-only; no production or model use is authorized"] = (
+            "No Ministry of Defense production or model use is authorized")
+    return mapping
+
+
 def _validate(html: str, db=None):
     errors = []
     p = _JapanLinks()
@@ -257,14 +286,11 @@ def _validate(html: str, db=None):
         if not {"noopener", "noreferrer"} <= rel:
             errors.append("Missing external-link protection: " + url)
     for phrase in REQUIRED_TEXT:
-        if p.has_live_feed:
-            phrase = {
-                "All Japan production records remain held": "Japan original-text production records remain held",
-                "Japan remains shadow-only; no production or model use is authorized":
-                    "The news-feed official-link metadata service is separate; original-text and model use remain held",
-            }.get(phrase, phrase)
+        phrase = held_phrases(p.has_live_feed, bool(p.machine_entries)).get(phrase, phrase)
         if phrase not in html:
             errors.append("Missing Japan release qualification: " + phrase)
+    if p.has_live_feed and LIVE_FEED_SEPARATE not in html:
+        errors.append("Missing Japan release qualification: " + LIVE_FEED_SEPARATE)
     for forbidden in ("state/shadow.db", "text_original", "body_original",
                       'href="archive.html?desk=japan"', "data-reference-list"):
         if forbidden in html:
