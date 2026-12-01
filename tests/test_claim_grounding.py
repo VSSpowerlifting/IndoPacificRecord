@@ -671,6 +671,150 @@ class FailClosedDates(unittest.TestCase):
             "daily_quantity_or_date_unsupported")
 
 
+OTHER = ("The two ministers discussed regional security and agreed to deepen cooperation "
+         "between the armed forces.")
+
+
+def other_claim():
+    return claim("According to MINDEF, the two ministers agreed to deepen cooperation "
+                 "between their armed forces.", "completed", "The two ministers",
+                 "agreed to deepen cooperation", "P2")
+
+
+class RelativeDatesNeverResolve(unittest.TestCase):
+    """Round-3 review of PR #1122 at 1ac3de0286: every positive structure for
+    "today"/"yesterday" was bypassed (gapping, ranges, "with" tails, title-case
+    reporting verbs, the newspaper TODAY). Integration decision: relative-date
+    resolution is removed from ipr-claims-v2. A relative date span always
+    holds, and the dateline D never dates an action stated in another passage.
+    Each case below published end to end at 1ac3de0286."""
+
+    S6 = ("MINDEF said the Fixture Navy conducted Exercise Sample Tide in Fixture Bay on "
+          "6 November 2026.")
+    S5 = S6.replace("6 November", "5 November")
+    BASE = "The Fixture Navy conducted Exercise Sample Tide in Fixture Bay"
+
+    def refused(self, line, sentence, actor, action, word, status="completed", **kw):
+        """Every way the claim can cite its date holds, through cg.select."""
+        body = "6 Nov 2026 " + line + "\n" + OTHER + "\n"
+        rec = sg_record(body=body)
+        for date, expected in ((span(word, "P1"), "daily_relative_date_unresolved"),
+                               (span("6 Nov 2026", "D"), "daily_cross_passage_relation")):
+            first = claim(sentence, status, actor, action, "P1", date=date, **kw)
+            with self.subTest(line=line, date=date["span"]):
+                with self.assertRaises(d.ClaimHold) as caught:
+                    cg.select(rec, reading([first, other_claim()]))
+                self.assertEqual(caught.exception.claim_holds,
+                                 [{"claim_id": "C1", "code": expected}])
+        undated = claim(sentence, status, actor, action, "P1", date=span(word, "P1"), **kw)
+        with self.subTest(line=line, record="no dateline"):
+            self.assertEqual(code(undated, sg_record(body=line + "\n" + OTHER + "\n")),
+                             "daily_relative_date_unresolved")
+
+    def tide(self, line, word="today", action="conducted Exercise Sample Tide",
+             sentence=None, status="completed"):
+        sentence = sentence or (self.S6 if word.lower() == "today" else self.S5)
+        self.refused(line, sentence, "Fixture Navy", action, word, status=status,
+                     place=[span("Fixture Bay", "P1")])
+
+    def test_a_gapped_second_conjunct_never_dates_the_first(self):
+        for event in ("at Christmas", "at Easter", "at Ramadan", "at Deepavali", "at RIMPAC",
+                      "in the Spring"):
+            for word in ("today", "yesterday"):
+                self.tide(self.BASE + " " + event + " and Exercise Sample Rock " + word + ".",
+                          word)
+        for joint in ("at Christmas; Exercise Sample Rock today.",
+                      "at Christmas, and Exercise Sample Rock today.",
+                      "at Christmas – and Exercise Sample Rock today.",
+                      "(at Easter) and Exercise Sample Rock today.",
+                      "at Easter and the Fixture Army Exercise Sample Rock today."):
+            self.tide(self.BASE + " " + joint)
+
+    def test_a_range_or_a_planned_span_that_swallows_the_conjunct_holds(self):
+        self.tide("The Fixture Navy has conducted Exercise Sample Tide in Fixture Bay from "
+                  "Christmas to today.", action="has conducted Exercise Sample Tide")
+        self.refused("The Fixture Navy will hold Exercise Tide at Christmas and Exercise Rock "
+                     "today.", "MINDEF said the Fixture Navy will hold Exercise Tide on "
+                     "6 November 2026.", "The Fixture Navy",
+                     "will hold Exercise Tide at Christmas and Exercise Rock today", "today",
+                     status="planned")
+
+    def test_a_meeting_with_a_second_party_never_dates_the_first(self):
+        for word, day in (("today", "6"), ("yesterday", "5")):
+            self.refused("Dr Fixture Host met Fixture Minister Alpha at the Fixture Dialogue "
+                         "and Fixture Minister Beta at the Fixture Ministry " + word + ".",
+                         "MINDEF said Dr Fixture Host met Fixture Minister Alpha on " + day
+                         + " November 2026.", "Dr Fixture Host",
+                         "met Fixture Minister Alpha", word)
+
+    def test_a_with_tail_or_a_title_case_reporting_verb_holds(self):
+        for word in ("yesterday", "today"):
+            for tail in (", with Exercise Fixture Rock ", " With Fixture Army Ships Arriving ",
+                         ", and Exercise Fixture Rock in Fixture Sound ",
+                         " with the Fixture Army ", ", with ships arriving ",
+                         ", MINDEF Announced ", " MINDEF Announced ", ", MINDEF ANNOUNCED "):
+                self.tide(self.BASE + tail + word + ".", word)
+        self.tide(self.BASE + ", MINDEF Said Yesterday.", "Yesterday")
+
+    def test_the_word_today_inside_a_name_is_never_a_date(self):
+        for line, word in (("Dr Fixture Host spoke to TODAY at the Fixture Ministry.", "TODAY"),
+                           ("Dr Fixture Host spoke to Navy Today at the Fixture Ministry.",
+                            "Today"),
+                           ("Dr Fixture Host spoke to Today's Navy at the Fixture Ministry.",
+                            "Today's")):
+            self.refused(line, "MINDEF said Dr Fixture Host spoke at the Fixture Ministry on "
+                         "6 November 2026.", "Dr Fixture Host", "spoke to", word)
+
+    def test_even_a_plain_single_clause_relative_date_holds(self):
+        # Integration decision on PR #1122: resolution is deferred until a
+        # structural parser or a human-reviewed path exists, as in legacy.
+        for word in ("today", "yesterday"):
+            self.tide(self.BASE + " " + word + ".", word)
+
+
+class YearsAndBareNumbers(unittest.TestCase):
+    """Round-3 review: a bare quantity span covered a set-apart day, and a
+    month-first date with an uncommaed year compared no year."""
+
+    def check(self, source, sentence, quantities, date="14 Nov 2026"):
+        body = "6 Nov 2026 " + source + "\n" + OTHER + "\n"
+        c = claim(sentence, "planned", "The Fixture Navy", "will deploy", "P1",
+                  date=span(date, "P1"), quantities=[span(q, "P1") for q in quantities])
+        return code(c, sg_record(body=body))
+
+    def test_a_bare_number_quantity_never_covers_a_day(self):
+        for month in ("Nov", "November"):
+            source = ("The Fixture Navy will deploy 4 ships for Exercise Sample Tide from 14 "
+                      + month + " 2026.")
+            for when, quantities in (("in November 2026, starting on the 4", ["4"]),
+                                     ("in November 2026, starting on the 4", ["4 ships", "4"]),
+                                     ("in Nov 2026, starting on the 4", ["4 ships", "4"]),
+                                     ("in November 2026, from the 4th", ["4 ships", "4"]),
+                                     ("from the 4, in November 2026", ["4 ships", "4"])):
+                sentence = ("MINDEF said the Fixture Navy will deploy 4 ships for the exercise "
+                            + when + ".")
+                with self.subTest(month=month, when=when, quantities=quantities):
+                    self.assertEqual(self.check(source, sentence, quantities,
+                                                date="14 %s 2026" % month),
+                                     "daily_quantity_or_date_unsupported")
+
+    def test_a_substituted_year_after_a_month_first_date_holds(self):
+        source = ("The Fixture Navy will deploy 4 ships for the 2025 edition of Exercise "
+                  "Sample Tide from 14 Nov 2026.")
+        base = ("MINDEF said 4 ships of the navy will deploy for the exercise's 2025 edition "
+                "from ")
+        quantities = ["4 ships", "2025 edition"]
+        for when in ("November 14 2025", "Nov 14 2025", "November 14, 2025",
+                     "14 November 2025", "November 2025", "Nov 14 2025 onwards"):
+            with self.subTest(when=when):
+                self.assertEqual(self.check(source, base + when + ".", quantities),
+                                 "daily_quantity_or_date_unsupported")
+        for when in ("November 14 2026", "Nov 14 2026", "November 14, 2026",
+                     "14 November 2026"):
+            with self.subTest(right=when):
+                self.assertIsNone(self.check(source, base + when + ".", quantities))
+
+
 class ReusedSentenceChecksAreCalled(unittest.TestCase):
     def test_excerpt_regression_holds(self):
         c = agreed("According to MINDEF, the two ministers discussed regional security and "
