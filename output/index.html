@@ -187,12 +187,12 @@
   <div class="wrap home-finder">
     <div class="home-finder-heading">
       <h2>Search the record</h2>
-      <p class="home-open-note">2,530 records. <a href="archive.html?scope=all">Browse all records</a></p>
+      <p class="home-open-note" id="home-search-scope">2,530 records. Search reads titles only. It also covers Briefs and everything else the Archive lists, including links to official pages and the sources Briefs cite. <a href="archive.html?scope=all">Browse all records</a></p>
     </div>
     <form action="archive.html" method="get" class="home-search" role="search">
-      <input type="hidden" name="scope" value="all">
-      <label for="home-q">Search titles in English or the original language</label>
-      <div class="home-search-row"><input id="home-q" type="search" name="q" autocomplete="off"><button class="btn btn--primary" type="submit">Search</button></div>
+      <input type="hidden" name="scope" value="published">
+      <label for="home-q">Search titles of records and Briefs, in English or the original language</label>
+      <div class="home-search-row"><input id="home-q" type="search" name="q" autocomplete="off" aria-describedby="home-search-scope"><button class="btn btn--primary" type="submit">Search</button></div>
     </form>
   </div>
   <div class="home-photo-credit" id="home-photo-credit">

@@ -446,7 +446,9 @@ class ResolvedEnvironment(unittest.TestCase):
             self.assertNotEqual(original, self.identity())
         with patch.dict(os.environ, {"ImageOS": "ubuntu22"}):
             self.assertNotEqual(original, self.identity())
-        with patch.object(q.sys, "version_info", (3, 13, 0, "final", 0)):
+        # Any other Python minor version, whichever interpreter runs the test.
+        other = (sys.version_info[0], sys.version_info[1] + 1, 0, "final", 0)
+        with patch.object(q.sys, "version_info", other):
             self.assertNotEqual(original, self.identity())
         self.playwright = "1.60.0"
         self.assertNotEqual(original, self.identity())
