@@ -18,14 +18,19 @@ while nobody is looking at it. A paused record is out of the automatic queue
 and into manual review, and `resume()` puts it straight back. Nothing about the
 document has been decided.
 
-**terminal** — a deterministic condition in the content itself. Only two ways
-in, and both are statements about what the document *is*:
+**terminal** — a deterministic condition in the content itself. Two content
+verdicts lead in, and both are statements about what the document *is*:
 
   * `unsupported_media_only` — the adapter found its body container, found
     media in it, and found no prose. A photo set has no text to translate, and
     that will be true on every future run.
   * `no_usable_prose` — an explicit classification by a caller that has
     confirmed the same.
+
+A third reason is about the record rather than the document:
+`superseded_by_fuller_copy` marks an unanalyzed China legacy stub whose full
+text a later run stored under another record. That fuller record is the one
+queued for processing; the stub row is kept, never deleted.
 
 **Exhausting the retry budget can never produce a terminal state.** That was
 the defect in the first version of this module: a fifth transient failure —
@@ -86,7 +91,13 @@ CONTENT_VERDICTS = (MEDIA_ONLY, NO_USABLE_PROSE)
 #: Every reason this module can record, grouped by the state it belongs to.
 #: A reason outside this set is a bug, not a new category — a free-text reason
 #: is how a taxonomy quietly stops meaning anything.
-TERMINAL_REASONS = ("unsupported_media_only", "no_usable_prose")
+#: `superseded_by_fuller_copy` is the one terminal reason that is not an
+#: adapter verdict: the record is an unanalyzed stub (title or a truncated
+#: body) of a document stored in full under another record by a later run.
+#: Only `storage.db.dequeue_superseded_stub` writes it, after that fuller copy
+#: was inserted; the stub row itself is kept (processing.deduplicator).
+TERMINAL_REASONS = ("unsupported_media_only", "no_usable_prose",
+                    "superseded_by_fuller_copy")
 PAUSED_REASONS = ("retry_budget_exhausted",)
 RETRIABLE_REASONS = ("transient_failure", "analysis_failed",
                      "analysis_incomplete", "empty_body_unconfirmed")

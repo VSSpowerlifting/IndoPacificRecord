@@ -20,11 +20,25 @@ from processing.dedup import (DedupDecision, DedupResult,
 logger = logging.getLogger(__name__)
 
 
+#: China legacy sources whose base-window items are also checked against
+#: stored rows across runs (rule 4 in `set_aside_stored_duplicates`). Korea MND
+#: and every other desk's source are deliberately absent.
+CHINA_LEGACY_CROSS_RUN_SLUGS = frozenset({
+    "pla_daily", "china_mil_online", "mod_china", "xinhua_mil",
+    "global_times_mil"})
+
+#: A stored body shorter than this many characters is a stub.
+STUB_BODY_CHARS = 200
+
+
 def set_aside_stored_duplicates(articles: list[dict], catchup_slugs,
                                 *, url_lookup=None,
                                 stored_titles_lookup=None,
                                 base_window_start=None,
-                                retired_through_lookup=None) -> list[dict]:
+                                retired_through_lookup=None,
+                                cross_run_slugs=(),
+                                stored_rows_lookup=None,
+                                stub_supersessions=None) -> list[dict]:
     """
     Remove already-stored items from a catch-up source's batch BEFORE the
     batch-local title dedup (`processing.dedup.dedup_articles`) sees it.
@@ -69,7 +83,10 @@ def set_aside_stored_duplicates(articles: list[dict], catchup_slugs,
          authority never sets an item aside, so a stored Xinhua or Global
          Times row cannot keep a PLA Daily or China Military Online copy
          out. The date is required: a same-title item on another date is a
-         different item.
+         different item. Exception, for sources in `cross_run_slugs` only:
+         the stub tie-break described under rule 4 applies here too, so a
+         full text the catch-up window reaches is not set aside behind a
+         stored same-tier stub. Rule 3 still applies to such an item.
       3. Retirement deletes the `articles` row and the ledger
          (`retired_article_urls`) keeps neither title nor publication date,
          so a retired original whose URL is no longer listed cannot be
@@ -85,8 +102,9 @@ def set_aside_stored_duplicates(articles: list[dict], catchup_slugs,
     unchanged (the same list object), so it is deduplicated exactly as
     before the catch-up window. A catch-up-only item is not stored when a
     copy of it of equal or higher authority, with the same normalized title
-    and date, is stored, retired, or listed in the same batch, nor when its
-    date is on or before a retirement date. It does NOT de-duplicate across
+    and date, is stored, retired, or listed in the same batch (except a
+    stored same-tier unanalyzed stub of a `cross_run_slugs` source, rule 4),
+    nor when its date is on or before a retirement date. It does NOT de-duplicate across
     runs in general: a stored copy of LOWER authority (e.g. Xinhua stored a
     day before PLA Daily lists the same item) does not set the
     higher-authority item aside, and articles from sources not in
@@ -94,12 +112,48 @@ def set_aside_stored_duplicates(articles: list[dict], catchup_slugs,
     stored, as they were before the catch-up window. Stored rows are never
     deleted or replaced here.
 
-    Only catch-up-only items are ever removed; stored rows of every source
-    are read for the comparison. Every other article passes through in its
-    original order.
+    Rules 1-3 remove only catch-up-only items; stored rows of every source
+    are read for the comparison.
+
+      4. Cross-run rule (phase 1, December 2026). Rule 2 is extended to every
+         item from a source in `cross_run_slugs` (the pipeline passes
+         `CHINA_LEGACY_CROSS_RUN_SLUGS`) that rules 1-3 do not cover, i.e.
+         base-window items included: an item with a new URL (`url_lookup`
+         false) whose normalized title AND date match a STORED article of
+         authority at least its own is set aside. Observed pair this closes:
+         6143 (PLA Daily, stored) / 6193 (Xinhua, stored by the next run).
+         A strictly higher-tier newcomer (5533 PLA Daily / 5559 MOD China)
+         is still stored. Known-URL base-window items pass through untouched
+         (`deduplicate()` drops them, as before), batch items hold no keys
+         for this rule (batch title dedup handles them) and rule 3 is not
+         applied to them. So the "both stored" statement above no longer
+         holds for these five sources when the stored copy's authority is
+         at least the newcomer's.
+
+         Stub tie-break (6923 / 6924 shape: a 68-character PLA Daily stub,
+         then the 1,755-character full text the same day): if EVERY stored
+         match of authority at least the newcomer's is an unanalyzed stub of
+         the SAME authority tier -- body under STUB_BODY_CHARS characters or
+         under half the newcomer's body, the newcomer's body at least
+         STUB_BODY_CHARS, the match not a Global Times row and the newcomer
+         not `text_held` (a deliberately withheld body is not a stub) -- the
+         newcomer is kept, and (stub id, newcomer URL) pairs are appended to
+         `stub_supersessions`. A stored match of HIGHER authority is never a
+         stub for this purpose, so a lower-tier repost cannot take a MOD
+         China (or PLA Daily) record out of analysis; it is set aside as
+         above. The same tie-break applies to rule 2 for catch-up-only items
+         of these sources (the shape crossing a day boundary); there a
+         rule-1 batch item blocks it unless its URL is the stub itself.
+         Nothing is written here: `apply_stub_supersessions()` dequeues a
+         stub only after its newcomer was actually inserted.
+
+    Stored rows are never deleted or replaced. Every article not removed
+    passes through in its original order, and a batch from which nothing is
+    removed is returned as the same list object.
     """
     slugs = set(catchup_slugs or ())
-    if not slugs or not any(a.get("source_slug") in slugs for a in articles):
+    cross = set(cross_run_slugs or ())
+    if not any(a.get("source_slug") in slugs | cross for a in articles):
         return articles
     url_lookup = db.url_exists if url_lookup is None else url_lookup
     stored_titles_lookup = (db.get_stored_titles_for_dates
@@ -148,6 +202,10 @@ def set_aside_stored_duplicates(articles: list[dict], catchup_slugs,
     stored_title = {
         p for p, key in title_keys.items()
         if key in held and held[key] >= authority_priority(articles[p])}
+    stub_rescued = _rescue_catchup_stub_matches(
+        articles, stored_title, title_keys, known_url, cross, key_of,
+        stored_rows_lookup)
+    stored_title -= set(stub_rescued)
 
     retirement_held: set[int] = set()
     pending = {p: d for p, d in catchup_only.items() if p not in stored_title}
@@ -163,16 +221,184 @@ def set_aside_stored_duplicates(articles: list[dict], catchup_slugs,
             through = "9999-12-31"
         if through is not None:
             retirement_held = {p for p, d in pending.items() if d <= through}
+    # A rescued item that rule 3 holds supersedes nothing.
+    _record_supersessions(
+        stub_supersessions,
+        [(p, rows) for p, rows in stub_rescued.items()
+         if p not in retirement_held], articles)
 
-    if not known_url and not stored_title and not retirement_held:
+    cross_run = _cross_run_set_aside(
+        articles, cross, slugs, base_window_start, key_of, url_lookup,
+        stored_rows_lookup, stub_supersessions)
+
+    if not known_url and not stored_title and not retirement_held \
+            and not cross_run:
         return articles
     logger.info(
         "Catch-up set-aside: %d already-stored URL(s), %d same-title "
         "same-date copy(ies) of stored articles of equal or higher authority, "
         "%d catch-up-only item(s) held on or before the latest retirement "
-        "date", len(known_url), len(stored_title), len(retirement_held))
-    removed = known_url | stored_title | retirement_held
+        "date; cross-run: %d base-window China legacy copy(ies) of stored "
+        "articles of equal or higher authority", len(known_url),
+        len(stored_title), len(retirement_held), len(cross_run))
+    removed = known_url | stored_title | retirement_held | cross_run
     return [a for p, a in enumerate(articles) if p not in removed]
+
+
+def _is_superseded_stub(row, article) -> bool:
+    """
+    True when stored `row` is an unanalyzed stub of `article` of the SAME
+    governed authority tier (stub tie-break, rules 2 and 4). A stored row of
+    higher authority is never superseded by a lower-tier copy, however short
+    it is: authority decides first, as in `processing.dedup`.
+    """
+    if row.get("analyzed_at") is not None:
+        return False
+    if authority_priority({"source_slug": row.get("slug") or ""}) \
+            != authority_priority(article):
+        return False
+    if row.get("slug") == "global_times_mil" or article.get("text_held"):
+        return False
+    new_len = len(article.get("text_original") or "")
+    stored_len = int(row.get("body_len") or 0)
+    if new_len < STUB_BODY_CHARS:
+        return False
+    return stored_len < STUB_BODY_CHARS or stored_len * 2 < new_len
+
+
+def _stored_rows_by_key(dates, key_of, stored_rows_lookup) -> dict:
+    """Stored rows on `dates`, grouped by (title hash, date)."""
+    lookup = (db.get_stored_title_rows_for_dates if stored_rows_lookup is None
+              else stored_rows_lookup)
+    by_key: dict[tuple[str, str], list[dict]] = {}
+    for row in lookup(set(dates)):
+        key = key_of({"title_original": row.get("title"),
+                      "published_date": row.get("published")})
+        if key:
+            by_key.setdefault(key, []).append(row)
+    return by_key
+
+
+def _record_supersessions(stub_supersessions, rescued, articles) -> None:
+    """Append (stub id, newcomer URL) pairs, once each, for kept newcomers."""
+    for position, rows in rescued:
+        article = articles[position]
+        pairs = [(r["id"], article["url"]) for r in rows]
+        if stub_supersessions is not None:
+            stub_supersessions.extend(
+                pair for pair in pairs if pair not in stub_supersessions)
+        logger.info("Cross-run dedup: %s supersedes stored stub(s) %s",
+                    article["url"], ", ".join(str(r["id"]) for r in rows))
+
+
+def _rescue_catchup_stub_matches(articles, stored_title, title_keys,
+                                 known_url, cross, key_of,
+                                 stored_rows_lookup) -> dict:
+    """
+    Rule 2's stub tie-break for catch-up-only China legacy items: the
+    positions in `stored_title` (from a source in `cross`) whose every
+    equal-or-higher-authority holder is a stored unanalyzed stub of the same
+    tier (`_is_superseded_stub`), mapped to those stub rows. Without it a
+    full text first reached only through the catch-up window (the 6923 /
+    6924 shape crossing a day boundary) would be set aside behind its stub.
+
+    A rule-1 batch item holding the same key blocks the rescue unless its
+    URL is one of the stub rows (the catch-up window re-listing the stub
+    itself); a retired URL has no row, so it blocks (fail closed). Reads
+    stored rows only when such a position exists.
+    """
+    positions = [p for p in stored_title
+                 if articles[p].get("source_slug") in cross]
+    if not positions:
+        return {}
+    by_key = _stored_rows_by_key({title_keys[p][1] for p in positions},
+                                 key_of, stored_rows_lookup)
+    rescued: dict[int, list[dict]] = {}
+    for position in positions:
+        article = articles[position]
+        key = title_keys[position]
+        authority = authority_priority(article)
+        matches = [r for r in by_key.get(key, ())
+                   if r.get("url") != article.get("url")
+                   and authority_priority({"source_slug": r.get("slug") or ""})
+                   >= authority]
+        if not matches or not all(_is_superseded_stub(r, article)
+                                  for r in matches):
+            continue
+        stub_urls = {r.get("url") for r in matches}
+        blocked = any(
+            key_of(articles[k]) == key
+            and authority_priority(articles[k]) >= authority
+            and articles[k].get("url") not in stub_urls
+            for k in known_url)
+        if not blocked:
+            rescued[position] = matches
+    return rescued
+
+
+def _cross_run_set_aside(articles, cross, catchup_slugs, base_window_start,
+                         key_of, url_lookup, stored_rows_lookup,
+                         stub_supersessions) -> set:
+    """Positions rule 4 sets aside; records stub supersessions."""
+    if not cross:
+        return set()
+    candidates: dict[int, tuple[str, str]] = {}
+    for position, article in enumerate(articles):
+        if article.get("source_slug") not in cross:
+            continue
+        if catchup_only_date(article, catchup_slugs, base_window_start):
+            continue                      # rules 1-3 already decided it
+        key = key_of(article)
+        if key and not url_lookup(article["url"]):
+            candidates[position] = key
+    if not candidates:
+        return set()
+    by_key = _stored_rows_by_key({d for _, d in candidates.values()},
+                                 key_of, stored_rows_lookup)
+
+    removed: set[int] = set()
+    for position, key in candidates.items():
+        article = articles[position]
+        authority = authority_priority(article)
+        matches = [r for r in by_key.get(key, ())
+                   if r.get("url") != article.get("url")
+                   and authority_priority({"source_slug": r.get("slug") or ""})
+                   >= authority]
+        if not matches:
+            continue
+        if all(_is_superseded_stub(r, article) for r in matches):
+            _record_supersessions(stub_supersessions, [(position, matches)],
+                                  articles)
+            continue
+        removed.add(position)
+    return removed
+
+
+def apply_stub_supersessions(supersessions, inserted_urls) -> list[int]:
+    """
+    Take each stub recorded by rule 4 out of the analysis queues, but only
+    when the fuller copy that superseded it was inserted this run (its URL is
+    in `inserted_urls`). A dry run, a copy dropped later in dedup, or a failed
+    insert dequeues nothing. Stubs are never deleted, and a stub no longer in
+    a queue (already scored out, analyzed, paused or terminal) is left as it
+    is (see `db.dequeue_superseded_stub`). Returns the ids dequeued.
+    """
+    inserted = set(inserted_urls or ())
+    done: list[int] = []
+    for stub_id, new_url in supersessions or ():
+        if new_url not in inserted:
+            continue
+        try:
+            changed = db.dequeue_superseded_stub(stub_id)
+        except Exception as exc:          # costs spend only; never the run
+            logger.warning("Cross-run dedup: could not dequeue stub %s "
+                           "(%s); it stays queued", stub_id, exc)
+            continue
+        if changed:
+            logger.info("Cross-run dedup: stub %s dequeued from analysis; "
+                        "superseded by %s", stub_id, new_url)
+            done.append(stub_id)
+    return done
 
 
 def deduplicate(articles: list[dict]) -> list[dict]:
