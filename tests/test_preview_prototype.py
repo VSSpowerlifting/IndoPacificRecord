@@ -1698,34 +1698,42 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
         from bs4 import BeautifulSoup
         html = self.page('index.html')
         newest = BeautifulSoup(html, 'html.parser').select_one('.home-newest')
+        # The list names its two columns: the English beside the title as the
+        # institution published it. Neither is presented as the other.
+        #
+        # Which rows lead is corpus data: a desk's newest record can be one
+        # whose title is not yet translated (Daily 46578435703: China's newest,
+        # record 6899, awaited title translation and the home list held no
+        # title pair). So the expectation follows the template's own rule
+        # (_records.html desk_front/records_key) over the rows actually listed,
+        # and test_desk_front_key_follows_the_listed_rows below pins both
+        # branches on fixed records, so neither branch depends on the corpus.
         by_id = {r['id']: r for r in gp.load_corpus(TRACKED_DB)['corpus']}
         listed = []
         for row in newest.select('.record-row'):
             record = by_id[int(row.select_one('h3 a')['href'].split('/')[1].split('.')[0])]
-            self.assertNotIn('Machine-translated title', row.get_text(), record['id'])
             listed.append(record)
+            # Since the parallel-text redesign no row repeats the disclosure.
+            self.assertNotIn('Machine-translated title', row.get_text(), record['id'])
         self.assertTrue(listed)
-        # Which rows the home page lists depends on each desk's newest record
-        # (an English-language China source can lead), so mirror the
-        # desk_front and records_key rules instead of assuming a translation.
-        bilingual = [r for r in listed if r['title_english'] and r['title_original']
-                     and r['title_original'].strip() != r['title_english'].strip()]
+        paired = [r['id'] for r in listed
+                  if r['title_english'] and r['title_original']
+                  and r['title_original'].strip()
+                  and r['title_original'].strip() != r['title_english'].strip()]
         machine = [r['id'] for r in listed if gp.title_kind(r) == 'machine_translation']
-        note = newest.select_one('.records-key .key-note')
-        if bilingual:
-            # The list names its two columns: the English beside the title as
-            # the institution published it. Neither is presented as the other.
-            key = newest.select('.records-key > span')
+        key = newest.select('.records-key > span')
+        if paired:
             self.assertEqual(
                 [k.find(string=True, recursive=False).strip() for k in key],
                 ['In English', 'As published'])
             self.assertTrue(newest.select('.record-row p.original[lang]'))
         else:
-            self.assertEqual(newest.select('.records-key'), [])
+            self.assertEqual(newest.select('.records-key'), [],
+                             'no listed row has a title pair')
         # The translation disclosure is stated once, at the head of the English
-        # column, whenever a listed row is a machine translation; since the
-        # parallel-text redesign no row repeats it.
-        if bilingual and machine:
+        # column, whenever a listed row with a pair is a machine translation.
+        note = newest.select_one('.records-key .key-note')
+        if paired and machine:
             self.assertIsNotNone(note)
             self.assertEqual(' '.join(note.get_text().split()),
                              'Machine translations of the published titles. '
@@ -1734,6 +1742,45 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
         else:
             self.assertIsNone(note)
         self.assertNotIn('in the language they were published in', html)
+
+    def test_desk_front_key_follows_the_listed_rows(self):
+        """Both branches of the home key on fixed records, independent of
+        which records happen to lead the tracked corpus."""
+        from bs4 import BeautifulSoup
+        from jinja2 import Environment, FileSystemLoader
+        env = Environment(loader=FileSystemLoader(str(gp.TEMPLATES)), autoescape=True)
+        macro = env.from_string(
+            '{% from "_records.html" import desk_front %}{{ desk_front(front) }}')
+        desk = {'name': 'China Desk', 'route': 'china.html', 'record_count': 2}
+
+        def record(rid, english, original, lang):
+            row = {'id': rid, 'title_english': english, 'title_original': original,
+                   'language_tag': lang, 'source_slug': 'xinhua_mil',
+                   'published_date': '2026-12-01', 'record_path': 'record/%d.html' % rid,
+                   'institution': 'Xinhua News Agency', 'source_name': 'Xinhua',
+                   'language_label': '', 'state': 'not_selected',
+                   'state_label': 'Not selected for analysis', 'in_trails': []}
+            row['title_kind'] = gp.title_kind(row)
+            return row
+
+        translated = record(1, "Iran's official warns of crisis", '伊朗高官：警告', 'zh-Hans')
+        untranslated = record(2, None, '一如既往的坚守', 'zh-Hans')
+
+        soup = BeautifulSoup(macro.render(front=[{'desk': desk, 'record': translated}]),
+                             'html.parser')
+        self.assertEqual(
+            [k.find(string=True, recursive=False).strip()
+             for k in soup.select('.records-key > span')],
+            ['In English', 'As published'])
+        self.assertEqual(' '.join(soup.select_one('.records-key .key-note').get_text().split()),
+                         'Machine translations of the published titles. '
+                         'Human review is not recorded.')
+        self.assertTrue(soup.select('.record-row p.original[lang="zh-Hans"]'))
+
+        soup = BeautifulSoup(macro.render(front=[{'desk': desk, 'record': untranslated}]),
+                             'html.parser')
+        self.assertEqual(soup.select('.records-key'), [])
+        self.assertIsNone(soup.select_one('.key-note'))
 
     def test_home_as_published_records_match_focus_and_show_actual_state(self):
         from bs4 import BeautifulSoup
