@@ -908,6 +908,41 @@ class FailureClassesAndAcceptedGaps(unittest.TestCase):
         self.assertEqual(("UNHEALTHY", "collection"), (v.state, v.failure_class))
         self.assertIn("acceptance not applied: run 11d old", v.detail)
 
+    def test_a_gap_that_begins_after_the_acceptance_is_not_covered(self):
+        """Review finding on #1131: NSC recovers (healthy 2027-02-20), then is
+        challenged again; the 2026-12-01 decision must not cover the new gap."""
+        recovered = ("gov_mil", "2027-02-20 15:00:00", st.OK_NO_PUBLICATIONS, 0, None)
+        v = self.assess(self.history(HEALTHY_RUN, gap("2026-11-30"), recovered,
+                                     gap("2027-03-09", started="2027-03-10 15:00:00")),
+                        today=date(2027, 3, 10))
+        self.assertEqual(("UNHEALTHY", "collection"), (v.state, v.failure_class))
+        self.assertTrue(v.detail.endswith(
+            "acceptance not applied: gap began after acceptance "
+            "(last healthy 2027-02-20, accepted 2026-12-01)"))
+
+    def test_a_source_healthy_on_the_acceptance_date_is_not_covered(self):
+        healthy_that_day = ("gov_mil", "2026-12-01 09:00:00", st.OK_ALL_DUPLICATES, 0, None)
+        v = self.assess(self.history(healthy_that_day,
+                                     gap("2026-12-09", started="2026-12-10 15:00:00")),
+                        today=date(2026, 12, 10))
+        self.assertEqual(("UNHEALTHY", "collection"), (v.state, v.failure_class))
+        self.assertIn("acceptance not applied: gap began after acceptance", v.detail)
+
+    def test_a_source_never_seen_healthy_has_no_provable_gap_start(self):
+        v = self.assess(self.history(gap("2026-11-30")))
+        self.assertEqual(("UNHEALTHY", "collection"), (v.state, v.failure_class))
+        self.assertIn("acceptance not applied: gap start unknown "
+                      "(no healthy run recorded)", v.detail)
+
+    def test_the_gate_fails_a_recurring_gap_after_recovery(self):
+        recovered = ("gov_mil", "2026-12-02 15:00:00", st.OK_NO_PUBLICATIONS, 0, None)
+        code, out, summary = self.run_main(
+            (HEALTHY_RUN, recovered, gap("2026-12-09", started="2026-12-10 15:00:00")),
+            ({"gov_mil": ACCEPTED}, None), NSC_LIKE, today="2026-12-10")
+        self.assertEqual(1, code)
+        self.assertIn("UNHEALTHY[collection] Governed family", out)
+        self.assertNotIn("ACCEPTED_ACCESS_GAP", out + summary)
+
     def test_no_declared_collector_slot_means_no_acceptance(self):
         no_slot = liveness.Expectation(manual=True, articles_closed=True)
         v = self.assess(self.history(HEALTHY_RUN, gap("2026-11-30")), expectation=no_slot)
@@ -1149,7 +1184,8 @@ class FailureClassesAndAcceptedGaps(unittest.TestCase):
 
     # -- the gate -----------------------------------------------------------------
 
-    def run_main(self, runs, acceptances, expectation, total=0, last_seen=None):
+    def run_main(self, runs, acceptances, expectation, total=0, last_seen=None,
+                 today="2026-12-01"):
         import contextlib
         import io
         import os
@@ -1165,7 +1201,7 @@ class FailureClassesAndAcceptedGaps(unittest.TestCase):
         conn.commit()
         conn.close()
         summary = Path(self.tmp.name) / "summary.md"
-        argv = ["check_source_liveness.py", "--db", str(db), "--today", "2026-12-01"]
+        argv = ["check_source_liveness.py", "--db", str(db), "--today", today]
         env = {k: v for k, v in os.environ.items()
                if k not in ("GITHUB_STEP_SUMMARY", "GITHUB_ACTIONS")}
         env.update(GITHUB_ACTIONS="true", GITHUB_STEP_SUMMARY=str(summary))

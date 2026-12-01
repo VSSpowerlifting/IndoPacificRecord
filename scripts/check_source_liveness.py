@@ -636,7 +636,8 @@ def assess(slug: str, total: int, last_seen: Optional[str], today: date,
 
     Order: broken adapter, INERT and PAUSED come straight from `classify`;
     then a failed latest run (ACCEPTED_ACCESS_GAP only for exactly an accepted,
-    attested, fresh access gap; otherwise UNHEALTHY[class]); then, for a
+    attested, fresh access gap that was already open on the acceptance date;
+    otherwise UNHEALTHY[class]); then, for a
     healthy latest run, QUIET_VERIFIED on listing evidence, then upstream
     activity left undelivered (UNHEALTHY[processing] or [publication]).
     """
@@ -652,8 +653,15 @@ def assess(slug: str, total: int, last_seen: Optional[str], today: date,
 
     if runs.latest_failure:
         attempt = _ATTEMPT.fullmatch(clauses[0]) if clauses else None
+        # An acceptance covers only the gap that was open when it was decided:
+        # the source's last healthy run must predate `accepted_on`. A source
+        # that recovers after the decision and fails again has a new,
+        # unreviewed gap, and one never seen healthy has no provable start.
+        covers_gap = (acceptance is not None and runs.last_healthy is not None
+                      and runs.last_healthy < acceptance.accepted_on)
         if (acceptance is not None and runs.latest_status in acceptance.statuses
                 and attempt is not None and attempt.group(1) == runs.latest_status
+                and covers_gap
                 and 0 <= run_age <= threshold
                 and _fresh_target(_day(attempt.group(2)), runs, expectation)):
             return Verdict("ACCEPTED_ACCESS_GAP", days,
@@ -664,6 +672,11 @@ def assess(slug: str, total: int, last_seen: Optional[str], today: date,
             expected = _expected_slot(runs, expectation)
             if attempt is None or attempt.group(1) != runs.latest_status:
                 why = "attempt not attested"
+            elif runs.last_healthy is None:
+                why = "gap start unknown (no healthy run recorded)"
+            elif not covers_gap:
+                why = "gap began after acceptance (last healthy %s, accepted %s)" % (
+                    runs.last_healthy, acceptance.accepted_on)
             elif not 0 <= run_age <= threshold:
                 why = "run %dd old" % run_age
             elif expected is None:

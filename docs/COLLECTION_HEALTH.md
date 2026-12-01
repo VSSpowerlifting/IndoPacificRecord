@@ -120,6 +120,10 @@ The first matching rule decides the verdict:
      `ipr-source-health-acceptances/1`) that names this source and this status;
    - an attested clause `collection <same status> (run R, target D)` from the
      attempt ledger;
+   - a last healthy run dated before the acceptance's `accepted_on`, so the
+     acceptance covers only the gap that was open when it was decided. If the
+     source recovers after that date and later fails again, the new gap needs
+     a new decision. A source with no recorded healthy run is never accepted;
    - a Daily run within the liveness threshold;
    - a target date no earlier than the collector's expected slot (its cron,
      minus the grace window).
