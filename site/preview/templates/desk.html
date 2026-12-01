@@ -1008,14 +1008,17 @@ it is not an analysis queue. <a href="corpus-guide.html#states">Read the four pr
   {% if us_treasury_official_links | default([]) %}
   <div class="stat-row"><dt>Collected official Treasury metadata links</dt><dd>{{ us_treasury_official_links|length }}</dd></div>
   {% endif %}
+  {% if us_bis_authenticated_links | default([]) %}
+  <div class="stat-row"><dt>Collected official Commerce BIS metadata links</dt><dd>{{ us_bis_authenticated_links|length }}</dd></div>
+  {% endif %}
   <div class="stat-row"><dt>Direct PACOM command collection</dt><dd>Access blocked</dd></div>
   <div class="stat-row"><dt>DVIDS media collection</dt><dd>Paused</dd></div>
   <div class="stat-row"><dt>Admitted U.S. source-body articles</dt><dd>None</dd></div>
 </dl>
-<p class="meta">These automatically admitted USCC metadata rows are held in the production
-SQLite database separately from the source-body article corpus. They do not
-inflate the archive's article count. The congressional feed is live, but no
-PACOM military statement has been collected through it.</p>
+<p class="meta">These automatically admitted official-link metadata rows are held in the
+production SQLite database separately from the source-body article corpus. They
+do not inflate the archive's article count. None of these feeds collects a PACOM
+or other U.S. military statement.</p>
 {% elif desk.slug == 'korea' and not korea_preview | default(false) %}
 {{ korea_production_lanes() }}
 {% elif desk.slug == 'japan' and (daily_machine_records | default([]) or official_link_index | default(none)) %}
@@ -1160,9 +1163,15 @@ this page leaves a reader unable to tell whether it was solved or abandoned.</p>
 <h2>Limits of this desk, stated plainly</h2>
 <ul>
 {% if desk.slug == 'us-indopacific' and uscc_official_links | default([]) %}
-  <li>Automatic collection currently covers the official USCC press listing only, not the entire U.S. military or government.</li>
-  <li>Direct PACOM site access is blocked; Navy fleet sites also returned access restrictions. DVIDS is a distinct media service and its collector is paused.</li>
-  <li>Admitted USCC entries preserve publisher URL, publication date and issuer metadata, not original documents, photographs, summaries or IPR analysis.</li>
+{# Name only the U.S. link families that actually have admitted rows in this
+   render, so the coverage claim cannot outlive or undercount the data. #}
+{% set us_link_feeds = ['USCC'] + (['Treasury'] if us_treasury_official_links | default([]) else []) + (['Commerce BIS'] if us_bis_authenticated_links | default([]) else []) %}
+  <li>Automatic collection covers official link metadata from the {% if us_link_feeds | length > 1 %}{{ us_link_feeds[:-1] | join(', ') }} and {{ us_link_feeds[-1] }} press listings{% else %}{{ us_link_feeds[0] }} press listing{% endif %} only; no U.S. military or command source is collected.</li>
+  {% if us_bis_authenticated_links | default([]) %}
+  <li>BIS links are a bounded sample of current homepage press cards.</li>
+  {% endif %}
+  <li>Direct PACOM site access is blocked; Navy fleet sites also returned access restrictions.{% if us_pacom_official_links | default([]) %} The PACOM links here are a fixed reference list; no PACOM original is held.{% endif %} DVIDS is a distinct media service and its collector is paused.</li>
+  <li>Admitted U.S. official-link entries preserve publisher URL, publication date and issuer metadata, not original documents, photographs{% if daily_machine_records | default([]) %} or IPR analysis. USCC machine explanations are independently written, not copies of the original text{% else %}, summaries or IPR analysis{% endif %}.</li>
   <li>A government statement is an attributable source, not independent verification of the statement's claims.</li>
 {% else %}
 {% for limit in display_limits %}

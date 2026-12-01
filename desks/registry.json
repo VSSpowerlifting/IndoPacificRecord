@@ -74,7 +74,7 @@
       "route": "japan.html",
       "scope": "Official Japanese-language Ministry of Defense RSS discovery from its news and site-update streams, plus a separate Japan Coast Guard English press-release shadow pilot. Neither covers all Japanese defense or maritime-security publications, and neither MOD feed represents Joint Staff or English MOD releases.",
       "status": "shadow",
-      "status_explanation": "Japan remains shadow-only. The two MOD Japanese-language RSS feeds support official discovery, but body retrieval is partial: some PDF-published originals yield extractable text while most HTML articles are challenged and retained only as dated discovery metadata. Separately, a Japan Coast Guard English HTML pilot has one verified, manually authorized October 8 Day 0. The guarded daily gate was observed unset or unavailable in an October 12 read-only Actions run, so no subsequent JCG collecting-day continuity is established; linked PDF/media rights remain held. Nothing from either source family is admitted to the production corpus, and neither proves complete Japanese defense or maritime-security coverage.",
+      "status_explanation": "The Japan desk remains in shadow status, and public Daily fetches no Japanese source. Two official source families publish here through the shared Daily system. Japan Coast Guard English press releases are collected by a separate private collector; only signed official links and independently written, JCG-attributed machine explanations made from the published HTML text are admitted, and Japan Coast Guard titles, article text, linked documents and media are not republished. The Ministry of Defense Japanese-language news feed supplies official PDF link metadata only: body retrieval is partial, some PDF-published originals yield extractable text while most HTML articles are access-challenged, and the Ministry of Defense original-text corpus remains in shadow. Neither family proves complete Japanese defense or maritime-security coverage.",
       "public": true,
       "manifest": "desks/japan/manifest.json",
       "has_production_records": false,
@@ -151,10 +151,10 @@
         ]
       },
       "limits": [
-        "No source is fetched in production. The registered news-feed source is manual: it exists so that governed official-link registration under the standing grant has a production source row, and it is never fetched by public Daily. Nothing collected in shadow reaches the production database, the public site, or any public count.",
+        "No source is fetched in production. Both registered sources are manual, so public Daily never fetches either publisher: the Ministry of Defense news-feed row exists so that governed official-link registration under the standing grant has a production source row, and the Japan Coast Guard row admits signed official links and machine explanations from a separate private collector. No original title, article body or document text from shadow or private custody enters the production database or the public site.",
         "Retrieval is partial. On 2026-08-26, 8 of 142 news-feed items (6 percent) were PDF-format candidates and 134 were HTML; the PDF count did not establish usable or complete full text, while challenged HTML bodies were recorded as unretrieved metadata. This is not complete Ministry of Defense or Joint Staff coverage.",
-        "The MOD feeds are Japanese-language. The Ministry's English press releases and Joint Staff remain access-challenged and uncollected. The separate JCG English pilot has a specifically approved manual source observation dated October 8, 2026; its repository gate was observed unset or unavailable on October 12 and no daily continuity, production admission or per-document rights clearance is established.",
-        "MOD RSS shadow testing began 2026-08-26, and 30 scheduled MOD collection slots from September 12 to October 11 were independently verified but all partial; named Day 7/14/30 human source reviews remain unsigned. JCG's separate manual Day 0 was 2026-10-08 with no verified daily continuity. These distinct collection clocks confer no source publication authority."
+        "The MOD feeds are Japanese-language. The Ministry's English press releases and Joint Staff remain access-challenged and uncollected. The manual October 8, 2026 JCG Day 0 established no daily continuity. Japan Coast Guard admission covers its English press-release HTML text only; linked PDFs, photographs and other media are never collected, and an item carrying a rights notation, third-party prose or a privacy marker is held rather than published.",
+        "MOD RSS shadow testing began 2026-08-26, and 30 scheduled MOD collection slots from September 12 to October 11 were independently verified but all partial; named Day 7/14/30 human source reviews remain unsigned. That collection history confers no Ministry of Defense original-text publication authority."
       ]
     },
     {
@@ -401,7 +401,7 @@
    "route": "indonesia.html",
    "scope": "A bounded institutional-news research desk focused initially on Kementerian Pertahanan Republik Indonesia (Kemhan) Berita, in original Indonesian. Coverage excludes the armed forces' wider publications, ministerial decrees, and national defense-policy documents.",
    "status": "shadow",
-   "status_explanation": "Kemhan Berita is collected daily into a private evidence archive for source evaluation. Its original Indonesian articles are not in the public IPR corpus. Fifteen dated Berita links and two historical Siaran Pers press links provide attributed outbound navigation only; neither group constitutes human-reviewed IPR citations or public archive records. Five preserved originals received preliminary review; independent Indonesian-language signoff and the Day 7/14/30 collection reviews remain outstanding.",
+   "status_explanation": "Kemhan Berita is collected daily into a private evidence archive. Its original Indonesian articles are not in the public IPR corpus. Verified Berita links are admitted automatically as official link metadata, and some receive independently written machine explanations that are not human-reviewed; the original text and working translations stay private. Fifteen dated Berita links and two historical Siaran Pers press links provide attributed outbound navigation only; neither group constitutes human-reviewed IPR citations or public archive records. Five preserved originals received preliminary review; independent Indonesian-language signoff and the Day 7/14/30 collection reviews remain outstanding.",
    "public": true,
    "manifest": "desks/indonesia/manifest.json",
    "has_production_records": false,
@@ -438,7 +438,7 @@
     ]
    },
    "limits": [
-    "Fifteen Berita and two Siaran Pers first-party links are available for navigation; no article body, model analysis or independently reviewed citation is published, and Indonesia has no admitted public corpus records.",
+    "Fifteen Berita and two Siaran Pers first-party links are available for navigation; no article body or independently reviewed citation is published, machine explanations are automatic output that is not human-reviewed, and Indonesia has no admitted public corpus records.",
     "Isolated shadow collection is not production collection. A daily collection-success ledger does not establish completeness of ministry releases.",
     "Original Berita reports represent the ministry's communication, not independent confirmation of outcomes, agreements, force readiness or project completion.",
     "Named Indonesian-language, content-rights and Day 7/14/30 decisions still govern reviewed citation releases and production admission; outbound official links are not article-republication approval."
@@ -450,7 +450,7 @@
       "route": "us-indopacific.html",
       "scope": "Declared as a reference desk, deliberately bounded: the minimum US institutional output needed to read other desks' framing against a US framing of the same events. It is not a feed of US defense releases.",
       "status": "access_blocked",
-      "status_explanation": "Declared scope only, and access-blocked at the edge. Probed once per endpoint on 2026-08-26 with the project user agent: the site root, the Press Releases and Readouts listing, and robots.txt itself all return HTTP 403 from the edge. An RSS endpoint does answer, but robots.txt cannot be read, so there is no basis on which to say collection is permitted. Collecting only through the one endpoint that happens to answer, while the same edge refuses everything else including the file that would state the rules, would be opportunistic rather than honest.",
+      "status_explanation": "The desk's access-blocked status refers to U.S. Pacific Command. Probed once per endpoint on 2026-08-26 with the project user agent: the site root, the Press Releases and Readouts listing, and robots.txt itself all return HTTP 403 from the edge. An RSS endpoint does answer, but robots.txt cannot be read, so there is no basis on which to say collection is permitted. Collecting only through the one endpoint that happens to answer, while the same edge refuses everything else including the file that would state the rules, would be opportunistic rather than honest. The PACOM links shown here are a fixed reference list with no collected originals. Official link metadata from other U.S. government publishers is admitted separately and does not substitute for PACOM collection.",
       "public": true,
       "manifest": "desks/us-indopacific/manifest.json",
       "has_production_records": false,
