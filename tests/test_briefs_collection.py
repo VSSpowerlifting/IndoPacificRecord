@@ -895,16 +895,54 @@ class TestSiteBuild(unittest.TestCase):
                 html = self.page("plain", route)
                 self.assertNotIn('href="pla-watch.html"', html)
 
+    @staticmethod
+    def home_without_desk_record_text(html):
+        """The home page with only the desk rows' source-record text blanked.
+
+        "Newest from each desk" prints each desk's newest record (title,
+        stored summary, source line), which is source text and may
+        legitimately read "... No. 1514 ...". Only the text nodes inside
+        those rows' record lists are dropped; every other part of the page,
+        the desk names and counts beside the rows included, stays in.
+        """
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(html, "html.parser")
+        rows = soup.select(".records-desks ul.record-list")
+        for row in rows:
+            for text in row.find_all(string=True):
+                text.replace_with("")
+        return len(rows), str(soup)
+
+    def test_the_home_issue_check_blanks_only_desk_record_text(self):
+        html = ('<section class="home-hero"><p>Latest Brief, No. 15.</p></section>'
+                '<div class="records-days records-desks"><section class="records-day">'
+                '<p class="day-date desk-cell"><a href="d.html">No. 15 desk</a></p>'
+                '<ul class="record-list"><li class="record-row"><h3><a href="r.html">'
+                'Order No. 1514 on drills</a></h3><p>Summary of No. 1515.</p></li>'
+                '</ul></section></div>')
+        rows, rest = self.home_without_desk_record_text(html)
+        self.assertEqual(rows, 1)
+        self.assertNotIn("No. 1514", rest)
+        self.assertNotIn("No. 1515", rest)
+        self.assertIn("Latest Brief, No. 15.", rest)
+        self.assertIn("No. 15 desk", rest)
+        self.assertIn('href="r.html"', rest)
+
     def test_no_number_after_14_is_shown_as_a_real_issue(self):
         # These two pages carry no source-record titles, so the whole page is
         # checked.
         for route in ("analysis.html", "pla-watch.html"):
             with self.subTest(route=route):
                 self.assertNotIn("No. 15", self.page("plain", route))
-        # The home page also lists each desk's newest record title, which
-        # may legitimately read "... No. 1514 ...". home.html prints Brief
-        # issue numbers only in its Brief band, so check every number there.
-        band = self.home_band(self.page("plain", "index.html"))
+        # The home page is checked whole except the text of each desk's
+        # newest record, which is source text, not a Brief number.
+        home = self.page("plain", "index.html")
+        rows, rest = self.home_without_desk_record_text(home)
+        self.assertGreater(rows, 0)
+        self.assertNotIn("No. 15", rest)
+        # home.html prints Brief issue numbers only in its Brief band, which
+        # holds no record rows: every number there is a Brief number.
+        band = self.home_band(home)
         self.assertNotIn("No. 15", band)
         numbers = [int(n) for n in re.findall(r"No\.\s*(\d+)", band)]
         self.assertTrue(numbers)
