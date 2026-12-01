@@ -508,8 +508,9 @@ class FailClosedDates(unittest.TestCase):
         self.assertEqual(undated, "daily_relative_date_unresolved")
 
     def test_a_reporting_verb_anywhere_unbinds_the_relative_date(self):
-        self.assert_holds("MINDEF said today the Fixture Navy conducted Exercise Sample Tide "
-                          "in Fixture Bay.")
+        with self.subTest(text="said today"):
+            self.assert_holds("MINDEF said today the Fixture Navy conducted Exercise Sample "
+                              "Tide in Fixture Bay.")
         for verb in ("revealed", "disclosed", "recalled", "highlighted", "explained",
                      "acknowledged", "emphasised", "recounted how", "described how",
                      "celebrated how", "commemorated how", "wrote", "noted", "confirmed",
@@ -621,7 +622,12 @@ class FailClosedDates(unittest.TestCase):
                       "on November fourth", "on November fourth, 2026",
                       "on the twenty-fourth of November", "on November the fourth",
                       "on Nov four 2026", "on four November 2026",
-                      "on 4/11", "on 4/11/2026", "on 4.11.2026", "on the 4th"):
+                      "on 4/11", "on 4/11/2026", "on 4.11.2026", "on the 4th",
+                      # A day set apart from its month by another word.
+                      "on the fourth day of November 2026", "on day four of November",
+                      "on day 4 of November 2026", "in November, on the fourth",
+                      "in November, on the 4", "on the fourth, in November 2026",
+                      "in November 2026 on day four", "on four and 14 November 2026"):
             with self.subTest(wrong=wrong):
                 self.assertEqual(self.ships(wrong), "daily_quantity_or_date_unsupported")
         # An unparsed form holds even when its day happens to be right: it is

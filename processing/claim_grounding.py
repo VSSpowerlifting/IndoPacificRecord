@@ -507,28 +507,46 @@ def _unparsed_day(text, expressions, quantities):
     A digit token, digit range or number word (cardinal or ordinal) next to a
     month name or abbreviation, in any case and joined by a space, hyphen,
     slash, dot or comma (with "of"/"the" skipped), must lie inside the SAME
-    parsed date expression as the month, which is then compared exactly. An
-    ordinal in digits ("4th") outside any parsed expression must be an exact
-    quantity token.
+    parsed date expression as the month, which is then compared exactly. In a
+    sentence with any month word, every other one- or two-digit number and
+    every number word must lie inside a parsed date expression or inside an
+    occurrence of a quantity span in the sentence ("4 ships"), so a day set
+    apart from its month ("the fourth day of November", "in November, on the
+    4") cannot borrow a quantity's number. An ordinal in digits ("4th")
+    outside any parsed expression must lie inside a quantity span occurrence.
     """
-    def inside(lo, hi):
-        return any(m.start() <= lo and hi <= m.end() for m in expressions)
+    covered = list(expressions) + [range_ for q in quantities
+                                   for range_ in _positions(q, text)]
+
+    def inside(lo, hi, spans):
+        return any(_bounds(m)[0] <= lo and hi <= _bounds(m)[1] for m in spans)
 
     tokens = [(m.start(), m.end(), m.group(0)) for m in re.finditer(r"\w+", text)]
+    month = False
     for i, (s, e, token) in enumerate(tokens):
         if not _MONTH_WORD.fullmatch(token):
             continue
+        month = True
         for step in (-1, 1):
             j = i + step
             while 0 <= j < len(tokens) and tokens[j][2].lower() in ("of", "the"):
                 j += step
             if 0 <= j < len(tokens) and _DAY_LIKE.match(tokens[j][2]):
-                if not inside(min(s, tokens[j][0]), max(e, tokens[j][1])):
+                if not inside(min(s, tokens[j][0]), max(e, tokens[j][1]), expressions):
                     return True
+    if month:
+        for s, e, token in tokens:
+            day_like = re.fullmatch(r"\d{1,2}", token) or token.lower() in _NUMBER_WORDS
+            if day_like and not inside(s, e, covered):
+                return True
     for match in _ORDINAL_DIGITS.finditer(text):
-        if not inside(*match.span()) and not _occurs(match.group(0), quantities):
+        if not inside(match.start(), match.end(), covered):
             return True
     return False
+
+
+def _bounds(span):
+    return span if type(span) is tuple else span.span()
 
 
 def _positions(span, cited):
@@ -622,8 +640,7 @@ def verify_claim(claim, pack, record, daily):
     # A day-like word next to a month that no parsed expression covers is
     # never compared, so it is never trusted (and its month is never exempt
     # from the name check).
-    need(not _unparsed_day(text, expressions,
-                           " ".join(normalize(q["span"]) for q in claim["quantities"])),
+    need(not _unparsed_day(text, expressions, [q["span"] for q in claim["quantities"]]),
          "daily_quantity_or_date_unsupported")
     for match in reversed(expressions):
         found = _components(match)
