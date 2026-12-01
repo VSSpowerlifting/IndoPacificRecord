@@ -851,3 +851,28 @@ Not changed:
 - No attempts, ledgers or spending records were reset or edited.
 - No source, model lane or public scope was activated.
 - No held output was released.
+
+### Engineering governance and historical China checks — 1 December 2026
+
+The founder's directive of 1 December replaces the earlier merge delegations
+with the standing engineering authority in `AGENTS.md`. Under it:
+
+- The dated China source-trail and Brief-claim audits now check custody by
+  record ID (`core/corpus_custody.py`). They no longer require a frozen
+  record count. Every one of the 5,230 October baseline IDs must be live or
+  tombstoned in `retired_article_urls`.
+  - Today 842 are live and 4,388 are retired; none is missing.
+  - 1,688 records have been added since October.
+- Four PR-path workflows for completed October China operations were retired:
+  batch 01 editorial packet, curation review ledger, full retirement
+  preflight and active retirement planner. Their scripts and unit tests
+  remain. `china_retirement_release.yml` remains, and its 4,300–4,500 gate
+  correctly refuses to re-plan the executed selection.
+- Record 2180, cited by the batch 01 packet, was retired with a tombstone on
+  16 October. It is not missing, so nothing was regenerated.
+- `vietnam_sunday_roster_attestation.yml` was also retired. It re-checked the
+  completed 10 October packet against live MPS state. The synthetic tests
+  still run in the regional workflows.
+- The stored LLM capacity audit now accepts several run receipts on one date.
+- The unaltered No. 17 photograph is no longer carried into `output/`, per the
+  12 October owner decision.
