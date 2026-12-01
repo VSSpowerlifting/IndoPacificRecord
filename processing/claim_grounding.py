@@ -21,19 +21,22 @@ original sentence ban (processing.daily_intake). The only differences are:
 - a date span that is exactly "today" or "yesterday" resolves only from the
   record's own dateline or publication date, only when that word is the
   primary passage's ONLY temporal expression (no other relative word,
-  weekday, last/next/this week/month/year, "ago", "earlier", "later" or
-  date), and holds when the dateline and publication date disagree or are
-  absent;
+  weekday, day/night/week/weekend/month/year noun, "ago", "earlier",
+  "later", "recently", "overnight", "eve" or date) AND dates the claim's own
+  action (once each, same sentence, no clause connector or reporting word
+  between them; inside the action span for a planned or future action),
+  and holds when the dateline and publication date disagree or are absent;
 - passages start and end on sentence boundaries; image captions and trailing
   site boilerplate support nothing;
 - stricter relational checks: every span occurs in its cited passage on
   token boundaries; every span comes from ONE primary passage (the dateline
-  may carry the date only for a passage whose only temporal expression is
-  "today"); every number or date in the sentence equals a verified quantity
-  or date span AND, as the ph-quality-v1 floor, every number token of the
-  sentence is a number token of the primary passage (plus the dateline when
-  it legitimately carries the date; a resolved "today"/"yesterday" date is
-  the only exemption); the status needs a supporting verb in the action
+  may carry the date only when that passage's "today" dates the claimed
+  action, as above); every number or date in the sentence (ordinal days
+  included; a day next to a month in an unparsed form holds) equals a
+  verified quantity or date span AND, as the ph-quality-v1 floor, every
+  number token of the sentence is a number token of the primary passage
+  (plus the dateline when it legitimately carries the date; a resolved
+  "today"/"yesterday" date is the only exemption); the status needs a supporting verb in the action
   span; a completion word must be in that span;
 - candidate selection among the passing claims.
 
