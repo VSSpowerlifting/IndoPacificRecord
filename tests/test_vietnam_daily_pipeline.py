@@ -426,7 +426,7 @@ class QARubric(unittest.TestCase):
     def test_evaluation_set(self):
         cases = {
             "E_NUMBER_MISMATCH": good(text_english=good()["text_english"].replace(
-                "1,500", "1,800")),
+                "1,500 officers", "1,800 officers")),
             "E_DATE_MISMATCH": good(summary_english="The ministry said the 2025 plan "
                                                     "continues."),
             "E_INFLATION": good(summary_english="The ministry announced a historic "

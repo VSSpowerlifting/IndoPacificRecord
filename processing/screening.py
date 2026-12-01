@@ -93,6 +93,9 @@ class ScreeningProfile:
     source_language: Optional[str] = None
     source_family: Optional[str] = None
     categories: Tuple[str, ...] = ()
+    # True: the one analysis call returns candidate claims for
+    # processing.claim_grounding instead of a summary, flag and fact IDs.
+    claims_contract: bool = False
 
     @property
     def system_prompt(self) -> Optional[str]:
@@ -245,10 +248,11 @@ SINGAPORE_MINDEF_DAILY_PROFILE = ScreeningProfile(
     build_messages=sg_daily_prompts.relevance_messages,
     prompt_version=sg_daily_prompts.RELEVANCE_VERSION,
     build_system_prompt=sg_daily_prompts.system_prompt,
-    build_analysis_messages=sg_daily_prompts.analysis_messages,
+    build_analysis_messages=sg_daily_prompts.claims_analysis_messages,
     build_analysis_system_prompt=sg_daily_prompts.system_prompt,
-    analysis_prompt_version=sg_daily_prompts.ANALYSIS_VERSION, source_language="en",
+    analysis_prompt_version=sg_daily_prompts.CLAIMS_ANALYSIS_VERSION, source_language="en",
     source_family="sg_mindef_releases", categories=sg_daily_prompts.CATEGORIES,
+    claims_contract=True,
 )
 
 from analysis import japan_jcg_prompts as jcg_prompts
@@ -275,10 +279,11 @@ US_USCC_DAILY_PROFILE = ScreeningProfile(
     build_messages=uscc_prompts.relevance_messages,
     prompt_version=uscc_prompts.RELEVANCE_VERSION,
     build_system_prompt=uscc_prompts.system_prompt,
-    build_analysis_messages=uscc_prompts.analysis_messages,
+    build_analysis_messages=uscc_prompts.claims_analysis_messages,
     build_analysis_system_prompt=uscc_prompts.system_prompt,
-    analysis_prompt_version=uscc_prompts.ANALYSIS_VERSION, source_language="en",
+    analysis_prompt_version=uscc_prompts.CLAIMS_ANALYSIS_VERSION, source_language="en",
     source_family="us_uscc_press_en", categories=uscc_prompts.CATEGORIES,
+    claims_contract=True,
 )
 
 _PROFILES: Dict[str, ScreeningProfile] = {

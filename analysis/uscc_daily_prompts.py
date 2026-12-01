@@ -129,3 +129,27 @@ def analysis_messages(title, body):
         json.dumps({"title": title, "passages": [
             {"id": ident, "text": text} for ident, text in passages
         ]}, ensure_ascii=False))}]
+
+
+# us-uscc-analysis-v3: the claim-grounded contract the processor now emits.
+# Candidate claims with exact spans and no flag field (the USCC lane publishes
+# factual explanations only); processing.claim_grounding verifies and selects.
+# VERSION and analysis_messages above stay the v2 builder, kept for rollback;
+# v1 and v2 outputs stay admissible.
+CLAIMS_VERSION = "us-uscc-relevance-v1+us-uscc-analysis-v3"
+CLAIMS_ANALYSIS_VERSION = CLAIMS_VERSION.split("+")[1]
+
+
+def claims_analysis_messages(title, body):
+    from processing.claim_grounding import claims_instructions, prompt_payload
+    return [{"role": "user", "content": (
+        claims_instructions(
+            "Commission narrative", "exactly 'The USCC' or 'According to the USCC,'",
+            CATEGORIES)
+        + "Attribute with the exact abbreviation USCC; never the Commission's "
+        "full name or 'the Commission' alone. Never write a possessive or any "
+        "word with an apostrophe. A Commission recommendation is not adopted "
+        "policy; the USCC is not the U.S. executive branch or Congress. Do not "
+        "end a sentence with an abbreviation that has its own period (such as "
+        "U.S.).\n"
+        + json.dumps(prompt_payload(title, body), ensure_ascii=False))}]

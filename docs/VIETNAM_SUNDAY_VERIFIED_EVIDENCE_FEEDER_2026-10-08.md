@@ -103,20 +103,18 @@ must use newly pinned notes matching the actual reporting Saturday and the
 latest verified shadow-version checksums; passing an older file on purpose
 will not create a valid new-week Vietnam contribution.
 
-There is a separate, manually dispatched no-email
-`.github/workflows/vietnam_sunday_evidence_preview.yml` for an end-to-end
-GitHub-runner rehearsal. It fetches only the actual MPS state branch,
-runs the independent full state/capture audit, checks the combined research
-packet and prints source **counts** rather than body content. It has no
-schedule, API-writing credential, SMTP secret, model call, deployment or
-artifact upload. It can be run after merging PR #211 independently of the
-shared Sunday generator, which remains the responsibility of PR #203.
+A separate, manually dispatched no-email rehearsal workflow,
+`vietnam_sunday_evidence_preview.yml` (run once, 14 October 2026), was
+removed on 1 December 2026 as obsolete. The live Sunday handoff
+(`sunday_briefs_editorial_handoff.yml`) runs the same composite action, and
+`vietnam_mps_real_state_contract.yml` exercises it against the pinned real
+state without a model or email.
 
 ## Per-Sunday explicit missing-synopsis policy
 
 The default **remains strict**. If this Sunday's source-specific Vietnam
 research catalog does not exist, the Action refuses to stage a regional
-packet. The independent Oct 10 manual rehearsal also sets
+packet. The live Sunday handoff's Oct 10 branch also sets
 `require-vietnam: "true"`: it must prove that at least one source from this
 week survives full immutable MPS verification, not merely an empty placeholder.
 
