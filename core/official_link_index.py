@@ -1,7 +1,8 @@
 """Bounded desk lists and full month indexes for admitted official links.
 
 Indonesia, Korea and Philippines desk pages show only the newest
-DESK_LINK_LIMIT admitted official-link rows; the U.S. desk shows only the
+DESK_LINK_LIMIT admitted official-link rows, Japan and Vietnam the newest
+DESK_LINK_LIMITS rows; the U.S. desk shows only the
 newest GROUP_LINK_LIMITS rows of each publisher. The full admitted set moves
 to a hub route listing months and one page per publisher-posted month. This
 module is pure: it never reads the database, fetches publishers or changes
@@ -22,11 +23,26 @@ DESK_LINK_LIMIT = 60
 # (a backfill or a faster publisher pace) makes the budget gate hold the
 # writer, which fails closed; it never truncates a month. Splitting months is
 # a separate design change.
-INDEX_DESKS = ("indonesia", "korea", "philippines", "us-indopacific")
-# The official date each desk's rows are ordered and partitioned by.
+INDEX_DESKS = ("indonesia", "korea", "philippines", "us-indopacific",
+               "japan", "vietnam")
+# Desks whose page cannot hold DESK_LINK_LIMIT rows list fewer. Measured on
+# the committed pages of 30 Nov 2026 (scripts/verify_frontend_delivery.py):
+# japan.html is 104,187 B HTML+CSS with 11 Ministry of Defense rows (about
+# 600 B each) and vietnam.html 117,724 B with 11 rows (about 1,100 B each:
+# formal documents carry their bibliographic subject). Sixty rows would put
+# Japan near 133,000 B and Vietnam near 172,000 B, over their 120,000 B caps;
+# Vietnam exceeds its cap within two more rows. Ten is the per-publisher floor
+# the U.S. desk already uses below. Every admitted row stays on the desk's hub
+# and month pages, and no page cap changes.
+DESK_LINK_LIMITS = {"japan": 10, "vietnam": 10}
+# The official date each desk's rows are ordered and partitioned by. Japan's
+# is the Ministry of Defense news RSS pubDate and Vietnam's the publisher or
+# document issue date; each is the date its desk row displays.
 DAY_KEYS = {"indonesia": "publisher_posted_date", "korea": "published_date",
             "philippines": "publisher_posted_date",
-            "us-indopacific": "published_date"}
+            "us-indopacific": "published_date",
+            "japan": "publisher_posted_date",
+            "vietnam": "publisher_posted_date"}
 # The attribute that identifies each row in rendered markup. The U.S. desk
 # keeps one attribute per publisher (USCC, Treasury, BIS, in DESK_GROUPS
 # order), on its desk sections and on its month pages alike.
@@ -35,10 +51,13 @@ ROW_MARKERS = {"indonesia": "data-regional-official-source-id",
                "philippines": "data-regional-official-source-id",
                "us-indopacific": ("data-uscc-official-link",
                                   "data-us-treasury-official-link",
-                                  "data-us-bis-official-link")}
+                                  "data-us-bis-official-link"),
+               "japan": "data-regional-official-source-id",
+               "vietnam": "data-regional-official-source-id"}
 DESK_NAMES = {"indonesia": "Indonesia", "korea": "South Korea",
               "philippines": "Philippines",
-              "us-indopacific": "US Indo-Pacific Reference Desk"}
+              "us-indopacific": "US Indo-Pacific Reference Desk",
+              "japan": "Japan", "vietnam": "Vietnam"}
 # Desks whose bounded desk list is shown in fixed publisher groups, as
 # (anchor id, publisher_label) pairs in display order; each group keeps the
 # canonical newest-first order. The Philippines desk lists AFP, then NSC; its
@@ -135,9 +154,14 @@ def _checked(desk: str, rows) -> list:
     return rows
 
 
+def desk_limit(desk: str) -> int:
+    """How many rows the combined desk list shows (DESK_LINK_LIMITS or 60)."""
+    return DESK_LINK_LIMITS.get(_desk(desk), DESK_LINK_LIMIT)
+
+
 def latest(desk: str, rows) -> list:
-    """The newest DESK_LINK_LIMIT rows, in the caller's canonical order."""
-    return _checked(desk, rows)[:DESK_LINK_LIMIT]
+    """The newest desk_limit(desk) rows, in the caller's canonical order."""
+    return _checked(desk, rows)[:desk_limit(desk)]
 
 
 def group_latest(desk: str, rows) -> list:

@@ -206,7 +206,7 @@
   separately above. Held records cannot appear in this index.</p>
   {% else %}
   {% if official_link_index | default(none) %}
-  <p class="meta" data-official-link-index-note="{{ official_link_index.shown }}/{{ official_link_index.total }}">{% if official_link_index.shown < official_link_index.total %}Showing the latest {{ official_link_index.shown }} of {{ official_link_index.total }} admitted links by official date.{% else %}Showing all {{ official_link_index.total }} admitted {{ 'link' if official_link_index.total == 1 else 'links' }}.{% endif %} <a href="{{ official_link_index.hub }}">Full index by month</a></p>
+  <p class="meta" data-official-link-index-note="{{ official_link_index.shown }}/{{ official_link_index.total }}">{% if official_link_index.shown < official_link_index.total %}Showing the latest {{ official_link_index.shown }} of {{ official_link_index.total }} admitted links by {{ 'RSS pubDate' if desk.slug == 'japan' else 'official date' }}.{% else %}Showing all {{ official_link_index.total }} admitted {{ 'link' if official_link_index.total == 1 else 'links' }}.{% endif %} <a href="{{ official_link_index.hub }}">Full index by month</a></p>
   {% endif %}
   <ol class="desk-reference-list" aria-label="Admitted official publisher references">
     {% for ref in regional_official_links %}
@@ -737,7 +737,11 @@
   the English publication pages' copyright footer require a source-version
   review before archiving, translating or model-processing original bodies.
   <a href="https://www.kaiho.mlit.go.jp/questions/post-1.html" rel="noopener noreferrer">JCG official reuse terms</a>.
-  {{ 'Japan original-text production records remain held.' if regional_official_links | default([]) else 'All Japan production records remain held.' }}</p>
+  {# Derived from released JCG machine records and admitted MOD links; the
+     release guard requires the matching hold sentence for each state. #}
+  {% set jcg_machine = daily_machine_records | default([]) | selectattr('publisher', 'equalto', 'Japan Coast Guard') | list %}
+  {% set jcg_held = '' if jcg_machine | selectattr('original_text') | list else ' Japan Coast Guard original release text remains held.' %}
+  {{ (jcg_machine | length ~ ' independently written English machine ' ~ ('explanation of a Japan Coast Guard release is' if jcg_machine | length == 1 else 'explanations of Japan Coast Guard releases are') ~ ' published on this desk, each bound to an admitted official link and made from the published page text only.' ~ jcg_held) if jcg_machine else ('Japan original-text production records remain held.' if regional_official_links | default([]) else 'All Japan production records remain held.') }}</p>
 </section>
 <section class="desk-references" aria-labelledby="japan-mod-original-pdfs-title">
   <p class="eyebrow">Official original-document navigation · seven reviewed Japanese PDFs</p>
@@ -772,7 +776,8 @@
   sequence. The two September scan/outlined-text documents are only <strong>human-visually inspected external links</strong>, not machine-extracted records. The oversized October 2 original remains intentionally excluded. The MOD's general reuse policy does not clear each document's
   third-party material or model processing. <a href="https://www.mod.go.jp/j/info/contents.html"
   rel="noopener noreferrer">MOD official use rules</a>.
-  {{ 'The news-feed official-link metadata service is separate; original-text and model use remain held.' if regional_official_links | default([]) else 'Japan remains shadow-only; no production or model use is authorized.' }}</p>
+  {% set mod_count = (' (' ~ official_link_index.total ~ ' admitted ' ~ ('link' if official_link_index.total == 1 else 'links') ~ ')') if official_link_index | default(none) else '' %}
+  {{ ('The news-feed official-link metadata service is separate' ~ mod_count ~ '; Ministry of Defense original-text and model use remain held.') if regional_official_links | default([]) else ('No Ministry of Defense production or model use is authorized.' if daily_machine_records | default([]) else 'Japan remains shadow-only; no production or model use is authorized.') }}</p>
 </section>
 {% endif %}
 
@@ -1009,6 +1014,17 @@ inflate the archive's article count. The congressional feed is live, but no
 PACOM military statement has been collected through it.</p>
 {% elif desk.slug == 'korea' and not korea_preview | default(false) %}
 {{ korea_production_lanes() }}
+{% elif desk.slug == 'japan' and (daily_machine_records | default([]) or official_link_index | default(none)) %}
+{# Japan publishes machine explanations and official-link metadata outside
+   the article corpus; the counts come from the same rows the page lists. #}
+<dl class="stat-rows" data-japan-desk-counts>
+  <div class="stat-row"><dt>Published machine explanations</dt><dd>{{ daily_machine_records | default([]) | length }}</dd></div>
+  <div class="stat-row"><dt>Admitted Ministry of Defense news links</dt><dd>{{ official_link_index.total if official_link_index | default(none) else 0 }}</dd></div>
+  <div class="stat-row"><dt>Corpus records</dt><dd>Not admitted</dd></div>
+  <div class="stat-row"><dt>Sources configured{{ ' in production' if not desk.sources else '' }}</dt><dd>{{ desk.configured_source_count }}</dd></div>
+  <div class="stat-row"><dt>{{ 'Sources enabled in production' if not desk.sources else 'Sources enabled for governed admission' }}</dt><dd>{{ desk.enabled_source_count }}</dd></div>
+</dl>
+<p class="meta">Machine explanations and official-link metadata are held apart from the article corpus and are counted separately here. Independently collected shadow originals remain separate, and no number on this page counts them.</p>
 {% else %}
 <dl class="stat-rows">
   <div class="stat-row"><dt>{{ 'Corpus records' if desk.status == 'shadow' else 'Records' }}</dt><dd>{{ 'Not admitted' if desk.status == 'shadow' else 'None collected' }}</dd></div>

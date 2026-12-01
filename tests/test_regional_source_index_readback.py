@@ -12,8 +12,8 @@ from pathlib import Path
 
 from core.regional_official_link_release import SCHEMA_SQL
 from scripts.verify_regional_source_index_readback import (
-    ReadbackHold, MetadataOnlySourceParser, main, validate_page, verify,
-    vietnam_explanations, verify_vietnam_https,
+    ReadbackHold, MetadataOnlySourceParser, latest_rows, main, validate_page,
+    verify, vietnam_explanations, verify_vietnam_https,
 )
 from tests.test_regional_live_site_wiring import html_for, index_pages_for
 from tests.test_regional_official_link_render import insert
@@ -215,9 +215,14 @@ class VietnamExplanationReadbackTests(unittest.TestCase):
     def setUp(self):
         self.db = Path(__file__).resolve().parents[1] / "pla_watch.db"
         self.page = self.db.parent / "output/vietnam.html"
-        self.rows = load_admitted_links(self.db, "vietnam")
-        self.bindings = vietnam_explanations(self.db, self.rows)
+        self.all_rows = load_admitted_links(self.db, "vietnam")
         self.html = self.page.read_text()
+        # A bounded desk lists only its latest rows and links the full index;
+        # a committed page rendered before bounding lists every row.
+        self.bounded = 'href="vietnam-official-links.html"' in self.html
+        self.rows = (latest_rows("vietnam", self.all_rows) if self.bounded
+                     else self.all_rows)
+        self.bindings = vietnam_explanations(self.db, self.rows)
         self.sid = "vpcp-vi:220065"
         self.route = self.bindings[self.sid]
 
@@ -310,12 +315,21 @@ class VietnamExplanationReadbackTests(unittest.TestCase):
             validate_page(changed, self.rows, explanations=self.bindings)
 
     def test_https_readback_requires_exact_bytes_and_same_source_binding(self):
-        receipt = verify_vietnam_https(self.db, self.page.parent,
-                                      fetch=lambda url: self.page.read_bytes())
-        self.assertEqual(receipt["admitted_official_link_count"], len(self.rows))
+        site = self.page.parent
+        if not self.bounded:
+            # Committed output predates the bounded desk: the readback holds
+            # until the next render publishes the desk and its full index.
+            with self.assertRaises(ReadbackHold):
+                verify_vietnam_https(self.db, site,
+                                     fetch=lambda url: self.page.read_bytes())
+            return
+        def fetch(url):
+            return (site / url.split("indopacificrecord.org/", 1)[1]).read_bytes()
+        receipt = verify_vietnam_https(self.db, site, fetch=fetch)
+        self.assertEqual(receipt["admitted_official_link_count"], len(self.all_rows))
         with self.assertRaisesRegex(ReadbackHold, "https_bytes_differ"):
-            verify_vietnam_https(self.db, self.page.parent,
-                                 fetch=lambda url: self.page.read_bytes() + b"stale")
+            verify_vietnam_https(self.db, site,
+                                 fetch=lambda url: fetch(url) + b"stale")
 
     def test_ordinary_daily_checks_vietnam_after_deploy_before_success_marker(self):
         workflow = (self.db.parent / ".github/workflows/daily_update.yml").read_text()

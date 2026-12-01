@@ -333,11 +333,38 @@ class CoreIndexTests(unittest.TestCase):
         for month in ("2026-13", "2026-1", "26-11", "../x"):
             with self.subTest(month), self.assertRaises(link_index.IndexHold):
                 link_index.month_route("indonesia", month)
-        for desk in ("vietnam", "japan", "singapore"):
+        for desk in ("singapore", "china"):
             with self.subTest(desk), self.assertRaises(link_index.IndexHold):
                 link_index.hub_route(desk)
             with self.subTest(desk + " listing"), self.assertRaises(link_index.IndexHold):
                 link_index.desk_listing(desk, [])
+        for desk in ("japan", "vietnam"):
+            with self.subTest(desk + " misordered"), self.assertRaises(link_index.IndexHold):
+                link_index.latest(desk, [dict(r) for r in reversed(
+                    [{"source_identity": "a", "publisher_posted_date": "2026-11-02"},
+                     {"source_identity": "b", "publisher_posted_date": "2026-11-01"}])])
+
+    def test_japan_and_vietnam_desks_list_latest_ten_and_index_the_rest(self):
+        rows = [{"source_identity": "x:%02d" % n,
+                 "publisher_posted_date": "2026-%02d-%02d" % (11 - n // 9, 28 - n % 9)}
+                for n in range(23)]
+        for desk in ("japan", "vietnam"):
+            with self.subTest(desk):
+                self.assertEqual(link_index.desk_limit(desk), 10)
+                self.assertEqual(link_index.desk_listing(desk, rows), rows[:10])
+                self.assertEqual(link_index.desk_listing(desk, rows[:4]), rows[:4])
+                months = link_index.partition(desk, rows)
+                self.assertEqual([m for m, _ in months], ["2026-11", "2026-10", "2026-09"])
+                self.assertEqual([r for _, part in months for r in part], rows)
+                self.assertEqual(link_index.hub_route(desk), desk + "-official-links.html")
+                self.assertEqual(link_index.index_routes(desk, rows),
+                                 [desk + "-official-links.html"]
+                                 + [desk + "-official-links/%s.html" % m
+                                    for m in ("2026-11", "2026-10", "2026-09")])
+        # The shared limit is unchanged for every other index desk.
+        for desk in ("indonesia", "korea", "philippines", "us-indopacific"):
+            self.assertEqual(link_index.desk_limit(desk), link_index.DESK_LINK_LIMIT)
+        self.assertEqual(link_index.DESK_LINK_LIMIT, 60)
 
     def test_philippines_listing_is_latest_rows_grouped_afp_then_nsc(self):
         shown = link_index.desk_listing("philippines", PH_ROWS)
@@ -747,13 +774,64 @@ class RenderedIndexTests(unittest.TestCase):
         self.assertEqual(budget.html_css_cap("philippines.html"), 120000)
         self.assertEqual(budget.verify(self.out, only=["philippines.html"])["failures"], [])
 
-    def test_vietnam_and_japan_keep_full_lists_and_no_index(self):
-        for slug in ("vietnam", "japan", "singapore"):
+    def test_vietnam_and_japan_desks_are_bounded_with_full_index(self):
+        from scripts import verify_japan_mod_official_links as japan_readback
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import verify_frontend_delivery as budget
+        for slug in ("singapore",):
             self.assertFalse((self.out / ("%s-official-links.html" % slug)).exists())
             self.assertFalse((self.out / ("%s-official-links" % slug)).exists())
-        vietnam = _ORIGINAL_REGIONAL(DB, "vietnam")
-        self.assertEqual(self.read("vietnam.html").count("data-regional-official-source-id="),
-                         len(vietnam))
+        marker = r'data-regional-official-source-id="([^"]+)"'
+        for desk in ("vietnam", "japan"):
+            with self.subTest(desk):
+                rows = _ORIGINAL_REGIONAL(DB, desk)
+                page = self.read(desk + ".html")
+                shown = [r["source_identity"] for r in link_index.latest(desk, rows)]
+                self.assertEqual(len(shown), min(len(rows), 10))
+                self.assertEqual(re.findall(marker, page), shown)
+                if not rows:
+                    continue
+                self.assertEqual(readback.hub_link_count(page, desk), 1)
+                routes = link_index.index_routes(desk, rows)
+                indexed = []
+                for route in routes[1:]:
+                    indexed += re.findall(marker, self.read(route))
+                # Every admitted row is reachable once, in DB order.
+                self.assertEqual(indexed, [r["source_identity"] for r in rows])
+                gate = budget.verify(self.out, only=[desk + ".html"] + routes)
+                self.assertEqual(gate["failures"], [])
+        vietnam = readback.verify(DB, self.out, required_desks=("vietnam",))
+        family = vietnam["source_families"]["vn_mps_foreign_affairs_vi"]
+        rows = _ORIGINAL_REGIONAL(DB, "vietnam")
+        self.assertEqual(family["admitted_official_link_count"], len(rows))
+        self.assertEqual(family["desk_official_link_count"], min(len(rows), 10))
+
+        def fetch(url):
+            return (self.out / url.split(readback.LIVE_ORIGIN + "/", 1)[1]).read_bytes()
+        https = readback.verify_vietnam_https(DB, self.out, fetch=fetch)
+        self.assertEqual(sorted(https["index_page_sha256"]),
+                         sorted(link_index.index_routes("vietnam", rows)))
+        japan = japan_readback.verify(DB, self.out / "japan.html")
+        self.assertEqual((japan["admitted_links"], japan["desk_links"]),
+                         (len(_ORIGINAL_REGIONAL(DB, "japan")),
+                          min(len(_ORIGINAL_REGIONAL(DB, "japan")), 10)))
+        # A row missing from its month page, or a desk without its index
+        # link, holds instead of passing.
+        last = rows[-1]["source_identity"]
+        month = link_index.month_route("vietnam", rows[-1]["publisher_posted_date"][:7])
+        with self.mutated(month, lambda h: h.replace(
+                'data-regional-official-source-id="%s"' % last,
+                'data-regional-official-source-id="%s-x"' % last)):
+            with self.assertRaises(ReadbackHold):
+                readback.verify(DB, self.out, required_desks=("vietnam",))
+        with self.mutated("vietnam.html", lambda h: h.replace(
+                'href="vietnam-official-links.html"', 'href="vietnam.html"')):
+            with self.assertRaises(ReadbackHold):
+                readback.verify(DB, self.out, required_desks=("vietnam",))
+        with self.mutated("japan.html", lambda h: h.replace(
+                'href="japan-official-links.html"', 'href="japan.html"')):
+            with self.assertRaises(ValueError):
+                japan_readback.verify(DB, self.out / "japan.html")
 
     # -- Philippines local, deployed and HTTPS readback -------------------
     def philippines_holds(self, reason=None, **kwargs):
@@ -1626,6 +1704,37 @@ class BudgetGateTests(unittest.TestCase):
                     self.assertEqual(missing.returncode, 1)
                     self.assertIn("Missing or invalid gated route", missing.stdout)
             self.assertEqual(self.run_gate(root).returncode, 1)  # full-site run still caps
+
+    def test_headroom_warning_above_ninety_percent_never_fails(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import verify_frontend_delivery as budget
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "output"
+            self.write(root, "vietnam.html", 108000)          # exactly 90%: no warning
+            self.write(root, "japan.html", 108001)            # just over 90%
+            self.write(root, "indonesia.html", 150000)        # 93.75% of its 160 KB cap
+            self.write(root, "record/1.html", 1000)
+            result = budget.verify(root)
+            self.assertEqual(result["failures"], [])
+            self.assertEqual([v["route"] for v in result["headroom_warnings"]],
+                             ["indonesia.html", "japan.html"])
+            flags = {v["route"]: v["headroom_warning"] for v in result["routes"]}
+            self.assertEqual(flags, {"indonesia.html": True, "japan.html": True,
+                                     "record/1.html": False, "vietnam.html": False})
+            run = self.run_gate(root)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("::warning title=Page budget headroom::japan.html uses 108001 of 120000",
+                          run.stdout)
+            self.assertEqual(run.stdout.count("::warning"), 2)
+            receipt = json.loads((Path(tmp) / "receipt.json").read_text())
+            self.assertEqual([v["route"] for v in receipt["headroom_warnings"]],
+                             ["indonesia.html", "japan.html"])
+            # Over the cap is a failure, not a warning; the cap is unchanged.
+            self.write(root, "japan.html", 120001)
+            over = self.run_gate(root)
+            self.assertEqual(over.returncode, 1)
+            self.assertEqual(over.stdout.count("::warning"), 1)
+            self.assertEqual(budget.html_css_cap("japan.html"), 120000)
 
 
 class WriterWorkflowTextTests(unittest.TestCase):

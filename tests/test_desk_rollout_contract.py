@@ -52,24 +52,25 @@ class DeskCase(unittest.TestCase):
     def page(self, name: str) -> str:
         return (self.out / name).read_text(encoding="utf-8")
 
-    def assertPhilippinesLinksReachableOnce(self, page, links):
-        """The bounded desk lists exactly the newest DESK_LINK_LIMIT admitted
-        links, grouped AFP then NSC, each once; its single full-index link
-        leads to a hub and month pages that together carry every admitted
-        link exactly once, with no orphan or missing month page."""
+    def assertPhilippinesLinksReachableOnce(self, page, links, desk="philippines"):
+        """The bounded desk lists exactly the newest desk_limit(desk)
+        admitted links (Philippines grouped AFP then NSC), each once; its
+        single full-index link leads to a hub and month pages that together
+        carry every admitted link exactly once, with no orphan or missing
+        month page."""
         from core import official_link_index as oli
         marker = r'data-regional-official-source-id="([^"]+)"'
         shown = [r["source_identity"]
-                 for r in oli.desk_listing("philippines", links)]
-        self.assertEqual(len(shown), min(len(links), oli.DESK_LINK_LIMIT))
+                 for r in oli.desk_listing(desk, links)]
+        self.assertEqual(len(shown), min(len(links), oli.desk_limit(desk)))
         self.assertEqual(re.findall(marker, page), shown)
-        hub = oli.hub_route("philippines")
+        hub = oli.hub_route(desk)
         self.assertEqual(page.count('href="%s"' % hub), 1)
-        routes = oli.index_routes("philippines", links)
+        routes = oli.index_routes(desk, links)
         self.assertEqual(routes[0], hub)
         self.assertTrue((self.out / hub).is_file())
         self.assertEqual(sorted(p.relative_to(self.out).as_posix() for p in
-                                (self.out / oli.month_dir("philippines")).glob("*.html")),
+                                (self.out / oli.month_dir(desk)).glob("*.html")),
                          sorted(routes[1:]))
         indexed = []
         for route in routes[1:]:
@@ -660,8 +661,12 @@ class TestPhilippinesShadowIsNotPublicCoverage(DeskCase):
                         vietnam_links = {row[0] for row in con.execute(
                             "SELECT source_identity FROM regional_official_source_links "
                             "WHERE desk='vietnam'")}
-                    self.assertEqual(set(re.findall(
-                        r'data-regional-official-source-id="([^"]+)"', page)), vietnam_links)
+                    # The desk is bounded; its full index carries every link.
+                    from core.regional_official_link_render import load_admitted_links
+                    ordered = load_admitted_links(TRACKED_DB, "vietnam")
+                    self.assertEqual({r["source_identity"] for r in ordered}, vietnam_links)
+                    shown = self.assertPhilippinesLinksReachableOnce(page, ordered, "vietnam")
+                    self.assertLessEqual(set(shown), vietnam_links)
                 elif philippines_links:
                     self.assertIn("Official links and machine explanations, published automatically", page)
                     # The desk is bounded; its full index carries the rest.

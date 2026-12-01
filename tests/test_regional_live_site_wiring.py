@@ -28,7 +28,9 @@ def desk(slug):
     return SimpleNamespace(
         slug=slug,
         name={"philippines": "Philippines Desk",
-              "indonesia": "Indonesia Desk"}[slug],
+              "indonesia": "Indonesia Desk",
+              "vietnam": "Vietnam Desk",
+              "japan": "Japan Desk"}[slug],
         route=slug + ".html",
         scope="Single verified institutional source family",
         status="shadow",
@@ -46,7 +48,7 @@ def template_env():
         autoescape=True, trim_blocks=True, lstrip_blocks=True))
 
 
-def index_pages_for(slug, references):
+def index_pages_for(slug, references, **ctx):
     """{route: html} for the bounded desk's full official-link index, rendered
     by the production renderer exactly as build() writes it.
 
@@ -59,7 +61,7 @@ def index_pages_for(slug, references):
     return gp.render_official_link_index(
         template_env(), desk(slug), references, title="Indo-Pacific Record",
         maintainer=SimpleNamespace(name="Example Maintainer",
-                                   email="staff@example.invalid"))
+                                   email="staff@example.invalid"), **ctx)
 
 
 def html_for(slug, references):

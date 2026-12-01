@@ -5,13 +5,14 @@ import unittest
 from pathlib import Path
 
 from scripts.guard_japan_official_reference_release import (
-    JCG_LINKS, MOD_LINKS, REQUIRED_TEXT, validate_japan_release_html,
+    JCG_LINKS, MOD_LINKS, REQUIRED_TEXT, held_phrases, validate_japan_release_html,
 )
 
 
-def example_html():
+def example_html(*, live=False, machine=False):
+    held = held_phrases(live, machine)
     lines = ['<html><body><section>']
-    lines.extend("<p>" + phrase + "</p>" for phrase in REQUIRED_TEXT)
+    lines.extend("<p>" + held.get(phrase, phrase) + "</p>" for phrase in REQUIRED_TEXT)
     for url in JCG_LINKS + MOD_LINKS:
         lines.append('<a href="' + url
                      + '" rel="noopener noreferrer">Official document</a>')
@@ -24,10 +25,40 @@ class JapanOfficialReferenceReleaseTests(unittest.TestCase):
         html = example_html().replace("All Japan production records remain held",
             "Japan original-text production records remain held").replace(
             "Japan remains shadow-only; no production or model use is authorized",
-            "The news-feed official-link metadata service is separate; original-text and model use remain held")
+            "The news-feed official-link metadata service is separate (11 admitted links); "
+            "Ministry of Defense original-text and model use remain held")
         html += ('<section class="regional-official-live-links"><a href="' + MOD_LINKS[0]
                  + '">Separate admitted record</a></section>')
         self.assertEqual(validate_japan_release_html(html), [])
+        # The feed-scoped hold is still required, not merely tolerated.
+        broken = html.replace("Ministry of Defense original-text and model use remain held", "Ready")
+        self.assertTrue(any("qualification" in error
+                            for error in validate_japan_release_html(broken)))
+        # So is the statement that the feed is a separate metadata service.
+        unseparated = html.replace(
+            "The news-feed official-link metadata service is separate (11 admitted links); ", "")
+        self.assertIn("Missing Japan release qualification: The news-feed official-link "
+                      "metadata service is separate", validate_japan_release_html(unseparated))
+
+    def test_hold_phrases_follow_what_the_desk_publishes(self):
+        everything = "All Japan production records remain held"
+        shadow = "Japan remains shadow-only; no production or model use is authorized"
+        self.assertEqual(held_phrases(False, False), {})
+        self.assertEqual(held_phrases(True, False), {
+            everything: "Japan original-text production records remain held",
+            shadow: "Ministry of Defense original-text and model use remain held"})
+        self.assertEqual(held_phrases(False, True), {
+            everything: "Japan Coast Guard original release text remains held",
+            shadow: "No Ministry of Defense production or model use is authorized"})
+        self.assertEqual(held_phrases(True, True), {
+            everything: "Japan Coast Guard original release text remains held",
+            shadow: "Ministry of Defense original-text and model use remain held"})
+        # A page publishing JCG machine explanations must still state the hold.
+        html = example_html(machine=True).replace(
+            "Japan Coast Guard original release text remains held", "Ready"
+        ) + machine_section([(JCG_ID, JCG_URL)])
+        self.assertIn("Missing Japan release qualification: Japan Coast Guard original "
+                      "release text remains held", validate_japan_release_html(html))
 
     def test_all_thirteen_exact_reviewed_links_pass(self):
         self.assertEqual(len(JCG_LINKS), 6)
@@ -146,7 +177,7 @@ class JapanMachineSectionReconciliationTests(unittest.TestCase):
     def errors(self, rows, entries, extra=""):
         make_db(self.db, rows)
         return validate_japan_release_html(
-            example_html() + machine_section(entries) + extra, self.db)
+            example_html(machine=True) + machine_section(entries) + extra, self.db)
 
     def test_admitted_machine_section_passes(self):
         self.assertEqual(self.errors([(JCG_ID, "released", "official_link_only", "2026-10-15")],
@@ -237,7 +268,21 @@ class JapanMachineSectionReconciliationTests(unittest.TestCase):
         before = db.read_bytes()
         html = page.read_text(encoding="utf-8")
         self.assertIn("data-japan-machine-explanations", html)
-        self.assertEqual(validate_japan_release_html(html, db), [])
+        errors = validate_japan_release_html(html, db)
+        # Committed output is re-rendered by the Daily after this guard
+        # changes. A page rendered before its hold copy was derived from the
+        # published records carries the earlier, broader hold sentences; only
+        # the two newly required sentences may then be missing.
+        pre_derived = (
+            "Japan Coast Guard original release text remains held" not in html
+            and "Japan original-text production records remain held" in html
+            and "The news-feed official-link metadata service is separate; "
+                "original-text and model use remain held" in html)
+        expected = ([
+            "Missing Japan release qualification: Japan Coast Guard original release text remains held",
+            "Missing Japan release qualification: Ministry of Defense original-text and model use remain held",
+        ] if pre_derived else [])
+        self.assertEqual(errors, expected)
         self.assertTrue(any("requires SQLite reconciliation" in e
                             for e in validate_japan_release_html(html)))
         self.assertEqual(db.read_bytes(), before)
