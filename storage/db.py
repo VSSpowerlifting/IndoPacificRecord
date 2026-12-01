@@ -171,8 +171,8 @@ def get_stored_titles_for_dates(dates) -> list:
     (source slug, title_original, YYYY-MM-DD published date) for every stored
     article published on one of `dates`. Read-only; used by the catch-up
     set-aside (`processing.deduplicator.set_aside_stored_duplicates`), which
-    compares a source's items with that source's own rows only and hashes the
-    titles with the same normalization as batch title dedup.
+    ranks each row by its source's authority tier and hashes the titles with
+    the same normalization as batch title dedup.
     """
     wanted = sorted({str(d)[:10] for d in dates if d})
     if not wanted:

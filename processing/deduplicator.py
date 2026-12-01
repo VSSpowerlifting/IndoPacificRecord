@@ -13,7 +13,8 @@ import logging
 from typing import Optional
 
 from storage import db
-from processing.dedup import DedupDecision, DedupResult, title_hash
+from processing.dedup import (DedupDecision, DedupResult,
+                              authority_priority, title_hash)
 
 logger = logging.getLogger(__name__)
 
@@ -43,26 +44,29 @@ def set_aside_stored_duplicates(articles: list[dict], catchup_slugs,
 
       1. An exact URL already stored or retired (`db.url_exists`) is a known
          duplicate. `deduplicate()` would drop it anyway; it is removed here
-         so it never competes in title selection. Its own (source, title,
-         date) key is kept for rule 2: a retired URL has no `articles` row,
-         so without the key a same-date sibling it once suppressed would be
-         stored in its place.
-      2. A new URL whose source, normalized title AND publication date match
-         a stored article of the SAME source (or a rule-1 item) is set aside
-         as a repost of it. The stored copy stays the one copy, whatever its
-         81.cn section: a run cannot replace a stored article, so letting
-         the batch rule pick the repost would only store a second copy. The
-         date is required because before the catch-up window only
-         same-listing-date items ever shared a batch, so a same-title item
-         on another date is a different item. An item with no date never
-         matches. Stored rows of OTHER sources never match: a stored Xinhua
-         or Global Times copy must not set aside a PLA Daily or China
-         Military Online copy that outranks it.
+         so it never competes in title selection. Its own (title, date) and
+         authority tier are kept for rule 2: a retired URL has no `articles`
+         row, so without them a same-date sibling it once suppressed would
+         be stored in its place.
+      2. A new URL whose normalized title AND publication date match a
+         stored article (of any source) or a rule-1 item is set aside when
+         that copy's governed authority tier (`dedup.authority_priority`) is
+         at least the new item's. The stored copy then stays the one copy,
+         whatever its 81.cn section: a run cannot replace a stored article,
+         so letting batch selection pick the repost would only store a
+         second copy. A stored copy of LOWER authority never sets an item
+         aside, so a stored Xinhua or Global Times row cannot keep a PLA
+         Daily or China Military Online copy out. The date is required
+         because before the catch-up window only same-listing-date items
+         ever shared a batch, so a same-title item on another date is a
+         different item. An item with no date never matches.
 
-    Every other article, and every article from a source not in
-    `catchup_slugs`, passes through in its original order. When nothing is
-    removed the input list itself is returned, so batch title dedup is
-    unchanged for runs with no catch-up source or no stored match.
+    Only catch-up items are ever removed; stored rows of every source are
+    read for the comparison. Every other article, and every article from a
+    source not in `catchup_slugs`, passes through in its original order.
+    When nothing is removed the input list itself is returned, so batch
+    title dedup is unchanged for runs with no catch-up source or no stored
+    match.
     """
     slugs = set(catchup_slugs or ())
     if not slugs or not any(a.get("source_slug") in slugs for a in articles):
@@ -76,13 +80,16 @@ def set_aside_stored_duplicates(articles: list[dict], catchup_slugs,
         published = (article.get("published_date") or "")[:10]
         h = title_hash(article.get("title_zh")
                        or article.get("title_original") or "")
-        if not (h and published):
-            return None
-        return (article.get("source_slug"), h, published)
+        return (h, published) if h and published else None
+
+    # (title hash, date) -> highest authority of a copy already held.
+    held: dict[tuple[str, str], int] = {}
+
+    def hold(key, authority):
+        held[key] = max(held.get(key, authority), authority)
 
     known_url: set[int] = set()
-    known_keys: set[tuple[str, str, str]] = set()
-    title_keys: dict[int, tuple[str, str, str]] = {}
+    title_keys: dict[int, tuple[str, str]] = {}
     for position, article in enumerate(articles):
         if article.get("source_slug") not in slugs:
             continue
@@ -90,28 +97,26 @@ def set_aside_stored_duplicates(articles: list[dict], catchup_slugs,
         if url_lookup(article["url"]):
             known_url.add(position)
             if key:
-                known_keys.add(key)
+                hold(key, authority_priority(article))
             continue
         if key:
             title_keys[position] = key
 
-    stored_keys: set[tuple[str, str, str]] = set(known_keys)
-    dates = {d for _, _, d in title_keys.values()}
+    dates = {d for _, d in title_keys.values()}
     if dates:
         for slug, title, published in stored_titles_lookup(dates):
-            if slug not in slugs:
-                continue
-            h = title_hash(title or "")
-            published = (published or "")[:10]
-            if h and published:
-                stored_keys.add((slug, h, published))
-    stored_title = {p for p, key in title_keys.items() if key in stored_keys}
+            key = key_of({"title_original": title, "published_date": published})
+            if key:
+                hold(key, authority_priority({"source_slug": slug or ""}))
+    stored_title = {
+        p for p, key in title_keys.items()
+        if key in held and held[key] >= authority_priority(articles[p])}
 
     if not known_url and not stored_title:
         return articles
     logger.info(
-        "Catch-up set-aside: %d already-stored URL(s), %d same-source "
-        "same-title same-date copy(ies) of stored articles",
+        "Catch-up set-aside: %d already-stored URL(s), %d same-title "
+        "same-date copy(ies) of stored articles of equal or higher authority",
         len(known_url), len(stored_title))
     removed = known_url | stored_title
     return [a for p, a in enumerate(articles) if p not in removed]

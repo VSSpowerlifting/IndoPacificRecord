@@ -491,8 +491,8 @@ class CatchUpDedupThroughThePipeline(PipelineRunCase):
 
     def test_a_stored_lower_authority_copy_does_not_set_aside_pla_daily(self):
         """Xinhua (tier C) stored N first; PLA Daily (tier B) lists P with the
-        same title and date later. The set-aside step compares a source's
-        items with that source's own stored rows only, so P is stored."""
+        same title and date later. A stored copy sets an item aside only at
+        equal or higher authority, so P is stored."""
         n = dict(item("http://www.news.cn/mil/2026-05/09/c_1.htm", STORED_DAY),
                  source_slug="xinhua_mil")
         p = item(PD + "/yw_208727/7500001.html", STORED_DAY)
@@ -502,6 +502,39 @@ class CatchUpDedupThroughThePipeline(PipelineRunCase):
         self.run_pipeline({"pla_daily": catchup_factory(
             [p["url"]], {p["url"]: p})}, sources=["pla_daily"])
         self.assertEqual(self.stored_urls(), [n["url"], p["url"]])
+
+    def test_a_stored_higher_authority_copy_still_sets_aside_pla_daily(self):
+        """MOD China (tier A) and PLA Daily list the same release on one day;
+        the MOD copy is stored. Next day only PLA Daily's window re-lists it,
+        alone in its batch: it is still a copy of the stored release."""
+        m = dict(item("http://www.mod.gov.cn/gfbw/jsxd/8100001.html",
+                      STORED_DAY), source_slug="mod_china")
+        p = item(PD + "/yw_208727/8100002.html", STORED_DAY)
+        self.run_pipeline({
+            "mod_china": scraper_factory(
+                urls=[m["url"]], pages={m["url"]: "<html/>"},
+                parsed={m["url"]: m}),
+            "pla_daily": catchup_factory([p["url"]], {p["url"]: p})})
+        self.assertEqual(self.stored_urls(), [m["url"]])
+        self.run_pipeline({"pla_daily": catchup_factory(
+            [p["url"]], {p["url"]: p})}, sources=["pla_daily"])
+        self.assertEqual(self.stored_urls(), [m["url"]])
+
+    def test_an_equal_tier_copy_from_the_other_81cn_source_is_set_aside(self):
+        """PLA Daily and China Military Online (both tier B) carry one item;
+        the batch keeps one. When both windows re-list it, the stored URL is
+        set aside and the other source's copy must not be stored beside it."""
+        p = item(PD + "/yw_208727/8200001.html", STORED_DAY)
+        c = dict(item("http://www.chinamil.com.cn/jbtp/8200002.html",
+                      STORED_DAY), source_slug="china_mil_online")
+        adapters = {
+            "pla_daily": catchup_factory([p["url"]], {p["url"]: p}),
+            "china_mil_online": catchup_factory([c["url"]], {c["url"]: c})}
+        self.run_pipeline(adapters)
+        first = self.stored_urls()
+        self.assertEqual(len(first), 1)
+        self.run_pipeline(adapters)
+        self.assertEqual(self.stored_urls(), first)
 
     def test_same_title_items_on_two_window_dates_are_both_stored(self):
         """After an outage the window spans several days. Two distinct PLA
@@ -555,23 +588,34 @@ class SetAsideStoredDuplicates(unittest.TestCase):
                             stored_titles=[("mod_china", SHARED, STORED_DAY)])
         self.assertIs(out, batch)
 
-    def test_a_known_url_sets_aside_its_same_source_same_date_siblings(self):
+    def test_a_known_url_sets_aside_its_same_date_siblings(self):
         """A retired URL has no `articles` row, so its title is known only
-        from the batch item itself; its siblings are still set aside."""
+        from the batch item itself; its siblings are still set aside,
+        including the equal-tier China Military Online copy."""
         batch = [self.art(A, SHARED, STORED_DAY),                # retired
                  self.art(B, SHARED, STORED_DAY),                # sibling
                  self.art(C, SHARED, RUN_DAY),                   # other date
                  self.art(D, SHARED, STORED_DAY, slug="china_mil_online")]
         out = self.run_step(batch, stored_urls={A})
-        self.assertEqual([a["url"] for a in out], [C, D])
+        self.assertEqual([a["url"] for a in out], [C])
 
-    def test_another_sources_stored_title_sets_nothing_aside(self):
+    def test_a_lower_authority_stored_title_sets_nothing_aside(self):
         batch = [self.art(A, SHARED, STORED_DAY)]
         out = self.run_step(batch, stored_titles=[
             ("xinhua_mil", SHARED, STORED_DAY),
             ("global_times_mil", SHARED, STORED_DAY),
-            ("china_mil_online", SHARED, STORED_DAY)])
+            ("not_a_governed_source", SHARED, STORED_DAY)])
         self.assertIs(out, batch)
+
+    def test_an_equal_or_higher_authority_stored_title_sets_it_aside(self):
+        for slug in ("china_mil_online", "pla_daily", "mod_china"):
+            with self.subTest(slug=slug):
+                batch = [self.art(A, SHARED, STORED_DAY),
+                         self.art(B, "其他", STORED_DAY)]
+                out = self.run_step(batch, stored_titles=[
+                    ("xinhua_mil", SHARED, STORED_DAY),
+                    (slug, SHARED, STORED_DAY)])
+                self.assertEqual([a["url"] for a in out], [B])
 
     def test_nothing_stored_returns_the_batch_untouched(self):
         batch = [self.art(A, SHARED, STORED_DAY), self.art(B, SHARED, RUN_DAY),
