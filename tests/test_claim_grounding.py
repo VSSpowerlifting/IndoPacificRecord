@@ -350,6 +350,30 @@ class RealSubstitutionsStillHold(unittest.TestCase):
                          "daily_relative_date_unresolved")
         self.assertIsNone(hold("The Fixture Navy will hold Exercise Sample Tide in Fixture Bay "
                                "today.", "will hold Exercise Sample Tide in Fixture Bay today")[0])
+        # Stretching the action span over the reporting verb does not bind
+        # "today" to the action either (P1-cited and D-cited dates alike).
+        for text, action, status in (
+                ("MINDEF announced today that the Fixture Navy will hold Exercise Sample "
+                 "Tide in Fixture Bay.", "announced today that the Fixture Navy will hold",
+                 "planned"),
+                ("MINDEF announced today that the Fixture Navy has completed Exercise Sample "
+                 "Tide in Fixture Bay.", "announced today that the Fixture Navy has completed",
+                 "completed"),
+                ("MINDEF today said the Fixture Navy conducted Exercise Sample Tide in "
+                 "Fixture Bay.", "said the Fixture Navy conducted Exercise Sample Tide",
+                 "completed"),
+                ("MINDEF announced today that the Fixture Navy will hold Exercise Sample "
+                 "Tide in Fixture Bay.", "announced today that the Fixture Navy will hold",
+                 "announced")):
+            with self.subTest(action=action, status=status):
+                body = "6 Nov 2026 " + text + "\nMore Resources\nBack to top"
+                rec, p = sg_record(body=body), pid_of("Fixture Bay", body)
+                c = claim("MINDEF said the Fixture Navy will hold Exercise Sample Tide in "
+                          "Fixture Bay on 6 November 2026.", status, "Fixture Navy", action,
+                          p, date=span("today", p), place=[span("Fixture Bay", p)])
+                self.assertEqual(code(c, rec), "daily_relative_date_unresolved")
+                c["date"] = span("6 Nov 2026", "D")
+                self.assertEqual(code(c, rec), "daily_cross_passage_relation")
         # End to end: the reviewer's two-claim reading is refused by selection.
         _, rec, planned = hold("MINDEF announced today that the Fixture Navy will hold "
                                "Exercise Sample Tide in Fixture Bay.",

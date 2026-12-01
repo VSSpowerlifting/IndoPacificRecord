@@ -417,27 +417,33 @@ def _relative_binds(passage, word, claim):
     """True only when the relative ``word`` dates the claim's own action.
 
     The word must be the passage's only temporal expression; it and the
-    action span each occur once, in the same sentence; nothing between them
-    is a clause connector or a reporting word ("MINDEF announced today
-    that ..." dates the announcement, not the action). For a planned or
-    future action the word must lie inside the action span itself.
+    action span each occur once, in the same sentence; nothing from the
+    first of them to the end of the other (the action span's own words
+    included) is a clause connector or a reporting word ("MINDEF announced
+    today that ..." dates the announcement, not the action), except the
+    leading verb of an announced or released claim, which is the action.
+    For a planned or future action the word must lie inside the action span.
     """
     if not _dated_only_by(passage, word):
         return False
-    text, action = normalize(passage), claim["action"]["span"]
+    text, action = normalize(passage), normalize(claim["action"]["span"])
     words = [m.span() for m in re.finditer(r"\b" + word + r"\b", text, re.I)]
     actions = _positions(action, text)
     if len(words) != 1 or len(actions) != 1:
         return False
     (ws, we), (a_start, a_end) = words[0], actions[0]
-    if a_start <= ws and we <= a_end:
-        return True
-    if claim["status"] == "planned" or re.search(_FUTURE, normalize(action), re.I):
+    lo, hi = min(ws, a_start), max(we, a_end)
+    if not any(s <= lo and hi <= e for s, e in _units(text, 0, ())):
         return False
-    if not any(s <= min(ws, a_start) and max(we, a_end) <= e for s, e in _units(text, 0, ())):
+    region = list(text[lo:hi])
+    lead = re.match(r"\w+", action)
+    if (claim["status"] in ("announced", "released") and lead
+            and re.fullmatch(_STATUS_VERBS[claim["status"]], lead.group(0), re.I)):
+        region[a_start - lo:a_start - lo + lead.end()] = " " * lead.end()
+    if _CLAUSE_BREAK.search("".join(region)):
         return False
-    between = text[a_end:ws] if a_end <= ws else text[we:a_start]
-    return _CLAUSE_BREAK.search(between) is None
+    inside = a_start <= ws and we <= a_end
+    return inside or not (claim["status"] == "planned" or re.search(_FUTURE, action, re.I))
 
 
 def _positions(span, cited):
