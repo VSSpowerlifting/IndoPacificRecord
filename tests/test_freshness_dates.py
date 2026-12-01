@@ -178,21 +178,66 @@ class TestTheRenderedPageShowsAllThree(RenderedCase):
 
 
 class TestForbiddenWordings(RenderedCase):
+    CURRENT_THROUGH = ("analysis current through", "analyzed through", "analysed through")
+
+    @classmethod
+    def corpus_text_with(cls, phrases):
+        """Exact source-record strings that themselves contain a phrase.
+
+        Records are official source text and machine summaries, where
+        "analyzed through satellite imagery" is ordinary English, not a
+        freshness claim by the site. Only these exact strings are exempt.
+        """
+        from core import daily_machine_records
+        found = set()
+        def walk(value):
+            if isinstance(value, str):
+                flat = re.sub(r"\s+", " ", value).strip()
+                if any(p in flat.lower() for p in phrases):
+                    found.add(flat)
+            elif isinstance(value, dict):
+                for v in value.values():
+                    walk(v)
+            elif isinstance(value, (list, tuple)):
+                for v in value:
+                    walk(v)
+        walk(gp.load_corpus(TRACKED_DB)["corpus"])
+        walk(daily_machine_records.load(TRACKED_DB))
+        return found
+
+    def site_text(self, html, exempt):
+        from tests.rendered_text import rendered_forms
+        text = self.flat(html).lower()
+        for record_text in exempt:
+            for form in rendered_forms(record_text):
+                text = text.replace(re.sub(r"\s+", " ", form).lower(), " ")
+        return text
+
+    def test_no_renderer_source_claims_analysis_is_current_through_a_date(self):
+        sources = [p for d in ("site", "core") for p in (ROOT / d).rglob("*")
+                   if p.suffix in (".py", ".html", ".js", ".json") and p.is_file()]
+        self.assertTrue(sources)
+        for path in sources:
+            text = path.read_text(encoding="utf-8", errors="replace").lower()
+            for phrase in self.CURRENT_THROUGH:
+                with self.subTest(path=str(path.relative_to(ROOT)), phrase=phrase):
+                    self.assertNotIn(phrase, text)
 
     def test_no_page_claims_analysis_is_current_through_a_date(self):
         """
         "Analysis current through X" asserts that everything up to X was
         analyzed. With a backlog of unscreened records that is false.
         """
+        exempt = self.corpus_text_with(self.CURRENT_THROUGH)
         for page in self.root.rglob("*.html"):
-            text = self.flat(page.read_text(encoding="utf-8")).lower()
+            text = self.site_text(page.read_text(encoding="utf-8"), exempt)
             with self.subTest(page=page.name):
                 self.assertNotIn("analysis current through", text)
                 self.assertNotIn("analyzed through", text)
                 self.assertNotIn("analysed through", text)
 
     def test_no_page_calls_the_three_dates_one_thing(self):
-        text = self.flat(self.home).lower()
+        text = self.site_text(self.home, self.corpus_text_with(("last updated:",)))
         self.assertNotIn("last updated:", text)
 
     def test_the_backlog_is_reported_separately_from_the_analysis_date(self):

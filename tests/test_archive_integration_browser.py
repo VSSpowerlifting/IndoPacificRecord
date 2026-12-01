@@ -58,13 +58,17 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
     def test_legacy_urls_preserve_every_filter_order_and_page(self):
         data = self.compact
         first = data['records'][0]; source = data['sources'][first[2]]
+        # The newest record may have no English title, so probe the search
+        # with the newest one that has; browse.source.js trims the value.
+        titled = next(r for r in data['records'] if len(r[4].strip()) >= 12)
+        probe = titled[4][:12].strip(); self.assertTrue(probe)
         cases = [dict(scope='all'), dict(scope='all',page='2'), dict(scope='all',sort='old'),
                  dict(scope='focus'), dict(scope='all',source=source['code']),
                  dict(scope='all',desk=source['desk']['code']),
                  dict(scope='all',institution=data['institutions'][source['institution']]['code']),
                  dict(scope='all',language=data['languages'][source['language']]['code']),
                  dict(scope='all',status=data['states'][first[3]]['code']),
-                 dict(scope='all',trail='1'), dict(scope='all',q=first[4][:12]),
+                 dict(scope='all',trail='1'), dict(scope='all',q=probe),
                  dict(scope='all',**{'from':first[1], 'to':first[1]})]
         original_only = next(r for r in data['records'] if not r[4] and r[5])
         # Legacy title matching must not duplicate an absent English title.
@@ -79,10 +83,13 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
                                   institution=data['institutions'][s['institution']]['code'],language=data['languages'][s['language']]['code'])
                     if query.get('scope')=='focus' and r[0] not in data['focus_ids']: continue
                     if any(query.get(k) and query[k]!=v for k,v in values.items()): continue
-                    if query.get('q') and query['q'].lower() not in (r[4]+' '+r[5]).lower(): continue
+                    q = query.get('q', '').strip().lower()
+                    if q and q not in (r[4]+' '+r[5]).lower(): continue
                     if query.get('trail') and r[0] not in data['trail_ids']: continue
                     if query.get('from') and r[1]<query['from'] or query.get('to') and r[1]>query['to']: continue
                     expected.append('record/%d.html' % r[0])
+                if query.get('q') == probe:
+                    self.assertIn('record/%d.html' % titled[0], expected)
                 if query.get('sort')=='old': expected.reverse()
                 start=(int(query.get('page','1'))-1)*50
                 expected=expected[start:start+50]

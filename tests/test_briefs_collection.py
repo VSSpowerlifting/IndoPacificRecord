@@ -42,6 +42,7 @@ from core import brief_collection as bc                          # noqa: E402
 from core.brief_contract import UNRECONCILED_ISSUES              # noqa: E402
 from core.desk_registry import load_registry                     # noqa: E402
 from tests import brief_fixtures                                 # noqa: E402
+from tests.rendered_text import assert_rendered                  # noqa: E402
 
 TRACKED_DB = REPO_ROOT / "pla_watch.db"
 LEGACY_FEED = REPO_ROOT / "output" / "the-pla-watch" / "feed.xml"
@@ -752,7 +753,7 @@ class TestSiteBuild(unittest.TestCase):
             with self.subTest(issue=e["issue"]):
                 self.assertEqual(catalog.count('href="%s"' % e["url"]), 1)
                 self.assertIn("No. %d" % e["issue"], catalog)
-                self.assertIn(e["title"], catalog.replace("&#39;", "'"))
+                assert_rendered(self, e["title"], catalog)
         # One list: a single ordered list of every row, no second ledger.
         self.assertEqual(catalog.count("<ol "), 1)
         self.assertEqual(catalog.count('class="brief-card"'),
@@ -772,7 +773,7 @@ class TestSiteBuild(unittest.TestCase):
         self.assertEqual(catalog.count('<p class="meta">Earlier Brief</p>'), len(editions))
         for e in editions:
             self.assertIn('href="%s"' % e["url"], catalog)
-            self.assertIn(e["title"], catalog.replace("&#39;", "'"))
+            assert_rendered(self, e["title"], catalog)
         self.assertNotIn("From the former series", catalog)
 
     def test_the_operational_tables_stay_below_the_catalog_and_the_key(self):
@@ -895,9 +896,19 @@ class TestSiteBuild(unittest.TestCase):
                 self.assertNotIn('href="pla-watch.html"', html)
 
     def test_no_number_after_14_is_shown_as_a_real_issue(self):
-        for route in ("analysis.html", "index.html", "pla-watch.html"):
+        # These two pages carry no source-record titles, so the whole page is
+        # checked.
+        for route in ("analysis.html", "pla-watch.html"):
             with self.subTest(route=route):
                 self.assertNotIn("No. 15", self.page("plain", route))
+        # The home page also lists each desk's newest record title, which
+        # may legitimately read "... No. 1514 ...". home.html prints Brief
+        # issue numbers only in its Brief band, so check every number there.
+        band = self.home_band(self.page("plain", "index.html"))
+        self.assertNotIn("No. 15", band)
+        numbers = [int(n) for n in re.findall(r"No\.\s*(\d+)", band)]
+        self.assertTrue(numbers)
+        self.assertLessEqual(max(numbers), 14)
 
     def test_existing_issue_urls_are_unchanged(self):
         html = self.page("plain", "analysis.html")

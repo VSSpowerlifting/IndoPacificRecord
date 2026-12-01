@@ -41,6 +41,7 @@ from core.desk_registry import load_registry                     # noqa: E402
 from migrations.runner import apply_all, connect                 # noqa: E402
 from tests.test_migrations import build_legacy_db                # noqa: E402
 from core.mindef_permissions import MINDEF_SOURCE_SLUG, source_link_approved  # noqa: E402
+from tests.rendered_text import assert_rendered                  # noqa: E402
 
 TRACKED_DB = REPO_ROOT / "pla_watch.db"
 PRODUCTION_OUT = REPO_ROOT / "output"
@@ -517,13 +518,19 @@ class TestNoFabricatedCoverage(PreviewCase):
             self.assertNotIn('None collected', item.get_text())
         # The concentration is disclosed where the desks are listed, and it is
         # measured here rather than taken on trust.
+        # The clause is printed only while China holds a majority (home.html),
+        # which the eight-desk growth is meant to end.
         note = soup.select_one('.home-desks-note')
-        self.assertIn(
-            '%d desks hold public records so far; most of the records come '
-            'from Chinese sources.' % len(held), ' '.join(note.get_text().split()))
+        corpus_total = len(gp.load_corpus(TRACKED_DB)['corpus'])
+        self.assertEqual(corpus_total, sum(d.record_count for d in held))
+        majority = desks.get('china').record_count * 2 > corpus_total
+        clause = '; most of the records come from Chinese sources'
+        text = ' '.join(note.get_text().split())
+        self.assertIn('%d desks hold public records so far%s.'
+                      % (len(held), clause if majority else ''), text)
+        if not majority:
+            self.assertNotIn(clause, text)
         self.assertEqual(note.a['href'], 'coverage.html')
-        self.assertGreater(desks.get('china').record_count * 2,
-                           sum(d.record_count for d in held))
         self.assertIn('Coverage is selective.',
                       soup.select_one('footer.site .footer-standing').get_text())
         directory = self.page('desks.html')
@@ -1691,31 +1698,41 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
         from bs4 import BeautifulSoup
         html = self.page('index.html')
         newest = BeautifulSoup(html, 'html.parser').select_one('.home-newest')
-        # The list names its two columns: the English beside the title as the
-        # institution published it. Neither is presented as the other.
-        key = newest.select('.records-key > span')
-        self.assertEqual(
-            [k.find(string=True, recursive=False).strip() for k in key],
-            ['In English', 'As published'])
-        self.assertTrue(newest.select('.record-row p.original[lang]'))
-        # The translation disclosure is stated once, at the head of the English
-        # column, whenever a listed row is a machine translation; since the
-        # parallel-text redesign no row repeats it.
         by_id = {r['id']: r for r in gp.load_corpus(TRACKED_DB)['corpus']}
-        machine = []
+        listed = []
         for row in newest.select('.record-row'):
             record = by_id[int(row.select_one('h3 a')['href'].split('/')[1].split('.')[0])]
             self.assertNotIn('Machine-translated title', row.get_text(), record['id'])
-            if (record['desk_id'] == 'china' and record['title_english']
-                    and record['language_tag'] != 'en'):
-                machine.append(record['id'])
-        self.assertTrue(machine)
+            listed.append(record)
+        self.assertTrue(listed)
+        # Which rows the home page lists depends on each desk's newest record
+        # (an English-language China source can lead), so mirror the
+        # desk_front and records_key rules instead of assuming a translation.
+        bilingual = [r for r in listed if r['title_english'] and r['title_original']
+                     and r['title_original'].strip() != r['title_english'].strip()]
+        machine = [r['id'] for r in listed if gp.title_kind(r) == 'machine_translation']
         note = newest.select_one('.records-key .key-note')
-        self.assertIsNotNone(note)
-        self.assertEqual(' '.join(note.get_text().split()),
-                         'Machine translations of the published titles. '
-                         'Human review is not recorded.')
-        self.assertIn('Machine translation', html)
+        if bilingual:
+            # The list names its two columns: the English beside the title as
+            # the institution published it. Neither is presented as the other.
+            key = newest.select('.records-key > span')
+            self.assertEqual(
+                [k.find(string=True, recursive=False).strip() for k in key],
+                ['In English', 'As published'])
+            self.assertTrue(newest.select('.record-row p.original[lang]'))
+        else:
+            self.assertEqual(newest.select('.records-key'), [])
+        # The translation disclosure is stated once, at the head of the English
+        # column, whenever a listed row is a machine translation; since the
+        # parallel-text redesign no row repeats it.
+        if bilingual and machine:
+            self.assertIsNotNone(note)
+            self.assertEqual(' '.join(note.get_text().split()),
+                             'Machine translations of the published titles. '
+                             'Human review is not recorded.')
+            self.assertIn('Machine translation', html)
+        else:
+            self.assertIsNone(note)
         self.assertNotIn('in the language they were published in', html)
 
     def test_home_as_published_records_match_focus_and_show_actual_state(self):
@@ -2737,10 +2754,10 @@ class TestWeekShards(PreviewCase):
         week = self.weeks[0]
         html = self.shard_html[week["path"]]
         sample = week["records"][0]
-        self.assertIn(sample["source_name"], html)
-        self.assertIn(sample["state_label"], html)
+        assert_rendered(self, sample["source_name"], html)
+        assert_rendered(self, sample["state_label"], html)
         self.assertIn(sample["language_tag"], html)
-        self.assertIn(sample["institution"] or sample["source_name"], html)
+        assert_rendered(self, sample["institution"] or sample["source_name"], html)
 
     def test_date_boundaries_are_monday_to_sunday_and_correct(self):
         from datetime import date
@@ -3791,7 +3808,12 @@ class TestCompactQueryIndex(PreviewCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
     def test_the_index_is_materially_smaller_than_production_inline(self):
-        self.assertLess(len(self.raw), 1_766_953 // 2)
+        # Baseline (c0b57f38d4): production's inline archive was 1,766,953
+        # bytes for 3,250 records. Both grow with the corpus, so hold the
+        # index under half of that per record rather than under a fixed size.
+        records = len(self.index["records"])
+        self.assertGreater(records, 0)
+        self.assertLess(len(self.raw), (1_766_953 // 2) * records // 3_250)
 
     def test_the_index_is_emitted_only_after_the_snapshot_assertions(self):
         source = (REPO_ROOT / "site" / "preview"

@@ -232,7 +232,37 @@ class JapanMachineSectionReconciliationTests(unittest.TestCase):
                              [(JCG_ID, JCG_URL)], extra)
         self.assertIn("Unreviewed official Japan link: " + JCG_URL, errors)
 
+    def test_fresh_render_of_the_real_database_passes(self):
+        # The page the Daily will publish from the tracked database: the full
+        # guard (five newest machine entries, one official link each, held
+        # records) reconciled against the same database.
+        import sys
+        db = REPO / "pla_watch.db"
+        if not db.is_file():
+            self.skipTest("tracked database absent")
+        sys.path.insert(0, str(REPO / "site" / "preview"))
+        import generate_preview as gp
+        before = db.read_bytes()
+        with tempfile.TemporaryDirectory(prefix="ipr-japan-guard-") as folder:
+            out = Path(folder) / "site"
+            gp.build(out, "Japan release guard", db,
+                     snapshot=gp.snapshot_from_corpus(db))
+            html = (out / "japan.html").read_text(encoding="utf-8")
+        self.assertIn("data-japan-machine-explanations", html)
+        self.assertEqual(validate_japan_release_html(html, db), [])
+        self.assertEqual(db.read_bytes(), before)
+        self.assertFalse((REPO / "pla_watch.db-wal").exists())
+
     def test_real_committed_page_and_database_pass(self):
+        # The committed pair is checked on pull_request/push (and locally).
+        # A Daily whose render step failed commits pla_watch.db without
+        # output/, so the next Daily's pre-collection suite would see a stale
+        # committed page and block the render that fixes it; the Daily is
+        # covered by the fresh render above instead.
+        import os
+        if (os.environ.get("GITHUB_ACTIONS") == "true"
+                and os.environ.get("GITHUB_EVENT_NAME") not in ("pull_request", "push")):
+            self.skipTest("committed output/database pair is checked on pull_request and push")
         page, db = REPO / "output/japan.html", REPO / "pla_watch.db"
         before = db.read_bytes()
         html = page.read_text(encoding="utf-8")
