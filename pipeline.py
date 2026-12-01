@@ -604,10 +604,14 @@ def _vn_handoff_inactive() -> Optional[str]:
     return None
 
 
-def _vn_dispositions_detail(family: str, run: str, by_family) -> Optional[str]:
+def _vn_dispositions_detail(family: str, run: str, by_family,
+                            crossed: int = 0) -> Optional[str]:
     """The private bridge's signed outcome counts for this family, as a fixed-code
     detail; None when the receipt carries none (an older signer) or nothing
-    beyond published records, which by_family already reports."""
+    beyond published records, which by_family already reports. Signed published
+    outcomes beyond the records that crossed in the envelope (``crossed``: an
+    owner-withheld recovery, or a record the size budget deferred) are counted
+    so the health check can tell a publication gap from a quiet source."""
     if not isinstance(by_family, dict) or by_family.get(family) is None:
         return None
     from core.vietnam_daily_handoff import DISPOSITIONS, valid_dispositions
@@ -619,9 +623,12 @@ def _vn_dispositions_detail(family: str, run: str, by_family) -> Optional[str]:
     counts = ", ".join("%d %s" % (block[code], code) for code in DISPOSITIONS
                        if block.get(code))
     logger.info("%s: handoff run %s — private bridge: %s", family, run, counts or "no outcomes")
-    held = ", ".join("%d %s" % (block[code], code) for code in DISPOSITIONS
-                     if code != PUBLISHED and block.get(code))
-    return "private bridge: " + held if held else None
+    parts = ["%d %s" % (block[code], code) for code in DISPOSITIONS
+             if code != PUBLISHED and block.get(code)]
+    if block.get(PUBLISHED, 0) > crossed:
+        parts.append("%d published not delivered (owner-withheld or deferred)"
+                     % (block[PUBLISHED] - crossed))
+    return "private bridge: " + ", ".join(parts) if parts else None
 
 
 def _vn_handoff_outcome(family: str, now: datetime) -> GovernedOutcome:
@@ -691,7 +698,9 @@ def _vn_handoff_outcome(family: str, now: datetime) -> GovernedOutcome:
         if isinstance(latest, dict) and latest.get("result") == collection_status.OK_ALL_FILTERED:
             holds.append("collection_all_filtered")
         outcome = _receipt_outcome(admitted, unchanged, holds=holds)
-        private = _vn_dispositions_detail(family, run, receipt.get("dispositions_by_family"))
+        private = _vn_dispositions_detail(
+            family, run, receipt.get("dispositions_by_family"),
+            sum(n for n in tally.values() if type(n) is int))
         if private:
             # Reporting only: the private bridge's outcomes never change the
             # status or the admitted/unchanged counts read from by_family.
