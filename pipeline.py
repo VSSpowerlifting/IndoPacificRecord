@@ -46,7 +46,9 @@ from config import (
 )
 from processing.dedup import (catchup_title_key, dedup_articles,
                               dedup_articles_detailed)
-from processing.deduplicator import deduplicate, set_aside_stored_duplicates
+from processing.deduplicator import (CHINA_LEGACY_CROSS_RUN_SLUGS,
+                                     apply_stub_supersessions, deduplicate,
+                                     set_aside_stored_duplicates)
 from processing.metadata import normalize_article
 from processing.relevance import (
     apply_relevance_threshold,
@@ -1054,10 +1056,14 @@ def run(
     # stored or retired URLs, new same-title same-date copies of them, and
     # items on or before the latest retirement date out before batch title
     # selection can let a stored item decide a group (see the function's
-    # docstring). Base-window items are never touched, so a batch with no
-    # catch-up-only item returns `normalized` unchanged.
+    # docstring). China legacy base-window items with a new URL are also set
+    # aside when a stored copy of equal or higher authority has the same
+    # title and date, unless that copy is an unanalyzed stub (rule 4).
+    stub_supersessions: list = []
     normalized = set_aside_stored_duplicates(
-        normalized, catchup_slugs, base_window_start=catchup_base_start)
+        normalized, catchup_slugs, base_window_start=catchup_base_start,
+        cross_run_slugs=CHINA_LEGACY_CROSS_RUN_SLUGS,
+        stub_supersessions=stub_supersessions)
     # Collapse PLA Daily syndicated reposts (same Chinese title across
     # multiple service-branch sub-paths) before the URL/hash dedup. A title a
     # catch-up-only item carries, found on two or more dates across the
@@ -1120,6 +1126,9 @@ def run(
     atomic_inserted, atomic_failed_slugs = _store_atomic_batches(
         kw_passed, kw_rejected, run_id)
     inserted.extend(atomic_inserted)
+    # Dequeue a stored stub only now that its fuller copy is in the database.
+    apply_stub_supersessions(stub_supersessions,
+                             {a.get("url") for _, a in inserted})
 
     logger.info("Stored %d new articles (%d keyword-rejected, stored with passed=0)",
                 len(inserted), len(kw_rejected))

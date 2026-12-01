@@ -178,16 +178,57 @@ jobs:
           staged="$(git diff --cached --name-only)"
           test -z "$staged" || test "$staged" = "research/korea_english_draft_handoff_receipts.json"
           if [ -n "$staged" ]; then
+            # The owner email is already sent. If unrelated commits land on
+            # main during the run, replay ONLY this receipt commit on top
+            # rather than dropping it (a lost receipt means a duplicate send
+            # and spend next run). The receipt ledger itself must be untouched
+            # on main since this run's starting HEAD; otherwise fail closed.
+            receipts=research/korea_english_draft_handoff_receipts.json
             before="$(git rev-parse HEAD)"
-            git fetch origin main
-            test "$(git rev-parse origin/main)" = "$before" || {
-              echo "::error::Main changed; refuse to replace another review receipt"
-              exit 1
-            }
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git commit -m "Korea: record private English draft owner-delivery SHA only"
-            git push origin HEAD:main
+            pushed=""
+            for attempt in 1 2 3; do
+              git fetch origin main
+              if [ "$(git rev-parse origin/main)" != "$before" ]; then
+                git merge-base --is-ancestor "$before" origin/main || {
+                  echo "::error::Main was rewritten since this run began; refuse to replay the receipt"
+                  exit 1
+                }
+                git diff --quiet "$before" origin/main -- research/korea_english_draft_handoff_receipts.json || {
+                  echo "::error::Main changed; refuse to replace another review receipt"
+                  exit 1
+                }
+                git diff --quiet || {
+                  echo "::error::Unexpected unstaged tracked changes; refuse to rebase the receipt"
+                  exit 1
+                }
+                git rebase origin/main || {
+                  git rebase --abort || true
+                  echo "::error::Receipt commit did not rebase cleanly; refuse to push"
+                  exit 1
+                }
+              fi
+              test "$(git rev-list --count origin/main..HEAD)" = "1" || {
+                echo "::error::Expected exactly one receipt commit above main"
+                exit 1
+              }
+              test "$(git diff --name-only origin/main HEAD)" = "$receipts" || {
+                echo "::error::Receipt commit touches more than the receipt ledger"
+                exit 1
+              }
+              if git push origin HEAD:main; then
+                pushed=1
+                break
+              fi
+              echo "::warning::Receipt push rejected (attempt $attempt of 3); re-checking main"
+              sleep 5
+            done
+            test -n "$pushed" || {
+              echo "::error::Receipt push failed after 3 bounded attempts"
+              exit 1
+            }
           fi
           git diff --exit-code -- pla_watch.db output/ research/korea_english_publications.json
           test ! -e pla_watch.db-wal
