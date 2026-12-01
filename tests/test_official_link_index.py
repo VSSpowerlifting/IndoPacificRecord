@@ -36,6 +36,7 @@ import scripts.verify_us_bis_deployed_metadata as bis_readback
 import scripts.verify_us_official_link_index as us_readback
 import scripts.verify_regional_source_index_readback as readback
 from scripts.verify_regional_source_index_readback import ReadbackHold
+from tests.rendered_text import assert_not_rendered, assert_rendered
 
 ROOT = Path(__file__).resolve().parents[1]
 DB = ROOT / "pla_watch.db"
@@ -697,7 +698,7 @@ class RenderedIndexTests(unittest.TestCase):
         self.assertEqual(re.findall(r'data-machine-explanation-id="([^"]+)"', desk),
                          [r["source_identity"] for r in machine[:5]])
         for rec in machine[5:]:
-            self.assertNotIn(rec["summary"], desk)
+            assert_not_rendered(self, rec["summary"], desk)
         afp = sum(r["source_label"] == "AFP" for r in machine)
         nsc = sum(r["source_label"] == "NSC" for r in machine)
         self.assertTrue(afp and nsc)
@@ -1051,9 +1052,9 @@ class RenderedIndexTests(unittest.TestCase):
         desk = self.read("us-indopacific.html")
         self.assertEqual(re.findall(r'data-machine-source="([^"]+)"', desk), newest[:5])
         for rec in machine[:5]:
-            self.assertIn(rec["summary"], desk)
+            assert_rendered(self, rec["summary"], desk)
         for rec in machine[5:]:
-            self.assertNotIn(rec["summary"], desk)
+            assert_not_rendered(self, rec["summary"], desk)
         self.assertEqual(desk.count(
             '<a href="archive.html?desk=us-indopacific&amp;scope=published">Browse all %d '
             'U.S. machine explanations</a>' % len(machine)), 1)

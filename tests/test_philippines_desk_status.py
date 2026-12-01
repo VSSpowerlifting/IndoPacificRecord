@@ -21,6 +21,7 @@ from core.desk_registry import RegistryError, load_registry
 from core.official_link_index import desk_listing
 from core.regional_official_link_render import load_admitted_links
 from scripts.verify_regional_source_index_readback import validate_page
+from tests.rendered_text import assert_rendered
 from tests.test_desk_rollout_contract import REPO_ROOT, TRACKED_DB, DeskCase
 
 OBSOLETE_PAGE_PHRASES = (
@@ -127,7 +128,7 @@ class PhilippinesPublicPages(DeskCase):
                          [rec["source_identity"] for rec in shown_machine])
         for rec in shown_machine:
             with self.subTest(record=rec["source_identity"]):
-                self.assertIn(rec["summary"], page)
+                assert_rendered(self, rec["summary"], page)
                 self.assertIn('href="%s"' % rec["record_path"], page)
         for rec in machine[5:]:
             with self.subTest(unlisted=rec["source_identity"]):
