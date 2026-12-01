@@ -561,7 +561,14 @@ class FailClosedDates(unittest.TestCase):
                 "The Fixture Navy conducted Exercise Sample Tide in Fixture Bay; its ships "
                 "docked today.",
                 "The Fixture Navy conducted Exercise Sample Tide in Fixture Bay in Q3 today.",
-                "The Fixture Navy conducted Exercise Sample Tide in Fixture Bay in 2025 today."):
+                "The Fixture Navy conducted Exercise Sample Tide in Fixture Bay in 2025 today.",
+                "The Fixture Navy conducted Exercise Sample Tide in Fixture Bay in Nov today.",
+                "The Fixture Navy conducted Exercise Sample Tide in Fixture Bay (completed "
+                "last week) today.",
+                "MINDEF: the Fixture Navy conducted Exercise Sample Tide in Fixture Bay today.",
+                # "today" before the subject dates the earlier event, not the action.
+                "Before Exercise Sample Rock today the Fixture Navy conducted Exercise "
+                "Sample Tide in Fixture Bay."):
             with self.subTest(text=text):
                 self.assert_holds(text)
 

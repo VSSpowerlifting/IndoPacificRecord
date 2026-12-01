@@ -19,24 +19,30 @@ original sentence ban (processing.daily_intake). The only differences are:
   abbreviated month next to a number written in full. The excerpt and
   whole-sentence bans always read the raw text;
 - a date span that is exactly "today" or "yesterday" resolves only from the
-  record's own dateline or publication date, only when that word is the
-  primary passage's ONLY temporal expression (no other relative word,
-  weekday, day/night/week/weekend/month/year noun, "ago", "earlier",
-  "later", "recently", "overnight", "eve" or date) AND dates the claim's own
-  action (once each, same sentence, no clause connector or reporting word
-  between them; inside the action span for a planned or future action),
-  and holds when the dateline and publication date disagree or are absent;
+  record's own dateline or publication date, and only in ONE positively
+  specified structure (fail-closed, see _single_clause): the word and the
+  action span occur once each, in one sentence whose only verb is the
+  action span's; before the action that sentence is an unpunctuated subject
+  run containing the actor span; every other word is a closed function word
+  or a capitalized name with no digit that is not a weekday or month; and
+  the passage has no other temporal or date expression. Any other phrasing,
+  listed or not, holds. For a planned or future action the word must lie
+  inside the action span. It also holds when the dateline and publication
+  date disagree or are absent;
 - passages start and end on sentence boundaries; image captions and trailing
   site boilerplate support nothing;
 - stricter relational checks: every span occurs in its cited passage on
   token boundaries; every span comes from ONE primary passage (the dateline
   may carry the date only when that passage's "today" dates the claimed
-  action, as above); every number or date in the sentence (ordinal days
-  included; a day next to a month in an unparsed form holds) equals a
-  verified quantity or date span AND, as the ph-quality-v1 floor, every
+  action, as above); every number or date in the sentence equals a
+  verified quantity or date span (a day-like word next to a month, in any
+  joined form, digits or number words, must lie inside the same parsed date
+  expression as the month or it holds; an ordinal in digits outside a date
+  must be an exact quantity token) AND, as the ph-quality-v1 floor, every
   number token of the sentence is a number token of the primary passage
   (plus the dateline when it legitimately carries the date; a resolved
-  "today"/"yesterday" date is the only exemption); the status needs a supporting verb in the action
+  "today"/"yesterday" date is the only exemption); the status needs a
+  supporting verb in the action
   span; a completion word must be in that span;
 - candidate selection among the passing claims.
 
@@ -93,29 +99,37 @@ _DATE_EXPRESSION = re.compile(
     + r"(?:,\s*(?P<y2>\d{4}))?\b"
     r"|\b(?P<m3>" + _MONTH + r")(?:\s+(?P<y3>\d{4}))?\b"
     r"|(?<![\w,.])(?P<y4>(?:19|20)\d{2})(?![\w,])")
-# A day next to a month in any form: it must lie inside a parsed date
-# expression (which is then compared), never be left to the number checks.
-_MONTH_DAY = re.compile(
-    r"\b(?:" + _MONTH + "|" + _ABBR + r")\b\.?\s*(?:the\s+)?\d{1,2}" + _ORDINAL + r"\b"
-    r"|\b\d{1,2}" + _ORDINAL + r"\s+(?:of\s+)?(?:the\s+)?(?:" + _MONTH + "|" + _ABBR + r")\b")
+# Every month name or abbreviation, in any case: a day-like word next to one
+# must lie inside a parsed date expression (which is then compared) or hold.
+_MONTH_WORD = re.compile(r"\b(?:" + _MONTH + "|" + _ABBR + r")\b", re.I)
+_NUMBER_WORDS = (
+    "one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
+    "fifteen sixteen seventeen eighteen nineteen twenty thirty first second third fourth "
+    "fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth "
+    "fifteenth sixteenth seventeenth eighteenth nineteenth twentieth thirtieth").split()
+_DAY_LIKE = re.compile(r"\w*\d\w*\Z|(?:" + "|".join(_NUMBER_WORDS) + r")\Z", re.I)
+_ORDINAL_DIGITS = re.compile(r"(?<!\w)\d+(?:st|nd|rd|th)\b", re.I)
 _RELATIVE = re.compile(r"(today|yesterday)\Z", re.I)
 _WEEKDAY = "Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday"
 # Every temporal expression other than an explicit date. A relative date
-# resolves only when its own word is the passage's only one of these. The
-# day/week/month nouns are matched on their own ("the previous day", "over
-# the weekend"), so an unlisted qualifier of them still counts.
+# resolves only when its own word is the passage's only one of these (an
+# additional restriction; the guarantee is the positive rule in
+# _single_clause, which does not depend on this list being complete).
 _TEMPORAL = re.compile(
     r"\b(?:today|tonight|yesterday|tomorrow|" + _WEEKDAY + r"|ago|earlier|later|"
     r"overnight|recent|recently|previous|previously|eve|since|until|till|prior|"
     r"days?|nights?|weekends?|weeks?|fortnights?|months?|year|mornings?|afternoons?|"
     r"evenings?|hours?|(?:last|next|this|past|coming|previous|following)\s+years)\b", re.I)
-# Between the action and its relative word: a clause connector or a
-# reporting word means the word dates another verb.
-_CLAUSE_BREAK = re.compile(
-    r";|\b(?:that|which|who|whom|whose|where|when|while|whereas|and|but|as|after|before|"
-    r"since|until|then|said|says|say|announc\w*|stated|states|told|tells|declared|"
-    r"declares|added|adds|noted|notes|confirmed|confirms|reported|reports|released|"
-    r"issued|published|statement)\b", re.I)
+# The positive single-clause rule. Outside the action span, a sentence that
+# lets a relative word date the action may hold only these closed lowercase
+# words (none is a verb, a participle, a relative pronoun or a period noun)
+# and capitalized names; anything else, unlisted words included, holds.
+_CLAUSE_WORDS = frozenset(("the", "a", "an", "of", "for", "at", "in", "to", "with",
+                           "from", "by", "and", "its", "their", "his", "her"))
+_AUXILIARIES = frozenset(("has", "have", "had", "will", "was", "were", "is", "are", "be",
+                          "been"))
+_CALENDAR_NAME = re.compile(r"(?:" + _WEEKDAY + "|" + _MONTH + "|" + _ABBR + r")\Z", re.I)
+_WORD_TOKEN = re.compile(r"[\w'-]+")
 _RELATIVE_IN_OUTPUT = re.compile(r"\b(?:today|yesterday|tomorrow|tonight)\b", re.I)
 _DATELINE = re.compile(r"\s*(?P<text>\d{1,2}\s+(?:" + _MONTH + "|" + _ABBR + r")\s+\d{4})(?=\s)")
 _BOILERPLATE = re.compile(r"\bMore Resources\b|\bBack to top\b")
@@ -416,13 +430,11 @@ def _dated_only_by(passage, word):
 def _relative_binds(passage, word, claim):
     """True only when the relative ``word`` dates the claim's own action.
 
-    The word must be the passage's only temporal expression; it and the
-    action span each occur once, in the same sentence; nothing from the
-    first of them to the end of the other (the action span's own words
-    included) is a clause connector or a reporting word ("MINDEF announced
-    today that ..." dates the announcement, not the action), except the
-    leading verb of an announced or released claim, which is the action.
-    For a planned or future action the word must lie inside the action span.
+    Fail-closed: the word must be the passage's only temporal expression, it
+    and the action span must each occur once, in the same sentence, and that
+    sentence must pass the positive single-clause rule (_single_clause).
+    Anything else holds. For a planned or future action the word must also
+    lie inside the action span.
     """
     if not _dated_only_by(passage, word):
         return False
@@ -433,17 +445,90 @@ def _relative_binds(passage, word, claim):
         return False
     (ws, we), (a_start, a_end) = words[0], actions[0]
     lo, hi = min(ws, a_start), max(we, a_end)
-    if not any(s <= lo and hi <= e for s, e in _units(text, 0, ())):
-        return False
-    region = list(text[lo:hi])
-    lead = re.match(r"\w+", action)
-    if (claim["status"] in ("announced", "released") and lead
-            and re.fullmatch(_STATUS_VERBS[claim["status"]], lead.group(0), re.I)):
-        region[a_start - lo:a_start - lo + lead.end()] = " " * lead.end()
-    if _CLAUSE_BREAK.search("".join(region)):
+    unit = [(s, e) for s, e in _units(text, 0, ()) if s <= lo and hi <= e]
+    if not unit or not _single_clause(text, unit[0], (ws, we), (a_start, a_end),
+                                      _positions(claim["actor"]["span"], text)):
         return False
     inside = a_start <= ws and we <= a_end
     return inside or not (claim["status"] == "planned" or re.search(_FUTURE, action, re.I))
+
+
+def _single_clause(text, unit, word, action, actors):
+    """The positive structure in which a relative word may date the action.
+
+    Before the action span the sentence is one unpunctuated run of words that
+    contains the actor span (the subject), with the relative word allowed
+    there only directly before the action. Every word token of the sentence
+    is one of: the relative word itself; inside the action span, leading
+    auxiliaries and then exactly ONE main verb (the first other lowercase
+    word); or, anywhere, a word of the closed _CLAUSE_WORDS set or a
+    capitalized name with no digit that is not a weekday or month. The
+    sentence's first word may be a capitalized name only when it starts a
+    title or name (next word capitalized, "for" or "of") and does not end in
+    -ing or -ed. So no other lowercase verb, participle, relative pronoun,
+    reporting verb, number or period expression can appear: an unlisted word
+    holds rather than passes. Known limit: a capitalized word is taken as a
+    name, so a verb printed with a capital mid-sentence is not detected.
+    """
+    head = text[unit[0]:action[0]]
+    if (re.search(r"[^\w\s'-]", head)
+            or not any(unit[0] <= s and e <= action[0] for s, e in actors)
+            or (unit[0] <= word[0] < action[0] and text[word[1]:action[0]].strip())):
+        return False
+    tokens = [(m.start(), m.end(), m.group(0))
+              for m in _WORD_TOKEN.finditer(text, unit[0], unit[1])]
+    verb = False
+    for i, (s, e, token) in enumerate(tokens):
+        if (s, e) == word:
+            continue
+        if action[0] <= s and e <= action[1] and not verb:
+            if token in _AUXILIARIES:
+                continue
+            if token.islower() and token.isalpha() and token not in _CLAUSE_WORDS:
+                verb = True
+                continue
+        if token in _CLAUSE_WORDS or (i == 0 and token.lower() in _CLAUSE_WORDS
+                                      and token[:1].isupper()):
+            continue
+        if (not token[:1].isupper() or any(c.isdigit() for c in token)
+                or _CALENDAR_NAME.match(token)):
+            return False
+        if i == 0:
+            following = tokens[1][2] if len(tokens) > 1 else ""
+            if (re.search(r"(?:ing|ed)\Z", token, re.I)
+                    or not (following[:1].isupper() or following in ("for", "of"))):
+                return False
+    return verb
+
+
+def _unparsed_day(text, expressions, quantities):
+    """True when a day-like word escapes comparison with the verified date.
+
+    A digit token, digit range or number word (cardinal or ordinal) next to a
+    month name or abbreviation, in any case and joined by a space, hyphen,
+    slash, dot or comma (with "of"/"the" skipped), must lie inside the SAME
+    parsed date expression as the month, which is then compared exactly. An
+    ordinal in digits ("4th") outside any parsed expression must be an exact
+    quantity token.
+    """
+    def inside(lo, hi):
+        return any(m.start() <= lo and hi <= m.end() for m in expressions)
+
+    tokens = [(m.start(), m.end(), m.group(0)) for m in re.finditer(r"\w+", text)]
+    for i, (s, e, token) in enumerate(tokens):
+        if not _MONTH_WORD.fullmatch(token):
+            continue
+        for step in (-1, 1):
+            j = i + step
+            while 0 <= j < len(tokens) and tokens[j][2].lower() in ("of", "the"):
+                j += step
+            if 0 <= j < len(tokens) and _DAY_LIKE.match(tokens[j][2]):
+                if not inside(min(s, tokens[j][0]), max(e, tokens[j][1])):
+                    return True
+    for match in _ORDINAL_DIGITS.finditer(text):
+        if not inside(*match.span()) and not _occurs(match.group(0), quantities):
+            return True
+    return False
 
 
 def _positions(span, cited):
@@ -534,11 +619,12 @@ def verify_claim(claim, pack, record, daily):
         floor_evidence += "\n" + normalize(dateline["text"])
     months = set()
     expressions = list(_DATE_EXPRESSION.finditer(text))
-    # A day written next to a month ("Nov. 4", "November the 4th") outside any
-    # parsed date expression is never compared, so it is never trusted.
-    for loose in _MONTH_DAY.finditer(text):
-        need(any(m.start() <= loose.start() and loose.end() <= m.end() for m in expressions),
-             "daily_quantity_or_date_unsupported")
+    # A day-like word next to a month that no parsed expression covers is
+    # never compared, so it is never trusted (and its month is never exempt
+    # from the name check).
+    need(not _unparsed_day(text, expressions,
+                           " ".join(normalize(q["span"]) for q in claim["quantities"])),
+         "daily_quantity_or_date_unsupported")
     for match in reversed(expressions):
         found = _components(match)
         if not (verified_date is not None
