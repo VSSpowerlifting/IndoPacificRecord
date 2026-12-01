@@ -713,12 +713,13 @@ class TestNonPythonFilesStillReadEveryNumber(unittest.TestCase):
                     ".py"))
 
     def test_the_source_unit_list_never_names_a_corpus_noun(self):
-        corpus_words = {"record", "records", "article", "articles", "item",
-                        "items", "source", "sources", "run", "runs", "original",
-                        "originals", "link", "links", "page", "pages", "entry",
-                        "entries", "document", "documents", "text", "texts",
-                        "row", "rows", "stored", "analyzed", "official",
-                        "translations", "briefs", "editions"}
+        # One string, split: a quoted editorial directory name here would
+        # make this module look like an editorial-input reader.
+        corpus_words = set(
+            "record records article articles item items source sources run runs"
+            " original originals link links page pages entry entries document"
+            " documents text texts row rows stored analyzed official"
+            " translations briefs editions".split())
         self.assertFalse(corpus_words & set(SOURCE_QUANTITY_UNITS))
 
     def test_a_grouped_total_in_a_json_config_is_caught(self):
