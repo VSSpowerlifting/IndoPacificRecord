@@ -447,13 +447,10 @@ existing records, their text, hashes, dates and source identities,
 rendering is untouched. `xinhua_mil`, `china_mil_online` and all other desks
 are unaffected.
 
-`china_title_completion_batch.yml` runs from main but checks out the separate
-`ops/china-title-completion-20261018` branch, which predates the hold, so an
-env mapping alone protects nothing there. Its job is therefore gated from
-main: `batch` runs only when `vars.IPR_CHINA_SOURCE_USE_HOLD != 'true'`, and a
-`hold-notice` job (no checkout, key or push) runs instead. The ops branch's own
-copy of the workflow keeps its `github.ref == 'refs/heads/main'` guard, so it
-cannot be dispatched from that ref. Actions compares strings case-insensitively
+The one-time `china_title_completion_batch.yml` workflow (completed 18 October
+2026) was removed on 1 December 2026 as obsolete.
+
+For `IPR_CHINA_SOURCE_USE_HOLD`, Actions compares strings case-insensitively
 while the Python switch requires exactly lowercase `true`; set the variable to
 exactly `true`. Every workflow that holds `secrets.ANTHROPIC_API_KEY` must map
 the switch or be listed in `tests/test_china_source_use_hold.py` with a reason.

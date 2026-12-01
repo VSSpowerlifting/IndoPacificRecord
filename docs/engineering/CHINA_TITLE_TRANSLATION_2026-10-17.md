@@ -7,7 +7,9 @@ historical completion within **$3 aggregate**, Daily at **20 titles/run**, and
 verified publication. That authorization supersedes the candidate-only limits
 below; it does not authorize unrelated collection, analysis or source policy.
 
-The dedicated manual `china_title_completion_batch.yml` uses the existing
+(Note, 1 December 2026: the one-time `china_title_completion_batch.yml` was removed from main as obsolete after its completed 18 October 2026 release; the ledger, script and ops branch remain. The description below is historical.)
+
+The dedicated manual `china_title_completion_batch.yml` used the existing
 Actions credential and only the checkpoint branch
 `ops/china-title-completion-20261018`; it never writes main or publishes.
 Before any paid request, it commits and pushes a durable batch reservation to

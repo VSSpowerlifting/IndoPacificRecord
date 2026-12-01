@@ -1,14 +1,16 @@
 # Philippines AFP — bounded per-attempt Actions verification (October 15, 2026)
 
+> Note (1 December 2026): the manual Day-7 workflow referred to below (`ph_afp_day7_machine_receipt_manual.yml`) was removed as obsolete and is superseded by the 18 and 19 October 2026 DECISION_LOG entries. The auditor scripts remain; the operator instructions below are historical.
+
 ## Status and purpose
 
 This is a **manual-only extension** of the existing October 7–13 Day-7 audit. It is not an executed audit receipt, original-language human review, reuse-rights finding, source promotion, Sunday-model grant, editor-email authorization, or publication.
 
-The existing manual Day-7 workflow reconciles seven successful shadow ledgers with GitHub's current workflow-run records. A current GitHub run object reports its latest attempt. It cannot alone establish that historical rerun attempts and their failed jobs have been inspected. The supplementary Python auditor now asks GitHub for **each numbered attempt and every job page of every run ID visible in that exact workflow-run export**.
+The manual Day-7 workflow reconciled seven successful shadow ledgers with GitHub's current workflow-run records. A current GitHub run object reports its latest attempt. It cannot alone establish that historical rerun attempts and their failed jobs have been inspected. The supplementary Python auditor now asks GitHub for **each numbered attempt and every job page of every run ID visible in that exact workflow-run export**.
 
 ### Exact workflow
 
-After reviewed merge and green exact-head PR CI, an operator may choose **Actions → Philippines AFP pinned Day-7 machine evidence (manual) → Run workflow**, branch main, explicit as_of=2026-10-14 (or a later valid UTC cutoff). This workflow:
+(Historical instruction.) After reviewed merge and green exact-head PR CI, an operator could choose **Actions → Philippines AFP pinned Day-7 machine evidence (manual) → Run workflow**, branch main, explicit as_of=2026-10-14 (or a later valid UTC cutoff). This workflow:
 
 1. Verifies the exact frozen shadow/ph-afp SQLite, ledger and source-capture commitments without changing them.
 2. Downloads the complete bounded ph_afp_shadow.yml GitHub workflow-runs list for October 7 through the UTC cutoff, **without filtering event or conclusion**; checks seven date-specific ledger/Actions matches and rejects unmatched in-window scheduled run IDs.
@@ -29,6 +31,6 @@ The AFP source review remains **unsigned**. The preserved 22 originals consist o
 
 ### Synthetic verification
 
-Run the four focused test modules: test_ph_afp_seven_day, test_ph_afp_actions_provenance, test_ph_afp_attempt_history, and test_ph_afp_day7_machine_workflow.
+Run the focused test modules: test_ph_afp_seven_day, test_ph_afp_actions_provenance and test_ph_afp_attempt_history (test_ph_afp_day7_machine_workflow was removed with the workflow).
 
 Require repository-wide exact-head CI, an isolated changed-file review, and unchanged tracked production DB/site output before merge. The add-on's maximum 150 visible runs / 20 attempts per run / 1,000 jobs per attempt is a refusal bound, **not** permission to truncate a larger API census. If exceeded, stop and scope a reviewed verifier change; never silently skip data.

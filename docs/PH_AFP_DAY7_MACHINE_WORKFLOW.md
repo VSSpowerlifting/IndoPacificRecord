@@ -1,5 +1,7 @@
 # Philippine AFP — manual Day-7 machine receipt
 
+> **Retired (1 December 2026).** The manual workflow described below, `ph_afp_day7_machine_receipt_manual.yml`, and its contract workflow were removed on 1 December 2026 as obsolete; see the pull request that removed them. It ran once (15 October 2026). The 18 and 19 October 2026 DECISION_LOG entries supersede the seven-day gate it fed, and the AFP public shadow writer is retired. The audit scripts remain and can be run offline. The text below is a historical record.
+
 **Status:** reviewer-facing workflow proposal only. This is not a human source-review record, reuse-rights assessment, desk graduation, editor-email permission or weekly model authorization. No original article body is added to `main` or to the uploaded artifact.
 
 ## Purpose
@@ -31,6 +33,6 @@ The human source-fidelity package remains unsigned. AFP's original first batch h
 
 ## Offline verification
 
-`python -m unittest tests.test_ph_afp_day7_machine_workflow tests.test_ph_afp_seven_day tests.test_ph_afp_actions_provenance -v`
+`python -m unittest tests.test_ph_afp_seven_day tests.test_ph_afp_actions_provenance -v`
 
 Require exact-head CI, zero database/output differences, and owner review before merge. No workflow dispatch is part of this PR.

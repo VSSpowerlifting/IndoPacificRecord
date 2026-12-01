@@ -659,7 +659,6 @@ class TestWorkflowWiring(unittest.TestCase):
 
     WORKFLOWS = (
         "daily_update.yml",
-        "china_title_completion_batch.yml",
         "sunday_briefs_editorial_handoff.yml",
         "weekly_briefs_editorial_handoff.yml",
     )
@@ -700,22 +699,6 @@ class TestWorkflowWiring(unittest.TestCase):
                 "%s holds the model key but does not map the source-use hold"
                 % path.name)
             self.assertIn(path.name, self.WORKFLOWS, path.name)
-
-    def test_title_batch_is_gated_from_main_because_its_checkout_is_stale(self):
-        text = (self._workflow_root()
-                / "china_title_completion_batch.yml").read_text(encoding="utf-8")
-        # The checked-out operations branch predates the hold, so the env
-        # mapping alone protects nothing there: the job itself must not run.
-        self.assertIn("ref: ops/china-title-completion-20261018", text)
-        self.assertIn(
-            "if: github.ref == 'refs/heads/main' && "
-            "vars.IPR_CHINA_SOURCE_USE_HOLD != 'true'", text)
-        # The held branch must have no checkout, model key or push.
-        notice = text.split("hold-notice:", 1)[1].split("\n  batch:", 1)[0]
-        for forbidden in ("uses:", "secrets.", "git push",
-                          "china_title_release_batch"):
-            self.assertNotIn(forbidden, notice)
-        self.assertIn("vars.IPR_CHINA_SOURCE_USE_HOLD == 'true'", notice)
 
 
 if __name__ == "__main__":
