@@ -138,8 +138,18 @@ class TestTheDailyRenderFollowsTheCorpus(unittest.TestCase):
                 "SELECT id FROM articles ORDER BY id DESC LIMIT 40")}
         cls.raw_remaining = drop_records(cls.db, 40)
         cls.after_ids = {r["id"] for r in cls.gp.load_corpus(cls.db)["corpus"]}
-        cls.remaining = len(cls.after_ids)
         cls.declared = dict(cls.gp.DECLARED_SNAPSHOT)
+        # The premise is a corpus that differs from the launch pin. On the
+        # day the real corpus is exactly 40 visible records above the pin, a
+        # fixed 40 would land on it; drop further newest records until the
+        # visible total differs, whatever size the corpus has grown to.
+        while len(cls.after_ids) == cls.declared["expected_records"]:
+            with closing(sqlite3.connect(cls.db)) as con:
+                cls.deleted_ids |= {r[0] for r in con.execute(
+                    "SELECT id FROM articles ORDER BY id DESC LIMIT 1")}
+            cls.raw_remaining = drop_records(cls.db, 1)
+            cls.after_ids = {r["id"] for r in cls.gp.load_corpus(cls.db)["corpus"]}
+        cls.remaining = len(cls.after_ids)
         cls.out = cls.tmp / "built"
         cls.report = cls.render.render_site(
             output_dir=cls.out, db_path=cls.db, environ={},

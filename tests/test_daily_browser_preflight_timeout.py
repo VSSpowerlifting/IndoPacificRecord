@@ -14,11 +14,21 @@ def steps():
 
 
 class DailyBrowserPreflightTimeout(unittest.TestCase):
-    def test_browser_is_still_normal_playwright_dependency_install(self):
-        self.assertIn("playwright install chromium --with-deps",
-                      steps()["Install Playwright browser"])
-        self.assertNotIn("continue-on-error: true",
-                         steps()["Install Playwright browser"])
+    def test_browser_is_the_pr_ci_install_without_apt_and_launch_is_proved(self):
+        # Same command as PR offline checks (no --with-deps apt mirror path,
+        # 2026-10-07 stall and 11 November DNS outage); the separate launch
+        # step fails closed on a missing native library.
+        block = steps()["Install Playwright browser"]
+        self.assertIn("run: playwright install chromium\n", block + "\n")
+        self.assertNotIn("--with-deps", block)
+        self.assertNotIn("continue-on-error: true", block)
+        launch = steps()["Verify Chromium launches"]
+        self.assertIn("chromium.launch()", launch)
+        self.assertIn("if: steps.timecheck.outputs.should_run == 'true'", launch)
+        self.assertNotIn("continue-on-error: true", launch)
+        names = step_names(workflow_text())
+        self.assertEqual(index_of(names, "Verify Chromium launches"),
+                         index_of(names, "Install Playwright browser") + 1)
 
     def test_browser_install_has_bounded_step_timeout(self):
         block = steps()["Install Playwright browser"]

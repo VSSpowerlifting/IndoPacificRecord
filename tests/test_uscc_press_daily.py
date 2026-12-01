@@ -18,6 +18,7 @@ import hashlib
 import html
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -63,6 +64,24 @@ SENTENCES = ("The USCC release describes an institutional activity in its own na
 
 def ident(slug):
     return "uscc-press:" + slug
+
+
+def load_uscc_links(db):
+    from core.uscc_official_metadata import load_public_links
+    return load_public_links(db)
+
+
+def uscc_desk_listing(db, machine_rows):
+    """(USCC links the U.S. desk lists, in order; identities whose machine
+    explanation the desk shows), with the renderer's own bounds:
+    official_link_index.group_latest for the publisher group and the newest
+    five desk machine records (desk.html ``uscc_explained_shown``)."""
+    from core import official_link_index as oli
+    listed = [r["source_identity"] for r in oli.group_latest("us-indopacific",
+                                                              load_uscc_links(db))]
+    explained = [r["source_identity"] for r in machine_rows
+                 if r["desk_id"] == "us-indopacific"][:5]
+    return listed, explained
 
 
 def release_page(slug, day, *, title=TITLE, narrative=(N1, N2), body_html=None, footer=""):
@@ -740,6 +759,7 @@ class RenderedDelivery(unittest.TestCase):
         lane = Lane(unittest.TestCase(), cls.db, cls.tmp)
         lane.daily(repo, head)
         cls.rows = [r for r in lane.reader() if r["source_family"] == FAMILY]
+        cls.listing = uscc_desk_listing(cls.db, lane.reader())
         cls.out = cls.tmp / "build"
         render(cls.db, lane.p, cls.out, "USCC delivery test")
         cls.path = cls.rows[0]["record_path"]
@@ -767,8 +787,23 @@ class RenderedDelivery(unittest.TestCase):
         desk = self.page("us-indopacific.html")
         self.assertIn("data-us-uscc-machine-explanations", desk)
         self.assertIn(self.path, desk)
-        self.assertIn('data-uscc-official-link="' + ident(SLUG_A) + '"', desk)
-        self.assertIn("Machine explanation published above", desk)
+        # The desk lists only the newest GROUP_LINK_LIMITS USCC links; the
+        # synthetic parent (DAY_A) moves to the month index once enough
+        # genuine USCC releases are newer. Check it where the renderer must
+        # put it, and the desk list exactly against the renderer's own bound.
+        listed, explained = self.listing
+        self.assertEqual(re.findall(r'data-uscc-official-link="([^"]+)"', desk), listed)
+        self.assertEqual(desk.count("Machine explanation published above"),
+                         len(set(listed) & set(explained)))
+        self.assertIn(ident(SLUG_A), explained)
+        marker = 'data-uscc-official-link="%s"' % ident(SLUG_A)
+        if ident(SLUG_A) in listed:
+            self.assertEqual(desk.count(marker), 1)
+        else:
+            self.assertNotIn(marker, desk)
+            from core import official_link_index as oli
+            month = self.page(oli.month_route("us-indopacific", DAY_A[:7]))
+            self.assertEqual(month.count(marker), 1)
 
     def test_other_record_pages_do_not_gain_the_uscc_note(self):
         for path in (self.out / "record").glob("source-*.html"):
@@ -904,7 +939,24 @@ class AuthenticReplay(unittest.TestCase):
         desk = (self.out / "us-indopacific.html").read_text(encoding="utf-8")
         index = (self.out / "archive-research-index.json").read_text(encoding="utf-8")
         self.assertIn("data-us-uscc-machine-explanations", desk)
-        self.assertEqual(desk.count("Machine explanation published above"), 2)
+        # The badge is printed only on USCC links the desk lists (its newest
+        # GROUP_LINK_LIMITS); an accepted parent pushed out by newer genuine
+        # releases is checked on its month index page instead.
+        from core import official_link_index as oli
+        listed, explained = uscc_desk_listing(self.db, self.lane.reader())
+        self.assertEqual(re.findall(r'data-uscc-official-link="([^"]+)"', desk), listed)
+        self.assertEqual(desk.count("Machine explanation published above"),
+                         len(set(ACCEPTED) & set(listed)))
+        self.assertLessEqual(set(ACCEPTED) & set(listed), set(explained))
+        days = {r["source_identity"]: r["published_date"] for r in load_uscc_links(self.db)}
+        for identity in ACCEPTED:
+            marker = 'data-uscc-official-link="%s"' % identity
+            if identity in listed:
+                self.assertEqual(desk.count(marker), 1)
+            else:
+                self.assertNotIn(marker, desk)
+                month = (self.out / oli.month_route("us-indopacific", days[identity][:7]))
+                self.assertEqual(month.read_text(encoding="utf-8").count(marker), 1)
         for r in self.rows:
             page = (self.out / r["record_path"]).read_text(encoding="utf-8")
             self.assertIn("data-uscc-source-note", page)

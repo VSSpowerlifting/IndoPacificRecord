@@ -989,7 +989,13 @@ class SingaporeRenderedDelivery(unittest.TestCase):
             # that accumulate in the tracked corpus. Those are bound to the
             # real policy, not this synthetic one, and are covered by the
             # tracked-database desk tests instead. Scratch copy only.
-            conn.execute("DELETE FROM daily_machine_records WHERE source_family=?", (FAMILY,))
+            # Every family on this desk is removed, so a further daily family
+            # on the desk cannot crowd the synthetic Record off the desk list.
+            from core.daily_sources import source_for
+            desk_families = sorted(f for f in SOURCES if source_for(f).desk_id == 'singapore')
+            assert FAMILY in desk_families
+            conn.executemany("DELETE FROM daily_machine_records WHERE source_family=?",
+                             [(f,) for f in desk_families])
         records = links.with_title_hash(d.verified_source(repo, _head, FAMILY))
         with conn:
             links.admit_links(conn, records, now="2026-11-09T00:00:00Z")
@@ -1014,6 +1020,8 @@ class SingaporeRenderedDelivery(unittest.TestCase):
     def test_admitted_one_record_and_tracked_database_untouched(self):
         self.assertEqual(self.admitted, {"admitted": 1, "holds": []})
         self.assertEqual(len(self.rows), 1)
+        self.assertEqual((self.rows[0]["source_family"], self.rows[0]["source_identity"]),
+                         (FAMILY, IDENT))
         self.assertEqual(hashlib.sha256(self.tracked.read_bytes()).hexdigest(), self.tracked_before)
 
     def test_record_page_shows_permitted_components_and_the_right_desk(self):

@@ -142,10 +142,35 @@ jobs:
       # A stalled system APT mirror must not hold the daily-update
       # concurrency slot for hours (observed on 2026-10-07). This prerequisite
       # has to fail *before* migrations, collection, models and publication.
+      #
+      # Same command as PR offline checks, so the qualification identity
+      # (runner image major, Playwright version and Chromium revision) can
+      # match. No apt: `--with-deps` reached the Ubuntu mirror (stalled on
+      # 2026-10-07, DNS failure on 11 November) and installed native packages
+      # PR CI never had. ubuntu-24.04 supplies Chromium's runtime libraries;
+      # the launch check below proves it rather than presuming it. Production
+      # rendering does not drive a browser; tests and preflight checks do.
       - name: Install Playwright browser
         if: steps.timecheck.outputs.should_run == 'true'
         timeout-minutes: 15
-        run: playwright install chromium --with-deps
+        run: playwright install chromium
+
+      # Browser fixtures turn a launch failure into SkipTest. A missing shared
+      # library must instead stop the run here, before migrations, collection
+      # or spending, whether or not the suite is later reused.
+      - name: Verify Chromium launches
+        if: steps.timecheck.outputs.should_run == 'true'
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+
+          with sync_playwright() as pw:
+              browser = pw.chromium.launch()
+              print("chromium %s launched" % browser.version)
+              browser.close()
+          PY
 
       - name: Measure qualification environment
         id: qualification_environment
@@ -522,6 +547,19 @@ jobs:
         if: steps.timecheck.outputs.should_run == 'true'
         run: python scripts/validate_output.py
 
+      # ── 5c. Page delivery budgets on the fresh render ─────────────────────
+      # Every route the pipeline just rendered, at its governed HTML+CSS/JS
+      # cap (scripts/verify_frontend_delivery.py). This used to be caught
+      # only by the offline suite reading the COMMITTED output, a day late and
+      # not at all when the suite is reused. A failure skips the commit,
+      # deploy and success marker (implicit success()); the persist step saves
+      # the database only, so the last good site stays live.
+      - name: Check page delivery budgets on the fresh render
+        if: steps.timecheck.outputs.should_run == 'true'
+        run: >-
+          python scripts/verify_frontend_delivery.py --root output
+          --receipt "${RUNNER_TEMP}/frontend-delivery.json"
+
       # ── 6a. Persist scraped articles even when the pipeline failed ────────
       # Collection and analysis are SEPARATE stages: pipeline.py stores scraped
       # articles before it makes any LLM call, so an analysis or billing failure
@@ -691,6 +729,8 @@ jobs:
             if [ "${JAPAN_MOD_OFFICIAL_LINKS_ENABLED:-}" = 'true' ]; then
               python site/render.py
               python scripts/validate_output.py
+              python scripts/verify_frontend_delivery.py --root output \
+                --receipt "${RUNNER_TEMP}/frontend-delivery-rerender.json"
               python -m scripts.verify_japan_mod_official_links
               git add pla_watch.db output/
               if ! git diff --cached --quiet; then git commit --amend --no-edit; fi
@@ -729,6 +769,10 @@ jobs:
           # Likewise the bounded Philippines desk and its full index.
           if [ -e output/philippines-official-links.html ]; then
             deployed_routes+=(philippines-official-links.html philippines-official-links)
+          fi
+          # And the bounded Vietnam desk and its full index.
+          if [ -e output/vietnam-official-links.html ]; then
+            deployed_routes+=(vietnam-official-links.html vietnam-official-links)
           fi
           git archive origin/gh-pages "${deployed_routes[@]}" | tar -x -C "$vietnam_pages"
           python -m scripts.verify_regional_source_index_readback --db pla_watch.db \

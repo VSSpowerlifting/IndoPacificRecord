@@ -41,6 +41,7 @@ from core.desk_registry import load_registry                     # noqa: E402
 from migrations.runner import apply_all, connect                 # noqa: E402
 from tests.test_migrations import build_legacy_db                # noqa: E402
 from core.mindef_permissions import MINDEF_SOURCE_SLUG, source_link_approved  # noqa: E402
+from tests.rendered_text import assert_rendered                  # noqa: E402
 
 TRACKED_DB = REPO_ROOT / "pla_watch.db"
 PRODUCTION_OUT = REPO_ROOT / "output"
@@ -517,13 +518,19 @@ class TestNoFabricatedCoverage(PreviewCase):
             self.assertNotIn('None collected', item.get_text())
         # The concentration is disclosed where the desks are listed, and it is
         # measured here rather than taken on trust.
+        # The clause is printed only while China holds a majority (home.html),
+        # which the eight-desk growth is meant to end.
         note = soup.select_one('.home-desks-note')
-        self.assertIn(
-            '%d desks hold public records so far; most of the records come '
-            'from Chinese sources.' % len(held), ' '.join(note.get_text().split()))
+        corpus_total = len(gp.load_corpus(TRACKED_DB)['corpus'])
+        self.assertEqual(corpus_total, sum(d.record_count for d in held))
+        majority = desks.get('china').record_count * 2 > corpus_total
+        clause = '; most of the records come from Chinese sources'
+        text = ' '.join(note.get_text().split())
+        self.assertIn('%d desks hold public records so far%s.'
+                      % (len(held), clause if majority else ''), text)
+        if not majority:
+            self.assertNotIn(clause, text)
         self.assertEqual(note.a['href'], 'coverage.html')
-        self.assertGreater(desks.get('china').record_count * 2,
-                           sum(d.record_count for d in held))
         self.assertIn('Coverage is selective.',
                       soup.select_one('footer.site .footer-standing').get_text())
         directory = self.page('desks.html')
@@ -1721,7 +1728,8 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
                 ['In English', 'As published'])
             self.assertTrue(newest.select('.record-row p.original[lang]'))
         else:
-            self.assertEqual(key, [], 'no listed row has a title pair')
+            self.assertEqual(newest.select('.records-key'), [],
+                             'no listed row has a title pair')
         # The translation disclosure is stated once, at the head of the English
         # column, whenever a listed row with a pair is a machine translation.
         note = newest.select_one('.records-key .key-note')
@@ -1730,6 +1738,7 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
             self.assertEqual(' '.join(note.get_text().split()),
                              'Machine translations of the published titles. '
                              'Human review is not recorded.')
+            self.assertIn('Machine translation', html)
         else:
             self.assertIsNone(note)
         self.assertNotIn('in the language they were published in', html)
@@ -2792,10 +2801,10 @@ class TestWeekShards(PreviewCase):
         week = self.weeks[0]
         html = self.shard_html[week["path"]]
         sample = week["records"][0]
-        self.assertIn(sample["source_name"], html)
-        self.assertIn(sample["state_label"], html)
+        assert_rendered(self, sample["source_name"], html)
+        assert_rendered(self, sample["state_label"], html)
         self.assertIn(sample["language_tag"], html)
-        self.assertIn(sample["institution"] or sample["source_name"], html)
+        assert_rendered(self, sample["institution"] or sample["source_name"], html)
 
     def test_date_boundaries_are_monday_to_sunday_and_correct(self):
         from datetime import date
@@ -3846,7 +3855,12 @@ class TestCompactQueryIndex(PreviewCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
     def test_the_index_is_materially_smaller_than_production_inline(self):
-        self.assertLess(len(self.raw), 1_766_953 // 2)
+        # Baseline (c0b57f38d4): production's inline archive was 1,766,953
+        # bytes for 3,250 records. Both grow with the corpus, so hold the
+        # index under half of that per record rather than under a fixed size.
+        records = len(self.index["records"])
+        self.assertGreater(records, 0)
+        self.assertLess(len(self.raw), (1_766_953 // 2) * records // 3_250)
 
     def test_the_index_is_emitted_only_after_the_snapshot_assertions(self):
         source = (REPO_ROOT / "site" / "preview"
@@ -7109,10 +7123,17 @@ class TestStop4RoutesAreIntact(PreviewCase):
             load_admitted_links as regional_admitted)
         from scripts.verify_us_official_link_index import merged_rows, us_group_rows
         index_months = set()
-        for desk, rows in (("indonesia", regional_admitted(TRACKED_DB, "indonesia")),
-                           ("korea", korea_index_rows(TRACKED_DB)),
-                           ("philippines", regional_admitted(TRACKED_DB, "philippines")),
-                           ("us-indopacific", merged_rows(us_group_rows(TRACKED_DB)))):
+        index_rows = (("indonesia", regional_admitted(TRACKED_DB, "indonesia")),
+                      ("korea", korea_index_rows(TRACKED_DB)),
+                      ("philippines", regional_admitted(TRACKED_DB, "philippines")),
+                      ("us-indopacific", merged_rows(us_group_rows(TRACKED_DB))),
+                      ("japan", regional_admitted(TRACKED_DB, "japan")),
+                      ("vietnam", regional_admitted(TRACKED_DB, "vietnam")))
+        # Every desk the renderer indexes is counted here, so a desk that
+        # gains month pages cannot pass as unexplained output files.
+        self.assertEqual(sorted(d for d, _ in index_rows),
+                         sorted(link_index.INDEX_DESKS))
+        for desk, rows in index_rows:
             expected = {r for r in link_index.index_routes(desk, rows) if "/" in r}
             folder = self.out / link_index.month_dir(desk)
             built = ({link_index.month_dir(desk) + "/" + q.name

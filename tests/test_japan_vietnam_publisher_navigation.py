@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 from core.desk_registry import load_registry
 from tests.test_desk_rollout_contract import DeskCase, TRACKED_DB
 from core.regional_official_link_render import load_admitted_links
+from scripts.guard_japan_official_reference_release import held_phrases
 
 
 LINKS = {
@@ -169,8 +170,8 @@ class CountryPublisherNavigationTests(DeskCase):
             "external official-source links only",
             "not archived IPR records",
             "rights-approved by IPR",
-            ("Japan original-text production records remain held" if load_admitted_links(TRACKED_DB, "japan")
-             else "All Japan production records remain held"),
+            held_phrases(bool(load_admitted_links(TRACKED_DB, "japan")), bool(admitted)).get(
+                "All Japan production records remain held", "All Japan production records remain held"),
             "repository gate was observed unset or unavailable",
             "October 8 shadow capture is HTML text only",
             "Post-Day-0 source candidate; not a qualifying collecting day",
