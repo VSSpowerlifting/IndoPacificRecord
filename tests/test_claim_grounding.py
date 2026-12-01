@@ -55,12 +55,25 @@ def pid_of(text, body=SG_BODY):
     raise AssertionError("no passage holds the fixture text")
 
 
+HOSTED_ON_6_NOV = ("MINDEF said Dr Fixture Host hosted the Examplestan Defence Minister, "
+                   "Mr Sample Visitor, on 6 November 2026.")
+
+
 def hosted(sentence="MINDEF said Dr Fixture Host hosted the Examplestan Defence "
-                    "Minister, Mr Sample Visitor, on 6 November 2026.", date="today"):
+                    "Minister, Mr Sample Visitor.", date=None):
+    """The lede claim. PR #1122 round-3 integration decision (relative-date
+    resolution removed): the lede dates the visit only as "today", so its
+    publishable claim carries no date; ``hosted_today`` is the held form."""
     p1 = pid_of("at the Fixture Ministry today")
     return claim(sentence, "completed", "Dr Fixture Host",
                  "hosted the Defence Minister of", p1,
-                 date=span(date, p1), participants=[span("Mr Sample Visitor", p1)])
+                 date=span(date, p1) if date else None,
+                 participants=[span("Mr Sample Visitor", p1)])
+
+
+def hosted_today(sentence=HOSTED_ON_6_NOV):
+    """The lede claim dated by its "today" (published before round 3; held now)."""
+    return hosted(sentence, date="today")
 
 
 def agreed(sentence="According to MINDEF, the two ministers agreed to deepen cooperation "
@@ -169,16 +182,21 @@ class PassingClaims(unittest.TestCase):
             with self.subTest(sentence=c["sentence"]):
                 self.assertIsNone(code(c))
 
-    def test_relative_date_resolves_from_the_dateline(self):
-        self.assertIsNone(code(hosted()))
-        self.assertIsNone(code(hosted(), sg_record(posted=None)))
-
-    def test_the_dateline_carries_the_date_only_for_a_passage_dated_today(self):
-        c = hosted()  # the primary passage says "today" and states no date
-        c["date"] = span("6 Nov 2026", "D")
-        self.assertIsNone(code(c))
-        self.assertEqual(code(c, sg_record(posted="2026-11-07")),
+    # PR #1122 round-3 integration decision: relative-date resolution is
+    # removed from ipr-claims-v2 (deferred until a structural parser or a
+    # human-reviewed path exists, as in legacy). The two tests below were
+    # should-publish before round 3; their expectation is now HOLD.
+    def test_a_relative_date_never_resolves_from_the_dateline(self):
+        self.assertEqual(code(hosted_today()), "daily_relative_date_unresolved")
+        self.assertEqual(code(hosted_today(), sg_record(posted=None)),
                          "daily_relative_date_unresolved")
+
+    def test_the_dateline_never_carries_the_date_of_a_passage_dated_today(self):
+        c = hosted_today()  # the primary passage says "today" and states no date
+        c["date"] = span("6 Nov 2026", "D")
+        self.assertEqual(code(c), "daily_cross_passage_relation")
+        self.assertEqual(code(c, sg_record(posted="2026-11-07")),
+                         "daily_cross_passage_relation")
 
 
 class RealSubstitutionsStillHold(unittest.TestCase):
@@ -188,8 +206,11 @@ class RealSubstitutionsStillHold(unittest.TestCase):
         self.assertEqual(code(c), "daily_quantity_or_date_unsupported")
 
     def test_wrong_day(self):
-        self.assertEqual(code(hosted(hosted()["sentence"].replace("6 November", "7 November"))),
+        self.assertEqual(code(hosted(HOSTED_ON_6_NOV.replace("6 November", "7 November"))),
                          "daily_quantity_or_date_unsupported")
+        self.assertEqual(code(hosted_today(HOSTED_ON_6_NOV.replace("6 November",
+                                                                   "7 November"))),
+                         "daily_relative_date_unresolved")
         self.assertEqual(code(deploy(deploy()["sentence"].replace("10 to 14", "11 to 14"))),
                          "daily_quantity_or_date_unsupported")
 
@@ -261,8 +282,10 @@ class RealSubstitutionsStillHold(unittest.TestCase):
             return sg_record(body=body), pid_of("Fixture Bay", body)
 
         rec, p = record("")
-        self.assertIsNone(code(tide(p, span("today", p)), rec))
-        self.assertIsNone(code(tide(p, span("6 Nov 2026", "D")), rec))
+        # Round-3 integration decision (resolution removed): was should-publish.
+        self.assertEqual(code(tide(p, span("today", p)), rec), "daily_relative_date_unresolved")
+        self.assertEqual(code(tide(p, span("6 Nov 2026", "D")), rec),
+                         "daily_cross_passage_relation")
         for opener in ("The Fixture Navy today conducted",
                        "MINDEF today said the Fixture Navy conducted"):
             for ending in (" yesterday", " on Monday", " last week", " earlier this month",
@@ -282,10 +305,10 @@ class RealSubstitutionsStillHold(unittest.TestCase):
                 "previous day.\nMore Resources\nBack to top")
         rec, p = sg_record(body=body), pid_of("Fixture Bay", body)
         self.assertEqual(code(tide(p, span("today", p)), rec), "daily_relative_date_unresolved")
-        # Only a span that is exactly "today" or "yesterday" is resolved.
+        # A span carrying a relative word holds whatever surrounds it.
         rec, p = record(" until today")
         self.assertEqual(code(tide(p, span("until today", p)), rec),
-                         "daily_slot_span_unverified")
+                         "daily_relative_date_unresolved")
 
     def test_a_relative_date_must_date_the_claimed_action(self):
         # Second review of PR #1122: "today" anywhere in the passage dated an
@@ -317,14 +340,17 @@ class RealSubstitutionsStillHold(unittest.TestCase):
                 no_dateline = sg_record(body=body[len("6 Nov 2026 "):])
                 self.assertEqual(code(tide(p, span("today", p)), no_dateline),
                                  "daily_relative_date_unresolved")
-        # "today" that does modify the action still resolves.
+        # "today" that does modify the action holds too. Round-3 integration
+        # decision (resolution removed): these were should-publish before.
         for text in ("The Fixture Navy conducted Exercise Sample Tide in Fixture Bay today.",
                      "The Fixture Navy today conducted Exercise Sample Tide in Fixture Bay."):
             with self.subTest(text=text):
                 body = "6 Nov 2026 " + text + "\nMore Resources\nBack to top"
                 rec, p = sg_record(body=body), pid_of("Fixture Bay", body)
-                self.assertIsNone(code(tide(p, span("today", p)), rec))
-                self.assertIsNone(code(tide(p, span("6 Nov 2026", "D")), rec))
+                self.assertEqual(code(tide(p, span("today", p)), rec),
+                                 "daily_relative_date_unresolved")
+                self.assertEqual(code(tide(p, span("6 Nov 2026", "D")), rec),
+                                 "daily_cross_passage_relation")
 
     def test_a_planned_action_is_dated_today_only_inside_its_action_span(self):
         # Second review of PR #1122: a future exercise whose date the release
@@ -348,8 +374,10 @@ class RealSubstitutionsStillHold(unittest.TestCase):
         self.assertEqual(hold("The Fixture Navy will hold Exercise Sample Tide in Fixture Bay "
                               "today.", "will hold Exercise Sample Tide")[0],
                          "daily_relative_date_unresolved")
-        self.assertIsNone(hold("The Fixture Navy will hold Exercise Sample Tide in Fixture Bay "
-                               "today.", "will hold Exercise Sample Tide in Fixture Bay today")[0])
+        # Round-3 integration decision (resolution removed): was should-publish.
+        self.assertEqual(hold("The Fixture Navy will hold Exercise Sample Tide in Fixture Bay "
+                              "today.", "will hold Exercise Sample Tide in Fixture Bay today")[0],
+                         "daily_relative_date_unresolved")
         # Stretching the action span over the reporting verb does not bind
         # "today" to the action either (P1-cited and D-cited dates alike).
         for text, action, status in (
@@ -417,15 +445,17 @@ class RealSubstitutionsStillHold(unittest.TestCase):
                 self.assertEqual(code(ships(unparsed), rec), "daily_quantity_or_date_unsupported")
 
     def test_relative_date_disagreement_or_absence_holds(self):
-        self.assertEqual(code(hosted(), sg_record(posted="2026-11-07")),
+        self.assertEqual(code(hosted_today(), sg_record(posted="2026-11-07")),
                          "daily_relative_date_unresolved")
         no_dateline = SG_BODY[len("6 Nov 2026 "):]
-        c = hosted()
+        c = hosted_today()
         self.assertEqual(code(c, sg_record(body=no_dateline, posted=None)),
                          "daily_relative_date_unresolved")
-        self.assertIsNone(code(c, sg_record(body=no_dateline)))
-        today = hosted("MINDEF said Dr Fixture Host hosted the Examplestan Defence "
-                       "Minister, Mr Sample Visitor, today.")
+        # Round-3 integration decision (resolution removed): was should-publish
+        # from the publisher's posted date.
+        self.assertEqual(code(c, sg_record(body=no_dateline)), "daily_relative_date_unresolved")
+        today = hosted_today("MINDEF said Dr Fixture Host hosted the Examplestan Defence "
+                             "Minister, Mr Sample Visitor, today.")
         self.assertEqual(code(today), "daily_relative_date_unresolved")
 
     def test_cross_passage_relation_holds(self):
@@ -458,7 +488,7 @@ class RealSubstitutionsStillHold(unittest.TestCase):
         c["primary_passage_id"] = cap
         self.assertEqual(code(c), "daily_slot_span_unverified")
         c = hosted("MINDEF said Dr Fixture Host hosted the Examplestan Defence Minister, "
-                   "Mr Sample Visitor, at the Fixture Ministry Complex on 6 November 2026.")
+                   "Mr Sample Visitor, at the Fixture Ministry Complex.")
         self.assertEqual(code(c), "daily_name_or_office_unsupported")
         c["short_names"] = [span("Fixture Ministry Complex", cap)]
         self.assertEqual(code(c), "daily_cross_passage_relation")
@@ -479,9 +509,9 @@ class RealSubstitutionsStillHold(unittest.TestCase):
 
 class FailClosedDates(unittest.TestCase):
     """Third review of PR #1122: each closed word list was bypassed by an
-    unlisted phrasing. A relative date now binds only in a positively
-    specified single-clause sentence, and every day next to a month is parsed
-    and compared or held."""
+    unlisted phrasing. Every day next to a month is parsed and compared or
+    held. (Round 3 then removed relative-date resolution altogether; see
+    ``RelativeDatesNeverResolve``.)"""
 
     TIDE = "conducted Exercise Sample Tide"
 
@@ -591,13 +621,15 @@ class FailClosedDates(unittest.TestCase):
                 self.assertEqual(caught.exception.claim_holds,
                                  [{"claim_id": "C1", "code": "daily_relative_date_unresolved"}])
 
-    def test_a_single_clause_sentence_dated_by_its_own_relative_word_still_resolves(self):
+    def test_a_single_clause_sentence_dated_by_its_own_relative_word_now_holds(self):
+        # PR #1122 round-3 integration decision: relative-date resolution is
+        # removed, so these three should-publish cases now HOLD.
         for text in ("The Fixture Navy conducted Exercise Sample Tide in Fixture Bay today.",
                      "The Fixture Navy today conducted Exercise Sample Tide in Fixture Bay.",
                      "The Fixture Navy and the Sample Navy conducted Exercise Sample Tide in "
                      "Fixture Bay today."):
             with self.subTest(text=text):
-                self.assertEqual(self.relative(text), (None, None, None))
+                self.assert_holds(text)
 
     def ships(self, when):
         body = SG_BODY.replace("will deploy 2,000 personnel for Exercise Sample Tide "
