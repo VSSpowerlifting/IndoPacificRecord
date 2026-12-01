@@ -97,6 +97,61 @@ Both write `scrape_runs.status = 'degraded'`; the per-source rows and the run's
 `errors` say which. A run that collected nothing at all from every collectible
 source is `failed`, not `degraded`.
 
+## Failure classes in the liveness gate (2026-12-01)
+
+`scripts/check_source_liveness.py` separates verified upstream silence from
+failures in IPR's own collection, processing and publication. A settled private
+bridge (`settled`, `duplicate`) is not proof of silence, and a verdict that was
+not refined keeps exactly the wording it had before this change.
+
+The first matching rule decides the verdict:
+
+1. **Broken, `INERT` and `PAUSED`** keep their existing verdicts. Acceptances
+   never reach these sources.
+2. **Failed latest run.** The verdict is `UNHEALTHY[collection]`, `[processing]`
+   or `[publication]`, depending on the first fixed clause of the run's detail.
+   Examples: `collection <code> (run R, target D)` and `collector exited` are
+   collection; `Vietnam bridge: bridge_failed` is processing; a missing or stale
+   signed handoff is publication. A detail that matches none of these stays a
+   plain `UNHEALTHY`.
+3. **`ACCEPTED_ACCESS_GAP`** is a GitHub notice, and the gate still passes. It
+   requires all of the following:
+   - an entry in `config/source_health_acceptances.json` (schema
+     `ipr-source-health-acceptances/1`) that names this source and this status;
+   - an attested clause `collection <same status> (run R, target D)` from the
+     attempt ledger;
+   - a Daily run within the liveness threshold;
+   - a target date no earlier than the collector's expected slot (its cron,
+     minus the grace window).
+
+   If any of these fails, the verdict stays `UNHEALTHY[collection]` and gives
+   the reason, for example `acceptance not applied: attempt target 2026-11-29
+   before expected slot 2026-11-30`. A file that is missing or malformed
+   accepts nothing, and the gate prints a `Note:` line.
+
+   The only acceptance today is the founder's 1 December decision on the NSC
+   access gap, which allows no bypass of publisher controls.
+4. **`QUIET_VERIFIED`** is a notice. It requires a fresh, healthy latest run
+   whose detail carries exactly one
+   `listing: newest D, coverage complete (run R, target D)` token, and no held,
+   screened or published-but-undelivered items. D must also be older than the
+   threshold and no newer than IPR's newest delivered item, which is the
+   source's `last_seen` article date.
+
+   No signer emits this token yet, so this state cannot occur until a reviewed
+   collector change adds it.
+5. **Upstream active, undelivered.** This applies to a fresh, healthy latest run
+   on a stale source:
+   - private-bridge `held_*` or `screened_out` counts above zero produce
+     `UNHEALTHY[processing]`;
+   - `N published not delivered (owner-withheld or deferred)` produces
+     `UNHEALTHY[publication]`. The pipeline writes this when the bridge
+     published more records than crossed the signed envelope.
+6. **`HEALTHY`** and every other verdict are unchanged.
+
+Only `UNHEALTHY` fails the gate. The step summary counts the unhealthy sources
+in each failure class.
+
 ## What is still missing
 
 - No coverage-completeness metric. `coverage_metrics` is Phase 3.

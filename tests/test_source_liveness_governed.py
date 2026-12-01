@@ -824,3 +824,386 @@ class VersionedOfficialDocumentsCountAsObservation(unittest.TestCase):
     def test_a_database_without_the_table_reads_articles_only(self):
         got = self.db([], with_table=False)
         self.assertEqual((1, "2026-09-01"), got["gov_docs"])
+
+
+# ── Failure classes, accepted access gaps and verified quiet (2026-12-01) ─────
+
+DEC1 = date(2026, 12, 1)
+NSC_LIKE = liveness.Expectation(manual=True, articles_closed=True,
+                                collection=("10:10", 14))
+ACCEPTED = liveness.Acceptance(frozenset({st.ACCESS_CHALLENGED}),
+                               "Founder 2026-12-01: accept current NSC access gap; "
+                               "no bypass of publisher controls", "2026-12-01")
+HEALTHY_RUN = ("gov_mil", "2026-11-17 12:00:00", st.OK_ALL_DUPLICATES, 0, None)
+
+
+def gap(target, started="2026-12-01 15:25:55", status=st.ACCESS_CHALLENGED,
+        detail=None):
+    return ("gov_mil", started, status, 1,
+            detail or "collection %s (run 46296575187-1, target %s)" % (status, target))
+
+
+class FailureClassesAndAcceptedGaps(unittest.TestCase):
+    """Founder direction of 1 December: verified upstream silence is told apart
+    from collection, processing and publication failures, and the accepted NSC
+    access gap stops failing the gate only while it is exactly that."""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.n = 0
+
+    def history(self, *runs):
+        self.n += 1
+        db = run_db(Path(self.tmp.name) / ("runs%d.db" % self.n), runs)
+        return liveness.governed_runs(db)["gov_mil"]
+
+    def assess(self, runs, expectation=NSC_LIKE, acceptance=ACCEPTED, total=0,
+               last_seen=None, today=DEC1):
+        return liveness.assess("gov_mil", total, last_seen, today, 7, expectation,
+                               runs=runs, acceptance=acceptance)
+
+    # -- accepted access gap ------------------------------------------------
+
+    def test_a_fresh_attested_accepted_gap_is_a_notice_not_a_failure(self):
+        v = self.assess(self.history(HEALTHY_RUN, gap("2026-11-30")))
+        self.assertEqual("ACCEPTED_ACCESS_GAP", v.state)
+        self.assertIsNone(v.failure_class)
+        self.assertIn("accepted access gap (2026-12-01: Founder 2026-12-01", v.detail)
+        self.assertIn("collection access_challenged (run 46296575187-1, "
+                      "target 2026-11-30)", v.detail)
+
+    def test_todays_nsc_target_is_one_slot_stale_and_stays_unhealthy(self):
+        """1 Dec 15:25Z, cron 10:10, grace 14h: expected slot 30 Nov; target 29 Nov."""
+        v = self.assess(self.history(HEALTHY_RUN, gap("2026-11-29")))
+        self.assertEqual(("UNHEALTHY", "collection"), (v.state, v.failure_class))
+        self.assertEqual("UNHEALTHY[collection]", v.label)
+        self.assertTrue(v.detail.endswith("acceptance not applied: attempt target "
+                                          "2026-11-29 before expected slot 2026-11-30"))
+
+    def test_an_accepted_slug_with_a_different_failure_code_stays_unhealthy(self):
+        for status in (st.LISTING_FAILURE, st.FETCH_FAILURE, st.AUTH_FAILURE, st.TIMEOUT):
+            with self.subTest(status=status):
+                v = self.assess(self.history(HEALTHY_RUN, gap("2026-11-30", status=status)))
+                self.assertEqual(("UNHEALTHY", "collection"), (v.state, v.failure_class))
+                self.assertNotIn("acceptance", v.detail)
+
+    def test_unattested_or_unrecognised_facts_are_never_accepted(self):
+        for detail in ("collection_not_attested: no_ledger",
+                       "collection_not_attested",
+                       "collection access_challenged (run 46296575187-1)",
+                       "collection listing_failure (run 46296575187-1, target 2026-11-30)",
+                       "signed_held: 2; collection access_challenged "
+                       "(run 46296575187-1, target 2026-11-30)",
+                       "access challenged by publisher"):
+            with self.subTest(detail=detail):
+                v = self.assess(self.history(HEALTHY_RUN, gap(None, detail=detail)))
+                self.assertEqual("UNHEALTHY", v.state)
+                self.assertIn("acceptance not applied: attempt not attested", v.detail)
+
+    def test_a_fresh_gap_on_an_old_daily_is_not_accepted(self):
+        v = self.assess(self.history(HEALTHY_RUN, gap("2026-11-19",
+                                                       started="2026-11-20 15:00:00")))
+        self.assertEqual(("UNHEALTHY", "collection"), (v.state, v.failure_class))
+        self.assertIn("acceptance not applied: run 11d old", v.detail)
+
+    def test_no_declared_collector_slot_means_no_acceptance(self):
+        no_slot = liveness.Expectation(manual=True, articles_closed=True)
+        v = self.assess(self.history(HEALTHY_RUN, gap("2026-11-30")), expectation=no_slot)
+        self.assertEqual("UNHEALTHY", v.state)
+        self.assertIn("acceptance not applied: collector slot unknown", v.detail)
+
+    def test_no_acceptance_record_keeps_todays_verdict(self):
+        runs = self.history(HEALTHY_RUN, gap("2026-11-30"))
+        v = self.assess(runs, acceptance=None)
+        self.assertEqual(("UNHEALTHY", "collection"), (v.state, v.failure_class))
+        self.assertEqual(liveness.classify("gov_mil", 0, None, DEC1, 7, NSC_LIKE,
+                                           runs=runs)[2], v.detail)
+
+    def test_acceptance_never_reaches_inert_paused_or_broken_sources(self):
+        runs = self.history(HEALTHY_RUN, gap("2026-11-30"))
+        for exp, state in ((liveness.Expectation(broken=True, reason="adapter unusable"),
+                            "UNHEALTHY"),
+                           (liveness.Expectation(inert=True, reason="stub"), "INERT"),
+                           (liveness.Expectation(manual=True, paused="switched off",
+                                                 collection=("10:10", 14)), "PAUSED")):
+            with self.subTest(state=state):
+                v = self.assess(runs, expectation=exp)
+                self.assertEqual((state, None), (v.state, v.failure_class))
+
+    # -- the acceptance file --------------------------------------------------
+
+    def write(self, obj):
+        path = Path(self.tmp.name) / "acceptances.json"
+        path.write_text(obj if isinstance(obj, str) else json.dumps(obj), encoding="utf-8")
+        return path
+
+    def entry(self, **over):
+        e = {"source_slug": "gov_mil", "accepted_statuses": [st.ACCESS_CHALLENGED],
+             "decision": "Founder: accept gap", "accepted_on": "2026-12-01"}
+        e.update(over)
+        return e
+
+    def test_the_tracked_acceptance_is_exactly_the_founders_nsc_decision(self):
+        accepted, problem = liveness.load_acceptances()
+        self.assertIsNone(problem)
+        self.assertEqual(1, len(accepted))
+        [(slug, acceptance)] = accepted.items()
+        self.assertIn(slug, set(get_registry().slugs))
+        self.assertEqual(frozenset({st.ACCESS_CHALLENGED}), acceptance.statuses)
+        self.assertEqual("2026-12-01", acceptance.accepted_on)
+        self.assertIn("no bypass of publisher controls", acceptance.decision)
+
+    def test_a_missing_file_accepts_nothing(self):
+        self.assertEqual(({}, None),
+                         liveness.load_acceptances(Path(self.tmp.name) / "absent.json"))
+
+    def test_a_malformed_file_accepts_nothing_and_says_so(self):
+        schema = liveness.ACCEPTANCES_SCHEMA
+        for bad in ("{not json",
+                    [],
+                    {"schema": "ipr-source-health-acceptances/2", "acceptances": [self.entry()]},
+                    {"schema": schema},
+                    {"schema": schema, "acceptances": [self.entry()], "extra": True},
+                    {"schema": schema, "acceptances": [self.entry(accepted_statuses=[])]},
+                    {"schema": schema, "acceptances": [
+                        self.entry(accepted_statuses=[st.FETCH_FAILURE])]},
+                    {"schema": schema, "acceptances": [
+                        self.entry(accepted_statuses=[st.ACCESS_CHALLENGED, st.TIMEOUT])]},
+                    {"schema": schema, "acceptances": [self.entry(accepted_on="2026-13-01")]},
+                    {"schema": schema, "acceptances": [self.entry(decision=" ")]},
+                    {"schema": schema, "acceptances": [self.entry(source_slug="NSC site")]},
+                    {"schema": schema, "acceptances": [dict(self.entry(), scope="all")]},
+                    {"schema": schema, "acceptances": [self.entry(), self.entry()]},
+                    {"schema": schema, "acceptances": [self.entry(), "gov_mil"]}):
+            with self.subTest(bad=bad):
+                accepted, problem = liveness.load_acceptances(self.write(bad))
+                self.assertEqual({}, accepted)
+                self.assertIsNotNone(problem)
+        good = {"schema": schema, "acceptances": [self.entry()]}
+        self.assertEqual(["gov_mil"], list(liveness.load_acceptances(self.write(good))[0]))
+
+    # -- classes for a failed latest run --------------------------------------
+
+    def test_each_failed_stage_is_named_from_the_fixed_detail(self):
+        cases = (
+            ("collection stale: last healthy target 2026-11-29 (latest run 1-1); "
+             "expected slot 2026-11-30", "collection"),
+            ("collector exited 2 without a ledger (run 1-1)", "collection"),
+            ("collection health_fail (result ok) (run 1-1, target 2026-11-30)", "collection"),
+            ("Vietnam bridge: private_source_unavailable (run 1-1)", "collection"),
+            ("Vietnam bridge: bridge_failed (run 1-1)", "processing"),
+            ("Vietnam bridge: held_source (run 1-1)", "processing"),
+            ("Vietnam bridge: bridge_result_invalid (run 1-1)", "processing"),
+            ("no handoff receipt recorded this run", "publication"),
+            ("no Vietnam handoff receipt path configured", "publication"),
+            ("vietnam_daily_handoff: receipt_unreadable", "publication"),
+            ("vietnam_daily_handoff: mac_invalid", "publication"),
+            ("signed handoff not refreshed since 2026-11-08T23:45Z (run 1-1)", "publication"),
+            ("signed handoff (run 1-1) carried no report for this family", "publication"),
+            ("vietnam_daily_handoff: signed handoff not refreshed since "
+             "2026-11-08T23:45Z (run 1-1)", "publication"),
+            ("no signed envelope delivered this run", "publication"),
+            # 21 November MPS row: the collection verdict set the status.
+            ("collection stale: last healthy target 2026-11-19 (latest run 1-1); "
+             "expected slot 2026-11-20; Vietnam bridge: bridge_failed (run 2-1)", "collection"),
+            ("daily_intake: mac_invalid", None),
+            ("held: collection_all_filtered", None),
+            (None, None),
+        )
+        for detail, cls in cases:
+            with self.subTest(detail=detail):
+                self.assertEqual(cls, liveness.failure_class(detail))
+                runs = self.history(HEALTHY_RUN, ("gov_mil", "2026-12-01 15:00:00",
+                                                  st.FETCH_FAILURE, 1, detail))
+                v = self.assess(runs, acceptance=None)
+                self.assertEqual(("UNHEALTHY", cls), (v.state, v.failure_class))
+
+    # -- upstream active, undelivered -----------------------------------------
+
+    VN = liveness.Expectation(manual=True)
+
+    def mps(self, detail):
+        """MPS shape: articles stop on 9 Nov, the Daily keeps running healthy."""
+        runs = self.history(("gov_mil", "2026-12-01 15:00:00", st.OK_NO_PUBLICATIONS, 0,
+                             detail))
+        return self.assess(runs, expectation=self.VN, acceptance=None, total=3,
+                           last_seen="2026-11-09"), runs
+
+    def test_held_and_screened_items_after_the_last_delivery_are_processing(self):
+        v, _ = self.mps("private bridge: 9 held_review, 13 screened_out, 6 duplicate")
+        self.assertEqual("UNHEALTHY[processing]", v.label)
+        self.assertTrue(v.detail.endswith(
+            "; upstream active, undelivered: 9 held_review, 13 screened_out"))
+
+    def test_signed_published_beyond_delivered_without_holds_is_publication(self):
+        v, _ = self.mps("private bridge: 59 settled, 6 duplicate, "
+                        "4 published not delivered (owner-withheld or deferred)")
+        self.assertEqual("UNHEALTHY[publication]", v.label)
+        self.assertTrue(v.detail.endswith("; upstream active, 4 published not delivered"))
+        v, _ = self.mps("private bridge: 2 held_rights, "
+                        "4 published not delivered (owner-withheld or deferred)")
+        self.assertEqual("UNHEALTHY[processing]", v.label)
+
+    def test_settled_and_duplicate_dispositions_prove_nothing(self):
+        """Today's MPS row: a settled bridge is neither silence nor a class."""
+        for detail in ("private bridge: 59 settled, 6 duplicate", None,
+                       "private bridge: dispositions_invalid",
+                       "private bridge: 0 held_review, 59 settled",
+                       "private bridge: 9 held_review, 9 held_review"):
+            with self.subTest(detail=detail):
+                v, runs = self.mps(detail)
+                self.assertEqual(("UNHEALTHY", None), (v.state, v.failure_class))
+                self.assertEqual(liveness.classify("gov_mil", 3, "2026-11-09", DEC1, 7,
+                                                   self.VN, runs=runs)[2], v.detail)
+
+    def test_undelivered_counts_need_a_fresh_healthy_latest_run(self):
+        runs = self.history(("gov_mil", "2026-11-20 15:00:00", st.OK_NO_PUBLICATIONS, 0,
+                             "private bridge: 9 held_review"))
+        v = self.assess(runs, expectation=self.VN, acceptance=None, total=3,
+                        last_seen="2026-11-09")
+        self.assertEqual(("UNHEALTHY", None), (v.state, v.failure_class))
+
+    # -- verified quiet ---------------------------------------------------------
+
+    QUIET = liveness.Expectation(manual=True, collection=("10:10", 14))
+    LISTING = "listing: newest %s, coverage complete (run 7-1, target %s)"
+
+    def quiet(self, detail, last_seen="2026-11-20", status=st.OK_NO_PUBLICATIONS,
+              failed=0, expectation=None):
+        runs = self.history(("gov_mil", "2026-12-01 15:00:00", status, failed, detail))
+        return self.assess(runs, expectation=expectation or self.QUIET, acceptance=None,
+                           total=3 if last_seen else 0, last_seen=last_seen)
+
+    def test_listing_evidence_older_than_the_threshold_is_verified_quiet(self):
+        v = self.quiet(self.LISTING % ("2026-11-15", "2026-11-30"))
+        self.assertEqual(("QUIET_VERIFIED", None), (v.state, v.failure_class))
+        self.assertTrue(v.detail.endswith(
+            "quiet verified: newest listed 2026-11-15, coverage complete"))
+
+    def test_quiet_is_never_inferred_without_complete_fresh_listing_evidence(self):
+        L = self.LISTING
+        cases = {
+            "newer than delivered": (L % ("2026-11-22", "2026-11-30"), "2026-11-20"),
+            "listing within threshold": (L % ("2026-11-28", "2026-11-30"), "2026-11-20"),
+            "stale attestation": (L % ("2026-11-15", "2026-11-29"), "2026-11-20"),
+            "coverage unproven": ("listing: newest 2026-11-15, coverage partial "
+                                  "(run 7-1, target 2026-11-30)", "2026-11-20"),
+            "settled bridge only": ("private bridge: 59 settled, 6 duplicate", "2026-11-20"),
+            "listing with held items": (L % ("2026-11-15", "2026-11-30")
+                                        + "; private bridge: 2 held_review", "2026-11-20"),
+            "two listings": ("%s; %s" % (L % ("2026-11-15", "2026-11-30"),
+                                         L % ("2026-11-10", "2026-11-30")), "2026-11-20"),
+            "nothing delivered": (L % ("2026-11-15", "2026-11-30"), None),
+        }
+        for name, (detail, seen) in cases.items():
+            with self.subTest(case=name):
+                v = self.quiet(detail, last_seen=seen)
+                # Nothing delivered keeps today's verdict; it is never quiet.
+                self.assertEqual("UNHEALTHY" if seen else "HEALTHY", v.state)
+        for name, kw in (("failed latest run", dict(status=st.FETCH_FAILURE, failed=True)),
+                         ("no collector slot",
+                          dict(expectation=liveness.Expectation(manual=True)))):
+            with self.subTest(case=name):
+                v = self.quiet(L % ("2026-11-15", "2026-11-30"), **kw)
+                self.assertEqual("UNHEALTHY", v.state)
+
+    # -- unchanged where the new evidence is absent -----------------------------
+
+    def test_verdicts_without_new_evidence_are_identical_to_classify(self):
+        db = run_db(Path(self.tmp.name) / "old.db", (), with_run_tables=False)
+        self.assertIsNone(liveness.governed_runs(db))
+        for exp in (liveness.UNDECLARED, liveness.Expectation(threshold=21),
+                    liveness.Expectation(manual=True), NSC_LIKE):
+            for total, seen in ((0, None), (3, "2026-11-30"), (3, "2026-11-09")):
+                with self.subTest(exp=exp, seen=seen):
+                    state, days, detail = liveness.classify("gov_mil", total, seen, DEC1, 7, exp)
+                    self.assertEqual(liveness.Verdict(state, days, detail),
+                                     liveness.assess("gov_mil", total, seen, DEC1, 7, exp,
+                                                     acceptance=ACCEPTED))
+
+    def test_the_live_corpus_only_gains_labels_and_founder_notices(self):
+        if not liveness.DEFAULT_DB.exists():
+            self.skipTest("tracked database not present")
+        runs = liveness.governed_runs(liveness.DEFAULT_DB)
+        expected = liveness.expectations()
+        accepted, problem = liveness.load_acceptances()
+        self.assertIsNone(problem)
+        today = date.today()
+        for slug, _name, total, last_seen in liveness.rows(liveness.DEFAULT_DB, today):
+            exp = expected.get(slug, liveness.UNDECLARED)
+            source_runs = None if runs is None else runs.get(slug, liveness.NO_GOVERNED_RUNS)
+            old = liveness.classify(slug, total, last_seen, today, 7, exp, runs=source_runs)
+            new = liveness.assess(slug, total, last_seen, today, 7, exp, runs=source_runs,
+                                  acceptance=accepted.get(slug))
+            with self.subTest(source=slug):
+                if old[0] != "UNHEALTHY" or not exp.manual:
+                    self.assertEqual(liveness.Verdict(*old), new)
+                elif new.state in liveness.NOTICE_STATES:
+                    self.assertTrue(new.state == "ACCEPTED_ACCESS_GAP"
+                                    and slug in accepted)
+                else:
+                    self.assertEqual(("UNHEALTHY", old[1]), (new.state, new.days))
+                    self.assertTrue(new.detail.startswith(old[2]))
+
+    # -- the gate -----------------------------------------------------------------
+
+    def run_main(self, runs, acceptances, expectation, total=0, last_seen=None):
+        import contextlib
+        import io
+        import os
+        import sqlite3
+        from unittest import mock
+        db = run_db(Path(self.tmp.name) / "cli.db", runs)
+        conn = sqlite3.connect(str(db))
+        conn.execute("INSERT INTO sources (id, slug, display_name, is_active) "
+                     "VALUES (1, 'gov_mil', 'Governed family', 1)")
+        for _ in range(total):
+            conn.execute("INSERT INTO articles (source_id, scraped_at) VALUES (1, ?)",
+                         (last_seen + " 08:00:00",))
+        conn.commit()
+        conn.close()
+        summary = Path(self.tmp.name) / "summary.md"
+        argv = ["check_source_liveness.py", "--db", str(db), "--today", "2026-12-01"]
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("GITHUB_STEP_SUMMARY", "GITHUB_ACTIONS")}
+        env.update(GITHUB_ACTIONS="true", GITHUB_STEP_SUMMARY=str(summary))
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", argv), \
+                mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(liveness, "expectations",
+                                  return_value={"gov_mil": expectation}), \
+                mock.patch.object(liveness, "load_acceptances", return_value=acceptances), \
+                contextlib.redirect_stdout(out):
+            code = liveness.main()
+        return code, out.getvalue(), summary.read_text(encoding="utf-8")
+
+    def test_the_gate_passes_an_accepted_gap_with_a_notice(self):
+        code, out, summary = self.run_main((HEALTHY_RUN, gap("2026-11-30")),
+                                           ({"gov_mil": ACCEPTED}, None), NSC_LIKE)
+        self.assertEqual(0, code)
+        self.assertIn("::notice title=Source access gap accepted by owner decision::"
+                      "Governed family:", out)
+        self.assertNotIn("::warning", out)
+        self.assertIn("ACCEPTED_ACCESS_GAP Governed family", summary)
+
+    def test_the_gate_fails_a_stale_gap_and_names_the_class(self):
+        code, out, summary = self.run_main((HEALTHY_RUN, gap("2026-11-29")),
+                                           ({"gov_mil": ACCEPTED}, None), NSC_LIKE)
+        self.assertEqual(1, code)
+        self.assertIn("UNHEALTHY[collection] Governed family", out)
+        self.assertIn("::warning title=Source liveness (collection failure)::", out)
+        self.assertIn("Unhealthy by failure class: collection 1", summary)
+
+    def test_the_gate_names_processing_and_reports_a_broken_acceptance_file(self):
+        code, out, summary = self.run_main(
+            (("gov_mil", "2026-12-01 15:00:00", st.OK_NO_PUBLICATIONS, 0,
+              "private bridge: 9 held_review, 13 screened_out"),),
+            ({}, "acceptances malformed; nothing accepted"), self.VN,
+            total=3, last_seen="2026-11-09")
+        self.assertEqual(1, code)
+        self.assertIn("UNHEALTHY[processing] Governed family", out)
+        self.assertIn("::warning title=Source liveness (processing failure)::", out)
+        self.assertIn("Note: acceptances malformed; nothing accepted", out)
+        self.assertIn("Unhealthy by failure class: processing 1", summary)
