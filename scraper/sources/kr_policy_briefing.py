@@ -25,6 +25,7 @@ HOST = "www.korea.kr"
 LISTING = "https://" + HOST + "/briefing/pressReleaseList.do"
 ISSUER = "국방부"
 MULTIPLE_HWPX_ATTACHMENTS = "multiple_hwpx_attachments"
+NO_HWPX_ATTACHMENT = "no_hwpx_attachment"
 
 
 class MultipleHwpxAttachments(ValueError):
@@ -40,6 +41,27 @@ class MultipleHwpxAttachments(ValueError):
                          "automatically (owner review required)" % len(attachments))
         self.title, self.published = title, published
         self.attachments = tuple(sorted(attachments))  # (url, label) pairs
+
+
+class NoHwpxAttachment(ValueError):
+    """A release page publishes download links, none of them an HWPX file.
+
+    Other formats (for example PDF or ZIP) are not measured and are never
+    requested: nothing is downloaded and no other format becomes a body. The
+    release is reported for review with the links and labels it published.
+    """
+
+    def __init__(self, title, published, links):
+        super().__init__("no published HWPX attachment; %d other download link(s) "
+                         "not requested (formats unmeasured)" % len(links))
+        self.title, self.published = title, published
+        self.links = tuple(links)  # (url, label) pairs in page order
+
+
+def label_format(label):
+    """The file extension a download label names, lowercased, or None."""
+    match = re.search(r"\.([A-Za-z0-9]{1,8})\Z", label)
+    return match[1].lower() if match else None
 
 
 def document_link(url):
@@ -218,13 +240,23 @@ class KoreaPolicyAdapter(ListingShadowAdapter):
         issuer = one(info.select('a.gotosite[href="/news/ministryNewsList.do?repCode=A00005"]'), "release issuer")
         if not issuer.get_text(strip=True).startswith(ISSUER):
             raise ValueError("release issuer changed")
-        labels = {}
+        labels, published_links = {}, {}
         for a in soup.select('a[href*="/common/download.do"]'):
             label = a.get_text(strip=True)
+            # The first anchor of each link carries its file name; a following
+            # generic "download" button for the same link is not a label.
+            published_links.setdefault(urljoin(url, a["href"]), label)
             if label.lower().endswith(".hwpx"):
                 labels.setdefault(urljoin(url, a["href"]), label)
         if not labels:
-            raise ValueError("exactly one published HWPX attachment required; other formats unmeasured")
+            if not published_links:
+                # No download link at all may be lost markup: never a hold.
+                raise ValueError("exactly one published HWPX attachment required; other formats unmeasured")
+            # Every observed link must still meet the document contract. None
+            # is requested; no other format is read as a body.
+            for link in published_links:
+                document_link(link)
+            raise NoHwpxAttachment(title, published, published_links.items())
         # Every published HWPX link must meet the document contract before
         # anything else is decided; one invalid link refuses the release.
         for link in labels:
@@ -257,6 +289,19 @@ class KoreaPolicyAdapter(ListingShadowAdapter):
                         "reason": MULTIPLE_HWPX_ATTACHMENTS, "detail": str(ambiguous),
                         "attachment_urls": [link for link, _ in ambiguous.attachments],
                         "attachment_labels": [label for _, label in ambiguous.attachments]}
+                    raise
+                except NoHwpxAttachment as missing:
+                    # Same rule: held only when the captured page is the listed
+                    # release. No link is requested and no format is read.
+                    if (not self.titles_match(hint["title"], missing.title) or
+                            missing.published != hint["date"]):
+                        raise ValueError("release metadata disagrees with listing")
+                    self.attachment_ambiguities[reference.url] = {
+                        "reason": NO_HWPX_ATTACHMENT, "detail": str(missing),
+                        "observed_download_urls": [link for link, _ in missing.links],
+                        "observed_download_labels": [label for _, label in missing.links],
+                        "observed_download_formats": [label_format(label)
+                                                      for _, label in missing.links]}
                     raise
                 if not self.titles_match(hint["title"], title) or published != hint["date"]:
                     raise ValueError("release metadata disagrees with listing")
