@@ -61,13 +61,15 @@ At 2026-10-08 21:15 UTC, the October 7 run is still current within the
 does not erase that logical-day warning unless an explicit successful
 October 8 recovery is recorded.
 
-## Daily read-only Actions job
+## Daily read-only Actions job (retired)
 
-`.github/workflows/vietnam_shadow_logical_slot_watchdog.yml` has an
-independent **12:07 UTC daily** schedule (past the grace deadline for the
-previous day's 18:17 UTC slot), plus an owner-controlled manual dispatch.
-It uses read-only Git HTTPS, no push token, no external model/SMTP, and
-outputs only aggregate overdue dates and source-state provenance.
+`.github/workflows/vietnam_shadow_logical_slot_watchdog.yml` was a daily
+read-only Actions job. It was disabled in #904 (its only job was set to
+`if: ${{ false }}`) and removed on 1 December 2026 as obsolete: it read the
+frozen public shadow branch and could not certify post-cutover slots. The
+private repository's `vietnam_private_cycle_watchdog.yml` is the current
+read-only cycle-health check. The script `scripts/watch_vietnam_shadow_slots.py`
+and its tests remain.
 
 ### If a slot becomes overdue
 
@@ -106,5 +108,5 @@ source-use gate, or #225's human publication citation controls.
 covers the observed October 7 evidence shape, 12-hour grace boundary,
 failed slot, explicit-date recovery, 30-day bound, incorrect provenance,
 Git verification ordering, no secrets in logs, and refusal to auto-recover.
-The new suite is in the fast PR preflight, followed by the normal full
+The suite runs in the Vietnam MPS real-state contract workflow and the normal full
 offline tests and production DB/output-preservation gates.

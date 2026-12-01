@@ -32,15 +32,9 @@ The script makes only bounded GETs under `api.github.com/repos/VSSpowerlifting/C
 
 The first version supports at most **30 indexed scheduled workflow runs**, **five attempts per run**, **30 jobs per attempt** and **60 pinned state ledgers**. When those bounds are exceeded, it **refuses** to imply exhaustive coverage; a separately bounded/paginated archival reviewer can be designed. It may require a GitHub token authorization scope not currently available to the ChatGPT GitHub connector. This is a distinct operational dependency, not a reason to make up a gate setting.
 
-## GitHub-native self-service observation (without a separate Variables API token)
+## GitHub-native self-service observation (retired)
 
-A new **manual-only** workflow, `.github/workflows/jcg_gate_readonly_observation.yml`, provides a simpler route for the owner. After review/merge to main, navigate to GitHub Actions → **JCG Source Gate Observation — Read Only** → Run workflow and explicitly check `acknowledge_read_only_review`. **This is not the JCG guarded collector workflow.** It has no schedule, no publisher access, no upload artifacts, and `contents: read` / `actions: read` permissions only.
-
-The manual workflow passes the **current** `${{ vars.JCG_SHADOW_DAILY_ENABLED }}` into an in-process observer from its own GitHub Actions context. The same exact variable reference controls the scheduled JCG collection job. To avoid trusting an arbitrary user-supplied environment variable, the auditor's `--gate-from-actions-context` option fails closed unless the runtime reports this repository, this exact workflow file, main branch, GitHub workflow_dispatch event, full commit SHA, and a literal `true` or `false` current gate. It does **not** call the repository Variables REST endpoint in this mode. Other GitHub REST requests still check the actual existing workflow jobs and immutable state branches using the ephemeral read-only `github.token` token.
-
-An unset variable, denied Actions metadata, incomplete historical run listing, invalid state or moving branch is **BLOCKED**; the observer must not reinterpret it as `false` or claim a missing publication. A readable current gate does **not** establish what the variable was last Friday. A completed manual run can report **review HOLD** while its workflow status is green; a green observation workflow certifies only that the metadata check completed, not that Japan JCG is source-qualified. Read the JSON printed in the run log, not the workflow color alone.
-
-This mode is deliberately not invoked by pull requests, and merge/presence of the workflow does not trigger it. It changes neither the JCG variable nor the guarded source collector. `--approve-github-read` remains necessary inside the explicitly authorized manual Actions job. A separate owner's permission is still needed to activate actual Japan Coast Guard collection.
+A manual-only workflow, `.github/workflows/jcg_gate_readonly_observation.yml`, and the auditor's `--gate-from-actions-context` option were removed on 1 December 2026 as obsolete (see the pull request that removed them). The workflow ran once, on 12 October 2026, and reported the gate unset (`"state": "blocked"`). The option hardcoded the earlier repository name, so it could no longer pass in this repository. JCG collection now runs through the private-first collector. The operator route above (Variables API with an explicit read token) remains.
 
 ## Official JCG publication terms: specific rights review still required
 
@@ -56,7 +50,7 @@ This is **material source-policy evidence**, but not yet a verified licence dete
 - Job **failure**, no state ledger, mismatched state/clock, challenge or denied original document: hold as failure/missing evidence, with the correct source family; do not turn into `ok_no_publications`.
 - No authorized daily collection yet: continue the existing original-language, permissions and PDF-completeness review, then seek owner signoff *for that JCG family only*. Japan MOD RSS/PDF/HTML is a separate lane and remains independently constrained.
 
-**Next step:** the owner or permitted operator runs the metadata observation, records its current gate value and exact Actions attempts in issue #205, and checks the **actual Oct 8 first-party publisher/source-rights review**. Any later authorization to activate JCG daily shadow is a distinct action, after owner review; any 7/14/30-day qualification is based on actual collecting days and named human source checks, never calendar elapsed time.
+**Next step (as written 11 October 2026):** the owner or permitted operator runs the metadata observation locally with `scripts/audit_jcg_daily_gate.py`, records its current gate value and exact Actions attempts in issue #205, and checks the **actual Oct 8 first-party publisher/source-rights review**. Any later authorization to activate JCG daily shadow is a distinct action, after owner review; any 7/14/30-day qualification is based on actual collecting days and named human source checks, never calendar elapsed time.
 
 ## Offline proof and files
 

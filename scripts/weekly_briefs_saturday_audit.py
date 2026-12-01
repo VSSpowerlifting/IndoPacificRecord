@@ -9,8 +9,7 @@ Usage (after Saturday ends in New York):
     python -m scripts.weekly_briefs_saturday_audit --saturday 2026-10-10 \
         --friday-packet /private/IPR-Briefs-Provisional-2026-10-10.txt
 
-The first command is appropriate for manual GitHub Actions execution, with
-only aggregate counts printed. The second is local/private: source IDs from
+The first command prints only aggregate counts. The second is local/private: source IDs from
 the original packet are compared to current full-week candidates.
 
 Sunday reconciliation of the week's manuscript (owner-local, private):
