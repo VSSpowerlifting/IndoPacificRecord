@@ -12,8 +12,10 @@ on:
       - scripts/draft_korea_english_analysis.py
   pull_request:
     paths:
+      - core/korea_release_footer.py
       - scripts/draft_korea_english_analysis.py
       - scripts/send_korea_english_owner_drafts.py
+      - tests/test_korea_release_footer.py
       - tests/test_korea_english_publication.py
       - tests/test_korea_english_owner_draft_handoff.py
       - tests/test_korea_owner_handoff_recovery_contract.py
@@ -60,6 +62,7 @@ jobs:
           tests.test_korea_english_owner_draft_handoff
           tests.test_korea_original_deployed_readback
           tests.test_korea_owner_handoff_recovery_contract
+          tests.test_korea_release_footer
 
   send-unreviewed-korea-drafts-to-owner:
     if: >-

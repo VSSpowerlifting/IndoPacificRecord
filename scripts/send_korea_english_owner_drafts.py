@@ -19,7 +19,9 @@ from pathlib import Path
 
 from core.korea_english_publication import public_registry, KoreaEnglishHold
 from core.korea_published_originals import read_release_index
-from scripts.draft_korea_english_analysis import draft, source_paragraphs
+from scripts.draft_korea_english_analysis import (
+    draft, footer_disclosure, source_paragraphs,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 RECEIPT_PATH = ROOT / "research/korea_english_draft_handoff_receipts.json"
@@ -112,6 +114,17 @@ def send_owner(row, review, receipt, *, sender, recipient, password,
     message["To"]=recipient
     message["Reply-To"]=sender
     message["Subject"]="IPR Korea | PRIVATE translation and analysis review | "+row["source_identity"].split(":")[1]
+    footer=footer_disclosure(row)
+    excluded=""
+    if footer is not None:
+        excluded=(
+            "Publisher contact block excluded from the model input: rule "
+            +footer["rule_id"]+", original lines "+str(footer["first_index"])
+            +"-"+str(footer["last_index"])+" ("+str(footer["line_count"])
+            +" lines). SHA-256 of those exact lines joined with a newline "
+            "(UTF-8): "+footer["removed_sha256"]+". In the attachment those "
+            "lines carry a fixed placeholder, not a translation.\n\n"
+        )
     message.set_content(
         "PRIVATE / UNREVIEWED — DO NOT PUBLISH\n\n"
         "Attached is a machine-generated English translation and analytical "
@@ -119,6 +132,7 @@ def send_owner(row, review, receipt, *, sender, recipient, password,
         "Original government URL: "+row["official_url"]+"\n"
         "Original text SHA-256: "+row["original_text_sha256"]+"\n"
         "Draft canonical SHA-256: "+receipt["review_sha256"]+"\n\n"
+        +excluded+
         "Check every Korean-to-English segment, institutional names and "
         "chronology; confirm factual interpretation and original-Korean "
         "passage quotations. Source quotes do NOT independently corroborate "
