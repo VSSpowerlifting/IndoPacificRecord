@@ -18,8 +18,8 @@ while nobody is looking at it. A paused record is out of the automatic queue
 and into manual review, and `resume()` puts it straight back. Nothing about the
 document has been decided.
 
-**terminal** — a deterministic condition in the content itself. Only two ways
-in, and both are statements about what the document *is*:
+**terminal** — a deterministic condition in the content itself. Two content
+verdicts lead in, and both are statements about what the document *is*:
 
   * `unsupported_media_only` — the adapter found its body container, found
     media in it, and found no prose. A photo set has no text to translate, and
@@ -29,8 +29,8 @@ in, and both are statements about what the document *is*:
 
 A third reason is about the record rather than the document:
 `superseded_by_fuller_copy` marks an unanalyzed China legacy stub whose full
-text a later run stored under another record. The document is analyzed through
-that fuller record; the stub row is kept, never deleted.
+text a later run stored under another record. That fuller record is the one
+queued for processing; the stub row is kept, never deleted.
 
 **Exhausting the retry budget can never produce a terminal state.** That was
 the defect in the first version of this module: a fifth transient failure —
