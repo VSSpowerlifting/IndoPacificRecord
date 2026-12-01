@@ -94,9 +94,9 @@
       "manifest": "shadow/us_indopacom/manifest.json",
       "source_slug": "us_dvids_indopacom",
       "state_branch": "shadow/us-indopacom",
-      "workflow": ".github/workflows/us_shadow.yml",
+      "workflow": null,
       "cron": null,
-      "trigger": "manual_only"
+      "trigger": "retired_public_collector"
     },
     {
       "manifest": "shadow/vietnam_journal/manifest.json",
@@ -133,10 +133,10 @@
     {
       "manifest": "shadow/vietnam/manifest.json",
       "source_slug": "vn_vgp_defense_en",
-      "state_branch": "shadow/vietnam",
-      "workflow": ".github/workflows/vietnam_shadow.yml",
+      "state_branch": null,
+      "workflow": null,
       "cron": null,
-      "trigger": "manual_only"
+      "trigger": "research_only"
     }
   ]
 }

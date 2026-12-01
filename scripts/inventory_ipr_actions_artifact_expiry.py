@@ -21,7 +21,6 @@ SCOPED_WORKFLOWS = frozenset((
     ".github/workflows/ph_afp_shadow.yml",
     ".github/workflows/ph_nsc_shadow.yml",
     ".github/workflows/vietnam_ministry_shadow.yml",
-    ".github/workflows/vietnam_shadow.yml",
     ".github/workflows/singapore_shadow.yml",
     ".github/workflows/japan_shadow.yml",
     ".github/workflows/jcg_guarded_daily_shadow.yml",

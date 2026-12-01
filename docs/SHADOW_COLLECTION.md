@@ -176,8 +176,9 @@ which is why the properties below are enforced rather than assumed.
 ## Built but not launched: the US Indo-Pacific desk
 
 The DVIDS collector exists, is tested and has been rehearsed, and **collects
-nothing**. There is no `shadow/us-indopacom` branch, no `us_shadow.yml`
-workflow, no `clock.json` and therefore no day zero. Launching it is a separate,
+nothing**. (Superseded: a `shadow/us-indopacom` state branch now exists;
+the scheduled September-October 2026 runs failed at `robots.txt`, and
+`us_shadow.yml` was retired on 1 December 2026.) Launching it is a separate,
 deliberate act: creating the state branch and enabling a workflow on a cron
 clear of 21:10 and 22:40 UTC.
 
@@ -223,7 +224,8 @@ lateness, and has its own reviewer rather than borrowing Singapore's.
 
 The Vietnam collector reads one English publication family, the defense tag
 page of Viet Nam Government News (`vn_vgp_defense_en`), and **collects nothing
-yet**. `vietnam_shadow.yml` is `workflow_dispatch` only. There is no
+yet**. Its dispatch-only `vietnam_shadow.yml` never ran and was retired on
+1 December 2026. There is no
 `shadow/vietnam` branch on origin, no `clock.json` and no day zero, and the
 registry declares the desk `research` rather than `shadow` until collection
 actually runs. A local bare-remote rehearsal tested persistence, not Actions
