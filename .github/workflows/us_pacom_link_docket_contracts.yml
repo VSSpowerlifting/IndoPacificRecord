@@ -32,6 +32,6 @@ jobs:
       - name: Prove no production output or shadow state changes
         run: |
           set -euo pipefail
-          git diff --exit-code -- pla_watch.db output/ desks/registry.json .github/workflows/us_shadow.yml
+          git diff --exit-code -- pla_watch.db output/ desks/registry.json
           test ! -e pla_watch.db-wal
           test ! -e pla_watch.db-shm

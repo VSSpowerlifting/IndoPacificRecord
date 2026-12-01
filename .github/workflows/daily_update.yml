@@ -372,6 +372,7 @@ jobs:
           SG_MINDEF_LINKS_ENABLED: ${{ vars.SG_MINDEF_LINKS_ENABLED }}
           JP_JCG_LINKS_ENABLED: ${{ vars.JP_JCG_LINKS_ENABLED }}
           US_USCC_LINKS_ENABLED: ${{ vars.US_USCC_LINKS_ENABLED }}
+          KR_DAPA_EXPLANATIONS_ENABLED: ${{ vars.KR_DAPA_EXPLANATIONS_ENABLED }}
           CN_GLOBAL_TIMES_HANDOFF_ENABLED: ${{ vars.CN_GLOBAL_TIMES_HANDOFF_ENABLED }}
         run: python -m scripts.fetch_daily_machine_outputs
 
@@ -512,6 +513,8 @@ jobs:
           JP_JCG_LINKS_ENABLED: ${{ vars.JP_JCG_LINKS_ENABLED }}
           # USCC rollback switch, same contract (off by default).
           US_USCC_LINKS_ENABLED: ${{ vars.US_USCC_LINKS_ENABLED }}
+          # DAPA rollback switch, same contract (off by default).
+          KR_DAPA_EXPLANATIONS_ENABLED: ${{ vars.KR_DAPA_EXPLANATIONS_ENABLED }}
           GH_TOKEN: ${{ github.token }}
           # Standing owner approval (2026-10-15): the pipeline admits the
           # preserved USCC/Treasury listing metadata from these clones; an
@@ -524,6 +527,7 @@ jobs:
           DAILY_SG_MINDEF_RELEASES_KEY: ${{ secrets.DAILY_SG_MINDEF_RELEASES_KEY }}
           DAILY_JP_JCG_PRESS_EN_KEY: ${{ secrets.DAILY_JP_JCG_PRESS_EN_KEY }}
           DAILY_US_USCC_PRESS_EN_KEY: ${{ secrets.DAILY_US_USCC_PRESS_EN_KEY }}
+          DAILY_KR_POLICY_DAPA_RELEASES_KEY: ${{ secrets.DAILY_KR_POLICY_DAPA_RELEASES_KEY }}
           DAILY_GLOBAL_TIMES_MIL_KEY: ${{ secrets.DAILY_GLOBAL_TIMES_MIL_KEY }}
           VPCP_METADATA_ONLY: ${{ inputs.vpcp_metadata_only }}
           # Vietnam's two steps above write pla_watch.db before this one; the

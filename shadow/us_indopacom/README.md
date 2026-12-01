@@ -162,9 +162,10 @@ described a **pre-launch** state and are superseded here.
 The experimental daily `08:40 UTC` schedule subsequently ran September 20
 through October 7, 2026. All 18 consecutive logical collecting dates failed
 *before feed discovery* at the `robots.txt` request (502/504). The cron was
-removed October 7. `.github/workflows/us_shadow.yml` now offers a **manual-only**
-diagnostic dispatch requiring explicit authorization for the individual reprobe;
-it is not an automatic collection service. No successes are to be inferred from
+removed October 7. `.github/workflows/us_shadow.yml` then offered only a
+manual diagnostic dispatch; it never ran again and was retired on 1 December
+2026. The `shadow/us-indopacom` state branch, the collector and its reviewer
+are kept; a re-probe needs a newly reviewed workflow. No successes are to be inferred from
 the missing dates, and the one old successful collection does not qualify this
 source for publishing.
 

@@ -317,6 +317,34 @@ class OverlayContracts(unittest.TestCase):
                 with self.assertRaisesRegex(overlay.OverlayError, "private schedule"):
                     overlay.attach(snapshot, forged, [], root=ops.ROOT)
 
+    def test_retired_us_collector_is_exact_and_claims_no_workflow(self):
+        from scripts import audit_shadow_workflow_bindings as bindings
+        native = bindings.validate(ops.ROOT)
+        snapshot = copy.deepcopy(self.base)
+        snapshot["shadow_source_manifests"] = ops.shadow_inventory(ops.SHADOW_ROOT, {})
+        result = overlay.attach(snapshot, native, [], root=ops.ROOT)
+        row = next(r for r in result["shadow_evidence_overlay"]["source_families"]
+                   if r["source_slug"] == "us_dvids_indopacom")
+        self.assertEqual((row["trigger"], row["state_branch"], row["workflow"]),
+                         ("retired_public_collector", "shadow/us-indopacom", None))
+        self.assertFalse(row["collection_verified"])
+        for field, value in (("workflow", ".github/workflows/us_shadow.yml"),
+                             ("cron", "40 8 * * *"),
+                             ("state_branch", "shadow/singapore-mindef"),
+                             ("evidence", "manual_only_workflow_literal_found_not_run_verified")):
+            forged = copy.deepcopy(native)
+            target = next(r for r in forged["sources"]
+                          if r["source_slug"] == "us_dvids_indopacom")
+            target[field] = value
+            with self.assertRaisesRegex(overlay.OverlayError, "retired collector"):
+                overlay.attach(snapshot, forged, [], root=ops.ROOT)
+        other = copy.deepcopy(native)
+        target = next(r for r in other["sources"] if r["source_slug"] == "sg_mindef_releases")
+        target.update(trigger="retired_public_collector", workflow=None, cron=None,
+                      evidence="public_collector_retired_state_branch_kept")
+        with self.assertRaisesRegex(overlay.OverlayError, "retired collector"):
+            overlay.attach(snapshot, other, [], root=ops.ROOT)
+
     def test_snapshot_authorization_is_not_overridden(self):
         self.base["publication_authorized"] = True
         with self.assertRaisesRegex(overlay.OverlayError, "editorial authorization"):

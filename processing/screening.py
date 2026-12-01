@@ -65,8 +65,6 @@ from analysis.prompts import (
     build_singapore_system_prompt,
 )
 
-DEFAULT_DESK = "china"
-
 
 def _declared_scope(desk_id: str) -> str:
     from core.desk_registry import get_desk_registry
@@ -365,5 +363,5 @@ def private_document_profile():
         build_analysis_messages=vn_prompts.analysis_builder("vn_vpcp_official_documents_vi"),
         build_analysis_system_prompt=vn_prompts.analysis_system_builder("vn_vpcp_official_documents_vi"),
         categories=vn_prompts.EVENT_TYPES, prompt_version="vn-vpcp-relevance-v1",
-        analysis_prompt_version="vn-vpcp-document-analysis-v5",source_language="vi",
+        analysis_prompt_version="vn-vpcp-document-analysis-v6",source_language="vi",
         source_family="vn_vpcp_official_documents_vi")
