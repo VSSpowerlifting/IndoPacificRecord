@@ -210,17 +210,47 @@ def grouped_literals(text: str):
     return {int(m.replace(",", "")) for m in GROUPED.findall(cleaned)}
 
 
+#: Units that a publisher counts and that a corpus never does. A grouped
+#: numeral written directly before one of these is a quantity reported by a
+#: SOURCE -- "1,509 participants", "1,500 officers" -- not an archive total,
+#: even on the day its value happens to equal one. The list is explicit and
+#: closed on purpose: no corpus noun (records, articles, items, sources, runs,
+#: originals, links, pages, entries, documents, texts) and no adjective that
+#: can precede one ("stored", "analyzed", "official") may ever be added, and
+#: a bare numeral or one followed by any other word is still scanned.
+#:
+#: Added 2026-12-01. The analyzed-record count reached exactly 1,500 and the
+#: guard read a Vietnam QA fixture sentence, "12 fields with 1,500 officers",
+#: as a frozen total, failing the offline suite that gates Daily collection.
+#: That is the "participants" collision of the HTML rule in a Python string,
+#: so the same unit-scoped narrowing now applies to both.
+SOURCE_QUANTITY_UNITS = (
+    "participants", "officers", "personnel", "troops", "soldiers", "sailors",
+    "servicemembers", "people", "residents", "students", "cadets", "delegates",
+    "ships", "vessels", "aircraft", "tonnes", "tons",
+)
+SOURCE_QUANTITY = re.compile(
+    r"\b\d{1,3}(?:,\d{3})+\b(?=\s+(?:%s)\b)" % "|".join(SOURCE_QUANTITY_UNITS))
+
+
+def blank_source_quantities(text: str) -> str:
+    """Blank only grouped numerals that directly count a source unit.
+
+    Spaces, not deletion, so every other offset is unchanged and an equal
+    corpus total elsewhere in the same text is still found.
+    """
+    return SOURCE_QUANTITY.sub(lambda m: " " * len(m.group(0)), text)
+
+
 def template_total_literals(text: str):
-    """Keep corpus totals distinct from explicit source participant quantities.
+    """Keep corpus totals distinct from explicit source quantities.
 
     A publisher's "1,509 participants" is a historical fact, even when its
     value happens to equal today's original-text count. Blank only that
     number's span; an equal corpus total elsewhere must still be detected.
-    Python assertions and JSON configuration retain their existing rules.
+    JSON configuration retains the raw rule.
     """
-    participants = re.compile(r"\b\d{1,3}(?:,\d{3})+\b(?=\s+participants\b)")
-    cleaned = participants.sub(lambda m: " " * len(m.group(0)), text)
-    return grouped_literals(cleaned)
+    return grouped_literals(blank_source_quantities(text))
 
 
 def _docstring_node_ids(tree) -> set:
@@ -273,7 +303,7 @@ def grouped_literals_in_code(source: str):
     for node in ast.walk(tree):
         if (isinstance(node, ast.Constant) and isinstance(node.value, str)
                 and id(node) not in docstrings):
-            found |= grouped_literals(node.value)
+            found |= grouped_literals(blank_source_quantities(node.value))
     return found
 
 
@@ -663,6 +693,33 @@ class TestNonPythonFilesStillReadEveryNumber(unittest.TestCase):
                     '<dd>%s</dd>' % grouped, ".html"))
                 self.assertIn(value, frozen_total_literals_from(
                     '{"expected_records": "%s participants"}' % grouped, ".json"))
+
+    def test_source_quantities_in_python_strings_are_not_an_archive_total(self):
+        """The 2026-12-01 collision: a QA fixture's "1,500 officers"."""
+        for value in (1500, self.TOTAL):
+            grouped = format(value, ",")
+            with self.subTest(value=value):
+                fixture = 'text = "cooperation in 12 fields with %s officers."\n' % grouped
+                self.assertNotIn(value, frozen_total_literals_from(fixture, ".py"))
+                # The same value elsewhere, bare or counting the corpus, is caught.
+                for frozen in ('self.assertIn("%s", page)\n',
+                               'note = "%s records"\n',
+                               'note = "%s analyzed records"\n'):
+                    self.assertIn(value, frozen_total_literals_from(
+                        fixture + frozen % grouped, ".py"))
+                # A corpus statement keeps its strict rule even with a unit.
+                self.assertIn(value, frozen_total_literals_from(
+                    'self.assertEqual(metrics.records, "%s officers")\n' % grouped,
+                    ".py"))
+
+    def test_the_source_unit_list_never_names_a_corpus_noun(self):
+        corpus_words = {"record", "records", "article", "articles", "item",
+                        "items", "source", "sources", "run", "runs", "original",
+                        "originals", "link", "links", "page", "pages", "entry",
+                        "entries", "document", "documents", "text", "texts",
+                        "row", "rows", "stored", "analyzed", "official",
+                        "translations", "briefs", "editions"}
+        self.assertFalse(corpus_words & set(SOURCE_QUANTITY_UNITS))
 
     def test_a_grouped_total_in_a_json_config_is_caught(self):
         self.assertIn(self.TOTAL, frozen_total_literals_from(
