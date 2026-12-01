@@ -103,6 +103,54 @@ class KoreaPrivateDraftRecoveryContracts(unittest.TestCase):
         self.assertIn("tests.test_korea_original_deployed_readback", run)
         self.assertIn("tests.test_korea_owner_handoff_recovery_contract", run)
 
+    def test_receipt_survives_unrelated_main_advance_but_never_overwrites_ledger(self):
+        # A delivered owner email must not lose its receipt because an
+        # unrelated commit landed on main mid-run (the next run would resend
+        # and re-spend). Replay is allowed only for a single receipt-only
+        # commit, only when the ledger is unchanged since the run's start
+        # HEAD, with bounded retries and never a force push.
+        receipt = self.section(
+            "      - name: Commit only source SHA-delivery receipts, never model content\n",
+            "      - name: Preserve failed private-draft status after receipt persistence\n",
+        )
+        start = receipt.index('before="$(git rev-parse HEAD)"')
+        commit = receipt.index('git commit -m "Korea: record private English draft owner-delivery SHA only"')
+        loop = receipt.index("for attempt in 1 2 3; do")
+        fetch = receipt.index("git fetch origin main", loop)
+        ancestor = receipt.index('git merge-base --is-ancestor "$before" origin/main')
+        ledger = receipt.index(
+            'git diff --quiet "$before" origin/main -- '
+            "research/korea_english_draft_handoff_receipts.json"
+        )
+        clean = receipt.index("git diff --quiet || {")
+        rebase = receipt.index("git rebase origin/main ||")
+        one_commit = receipt.index('test "$(git rev-list --count origin/main..HEAD)" = "1"')
+        only_file = receipt.index('test "$(git diff --name-only origin/main HEAD)" = "$receipts"')
+        push = receipt.index("if git push origin HEAD:main; then")
+        self.assertLess(start, commit)
+        self.assertLess(commit, loop)
+        for earlier, later in (
+            (loop, fetch), (fetch, ancestor), (ancestor, ledger), (ledger, clean),
+            (clean, rebase), (rebase, one_commit), (one_commit, only_file),
+            (only_file, push),
+        ):
+            self.assertLess(earlier, later)
+        self.assertIn("receipts=research/korea_english_draft_handoff_receipts.json", receipt)
+        self.assertIn("::error::Main changed; refuse to replace another review receipt", receipt)
+        self.assertIn("git rebase --abort", receipt)
+        self.assertIn("::error::Receipt push failed after 3 bounded attempts", receipt)
+        self.assertEqual(receipt.count("git push"), 1)
+        for forbidden in (
+            "--force", "push -f", "+HEAD", "git pull", "git add -A", "git add .",
+            "-X theirs", "-X ours", "--autostash", "git reset", "git stash",
+        ):
+            self.assertNotIn(forbidden, receipt)
+        # The post-push database and output immutability checks still close the step.
+        self.assertGreater(
+            receipt.index("git diff --exit-code -- pla_watch.db output/"),
+            receipt.index("Receipt push failed after 3 bounded attempts"),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
