@@ -37,8 +37,10 @@ original sentence ban (processing.daily_intake). The only differences are:
   action, as above); every number or date in the sentence equals a
   verified quantity or date span (a day-like word next to a month, in any
   joined form, digits or number words, must lie inside the same parsed date
-  expression as the month or it holds; an ordinal in digits outside a date
-  must be an exact quantity token) AND, as the ph-quality-v1 floor, every
+  expression as the month or it holds; in a sentence naming a month, every
+  other one- or two-digit number and number word, and anywhere every ordinal
+  in digits, must lie inside a parsed date expression or inside a verified
+  quantity or name span occurring in the sentence) AND, as the ph-quality-v1 floor, every
   number token of the sentence is a number token of the primary passage
   (plus the dateline when it legitimately carries the date; a resolved
   "today"/"yesterday" date is the only exemption); the status needs a
