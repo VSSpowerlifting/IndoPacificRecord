@@ -64,7 +64,10 @@ def index_pages_for(slug, references, **ctx):
                                    email="staff@example.invalid"), **ctx)
 
 
-def html_for(slug, references, **extra):
+def html_for(slug, references, *, index_rows=None, **extra):
+    """The desk page. `index_rows`, when given, is the full admitted set the
+    desk's index context counts while `references` is the listed subset, as
+    build() passes a bounded desk (Japan, Vietnam)."""
     env = template_env()
     return env.get_template("desk.html").render(
         title="Indo-Pacific Record", page=slug + ".html",
@@ -72,7 +75,9 @@ def html_for(slug, references, **extra):
         maintainer=SimpleNamespace(name="Example Maintainer",
                                    email="staff@example.invalid"),
         regional_official_links=references,
-        official_link_index=(official_link_index.desk_context(slug, references)
+        official_link_index=(official_link_index.desk_context(
+                                 slug, references if index_rows is None
+                                 else index_rows)
                              if slug in official_link_index.INDEX_DESKS
                              else None),
         public_source_links=[],
