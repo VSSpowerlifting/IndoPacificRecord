@@ -92,11 +92,25 @@ class StoredUsageEvidenceTests(unittest.TestCase):
         self.assertEqual(sum(r["succeeded_calls"] for r in tasks), 6)
         self.assertAlmostEqual(sum(r["estimated_cost_usd"] for r in tasks), 0.006)
 
-    def test_duplicate_day_refused_even_when_otherwise_valid(self):
+    def test_duplicate_receipt_refused_even_when_otherwise_valid(self):
         x = receipt()
         self.put(x, x)
-        with self.assertRaisesRegex(audit.CapacityEvidenceError, "duplicate date"):
+        with self.assertRaisesRegex(audit.CapacityEvidenceError, "duplicate run receipt"):
             audit.snapshot(self.path)
+
+    def test_several_genuine_runs_on_one_day_are_each_counted(self):
+        first, rerun = receipt(), receipt()
+        rerun["recorded_at"] = "2026-10-06T23:10:00+00:00"
+        self.put(first, rerun, receipt("2026-10-07"))
+        result = audit.snapshot(self.path)
+        self.assertEqual(result["recorded_run_dates"], 2)
+        self.assertEqual(result["run_receipts"], 3)
+        self.assertEqual(result["totals"]["calls"], 18)
+        self.assertEqual([d["recorded_at"] for d in result["daily"]], [
+            "2026-10-06T19:30:00+00:00", "2026-10-06T23:10:00+00:00",
+            "2026-10-07T19:30:00+00:00"])
+        self.assertEqual(sum(d["calls"] for d in result["daily"]),
+                         result["totals"]["calls"])
 
     def test_unsupported_schema_refused(self):
         x = receipt()

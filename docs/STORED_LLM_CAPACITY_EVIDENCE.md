@@ -17,11 +17,12 @@ No network request, model call, collector dispatch, database change,
 file write by the script, publication, or editorial delivery occurs.
 The report identifies the exact JSONL input with SHA-256, verifies its
 bytes remain unchanged, reconciles every task-level count with its
-corresponding run totals, refuses duplicate dates, and checks estimated
+corresponding run totals, accepts several genuine runs on one date (recovery
+Dailies, retries) while refusing a duplicated run receipt, and checks estimated
 task costs against the corresponding run costs and per-analyzed cost.
 Models missing pricing are identified as **incomplete cost coverage**,
 not counted as free. History with malformed, truncated, contradictory
-or duplicate-day receipts is refused rather than silently repaired.
+or duplicated run receipts is refused rather than silently repaired.
 
 The script outputs **aggregate, model/task and run-date metadata only**,
 not article IDs, text, URLs, model prompts, credentials, invoices or

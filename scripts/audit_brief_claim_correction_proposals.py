@@ -12,9 +12,15 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import re
+import sys
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from core.corpus_custody import (  # noqa: E402
+    BASELINE_INDEX, DEFAULT_DB, load_baseline_ids, load_tombstones, reconcile)
+
 INDEX = ROOT / "output" / "corpus-index.json"
 PACKET = ROOT / "research/china/brief-claim-review-proposals-2026-10-15.json"
 RECORDS = ROOT / "output" / "record"
@@ -57,7 +63,8 @@ def _record_url(html):
     return unescape(match.group(1))
 
 
-def audit(index, packet, issue_docs, record_pages):
+def audit(index, packet, issue_docs, record_pages, tombstones=None,
+          baseline_ids=None):
     expected_top = {
         "version", "purpose", "publication_enabled", "owner_approved",
         "created_on", "series", "cases", "baseline_snapshot",
@@ -77,10 +84,14 @@ def audit(index, packet, issue_docs, record_pages):
     _date(current.get("date"))
     _date(baseline.get("date"))
     if (type(current.get("records")) is not int
-            or type(baseline.get("records")) is not int
-            or current["date"] < baseline["date"]
-            or current["records"] < baseline["records"]):
+            or type(baseline.get("records")) is not int):
         raise ValueError("corpus snapshot custody regressed")
+    # Growth-aware: shrinkage is accepted only for authenticated tombstones.
+    custody = reconcile(baseline, current,
+                        (row[0] for row in index.get("records", ())
+                         if isinstance(row, list) and row),
+                        tombstones, "corpus snapshot custody regressed",
+        baseline_ids=baseline_ids)
     if index.get("fields") != FIELDS:
         raise ValueError("compact index source schema changed")
     sources = index["sources"]
@@ -210,7 +221,7 @@ def audit(index, packet, issue_docs, record_pages):
     return {
         "purpose": "unsigned_claim_review_only",
         "publication_enabled": False, "owner_approved": False,
-        "snapshot": current, "case_count": len(checked),
+        "snapshot": current, "custody": custody, "case_count": len(checked),
         "unmodified_published_source_record_count": len(rows),
         "status_counts": dict(sorted(counts.items())),
         "cases": checked,
@@ -223,6 +234,10 @@ def main(argv=None):
     ap.add_argument("--packet", type=Path, default=PACKET)
     ap.add_argument("--issue-dir", type=Path, default=ISSUES)
     ap.add_argument("--record-dir", type=Path, default=RECORDS)
+    ap.add_argument("--db", type=Path, default=DEFAULT_DB,
+                    help="read-only source of retired_article_urls tombstones")
+    ap.add_argument("--baseline-index", type=Path, default=BASELINE_INDEX,
+                    help="pinned corpus index holding the baseline record IDs")
     ap.add_argument("--private-json", type=Path,
                     help="NEW absolute report outside the repository, no overwrite")
     args = ap.parse_args(argv)
@@ -244,7 +259,9 @@ def main(argv=None):
             (args.issue_dir / (day + ".json")).read_text(encoding="utf-8"))
         pages[rid] = (args.record_dir / ("%d.html" % rid)).read_text(
             encoding="utf-8")
-    report = audit(idx, packet, issues, pages)
+    report = audit(idx, packet, issues, pages, load_tombstones(args.db),
+                   load_baseline_ids(packet["baseline_snapshot"],
+                                     args.baseline_index))
     if args.private_json:
         args.private_json.parent.mkdir(parents=True, exist_ok=True)
         args.private_json.write_text(

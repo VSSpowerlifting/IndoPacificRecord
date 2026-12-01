@@ -5,6 +5,9 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - core/corpus_custody.py
+      - tests/test_corpus_custody.py
+      - tests/fixtures/china-corpus-index-2026-10-14.json
       - scripts/audit_brief_claim_correction_proposals.py
       - tests/test_brief_claim_correction_proposals.py
       - research/china/brief-claim-review-proposals-2026-10-15.json
@@ -38,7 +41,7 @@ jobs:
           test ! -e pla_watch.db-wal
           test ! -e pla_watch.db-shm
       - name: Test unsigned correction and source-trail contract
-        run: python -m unittest -v tests.test_brief_claim_correction_proposals
+        run: python -m unittest -v tests.test_brief_claim_correction_proposals tests.test_corpus_custody
       - name: Validate exact No.10, No.12 and No.13 published evidence
         shell: bash
         run: |

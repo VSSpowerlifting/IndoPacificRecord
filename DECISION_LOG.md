@@ -1,4 +1,87 @@
 # DECISION_LOG — Indo-Pacific Record
+## 2026-12-01 — Founder: engineering governance rationalized; standing engineering authority
+
+**Authority.** The founder's chat directive of 1 December 2026 authorizes
+rationalizing IPR's internal engineering governance. That includes amending
+`AGENTS.md`, `CLAUDE.md`, this log, engineering standards, CI contracts and
+historical owner-imposed technical constraints, and merging and releasing
+qualified changes without another routine approval.
+
+**Decisions.**
+- **One standing engineering authority.** The new section in `AGENTS.md`
+  replaces the 9/11 November narrow merge delegation and the 12 November
+  eight-desk delegation. It covers internal technical limits, workflows, CI
+  contracts and the engineering-governance text itself.
+- **What stays binding.** These are not delegated:
+  - publisher restrictions and source rights;
+  - legal obligations;
+  - private-evidence integrity;
+  - factual accuracy;
+  - spending ceilings;
+  - first activations;
+  - external contact;
+  - human editorial approval;
+  - destructive actions.
+- **The 4,300–4,500 China retirement range is retired as a live
+  constraint.** It was a parameter of the retirement executed on
+  16 October 2026 (ee6ca4aaad). That retirement left 4,400 tombstones in
+  `retired_article_urls`: pla_daily 3,883, china_mil_online 391 and
+  global_times_mil 126, under one selection SHA-256. Any future retirement is
+  a new decision with its own parameters.
+- **ID-level custody replaces frozen counts.** The dated source-trail and
+  Brief-claim audits load the exact 5,230 baseline record IDs from the pinned
+  14 October index fixture (blob `fa94525320`). Every baseline ID must be
+  live, or tombstoned after the baseline date, so corpus growth cannot mask
+  the loss of a baseline record. Each docket baseline is left unchanged. A
+  missing ID fails and is named, and so does a retired ID reappearing in the
+  live corpus.
+  - On 1 December, 842 baseline records were live and 4,388 were tombstoned,
+    so none is missing. 1,688 records have been added since.
+  - The other 12 of the 4,400 tombstones are records collected after the
+    baseline, so they do not count toward it.
+- **Code qualification is separate from historical reconciliation.** Four
+  read-only PR-path workflows for completed October operations were retired:
+  - `china_editorial_batch01.yml`;
+  - `china_curation_review_ledger.yml`;
+  - `china_retirement_full_preflight.yml`;
+  - `china_active_retirement.yml`.
+
+  They failed on any PR that touched them only because the corpus had been
+  legitimately retired. Their scripts and tests remain.
+- **Other frozen one-off gates.**
+  - `vietnam_sunday_roster_attestation.yml` re-attested the 10 October
+    Sunday packet against the live MPS shadow branch, which has since moved
+    on. That proof was completed in October and is recorded in its doc. The
+    workflow is retired. Its synthetic tests still run in two regional
+    workflows, and the script remains for manual use.
+  - The stored LLM capacity audit assumed one run per date. The tracked
+    history legitimately holds 65 run receipts on 53 dates, from recovery
+    Dailies and retries. Each receipt is now keyed by date and recording
+    time. An exact duplicate receipt is still refused.
+- **No. 17 source photograph withdrawn from output.** The 18 November
+  regeneration copied the unaltered Trident Resolve photograph into
+  `output/assets/editorial/`. That contradicts the 12 October owner decision
+  that it is not shipped, and the Briefs release contract caught it. No page
+  referenced it. `site/render.py` now refuses to carry it forward, and the
+  canonical render removed it. The same render also brought the Philippines
+  desk page up to its governed 40-link list (#1136).
+- **Risk-proportionate verification** replaces exhaustive review rituals:
+  - focused tests;
+  - required CI on the exact final head;
+  - for production-reaching changes, the validator, last-good-site
+    protection and HTTPS readback.
+
+**Evidence, not reconciliation by assertion.**
+- Every ID cited by the four China dockets is either live or tombstoned;
+  none is missing.
+- Batch 01's Record 2180 was tombstoned on 16 October, and its page is
+  no longer generated.
+- No docket, ledger, attempt or spending record was edited or reset.
+- No output was hand-edited.
+
+**Not changed.** No source, model lane or public scope was activated. No
+spending ceiling, rights limit or factual check was changed.
+
 ## 2026-12-01 — Engineering: eight-desk mandate, delegated merges and month rule
 
 **Context.** This follows the founder mandate of 30 November ("Complete the
