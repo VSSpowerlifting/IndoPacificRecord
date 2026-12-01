@@ -405,19 +405,40 @@ def _slot_date(span):
     return found
 
 
-def _in_a_name(text, match):
-    """A bare month (no day, no year) inside a capitalized name sequence.
+def _in_a_name(text, match, passage):
+    """A bare month (no day, no year) that is part of a name the passage spells.
 
-    "Ms June Lim", "Dr April Tan", "Fixture May Exercise": the month word is
-    preceded or followed, across whitespace only, by a word that starts with
-    a capital letter. Such a word is a name, never a date: it is not compared
-    with the verified date and it gets no exemption from the name check.
+    The month token, together with each capitalized neighbour in sentence
+    order ("Ms May", "May Lim"), must occur in the primary passage as whole
+    tokens, and at that occurrence the month must not itself be part of a date
+    (no 1-2 digit day just before it, no 4-digit year just after it). Any other
+    bare month is a date expression: it is compared with the verified date and
+    gets no exemption from the name check.
     """
     if not match.group("m3") or match.group("y3"):
         return False
+    month = match.group("m3")
     before = re.search(r"([A-Za-z][\w'-]*)\s+\Z", text[:match.start()])
-    after = re.match(r"\s+([A-Za-z])", text[match.end():])
-    return bool((before and before.group(1)[0].isupper()) or (after and after.group(1).isupper()))
+    after = re.match(r"\s+([A-Za-z][\w'-]*)", text[match.end():])
+    patterns = []
+    if before and before.group(1)[0].isupper():
+        patterns.append(r"(?<!\w)" + re.escape(before.group(1)) + r"\s+(?P<m>"
+                        + re.escape(month) + r")(?!\w)")
+    if after and after.group(1)[0].isupper():
+        patterns.append(r"(?<!\w)(?P<m>" + re.escape(month) + r")\s+"
+                        + re.escape(after.group(1)) + r"(?!\w)")
+    if not patterns:
+        return False
+
+    def spelled(pattern):
+        for found in re.finditer(pattern, passage):
+            dated = (re.search(r"(?<!\d)\d{1,2}(?:st|nd|rd|th)?(?:\s+of)?\s+\Z",
+                               passage[:found.start("m")])
+                     or re.match(r"(?:,\s*|\s+)\d{4}\b", passage[found.end("m"):]))
+            if not dated:
+                return True
+        return False
+    return all(spelled(pattern) for pattern in patterns)
 
 
 def _unparsed_day(text, expressions, spans):
@@ -601,9 +622,11 @@ def verify_claim(claim, pack, record, daily):
     # The ph-quality-v1 number floor reads the whole sentence against the
     # primary passage only.
     floor, floor_evidence = text, normalize(primary["text"])
-    # A bare month inside a capitalized name ("Ms June Lim") is a name, not a
-    # date: it stays in the text for the name check below.
-    expressions = [m for m in _DATE_EXPRESSION.finditer(text) if not _in_a_name(text, m)]
+    # A bare month the passage spells inside a name ("Ms May Lim") is a name,
+    # not a date: it stays in the text for the name check below. Any other
+    # bare month is a date and is compared with the verified date.
+    expressions = [m for m in _DATE_EXPRESSION.finditer(text)
+                   if not _in_a_name(text, m, normalize(primary["text"]))]
     # A day-like word next to a month that no parsed expression covers is
     # never compared, so it is never trusted (and its month is never exempt
     # from the name check).
@@ -611,20 +634,29 @@ def verify_claim(claim, pack, record, daily):
     need(not _unparsed_day(text, expressions, covering)
          and not _stray_year(text, expressions, verified_date, covering),
          "daily_quantity_or_date_unsupported")
+    wrong_month = False
     for match in reversed(expressions):
         found = _components(match)
         if not (verified_date is not None
                 and all(verified_date.get(k) == v for k, v in found.items())):
             if set(found) == {"year"}:
                 continue  # a bare year may still be a verified quantity token
+            if set(found) == {"month"}:
+                # Held after the name check, so a month word substituted for a
+                # name keeps the legacy name code; it is never accepted.
+                wrong_month = True
+                continue
             need(False, "daily_quantity_or_date_unsupported")
+        if set(found) == {"month"}:
+            continue  # a bare month stays in the text: the name check reads it
         text = text[:match.start()] + " " + text[match.end():]
     check_numbers(text, " ".join(normalize(q["span"]) for q in claim["quantities"]))
     check_numbers(floor, floor_evidence)
-    # Every compared date expression is already cut from the text, so no
-    # month needs an exemption; the evidence gets the character map only, so
+    # Every compared date with a day or a year is already cut from the text; a
+    # bare month is not, so a name can never hide as one. The evidence gets the character map only, so
     # a passage's "Jun" never supplies a name "June".
     check_names(text, _characters(primary["text"]), daily)
+    need(not wrong_month, "daily_quantity_or_date_unsupported")
     check_completion_and_modality(sentence, primary["text"])
     check_no_excerpt(sentence, source)
     check_no_original_sentence(sentence, record["body"])
