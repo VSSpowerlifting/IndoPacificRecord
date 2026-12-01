@@ -64,7 +64,7 @@ def index_pages_for(slug, references, **ctx):
                                    email="staff@example.invalid"), **ctx)
 
 
-def html_for(slug, references):
+def html_for(slug, references, **extra):
     env = template_env()
     return env.get_template("desk.html").render(
         title="Indo-Pacific Record", page=slug + ".html",
@@ -84,6 +84,7 @@ def html_for(slug, references):
         us_treasury_official_links=[],
         korea_public_links=[], korea_additional_links=[],
         display_limits=[], source_options=[],
+        **extra,
     )
 
 
@@ -210,6 +211,34 @@ class RegionalLiveSiteWiring(unittest.TestCase):
             encoding="utf-8")
         self.assertIn("regional_official_links | default([])", template)
         self.assertIn("data-regional-official-source-id", template)
+
+    def test_vietnam_desk_lists_five_newest_records_and_links_the_archive(self):
+        """The published-records list is fixed-length (Daily class B2): with
+        more than five QA-published explanations the desk lists the newest
+        five, newest first, and the archive link counts and reaches them all."""
+        import re
+        records = [{"id": 900 + n, "published_date": "2026-11-%02d" % (20 - n),
+                    "title_english": "Synthetic Vietnam record %d" % n,
+                    "title_kind": "machine", "summary_lead": "Synthetic lead.",
+                    "state": "analyzed", "state_label": "Analyzed",
+                    "institution": "Synthetic ministry", "source_name": "Synthetic",
+                    "source_slug": "synthetic-vn", "language_label": "Vietnamese"}
+                   for n in range(8)]
+        html = html_for("vietnam", [], vietnam_records=records)
+        start = html.index("data-vietnam-published-records")
+        archive = html.index("archive.html?desk=vietnam&amp;scope=published", start)
+        section = html[start:html.index("</a>", archive) + 4]
+        linked = re.findall(r'href="record/(\d+)\.html"', section)
+        self.assertEqual(linked, ["900", "901", "902", "903", "904"])
+        for n in range(5, 8):
+            self.assertNotIn("record/%d.html" % (900 + n), html)
+        self.assertIn('href="archive.html?desk=vietnam&amp;scope=published">'
+                      "Browse all 8 published Vietnam records</a>", section)
+        # Fewer than five: every record, and the same archive link.
+        few = html_for("vietnam", [], vietnam_records=records[:3])
+        self.assertEqual(re.findall(r'href="record/(\d+)\.html"', few),
+                         ["900", "901", "902"])
+        self.assertIn("Browse all 3 published Vietnam records", few)
 
 
 if __name__ == "__main__":

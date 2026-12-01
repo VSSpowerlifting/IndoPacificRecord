@@ -387,9 +387,23 @@ class SharedBridge(unittest.TestCase):
                 self.assertNotIn(version['text_original'],html)
                 desk_html=(Path(tmp)/'rendered/vietnam.html').read_text()
                 self.assertIn('data-vietnam-published-records',desk_html)
-                self.assertIn('record/%s.html'%article_id,desk_html)
-                self.assertIn(reading['title_english'],desk_html)
-                self.assertIn('Read the published English machine explanation',desk_html)
+                # The desk lists only the five newest published records and
+                # five newest links; this record shows there unless five newer
+                # ones exist. Explanation links on admitted link rows render on
+                # the desk or, for older rows, on the full index month page.
+                import re
+                start=desk_html.index('data-vietnam-published-records')
+                section=desk_html[start:desk_html.index('scope=published',start)]
+                shown=re.findall(r'href="record/(\d+)\.html"',section)
+                self.assertLessEqual(len(shown),5)
+                if str(article_id) in shown:
+                    self.assertIn(reading['title_english'],desk_html)
+                else:
+                    self.assertEqual(len(shown),5)
+                    self.assertTrue(all(d>=m['issue_date'] for d in re.findall(r'<time datetime="([0-9-]{10})"',section)))
+                month_html=(Path(tmp)/'rendered/vietnam-official-links'/('%s.html'%m['issue_date'][:7])).read_text()
+                self.assertIn('Read the published English machine explanation',desk_html+month_html)
+                self.assertNotIn(version['text_original'],month_html)
                 self.assertNotIn('the document text has not been read or analyzed',desk_html)
                 self.assertNotIn('IPR has not downloaded, verified or translated them',desk_html)
                 self.assertNotIn(version['text_original'],desk_html)

@@ -155,8 +155,11 @@
   <p>Independently worded machine output attributed to its official source.
     Each record identifies its source version and processing; it is not an
     official translation or independent confirmation of the publisher's claims.</p>
-  {{ record_days(vietnam_records, lead=5) }}
-  <p><a href="archive.html?desk=vietnam&amp;scope=published">Browse all published Vietnam records</a></p>
+  {# Bounded like the other desks' machine lists: the newest five only.
+     Every record stays on the archive below and is linked from its
+     official-link row here and on the full index by month. #}
+  {{ record_days(vietnam_records[:5], lead=5) }}
+  <p><a href="archive.html?desk=vietnam&amp;scope=published">Browse all {{ vietnam_records | length }} published Vietnam records</a></p>
 </section>
 {% endif -%}
 

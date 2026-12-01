@@ -30,11 +30,16 @@ INDEX_DESKS = ("indonesia", "korea", "philippines", "us-indopacific",
 # japan.html is 104,187 B HTML+CSS with 11 Ministry of Defense rows (about
 # 600 B each) and vietnam.html 117,724 B with 11 rows (about 1,100 B each:
 # formal documents carry their bibliographic subject). Sixty rows would put
-# Japan near 133,000 B and Vietnam near 172,000 B, over their 120,000 B caps;
-# Vietnam exceeds its cap within two more rows. Ten is the per-publisher floor
-# the U.S. desk already uses below. Every admitted row stays on the desk's hub
-# and month pages, and no page cap changes.
-DESK_LINK_LIMITS = {"japan": 10, "vietnam": 10}
+# Japan near 133,000 B and Vietnam near 172,000 B, over their 120,000 B caps.
+# Japan lists ten, the per-publisher floor the U.S. desk already uses below.
+# Vietnam lists five: its page also carries the five newest published machine
+# explanations (desk.html), and a scratch render of 1 Dec 2026 measured
+# vietnam.html at 116,632 B with ten links (about 1,200 B per formal-document
+# row) and 111,307 B with five, leaving about 8.7 KB under the cap for longer
+# subjects. Both Vietnam lists are now fixed-length, so the page no longer
+# grows with admissions. Every admitted row stays on the desk's hub and month
+# pages, and no page cap changes.
+DESK_LINK_LIMITS = {"japan": 10, "vietnam": 5}
 # The official date each desk's rows are ordered and partitioned by. Japan's
 # is the Ministry of Defense news RSS pubDate and Vietnam's the publisher or
 # document issue date; each is the date its desk row displays.

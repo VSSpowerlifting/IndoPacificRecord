@@ -344,14 +344,14 @@ class CoreIndexTests(unittest.TestCase):
                     [{"source_identity": "a", "publisher_posted_date": "2026-11-02"},
                      {"source_identity": "b", "publisher_posted_date": "2026-11-01"}])])
 
-    def test_japan_and_vietnam_desks_list_latest_ten_and_index_the_rest(self):
+    def test_japan_and_vietnam_desks_list_latest_rows_and_index_the_rest(self):
         rows = [{"source_identity": "x:%02d" % n,
                  "publisher_posted_date": "2026-%02d-%02d" % (11 - n // 9, 28 - n % 9)}
                 for n in range(23)]
-        for desk in ("japan", "vietnam"):
+        for desk, limit in (("japan", 10), ("vietnam", 5)):
             with self.subTest(desk):
-                self.assertEqual(link_index.desk_limit(desk), 10)
-                self.assertEqual(link_index.desk_listing(desk, rows), rows[:10])
+                self.assertEqual(link_index.desk_limit(desk), limit)
+                self.assertEqual(link_index.desk_listing(desk, rows), rows[:limit])
                 self.assertEqual(link_index.desk_listing(desk, rows[:4]), rows[:4])
                 months = link_index.partition(desk, rows)
                 self.assertEqual([m for m, _ in months], ["2026-11", "2026-10", "2026-09"])
