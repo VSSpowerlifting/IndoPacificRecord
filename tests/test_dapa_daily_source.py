@@ -148,6 +148,73 @@ class DapaAdapters(unittest.TestCase):
                                          "us_uscc_press_en")))
 
 
+class DapaSwitchCadenceAndWorkflow(unittest.TestCase):
+    """Inert preparation: the rollback switch, collector cadence and workflow env."""
+
+    def test_definition_declares_switch_key_and_collector_cadence(self):
+        s = SOURCES[FAMILY]
+        self.assertEqual((s.public_switch, s.key_env),
+                         ("KR_DAPA_EXPLANATIONS_ENABLED", "DAILY_KR_POLICY_DAPA_RELEASES_KEY"))
+        # Private korea_dapa_private_first_collector.yml: cron '17 22 * * *'.
+        self.assertEqual(s.collection_expectation(), ("22:17", 14))
+        self.assertEqual(s.collection_receipt_dirs, ("state/private_attempts",))
+        self.assertTrue(s.signs_collection())
+        self.assertFalse(s.public_switch_on({}))
+        self.assertFalse(s.public_switch_on({"KR_DAPA_EXPLANATIONS_ENABLED": "false"}))
+        self.assertTrue(s.public_switch_on({"KR_DAPA_EXPLANATIONS_ENABLED": "true"}))
+
+    def test_committed_policy_still_withholds_dapa_whatever_the_switch(self):
+        import os
+        import pipeline
+        committed = d.load_policy()["sources"][FAMILY]
+        for flag in ("private_model_processing", "public_machine_explanation",
+                     "unattended_release"):
+            self.assertIs(committed[flag], False)
+        with patch.dict(os.environ, {"IPR_PRIVATE_DAILY_ENABLED": "true",
+                                     "KR_DAPA_EXPLANATIONS_ENABLED": "true"}):
+            self.assertEqual(pipeline._daily_admission(FAMILY).inactive_reason(),
+                             "source-use policy withholds unattended release")
+
+    def test_switch_off_withholds_admission_and_envelope_even_with_policy_on(self):
+        import os
+        import pipeline
+        from scripts import fetch_daily_machine_outputs as fetch
+        with patch.object(d, "load_policy", return_value=policy()), \
+                patch.object(fetch, "load_policy", return_value=policy()), \
+                patch.object(fetch, "_fetch", return_value="fetched") as call, \
+                tempfile.TemporaryDirectory() as tmp:
+            for switch in (None, "false", "true"):
+                with self.subTest(switch=switch), patch.dict(
+                        os.environ, {"IPR_PRIVATE_DAILY_ENABLED": "true",
+                                     "IPR_DAILY_INTAKE_DIR": tmp}):
+                    os.environ.pop("KR_DAPA_EXPLANATIONS_ENABLED", None)
+                    if switch:
+                        os.environ["KR_DAPA_EXPLANATIONS_ENABLED"] = switch
+                    on = switch == "true"
+                    call.reset_mock()
+                    result = fetch.main()
+                    self.assertEqual(result[FAMILY], "fetched" if on else "public_switch_off")
+                    paths = [c.args[0] for c in call.call_args_list]
+                    self.assertEqual("envelopes/" + FAMILY + ".json" in paths, on)
+                    self.assertEqual(pipeline._daily_admission(FAMILY).inactive_reason(),
+                                     None if on else "owner public switch is off")
+
+    def test_daily_workflow_passes_the_switch_and_key_like_other_families(self):
+        text = (Path(__file__).resolve().parents[1]
+                / ".github/workflows/daily_update.yml").read_text()
+        fetch = text.split("      - name: Fetch permitted shared Daily machine outputs", 1)[1]
+        fetch = fetch.split("        run: python -m scripts.fetch_daily_machine_outputs", 1)[0]
+        run = text.split("      - name: Run pipeline", 1)[1].split("        run: |", 1)[0]
+        switch = "KR_DAPA_EXPLANATIONS_ENABLED: ${{ vars.KR_DAPA_EXPLANATIONS_ENABLED }}"
+        key = "DAILY_KR_POLICY_DAPA_RELEASES_KEY: ${{ secrets.DAILY_KR_POLICY_DAPA_RELEASES_KEY }}"
+        self.assertIn(switch, fetch)
+        self.assertIn(switch, run)
+        self.assertIn(key, run)
+        # As for every other family, the fetch step carries no signing key.
+        self.assertNotIn("DAILY_KR_POLICY_DAPA_RELEASES_KEY", fetch)
+        self.assertEqual(text.count("secrets.DAILY_KR_POLICY_DAPA_RELEASES_KEY"), 1)
+
+
 class DapaLifecycle(unittest.TestCase):
     def test_committed_policy_holds_before_any_analyzer(self):
         factory = Mock()

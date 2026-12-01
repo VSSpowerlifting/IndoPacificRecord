@@ -588,6 +588,11 @@ SOURCES: Dict[str, DailySource] = {s.family: s for s in (
         approved_input="core.daily_sources:_dapa_approved_input",
         parent="core.daily_sources:_dapa_parent",
         admission_migration="migrations.versions.m0021_dapa_daily_machine_parent:is_already_applied",
+        # Owner rollback switch, as for JCG and USCC; off by default.
+        public_switch="KR_DAPA_EXPLANATIONS_ENABLED",
+        # private korea_dapa_private_first_collector.yml: cron '17 22 * * *';
+        # every attempt writes state/private_attempts/<run_id>.json.
+        collection_cron_utc="22:17", collection_receipt_dirs=("state/private_attempts",),
         desk_registered=False),
     DailySource(
         family="sg_mindef_releases", desk_id="singapore",
