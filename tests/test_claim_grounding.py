@@ -477,6 +477,154 @@ class RealSubstitutionsStillHold(unittest.TestCase):
         self.assertEqual(code(c), "daily_slot_span_unverified")
 
 
+class FailClosedDates(unittest.TestCase):
+    """Third review of PR #1122: each closed word list was bypassed by an
+    unlisted phrasing. A relative date now binds only in a positively
+    specified single-clause sentence, and every day next to a month is parsed
+    and compared or held."""
+
+    TIDE = "conducted Exercise Sample Tide"
+
+    def relative(self, text, word="today", action=TIDE, status="completed",
+                 sentence="MINDEF said the Fixture Navy conducted Exercise Sample Tide in "
+                          "Fixture Bay on 6 November 2026."):
+        """Hold codes for a P1-cited word, a D-cited date and a no-dateline record."""
+        body = "6 Nov 2026 " + text + "\nMore Resources\nBack to top"
+        rec, p = sg_record(body=body), pid_of("Fixture Bay", body)
+        c = claim(sentence, status, "Fixture Navy", action, p, date=span(word, p),
+                  place=[span("Fixture Bay", p)])
+        cited = code(c, rec)
+        dated = code(dict(c, date=span("6 Nov 2026", "D")), rec)
+        undated = code(c, sg_record(body=body[len("6 Nov 2026 "):]))
+        return cited, dated, undated
+
+    def assert_holds(self, text, **kw):
+        cited, dated, undated = self.relative(text, **kw)
+        self.assertEqual(cited, "daily_relative_date_unresolved")
+        if kw.get("word", "today") == "today":
+            self.assertEqual(dated, "daily_cross_passage_relation")
+        else:
+            self.assertIsNotNone(dated)
+        self.assertEqual(undated, "daily_relative_date_unresolved")
+
+    def test_a_reporting_verb_anywhere_unbinds_the_relative_date(self):
+        self.assert_holds("MINDEF said today the Fixture Navy conducted Exercise Sample Tide "
+                          "in Fixture Bay.")
+        for verb in ("revealed", "disclosed", "recalled", "highlighted", "explained",
+                     "acknowledged", "emphasised", "recounted how", "described how",
+                     "celebrated how", "commemorated how", "wrote", "noted", "confirmed",
+                     "told reporters", "briefed reporters that"):
+            for text in ("MINDEF today " + verb + " the Fixture Navy conducted Exercise "
+                         "Sample Tide in Fixture Bay.",
+                         "MINDEF " + verb + " today the Fixture Navy conducted Exercise "
+                         "Sample Tide in Fixture Bay."):
+                with self.subTest(text=text):
+                    self.assert_holds(text)
+        for verb in ("revealed", "disclosed", "recalled"):
+            text = ("MINDEF yesterday " + verb + " the Fixture Navy conducted Exercise "
+                    "Sample Tide in Fixture Bay.")
+            with self.subTest(text=text):
+                self.assert_holds(text, word="yesterday",
+                                  sentence="MINDEF said the Fixture Navy conducted Exercise "
+                                           "Sample Tide in Fixture Bay on 5 November 2026.")
+
+    def test_a_relative_or_participial_clause_unbinds_the_relative_date(self):
+        for text in (
+                "The Fixture Navy, which conducted Exercise Sample Tide in Fixture Bay, "
+                "returned home today.",
+                "The Fixture Navy, whose ships conducted Exercise Sample Tide in Fixture Bay, "
+                "returned home today.",
+                "The Fixture Navy, having conducted Exercise Sample Tide in Fixture Bay in "
+                "the third quarter, returned home today.",
+                "The Fixture Navy conducted Exercise Sample Tide in Fixture Bay in the spring, "
+                "reviewing it today.",
+                "Speaking today, Dr Fixture Host recalled how the Fixture Navy conducted "
+                "Exercise Sample Tide in Fixture Bay.",
+                "Visiting Fixture Bay today, Dr Fixture Host recalled the Fixture Navy "
+                "conducted Exercise Sample Tide."):
+            with self.subTest(text=text):
+                self.assert_holds(text)
+
+    def test_a_weekday_earlier_today_or_a_second_clause_unbinds_the_relative_date(self):
+        for text in (
+                "MINDEF said today the Fixture Navy conducted Exercise Sample Tide in Fixture "
+                "Bay on Monday.",
+                "The Fixture Navy conducted Exercise Sample Tide in Fixture Bay on Monday, "
+                "MINDEF announced today.",
+                "On Monday the Fixture Navy conducted Exercise Sample Tide in Fixture Bay "
+                "today.",
+                "The Fixture Navy conducted Exercise Sample Tide in Fixture Bay earlier today.",
+                "The Fixture Navy conducted Exercise Sample Tide in Fixture Bay last month and "
+                "returned home today.",
+                "The Fixture Navy conducted Exercise Sample Tide in Fixture Bay, then sailed "
+                "home today.",
+                "The Fixture Navy conducted Exercise Sample Tide in Fixture Bay; its ships "
+                "docked today.",
+                "The Fixture Navy conducted Exercise Sample Tide in Fixture Bay in Q3 today.",
+                "The Fixture Navy conducted Exercise Sample Tide in Fixture Bay in 2025 today."):
+            with self.subTest(text=text):
+                self.assert_holds(text)
+
+    def test_the_reviewer_readings_are_refused_end_to_end(self):
+        for line in ("MINDEF today revealed the Fixture Navy conducted Exercise Sample Tide "
+                     "in Fixture Bay.",
+                     "The Fixture Navy, having conducted Exercise Sample Tide in Fixture Bay "
+                     "in the third quarter, returned home today."):
+            with self.subTest(line=line):
+                body = ("6 Nov 2026 " + line + "\nThe two ministers discussed regional "
+                        "security and agreed to deepen cooperation between the armed forces.\n")
+                rec = sg_record(body=body)
+                first = tide("P1", span("today", "P1"))
+                other = claim("According to MINDEF, the two ministers agreed to deepen "
+                              "cooperation between their armed forces.", "completed",
+                              "The two ministers", "agreed to deepen cooperation", "P2")
+                with self.assertRaises(d.ClaimHold) as caught:
+                    cg.select(rec, reading([first, other]))
+                self.assertEqual(caught.exception.claim_holds,
+                                 [{"claim_id": "C1", "code": "daily_relative_date_unresolved"}])
+
+    def test_a_single_clause_sentence_dated_by_its_own_relative_word_still_resolves(self):
+        for text in ("The Fixture Navy conducted Exercise Sample Tide in Fixture Bay today.",
+                     "The Fixture Navy today conducted Exercise Sample Tide in Fixture Bay.",
+                     "The Fixture Navy and the Sample Navy conducted Exercise Sample Tide in "
+                     "Fixture Bay today."):
+            with self.subTest(text=text):
+                self.assertEqual(self.relative(text), (None, None, None))
+
+    def ships(self, when):
+        body = SG_BODY.replace("will deploy 2,000 personnel for Exercise Sample Tide "
+                               "from 10 to 14 Nov 2026.",
+                               "will deploy 4 ships for Exercise Sample Tide from 14 Nov 2026.")
+        rec, p = sg_record(body=body), pid_of("will deploy", body)
+        c = claim("MINDEF said the Fixture Navy will deploy 4 ships for the exercise "
+                  + when + ".", "planned", "The Fixture Navy", "will deploy", p,
+                  date=span("14 Nov 2026", p), quantities=[span("4 ships", p)])
+        return code(c, rec)
+
+    def test_every_day_next_to_a_month_is_parsed_and_compared_or_held(self):
+        for right in ("from 14 November 2026", "from 14 Nov 2026", "from November 14th, 2026",
+                      "from the 14th of November 2026", "in November 2026"):
+            with self.subTest(right=right):
+                self.assertIsNone(self.ships(right))
+        for wrong in ("on 4-Nov", "on 4-November", "on 4-Nov-2026", "on 4-November-2026",
+                      "on 4th-November", "on 4th-Nov-2026", "on 4-Nov 2026",
+                      "on Nov-4", "on November-4-2026", "on Nov. 4", "on Nov.4",
+                      "on 4.Nov.2026", "on 4/Nov/2026", "on 4 november 2026",
+                      "on the fourth of November 2026", "on the fourth of November",
+                      "on November fourth", "on November fourth, 2026",
+                      "on the twenty-fourth of November", "on November the fourth",
+                      "on Nov four 2026", "on four November 2026",
+                      "on 4/11", "on 4/11/2026", "on 4.11.2026", "on the 4th"):
+            with self.subTest(wrong=wrong):
+                self.assertEqual(self.ships(wrong), "daily_quantity_or_date_unsupported")
+        # An unparsed form holds even when its day happens to be right: it is
+        # never compared, so it is never trusted.
+        for unparsed in ("on 14-Nov", "on the fourteenth of November 2026",
+                         "on November fourteenth"):
+            with self.subTest(unparsed=unparsed):
+                self.assertEqual(self.ships(unparsed), "daily_quantity_or_date_unsupported")
+
+
 class ReusedSentenceChecksAreCalled(unittest.TestCase):
     def test_excerpt_regression_holds(self):
         c = agreed("According to MINDEF, the two ministers discussed regional security and "
