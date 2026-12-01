@@ -406,13 +406,17 @@ class TestGovernedDispatch(unittest.TestCase):
                 r, _ = self.dispatch("ph_afp_articles", self.daily_at("ph_afp_articles", plain, now))
                 self.assertEqual((r.status, r.error_detail),
                                  (st.FETCH_FAILURE, "collection_not_attested"))
-                # No declared cadence (DAPA) never needs it.
-                for fam in ("kr_policy_dapa_releases",):
+                # A family with no declared cadence never needs it (synthetic:
+                # every registered family now declares its collector cron).
+                import dataclasses
+                fam = "kr_policy_dapa_releases"
+                bare = dataclasses.replace(SOURCES[fam], collection_cron_utc=None)
+                with mock.patch.dict(SOURCES, {fam: bare}):
                     out = self.daily_at(fam, plain, now).admit(1)
-                    self.assertEqual((out.status, out.error_detail), (st.OK, None), fam)
-                # Singapore MINDEF (10:37 UTC) and USCC (11:35 UTC) declare their
-                # private collector crons: attested like the other scheduled families.
-                for fam in ("sg_mindef_releases", "us_uscc_press_en"):
+                self.assertEqual((out.status, out.error_detail), (st.OK, None), fam)
+                # Singapore MINDEF (10:37 UTC), USCC (11:35 UTC) and DAPA (22:17 UTC)
+                # declare their private collector crons: attested like the others.
+                for fam in ("sg_mindef_releases", "us_uscc_press_en", "kr_policy_dapa_releases"):
                     out = self.daily_at(fam, plain, now).admit(1)
                     self.assertEqual((out.status, out.error_detail),
                                      (st.FETCH_FAILURE, "collection_not_attested"), fam)
