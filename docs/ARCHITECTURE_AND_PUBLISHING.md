@@ -1,8 +1,8 @@
 # Architecture & Publishing — Indo-Pacific Record
 
-Authoritative map of what produces what, what is source vs generated, and how
-changes reach production. Session state lives in PROJECT_STATE.md; durable
-identity and editorial principles live in PRODUCT_AND_EDITORIAL_DOCTRINE.md.
+Map of the existing producers, source versus generated artifacts, and release
+commands. The mandatory all-desk architecture is
+[`desks/README.md`](desks/README.md); this layer map does not override it. Current status is established by actual GitHub code, PRs, Actions and public readback, not the retired PROJECT_STATE diary; durable identity and editorial principles live in PRODUCT_AND_EDITORIAL_DOCTRINE.md.
 
 The published site is **Indo-Pacific Record** at `https://indopacificrecord.org`.
 "China Mil Watch" is the retired predecessor identity and appears below only
@@ -10,9 +10,10 @@ where it describes the rollback path or historical behaviour.
 
 ## 1. Repository boundary
 
-Everything happens inside `~/pla-watch`. Never touch sibling repositories
-(`strategic-materials-policy-tracker`, `managed-contact-risk-dashboard`,
-`second-brain`, …) or unrelated home-directory files.
+Work in an isolated worktree of the assigned public repository. The explicitly
+assigned private source-evidence companion may be changed when the task requires
+that custody/orchestration boundary. Never touch unrelated sibling repositories
+or another agent's worktree. Local checkout names do not define architecture.
 
 ## 2. Layer map
 
@@ -45,31 +46,104 @@ historical Night Desk base link that stylesheet. `core/topography.py` supplies
 deterministic address-specific profiles to both Jinja environments. Historical
 HTML still requires its normal sidecar re-render to pick up base-template edits.
 
-## 2a. Cross-desk convergence target (owner, 2026-10-19)
+## 2a. Mandatory all-desk structure — 30 October 2026
 
-The layer table above describes currently deployed paths; it is **not** a
-prescription to build each desk a separate publishing system. The long-term
-architecture is one **logical** `pipeline.py`/`daily_update.yml` processing
-coordinator with explicit desk-specific profiles, a common permitted-content
-and source-link intake, shared public renderer/archive/search and controlled
-site publication. Independently scheduled official-source collectors and
-private evidence storage remain separate when publisher cadence, access,
-security or source rights require it; they converge through authenticated,
-source-pinned contracts, without recrawling originals. One logical Daily does
-not mean one enormous synchronized scraper job or the removal of safe
-source-specific error isolation.
+[`desks/README.md`](desks/README.md) governs source definitions, permitted record
+components, common lifecycle/admission, qualification versus routine delivery,
+repository ownership and acceptance. It supersedes the earlier aspirational
+convergence target. [`desks/MIGRATION.md`](desks/MIGRATION.md) records which
+existing paths still need migration; they must not be presented as consolidated.
 
-Public `pla_watch.db` currently stores original article text, so a metadata-
-only source cannot be inserted there as though unrestricted original-text
-republication had been licensed. Separate approved full-text corpus records
-from neutral source-link records and any separately authorized machine-written
-explanation. Machine processing happens only under source-appropriate rights;
-source use, published fields, spending and release remain independently gated.
-The target is unattended publication of authorized, quality-passing,
-**machine-labeled record output**, with exceptional holds; human Briefs and
-bylined analytical manuscripts keep their editorial approval gates.
-This architectural direction does not switch on any desk or workflow by
-itself. See `docs/engineering/SHARED_DAILY_DESK_ARCHITECTURE_2026-10-19.md`.
+The layer table and workflow descriptions here describe existing code, including
+legacy exceptions. Preserve live permitted behavior while replacing those paths.
+A public original is optional in the common record interface; restricted source
+evidence must not enter the public DB to satisfy the legacy article shape.
+Source rights and runtime activation remain independently governed. Human Briefs
+and other human-controlled editorial products retain their existing approvals.
+
+Daily resolves reusable full qualification through `scripts/code_qualification.py`.
+The trust anchor is its reviewed main checkout, resolved with `git rev-parse HEAD`,
+not the queued trigger SHA. It also checks that the executing Daily workflow's
+blob at `github.workflow_sha` matches that checkout. The existing PR workflow
+remains read-only, secret-free, and checks out the synthetic merge. Qualification
+does not authorize a source, model spend, merge or deployment.
+
+Reuse requires authenticated GitHub run and attempt-specific job evidence from
+this repository's `pr_offline_checks.yml` on a **push to main**: successful full suite, Chromium launch,
+isolated render, validator, tracked DB/output preservation, and applicable source
+replay. GitHub's push run/job `head_sha` directly identifies the executed code
+and workflow. The verifier reads that immutable Git tree without checking it
+out or executing it, requires it to be an ancestor of Daily's actual checkout,
+recalculates full scope, and requires exact non-mutable input equivalence.
+PR runs still test their synthetic merges but **cannot certify reuse**: their
+API head SHA identifies the PR head rather than independently authenticating
+the historical executed merge/workflow. A PR-controlled step name claiming a
+trusted merge SHA cannot repair that gap. A green badge, uploaded artifact or
+PR assertion alone is never accepted. Main qualification happens after the
+reviewed merge, including a squash merge; no production secrets are involved.
+
+The input map includes Git paths, modes, types and blob IDs for code, tests,
+workflows, dependencies, schemas/migrations, templates/assets, prompts, policies,
+source config and unknown paths. Two classes are treated differently:
+
+* **Data** — ordinary non-executable blobs at `pla_watch.db`, `output/**` and
+  `.github/state/**` are omitted. Daily, desk handoffs and bot commits rewrite
+  them every day (for example `output/indonesia-official-links/2026-11.html`,
+  which a closed path list missed). They are gated on the fresh render instead:
+  the deploy validator and the full-route page-budget check run before Daily's
+  commit, and PR CI renders and validates an isolated tree for every code merge.
+  A symlink, executable or submodule at a data path remains an input.
+* **Non-execution documentation** — regular non-executable Markdown at the top
+  level or under `docs/` (except `docs/evidence/**`), and files under
+  `.claude/`, contribute only their presence: wording changes are free, while
+  additions, deletions and mode changes still invalidate (tests check that
+  linked documents exist). Documents that executed code or tests read stay full
+  inputs (`DOCS_READ`); a contract test re-derives quoted document references
+  from tracked Python, shell and JavaScript so a new reader cannot fall outside
+  that list.
+
+The environment identity (version 2) binds declared pins only: runner OS,
+architecture, image name and image **major** version (the weekly build date),
+Python major.minor, the SHA-256 of every `requirements*.txt`, the installed
+`playwright` version and the Chromium and headless-shell revisions it declares.
+Image patch releases, apt package versions and wheel RECORD hashes are not bound:
+the apt digest made PR CI (no apt) and Daily (`--with-deps`) differ on every run,
+so reuse never matched. Both workflows now run the same
+`playwright install chromium` and the same fail-closed launch check. Drift
+inside a requirement range is therefore not bound; the fresh-render validator,
+page-budget check and the next merge's full PR CI are its backstops.
+Checkout/setup actions are pinned to immutable commits.
+
+Every main push that changes an execution input runs the full lane, even when
+the same diff would take the docs or focused lane on a PR, so it emits the
+receipt. A main push that changes only data or unread document wording runs no
+suite and needs no receipt: its input map equals the earlier full run's, which
+Daily's search finds directly.
+The search is bounded to the latest 100 main-push runs; missing/failed/skipped/cancelled,
+non-full, foreign-head, mismatched, expired or unavailable evidence
+selects the existing full offline suite before collection. A failed fallback
+blocks collection/spending. No manual qualification marker or bypass exists.
+The run summary records actual checkout, evidence run/attempt/job, tested commit,
+input/environment digests and invalidation reason, plus the fallback outcome.
+
+Every run still migrates and verifies the actual DB, checks preservation and
+reconciliation, and enforces existing source/custody/QA/holds/budget/admission
+controls. Rendering, output validation, final-snapshot checks, Pages publication,
+live readback and success-marker controls remain in place. Data-only growth can
+reuse code qualification but cannot make invalid current data or output pass.
+Failure recovery still preserves captures/accepted output and excludes invalid
+HTML from the DB-only recovery commit. This engineering change does not dispatch
+Daily or certify live delivery. Initial reuse requires a successful full
+main-push offline run with this workflow version after review/integration;
+older runs fall back safely; version-1 receipts never match the version-2
+identity. The existing workflow now also handles main
+pushes with the same single read-only job. Data-only and wording-only main
+diffs skip dependencies, tests and rendering; modes/types/unknown paths still
+invalidate that data lane. PR full/focused/docs behavior and required status
+are unchanged. Daily also checks every route of its fresh render against the
+governed page budgets (`scripts/verify_frontend_delivery.py`) immediately after
+`validate_output.py`; a failure holds the commit, deploy and success marker,
+and the failure-recovery step still persists the database only.
 
 ## 3. Commands
 
@@ -103,7 +177,8 @@ screenshots at 1280 and 375 widths.
 ## 4. CI / deployment (`.github/workflows/`)
 
 - `daily_update.yml` — scheduled (five retry windows, one success per NY
-  day): runs the offline suite, then the pipeline (which renders through
+  day): verifies reusable full qualification or runs the offline fallback, then
+  the pipeline (which renders through
   `site/render.py`), commits `pla_watch.db` + `output/` to main, deploys
   `output/` → `gh-pages` (peaceiris/actions-gh-pages@v3,
   `cname: indopacificrecord.org`). Python 3.9 on the runner — keep the
@@ -177,8 +252,7 @@ undated early trail entries, cadence notes. Baseline: **passes with 10
 governed warnings** (verified 2026-09-02) — three no-date source-trail
 warnings, two `n_significant` warnings with no marked trail entry, one pilot
 week-span warning, three missing LinkedIn files for editions 1–3, and one
-cadence gap (2026-07-18 → 2026-08-01). Any new warning must be explained in
-PROJECT_STATE.md, and none is ever cleared by invention.
+cadence gap (2026-07-18 → 2026-08-01). Any new warning must be investigated and recorded in the actual issue/PR and governed validation evidence, and none is ever cleared by invention.
 
 ## 7. Editorial production flow
 
@@ -256,8 +330,7 @@ It does not amend canonical manuscript approvals or the native Sunday anatomy.
 **The existing issues** (published as *The PLA Watch*) re-render from their
 sidecars with `scripts/rerender_pla_watch.py`. `scripts/generate_pla_watch.py`
 authors nothing new, and `generate_pla_watch_draft.yml`, which only dispatched
-it, is retired (DECISION_LOG 2026-09-23). After any publication, update
-PROJECT_STATE.md and record constraining rulings in DECISION_LOG.md.
+it, is retired (DECISION_LOG 2026-09-23). After an authorized publication, record actual deployed verification in the edition's existing release issue/PR and any constraining owner ruling in DECISION_LOG.md.
 
 ## Living Dossiers
 

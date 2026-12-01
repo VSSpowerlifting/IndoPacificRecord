@@ -52,6 +52,33 @@ class DeskCase(unittest.TestCase):
     def page(self, name: str) -> str:
         return (self.out / name).read_text(encoding="utf-8")
 
+    def assertPhilippinesLinksReachableOnce(self, page, links, desk="philippines"):
+        """The bounded desk lists exactly the newest desk_limit(desk)
+        admitted links (Philippines grouped AFP then NSC), each once; its
+        single full-index link leads to a hub and month pages that together
+        carry every admitted link exactly once, with no orphan or missing
+        month page."""
+        from core import official_link_index as oli
+        marker = r'data-regional-official-source-id="([^"]+)"'
+        shown = [r["source_identity"]
+                 for r in oli.desk_listing(desk, links)]
+        self.assertEqual(len(shown), min(len(links), oli.desk_limit(desk)))
+        self.assertEqual(re.findall(marker, page), shown)
+        hub = oli.hub_route(desk)
+        self.assertEqual(page.count('href="%s"' % hub), 1)
+        routes = oli.index_routes(desk, links)
+        self.assertEqual(routes[0], hub)
+        self.assertTrue((self.out / hub).is_file())
+        self.assertEqual(sorted(p.relative_to(self.out).as_posix() for p in
+                                (self.out / oli.month_dir(desk)).glob("*.html")),
+                         sorted(routes[1:]))
+        indexed = []
+        for route in routes[1:]:
+            indexed += re.findall(marker, self.page(route))
+        self.assertEqual(len(indexed), len(set(indexed)))
+        self.assertEqual(indexed, [r["source_identity"] for r in links])
+        return shown
+
     @staticmethod
     def db():
         """
@@ -98,52 +125,91 @@ class TestRosterMatchesConfiguration(DeskCase):
                 if not entry.is_collecting:
                     self.assertFalse(entry.has_production_records)
 
-    def test_the_database_contains_only_declared_collecting_desks(self):
+    def test_the_database_contains_only_desks_with_production_manifests(self):
+        """Every desk row was synced from a production manifest, and every
+        collecting desk has its row. The tracked database may lag a newly
+        registered manifest until Daily's migration step syncs it; it may
+        never lead configuration."""
         with self.db() as con:
-            desks = [r[0] for r in con.execute("SELECT desk_id FROM desks")]
-        collecting = sorted(e.slug for e in load_registry() if e.is_collecting)
-        self.assertEqual(sorted(desks), collecting)
+            desks = {r[0] for r in con.execute("SELECT desk_id FROM desks")}
+        registry = load_registry()
+        declared = {e.slug for e in registry if e.manifest_path is not None}
+        collecting = {e.slug for e in registry if e.is_collecting}
+        self.assertLessEqual(desks, declared)
+        self.assertLessEqual(collecting, desks)
 
-    def test_every_enabled_source_belongs_to_a_declared_collecting_desk(self):
-        """A source enabled under any other desk would be collection this
-        product has not declared."""
+    def test_every_enabled_source_belongs_to_a_collecting_desk_or_is_manual(self):
+        """A fetched source enabled under any other desk would be collection
+        this product has not declared. A manual source is never fetched: it
+        is enabled only for its governed admission, and may sit under a
+        non-collecting desk because admitting link metadata or signed machine
+        output is not collection."""
         with self.db() as con:
             rows = con.execute(
-                "SELECT slug, desk_id, is_active FROM sources").fetchall()
+                "SELECT slug, desk_id, is_active, access_method FROM sources").fetchall()
         self.assertTrue(rows, "no sources configured")
         collecting = {e.slug for e in load_registry() if e.is_collecting}
-        for slug, desk_id, active in rows:
+        for slug, desk_id, active, access_method in rows:
             with self.subTest(source=slug):
-                if active:
+                if active and access_method != "manual":
                     self.assertIn(desk_id, collecting)
 
-    def test_no_japan_source_exists_or_is_enabled(self):
+    # The two Japan sources production is authorized to know: the MOD news-feed
+    # registration and the Japan Coast Guard English releases (#1045,
+    # migration m0023). Any other Japan source still fails this contract.
+    AUTHORIZED_JAPAN_SOURCES = frozenset({"jp_mod_news_ja", "jp_jcg_press_en"})
+
+    def test_japan_has_no_fetched_source_and_no_articles(self):
+        """Production may know only the authorized Japan sources, each a manual
+        registration for governed link admission. Nothing fetches them and no
+        Japan article row may exist."""
         with self.db() as con:
             japan = con.execute(
-                "SELECT slug FROM sources WHERE desk_id = 'japan' "
+                "SELECT slug, access_method FROM sources WHERE desk_id = 'japan' "
                 "OR slug LIKE '%japan%' OR slug LIKE '%mod_jp%'").fetchall()
-        self.assertEqual(japan, [])
+            articles = con.execute(
+                "SELECT COUNT(*) FROM articles a JOIN sources s ON s.id = a.source_id "
+                "WHERE s.desk_id IN ('japan', 'philippines', 'indonesia')").fetchone()[0]
+        self.assertLessEqual({slug for slug, _ in japan}, self.AUTHORIZED_JAPAN_SOURCES)
+        self.assertTrue(all(method == "manual" for _, method in japan))
+        self.assertEqual(articles, 0)
 
-    def test_no_japan_manifest_is_discoverable(self):
-        """The draft manifest lives under shadow/ precisely so the loader
-        cannot find it. If it ever lands in desks/, collection starts by
-        accident."""
+    def test_only_reviewed_production_manifests_are_discoverable(self):
+        """The loader globs desks/*/manifest.json, so a manifest landing there
+        is a reviewed act (docs/desks/MIGRATION.md). Shadow drafts stay under
+        shadow/. The three shadow desks registered on 2026-11-01 declare only
+        manual sources, which nothing fetches."""
         discovered = {p.parent.name for p in MANIFESTS.glob("*/manifest.json")}
-        self.assertEqual(discovered, {"china", "korea", "singapore", "vietnam"})
+        self.assertEqual(discovered, {"china", "indonesia", "japan", "korea",
+                                      "philippines", "singapore", "us-indopacific", "vietnam"})
+        from core.manifests import load_all_desks
+        for desk in ("indonesia", "japan", "philippines", "us-indopacific"):
+            cfg = load_all_desks()[desk]
+            self.assertEqual(cfg.desk.public_status, "shadow")
+            self.assertFalse(cfg.desk.active)
+            for src in cfg.sources:
+                self.assertEqual(src.access_method, "manual")
+                self.assertIsNone(src.adapter)
 
     def test_the_us_is_not_a_live_desk(self):
         """
         Moved from `planned` to `access_blocked` on 2026-08-26: probed once per
         endpoint, the site root, the Press Releases and Readouts listing and
         robots.txt itself all return 403 at the edge. What this test protects is
-        unchanged — the desk collects nothing and has no enabled source.
+        unchanged — the desk collects nothing. Since runtime migration 4 its
+        first two registered sources are the manual USCC and Treasury listing-metadata
+        families admitted through the governed dispatch; the third is the USCC
+        press-release narrative family `us_uscc_press_en` (founder activation of
+        2026-11-22). Nothing fetches them from public Daily.
         """
         us = load_registry().get("us-indopacific")
         self.assertIsNotNone(us)
         self.assertEqual(us.status, "access_blocked")
         self.assertFalse(us.is_collecting)
-        self.assertEqual(us.configured_source_count, 0)
-        self.assertEqual(us.enabled_source_count, 0)
+        self.assertEqual(us.manifest_path, "desks/us-indopacific/manifest.json")
+        self.assertEqual(us.configured_source_count, 3)
+        self.assertEqual(us.enabled_source_count, 3)
+        self.assertEqual({s.access_method for s in us.sources}, {"manual"})
         self.assertIn("not collecting", us.status_label.lower())
 
     def test_us_desk_limit_uses_owner_approved_neutral_evidence_standard(self):
@@ -157,7 +223,7 @@ class TestRosterMatchesConfiguration(DeskCase):
         self.assertTrue(us.limits[-1].endswith(expected), us.limits[-1])
         self.assertNotIn("our side", " ".join(us.limits).lower())
         self.assertEqual(us.status, "access_blocked")
-        self.assertEqual(us.enabled_source_count, 0)
+        self.assertEqual({s.access_method for s in us.sources}, {"manual"})
 
     def test_singapore_is_live_and_promoted(self):
         """
@@ -184,7 +250,8 @@ class TestRosterMatchesConfiguration(DeskCase):
         self.assertEqual(sg.manifest_path, "desks/singapore/manifest.json")
         self.assertTrue((MANIFESTS / "singapore" / "manifest.json").exists())
         discovered = {p.parent.name for p in MANIFESTS.glob("*/manifest.json")}
-        self.assertEqual(discovered, {"china", "korea", "singapore", "vietnam"})
+        self.assertEqual(discovered, {"china", "indonesia", "japan", "korea",
+                                      "philippines", "singapore", "us-indopacific", "vietnam"})
 
     def test_singapore_shows_no_stale_shadow_language(self):
         """
@@ -212,17 +279,26 @@ class TestRosterMatchesConfiguration(DeskCase):
     def test_singapore_record_membership_matches_the_promotion(self):
         """
         Pins the exact promotion this activation preserves: 57 promoted
-        records (the closed one-off batch, identified by carrying no
-        scrape_run_id) under the desk's declared source identity, both
+        records (the closed one-off batch, identified by its own
+        shadow_promotions ledger rows, each still present as an article with
+        no scrape_run_id) under the desk's declared source identity, both
         charset-damaged records held out, and the three named news releases
         present. Records the scheduled daily run has collected since carry a
         run id and grow the desk's total; they neither join nor alter the
-        promoted batch, so the total is not pinned.
+        promoted batch, so the total is not pinned. A missing run id alone is
+        not the batch: manual or custody admissions also write none.
         """
         with self.db() as con:
+            batch = con.execute(
+                "SELECT COUNT(*) FROM shadow_promotions "
+                "WHERE source_slug = 'sg_mindef_releases' "
+                "  AND promoted_at = '2026-09-22T03:29:33+00:00'").fetchone()[0]
             promoted = con.execute(
                 "SELECT COUNT(*) FROM articles a "
                 "JOIN sources s ON a.source_id = s.id "
+                "JOIN shadow_promotions sp ON sp.url = a.url "
+                "  AND sp.source_slug = 'sg_mindef_releases' "
+                "  AND sp.promoted_at = '2026-09-22T03:29:33+00:00' "
                 "WHERE s.slug = 'sg_mindef_releases' "
                 "  AND a.scrape_run_id IS NULL").fetchone()[0]
             count = con.execute(
@@ -246,6 +322,7 @@ class TestRosterMatchesConfiguration(DeskCase):
                     "JOIN sources s ON a.source_id = s.id "
                     "WHERE s.slug = 'sg_mindef_releases' "
                     "  AND a.url LIKE ?", ("%/" + token + "/",)).fetchone()[0]
+        self.assertEqual(batch, 57)
         self.assertEqual(promoted, 57)
         self.assertGreaterEqual(count, promoted)
         self.assertEqual(desk_ids, {"singapore"})
@@ -284,9 +361,11 @@ class IndonesiaPublicStatusWithoutCorpus(DeskCase):
         self.assertIsNotNone(entry)
         self.assertEqual(entry.status, "shadow")
         self.assertTrue(entry.public)
-        self.assertIsNone(entry.manifest_path)
+        self.assertEqual(str(entry.manifest_path).replace("\\", "/")
+                         .rsplit("desks/", 1)[-1], "indonesia/manifest.json")
         self.assertFalse(entry.has_production_records)
         self.assertFalse(entry.is_collecting)
+        self.assertEqual([s.access_method for s in entry.sources], ["manual"])
         self.assertIn('href="indonesia.html"', self.page("desks.html"))
         self.assertTrue((self.out / "indonesia.html").is_file())
 
@@ -317,8 +396,13 @@ class IndonesiaPublicStatusWithoutCorpus(DeskCase):
     def test_public_directory_distinguishes_reference_from_production(self):
         html = self.page("desks.html")
         self.assertIn("Indonesia Desk", html)
-        self.assertIn("8 declared", html)
-        self.assertIn("4 collecting into the record", html)
+        from bs4 import BeautifulSoup
+        tally = {dt.get_text(" ", strip=True): dd.get_text(strip=True)
+                 for dt, dd in zip(*[iter(BeautifulSoup(html, "html.parser")
+                                          .select(".desks-tally dt, .desks-tally dd"))] * 2)}
+        self.assertEqual(tally, {"Desks": "8",
+                                 "Collecting into the record": "4",
+                                 "Not collecting": "4"})
         self.assertEqual(
             sorted(x.slug for x in load_registry() if x.is_collecting),
             ["china", "korea", "singapore", "vietnam"])
@@ -330,15 +414,17 @@ class TestJapanDeskIsPlannedNotCoverage(DeskCase):
         self.assertTrue((self.out / "japan.html").is_file())
         self.assertIn('href="japan.html"', self.page("desks.html"))
 
-    def test_the_japan_page_states_no_production_records_and_two_shadow_sources(self):
+    def test_the_japan_page_states_no_production_records_and_its_manual_sources(self):
         html = self.page("japan.html")
         self.assertIn("Corpus records</dt><dd>Not admitted", html)
-        self.assertIn("Sources enabled in shadow</dt><dd>2", html)
-        self.assertIn("No source is enabled in production.", html)
-        self.assertIn("participate only in isolated shadow collection", html)
+        self.assertIn("Sources enabled for governed admission</dt><dd>2", html)
+        self.assertIn("No source is fetched in production.", html)
+        self.assertIn("the public pipeline never fetches", html)
+        self.assertNotIn("Sources enabled in shadow", html)
+        self.assertNotIn("participate only in isolated shadow collection", html)
         source = self.page("source/jp_mod_news_ja.html")
-        self.assertIn("Enabled for shadow collection</th>", source)
-        self.assertIn("Shadow enablement does not admit it to production", source)
+        self.assertIn("Enabled for governed admission</th>", source)
+        self.assertNotIn("Enabled for collection</th>", source)
 
     def test_the_japan_page_shows_no_collection_statistic(self):
         """Observed publication volume describes the ministry's output, not
@@ -383,11 +469,19 @@ class TestJapanDeskIsPlannedNotCoverage(DeskCase):
         from bs4 import BeautifulSoup
         soup = BeautifulSoup(self.page("index.html"), "html.parser")
         public_desks = [d for d in gp.PublicView(TRACKED_DB).desk_directory() if d.record_count]
-        shown = soup.select(".home-desk-list a")
+        # One row per desk that holds public records (2026-11-16: "Newest
+        # from each desk"); a desk without records is never given a row.
+        shown = soup.select(".home-newest .desk-cell > a")
+        self.assertTrue(shown, "the home page lists no desk")
         self.assertEqual({a.get("href") for a in shown},
                          {d.slug + ".html" for d in public_desks})
         self.assertNotIn("japan.html", {a.get("href") for a in shown})
-        self.assertIn("Other desks contribute no public records", soup.main.get_text(" "))
+        # The desks without public records are named only in the quiet line,
+        # each with its registry state, and never with a record count.
+        empty = soup.select_one(".home-desks-empty")
+        self.assertIsNotNone(empty.select_one('a[href="japan.html"]'))
+        self.assertNotRegex(" ".join(empty.get_text(" ").split()), r"\d+ records?")
+        self.assertLess(len(public_desks), len(load_registry().public_entries))
 
     def test_the_volume_rows_still_name_the_joint_staff(self):
         """The row subject moved from the template into the registry so each
@@ -504,30 +598,18 @@ class TestVietnamMpsLiveCoverage(DeskCase):
                  if 'data-desk="vietnam"' in b][0]
         self.assertIn("Records</dt>", block)
         self.assertNotIn("Records</dt><dd>Not admitted", block)
-        self.assertIn("Hanoi", block)
+        # The live state is the registry's own label; the count is the real one.
+        self.assertIn(load_registry().get("vietnam").status_label, block)
+        self.assertRegex(block, r"Records</dt><dd>[1-9][0-9,]*</dd>")
 
-    def test_tablet_directory_uses_all_desk_plates_at_full_width(self):
-        """Phase 4A uses a responsive register rather than side-hung cards.
-
-        Geography still records Vietnam's side-oriented tablet leader, but
-        no mapped plate receives the legacy narrow-width class at 760–1100px.
-        Keeping that class would trigger support.css's old 25% width rule
-        and make the entry unreadable inside the new register.
-        """
-        import json
-        places = json.loads((MANIFESTS / "geography.json")
-                            .read_text(encoding="utf-8"))["desks"]
-        side = {slug for slug, place in places.items()
-                if place["card"]["mid"]["hang"] in ("left", "right")}
-        self.assertEqual(side, {"vietnam"})
+    def test_directory_rows_span_the_full_width(self):
+        """The map's side-hung plates are retired (2026-11-16): every desk is
+        one full-width row of the directory, and no plate carries the legacy
+        narrow-width class."""
         html = self.page("desks.html")
-        narrowed = {slug for cls, slug in re.findall(
-            r'<section class="([^"]*\bdeskmap-plate\b[^"]*)"[^>]*data-desk="([^"]+)"', html)
-            if "is-mid-side" in cls.split()}
-        self.assertFalse(narrowed)
+        self.assertNotIn("is-mid-side", html)
         css = (REPO_ROOT / "site/preview/desk-map.css").read_text(encoding="utf-8")
-        self.assertIn(".deskmap-register{grid-template-columns:repeat(2", css)
-        self.assertIn(".deskmap-plate{position:relative", css)
+        self.assertIn(".deskmap-register>.desk{display:grid;", css)
 
 
 class TestPhilippinesShadowIsNotPublicCoverage(DeskCase):
@@ -538,29 +620,38 @@ class TestPhilippinesShadowIsNotPublicCoverage(DeskCase):
         directory = self.page("desks.html")
         self.assertIn('href="philippines.html"', directory)
         self.assertIn('data-desk="philippines"', directory)
-        self.assertIn("Manila", directory)
-        self.assertIn('dm-geo-philippines', directory)
+        self.assertIn('id="desk-philippines"', directory)
 
     def test_shadow_registry_never_claims_production(self):
         entry = load_registry().get("philippines")
         self.assertIsNotNone(entry)
         self.assertTrue(entry.public)
         self.assertEqual(entry.status, "shadow")
-        self.assertIsNone(entry.manifest_path)
+        self.assertIsNotNone(entry.manifest_path)
         self.assertFalse(entry.is_collecting)
         self.assertFalse(entry.has_production_records)
         self.assertFalse(entry.may_show_record_count)
         self.assertEqual((entry.configured_source_count,
-                          entry.enabled_source_count), (0, 0))
+                          entry.enabled_source_count), (2, 2))
+        self.assertEqual({s.access_method for s in entry.sources}, {"manual"})
 
-    def test_production_still_has_no_philippines_manifest_or_source(self):
+    def test_production_philippines_sources_are_manual_and_fetch_nothing(self):
         from core.manifests import load_all_desks
-        self.assertFalse((MANIFESTS / "philippines").exists())
-        self.assertNotIn("philippines", load_all_desks())
+        cfg = load_all_desks()["philippines"]
+        self.assertEqual(sorted(s.slug for s in cfg.sources),
+                         ["ph_afp_articles", "ph_nsc_official_statements"])
+        for src in cfg.sources:
+            self.assertEqual(src.access_method, "manual")
+            self.assertIsNone(src.adapter)
         with self.db() as con:
             self.assertEqual(con.execute(
-                "SELECT COUNT(*) FROM sources WHERE desk_id = 'philippines'"
-            ).fetchone()[0], 0)
+                "SELECT COUNT(*) FROM sources WHERE desk_id = 'philippines' "
+                "AND access_method != 'manual'").fetchone()[0], 0)
+
+    def assertOriginalCount(self, page):
+        from core.daily_machine_records import load
+        count = sum(bool(r["original_text"]) for r in load(TRACKED_DB) if r["desk_id"] == "philippines")
+        self.assertIn("Records with original text</dt><dd>%s</dd>" % (count or "None yet"), page)
 
     def test_countries_have_honest_empty_public_corpus(self):
         # Admitted AFP and NSC link metadata are not general corpus coverage.
@@ -580,19 +671,25 @@ class TestPhilippinesShadowIsNotPublicCoverage(DeskCase):
                         vietnam_links = {row[0] for row in con.execute(
                             "SELECT source_identity FROM regional_official_source_links "
                             "WHERE desk='vietnam'")}
-                    self.assertEqual(set(re.findall(
-                        r'data-regional-official-source-id="([^"]+)"', page)), vietnam_links)
+                    # The desk is bounded; its full index carries every link.
+                    from core.regional_official_link_render import load_admitted_links
+                    ordered = load_admitted_links(TRACKED_DB, "vietnam")
+                    self.assertEqual({r["source_identity"] for r in ordered}, vietnam_links)
+                    shown = self.assertPhilippinesLinksReachableOnce(page, ordered, "vietnam")
+                    self.assertLessEqual(set(shown), vietnam_links)
                 elif philippines_links:
                     self.assertIn("Official links and machine explanations, published automatically", page)
-                    self.assertEqual(set(re.findall(
-                        r'data-regional-official-source-id="([^"]+)"', page)),
-                        philippines_links)
+                    # The desk is bounded; its full index carries the rest.
+                    from core.regional_official_link_render import load_admitted_links
+                    ordered = load_admitted_links(TRACKED_DB, "philippines")
+                    self.assertEqual({r["source_identity"] for r in ordered},
+                                     philippines_links)
+                    shown = self.assertPhilippinesLinksReachableOnce(page, ordered)
+                    self.assertLessEqual(set(shown), philippines_links)
                 else:
                     self.assertIn("Shadow evaluation — not in corpus", page)
                 if name == "philippines":
-                    # Link metadata and machine explanations are not corpus
-                    # records; the page says so rather than showing zero-source rows.
-                    self.assertIn("Original documents in the IPR corpus</dt><dd>None", page)
+                    self.assertOriginalCount(page)
                     self.assertNotIn("Sources enabled in production", page)
                     self.assertNotIn('href="archive.html?desk=' + name + '"', page)
                 else:
@@ -627,8 +724,13 @@ class TestPendingDeskReferenceBrowser(DeskCase):
         self.assertNotIn("Individually reviewed official-source references", html)
         self.assertNotIn("No individual source references have completed", html)
         self.assertNotIn('data-reference-list', html)
-        self.assertIn("Original documents in the IPR corpus</dt><dd>None", html)
-        self.assertNotIn("archive.html?desk=" + slug, html)
+        # No link to the default (selected-corpus) archive view, which holds no
+        # Philippines record. The only archive link is the published-material
+        # scope, where the released machine explanations are listed (as on the
+        # Indonesia and Japan desks).
+        self.assertNotIn('href="archive.html?desk=' + slug + '"', html)
+        self.assertEqual(re.findall(r'archive\.html\?desk=%s[^"]*' % slug, html),
+                         ["archive.html?desk=%s&amp;scope=published" % slug])
         self.assertIn("Individually reviewed official-source references", self.page("indonesia.html"))
 
     def test_progressive_enhancement_files_are_produced(self):
@@ -679,22 +781,17 @@ class TestLegacyChinaRoutesSurvive(DeskCase):
         self.assertIn("China", html)
         self.assertNotIn("Japan Desk", html)
 
-    def test_the_pla_watch_page_is_labelled_as_a_legacy_series(self):
-        """
-        The issues were published under the predecessor masthead. Saying so is
-        the difference between preserving a record and backdating a rebrand.
-        """
+    def test_the_pla_watch_page_preserves_original_citations_without_active_brand(self):
+        """The compatibility route keeps citation provenance without competing branding."""
         html = self.page("pla-watch.html")
-        self.assertIn("The PLA Watch", html)
-        self.assertIn("China Mil Watch", html)
-        self.assertIn("preserved as published", html.lower())
-        self.assertIn("did not", html)
-        # The series spans the rename, so the predecessor attribution is scoped
-        # to the editions that actually carried that masthead rather than
-        # applied to all of them.
-        self.assertRegex(
-            html, r"\d+ earlier editions were published under China Mil Watch")
-        self.assertNotIn("Those issues were published by China Mil Watch", html)
+        head = html.split('<details class="ed-cite')[0]
+        self.assertIn("Earlier Briefs", head)
+        self.assertIn("Original editions and citations", head)
+        self.assertIn("the-pla-watch/archive.html", html)
+        self.assertNotIn("China Mil Watch", head)
+        self.assertNotIn("The PLA Watch is now part of", head)
+        self.assertIn('id="cite-edition-', html)
+        self.assertIn("The PLA Watch", html)  # authentic citation text
 
     def test_the_prototype_never_writes_into_the_production_namespace(self):
         for reserved in ("article", "the-pla-watch"):

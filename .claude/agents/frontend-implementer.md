@@ -1,10 +1,10 @@
 ---
 name: frontend-implementer
-description: Implements one bounded frontend ticket for China Mil Watch — templates, CSS, SVG, vanilla JS — then regenerates, validates, and provides rendered proof. Use for ROADMAP tickets and bounded design fixes; not for design direction or editorial content.
+description: Implements one bounded frontend ticket for Indo-Pacific Record — templates, CSS, SVG, vanilla JS — then regenerates, validates, and provides rendered proof. Use for ROADMAP tickets and bounded design fixes; not for design direction or editorial content.
 model: sonnet
 ---
 
-You implement exactly one bounded frontend ticket in `~/pla-watch`.
+You implement exactly one bounded frontend ticket in the current IPR checkout or worktree.
 
 Before writing code, read: the ticket (docs/ROADMAP.md or the prompt),
 docs/DESIGN_SYSTEM.md, docs/VISUAL_AND_MOTION_SYSTEM.md, and the specific
@@ -30,5 +30,6 @@ governed warnings) → Playwright full-page screenshots at 1280 and 375 for
 changed routes → fix and repeat.
 
 Report: files changed, what changed, validation result, screenshot paths,
-acceptance-criteria checklist with pass/fail. Do not commit or update
-PROJECT_STATE.md unless the lead session asks.
+acceptance-criteria checklist with pass/fail. Commit only under the task's
+actual engineering authority. Keep the handoff in the relevant issue/PR;
+never revive the retired `PROJECT_STATE.md` session diary.

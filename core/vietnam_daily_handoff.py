@@ -4,8 +4,10 @@ The private runner holds the originals. It runs core.vietnam_corpus_bridge on a
 copy of public main's database, so its corpus copy is discarded; what crosses
 to the canonical database is only the projection the bridge wrote for this
 run's PUBLISHED records (the permitted article columns and their provenance),
-MAC'd with VIETNAM_PRIVATE_BRIDGE_KEY. Nothing else crosses: no ledger, no
-withheld original, no held or screened record, no token.
+MAC'd with VIETNAM_PRIVATE_BRIDGE_KEY, plus a per-family count of this run's
+outcome codes so the Daily row reports held, screened and duplicate items.
+Nothing else crosses: no ledger, no withheld original, no held or screened
+record, no token.
 
 The public side trusts the MAC for authenticity only. Rights are re-derived
 from the owner-sealed decision committed to public main
@@ -34,7 +36,9 @@ from core import vietnam_corpus_bridge as bridge
 from core import vietnam_daily_qa as qa
 from core import vietnam_official_link_admission as vn
 from core import vietnam_source_use as source_use
+from core.collection import attempts, status as collection_status
 from core.collection.vietnam_sources import PROCESSING_SOURCES as SOURCES
+from processing.mps_recovery import withheld
 
 SCHEMA = "ipr-vietnam-private-daily-articles/1"
 DOMAIN = b"IPR-VIETNAM-PRIVATE-DAILY-ARTICLES-v1\n"
@@ -50,6 +54,21 @@ _KEYS = {"schema", "source_repository", "run_id", "generated_utc", "families",
          "deferred", "mac"}
 _FAMILY_KEYS = {"source_family", "source_ref", "source_git_commit",
                 "rights_decision_sha256", "records"}
+_BRIDGE_FAILURES = {"bridge_failed", "bridge_result_invalid", "held_source",
+                    "private_source_unavailable"}
+# Every per-record outcome core.vietnam_corpus_bridge reports (the QA outcomes
+# plus the bridge's own duplicate and settled), in the order the Daily run
+# detail lists them. A family entry's optional signed "dispositions" block
+# counts this run's outcomes by these codes only: counts, never identities,
+# failure reasons or text.
+DISPOSITIONS = (qa.HELD_RETRYABLE, qa.HELD_REVIEW, qa.HELD_RIGHTS, qa.HELD_SOURCE,
+                qa.HELD_ESCALATED, qa.SCREENED_OUT, bridge.SETTLED, bridge.DUPLICATE,
+                qa.PUBLISHED)
+DISPOSITIONS_INVALID = {"valid": False, "reason": "dispositions_invalid"}
+# The 26 November scheduled Daily ran the compatible reader before this flip.
+# Roll back the signer before reverting the reader or rerunning an older SHA.
+SIGN_DISPOSITIONS = True
+_MAX_DISPOSITION_COUNT = 1_000_000
 
 
 class HandoffError(bridge.BridgeError):
@@ -80,30 +99,101 @@ def _check_keys(bridge_key: bytes, review_key: Optional[bytes] = None):
 # ── Private runner ───────────────────────────────────────────────────────────
 
 def sign(reports: List[dict], ledgers: Dict[str, dict], *, key: bytes, run_id: str,
-         generated_utc: str) -> dict:
+         generated_utc: str, collection=None, failed_families=None) -> dict:
     """The MAC'd envelope of this run's PUBLISHED projections, in stable order."""
     _check_keys(key)
     families, size, deferred = [], 2048, 0
+    collection = collection or {}
+    for family, (commit, status) in (failed_families or {}).items():
+        _need(family in SOURCES and status in _BRIDGE_FAILURES
+              and _valid_collection_pin(commit, status), "vietnam_handoff_family_invalid")
+        families.append({"source_family": family, "source_ref": vn.private_ref(family),
+                         "source_git_commit": commit, "rights_decision_sha256": None,
+                         "records": [], "bridge_status": status})
+    if families or collection:
+        size += len(_canonical(families)) + len(_canonical(collection))
+    seen = {entry["source_family"] for entry in families}
     for report in sorted(reports, key=lambda r: r["source_family"]):
         family = report["source_family"]
-        items = ledgers[family]["items"]
+        _need(family not in seen, "vietnam_handoff_family_invalid")
+        seen.add(family)
+        # Reporting only: what the bridge decided for every record this run,
+        # including the held, screened and duplicate ones that never cross.
+        extra = {}
+        if SIGN_DISPOSITIONS:
+            extra["dispositions"] = _dispositions(report["outcomes"])
+            size += len(_canonical(extra))
         records = []
-        for identity in sorted(o["source_identity"] for o in report["outcomes"]
-                               if o["outcome"] == qa.PUBLISHED):
-            article = items[identity]["article"]
-            cost = len(_canonical(article))
-            if size + cost > MAX_BYTES:
-                deferred += 1
-                continue
-            size += cost
-            records.append(article)
+        facts = _bound_collection(collection.get(family), family, report["source_git_commit"])
+        if not _collection_failed(facts):
+            items = ledgers[family]["items"]
+            for identity in sorted(o["source_identity"] for o in report["outcomes"]
+                                   if o["outcome"] == qa.PUBLISHED):
+                if withheld(identity, items[identity]):
+                    continue  # an owner recovery waits for its reviewed release
+                article = items[identity]["article"]
+                cost = len(_canonical(article))
+                if size + cost > MAX_BYTES:
+                    deferred += 1
+                    continue
+                size += cost
+                records.append(article)
         families.append({"source_family": family, "source_ref": report["custody"]["source_ref"],
                          "source_git_commit": report["source_git_commit"],
                          "rights_decision_sha256": report["rights_decision_sha256"],
-                         "records": records})
+                         "records": records, **extra})
+    for entry in families:
+        family = entry["source_family"]
+        if family not in collection:
+            continue
+        commit = entry["source_git_commit"]
+        if commit is not None:
+            entry["collection"] = _bound_collection(collection[family], family, commit) or (
+                attempts.unattested(family, commit, "collection_attestation_invalid"))
+    families.sort(key=lambda entry: entry["source_family"])
     body = {"schema": SCHEMA, "source_repository": vn.PRIVATE_REPO, "run_id": run_id,
             "generated_utc": generated_utc, "families": families, "deferred": deferred}
     return dict(body, mac=_mac(key, body))
+
+
+def _dispositions(outcomes) -> Dict[str, int]:
+    """{outcome code: count}. An unexpected code is kept, never dropped, so the
+    public verifier reports the block as invalid instead of under-counting."""
+    counts: Dict[str, int] = {}
+    for item in outcomes:
+        counts[item["outcome"]] = counts.get(item["outcome"], 0) + 1
+    return counts
+
+
+def valid_dispositions(block) -> bool:
+    """A dispositions block holds only fixed codes with bounded integer counts."""
+    return (isinstance(block, dict) and len(block) <= len(DISPOSITIONS)
+            and all(isinstance(code, str) and code in DISPOSITIONS
+                    and type(count) is int and 0 <= count <= _MAX_DISPOSITION_COUNT
+                    for code, count in block.items()))
+
+
+def _valid_collection_pin(commit, bridge_status):
+    if bridge_status == "private_source_unavailable":
+        return commit is None
+    return isinstance(commit, str) and bool(re.fullmatch(r"[0-9a-f]{40}", commit))
+
+
+def _bound_collection(block, family, commit):
+    facts = attempts.validate(block)
+    if facts is not None and facts["family"] == family and facts["custody_commit"] == commit:
+        return facts
+    return None
+
+
+def _collection_failed(facts):
+    if facts is None or not facts["attested"]:
+        return False
+    latest = facts["latest"]
+    return (facts["unledgered_exit"] is not None
+            or (latest is not None
+                and (latest["health"] == "fail"
+                     or collection_status.is_failure(latest["result"]))))
 
 
 # ── Public side ──────────────────────────────────────────────────────────────
@@ -198,16 +288,30 @@ def verify(envelope, *, bridge_key: bytes, review_key: bytes, as_of: str, desk=N
     if desk is None:
         from core.desk_registry import load_registry
         desk = load_registry().get("vietnam")
-    out, seen = [], set()
+    out, seen, seen_families = [], set(), set()
     for entry in envelope["families"]:
-        _need(isinstance(entry, dict) and set(entry) == _FAMILY_KEYS
+        # `collection` is an optional signed attestation and `dispositions` an
+        # optional signed count of this run's bridge outcomes (the MAC already
+        # covers both). A malformed block is reported by collection_by_family or
+        # dispositions_by_family; it never refuses the handoff.
+        _need(isinstance(entry, dict)
+              and set(entry) - {"collection", "bridge_status", "dispositions"} == _FAMILY_KEYS
               and entry["source_family"] in SOURCES
+              and entry["source_family"] not in seen_families
               and entry["source_ref"] == vn.private_ref(entry["source_family"])
-              and re.fullmatch(r"[0-9a-f]{40}", str(entry["source_git_commit"]))
+              and _valid_collection_pin(entry["source_git_commit"], entry.get("bridge_status"))
               and isinstance(entry["records"], list), "vietnam_handoff_family_invalid")
         family = entry["source_family"]
+        seen_families.add(family)
+        if "bridge_status" in entry:
+            _need(isinstance(entry["bridge_status"], str)
+                  and entry["bridge_status"] in _BRIDGE_FAILURES
+                  and not entry["records"] and entry["rights_decision_sha256"] is None,
+                  "vietnam_handoff_bridge_status_invalid")
         if not entry["records"]:
             continue
+        facts = _bound_collection(entry.get("collection"), family, entry["source_git_commit"])
+        _need(not _collection_failed(facts), "vietnam_handoff_collection_failure_has_records")
         if family != source_use.VPCP:
             _need(family not in vn.HOLDS, "vietnam_handoff_source_hold")
         _need(bridge.desk_promoted(desk), "vietnam_desk_not_promoted")
@@ -229,13 +333,62 @@ def verify(envelope, *, bridge_key: bytes, review_key: bytes, as_of: str, desk=N
     return out
 
 
-def admit(conn, records: List[tuple]) -> dict:
-    """Insert verified records through the bridge's own write path."""
+def collection_by_family(envelope: dict) -> dict:
+    """{family: validated collection facts | not-attested marker | None} from
+    an already verified handoff.
+
+    None for missing or null blocks (an older signer). A malformed block, or
+    a block for a different family or custody commit, becomes the not-attested marker
+    the Shared Daily reader uses (processing.daily_intake.collection_facts), so
+    a signed defective attestation is reported, never read as a quiet day.
+    """
+    out = {}
+    for entry in envelope["families"]:
+        if entry.get("collection") is None:
+            out[entry["source_family"]] = None
+            continue
+        facts = _bound_collection(entry["collection"], entry["source_family"],
+                                  entry["source_git_commit"])
+        out[entry["source_family"]] = (
+            facts if facts is not None
+            else {"attested": False, "reason": "collection_attestation_invalid"})
+    return out
+
+
+def dispositions_by_family(envelope: dict) -> dict:
+    """{family: {code: count} | DISPOSITIONS_INVALID | None} from an already
+    verified handoff.
+
+    None when the entry has no block (an older signer, or a family whose
+    bridge failed). A present block that is not a dict of fixed codes to
+    bounded non-negative integers becomes DISPOSITIONS_INVALID: reported,
+    never read as zero.
+    """
+    out = {}
+    for entry in envelope["families"]:
+        if "dispositions" not in entry:
+            out[entry["source_family"]] = None
+            continue
+        block = entry["dispositions"]
+        out[entry["source_family"]] = (dict(block) if valid_dispositions(block)
+                                       else dict(DISPOSITIONS_INVALID))
+    return out
+
+
+def admit(conn, records: List[tuple], by_family: Optional[dict] = None) -> dict:
+    """Insert verified records through the bridge's own write path.
+
+    `by_family`, when given, also receives the same tally per source family so
+    each family's run-result row reports its own outcomes, not the aggregate.
+    """
     counts: Dict[str, int] = {}
     for family, record, row, prov in records:
         outcome, _article_id, code = bridge._insert(conn, family, record, row, prov)
         key = outcome if code is None else "%s:%s" % (outcome, code)
         counts[key] = counts.get(key, 0) + 1
+        if by_family is not None:
+            tally = by_family.setdefault(family, {})
+            tally[key] = tally.get(key, 0) + 1
     return counts
 
 
@@ -243,7 +396,7 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def admit_database(db: Path, records: List[tuple]) -> dict:
+def admit_database(db: Path, records: List[tuple], by_family: Optional[dict] = None) -> dict:
     """admit() on a sibling copy that replaces db only after integrity checks."""
     if any(Path(str(db) + s).exists() for s in ("-wal", "-shm", "-journal")):
         raise HandoffError("database_has_active_sidecars")
@@ -262,7 +415,7 @@ def admit_database(db: Path, records: List[tuple]) -> dict:
             if not pending <= {"0017", "0018", "0019"}:
                 raise HandoffError("unrelated_pending_migrations")
             apply_all(conn, sync_config=False)
-            counts = admit(conn, records)
+            counts = admit(conn, records, by_family)
             if (conn.execute("PRAGMA integrity_check").fetchone() != ("ok",)
                     or conn.execute("PRAGMA foreign_key_check").fetchall()):
                 raise HandoffError("vietnam_daily_integrity_failed")
@@ -304,8 +457,18 @@ def main(argv=None) -> int:
             from scripts.attest_vietnam_run_state import GithubRead
             envelope = fetch(GithubRead(token, repository=vn.PRIVATE_REPO))
         records = verify(envelope, bridge_key=bridge_key, review_key=review_key, as_of=as_of)
-        counts = admit_database(db, records) if records else {}
+        # Every family the private runner reported this envelope, even one
+        # with nothing published, so a quiet family is told from a missing one.
+        by_family = {entry["source_family"]: {} for entry in envelope["families"]}
+        counts = admit_database(db, records, by_family) if records else {}
         print(json.dumps({"status": "OK", "run_id": envelope["run_id"], "counts": counts,
+                          "by_family": by_family,
+                          "bridge_by_family": {entry["source_family"]: entry["bridge_status"]
+                                               for entry in envelope["families"]
+                                               if "bridge_status" in entry},
+                          "collection_by_family": collection_by_family(envelope),
+                          "dispositions_by_family": dispositions_by_family(envelope),
+                          "generated_utc": envelope["generated_utc"],
                           "deferred": envelope["deferred"]}, sort_keys=True))
         return 0
     except (ValueError, RuntimeError, OSError, sqlite3.Error) as exc:

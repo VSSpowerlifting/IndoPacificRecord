@@ -24,6 +24,64 @@ from scraper.sources.id_kemhan import one
 HOST = "www.korea.kr"
 LISTING = "https://" + HOST + "/briefing/pressReleaseList.do"
 ISSUER = "국방부"
+MULTIPLE_HWPX_ATTACHMENTS = "multiple_hwpx_attachments"
+NO_HWPX_ATTACHMENT = "no_hwpx_attachment"
+
+
+class MultipleHwpxAttachments(ValueError):
+    """A release page publishes more than one valid HWPX attachment.
+
+    Which variant (for example ``_게시`` or ``_제공``) is the release body is
+    an owner decision. Nothing is selected or downloaded: the release is
+    reported for review with every attachment link it published.
+    """
+
+    def __init__(self, title, published, attachments):
+        super().__init__("%d published HWPX attachments; no variant is selected "
+                         "automatically (owner review required)" % len(attachments))
+        self.title, self.published = title, published
+        self.attachments = tuple(sorted(attachments))  # (url, label) pairs
+
+
+class NoHwpxAttachment(ValueError):
+    """A release page publishes download links, none of them an HWPX file.
+
+    Other formats (for example PDF or ZIP) are not measured and are never
+    requested: nothing is downloaded and no other format becomes a body. The
+    release is reported for review with the links and labels it published.
+    """
+
+    def __init__(self, title, published, links):
+        super().__init__("no published HWPX attachment; %d other download link(s) "
+                         "not requested (formats unmeasured)" % len(links))
+        self.title, self.published = title, published
+        self.links = tuple(links)  # (url, label) pairs in page order
+
+
+# File extensions a download label may name for a release to be held as
+# publishing no HWPX. This only classifies a hold: none of these formats is
+# requested, measured or read. A label naming anything else (or nothing, or a
+# truncated/suffixed HWPX name) is unexplained markup and fails the batch.
+RECOGNISED_NON_HWPX_FORMATS = frozenset((
+    "hwp", "pdf", "zip", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt",
+    "jpg", "jpeg", "png", "gif"))
+
+
+def label_format(label):
+    """The file extension a download label names, lowercased, or None."""
+    match = re.search(r"\.([A-Za-z0-9]{1,8})\Z", label)
+    return match[1].lower() if match else None
+
+
+def document_link(url):
+    """Return the validated Policy Briefing HWPX download URL, or refuse."""
+    parts = urlsplit(url)
+    query = parse_qs(parts.query)
+    if (parts.netloc != HOST or parts.scheme != "https" or parts.path != "/common/download.do" or
+            set(query) != {"fileId", "tblKey"} or query["tblKey"] != ["GMN"] or
+            len(query["fileId"]) != 1 or not query["fileId"][0].isdigit()):
+        raise ValueError("unexpected document link")
+    return url
 
 
 def article_url(url):
@@ -86,6 +144,8 @@ class KoreaPolicyAdapter(ListingShadowAdapter):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.documents = {}
+        self.attachment_refusals = {}
+        self.attachment_ambiguities = {}
         self.robots_timeout_retries = 0
         self.transport_retries = 0
 
@@ -124,6 +184,8 @@ class KoreaPolicyAdapter(ListingShadowAdapter):
     def discover(self, window):
         self.robots_timeout_retries = 0
         self.transport_retries = 0
+        self.attachment_refusals = {}
+        self.attachment_ambiguities = {}
         return super().discover(window)
 
     def first_request(self, window):
@@ -187,28 +249,88 @@ class KoreaPolicyAdapter(ListingShadowAdapter):
         issuer = one(info.select('a.gotosite[href="/news/ministryNewsList.do?repCode=A00005"]'), "release issuer")
         if not issuer.get_text(strip=True).startswith(ISSUER):
             raise ValueError("release issuer changed")
-        links = {urljoin(url, a["href"]) for a in soup.select('a[href*="/common/download.do"]')
-                 if a.get_text(strip=True).lower().endswith(".hwpx")}
-        if len(links) != 1:
-            raise ValueError("exactly one published HWPX attachment required; other formats unmeasured")
-        document_url = links.pop()
-        parts = urlsplit(document_url)
-        query = parse_qs(parts.query)
-        if (parts.netloc != HOST or parts.scheme != "https" or parts.path != "/common/download.do" or
-                set(query) != {"fileId", "tblKey"} or query["tblKey"] != ["GMN"] or
-                len(query["fileId"]) != 1 or not query["fileId"][0].isdigit()):
-            raise ValueError("unexpected document link")
-        return title, published, document_url
+        labels, published_links = {}, {}
+        for a in soup.select('a[href*="/common/download.do"]'):
+            label = a.get_text(strip=True)
+            # The first anchor of each link carries its file name; a following
+            # generic "download" button for the same link is not a label.
+            published_links.setdefault(urljoin(url, a["href"]), label)
+            if label.lower().endswith(".hwpx"):
+                labels.setdefault(urljoin(url, a["href"]), label)
+        if not labels:
+            if not published_links:
+                # No download link at all may be lost markup: never a hold.
+                raise ValueError("exactly one published HWPX attachment required; other formats unmeasured")
+            # Every observed link must still meet the document contract. None
+            # is requested; no other format is read as a body.
+            for link in published_links:
+                document_link(link)
+            # A hold claims the page published zero HWPX files, so every link
+            # must name a recognised other format. An empty label (icon only),
+            # a generic button label, a size-suffixed or unknown file name may
+            # be an HWPX release in changed markup: fail loudly, never hold.
+            for label in published_links.values():
+                if label_format(label) not in RECOGNISED_NON_HWPX_FORMATS:
+                    raise ValueError("download link label names no recognised non-HWPX "
+                                     "format; HWPX absence unproven")
+            raise NoHwpxAttachment(title, published, published_links.items())
+        # Every published HWPX link must meet the document contract before
+        # anything else is decided; one invalid link refuses the release.
+        for link in labels:
+            document_link(link)
+        if len(labels) > 1:
+            raise MultipleHwpxAttachments(title, published, labels.items())
+        return title, published, next(iter(labels))
+
+    def titles_match(self, listed, collected):
+        # The portal detail heading can repeat ASCII spaces from the listing.
+        # Compare only; keep original titles and every other character intact.
+        return re.sub(r" {2,}", " ", listed) == re.sub(r" {2,}", " ", collected)
 
     def fetch(self, reference):
+        self.attachment_ambiguities.pop(reference.url, None)
         capture = super().fetch(reference)
         if capture.status == st.OK:
             try:
-                title, published, url = self.metadata(capture.body, reference.url)
                 hint = self.references[reference.url]
-                if title != hint["title"] or published != hint["date"]:
+                try:
+                    title, published, url = self.metadata(capture.body, reference.url)
+                except MultipleHwpxAttachments as ambiguous:
+                    # Held for owner review only when the captured page is the
+                    # listed release; a disagreeing page is an ordinary failure.
+                    if (not self.titles_match(hint["title"], ambiguous.title) or
+                            ambiguous.published != hint["date"]):
+                        raise ValueError("release metadata disagrees with listing")
+                    # No attachment is requested and no variant is chosen.
+                    self.attachment_ambiguities[reference.url] = {
+                        "reason": MULTIPLE_HWPX_ATTACHMENTS, "detail": str(ambiguous),
+                        "attachment_urls": [link for link, _ in ambiguous.attachments],
+                        "attachment_labels": [label for _, label in ambiguous.attachments]}
+                    raise
+                except NoHwpxAttachment as missing:
+                    # Same rule: held only when the captured page is the listed
+                    # release. No link is requested and no format is read.
+                    if (not self.titles_match(hint["title"], missing.title) or
+                            missing.published != hint["date"]):
+                        raise ValueError("release metadata disagrees with listing")
+                    self.attachment_ambiguities[reference.url] = {
+                        "reason": NO_HWPX_ATTACHMENT, "detail": str(missing),
+                        "observed_download_urls": [link for link, _ in missing.links],
+                        "observed_download_labels": [label for _, label in missing.links],
+                        "observed_download_formats": [label_format(label)
+                                                      for _, label in missing.links]}
+                    raise
+                if not self.titles_match(hint["title"], title) or published != hint["date"]:
                     raise ValueError("release metadata disagrees with listing")
-                payload = self._request(url, binary=True)
+                try:
+                    payload = self._request(url, binary=True)
+                except Refused as exc:
+                    # The release page is captured and agrees with the listing;
+                    # only its attachment request was refused. Record which
+                    # component failed. The runner alone decides what follows.
+                    self.attachment_refusals[reference.url] = dict(
+                        getattr(exc, "response_facts", {}), status=exc.status)
+                    raise
                 self.documents[reference.url] = (payload, dict(self.evidence[-1]))
             except (Refused, ValueError) as exc:
                 capture.status = exc.status if isinstance(exc, Refused) else st.EXTRACTION_FAILURE

@@ -24,6 +24,10 @@ on:
         description: "Collect permitted Government Office metadata and render; no other collection or models"
         type: boolean
         default: false
+      singapore_attended_pilot_identity:
+        description: "Attended Singapore MINDEF pilot ONLY: the single source identity to admit. Leave empty for every ordinary run."
+        type: string
+        default: ""
 
 concurrency:
   group: daily-update
@@ -31,6 +35,7 @@ concurrency:
 
 permissions:
   contents: write
+  actions: read # Authenticated, read-only qualification run/job evidence.
 
 jobs:
   update:
@@ -43,7 +48,7 @@ jobs:
       # checks out the tip of main at job-start time, not the trigger SHA.
       # This way a second queued run sees the state file written by the first.
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: main
           fetch-depth: 0        # Full history needed for the push-back step
@@ -111,7 +116,7 @@ jobs:
       # ── 3. Python setup ────────────────────────────────────────────────────
       - name: Set up Python 3.9
         if: steps.timecheck.outputs.should_run == 'true'
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.9'
           cache: 'pip'
@@ -137,10 +142,51 @@ jobs:
       # A stalled system APT mirror must not hold the daily-update
       # concurrency slot for hours (observed on 2026-10-07). This prerequisite
       # has to fail *before* migrations, collection, models and publication.
+      #
+      # Same command as PR offline checks, so the qualification identity
+      # (runner image major, Playwright version and Chromium revision) can
+      # match. No apt: `--with-deps` reached the Ubuntu mirror (stalled on
+      # 2026-10-07, DNS failure on 11 November) and installed native packages
+      # PR CI never had. ubuntu-24.04 supplies Chromium's runtime libraries;
+      # the launch check below proves it rather than presuming it. Production
+      # rendering does not drive a browser; tests and preflight checks do.
       - name: Install Playwright browser
         if: steps.timecheck.outputs.should_run == 'true'
         timeout-minutes: 15
-        run: playwright install chromium --with-deps
+        run: playwright install chromium
+
+      # Browser fixtures turn a launch failure into SkipTest. A missing shared
+      # library must instead stop the run here, before migrations, collection
+      # or spending, whether or not the suite is later reused.
+      - name: Verify Chromium launches
+        if: steps.timecheck.outputs.should_run == 'true'
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+
+          with sync_playwright() as pw:
+              browser = pw.chromium.launch()
+              print("chromium %s launched" % browser.version)
+              browser.close()
+          PY
+
+      - name: Measure qualification environment
+        id: qualification_environment
+        if: steps.timecheck.outputs.should_run == 'true'
+        run: python -m scripts.code_qualification environment --github-output "$GITHUB_OUTPUT"
+
+      # Uses HEAD from the actual checkout, not the queued trigger SHA. Missing
+      # API evidence or any mismatch selects the original full-suite fallback.
+      - name: Resolve trusted full qualification
+        id: qualification
+        if: steps.timecheck.outputs.should_run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUALIFICATION_ENVIRONMENT: ${{ steps.qualification_environment.outputs.digest }}
+          DAILY_WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: python -m scripts.code_qualification decide --github-output "$GITHUB_OUTPUT"
 
       # ── 4b. Apply and verify migrations BEFORE any collection ─────────────
       # pipeline.py's init_db() also applies migrations, but doing it here means
@@ -192,12 +238,13 @@ jobs:
           sed 's/^/  /' "${baseline}"
 
       # ── 4c. Offline test suite ────────────────────────────────────────────
-      # No network, no model calls, temporary databases only — the suite never
-      # touches the tracked pla_watch.db. Runs before collection so a broken
-      # build cannot scrape, spend, commit or deploy.
+      # Retained fail-closed fallback. Only authenticated full qualification of
+      # equivalent inputs/environment can omit this development suite. Runtime
+      # schema, preservation, reconciliation and publication gates still run.
       - name: Run offline test suite
-        if: steps.timecheck.outputs.should_run == 'true'
-        run: python -m unittest discover -s tests -t . -v
+        id: offline
+        if: steps.timecheck.outputs.should_run == 'true' && steps.qualification.outputs.reused != 'true'
+        run: python -m scripts.parallel_unittest -s tests -t . -v
 
       # Measures exactly one phase: the offline suite. Placed immediately after
       # it and BEFORE the reconciliation re-run, the pipeline and every commit
@@ -236,6 +283,17 @@ jobs:
           echo "Offline suite left the tracked database unchanged:"
           sed 's/^/  /' "${baseline}"
 
+      - name: Summarize qualification outcome
+        if: ${{ !cancelled() && steps.timecheck.outputs.should_run == 'true' }}
+        env:
+          REUSED: ${{ steps.qualification.outputs.reused }}
+          FALLBACK_OUTCOME: ${{ steps.offline.outcome }}
+        run: |
+          {
+            echo "Qualification reused: ${REUSED:-false}"
+            echo "Full offline suite outcome: ${FALLBACK_OUTCOME:-not reached}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       # Re-run just the reconciliation contract separately. Redundant with the
       # suite above by design: when this fails, the failure line names the
       # merge-driver contract rather than being one entry in a long list.
@@ -264,8 +322,12 @@ jobs:
           VIETNAM_SOURCE_USE_REVIEW_KEY: ${{ secrets.VIETNAM_SOURCE_USE_REVIEW_KEY }}
           VIETNAM_PRIVATE_PROVENANCE_TOKEN: ${{ secrets.VIETNAM_PRIVATE_PROVENANCE_TOKEN }}
         run: |
+          # The printed receipt is what the pipeline reports as this run's
+          # Vietnam run-result rows; the step itself still never fails Daily.
           status=0
-          python -m core.vietnam_daily_handoff --database pla_watch.db || status=$?
+          python -m core.vietnam_daily_handoff --database pla_watch.db \
+            > "$RUNNER_TEMP/vietnam-handoff.json" || status=$?
+          cat "$RUNNER_TEMP/vietnam-handoff.json"
           if [ "$status" -eq 2 ]; then
             echo "::notice title=Vietnam handoff held::No Vietnam records admitted this run; pla_watch.db unchanged."
           elif [ "$status" -ne 0 ]; then
@@ -299,12 +361,72 @@ jobs:
       # pipeline writes ONLY there, so no tracked file is dirty while the rebase
       # steps below run; step 8b appends that one record to the tracked history.
       - name: Fetch permitted shared Daily machine outputs
+        id: shared_daily_fetch
         if: steps.timecheck.outputs.should_run == 'true' && !inputs.vpcp_metadata_only && vars.IPR_PRIVATE_DAILY_ENABLED == 'true'
         env:
           IPR_PRIVATE_DAILY_ENABLED: ${{ vars.IPR_PRIVATE_DAILY_ENABLED }}
           GH_TOKEN: ${{ secrets.IPR_DAILY_OUTPUT_READ_TOKEN || secrets.IPR_PRIVATE_VAULT_READ_TOKEN }}
           IPR_DAILY_INTAKE_DIR: ${{ runner.temp }}/shared-daily-intake
+          # Singapore attended-pilot gate: empty for scheduled and ordinary manual runs.
+          IPR_SG_MINDEF_ATTENDED_PILOT_IDENTITY: ${{ github.event_name == 'workflow_dispatch' && inputs.singapore_attended_pilot_identity || '' }}
+          SG_MINDEF_LINKS_ENABLED: ${{ vars.SG_MINDEF_LINKS_ENABLED }}
+          JP_JCG_LINKS_ENABLED: ${{ vars.JP_JCG_LINKS_ENABLED }}
+          US_USCC_LINKS_ENABLED: ${{ vars.US_USCC_LINKS_ENABLED }}
+          CN_GLOBAL_TIMES_HANDOFF_ENABLED: ${{ vars.CN_GLOBAL_TIMES_HANDOFF_ENABLED }}
         run: python -m scripts.fetch_daily_machine_outputs
+
+      # Singapore MINDEF official-link parents: the private collector signs
+      # identity, official URL, date and hashes only (no title, text or media).
+      # A parent row is what a later machine explanation binds to; alone it
+      # shows nothing to readers. A refused or missing envelope leaves the
+      # database untouched and never blocks the other desks. Off until the
+      # owner sets SG_MINDEF_LINKS_ENABLED.
+      - name: Admit Singapore MINDEF official-link parents
+        if: >
+          steps.timecheck.outputs.should_run == 'true' &&
+          !inputs.vpcp_metadata_only &&
+          vars.IPR_PRIVATE_DAILY_ENABLED == 'true' &&
+          vars.SG_MINDEF_LINKS_ENABLED == 'true'
+        continue-on-error: true
+        env:
+          DAILY_SG_MINDEF_RELEASES_KEY: ${{ secrets.DAILY_SG_MINDEF_RELEASES_KEY }}
+        run: |
+          python scripts/singapore_mindef_links.py admit --database pla_watch.db \
+            --envelope "$RUNNER_TEMP/shared-daily-intake/sg_mindef_releases.links.json"
+
+      # Japan Coast Guard official-link parents, same link-scope contract:
+      # identity, official article URL, date and hashes only. The database
+      # CHECK admits only /e/topics_archive/article<N>.html pages. Off until
+      # the owner sets JP_JCG_LINKS_ENABLED.
+      - name: Admit Japan Coast Guard official-link parents
+        if: >
+          steps.timecheck.outputs.should_run == 'true' &&
+          !inputs.vpcp_metadata_only &&
+          vars.IPR_PRIVATE_DAILY_ENABLED == 'true' &&
+          vars.JP_JCG_LINKS_ENABLED == 'true'
+        continue-on-error: true
+        env:
+          DAILY_JP_JCG_PRESS_EN_KEY: ${{ secrets.DAILY_JP_JCG_PRESS_EN_KEY }}
+        run: |
+          python scripts/japan_jcg_links.py admit --database pla_watch.db \
+            --envelope "$RUNNER_TEMP/shared-daily-intake/jp_jcg_press_en.links.json"
+
+      # USCC press-release official-link parents, same link-scope contract:
+      # identity, canonical /press-releases/ URL, listing date and hashes only.
+      # Admission also requires the same identity, URL and date in the existing
+      # USCC listing-metadata lane. Off until the owner sets US_USCC_LINKS_ENABLED.
+      - name: Admit USCC press-release official-link parents
+        if: >
+          steps.timecheck.outputs.should_run == 'true' &&
+          !inputs.vpcp_metadata_only &&
+          vars.IPR_PRIVATE_DAILY_ENABLED == 'true' &&
+          vars.US_USCC_LINKS_ENABLED == 'true'
+        continue-on-error: true
+        env:
+          DAILY_US_USCC_PRESS_EN_KEY: ${{ secrets.DAILY_US_USCC_PRESS_EN_KEY }}
+        run: |
+          python scripts/uscc_press_links.py admit --database pla_watch.db \
+            --envelope "$RUNNER_TEMP/shared-daily-intake/us_uscc_press_en.links.json"
 
       # Same scheduled Daily, DB and publication writer. Bibliographic fields
       # only; no PDFs, original body, model call, per-record approval or secret.
@@ -315,20 +437,42 @@ jobs:
         run: |
           python -m scripts.collect_vietnam_government_documents --database pla_watch.db --gate-dir "$RUNNER_TEMP/vpcp-host-gate"
 
-      # Reuse the existing Japan collector and this Daily's SQLite/render/Pages
-      # writer. Both a recorded source policy and explicit owner activation are
-      # required. No model call, source fetch, new schedule or parallel publisher.
-      - name: Admit authorized Japan MOD news official links
+      # Make the existing Japan collector branch available to the pipeline. The
+      # admission itself runs inside "Run pipeline" as the jp_mod_news_ja
+      # governed admission, so its disposition is that source's run-result row
+      # (an unavailable branch is reported there as listing_failure), not this
+      # step's outcome. Both a recorded source policy and explicit owner
+      # activation are required there. No model call, source fetch, new
+      # schedule or parallel publisher.
+      - name: Fetch Japan MOD collector branch for governed admission
         if: steps.timecheck.outputs.should_run == 'true' && vars.JAPAN_MOD_OFFICIAL_LINKS_ENABLED == 'true'
         continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          JAPAN_MOD_OFFICIAL_LINKS_ENABLED: ${{ vars.JAPAN_MOD_OFFICIAL_LINKS_ENABLED }}
         run: |
           set -euo pipefail
           python -c 'from core.japan_mod_official_links import require_authorization; require_authorization()'
           git fetch --no-tags origin refs/heads/shadow/jp-mod:refs/remotes/origin/shadow/jp-mod
-          python -m scripts.admit_japan_mod_official_links
+
+      # Make the preserved USCC and Treasury official press-release listing
+      # histories available to the pipeline. The admissions themselves run
+      # inside "Run pipeline" as the uscc_press_official_metadata and
+      # us_treasury_press_official_metadata governed admissions under the
+      # owner's standing metadata-only approval of 2026-10-15, so each
+      # disposition is that source's run-result row (a clone that is missing
+      # here is reported there as listing_failure). This step reads two
+      # branches of this repository; nothing is fetched from a publisher.
+      - name: Clone preserved U.S. official-listing histories for governed admission
+        if: steps.timecheck.outputs.should_run == 'true' && !inputs.vpcp_metadata_only
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          remote="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
+          status=0
+          git clone --quiet --single-branch --branch shadow/uscc-press \
+            "$remote" "$RUNNER_TEMP/uscc-preserved-metadata" || status=$?
+          git clone --quiet --single-branch --branch shadow/us-treasury-press \
+            "$remote" "$RUNNER_TEMP/treasury-preserved-metadata" || status=$?
+          exit "$status"
 
       # Korean MND texts come only from the already verified, released source index.
       # Unset KOREA_DAILY_AUTOMATION_ENABLED disables admission and analysis.
@@ -339,14 +483,54 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           PLA_WATCH_DAILY_RUN_DATE: ${{ steps.timecheck.outputs.today_ny }}
           LLM_USAGE_RECORD_PATH: ${{ runner.temp }}/llm_usage_record.json
+          # Owner opt-in after review; 1 preserves existing serial behavior.
+          # Work remains within the existing 55-article (or configured) cap.
+          DAILY_ANALYSIS_WORKERS: ${{ vars.DAILY_ANALYSIS_WORKERS || '1' }}
+          # Empty variables inherit incumbents. Set only after model/source-use
+          # qualification; clear these overrides for an immediate rollback.
+          ANALYSIS_MODEL: ${{ vars.ANALYSIS_MODEL || 'claude-sonnet-4-6' }}
+          RELEVANCE_MODEL: ${{ vars.RELEVANCE_MODEL || 'claude-haiku-4-5-20251001' }}
+          TRANSLATION_MODEL: ${{ vars.TRANSLATION_MODEL }}
+          SUMMARY_MODEL: ${{ vars.SUMMARY_MODEL }}
+          CATEGORIZATION_MODEL: ${{ vars.CATEGORIZATION_MODEL }}
+          FALLBACK_MODEL: ${{ vars.FALLBACK_MODEL }}
           CHINA_TITLE_TRANSLATION_LIMIT: '20'
+          # Interim source-use hold: only the exact string "true" activates it.
+          IPR_CHINA_SOURCE_USE_HOLD: ${{ vars.IPR_CHINA_SOURCE_USE_HOLD }}
           KOREA_DAILY_AUTOMATION_ENABLED: ${{ vars.KOREA_DAILY_AUTOMATION_ENABLED }}
           KOREA_DAILY_PROCESSING_CAP: ${{ vars.KOREA_DAILY_PROCESSING_CAP || '4' }}
+          # Governed manual admissions run inside the pipeline so every manual
+          # source gets a run-result row. Each activation is a separate owner
+          # act; unset leaves that source reported as awaiting activation.
+          IPR_PRIVATE_DAILY_ENABLED: ${{ vars.IPR_PRIVATE_DAILY_ENABLED }}
           IPR_DAILY_INTAKE_DIR: ${{ runner.temp }}/shared-daily-intake
+          # Singapore attended-pilot gate: empty for scheduled and ordinary manual runs.
+          IPR_SG_MINDEF_ATTENDED_PILOT_IDENTITY: ${{ github.event_name == 'workflow_dispatch' && inputs.singapore_attended_pilot_identity || '' }}
+          JAPAN_MOD_OFFICIAL_LINKS_ENABLED: ${{ vars.JAPAN_MOD_OFFICIAL_LINKS_ENABLED }}
+          # JCG rollback switch: off, the pipeline reports the family inactive
+          # and admits no machine output (see DailySource.public_switch).
+          JP_JCG_LINKS_ENABLED: ${{ vars.JP_JCG_LINKS_ENABLED }}
+          # USCC rollback switch, same contract (off by default).
+          US_USCC_LINKS_ENABLED: ${{ vars.US_USCC_LINKS_ENABLED }}
+          GH_TOKEN: ${{ github.token }}
+          # Standing owner approval (2026-10-15): the pipeline admits the
+          # preserved USCC/Treasury listing metadata from these clones; an
+          # absent clone leaves that source reported, never failing the run.
+          IPR_USCC_SOURCE_CHECKOUT: ${{ runner.temp }}/uscc-preserved-metadata
+          IPR_US_TREASURY_SOURCE_CHECKOUT: ${{ runner.temp }}/treasury-preserved-metadata
           DAILY_PH_AFP_ARTICLES_KEY: ${{ secrets.DAILY_PH_AFP_ARTICLES_KEY }}
           DAILY_PH_NSC_OFFICIAL_STATEMENTS_KEY: ${{ secrets.DAILY_PH_NSC_OFFICIAL_STATEMENTS_KEY }}
           DAILY_ID_KEMHAN_NEWS_KEY: ${{ secrets.KEMHAN_BRIDGE_KEY }}
+          DAILY_SG_MINDEF_RELEASES_KEY: ${{ secrets.DAILY_SG_MINDEF_RELEASES_KEY }}
+          DAILY_JP_JCG_PRESS_EN_KEY: ${{ secrets.DAILY_JP_JCG_PRESS_EN_KEY }}
+          DAILY_US_USCC_PRESS_EN_KEY: ${{ secrets.DAILY_US_USCC_PRESS_EN_KEY }}
+          DAILY_GLOBAL_TIMES_MIL_KEY: ${{ secrets.DAILY_GLOBAL_TIMES_MIL_KEY }}
           VPCP_METADATA_ONLY: ${{ inputs.vpcp_metadata_only }}
+          # Vietnam's two steps above write pla_watch.db before this one; the
+          # pipeline reports what they recorded under the same activations.
+          VIETNAM_DAILY_HANDOFF_ENABLED: ${{ vars.VIETNAM_DAILY_HANDOFF_ENABLED }}
+          VIETNAM_VPCP_METADATA_ENABLED: ${{ vars.VIETNAM_VPCP_METADATA_ENABLED }}
+          IPR_VIETNAM_HANDOFF_RECEIPT: ${{ runner.temp }}/vietnam-handoff.json
         run: |
           if [ "$VPCP_METADATA_ONLY" = "true" ]; then
             unset PLA_WATCH_DAILY_RUN_DATE
@@ -362,6 +546,19 @@ jobs:
       - name: Validate rendered output
         if: steps.timecheck.outputs.should_run == 'true'
         run: python scripts/validate_output.py
+
+      # ── 5c. Page delivery budgets on the fresh render ─────────────────────
+      # Every route the pipeline just rendered, at its governed HTML+CSS/JS
+      # cap (scripts/verify_frontend_delivery.py). This used to be caught
+      # only by the offline suite reading the COMMITTED output, a day late and
+      # not at all when the suite is reused. A failure skips the commit,
+      # deploy and success marker (implicit success()); the persist step saves
+      # the database only, so the last good site stays live.
+      - name: Check page delivery budgets on the fresh render
+        if: steps.timecheck.outputs.should_run == 'true'
+        run: >-
+          python scripts/verify_frontend_delivery.py --root output
+          --receipt "${RUNNER_TEMP}/frontend-delivery.json"
 
       # ── 6a. Persist scraped articles even when the pipeline failed ────────
       # Collection and analysis are SEPARATE stages: pipeline.py stores scraped
@@ -532,6 +729,8 @@ jobs:
             if [ "${JAPAN_MOD_OFFICIAL_LINKS_ENABLED:-}" = 'true' ]; then
               python site/render.py
               python scripts/validate_output.py
+              python scripts/verify_frontend_delivery.py --root output \
+                --receipt "${RUNNER_TEMP}/frontend-delivery-rerender.json"
               python -m scripts.verify_japan_mod_official_links
               git add pla_watch.db output/
               if ! git diff --cached --quiet; then git commit --amend --no-edit; fi
@@ -561,10 +760,31 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin gh-pages
           vietnam_pages="$(mktemp -d "$RUNNER_TEMP/vietnam-pages.XXXXXX")"
-          git archive origin/gh-pages philippines.html indonesia.html vietnam.html | tar -x -C "$vietnam_pages"
+          deployed_routes=(philippines.html indonesia.html vietnam.html)
+          # The Indonesia desk lists only its newest links; the readback also
+          # requires the deployed full index (hub and every month page).
+          if [ -e output/indonesia-official-links.html ]; then
+            deployed_routes+=(indonesia-official-links.html indonesia-official-links)
+          fi
+          # Likewise the bounded Philippines desk and its full index.
+          if [ -e output/philippines-official-links.html ]; then
+            deployed_routes+=(philippines-official-links.html philippines-official-links)
+          fi
+          # And the bounded Vietnam desk and its full index.
+          if [ -e output/vietnam-official-links.html ]; then
+            deployed_routes+=(vietnam-official-links.html vietnam-official-links)
+          fi
+          git archive origin/gh-pages "${deployed_routes[@]}" | tar -x -C "$vietnam_pages"
           python -m scripts.verify_regional_source_index_readback --db pla_watch.db \
             --site-dir output --deployed-dir "$vietnam_pages" --require-desk vietnam
-          for attempt in 1 2 3; do
+          # Every Daily rewrites vietnam.html (the "Last full update" date), so
+          # the live bytes differ until the Pages build for THIS deploy has
+          # published. Recorded builds take 22-71 s (Actions pages/builds,
+          # 2026-10-24..30); the former three tries spanned ~22 s and failed
+          # run 40909324386 after a correct deploy. The exact-byte comparison
+          # is unchanged; only the bounded wait for propagation is longer
+          # (24 x 10 s, about 4 minutes), and exhausting it still fails the run.
+          for attempt in $(seq 1 24); do
             if python -m scripts.verify_regional_source_index_readback --db pla_watch.db \
               --site-dir output --require-desk vietnam --vietnam-https; then exit 0; fi
             sleep 10
@@ -577,11 +797,12 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin gh-pages
           python -m scripts.verify_japan_mod_official_links --pages-repo .
-          # Pages/CDN propagation is bounded. A mismatch fails the run and
-          # prevents the success marker; it never rewrites released records.
-          for attempt in 1 2 3; do
+          # The initial Pages deployment completed after the old three reads.
+          # Allow up to two minutes for the native build/CDN; every read still
+          # requires exact bytes. Exhaustion fails before the success marker.
+          for attempt in {1..12}; do
             if python -m scripts.verify_japan_mod_official_links --live; then exit 0; fi
-            sleep 10
+            if [ "$attempt" -lt 12 ]; then sleep 10; fi
           done
           exit 1
 
@@ -713,9 +934,17 @@ jobs:
         if: steps.timecheck.outputs.should_run == 'true'
         env:
           TODAY_NY: ${{ steps.timecheck.outputs.today_ny }}
+          SHARED_DAILY_FETCH_FAILURES: ${{ steps.shared_daily_fetch.outputs.failed_families }}
         run: |
           set -uo pipefail
           PROBLEMS=0
+
+          # Isolate source handoff failures during delivery, then notify here.
+          # Do not suppress the last-good DB/site or misreport a fetch as quiet.
+          if [ "${SHARED_DAILY_FETCH_FAILURES:-0}" != '0' ]; then
+            echo "::error title=Shared Daily handoff failed::${SHARED_DAILY_FETCH_FAILURES} source output fetch(es) failed; see the fetch step summary. Existing records were preserved."
+            PROBLEMS=$((PROBLEMS + 1))
+          fi
 
           # ── Billing: did pipeline.py record an account block today? ────────
           MARKER=".github/state/last_billing_failure_date.txt"
@@ -730,13 +959,10 @@ jobs:
             PROBLEMS=$((PROBLEMS + 1))
           fi
 
-          # ── Sources: has any non-inert source gone quiet? ──────────────────
-          # Writes its own annotations and step summary. The script keeps no
-          # exemption list: a source is inert only when its adapter declares
-          # IS_STUB or its desk manifest disables it, so acknowledging silence
-          # is an edit in the place that already governs the source.
+          # Source liveness checks both observation and governed-run freshness.
+          # The checker writes the individual findings and the step summary.
           if ! python scripts/check_source_liveness.py; then
-            echo "::error title=Source silent::A source has stopped producing articles. Fix the scraper; or, if the silence is expected, declare IS_STUB on its adapter or set enabled:false in its desk manifest."
+            echo "::error title=Source liveness::Check the source liveness findings for observation freshness, governed-run failures, or checker errors."
             PROBLEMS=$((PROBLEMS + 1))
           fi
 

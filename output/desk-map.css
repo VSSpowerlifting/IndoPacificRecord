@@ -1,125 +1,187 @@
-/* Phase 4A: the geographic directory is a light paper chart, not a dark hero.
-   The corpus/registry supplies every claim; coordinates only locate seats.
-   No extra script, fabricated country fill, or new shadow token. */
-[data-route='desks.html'] .page-head{padding-block:24px 65px;min-height:0;margin-bottom:24px}
-[data-route='desks.html'] .page-head::after{background-image:url('assets/material/chart-shelf.svg');inset:auto -22px 0 auto;width:45%;height:70px;background-size:850px auto;background-position:center 54%}
-.deskmap{--dm-sea:#e2ebe9;--dm-land:#f8f7f2;--dm-edge:#a5b4b1;--dm-on:#1f4757;--dm-quiet:#b7ccd3;--dm-quiet-edge:#4f7480;--dm-ink:#1d2d31;--dm-paper:#fbfaf6;margin:0 0 3rem}
-.deskmap-controls{margin-bottom:16px}
-.deskmap-controls[hidden],.deskmap-context-entry[hidden],.deskmap-context-default[hidden]{display:none}
-.deskmap-selectors{display:flex;flex-wrap:wrap;gap:8px}
-.deskmap-selectors button{font:600 14px/1.4 var(--sans);padding:10px 16px;min-height:44px;border:1px solid var(--rule-strong);background:var(--surface);color:var(--ink);cursor:pointer;border-radius:30px}
-.deskmap-selectors button[aria-pressed=true]{background:var(--band);color:var(--band-ink);border-color:var(--band)}
-.deskmap-selectors button:hover{border-color:var(--accent)}
-.deskmap-selection{font:14px/1.65 var(--sans);color:var(--ink-2);min-height:36px;margin:10px 0;max-width:none}
-.deskmap-stage{display:block;position:relative;background:transparent;border:0;margin:0}
-.deskmap-chart{position:relative;display:block;background:var(--dm-sea);padding:0;min-width:0}
-.deskmap-svg{display:block;border:1px solid var(--rule);overflow:hidden;width:100%;height:auto}
-.dm-sea{fill:var(--dm-sea)}.dm-graticule{stroke:#176c6c;stroke-opacity:.13;stroke-width:.6px}
-.dm-land{fill:var(--dm-land);stroke:var(--dm-edge);stroke-width:.6px}.dm-borders{stroke:#c3ccc9;stroke-width:.5px}
-.dm-scale{display:inline}.dm-scale text{fill:#617b79;font:19px var(--sans)}
-.dm-country use{fill:var(--dm-land);stroke:var(--dm-edge);stroke-width:.7px}
-.dm-country.is-live use,.dm-country.is-collecting use{fill:var(--dm-on);stroke:#142e38;stroke-width:.8px}
-.dm-country.is-shadow use,.dm-country.is-quiet use{fill:var(--dm-quiet);stroke:var(--dm-quiet-edge);stroke-width:.9px;stroke-dasharray:3 2}
-.dm-country.is-selected use{stroke:var(--accent);stroke-width:2px}
-.dm-anchor{pointer-events:auto;cursor:pointer}
-.dm-country{cursor:pointer}
-.dm-dot{transform:scale(11);fill:var(--dm-on);stroke:var(--dm-land);stroke-width:1.6px}
-.dm-anchor.is-quiet .dm-dot,.dm-anchor.is-blocked .dm-dot{fill:var(--dm-land);stroke:var(--dm-on);stroke-width:1.6px}
-.dm-ring{fill:none;stroke:var(--accent);stroke-width:2px;vector-effect:non-scaling-stroke;opacity:0}
-.dm-anchor.is-selected .dm-ring{opacity:1}.dm-anchor.is-selected .dm-dot{transform:scale(13)}
-.dm-hit{fill:transparent;stroke:none}
-.dm-label{display:block;font:600 33px var(--sans);fill:var(--dm-ink);stroke:var(--dm-land);stroke-width:9px;paint-order:stroke;pointer-events:none}
-.dm-ocean{font:400 italic 48px var(--display);fill:#829e99;letter-spacing:1px;pointer-events:none;transform:translate(130px,-135px)}
-.dm-leader{stroke:var(--dm-on);stroke-width:1px;opacity:.6;fill:none;vector-effect:non-scaling-stroke}
-.dm-leader.is-quiet{stroke:var(--dm-quiet-edge);stroke-dasharray:4 3}
-.dm-leader--wide,.dm-leader--mid{display:none}
-.deskmap-register{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:20px 0}
-.deskmap-plate{position:relative;left:auto;top:auto;transform:none;width:auto;min-width:0;background:var(--dm-paper);border:1px solid var(--rule);border-top:3px solid var(--dm-on);border-radius:2px;padding:16px 16px 12px}
-.deskmap-plate.is-shadow,.deskmap-plate.is-quiet{border-top:3px dashed var(--dm-quiet-edge)}
-.deskmap-plate.is-blocked{border-top:3px solid #93621d}
-.deskmap-plate.is-selected{outline:2px solid var(--accent);outline-offset:2px}
-/* Unplaced public desks sit outside the map figure; give their paper/flag
-   tokens local values rather than relying on inherited .deskmap variables. */
-.deskmap-plate.is-unplaced{--dm-paper:#fbfaf6;--dm-on:#1f4757;margin:18px 0;max-width:22rem}
-.deskmap-flag-tab{position:absolute;top:-12px;left:14px;display:inline-flex;line-height:0;padding:2px;background:var(--dm-paper);border:1px solid var(--rule-strong);border-radius:2px}
-.deskmap-flag-tab:empty{display:none}
-.deskmap-flag-tab .rl-flag{display:block;width:22px;height:16.5px;border:0;vertical-align:initial}
-.deskmap-plate .card-meta{margin:2px 0 8px 33px;font-size:12px}
-.deskmap-plate h2.plain{font:400 25px/1.13 var(--display);margin:6px 0 8px}
-.deskmap-stats{margin:9px 0 12px}
-.deskmap-stats>div{display:flex;align-items:baseline;justify-content:space-between;gap:8px;border-top:1px solid var(--rule);padding:5px 0}
-.deskmap-stats dt{font:12px/1.5 var(--sans);color:var(--ink-2);text-transform:none;letter-spacing:0}
-.deskmap-stats dd{font:600 13px/1.5 var(--sans);margin:0;text-align:right}
-.deskmap-seat{font:13px/1.55 var(--sans);margin:0;color:var(--ink-2)}
-.deskmap-seat span{font-size:12px}
-.deskmap-enter{margin:5px 0 0;font-size:13px}.deskmap-enter a{min-height:44px;display:inline-flex;align-items:center}
-.deskmap-selected-label{font:600 12px/1.6 var(--sans);color:var(--accent-ink)}
-.deskmap-chart-note{font:12px/1.6 var(--sans);color:var(--ink-2);margin:10px 0}
-.deskmap-context{padding:20px 24px;background:var(--surface);border:1px solid var(--rule);font:14px/1.7 var(--sans)}
-.deskmap-context p{max-width:70ch;margin:0 0 10px}
-.deskmap-context .deskmap-context-title{font:400 30px/1.2 var(--display);color:var(--ink)}
-.deskmap-context a{min-height:44px;display:inline-flex;align-items:center;color:var(--accent-ink)}
-.deskmap-key{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:16px 0;font:13px/1.6 var(--sans)}
-.deskmap-key-item{display:inline-flex;align-items:center;gap:7px}
-.deskmap-key-swatch{width:18px;height:12px;background:var(--dm-on);flex:none}
-.deskmap-key-swatch.is-quiet{background:var(--dm-quiet);outline:1px dashed var(--dm-quiet-edge);outline-offset:-1px}
-.deskmap-key-swatch.is-seat{position:relative;background:var(--dm-land);border:1px solid var(--dm-edge)}
-.deskmap-key-swatch.is-seat::after{content:"";position:absolute;left:5px;top:2px;width:6px;height:6px;border:1.5px solid var(--dm-on);border-radius:50%}
-.deskmap-key-note{width:100%;max-width:95ch}
-.deskmap-plate a:focus-visible,.deskmap-context a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-/* Seven mapped desks (plus Indonesia as a status-only entry) exceed the 2026
-   five-desk study's plate capacity. Keep all plates visible in a register at
-   ordinary desktop/tablet widths instead of overlapping map labels. Geographic
-   anchors remain at their verified seats; P4A collision probe gates expansion. */
-@media(min-width:1480px){
- .deskmap-stage{margin:11rem 0 6rem}
- .deskmap-register{position:absolute;inset:0;display:block;pointer-events:none;margin:0;z-index:2}
- .deskmap-plate{position:absolute!important;left:var(--wl)!important;top:var(--wt)!important;transform:translate(var(--wtx),var(--wty))!important;width:14.4rem;pointer-events:auto}
- .dm-leader--wide{display:inline}
- .deskmap-plate.is-selected{z-index:3}
+/* The desk index (desks.html): the regional atlas beside the page's opening,
+   then one ruled row per desk, collecting desks first. Name, state, seat and
+   counts at left; the desk's newest record as parallel text at right. The
+   class names on the rows are kept because guards and citations address
+   them. The atlas (2026-11-17) is one waterlined Natural Earth drawing in its
+   day palette (assets/geo/atlas.svg, scripts/build_atlas.py) cropped by
+   the inline size and position; each seat is an HTML link placed in percent. */
+.desk-count{font:400 var(--step-meta)/1.5 var(--sans);color:var(--muted);margin:.9rem 0 0}
+.desks-tally{display:flex;flex-wrap:wrap;gap:.3rem 2rem;margin:1.1rem 0 0;padding:0}
+.desks-tally div{display:flex;align-items:baseline;gap:.45rem}
+.desks-tally dt{font-size:var(--step-meta);color:var(--muted)}
+.desks-tally dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums lining-nums}
+.desks-group{display:flex;align-items:baseline;justify-content:space-between;gap:1rem;margin:2.6rem 0 0;padding:1rem 0 .9rem;border-top:0;border-bottom:2px solid var(--rule-hard);font:400 clamp(1.625rem,1.35rem + 1vw,2.125rem)/1.1 var(--display)}
+.desks-group:first-child{margin-top:.4rem}
+.desks-group span{font:600 var(--step-meta)/1 var(--sans);color:var(--muted);font-variant-numeric:tabular-nums lining-nums}
+.deskmap-register>.desk{display:grid;position:relative;grid-template-columns:minmax(0,min(17rem,40%)) minmax(0,1fr);gap:.6rem 2.2rem;padding:1.3rem 0 1.4rem;border-bottom:1px solid var(--rule);scroll-margin-top:1rem}
+.deskmap-register .desk h3{margin:0;padding:0;border:0;font:400 2rem/1.05 var(--display)}
+.deskmap-register .desk h3 a{display:inline-flex;align-items:center;min-height:40px;color:var(--ink);text-decoration:none}
+.deskmap-register .desk h3 a:hover{text-decoration:underline;text-decoration-thickness:1px}
+.deskmap-marks{display:flex;flex-wrap:wrap;gap:.2rem .9rem;margin:.5rem 0 0;font-size:var(--step-meta)}
+.desk-pub{color:var(--editorial-ink);font-weight:600}
+.deskmap-stats{margin:.55rem 0 0;padding:0;font-size:var(--step-meta)}
+.deskmap-stats div{display:flex;gap:.45rem;align-items:baseline}
+.deskmap-stats dt{color:var(--muted)}
+.deskmap-stats dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums lining-nums}
+.desks-latest{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);column-gap:1.6rem;align-content:start}
+.desks-latest>*{grid-column:1/-1;margin:0}
+.desks-latest .desks-label{font-size:.8125rem;font-weight:600;color:var(--muted);margin:0 0 .4rem}
+.desks-latest .desks-title{grid-column:1;font:600 1.0625rem/1.36 var(--serif);max-width:44ch}
+.desks-latest .desks-title[lang]{font-weight:400}
+.desks-title[lang^=zh]{font-family:var(--zh-serif)}.desks-title[lang^=ja]{font-family:var(--ja-serif)}.desks-title[lang^=ko]{font-family:var(--ko-serif)}
+.desks-title a{color:var(--ink);text-decoration:none}
+.desks-title a:hover{text-decoration:underline;text-decoration-thickness:1px}
+.desks-latest .original{grid-column:2;grid-row:2/span 2;padding-left:1.3rem;border-left:1px solid var(--rule);font-size:1.0625rem;line-height:1.5;overflow-wrap:anywhere}
+.desks-latest .meta{grid-column:1;margin-top:.35rem;font-size:.8125rem}
+.desks-none{max-width:56ch}
+.desks-latest .deskmap-enter{margin-top:.5rem}
+.deskmap-enter a,.desks-none a{display:inline-flex;align-items:center;min-height:40px;max-width:100%}
+.deskmap-enter a{font:600 var(--step-meta)/1.3 var(--sans)}
+.desks-seat{margin:.35rem 0 0;font-size:var(--step-meta);color:var(--muted)}
+.desks-seat a{margin-left:.35rem;font-weight:600}
+.deskmap-register>.desk::before{
+  content:"";position:absolute;inset-block:1.3rem 1.4rem;inset-inline-start:-.65rem;
+  width:3px;background:var(--accent);transform:scaleY(0);transform-origin:top;
+  pointer-events:none
 }
-@media(min-width:760px) and (max-width:1479.98px){.deskmap-register{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:1099px){.dm-label{font-size:31px}.dm-ocean{font-size:40px;transform:translate(90px,-90px)}}
-@media(max-width:899px){.deskmap-register{grid-template-columns:repeat(2,minmax(0,1fr))}.dm-label{display:none}}
-@media(max-width:599px){
- [data-route='desks.html'] .page-head::after{width:100%;height:44px;background-size:700px auto}
- .deskmap-register{grid-template-columns:minmax(0,1fr);gap:18px}
- .deskmap-selectors button{padding:10px 12px;font-size:13px}
- .dm-scale{display:none}.dm-ocean{display:none}.dm-label{display:none}
- .dm-dot{transform:scale(15)}.dm-hit{r:120px}
- .deskmap-context{padding:16px}.deskmap-context .deskmap-context-title{font-size:26px}
+.deskmap-register>.desk:target::before{transform:scaleY(1)}
+[data-surface] .desks-head{display:grid;grid-template-columns:minmax(0,1fr);column-gap:3.2rem}
+.atlas{margin:1.8rem 0 0;container-type:inline-size}
+.atlas-map{position:relative;width:100%;aspect-ratio:var(--atlas-ratio)}
+/* Keep the drawing separate from its links so the links can reflow below it. */
+.atlas-map::before{content:"";position:absolute;inset:0;background:var(--accent-tint) url(assets/geo/atlas.svg) var(--crop-at)/var(--crop-size) no-repeat;outline:1px solid var(--rule);outline-offset:-1px;pointer-events:none}
+.atlas-seats{list-style:none;margin:0;padding:0}
+/* A label is cut out of the drawing: the name and place stand on a plate of
+   paper and the mark on a disc of it so the chart leaves each label legible. */
+.seat{position:absolute;left:var(--x,auto);top:var(--y);display:flex;align-items:center;min-height:40px;transform:translate(-20px,-50%);color:var(--ink);text-decoration:none;font:400 .8125rem/1.15 var(--sans)}
+.seat-text{display:block;color:var(--ink-2);padding:.22em .45em .28em;border-radius:3px;background:color-mix(in srgb,var(--paper) 90%,transparent)}
+.seat-text b{display:block;font-weight:600;font-size:.9375rem;color:var(--ink)}
+.seat:hover b{text-decoration:underline;text-decoration-thickness:1px}
+.seat:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.seat--left{flex-direction:row-reverse;text-align:right;transform:translate(calc(-100% + 20px),-50%)}
+.seat--below{flex-direction:column;text-align:center;transform:translate(-50%,-20px)}
+.seat--edge{right:0;padding-right:.4rem;transform:translateY(-50%);text-align:right}
+.seat--edge .seat-text{max-width:9.5rem}
+.seat--edge .seat-text::after{content:" →"}
+.seat .seat-mark{position:relative;width:40px;height:40px;font-size:1.125rem;background:radial-gradient(circle,var(--paper) 11px,transparent 12px)}
+.seat-mark{display:inline-grid;place-items:center;flex:none;color:var(--ink);line-height:1}
+.seat-mark::before{content:"◐"}
+.seat-mark--live{color:var(--positive)}.seat-mark--live::before{content:"■";font-size:.85em}
+.seat-mark--access_blocked{color:var(--warning)}.seat-mark--access_blocked::before{content:"▣"}
+.seat-mark--research::before{content:"◻"}.seat-mark--planned::before{content:"▫"}.seat-mark--paused::before{content:"□"}
+/* The ring answers a pointer or the keyboard; it never moves on its own. */
+.seat .seat-mark::after{content:"";position:absolute;inset:5px;border:1px solid currentColor;border-radius:50%;opacity:0;transform:scale(.78);pointer-events:none}
+.seat:is(:hover,:focus-visible) .seat-mark::after{opacity:.9;transform:none}
+.atlas-grat span{position:absolute;padding:.2em .35em;border-radius:3px;background:color-mix(in srgb,var(--paper) 90%,transparent);font:400 .6875rem/1 var(--sans);color:var(--muted);pointer-events:none}
+.g-lon{bottom:.35rem;transform:translateX(-50%)}
+.g-lat{left:.4rem;transform:translateY(-50%)}
+.atlas figcaption{margin:.7rem 0 0;font:400 .8125rem/1.5 var(--sans);color:var(--muted);max-width:68ch}
+.atlas figcaption p{margin:0 0 .35rem}
+.atlas-key{display:flex;flex-wrap:wrap;gap:.2rem 1.4rem;color:var(--ink)}
+.atlas-key .seat-mark{margin-right:.2rem}
+/* One compact navigation rail belongs to the atlas, not to a second data
+   directory. The detailed, citable desk register stays below unchanged. */
+.desk-jump{min-width:0;margin:1.6rem 0 0}
+.desk-jump h2{margin:0 0 .55rem;font:400 clamp(1.5rem,1.25rem + .85vw,1.875rem)/1.15 var(--display)}
+.desk-jump-list{list-style:none;margin:0;padding:0}
+.desk-jump-list li{border-top:1px solid var(--rule)}
+.desk-jump-list li:last-child{border-bottom:1px solid var(--rule)}
+.desk-jump-list a{display:grid;grid-template-columns:1.5rem minmax(0,1fr) 1rem;gap:.65rem;align-items:center;min-height:48px;padding:.42rem .35rem;color:var(--ink);text-decoration:none}
+.desk-jump-list a:hover,.desk-jump-list a:focus-visible{background:var(--accent-tint)}
+.desk-jump-list a:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.desk-jump-mark{width:1.5rem;height:1.5rem}
+.desk-jump-copy{min-width:0}
+.desk-jump-name{display:block;font:600 .9375rem/1.3 var(--sans)}
+.desk-jump-detail{display:block;font:400 .75rem/1.35 var(--sans);color:var(--muted);overflow-wrap:anywhere}
+.desk-jump-arrow{justify-self:end;color:var(--muted);font:400 1rem/1 var(--sans)}
+@media(min-width:1140px){
+  [data-surface] .desks-head{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);grid-template-rows:auto auto auto auto minmax(0,1fr);column-gap:clamp(1.6rem,4vw,3.2rem)}
+  .desks-head>*{grid-column:1}
+  .desks-head>.atlas{grid-column:2;grid-row:1/span 5;margin:.4rem 0 0}
+  .desks-head>.desk-jump{grid-column:1;grid-row:5;align-self:end}
 }
-/* Selection and hover are paired: every mouse cue also works with focus and
-   keyboard selection, with no new JS. */
-.deskmap:has([data-desk]:is(:hover,:focus-within)) .dm-leader{opacity:.35}
-.deskmap:has([data-desk]:is(:hover,:focus-within)) .dm-leader.is-selected{opacity:1}
-@media(prefers-reduced-motion:no-preference){
- .deskmap-selectors button{transition:background-color 180ms var(--ease-rule),border-color 180ms var(--ease-rule)}
- .deskmap-plate{transition:background-color 180ms var(--ease-rule)}
+@media(min-width:680px) and (max-width:1139px){
+  .desk-jump-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:1.25rem}
+  .desk-jump-list li:nth-last-child(2){border-bottom:1px solid var(--rule)}
 }
-@media(forced-colors:active){
- .deskmap-chart{background:Canvas}.dm-sea,.dm-land,.dm-country use{fill:Canvas;stroke:CanvasText}
- .dm-graticule,.dm-borders{stroke:CanvasText}.dm-label,.dm-scale text{fill:CanvasText;stroke:Canvas;stroke-width:4px}
- .dm-dot{fill:CanvasText;stroke:Canvas}.dm-ocean{fill:CanvasText}
- /* SVG hit circles are deliberately transparent at every contrast setting.
-    Otherwise Chromium repaints their 120-unit mobile tap targets as Highlight
-    blue discs, obscuring the actual coastlines. Keep their click area. */
- .dm-hit{fill:transparent;stroke:none;forced-color-adjust:none}
- /* Match the higher-specificity status fills in forced colours; otherwise
-    live/quiet national shapes collapse into system Highlight blobs. */
- .dm-country.is-live use,.dm-country.is-quiet use{fill:Canvas;stroke:CanvasText}
- .dm-country.is-live use{stroke-width:1.7px;stroke-dasharray:none}
- .dm-country.is-quiet use{stroke-width:1px;stroke-dasharray:4 3}
- .dm-country.is-selected use{fill:Canvas;stroke:Highlight;stroke-width:2px}
- .deskmap-plate{box-shadow:none;border:1px solid CanvasText;border-top:3px solid CanvasText}
- .deskmap-plate.is-selected{outline-color:Highlight}
- .deskmap-selectors button{background:ButtonFace;color:ButtonText;border-color:ButtonText}
- .deskmap-selectors button[aria-pressed=true]{background:ButtonFace;color:ButtonText;border-color:Highlight;outline:3px solid Highlight;outline-offset:0}
- .deskmap-key-swatch{forced-color-adjust:none}
+/* Both navigation surfaces share an order, computed from atlas.seats followed
+   by atlas.outside. Pointing at a desk in either one highlights its match in the other. The matching works without scripts. */
+.desks-head:has(.desk-jump-list li:nth-child(1) a:is(:hover,:focus-visible)) .atlas-seats li:nth-child(1) b{text-decoration:underline;text-decoration-thickness:2px}
+.desks-head:has(.desk-jump-list li:nth-child(1) a:is(:hover,:focus-visible)) .atlas-seats li:nth-child(1) .seat-mark::after{opacity:.9;transform:none}
+.desks-head:has(.atlas-seats li:nth-child(1) a:is(:hover,:focus-visible)) .desk-jump-list li:nth-child(1) a{background:var(--accent-tint)}
+.desks-head:has(.desk-jump-list li:nth-child(2) a:is(:hover,:focus-visible)) .atlas-seats li:nth-child(2) b{text-decoration:underline;text-decoration-thickness:2px}
+.desks-head:has(.desk-jump-list li:nth-child(2) a:is(:hover,:focus-visible)) .atlas-seats li:nth-child(2) .seat-mark::after{opacity:.9;transform:none}
+.desks-head:has(.atlas-seats li:nth-child(2) a:is(:hover,:focus-visible)) .desk-jump-list li:nth-child(2) a{background:var(--accent-tint)}
+.desks-head:has(.desk-jump-list li:nth-child(3) a:is(:hover,:focus-visible)) .atlas-seats li:nth-child(3) b{text-decoration:underline;text-decoration-thickness:2px}
+.desks-head:has(.desk-jump-list li:nth-child(3) a:is(:hover,:focus-visible)) .atlas-seats li:nth-child(3) .seat-mark::after{opacity:.9;transform:none}
+.desks-head:has(.atlas-seats li:nth-child(3) a:is(:hover,:focus-visible)) .desk-jump-list li:nth-child(3) a{background:var(--accent-tint)}
+.desks-head:has(.desk-jump-list li:nth-child(4) a:is(:hover,:focus-visible)) .atlas-seats li:nth-child(4) b{text-decoration:underline;text-decoration-thickness:2px}
+.desks-head:has(.desk-jump-list li:nth-child(4) a:is(:hover,:focus-visible)) .atlas-seats li:nth-child(4) .seat-mark::after{opacity:.9;transform:none}
+.desks-head:has(.atlas-seats li:nth-child(4) a:is(:hover,:focus-visible)) .desk-jump-list li:nth-child(4) a{background:var(--accent-tint)}
+.desks-head:has(.desk-jump-list li:nth-child(5) a:is(:hover,:focus-visible)) .atlas-seats li:nth-child(5) b{text-decoration:underline;text-decoration-thickness:2px}
+.desks-head:has(.desk-jump-list li:nth-child(5) a:is(:hover,:focus-visible)) .atlas-seats li:nth-child(5) .seat-mark::after{opacity:.9;transform:none}
+.desks-head:has(.atlas-seats li:nth-child(5) a:is(:hover,:focus-visible)) .desk-jump-list li:nth-child(5) a{background:var(--accent-tint)}
+.desks-head:has(.desk-jump-list li:nth-child(6) a:is(:hover,:focus-visible)) .atlas-seats li:nth-child(6) b{text-decoration:underline;text-decoration-thickness:2px}
+.desks-head:has(.desk-jump-list li:nth-child(6) a:is(:hover,:focus-visible)) .atlas-seats li:nth-child(6) .seat-mark::after{opacity:.9;transform:none}
+.desks-head:has(.atlas-seats li:nth-child(6) a:is(:hover,:focus-visible)) .desk-jump-list li:nth-child(6) a{background:var(--accent-tint)}
+.desks-head:has(.desk-jump-list li:nth-child(7) a:is(:hover,:focus-visible)) .atlas-seats li:nth-child(7) b{text-decoration:underline;text-decoration-thickness:2px}
+.desks-head:has(.desk-jump-list li:nth-child(7) a:is(:hover,:focus-visible)) .atlas-seats li:nth-child(7) .seat-mark::after{opacity:.9;transform:none}
+.desks-head:has(.atlas-seats li:nth-child(7) a:is(:hover,:focus-visible)) .desk-jump-list li:nth-child(7) a{background:var(--accent-tint)}
+.desks-head:has(.desk-jump-list li:nth-child(8) a:is(:hover,:focus-visible)) .atlas-seats li:nth-child(8) b{text-decoration:underline;text-decoration-thickness:2px}
+.desks-head:has(.desk-jump-list li:nth-child(8) a:is(:hover,:focus-visible)) .atlas-seats li:nth-child(8) .seat-mark::after{opacity:.9;transform:none}
+.desks-head:has(.atlas-seats li:nth-child(8) a:is(:hover,:focus-visible)) .desk-jump-list li:nth-child(8) a{background:var(--accent-tint)}
+/* In rem, so enlarged text also takes the compact labels. */
+@container (max-width:34rem){
+  .seat{font-size:.75rem}.seat-text b{font-size:.8125rem}
+  .seat--n-left{flex-direction:row-reverse;text-align:right;transform:translate(calc(-100% + 20px),-50%)}
+  .seat--n-right{flex-direction:row;text-align:left;transform:translate(-20px,-50%)}
+  .seat--n-below{flex-direction:column;text-align:center;transform:translate(-50%,-20px)}
+  .seat-place{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .atlas-grat{display:none}
 }
-@media print{
- .deskmap-controls{display:none}
- .deskmap-stage{margin:0}.deskmap-register{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));position:static;pointer-events:auto}
- .deskmap-plate{position:relative!important;left:auto!important;top:auto!important;transform:none!important;box-shadow:none;width:auto}
- .dm-leader{display:none}.deskmap-chart{background:none}
+/* The same links reflow below the drawing when there is too little room
+   to keep the seat targets apart, including with enlarged text. */
+@container (max-width:20rem){
+  .atlas-map{aspect-ratio:auto}
+  .atlas-map::before{position:relative;display:block;aspect-ratio:var(--atlas-ratio)}
+  .atlas-seats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(8.5rem,100%),1fr));border-top:1px solid var(--rule);gap:.25rem}
+  .atlas-seats .seat{position:relative;inset:auto;transform:none;flex-direction:row;text-align:left}
+  .atlas-seats .seat-text{padding-inline:0;min-width:0;overflow-wrap:anywhere}
+  .atlas-seats .seat--edge .seat-mark{order:-1}
+  .seat--edge .seat-text::after{display:none}
+}
+@media screen and (prefers-reduced-motion:no-preference) and (scripting:enabled) {
+  .atlas-seats .seat-mark::after{transition:opacity var(--dur-fast) var(--ease-rule),transform var(--dur-fast) var(--ease-rule)}
+  .desk-jump-arrow{transition:transform var(--dur-fast) var(--ease-rule)}
+  .desk-jump-list a:is(:hover,:focus-visible) .desk-jump-arrow{transform:translateY(2px)}
+  .deskmap-register>.desk::before{transition:transform var(--dur-base) var(--ease-rule)}
+}
+@media (forced-colors:active) {
+  .atlas-map{aspect-ratio:auto}
+  .atlas-map::before,.atlas-grat{display:none}
+  .atlas-seats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(8.5rem,100%),1fr));border-top:1px solid var(--rule);gap:.25rem}
+  .atlas-seats .seat{position:relative;inset:auto;transform:none;flex-direction:row;text-align:left}
+  .atlas-seats .seat-text{padding-inline:0;min-width:0;overflow-wrap:anywhere}
+  .atlas-seats .seat--edge .seat-mark{order:-1}
+  .seat--edge .seat-text::after{display:none}
+  .seat-text b{color:LinkText}
+  .seat-text,.atlas-grat span,.seat .seat-mark{background:none}
+}
+.desks-section{margin:3rem 0 0}
+.desks-section>h2{margin:0 0 .8rem;padding:1rem 0 0;border-top:2px solid var(--rule-hard);font:400 clamp(1.625rem,1.35rem + 1vw,2.125rem)/1.1 var(--display)}
+.scope-register{margin:0;padding:0}
+.scope-entry{display:grid;grid-template-columns:minmax(0,17rem) minmax(0,1fr);gap:.4rem 2.2rem;padding:1.1rem 0;border-top:1px solid var(--rule);scroll-margin-top:1rem}
+.scope-entry dt{display:flex;flex-direction:column;gap:.3rem;font:600 1.0625rem/1.35 var(--serif)}
+.scope-entry dt .desk-state,.scope-entry dt .desk-pub{font:400 var(--step-meta)/1.4 var(--sans)}
+.scope-entry dt .desk-pub{font-weight:600}
+.scope-entry dd{margin:0;max-width:68ch}
+.scope-entry dd p{margin:0 0 .5rem}
+.scope-entry .blocking{color:var(--ink-2);font-size:.9375rem}
+.desk-more{margin:3rem 0 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.desk-more>summary{cursor:pointer;padding:.75rem 0;font:600 .9375rem/1.4 var(--sans)}
+.desk-more[open]{padding-bottom:1rem}
+@media(max-width:720px){
+  .deskmap-register>.desk,.scope-entry,.desks-latest{grid-template-columns:minmax(0,1fr)}
+  .deskmap-register .desk h3{font-size:1.75rem}
+  .desks-latest .original{grid-column:1;grid-row:auto;margin-top:.45rem;padding-left:.85rem;border-left-width:2px}
 }

@@ -284,9 +284,13 @@ class HistoricalBriefShellTests(unittest.TestCase):
         by_kind = {}
         for ctx, page, soup in self.posts:
             figure = soup.select_one("figure[data-article-media]")
-            by_kind.setdefault(figure["data-article-media"] if figure else "preserved",
+            # A head with no admitted image is text-led: the drawn Editorial
+            # plate is no longer rendered, so such an issue has no hero figure.
+            held = soup.select_one("section.brief-hero figure")
+            by_kind.setdefault(figure["data-article-media"] if figure
+                               else "preserved" if held else "text-led",
                                (ctx, page))
-        self.assertEqual(set(by_kind), {"photograph", "signal-veil", "plate", "preserved"})
+        self.assertEqual(set(by_kind), {"photograph", "signal-veil", "preserved", "text-led"})
         for kind in ("photograph", "signal-veil"):
             ctx, page = by_kind[kind]
             self.assertFalse(self._guard_fails(ctx, page))
@@ -357,14 +361,19 @@ class HistoricalBriefShellTests(unittest.TestCase):
         from scripts.historical_brief_render import _site_definition
         newest_ctx, _, newest = self.posts[-1]
         nav = [a["href"] for a in newest.select(".historical-issue-nav a")]
-        self.assertEqual(nav, [self.posts[-2][0]["date"] + ".html",
-                               "../../briefs/maritime-cooperation-2026.html"])
+        # Maritime Cooperation (No. 15) is withheld whole; the first published
+        # Brief that follows the newest issue is the next in sequence.
+        first_published = "../../briefs/what-is-being-built-in-laos.html"
+        self.assertEqual(nav, [self.posts[-2][0]["date"] + ".html", first_published])
+        self.assertNotIn("maritime-cooperation-2026", " ".join(nav))
         self.assertEqual(newest.select_one('.historical-issue-nav a[rel="next"]')["href"],
                          self.bridge_href(newest_ctx))
         # The brief's own previous link, from the collection the site builds.
         collection = load_collection(_site_definition().load_editions(ROOT),
                                      load_registry(), briefs_dir=ROOT / "briefs")
-        previous = adjacent_items(collection, "maritime-cooperation-2026")["previous"]
+        self.assertNotIn("maritime-cooperation-2026",
+                         [b["slug"] for b in collection.briefs])
+        previous = adjacent_items(collection, "what-is-being-built-in-laos")["previous"]
         self.assertEqual(previous["href"], "../the-pla-watch/posts/%s.html" % newest_ctx["date"])
         self.assertEqual(previous["number"], newest_ctx["issue_number"])
         # Every earlier issue keeps its own sidecar neighbours; none gains a brief.
@@ -488,6 +497,10 @@ class HistoricalBriefBrowserTests(unittest.TestCase):
         page.keyboard.press('Tab')
         self.assertEqual(page.evaluate('document.activeElement.className'), 'skip')
         page.keyboard.press('Enter')
+        # The fragment navigation commits asynchronously; wait for it rather
+        # than read the URL in the same tick. A skip link that never moves the
+        # page still fails here, by timeout.
+        page.wait_for_url('**/*#main', timeout=10000)
         self.assertTrue(page.url.endswith('#main'))
         page.keyboard.press('Tab')
         self.assertTrue(page.evaluate('document.activeElement.closest("main")!==null'))

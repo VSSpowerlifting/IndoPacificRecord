@@ -1,6 +1,7 @@
 """Standing-scope synthetic MND metadata checks. No publisher, live DB or HWPX."""
 import copy
 import hashlib
+import re
 import sqlite3
 import tempfile
 import unittest
@@ -51,6 +52,30 @@ def packet(ids=None):
                                  else None), **pins
         ))
     return result
+
+
+def korea_index_markers(site):
+    """Auto-official rows across the Korea hub and month pages."""
+    from core import official_link_index as link_index
+    hub = site / link_index.hub_route("korea")
+    pages = ([hub] + sorted((site / link_index.month_dir("korea")).glob("*.html"))
+             if hub.exists() else [])
+    return "".join(p.read_text(encoding="utf-8") for p in pages).count(
+        'data-korea-auto-official-link=')
+
+
+def korea_index_identities(site):
+    """Auto-official identities in full-index order: month pages newest first.
+
+    The month pages partition every indexed row in the renderer's canonical
+    newest-first order, so their concatenation is the order the desk page's
+    bounded list must take its prefix from.
+    """
+    from core import official_link_index as link_index
+    pages = sorted((site / link_index.month_dir("korea")).glob("*.html"),
+                   reverse=True)
+    return [ident for p in pages for ident in re.findall(
+        r'data-korea-auto-official-link="([^"]+)"', p.read_text(encoding="utf-8"))]
 
 
 class KoreaStandingLinkAdmissionTests(unittest.TestCase):
@@ -183,12 +208,40 @@ class KoreaStandingLinkAdmissionTests(unittest.TestCase):
         page = (target / "korea.html").read_text(encoding="utf-8")
         self.assertEqual(page.count('data-korea-public-link='), 5)
         self.assertEqual(page.count('data-korea-additional-link='), 9)
+        from core import official_link_index as link_index
         self.assertEqual(
-            page.count('data-korea-auto-official-link=') -
-            baseline_page.count('data-korea-auto-official-link='),
+            korea_index_markers(target) - korea_index_markers(baseline),
             len(self.packet["records"]),
-            "new admitted metadata must add links to the real rendered baseline")
-        self.assertIn("MND official press release 156799905", page)
+            "new admitted metadata must add links to the real rendered index")
+        self.assertEqual(
+            page.count('data-korea-auto-official-link='),
+            min(korea_index_markers(target), link_index.DESK_LINK_LIMIT))
+        self.assertEqual(
+            baseline_page.count('data-korea-auto-official-link='),
+            min(korea_index_markers(baseline), link_index.DESK_LINK_LIMIT))
+        # The desk lists exactly the newest DESK_LINK_LIMIT indexed rows, in
+        # index order. Whether a synthetic row dated 2026-10-15 is among them
+        # depends on how many real links are newer, so its own rendering is
+        # checked where it must always appear: the full index month page.
+        indexed = korea_index_identities(target)
+        listed = re.findall(r'data-korea-auto-official-link="([^"]+)"', page)
+        self.assertEqual(listed, indexed[:link_index.DESK_LINK_LIMIT])
+        month = (target / link_index.month_route("korea", "2026-10")).read_text(
+            encoding="utf-8")
+        for record in self.packet["records"]:
+            identity = record["source_identity"]
+            article_id = identity.rsplit(":", 1)[1]
+            with self.subTest(identity=identity):
+                self.assertEqual(indexed.count(identity), 1)
+                marker = 'data-korea-auto-official-link="%s"' % identity
+                self.assertEqual(month.count(marker), 1)
+                self.assertIn(admission.PREFIX + article_id, month)
+                self.assertIn("MND official press release " + article_id, month)
+                if identity in listed:
+                    self.assertEqual(page.count(marker), 1)
+                    self.assertIn("MND official press release " + article_id, page)
+                else:
+                    self.assertNotIn(marker, page)
         self.assertIn("Portal posted:", page)
         for forbidden in ("summary_english", "text_original", "source_git_commit",
                           "original_title_sha256", "original_hwpx_sha256"):

@@ -2,6 +2,7 @@
 import copy
 import hashlib
 import json
+import re
 import sqlite3
 import subprocess
 import tempfile
@@ -15,6 +16,30 @@ from migrations.versions import (
 )
 
 KEY = "fictional-test-key-only-" + "x" * 40
+
+
+def korea_index_markers(site):
+    """Auto-official rows across the Korea hub and month pages."""
+    from core import official_link_index as link_index
+    hub = site / link_index.hub_route("korea")
+    pages = ([hub] + sorted((site / link_index.month_dir("korea")).glob("*.html"))
+             if hub.exists() else [])
+    return "".join(p.read_text(encoding="utf-8") for p in pages).count(
+        'data-korea-auto-official-link=')
+
+
+def korea_index_identities(site):
+    """Auto-official identities in full-index order: month pages newest first.
+
+    The month pages partition every indexed row in the renderer's canonical
+    newest-first order, so their concatenation is the order the desk page's
+    bounded list must take its prefix from.
+    """
+    from core import official_link_index as link_index
+    pages = sorted((site / link_index.month_dir("korea")).glob("*.html"),
+                   reverse=True)
+    return [ident for p in pages for ident in re.findall(
+        r'data-korea-auto-official-link="([^"]+)"', p.read_text(encoding="utf-8"))]
 
 
 class DAPACollectionDateTests(unittest.TestCase):
@@ -315,12 +340,36 @@ class DAPASyntheticVaultRoundTrip(unittest.TestCase):
                           snapshot=preview.snapshot_from_corpus(temp_db),
                           site_origin="https://indopacificrecord.org")
             second = (published / "korea.html").read_text(encoding="utf-8")
+            from core import official_link_index as link_index
+            self.assertEqual(korea_index_markers(published),
+                             korea_index_markers(baseline) + 2)
             self.assertEqual(second.count("data-korea-auto-official-link="),
-                             first.count("data-korea-auto-official-link=") + 2)
-            self.assertIn('data-korea-auto-official-link="korea-dapa-policy:156785998"', second)
-            self.assertIn('data-korea-auto-official-link="korea-dapa-policy:156785999"', second)
-            self.assertIn(b.URL_PREFIX + "156785999", second)
-            self.assertIn("DAPA official press release 156785999", second)
+                             min(korea_index_markers(published), link_index.DESK_LINK_LIMIT))
+            self.assertEqual(first.count("data-korea-auto-official-link="),
+                             min(korea_index_markers(baseline), link_index.DESK_LINK_LIMIT))
+            # The desk lists exactly the newest DESK_LINK_LIMIT indexed rows,
+            # in index order. Whether the synthetic rows dated 2026-10-18 are
+            # among them depends on how many real links are newer, so their
+            # rendering is checked where it must always appear: the month page.
+            indexed = korea_index_identities(published)
+            listed = re.findall(r'data-korea-auto-official-link="([^"]+)"', second)
+            self.assertEqual(listed, indexed[:link_index.DESK_LINK_LIMIT])
+            month = (published / link_index.month_route("korea", "2026-10")).read_text(
+                encoding="utf-8")
+            for article_id in ("156785998", "156785999"):
+                identity = "korea-dapa-policy:" + article_id
+                marker = 'data-korea-auto-official-link="%s"' % identity
+                with self.subTest(identity=identity):
+                    self.assertEqual(indexed.count(identity), 1)
+                    self.assertEqual(month.count(marker), 1)
+                    self.assertIn(b.URL_PREFIX + article_id, month)
+                    self.assertIn("DAPA official press release " + article_id, month)
+                    if identity in listed:
+                        self.assertEqual(second.count(marker), 1)
+                        self.assertIn(b.URL_PREFIX + article_id, second)
+                        self.assertIn("DAPA official press release " + article_id, second)
+                    else:
+                        self.assertNotIn(marker, second)
             listed = load_live_korea_official_links(temp_db)
             self.assertEqual(sum(row["source_identity"] ==
                                  "korea-dapa-policy:156785999" for row in listed), 1)

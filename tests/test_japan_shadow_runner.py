@@ -129,9 +129,18 @@ class TestIsolation(RunnerCase):
                        adapter=make_adapter(ALL_FEEDS))
 
     def test_it_writes_only_inside_the_state_directory(self):
-        before = {p for p in ROOT.rglob("*") if ".git" not in p.parts}
+        # Interpreter bytecode caches are excluded: the offline suite runs
+        # four worker processes against the same checkout, and any of them
+        # may write scripts/__pycache__/*.pyc while this snapshot is open
+        # (Daily 46589551875: japan_jcg_links.cpython-39.pyc). Those files
+        # are written by Python's import system, not by the runner. Every
+        # other path in the repository is still compared exactly.
+        def tree():
+            return {p for p in ROOT.rglob("*")
+                    if ".git" not in p.parts and "__pycache__" not in p.parts}
+        before = tree()
         self.go()
-        after = {p for p in ROOT.rglob("*") if ".git" not in p.parts}
+        after = tree()
         self.assertEqual(before, after,
                          "the runner created or removed a path in the repo")
 
@@ -176,9 +185,18 @@ class TestIsolation(RunnerCase):
         finally:
             probe.unlink()
 
-    def test_the_manifest_is_not_under_desks(self):
-        self.assertFalse((ROOT / "desks" / "japan").exists())
+    def test_the_shadow_manifest_stays_separate_from_the_production_registration(self):
+        """The shadow runner reads shadow/jp_mod. The production manifest under
+        desks/japan registers one manual source for governed link admission
+        and must never carry the shadow adapter or the site-update feed."""
         self.assertTrue((ROOT / "shadow" / "jp_mod" / "manifest.json").exists())
+        production = json.loads((ROOT / "desks" / "japan" / "manifest.json")
+                                .read_text("utf-8"))
+        self.assertEqual([s["slug"] for s in production["sources"]], ["jp_mod_news_ja", "jp_jcg_press_en"])
+        for source in production["sources"]:
+            self.assertEqual(source["access_method"], "manual")
+            self.assertNotIn("adapter", source)
+        self.assertFalse(production["desk"]["active"])
 
     def test_the_japan_source_is_enabled_only_in_shadow(self):
         m = json.loads((ROOT / "shadow" / "jp_mod" / "manifest.json")
@@ -191,7 +209,7 @@ class TestIsolation(RunnerCase):
         self.assertEqual(japan["status"], "shadow")
         self.assertTrue(japan["public"])
         self.assertFalse(japan["has_production_records"])
-        self.assertEqual(japan["manifest"], "shadow/jp_mod/manifest.json")
+        self.assertEqual(japan["manifest"], "desks/japan/manifest.json")
 
 
 # ------------------------------------------------------------------- counters

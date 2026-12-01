@@ -119,9 +119,14 @@ class TestNoPageDescribesItselfAsUnpublished(BuildCase):
         self.assertGreater(len(self.pages), len(index["records"]))
         from core.daily_machine_records import load as load_machine_records
         machine = {Path(r["record_path"]).stem for r in load_machine_records(TRACKED_DB)}
+        from core.brief_collection import load_collection
+        from core.cited_source_records import resolve
+        from core.desk_registry import load_registry
+        briefs = load_collection([], load_registry(), briefs_dir=REPO_ROOT / "briefs")
+        cited = {Path(r["record_path"]).stem for r in resolve(briefs)[0]}
         self.assertEqual(
             {p.stem for p in self.out.glob("record/*.html")},
-            {str(row[0]) for row in index["records"]} | machine,
+            {str(row[0]) for row in index["records"]} | machine | cited,
             "missing, extra or retired record page in public chrome scan",
         )
 
@@ -180,15 +185,13 @@ class TestThePredecessorIsHistoryNotIdentity(BuildCase):
                     offenders.append(str(page.relative_to(self.out)))
         self.assertEqual(offenders, [])
 
-    def test_the_predecessor_may_still_be_named_as_history(self):
-        """
-        The inverse guard. Scrubbing the predecessor everywhere would be its
-        own falsehood: the weekly series really was published under that name,
-        and the legacy-series page has to say so.
-        """
+    def test_historical_citations_remain_without_active_predecessor_branding(self):
         series = (self.out / "pla-watch.html").read_text("utf-8")
-        self.assertIn("China Mil Watch", series)
-
+        visible_intro = series.split('<details class="ed-cite')[0]
+        self.assertIn("Earlier Briefs", visible_intro)
+        self.assertNotIn("China Mil Watch", visible_intro)
+        self.assertIn("The PLA Watch, No.", series)
+        self.assertIn('id="cite-edition-', series)
 
 class TestQuotedSourceTextIsNotPoliced(BuildCase):
     """

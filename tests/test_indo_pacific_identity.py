@@ -40,6 +40,12 @@ import generate_preview as gp                                    # noqa: E402
 
 TRACKED_DB = REPO_ROOT / "pla_watch.db"
 
+
+def _index_desks() -> tuple:
+    """The desks the renderer gives an official-link hub and month pages."""
+    from core import official_link_index
+    return official_link_index.INDEX_DESKS
+
 #: The candidate's public identity, as owner-directed.
 TITLE = "Indo-Pacific Record"
 TAGLINE = ("Official defense and security texts, preserved as published and "
@@ -140,6 +146,22 @@ class TestTheMastheadIsTheNewIdentity(IdentityCase):
                                "and source-linked research, with findings, counterevidence and revision history.")
             elif name == "team.html":
                 description = "Meet the team behind Indo-Pacific Record's source-grounded defense and security research."
+            elif re.match(r"(%s)-official-links(\.html|/\d{4}-\d{2}\.html)\Z"
+                          % "|".join(map(re.escape, _index_desks())), name):
+                # Official-link index pages (2026-11-21) describe their own
+                # scope: the hub, or one month of admitted metadata records.
+                # The desks are the renderer's own INDEX_DESKS, so a desk that
+                # gains an index is held to the same exact description.
+                from core import official_link_index as link_index
+                slug = name.split("-official-links", 1)[0]
+                registry = json.loads((REPO_ROOT / "desks/registry.json").read_text(encoding="utf-8"))
+                desk_name = next(d["name"] for d in registry["desks"] if d["slug"] == slug)
+                if name.endswith("-official-links.html"):
+                    description = ("Every admitted %s official-link metadata record, grouped by "
+                                   "month of its official date." % desk_name)
+                else:
+                    description = ("Admitted %s official-link metadata records dated %s."
+                                   % (desk_name, link_index.month_label(Path(name).stem)))
             elif name.startswith("authors/"):
                 from core.staff_directory import load_staff
                 member = next(p for p in load_staff(REPO_ROOT / "site/preview/staff.json") if p["route"] == name)
@@ -196,12 +218,13 @@ class TestTheMastheadIsTheNewIdentity(IdentityCase):
         nav = self.page("index.html").split('aria-label="Primary"', 1)[1]
         nav = nav.split("</nav>", 1)[0]
         labels = re.findall(r">([A-Za-z ]+)</a>", nav)
-        # Grouped by what a reader is doing (2026-09-27): reading (Records,
-        # Analysis), the collection (Desks, Sources, Coverage) and the method
-        # (Methodology, About). "Records" is the destination formerly labelled
-        # "Atlas"; its address is unchanged.
-        self.assertEqual(labels, ["Records", "Analysis", "Desks", "Sources",
-                                  "Coverage", "Methodology", "Team", "About"])
+        # Simplified 2026-11-13 (reader polish): the two reading destinations
+        # (Records, Briefs), the collection (Desks) and the method
+        # (Methodology, About). Sources and Coverage are reached from
+        # Methodology; Team from About. "Briefs" is the destination formerly
+        # labelled "Analysis"; its address (analysis.html) is unchanged.
+        self.assertEqual(labels, ["Records", "Briefs", "Desks", "Methodology",
+                                  "About"])
 
 
 class TestRetiredNamesStayRetired(IdentityCase):
@@ -230,17 +253,14 @@ class TestRetiredNamesStayRetired(IdentityCase):
                     name, ARCHIVAL_PAGES,
                     "%s names the predecessor outside archival context" % name)
 
-    def test_the_predecessor_is_named_where_the_change_is_explained(self):
-        """
-        The other half of the rule. A rebrand that never mentions what it
-        replaced leaves a reader unable to connect a citation to its source.
-        """
+    def test_active_pages_use_a_single_current_publication_identity(self):
         about = self.page("about.html")
-        self.assertIn(PREDECESSOR, about)
-        self.assertIn("The umbrella name changed because the scope did", about)
         series = self.page("pla-watch.html")
-        self.assertIn(PREDECESSOR, series)
-        self.assertIn(PREDECESSOR_SERIES, series)
+        self.assertNotIn(PREDECESSOR, about)
+        self.assertNotIn("The umbrella name changed", about)
+        self.assertIn("Earlier Briefs", series)
+        self.assertIn("Indo-Pacific Record Briefs", series)
+        self.assertNotIn(PREDECESSOR, series.split('<details class="ed-cite')[0])
 
     def test_the_predecessor_is_never_described_as_the_current_product(self):
         for name, html in self.pages().items():
@@ -252,21 +272,15 @@ class TestRetiredNamesStayRetired(IdentityCase):
                               "Welcome to %s" % PREDECESSOR):
                     self.assertNotIn(claim, flat)
 
-    def test_the_pla_watch_series_page_is_an_archive(self):
-        """
-        Until 2026-09-23 this asserted the opposite: that the series continued
-        and was "not a discontinued one". DECISION_LOG 2026-09-23 ruled that no
-        new issue is published as The PLA Watch, so the page now presents its
-        existing issues, with their attribution, as an archive.
-        """
+    def test_the_pla_watch_series_page_is_a_quiet_compatibility_archive(self):
         html = re.sub(r"\s+", " ", self.page("pla-watch.html"))
         self.assertNotIn("not a discontinued one", html)
         self.assertNotIn("The series continues", html)
-        # 2026-09-30: no longer a second archive; the issues are earlier Briefs.
         self.assertNotIn("This page is an archive of those issues", html)
-        self.assertIn("is now part of Indo-Pacific Record Briefs", html)
-        self.assertIn("preserved as published", html)
-
+        self.assertIn("Earlier Briefs", html)
+        self.assertIn("Original editions and citations", html)
+        self.assertIn("the-pla-watch/archive.html", html)
+        self.assertIn("The PLA Watch, No.", html)  # original issue citations
 
 class TestTheGuardIsNotARepositoryWideStringBan(unittest.TestCase):
     """

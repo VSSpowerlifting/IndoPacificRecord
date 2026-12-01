@@ -6,6 +6,7 @@ Actual hash-pinned private PDF acceptance is a separate local receipt.
 import copy
 import hashlib
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,6 +22,7 @@ from core import vietnam_source_use as su
 from core import vietnam_corpus_bridge as bridge
 from tests.test_vietnam_government_documents import metadata
 from tests.test_vietnam_daily_pipeline import clone_schema,PROMOTED,grant
+from tests.rendered_text import assert_rendered
 from migrations.versions import m0019_vpcp_article_provenance as migration
 NOW='2026-10-23T23:00:00Z'
 
@@ -374,6 +376,17 @@ class SharedBridge(unittest.TestCase):
                 rendered_db=Path(tmp)/'render.db'
                 shutil.copyfile(Path(__file__).resolve().parents[1]/'pla_watch.db',rendered_db)
                 public=sqlite3.connect(rendered_db,isolation_level=None);migration.up(public)
+                # The desk lists the newest twenty published Vietnam records.
+                # Isolate the synthetic record from genuine published ones in
+                # this scratch copy only, as the SG and JCG delivery tests do,
+                # so newer real records cannot push it off vietnam.html. The
+                # synthetic subject is deliberately topic-free, so it has no
+                # public reference; keep the genuine records that do, so the
+                # desk's machine-explanation link is still exercised.
+                linked={r[0] for r in public.execute('SELECT p.article_id FROM vietnam_article_provenance p JOIN regional_official_source_links r ON r.source_family=p.source_family AND r.source_identity=p.source_identity')}
+                real=[r[0] for r in public.execute('SELECT article_id FROM vietnam_article_provenance') if r[0] not in linked]
+                public.executemany('DELETE FROM vietnam_article_provenance WHERE article_id=?',[(i,) for i in real])
+                public.executemany('DELETE FROM articles WHERE id=?',[(i,) for i in real])
                 # Replay the same fixture metadata into this scratch copy only.
                 admit(public,[(m,capture)],source_sha='c'*40,run_id='synthetic',observed_utc=NOW)
                 outcome,article_id,error=bridge._insert(public,VPCP,record,article['row'],article['provenance'])
@@ -386,10 +399,39 @@ class SharedBridge(unittest.TestCase):
                 self.assertNotIn('id="record-translation"',html)
                 self.assertNotIn(version['text_original'],html)
                 desk_html=(Path(tmp)/'rendered/vietnam.html').read_text()
+                published=gp.vietnam_published_rows(gp.load_corpus(rendered_db)['corpus'])
+                self.assertEqual({r['id'] for r in published},linked|{article_id})
                 self.assertIn('data-vietnam-published-records',desk_html)
-                self.assertIn('record/%s.html'%article_id,desk_html)
-                self.assertIn(reading['title_english'],desk_html)
-                self.assertIn('Read the published English machine explanation',desk_html)
+                # The desk lists only the five newest published records and the five
+                # newest admitted links (#1124); the full index month pages carry every
+                # admitted row once. An explanation link sits on its source row wherever
+                # that row renders: the desk for the newest rows, the month page always.
+                listed=[r['id'] for r in published[:5]]
+                if article_id in listed:
+                    self.assertIn('record/%s.html'%article_id,desk_html)
+                    assert_rendered(self,reading['title_english'],desk_html)
+                else:
+                    self.assertEqual(len(listed),5)
+                    self.assertNotIn('record/%s.html'%article_id,desk_html)
+                # A published record with an admitted public reference gets exactly one
+                # link from that reference to its explanation, on each page it lists.
+                explained={r['vietnam']['source_identity']:r['record_path'] for r in published}
+                month_html=''.join(p.read_text() for p in sorted((Path(tmp)/'rendered/vietnam-official-links').glob('*.html')))
+                self.assertNotIn(version['text_original'],month_html)
+                month_refs=re.findall(r'data-regional-official-source-id="([^"]+)"',month_html)
+                self.assertNotIn(record['source_identity'],month_refs)
+                month_shown=[i for i in month_refs if i in explained]
+                self.assertTrue(month_shown)
+                self.assertEqual(month_html.count('Read the published English machine explanation'),len(month_shown))
+                for ident in month_shown:
+                    self.assertIn('<a href="../%s">Read the published English machine explanation</a>'%explained[ident],month_html)
+                refs=re.findall(r'data-regional-official-source-id="([^"]+)"',desk_html)
+                self.assertNotIn(record['source_identity'],refs)
+                self.assertTrue(set(refs)<=set(month_refs))
+                shown=[i for i in refs if i in explained]
+                self.assertEqual(desk_html.count('Read the published English machine explanation'),len(shown))
+                for ident in shown:
+                    self.assertIn('<a href="%s">Read the published English machine explanation</a>'%explained[ident],desk_html)
                 self.assertNotIn('the document text has not been read or analyzed',desk_html)
                 self.assertNotIn('IPR has not downloaded, verified or translated them',desk_html)
                 self.assertNotIn(version['text_original'],desk_html)
@@ -510,6 +552,26 @@ class ImmutableCustody(unittest.TestCase):
                     receipt['conclusion']='success'
                     with patch.dict(os.environ,{'VIETNAM_PRIVATE_BRIDGE_KEY':'wrong-fixture-key-000000000000000000'}):
                         with self.assertRaisesRegex(ValueError,'mac_invalid'):custody.prepare(repo,commit,api=api)
+
+
+class IndependentCollectionCustody(unittest.TestCase):
+    def test_failed_sibling_requires_healthy_pinned_vpcp_receipt_and_readback(self):
+        from core import vietnam_document_custody as custody
+        receipt={'conclusion':'failure','head_sha':'b'*40,'event':'schedule'}
+        cycle={'schema':'ipr-vietnam-vpcp-private-cycle/1','source_family':VPCP,
+               'run_attempt':'123-1','workflow_commit':'b'*40,'event':'schedule',
+               'status':'quiet','collector_exit_status':0,'public_release_authorized':False}
+        jobs={'total_count':1,'jobs':[{'steps':[{'name':'Collect permitted Government Office originals',
+                                              'conclusion':'success'}]}]}
+        api=SimpleNamespace(get=lambda path:jobs)
+        with patch('scripts.attest_vietnam_run_state.encoded_content',return_value=cycle):
+            self.assertTrue(custody.completed_collection(receipt,api=api,run='123',attempt='1',commit='a'*40))
+            for bad in ({'status':'failed'},{'status':'held_source'},{'collector_exit_status':2},
+                        {'workflow_commit':'c'*40},{'source_family':'vn_mps_foreign_affairs_vi'}):
+                with patch('scripts.attest_vietnam_run_state.encoded_content',return_value=dict(cycle,**bad)):
+                    self.assertFalse(custody.completed_collection(receipt,api=api,run='123',attempt='1',commit='a'*40))
+            jobs['jobs'][0]['steps'][0]['conclusion']='failure'
+            self.assertFalse(custody.completed_collection(receipt,api=api,run='123',attempt='1',commit='a'*40))
 
 
 class DecisionIsolation(unittest.TestCase):

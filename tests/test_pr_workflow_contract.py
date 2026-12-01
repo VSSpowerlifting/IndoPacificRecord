@@ -382,16 +382,17 @@ class TestTrigger(unittest.TestCase):
             sorted(types),
             sorted(["opened", "synchronize", "reopened", "ready_for_review"]))
 
-    def test_it_has_no_other_trigger(self):
+    def test_only_pr_review_and_trusted_main_push_can_trigger(self):
         """
         `pull_request_target` would run the base branch's workflow definition
         in the base repository's context, where a token and secrets can be
-        available; the rest would make this workflow run outside review.
+        available. The sole additional trigger qualifies reviewed main with
+        the same read-only, secret-free job and no production operations.
         """
         triggers = load_workflow()["on"]
-        self.assertEqual(set(triggers), {"pull_request"},
-                         "only a pull_request trigger is permitted here")
-        for forbidden in ("push", "schedule", "workflow_dispatch",
+        self.assertEqual(set(triggers), {"pull_request", "push"})
+        self.assertEqual(triggers["push"], {"branches": ["main"]})
+        for forbidden in ("schedule", "workflow_dispatch",
                           "pull_request_target", "workflow_run",
                           "repository_dispatch", "release"):
             self.assertNotIn(forbidden, triggers)
@@ -403,15 +404,17 @@ class TestDraftScheduling(unittest.TestCase):
     def test_draft_guard_is_at_job_level(self):
         self.assertEqual(
             load_workflow()["jobs"]["offline-checks"]["if"],
-            "${{ github.event.pull_request.draft == false }}")
+            "${{ github.event_name == 'push' || github.event.pull_request.draft == false }}")
 
     def scheduled(self, action, draft):
         doc = load_workflow()
         # Evaluate the pinned, single boolean comparison, not a second copy
         # of the scheduling policy. GitHub supplies draft as a JSON boolean.
         expression = doc["jobs"]["offline-checks"]["if"]
-        self.assertEqual(expression, "${{ github.event.pull_request.draft == false }}")
-        comparison = expression.removeprefix("${{ ").removesuffix(" }}")
+        self.assertEqual(expression, "${{ github.event_name == 'push' || github.event.pull_request.draft == false }}")
+        # These are PR events; only the PR clause applies. The separate main
+        # push clause is exercised by the trigger and qualification contracts.
+        comparison = expression.split(" || ")[1].removesuffix(" }}")
         expected = comparison.split(" == ")[1]
         return (action in doc["on"]["pull_request"]["types"]
                 and str(draft).lower() == expected)
@@ -443,8 +446,12 @@ class TestDraftScheduling(unittest.TestCase):
                          "${{ steps.scope.outputs.mode == 'full' }}")
         self.assertEqual(steps["Run focused timeline presentation contracts"]["if"],
                          "${{ steps.scope.outputs.mode == 'focused' }}")
+        self.assertEqual(steps["Run editorial Brief contracts"]["if"],
+                         "${{ steps.scope.outputs.mode == 'editorial' }}")
+        self.assertEqual(steps["Render isolated output for validation"]["if"],
+                         steps["Validate rendered output"]["if"])
         self.assertEqual(steps["Validate rendered output"]["if"],
-                         "${{ steps.scope.outputs.mode != 'docs' }}")
+                         "${{ steps.scope.outputs.mode == 'full' || steps.scope.outputs.mode == 'focused' || steps.scope.outputs.mode == 'editorial' }}")
         self.assertEqual(steps["Install Chromium for the browser-backed tests"]["if"],
                          "${{ steps.scope.outputs.browser == 'true' }}")
         self.assertEqual(steps["Verify Chromium launches"]["if"],
@@ -469,7 +476,7 @@ class TestChangeRiskScope(unittest.TestCase):
         self.assertEqual(steps["Assert the tracked database and output are unchanged"]["if"],
                          "${{ !cancelled() && steps.baseline.outcome == 'success' }}")
         self.assertEqual(steps["Install dependencies"]["if"],
-                         "${{ steps.scope.outputs.mode != 'docs' }}")
+                         "${{ steps.scope.outputs.mode == 'full' || steps.scope.outputs.mode == 'focused' || steps.scope.outputs.mode == 'editorial' }}")
 
 
 class TestPermissions(unittest.TestCase):
@@ -518,7 +525,8 @@ class TestPermissions(unittest.TestCase):
 class TestItRunsTheRealChecks(unittest.TestCase):
     """The commands must be the repository's own, not weakened variants."""
 
-    OFFLINE_SUITE = "python -m unittest discover -s tests -t . -v"
+    OFFLINE_SUITE = "python -m scripts.parallel_unittest -s tests -t . -v"
+    EDITORIAL_LANE = "python -m scripts.parallel_unittest -s tests -t . -v --editorial"
     VALIDATOR = "python scripts/validate_output.py"
 
     def test_it_runs_the_full_offline_suite(self):
@@ -561,12 +569,15 @@ class TestItRunsTheRealChecks(unittest.TestCase):
         )
         direct_suites = [
             body for body in bodies
-            if re.search(r"\bpython(?:3)?\s+-m\s+unittest\b", body)
+            if re.search(r"\bpython(?:3)?\s+-m\s+(?:unittest|scripts\.parallel_unittest)\b", body)
         ]
         self.assertEqual(
-            direct_suites, [self.OFFLINE_SUITE],
-            "no alternate or narrowed direct unittest suite is permitted",
+            sorted(direct_suites), sorted([self.OFFLINE_SUITE, self.EDITORIAL_LANE]),
+            "only the full suite and the mode-gated editorial lane may run directly",
         )
+        steps = {s["name"]: s for s in steps_of(load_workflow())}
+        self.assertEqual(steps["Run offline test suite"]["run"], self.OFFLINE_SUITE)
+        self.assertEqual(steps["Run editorial Brief contracts"]["run"], self.EDITORIAL_LANE)
 
     def test_the_validator_is_not_given_a_softening_flag(self):
         for body in run_bodies(load_workflow()):
@@ -619,7 +630,7 @@ class TestItIsInert(unittest.TestCase):
         self.assertIsInstance(job["timeout-minutes"], int)
         self.assertLessEqual(job["timeout-minutes"], 45)
 
-    CONCURRENCY_GROUP = "pr-offline-checks-${{ github.event.pull_request.number }}"
+    CONCURRENCY_GROUP = "pr-offline-checks-${{ github.event.pull_request.number || github.sha }}"
 
     def test_superseded_runs_are_cancelled_per_pull_request(self):
         """
@@ -695,7 +706,6 @@ class TestBrowserBackedTestsActuallyRun(unittest.TestCase):
     """
 
     INSTALL = re.compile(r"\bplaywright\s+install\s+chromium\b")
-    WITH_DEPS = re.compile(r"--with-deps\b")
 
     def setUp(self):
         self.doc = load_workflow()
@@ -719,22 +729,32 @@ class TestBrowserBackedTestsActuallyRun(unittest.TestCase):
     def test_it_installs_chromium(self):
         self.install_body()
 
-    def test_it_installs_the_system_libraries_too(self):
+    def test_pr_browser_install_avoids_package_mirror_without_skipping_launch(self):
         """
-        Without `--with-deps` the download succeeds and the launch still fails
-        on a missing shared library — which is the same silent skip in a new
-        costume.
+        The PR job runs on ubuntu-24.04. The November 11 apt mirror DNS
+        outage blocked testing before it started. Download Chromium without
+        invoking apt, but require the separate actual launch check below so
+        missing system libraries still fail the PR rather than skip tests.
         """
-        self.assertRegex(self.install_body(), self.WITH_DEPS)
+        self.assertEqual(self.install_body().strip(), "playwright install chromium")
+        self.assertNotIn("--with-deps", self.install_body())
+        self.assertIn("chromium.launch()", self.smoke_body())
 
-    def test_the_install_is_the_command_the_daily_run_already_proves(self):
+    def test_daily_installs_the_same_chromium_and_launches_it(self):
         """
-        Cross-checked against the workflow that has been running these classes
-        on Ubuntu all along, so the two runs cannot drift into two different
-        browser stories.
+        Qualification reuse compares a declared environment identity, so
+        Daily installs Chromium with the identical command (no apt mirror,
+        no extra native packages) and carries the same fail-closed launch
+        check before migrations, collection or spending.
         """
         daily = (WORKFLOW_DIR / "daily_update.yml").read_text(encoding="utf-8")
-        self.assertIn(self.install_body().strip(), daily)
+        steps = {s["name"]: s for s in _parse(daily)["jobs"]["update"]["steps"]}
+        for step in steps.values():
+            self.assertNotIn("--with-deps", step.get("run", ""))
+        self.assertEqual(steps["Install Playwright browser"]["run"].strip(),
+                         self.install_body().strip())
+        self.assertEqual(steps["Verify Chromium launches"]["run"].strip(),
+                         self.smoke_body().strip())
 
     # ── and it actually starts ────────────────────────────────────────────
     def test_the_smoke_check_launches_a_browser(self):

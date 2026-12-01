@@ -28,6 +28,10 @@ class QuietHandler(SimpleHTTPRequestHandler):
 class DossierRendering(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # Component/browser fixtures exercise presentation under synthetic
+        # rights authority. Production MINDEF withholding is tested separately.
+        rights = mock.patch('core.mindef_public_boundary.editorial_hold', return_value=False)
+        rights.start(); cls.addClassCleanup(rights.stop)
         cls.tmp=tempfile.TemporaryDirectory()
         cls.root=Path(cls.tmp.name)
         authority = mock.patch.multiple(d.dossier_decisions, SOURCE_USES={}, PUBLICATIONS={})
@@ -365,6 +369,10 @@ class ThematicDossierRendering(unittest.TestCase):
     """Private thematic review beside an approved case study; production unchanged."""
     @classmethod
     def setUpClass(cls):
+        # Component/browser fixtures exercise presentation under synthetic
+        # rights authority. Production MINDEF withholding is tested separately.
+        rights = mock.patch('core.mindef_public_boundary.editorial_hold', return_value=False)
+        rights.start(); cls.addClassCleanup(rights.stop)
         from tests.test_dossiers import THEMATIC
         from core.dossier_contract import dossier_content_digest
         cls.tmp=tempfile.TemporaryDirectory(); cls.root=Path(cls.tmp.name)
@@ -400,8 +408,12 @@ class ThematicDossierRendering(unittest.TestCase):
         self.assertIn('>Related Brief<',html)
         self.assertNotIn('<dt>Living Dossier</dt>',html)
         self.assertIn('href="dossiers.html"',self.read('analysis.html'))
-        self.assertIn('>Analysis</a>',self.read('index.html'))
-        self.assertIn('Thematic dossier · Unpublished draft for review',self.read('index.html'))
+        self.assertIn('>Briefs</a>',self.read('index.html'))  # nav label renamed 2026-11-13
+        # The home page names the unapproved dossier as a draft in the label
+        # that sits directly over the link to it.
+        self.assertRegex(self.read('index.html'),
+            r'<p class="home-label">Dossier, unpublished draft for review</p>\s*'
+            r'<h3><a href="dossier/china-singapore-naval-cooperation\.html">')
 
     def test_thematic_page_separates_linked_pages_and_holds_review(self):
         html=self.read('dossier/china-singapore-naval-cooperation.html')

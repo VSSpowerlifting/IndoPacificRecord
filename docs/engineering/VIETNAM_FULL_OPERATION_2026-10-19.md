@@ -1,5 +1,13 @@
 # Vietnam desk — recovery and exact release handoff, 19 October 2026
 
+> **Desk architecture/process supersession — 30 October 2026:** the
+> [mandatory shared desk standard](../desks/README.md) governs every current and future
+> desk. This document's older common architecture, onboarding order and launch
+> clocks do not override it. Source-specific decisions, restrictions, real
+> evidence and still-used commands remain valid in their actual scope. This
+> notice does not claim runtime migration, change permissions or activate a source.
+
+
 **Follow-up:** #827 has merged. The dated observations below remain historical.
 Current performed private mirror/ZIP custody, owner-selected local encrypted
 backup/restore, and the still-held coordinated writer/provenance cutover are in
@@ -254,10 +262,11 @@ cutover/restore, exact human MPS release and two MOIT permissions remain distinc
 
 ## Shared Daily integration (follow-up candidate, 19 October)
 
-The ministry captures above now have a path into the shared Daily, under
-`docs/engineering/SHARED_DAILY_DESK_ARCHITECTURE_2026-10-19.md`. Nothing is
-operational: no production run, admission, model call, schedule or publication
-was performed, and the registry keeps Vietnam in shadow.
+The ministry captures above had a candidate path into the shared Daily under
+the [binding shared-desk architecture](../desks/README.md) and its
+[migration map](../desks/MIGRATION.md). At the time of this dated review, no
+production run, admission, model call, schedule or publication was performed;
+the registry then kept Vietnam in shadow. Verify current live status separately.
 
 **Reused, not rebuilt.** The existing collectors, private state branches,
 `vn.prepare`/`vn.authenticate` source and attempt checks, `ScreeningProfile`,

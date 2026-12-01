@@ -70,6 +70,22 @@ RELEVANCE_TOOL_OUTPUT_ENABLED: bool = (
 # https://docs.anthropic.com/en/docs/about-claude/models
 ANALYSIS_MODEL: str = os.environ.get("ANALYSIS_MODEL", "claude-sonnet-4-6")
 
+# Independent task overrides; empty inherits the incumbent ANALYSIS_MODEL.
+# No candidate has passed factual qualification yet. These are release knobs,
+# not permission to spend or to change a source-specific model authorization.
+TRANSLATION_MODEL: str = os.environ.get("TRANSLATION_MODEL", "").strip()
+SUMMARY_MODEL: str = os.environ.get("SUMMARY_MODEL", "").strip()
+CATEGORIZATION_MODEL: str = os.environ.get("CATEGORIZATION_MODEL", "").strip()
+# Empty disables cross-model recovery. An approved canary can explicitly set
+# claude-sonnet-4-6; never redispatch a task to the same model as its fallback.
+FALLBACK_MODEL: str = os.environ.get("FALLBACK_MODEL", "").strip()
+
+# Unqualified evaluated prompts/acceptance rules. Independent of model selection;
+# not forwarded by Daily. Explicit offline opt-in grants no model/source authority.
+MODEL_FIDELITY_CANDIDATE_ENABLED: bool = (
+    os.environ.get("MODEL_FIDELITY_CANDIDATE_ENABLED", "0") == "1"
+)
+
 # Owner activation after title-only engineering review; independent of relevance.
 # Zero makes no additional calls. One run has the same hard batch bound as the CLI.
 CHINA_TITLE_TRANSLATION_LIMIT: int = max(0, min(200, int(
@@ -94,6 +110,20 @@ CHINA_TITLE_TRANSLATION_LIMIT: int = max(0, min(200, int(
 # the "newly scraped article(s) deferred by the cap" warning in pipeline logs,
 # which fires when it doesn't.
 DAILY_ANALYSIS_CAP: int = int(os.environ.get("DAILY_ANALYSIS_CAP", "55"))
+
+# Article-level concurrency for the existing shared Daily queue only.
+# Default remains the incumbent serial behavior. The owner may separately
+# activate 2 or 3 workers after factual, spend and retry verification; even
+# then DAILY_ANALYSIS_CAP is unchanged. Invalid input fails safe to serial.
+def _daily_analysis_workers(raw: str) -> int:
+    try:
+        return max(1, min(3, int(raw)))
+    except (TypeError, ValueError):
+        return 1
+
+
+DAILY_ANALYSIS_WORKERS: int = _daily_analysis_workers(
+    os.environ.get("DAILY_ANALYSIS_WORKERS", "1"))
 
 # BACKLOG_RESERVE_FRACTION: share of DAILY_ANALYSIS_CAP held for backlog articles
 # (relevance-pending or never-scored) so a full day of fresh scrapes cannot crowd

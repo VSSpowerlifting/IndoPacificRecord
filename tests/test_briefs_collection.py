@@ -42,6 +42,7 @@ from core import brief_collection as bc                          # noqa: E402
 from core.brief_contract import UNRECONCILED_ISSUES              # noqa: E402
 from core.desk_registry import load_registry                     # noqa: E402
 from tests import brief_fixtures                                 # noqa: E402
+from tests.rendered_text import assert_rendered                  # noqa: E402
 
 TRACKED_DB = REPO_ROOT / "pla_watch.db"
 LEGACY_FEED = REPO_ROOT / "output" / "the-pla-watch" / "feed.xml"
@@ -402,8 +403,14 @@ class TestZeroStateOnlyWhenTheCollectionIsEmpty(unittest.TestCase):
         home = self.page("index.html")
         band = home[home.index('id="analysis"'):]
         band = band[:band.index('</section>')]
-        self.assertIn("Briefs in development", band)
+        # The home section states the zero state in one plain sentence: no
+        # Brief is published, and a draft has no public page until approved.
+        self.assertIn("Draft Briefs are withheld until approved. "
+                      "None is published yet.", band)
+        self.assertNotIn("Latest Brief", band)
         self.assertNotIn("Read this Brief", band)
+        self.assertNotIn("briefs/", band)
+        self.assertNotIn("the-pla-watch/posts/", band)
 
 
 class TestProvenance(unittest.TestCase):
@@ -684,7 +691,7 @@ class TestSiteBuild(unittest.TestCase):
         # With no native brief the newest item of the one collection is the
         # newest earlier issue, and it leads: No. 14 is the latest Brief.
         html = self.page("plain", "analysis.html")
-        head = html[html.index('class="band briefs-head"'):
+        head = html[html.index('class="catalog-head"'):
                     html.index('id="briefs-published"')]
         lead = gp.load_editions(REPO_ROOT)[0]
         self.assertIn('id="briefs-lead-title"', head)
@@ -692,10 +699,35 @@ class TestSiteBuild(unittest.TestCase):
         self.assertIn("Latest Brief · No. %d" % lead["issue"], head)
         self.assertIn('href="%s"' % lead["url"], head)
         self.assertIn("Read this Brief", head)
-        # Where it was first published is a secondary line, not the heading.
-        self.assertIn("From the former series The PLA Watch", head)
+        # The lead uses a neutral reader-facing label; original attribution is
+        # preserved separately in the immutable edition and citation records.
+        self.assertIn("Earlier Brief", head)
+        self.assertNotIn("From the former series", head)
         h1 = re.search(r"<h1[^>]*>(.*?)</h1>", head, re.S).group(1)
         self.assertEqual(h1.strip(), "Indo-Pacific Record Briefs")
+
+    def test_an_earlier_issue_leading_has_no_picture_and_states_its_trail_in_text(self):
+        # An admitted photograph with its credit, or no picture: the drawn
+        # edition plate no longer stands in for a cover on the catalogue lead.
+        # What it showed is said in one sentence instead, from the issue's own
+        # sidecar, with the machine flag kept apart from the editor's judgment.
+        html = self.page("plain", "analysis.html")
+        head = html[html.index('class="catalog-head"'):
+                    html.index('id="briefs-published"')]
+        for marker in ("<svg", "<figure", "<img", "<picture", 'class="plate',
+                       "catalog-lead-plate", "plate-analysis-lead"):
+            self.assertNotIn(marker, head)
+        lead = gp.load_editions(REPO_ROOT)[0]
+        sidecar = json.loads((REPO_ROOT / "output" / "the-pla-watch" / "posts"
+                              / (lead["slug"] + ".json")).read_text(encoding="utf-8"))
+        trail = sidecar["source_trail"]
+        flagged = sum(1 for entry in trail if entry.get("is_significant"))
+        self.assertGreater(len(trail), 0)
+        self.assertIn(
+            '<p class="catalog-lead-trail"><span class="evidence evidence--model">'
+            'Model-flagged</span> %d of the %d records in this Brief\'s source trail. '
+            'This is a software triage flag, not the editor\'s judgment.</p>'
+            % (flagged, len(trail)), head)
 
     def test_analysis_has_no_separate_archive_of_the_earlier_issues(self):
         for name in ("plain", "fixture"):
@@ -721,27 +753,28 @@ class TestSiteBuild(unittest.TestCase):
             with self.subTest(issue=e["issue"]):
                 self.assertEqual(catalog.count('href="%s"' % e["url"]), 1)
                 self.assertIn("No. %d" % e["issue"], catalog)
-                self.assertIn(e["title"], catalog.replace("&#39;", "'"))
+                assert_rendered(self, e["title"], catalog)
         # One list: a single ordered list of every row, no second ledger.
         self.assertEqual(catalog.count("<ol "), 1)
-        self.assertEqual(catalog.count('class="rl-brief brief-card"'),
+        self.assertEqual(catalog.count('class="brief-card"'),
                          len(editions))
         self.assertIn("Newest reporting window first.",
                       self.flat(catalog))
 
-    def test_the_catalog_is_newest_first_and_carries_each_issues_provenance(self):
+    def test_the_catalog_is_newest_first_and_keeps_original_editions(self):
         html = self.page("plain", "analysis.html")
         catalog = html[html.index('id="briefs-published"'):
                        html.index('id="briefs-method"')]
         numbers = [int(n) for n in re.findall(r'class="issue-no">No\. (\d+)<',
                                               catalog)]
+        editions = gp.load_editions(REPO_ROOT)
         self.assertEqual(numbers, sorted(numbers, reverse=True))
-        self.assertEqual(numbers, [e["issue"]
-                                   for e in gp.load_editions(REPO_ROOT)])
-        for e in gp.load_editions(REPO_ROOT):
-            expected = bc.provenance(e)
-            self.assertTrue(expected.startswith("From the former series "))
-            self.assertIn(expected, catalog)
+        self.assertEqual(numbers, [e["issue"] for e in editions])
+        self.assertEqual(catalog.count('<p class="meta">Earlier Brief</p>'), len(editions))
+        for e in editions:
+            self.assertIn('href="%s"' % e["url"], catalog)
+            assert_rendered(self, e["title"], catalog)
+        self.assertNotIn("From the former series", catalog)
 
     def test_the_operational_tables_stay_below_the_catalog_and_the_key(self):
         html = self.page("plain", "analysis.html")
@@ -761,10 +794,12 @@ class TestSiteBuild(unittest.TestCase):
         band = self.home_band(self.page("plain", "index.html"))
         lead = gp.load_editions(REPO_ROOT)[0]
         self.assertNotIn("Briefs in development", band)
+        self.assertNotIn("None is published yet", band)
         self.assertIn("No. %d" % lead["issue"], band)
         self.assertIn('href="%s"' % lead["url"], band)
         self.assertIn("Read this Brief", band)
-        self.assertIn("From the former series The PLA Watch", band)
+        self.assertIn("Earlier Brief", band)
+        self.assertNotIn("From the former series", band)
         for claim in ('class="band-archive"', "Legacy archive",
                       "Browse the archive", "<svg", 'class="plate',
                       "Read this edition", 'href="pla-watch.html"'):
@@ -777,6 +812,7 @@ class TestSiteBuild(unittest.TestCase):
         self.assertIn(link, band)
         self.assertIn("Read this Brief", band)
         self.assertNotIn("Briefs in development", band)
+        self.assertNotIn("None is published yet", band)
         self.assertNotIn("the-pla-watch/posts/", band)
         self.assertNotIn('class="band-archive"', band)
 
@@ -796,9 +832,9 @@ class TestSiteBuild(unittest.TestCase):
         editions = gp.load_editions(REPO_ROOT)
         for e in editions:
             self.assertEqual(catalog.count('href="%s"' % e["url"]), 1)
-        self.assertEqual(catalog.count('class="rl-brief brief-card"'),
+        self.assertEqual(catalog.count('class="brief-card"'),
                          len(editions) + 1)
-        head = html[html.index('class="band briefs-head"'):
+        head = html[html.index('class="catalog-head"'):
                     html.index('id="briefs-published"')]
         self.assertNotIn("the-pla-watch/posts/", head)
 
@@ -823,22 +859,20 @@ class TestSiteBuild(unittest.TestCase):
             self.assertNotIn(claim, text)
 
     def test_the_old_series_route_is_a_compatibility_bridge_only(self):
-        # `pla-watch.html` stays because inbound links to it are established
-        # and its citation anchors are cited. It is not a second collection: it
-        # says the issues are now Briefs, sends readers to Analysis, and lists
-        # no issue of its own.
+        # Retain inbound link targets and original citations without presenting
+        # another active brand or a second publication catalog.
         html = self.page("plain", "pla-watch.html")
         text = self.flat(html)
-        self.assertIn("The PLA Watch is now part of Indo-Pacific Record Briefs",
-                      text)
+        self.assertIn("Earlier Briefs", text)
         self.assertIn('href="analysis.html"', html)
         self.assertIn("Read the Briefs", html)
         self.assertNotIn('<table', html)
+        self.assertNotIn("China Mil Watch", html.split('<details class="ed-cite')[0])
         for e in gp.load_editions(REPO_ROOT):
             self.assertNotIn('href="%s"' % e["url"], html)
+            self.assertIn('id="cite-edition-%s"' % e["slug"], html)
         for claim in ("Analysis archive", "This page is an archive of those issues",
-                      "The series continues", "Continuing", "in development",
-                      "Earlier Briefs"):
+                      "The series continues", "Continuing", "in development"):
             with self.subTest(claim=claim):
                 self.assertNotIn(claim, text)
 
@@ -861,10 +895,58 @@ class TestSiteBuild(unittest.TestCase):
                 html = self.page("plain", route)
                 self.assertNotIn('href="pla-watch.html"', html)
 
+    @staticmethod
+    def home_without_desk_record_text(html):
+        """The home page with only the desk rows' source-record text blanked.
+
+        "Newest from each desk" prints each desk's newest record (title,
+        stored summary, source line), which is source text and may
+        legitimately read "... No. 1514 ...". Only the text nodes inside
+        those rows' record lists are dropped; every other part of the page,
+        the desk names and counts beside the rows included, stays in.
+        """
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(html, "html.parser")
+        rows = soup.select(".records-desks ul.record-list")
+        for row in rows:
+            for text in row.find_all(string=True):
+                text.replace_with("")
+        return len(rows), str(soup)
+
+    def test_the_home_issue_check_blanks_only_desk_record_text(self):
+        html = ('<section class="home-hero"><p>Latest Brief, No. 15.</p></section>'
+                '<div class="records-days records-desks"><section class="records-day">'
+                '<p class="day-date desk-cell"><a href="d.html">No. 15 desk</a></p>'
+                '<ul class="record-list"><li class="record-row"><h3><a href="r.html">'
+                'Order No. 1514 on drills</a></h3><p>Summary of No. 1515.</p></li>'
+                '</ul></section></div>')
+        rows, rest = self.home_without_desk_record_text(html)
+        self.assertEqual(rows, 1)
+        self.assertNotIn("No. 1514", rest)
+        self.assertNotIn("No. 1515", rest)
+        self.assertIn("Latest Brief, No. 15.", rest)
+        self.assertIn("No. 15 desk", rest)
+        self.assertIn('href="r.html"', rest)
+
     def test_no_number_after_14_is_shown_as_a_real_issue(self):
-        for route in ("analysis.html", "index.html", "pla-watch.html"):
+        # These two pages carry no source-record titles, so the whole page is
+        # checked.
+        for route in ("analysis.html", "pla-watch.html"):
             with self.subTest(route=route):
                 self.assertNotIn("No. 15", self.page("plain", route))
+        # The home page is checked whole except the text of each desk's
+        # newest record, which is source text, not a Brief number.
+        home = self.page("plain", "index.html")
+        rows, rest = self.home_without_desk_record_text(home)
+        self.assertGreater(rows, 0)
+        self.assertNotIn("No. 15", rest)
+        # home.html prints Brief issue numbers only in its Brief band, which
+        # holds no record rows: every number there is a Brief number.
+        band = self.home_band(home)
+        self.assertNotIn("No. 15", band)
+        numbers = [int(n) for n in re.findall(r"No\.\s*(\d+)", band)]
+        self.assertTrue(numbers)
+        self.assertLessEqual(max(numbers), 14)
 
     def test_existing_issue_urls_are_unchanged(self):
         html = self.page("plain", "analysis.html")

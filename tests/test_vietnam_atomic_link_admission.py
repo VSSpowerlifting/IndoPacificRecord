@@ -112,13 +112,37 @@ class AtomicAdmission(unittest.TestCase):
         start = source.index("{% if desk.slug in ('philippines', 'indonesia', 'vietnam')",
                              source.index('{# Regional official-link index:'))
         end = source.index('{# US: first-party publisher URLs', start)
+        from core import official_link_index as link_index
+        from scripts.verify_regional_source_index_readback import vietnam_explanations
+        from tests.test_regional_live_site_wiring import index_pages_for
         with closing(sqlite3.connect(str(self.db))) as conn:
-            data = Environment(autoescape=select_autoescape(default_for_string=True)).from_string(
-                source[start:end]).render(desk=SimpleNamespace(slug='vietnam'),
-                                         regional_official_links=read_live_links(conn,'vietnam')).encode()
+            rows = read_live_links(conn, 'vietnam')
+        explained = vietnam_explanations(self.db, rows)
+        from tests.preview_filters import with_filters
+        # The desk lists the newest rows and links once to its full index.
+        data = with_filters(Environment(autoescape=select_autoescape(default_for_string=True))).from_string(
+            source[start:end]).render(desk=SimpleNamespace(slug='vietnam'),
+                                     regional_official_links=link_index.latest('vietnam', rows),
+                                     official_link_index=link_index.desk_context('vietnam', rows),
+                                     vietnam_explained=explained).encode()
         (site/'vietnam.html').write_bytes(data)
-        receipt = verify_vietnam_https(self.db, site, fetch=lambda url: data)
+        pages = {route: html.encode() for route, html in
+                 index_pages_for('vietnam', rows, vietnam_explained=explained).items()}
+        (site/link_index.month_dir('vietnam')).mkdir()
+        for route, page in pages.items():
+            (site/route).write_bytes(page)
+        served = dict(pages, **{'vietnam.html': data})
+
+        def fetch(url):
+            return served[url.split('indopacificrecord.org/', 1)[1]]
+        receipt = verify_vietnam_https(self.db, site, fetch=fetch)
         self.assertEqual(receipt['admitted_official_link_count'], 2 + self.other_vietnam_count)
+        self.assertEqual(sorted(receipt['index_page_sha256']), sorted(pages))
+        # A stale deployed month page cannot prove publication.
+        month = sorted(r for r in pages if '/' in r)[0]
+        served[month] = b'stale'
+        with self.assertRaises(ReadbackHold):
+            verify_vietnam_https(self.db, site, fetch=fetch)
 
     def test_cli_cannot_write_production_without_explicit_release(self):
         before = publisher.sha(publisher.ROOT/'pla_watch.db')

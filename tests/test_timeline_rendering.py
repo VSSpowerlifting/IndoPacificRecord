@@ -10,7 +10,8 @@ from unittest import mock
 
 from core import timelines as t
 from scripts import validate_output
-from tests.test_timelines import approve_fixture
+from tests.test_timelines import approve_fixture, pilot_without_mindef_evidence
+from tests.rendered_text import assert_not_rendered
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'site/preview'))
@@ -20,16 +21,34 @@ import generate_preview as gp
 class TimelineRendering(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # The pilot chronology cites Singapore MINDEF records and a Brief that
+        # the production boundary withholds whole. Rendering/accessibility
+        # contracts run under an explicit *synthetic* rights authority; the real
+        # works remain held (tests.test_timelines.PilotIsHeldByRightsBoundary).
+        rights = mock.patch('core.mindef_public_boundary.editorial_hold', return_value=False)
+        rights.start(); cls.addClassCleanup(rights.stop)
         cls.tmp = tempfile.TemporaryDirectory()
         cls.root = Path(cls.tmp.name)
-        cls.pilot = ROOT / 'timelines/maritime-cooperation-2026.json'
+        # Derived from the real pilot minus its MINDEF citations (see helper).
+        draft_dir = cls.root / 'draft-timelines'
+        draft_dir.mkdir()
+        cls.pilot = draft_dir / 'maritime-cooperation-2026.json'
+        fixture = pilot_without_mindef_evidence()
+        # The only 'planned' evidence in the pilot was MINDEF's announcement, now
+        # withheld. Keep the planned-basis rendering path covered with a
+        # synthetic claim that reuses an already-verified PLA Daily excerpt.
+        by_id = {e['id']: e for e in fixture['entries']}
+        borrowed = dict(by_id['preparatory-meetings']['evidence'][0])
+        borrowed.update(basis='planned', claim='Synthetic planned-basis rendering claim.')
+        by_id['sea-phase']['evidence'].insert(0, borrowed)
+        cls.pilot.write_text(json.dumps(fixture))
         cls.preview = cls.root / 'private'
         cls.public = cls.root / 'public'
         cls.approved = cls.root / 'approved'
         cls.sources = cls.root / 'timelines'
         cls.sources.mkdir()
         cls.snapshot = gp.snapshot_from_corpus(ROOT / 'pla_watch.db')
-        cls.build(cls.preview, review_timeline=cls.pilot)
+        cls.build(cls.preview, timelines_dir=cls.pilot.parent, review_timeline=cls.pilot)
         cls.build(cls.public, site_origin='https://fixture.test', allow_test_origin=True)
         sc = json.loads(cls.pilot.read_text())
         sc['title'] = '<script>Synthetic approval rendering fixture</script>'
@@ -51,26 +70,27 @@ class TimelineRendering(unittest.TestCase):
     def detail(self, root=None):
         return (root or self.preview) / 'timeline/maritime-cooperation-2026.html'
 
-    def test_maritime_water_asset_is_scoped_and_decorative(self):
-        # The unapproved timeline and its image must not leak into public output.
+    def test_the_chronology_carries_no_decorative_texture(self):
+        # The ocean texture behind the maritime chronology went with the rest
+        # of the page decoration: the timeline is paper, rules and type. No
+        # page or stylesheet references it, and the unapproved timeline still
+        # leaks no asset into public output.
         route = "assets/timelines/maritime-ocean-texture.webp"
         self.assertFalse((self.public / route).exists())
         for root in (self.preview, self.approved):
-            self.assertTrue((root / route).is_file())
-            self.assertEqual((root / route).read_bytes(),
-                             (ROOT / "site" / route).read_bytes())
             html = self.detail(root).read_text()
-            self.assertIn('tl-narrative--maritime', html)
-            self.assertNotIn('tl-art-note', html)
-            self.assertNotIn('Illustrative AI-generated ocean texture', html)
-        css = (self.preview / "timelines.css").read_text()
-        self.assertIn('assets/timelines/maritime-ocean-texture.webp', css)
-        self.assertIn('@media(max-width:1050px)', css)
+            for marker in ('tl-narrative--maritime', 'tl-art-note', 'maritime-ocean-texture',
+                           'Illustrative AI-generated ocean texture'):
+                self.assertNotIn(marker, html)
+            css = (root / "timelines.css").read_text()
+            for marker in ('maritime-ocean-texture', 'url(', 'background-image'):
+                self.assertNotIn(marker, css)
+            self.assertIn('@media(max-width:1050px)', css)
 
     def test_public_draft_exclusion_in_routes_links_feed_and_sitemap(self):
         self.assertFalse((self.public / 'timelines.html').exists())
         self.assertFalse((self.public / 'timeline').exists())
-        for route in ('analysis.html', 'briefs/feed.xml', 'sitemap.xml', 'briefs/maritime-cooperation-2026.html', 'record/4466.html'):
+        for route in ('analysis.html', 'briefs/feed.xml', 'sitemap.xml', 'briefs/maritime-cooperation-2026.html', 'record/3924.html'):
             self.assertNotIn('timeline/', (self.public / route).read_text())
         errors = []
         validate_output._validate_timelines(self.public, errors)
@@ -97,7 +117,7 @@ class TimelineRendering(unittest.TestCase):
         self.assertNotIn('noindex', text)
         self.assertIn('/timeline/maritime-cooperation-2026.html</loc>', (self.approved / 'sitemap.xml').read_text())
         self.assertIn('href="timelines.html"', (self.approved / 'analysis.html').read_text())
-        self.assertIn('In Evidence Timelines', (self.approved / 'record/4466.html').read_text())
+        self.assertIn('In Evidence Timelines', (self.approved / 'record/3924.html').read_text())
         self.assertIn('timeline/maritime-cooperation-2026.html', (self.approved / 'briefs/maritime-cooperation-2026.html').read_text())
         self.assertNotIn('timeline/', (self.approved / 'briefs/feed.xml').read_text())
 
@@ -123,7 +143,8 @@ class TimelineRendering(unittest.TestCase):
     def test_references_only_public_page_omits_publisher_text_and_local_body_links(self):
         from bs4 import BeautifulSoup
         sc = json.loads(self.pilot.read_text())
-        doc = BeautifulSoup(self.detail(self.approved).read_text(), 'html.parser')
+        approved_html = self.detail(self.approved).read_text()
+        doc = BeautifulSoup(approved_html, 'html.parser')
         private = BeautifulSoup(self.detail().read_text(), 'html.parser')
         self.assertFalse(doc.select('blockquote,.tl-original,.tl-translation,a[href*="record/"]'))
         self.assertTrue(private.select('blockquote,.tl-original,a[href*="record/"]'))
@@ -132,6 +153,7 @@ class TimelineRendering(unittest.TestCase):
                 self.assertIsNotNone(doc.select_one('#source-%s' % ev['record_id']))
                 self.assertIsNotNone(doc.find('a', href=ev['url']))
                 self.assertNotIn(ev['excerpt'], doc.get_text())
+                assert_not_rendered(self, ev['excerpt'], approved_html)
         text = self.detail(self.approved).read_text()
         path = self.detail(self.approved)
         from core.brief_collection import load_briefs, brief_entry
@@ -140,7 +162,7 @@ class TimelineRendering(unittest.TestCase):
         views, _ = t.load_timelines(ROOT / 'pla_watch.db',
                                    {slug:brief_entry(slug, sc) for slug, sc in published}, self.sources)
         try:
-            path.write_text(text.replace('</article>', '<a href="../record/4466.html">Body</a></article>', 1))
+            path.write_text(text.replace('</article>', '<a href="../record/3924.html">Body</a></article>', 1))
             with mock.patch('core.timelines.load_timelines', return_value=(views, [])):
                 errors = []
                 validate_output._validate_timelines(self.approved, errors)
@@ -183,7 +205,7 @@ class TimelineRendering(unittest.TestCase):
         self.assertFalse((self.root / 'rejected').exists())
 
     def test_deterministic_pages_styles_and_ledger(self):
-        cases = [(self.preview, dict(review_timeline=self.pilot)),
+        cases = [(self.preview, dict(timelines_dir=self.pilot.parent, review_timeline=self.pilot)),
                  (self.approved, dict(timelines_dir=self.sources, site_origin='https://fixture.test', allow_test_origin=True))]
         for original, options in cases:
             with self.subTest(surface=original.name):
@@ -201,7 +223,9 @@ class TimelineRendering(unittest.TestCase):
             self.assertLessEqual(budget['html_css_bytes'], 120000, budget)
             self.assertLessEqual(budget['js_bytes'], 10000, budget)
             self.assertEqual(budget['external'], [])
-        self.assertIn('src="../reveal.js"', self.detail().read_text())
+        # The scroll-reveal script was retired with its start state: a
+        # timeline page now carries no script that moves content.
+        self.assertNotIn('reveal.js', self.detail().read_text())
 
     def test_flowing_connectors_follow_wrapping_disclosures_and_resizing(self):
         from playwright.sync_api import sync_playwright
@@ -224,19 +248,24 @@ class TimelineRendering(unittest.TestCase):
                         const box=s=>e.querySelector(s).getBoundingClientRect();
                         const rail=box('.tl-spine-segment'), branch=box('.tl-branch');
                         const card=box('.tl-entry-body');
-                        return {railX:rail.x+rail.width/2, railBottom:rail.bottom,
+                        return {railX:rail.x+rail.width/2, railLeft:rail.left, railRight:rail.right, railBottom:rail.bottom,
                             railTop:rail.top, left:branch.left, right:branch.right,
                             top:branch.top, bottom:branch.bottom,
                             cardLeft:card.left, cardRight:card.right,
                             cardTop:card.top, cardBottom:card.bottom};
                     })''')
                     for i, g in enumerate(geometry):
-                        left_card = width > 1050 and i % 2 == 0
-                        self.assertAlmostEqual(g['right'] if left_card else g['left'], g['railX'], delta=.1)
-                        self.assertAlmostEqual(g['left'] if left_card else g['right'],
-                                               g['cardRight'] if left_card else g['cardLeft'], delta=.1)
+                        # One column at every width: the rail runs down the
+                        # left, and each entry's rule starts on the rail and
+                        # ends exactly where the entry begins, at its top rule.
+                        self.assertLess(g['railRight'], g['cardLeft'])
+                        self.assertGreaterEqual(g['left'], g['railLeft'] - .1)
+                        self.assertLessEqual(g['left'], g['railRight'] + .1)
+                        self.assertAlmostEqual(g['right'], g['cardLeft'], delta=.1)
+                        self.assertAlmostEqual(g['top'], g['cardTop'], delta=.1)
                         self.assertGreater(g['bottom'], g['cardTop'])
                         self.assertLess(g['bottom'], g['cardBottom'])
+                        self.assertLessEqual(g['cardRight'], width + .1)
                         if i < len(geometry) - 1:
                             self.assertAlmostEqual(g['railBottom'], geometry[i+1]['railTop'], delta=.1)
             # No timeline entrance transform may detach the static rail.
@@ -261,6 +290,7 @@ class TimelineRendering(unittest.TestCase):
 
     def test_offline_browser_mobile_keyboard_motion_print_and_primary_links(self):
         from playwright.sync_api import sync_playwright
+        fixture = json.loads(self.pilot.read_text())
         with sync_playwright() as pw:
             try:
                 browser = pw.chromium.launch()
@@ -275,7 +305,7 @@ class TimelineRendering(unittest.TestCase):
                             page = context.new_page()
                             page.goto(self.detail().as_uri())
                             self.assertEqual(page.locator('h1').count(), 1)
-                            self.assertEqual(page.locator('.tl-spine>li').count(), 6)
+                            self.assertEqual(page.locator('.tl-spine>li').count(), len(fixture['entries']))
                             self.assertFalse(page.evaluate('document.documentElement.scrollWidth>innerWidth'))
                             page.locator('.tl-evidence').first.locator('summary').click()
                             self.assertTrue(page.locator('.tl-evidence').first.evaluate('(e)=>e.open'))
@@ -286,7 +316,7 @@ class TimelineRendering(unittest.TestCase):
                             for anchor in page.locator('a[href*="record/"]').all():
                                 target = (self.detail().parent / anchor.get_attribute('href')).resolve()
                                 self.assertTrue(target.is_file(), target)
-                            self.assertEqual(page.locator('.tl-ledger>ol>li').count(), 5)
+                            self.assertEqual(page.locator('.tl-ledger>ol>li').count(), len({ev['record_id'] for e in fixture['entries'] for ev in e['evidence']}))
                             for control in page.locator('.analysis-nav a,.tl-track a,.tl-evidence summary,.tl-citations a').all():
                                 # Transform interpolation can round 40 CSS px down by 0.00002.
                                 if control.is_visible():

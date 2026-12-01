@@ -3,12 +3,14 @@ import copy
 import json
 import os
 import sqlite3
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from core import japan_mod_official_links as gate
+from core import official_link_index as link_index
 from core.regional_official_link_release import RegionalLinkHold
 from core.regional_official_link_render import read_live_links
 from migrations.versions import m0010_regional_official_source_links as base
@@ -75,6 +77,46 @@ class JapanModAdmission(unittest.TestCase):
             with self.assertRaisesRegex(RegionalLinkHold, "activation_missing"):
                 run("unused", FIXTURE["source_commit"], ROOT / "pla_watch.db")
             source.assert_not_called()
+
+    def test_pdl_text_eligibility_keeps_metadata_model_and_release_separate(self):
+        # Source-specific research eligibility is not an intake/publication switch.
+        from core import standing_source_rights as licensed
+        scope = self.approved["standing_license_text_eligibility"]
+        self.assertEqual(scope["license_policy_id"],
+                         licensed.POLICIES["jp_mod_news_ja"]["policy_id"])
+        self.assertEqual(scope["license_qualification_contract"],
+                         "core.standing_source_rights.qualify_standing_text")
+        self.assertEqual(set(scope["candidate_scopes"]),
+                         {"original_text", "translation_en"})
+        self.assertEqual(set(scope["candidate_scopes"]),
+                         set(licensed.POLICIES["jp_mod_news_ja"]["permitted_scopes"]))
+        self.assertFalse(scope["public_text_release_authorized"])
+        self.assertFalse(scope["external_model_input_authorized"])
+        self.assertFalse(scope["automated_text_processing_or_release_authorized"])
+        self.assertEqual(self.approved["permitted_fields"], gate.PERMITTED)
+        self.assertIn("unqualified or incomplete original bodies",
+                      self.approved["excluded_uses"])
+        self.assertIn("unqualified or unlicensed source excerpts",
+                      self.approved["excluded_uses"])
+        self.assertIn("maps, diagrams, media and embedded third-party assets",
+                      self.approved["excluded_uses"])
+        self.assertNotIn("original bodies", self.approved["excluded_uses"])
+        self.assertNotIn("translations", self.approved["excluded_uses"])
+
+    def test_pdl_eligibility_still_requires_independent_trusted_replays(self):
+        from core import standing_source_rights as licensed
+        source = dict(desk="japan", source_family="jp_mod_news_ja",
+            source_identity="japan-mod:synthetic", official_url=
+            "https://www.mod.go.jp/j/press/news/2026/11/06a.pdf",
+            source_git_commit="a" * 40, source_capture_sha256="b" * 64,
+            publisher_posted_date="2026-11-06", language="ja")
+        with self.assertRaisesRegex(
+                licensed.StandingLicenseHold,
+                "trusted_source_policy_and_exception_verifiers_required"):
+            licensed.qualify_standing_text(
+                source, kind="original_text", proposed_sha256="c" * 64,
+                attribution="Original source: " + source["official_url"],
+                now_utc="2026-11-06T12:00:00Z")
 
     def test_exact_metadata_only_rows_repeat_idempotently_across_commits(self):
         self.assertEqual(self.admit()["new_official_links"], 7)
@@ -153,22 +195,81 @@ class JapanModAdmission(unittest.TestCase):
             self.con.backup(dest)
             dest.close()
             rows = read_live_links(self.con, "japan")
-            html = '<section class="regional-official-live-links">'
-            for r in rows:
-                html += ('<li data-regional-official-source-id="{source_identity}"><h3>'
-                    '<a href="{canonical_official_url}" rel="noopener noreferrer">{label}</a>'
-                    '</h3><p>Publisher: {publisher_label} · {date_kind} '
-                    '<time datetime="{publisher_posted_date}">{publisher_posted_date}</time>'
-                    ' · Official-link metadata only</p></li>').format(**r)
-            html += '</section>'
+
+            def section(items):
+                html = '<section class="regional-official-live-links">'
+                for r in items:
+                    html += ('<li data-regional-official-source-id="{source_identity}"><h3>'
+                        '<a href="{canonical_official_url}" rel="noopener noreferrer">{label}</a>'
+                        '</h3><p>Publisher: {publisher_label} · {date_kind} '
+                        '<time datetime="{publisher_posted_date}">{publisher_posted_date}</time>'
+                        ' · Official-link metadata only</p></li>').format(**r)
+                return html + '</section>'
+
+            # The desk lists the newest rows (all 7 here, under the limit) and
+            # links once to the hub; month pages carry every row once.
+            html = section(link_index.desk_listing("japan", rows)) + (
+                '<p><a href="japan-official-links.html">Full index by month</a></p>')
+            months = link_index.partition("japan", rows)
+            hub = ('<main><ol data-official-link-index="japan" data-official-link-total="%d">'
+                   % len(rows))
+            (root / "japan-official-links").mkdir()
+            for month, items in months:
+                route = link_index.month_route("japan", month)
+                hub += ('<li data-official-link-month="%s" data-official-link-month-count="%d">'
+                        '<a href="%s">%s</a></li>' % (month, len(items), route, month))
+                (root / route).write_text("<main>" + section(items) + "</main>")
+            (root / "japan-official-links.html").write_text(hub + "</ol></main>")
             page = root / "japan.html"
             page.write_text(html)
-            self.assertEqual(verify(db, page)["admitted_links"], 7)
+            receipt = verify(db, page)
+            self.assertEqual((receipt["admitted_links"], receipt["desk_links"]), (7, 7))
+            self.assertEqual(receipt["routes"], sorted(
+                ["japan.html"] + link_index.index_routes("japan", rows)))
             with patch("scripts.verify_japan_mod_official_links.subprocess.check_output", return_value=b"different"):
                 with self.assertRaisesRegex(RegionalLinkHold, "pages_bytes"):
                     verify(db, page, pages_repo=root)
+
+            def published(args, **kwargs):
+                if "ls-tree" in args:
+                    return "\n".join(r for r in receipt["routes"] if "/" in r).encode()
+                return (root / args[-1].split(":", 1)[1]).read_bytes()
+            with patch("scripts.verify_japan_mod_official_links.subprocess.check_output",
+                       side_effect=published):
+                self.assertEqual(verify(db, page, pages_repo=root)["admitted_links"], 7)
+            with patch("scripts.verify_japan_mod_official_links.subprocess.check_output",
+                       side_effect=lambda args, **k: b"" if "ls-tree" in args else published(args)):
+                with self.assertRaisesRegex(RegionalLinkHold, "month_inventory"):
+                    verify(db, page, pages_repo=root)
+            with patch("scripts.verify_japan_mod_official_links.urlopen") as request:
+                response = request.return_value.__enter__.return_value
+                response.status = 200
+                response.read.return_value = b"stale public page"
+                with self.assertRaisesRegex(RegionalLinkHold, "https_bytes_disagree"):
+                    verify(db, page, live=True)
+                served = {}
+
+                def opened(url, timeout):
+                    served[url] = (root / url[len("https://indopacificrecord.org/"):]).read_bytes()
+                    response.read.return_value = served[url]
+                    return request.return_value
+                request.side_effect = opened
+                self.assertEqual(verify(db, page, live=True)["admitted_links"], 7)
+                self.assertEqual(len(served), len(receipt["routes"]))
+            month_page = root / link_index.month_route("japan", months[0][0])
+            original = month_page.read_text()
+            # A month page whose row identity differs from the DB holds.
+            month_page.write_text(original.replace(
+                'data-regional-official-source-id="%s"' % months[0][1][0]["source_identity"],
+                'data-regional-official-source-id="other"'))
+            with self.assertRaises(ValueError):
+                verify(db, page)
+            month_page.write_text(original)
             page.write_text(html.replace('Publisher:', 'Unexpected copied prose Publisher:', 1))
             with self.assertRaisesRegex(RegionalLinkHold, "unapproved_content"):
+                verify(db, page)
+            page.write_text(html.replace('href="japan-official-links.html"', 'href="japan.html"'))
+            with self.assertRaisesRegex(RegionalLinkHold, "full_index_link"):
                 verify(db, page)
 
     def test_migration_preserves_other_desk_rows_and_is_idempotent(self):
@@ -184,6 +285,37 @@ class JapanModAdmission(unittest.TestCase):
         for name, rows in before.items():
             self.assertEqual(scratch.execute('SELECT * FROM "' + name + '" ORDER BY rowid').fetchall(), rows, name)
         scratch.close()
+
+
+class JapanDailyReadbackPropagation(unittest.TestCase):
+    def test_real_workflow_accepts_later_propagation_but_rejects_persistent_mismatch(self):
+        workflow = (ROOT / ".github/workflows/daily_update.yml").read_text()
+        step = workflow.split("      - name: Reconcile Japan SQLite, HTML and Pages\n", 1)[1]
+        step = step.split("\n      - name:", 1)[0]
+        script = step.split("        run: |\n", 1)[1]
+        # Execute the actual bounded workflow with deterministic read outcomes,
+        # no network, production writes or wall-clock sleeps.
+        stubs = '''
+readback_tries=0
+git() { :; }
+sleep() { :; }
+python() {
+  if [[ "$*" == *"--live"* ]]; then
+    readback_tries=$((readback_tries + 1))
+    printf '%s' "$readback_tries" > "$READBACK_COUNT"
+    [ "$readback_tries" -ge "$READBACK_SUCCESS_AFTER" ]
+  fi
+}
+'''
+        for success_after, exit_code, tries in ((4, 0, 4), (99, 1, 12)):
+            with self.subTest(success_after=success_after), tempfile.TemporaryDirectory() as tmp:
+                count = Path(tmp) / "readbacks"
+                env = dict(os.environ, READBACK_COUNT=str(count),
+                           READBACK_SUCCESS_AFTER=str(success_after))
+                result = subprocess.run(["bash", "-c", stubs + script], env=env,
+                                        capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, exit_code, result.stderr)
+                self.assertEqual(int(count.read_text()), tries)
 
 
 @unittest.skipUnless(os.environ.get("JAPAN_MOD_FROZEN_REPLAY") == "1",

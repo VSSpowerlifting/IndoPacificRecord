@@ -62,8 +62,9 @@ class IndonesiaOfficialSourceIndexTests(unittest.TestCase):
         self.assertTrue(desk.public)
         self.assertEqual(desk.status, "shadow")
         self.assertFalse(desk.has_production_records)
-        self.assertIsNone(desk.manifest_path)
+        self.assertEqual(desk.manifest_path, "desks/indonesia/manifest.json")
         self.assertFalse(desk.is_collecting)
+        self.assertEqual({s.access_method for s in desk.sources}, {"manual"})
         # Validate the human-facing copy as well as the actual bibliography.
         registry = json.loads(
             (DEFAULT.parents[1] / "desks" / "registry.json").read_text(encoding="utf-8")
@@ -144,16 +145,27 @@ class IndonesiaOfficialSourceIndexTests(unittest.TestCase):
         delivery = measure_page(output / "indonesia.html", output)
         self.assertIn("indonesia-shell.css", delivery["css"])
         self.assertNotIn("support.css", delivery["css"])
-        self.assertEqual(html_css_cap("indonesia.html"), 120000)
-        self.assertLessEqual(delivery["html_css_bytes"], 120000)
+        # Owner, DECISION_LOG 2026-11-13: temporary 130 KB for indonesia.html
+        # only; raised to 160 KB by the founder on 21 Nov 2026.
+        self.assertEqual(html_css_cap("indonesia.html"), 160000)
+        self.assertLessEqual(delivery["html_css_bytes"], 160000)
         # The shared stylesheet and other desks keep their existing behavior.
         self.assertEqual((output / "support.css").read_bytes(),
                          (root / "site/preview/support.css").read_bytes())
-        for slug in ("philippines", "vietnam", "japan", "korea", "us-indopacific"):
+        for slug in ("philippines", "vietnam", "japan", "us-indopacific"):
             other = BeautifulSoup((output / (slug + ".html")).read_text(), "html.parser")
             css = {link["href"] for link in other.select('link[rel="stylesheet"]')}
             self.assertIn("support.css", css)
             self.assertNotIn("indonesia-shell.css", css)
+        korea = measure_page(output / "korea.html", output)
+        self.assertIn("korea-shell.css", korea["css"])
+        self.assertNotIn("support.css", korea["css"])
+        # Owner, DECISION_LOG 2026-11-16 (#1064): temporary 130 KB for korea.html
+        # only; raised to 160 KB by the founder on 21 Nov 2026.
+        self.assertEqual(html_css_cap("korea.html"), 160000)
+        self.assertLessEqual(korea["html_css_bytes"], 160000)
+        self.assertEqual((output / "korea-shell.css").read_bytes(),
+                         (root / "site/preview/korea-shell.css").read_bytes())
         targets = soup.select("#indonesia-links-heading ~ ol a")
         if not targets:
             targets = soup.select('ol[aria-label="Fifteen external ministry news links"] a')

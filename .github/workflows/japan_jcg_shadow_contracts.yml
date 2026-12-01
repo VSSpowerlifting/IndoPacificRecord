@@ -17,7 +17,7 @@ permissions:
 jobs:
   isolated-state-rehearsal:
     if: github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 9
     steps:
       - uses: actions/checkout@v4
@@ -34,4 +34,15 @@ jobs:
         run: |
           set -euo pipefail
           test -z "$(git status --porcelain)"
-          test ! -e desks/japan/manifest.json
+          python - <<'PY'
+          # The production manifest holds two manual sources: the Japan MOD
+          # news feed and the Coast Guard English HTML release family. Both
+          # are manual: the public Daily never fetches either publisher, and
+          # the manifest names no Coast Guard adapter.
+          import json
+          from pathlib import Path
+          production = json.loads(Path("desks/japan/manifest.json").read_text(encoding="utf-8"))
+          assert [s["slug"] for s in production["sources"]] == ["jp_mod_news_ja", "jp_jcg_press_en"], production["sources"]
+          assert all(s["access_method"] == "manual" for s in production["sources"]), production["sources"]
+          assert "adapter" not in json.dumps(production).lower()
+          PY
