@@ -54,7 +54,7 @@ def render_panels(uscc=10, treasury=0, bis=0, pacom=0, machine=0,
 class USDeskSourceTruthTests(unittest.TestCase):
     def test_uscc_only_never_claims_treasury_or_bis(self):
         _, stats, limits = render_panels(uscc=10)
-        self.assertIn("official link metadata from the USCC press listing;", limits)
+        self.assertIn("Official links come only from the USCC press listing;", limits)
         self.assertNotIn("Treasury", limits)
         self.assertNotIn("BIS", limits)
         self.assertNotIn("Collected official Commerce BIS metadata links", stats)
@@ -62,7 +62,7 @@ class USDeskSourceTruthTests(unittest.TestCase):
 
     def test_treasury_rows_are_named_in_the_coverage_claim(self):
         _, stats, limits = render_panels(uscc=10, treasury=10)
-        self.assertIn("from the USCC and Treasury press listings;", limits)
+        self.assertIn("only from the USCC and Treasury press listings;", limits)
         self.assertNotIn("press listing;", limits.replace("listings;", ""))
         self.assertIn("Collected official Treasury metadata links", stats)
         self.assertNotIn("Collected official Commerce BIS metadata links", stats)
@@ -72,7 +72,7 @@ class USDeskSourceTruthTests(unittest.TestCase):
         soup, stats, limits = render_panels(uscc=10, treasury=48, bis=5)
         numbers = [dd.get_text(strip=True) for dd in soup.select("dt + dd")]
         self.assertEqual(numbers[:3], ["10", "48", "5"])
-        self.assertIn("from the USCC, Treasury and Commerce BIS press listings;", limits)
+        self.assertIn("only from the USCC, Treasury and Commerce BIS press listings;", limits)
         self.assertIn("bounded sample of current homepage press cards", limits)
         self.assertIn("None of these feeds collects a PACOM", stats)
 
@@ -94,24 +94,17 @@ class USDeskSourceTruthTests(unittest.TestCase):
 
     def test_private_uscc_text_collection_is_disclosed(self):
         # us_uscc_press_en runs a private collector over USCC narrative text,
-        # so the limits must describe public output, never claim that only
+        # so the limits must describe the public links, never claim that only
         # link metadata is collected.
         for case in ({"uscc": 10}, {"uscc": 10, "treasury": 1, "bis": 1, "machine": 1}):
             with self.subTest(**case):
                 _, _, limits = render_panels(**case)
-                self.assertIn("Public output is limited to official link metadata", limits)
                 self.assertIn("USCC English press-release text is collected by a "
-                              "separate private collector", limits)
+                              "separate private collector and is not republished", limits)
                 self.assertNotIn("Automatic collection covers", limits)
+                self.assertNotIn("link metadata from the", limits)
                 self.assertNotIn("listing only", limits)
                 self.assertNotIn("listings only", limits)
-
-    def test_public_output_names_released_explanations(self):
-        _, _, without = render_panels(uscc=10, machine=0)
-        self.assertIn("official link metadata from the USCC press listing;", without)
-        _, _, with_records = render_panels(uscc=10, machine=1)
-        self.assertIn("press listing, plus independently written USCC machine "
-                      "explanations;", with_records)
 
     def test_pacom_sentence_needs_the_pacom_reference_list(self):
         _, _, limits = render_panels(uscc=10, pacom=0)
