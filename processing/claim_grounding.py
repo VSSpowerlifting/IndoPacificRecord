@@ -40,7 +40,9 @@ original sentence ban (processing.daily_intake). The only differences are:
   day); an ordinal in digits obeys the same rule anywhere. A month-first
   date takes a following year with or without a comma, and any 19xx/20xx
   token next to a month word or inside a parsed date expression must equal
-  the verified year (see _stray_year). As the ph-quality-v1 floor, every
+  the verified year; in a sentence naming a month, any other such token
+  must equal it too or lie inside a covering-span occurrence, as above
+  (see _stray_year). As the ph-quality-v1 floor, every
   number token of the sentence is a number token of the primary passage,
   with no exemption; the status needs a supporting verb in the action
   span; a completion word must be in that span;
@@ -428,24 +430,33 @@ def _unparsed_day(text, expressions, spans):
     return False
 
 
-def _stray_year(text, expressions, verified_date):
-    """True when a 19xx/20xx token beside a date or month word is not the verified year.
+def _stray_year(text, expressions, verified_date, spans):
+    """True when a 19xx/20xx token may carry a year that is never compared.
 
-    A year token whose neighbouring word token lies inside a parsed date
-    expression or is a month word must equal the verified date's year,
-    whether or not the expression parser attached it ("November 14 2025").
+    ``spans`` are the covering spans from _covering_spans. Holds (True) when
+    a year token that is not the verified date's year:
+    - has a neighbouring word token that is a month word or lies inside a
+      parsed date expression, whether or not the expression parser attached
+      it ("November 14 2025"); or
+    - stands in a sentence that names a month and lies outside every full
+      occurrence, in the sentence, of a covering span ("November 14 of 2025"
+      holds; "the 2025 edition" inside a verified "2025 edition" does not).
     """
     year = (verified_date or {}).get("year")
     tokens = [(m.start(), m.end(), m.group(0)) for m in re.finditer(r"\w+", text)]
-    spans = [_bounds(m) for m in expressions]
+    dates = [_bounds(m) for m in expressions]
+    covered = [r for value in spans for r in _positions(value, text)]
+    month = any(_MONTH_WORD.fullmatch(token) for _, _, token in tokens)
 
     def dated(k):
         s, e, token = tokens[k]
-        return _MONTH_WORD.fullmatch(token) or any(lo <= s and e <= hi for lo, hi in spans)
+        return _MONTH_WORD.fullmatch(token) or any(lo <= s and e <= hi for lo, hi in dates)
 
     for k, (s, e, token) in enumerate(tokens):
         if re.fullmatch(r"(?:19|20)\d{2}", token) and int(token) != year:
             if any(0 <= n < len(tokens) and dated(n) for n in (k - 1, k + 1)):
+                return True
+            if month and not any(lo <= s and e <= hi for lo, hi in covered):
                 return True
     return False
 
@@ -562,8 +573,9 @@ def verify_claim(claim, pack, record, daily):
     # A day-like word next to a month that no parsed expression covers is
     # never compared, so it is never trusted (and its month is never exempt
     # from the name check).
-    need(not _unparsed_day(text, expressions, _covering_spans(claim))
-         and not _stray_year(text, expressions, verified_date),
+    covering = _covering_spans(claim)
+    need(not _unparsed_day(text, expressions, covering)
+         and not _stray_year(text, expressions, verified_date, covering),
          "daily_quantity_or_date_unsupported")
     for match in reversed(expressions):
         found = _components(match)

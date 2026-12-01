@@ -837,7 +837,9 @@ class YearsAndBareNumbers(unittest.TestCase):
                 "from ")
         quantities = ["4 ships", "2025 edition"]
         for when in ("November 14 2025", "Nov 14 2025", "November 14, 2025",
-                     "14 November 2025", "November 2025", "Nov 14 2025 onwards"):
+                     "14 November 2025", "November 2025", "Nov 14 2025 onwards",
+                     # A word between the date and the year (advisor probe).
+                     "November 14 of 2025", "November 14 in 2025", "14 November, in 2025"):
             with self.subTest(when=when):
                 self.assertEqual(self.check(source, base + when + ".", quantities),
                                  "daily_quantity_or_date_unsupported")
@@ -845,6 +847,10 @@ class YearsAndBareNumbers(unittest.TestCase):
                      "14 November 2026"):
             with self.subTest(right=when):
                 self.assertIsNone(self.check(source, base + when + ".", quantities))
+        # A year outside a covering quantity occurrence in a month sentence.
+        self.assertEqual(self.check(source, "MINDEF said 4 ships will deploy in 2025 from "
+                                            "14 November 2026.", quantities),
+                         "daily_quantity_or_date_unsupported")
 
 
 class ReusedSentenceChecksAreCalled(unittest.TestCase):
