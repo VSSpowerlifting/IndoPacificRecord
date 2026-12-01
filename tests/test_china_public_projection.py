@@ -58,22 +58,30 @@ class NoticeRule(unittest.TestCase):
                 with self.subTest(slug=slug, value=value):
                     self.assertIsNone(cpp.body_withheld_notice(slug, value))
 
-    def test_default_cutover_is_after_every_stored_row(self):
-        """Today's corpus renders unchanged until the founder extends it."""
+    def test_real_corpus_withholds_exactly_the_rows_stored_from_the_cutover(self):
+        """Rows stored before the cutover are untouched; none after it leaks.
+
+        Holds however the tracked database grows: it checks the loader's
+        decision for every stored row rather than a point-in-time maximum.
+        """
         tmp = Path(tempfile.mkdtemp(prefix="china-cutover-"))
         copy = tmp / "db.sqlite"
         shutil.copy(TRACKED_DB, copy)
-        con = sqlite3.connect(copy)
         try:
-            latest = con.execute(
-                "SELECT MAX(a.scraped_at) FROM articles a JOIN sources s "
-                "ON s.id = a.source_id WHERE s.slug IN (%s)" % ",".join(
-                    "?" * len(cpp.RESTRICTED_FAMILIES)),
-                tuple(cpp.RESTRICTED_FAMILIES)).fetchone()[0]
+            corpus = gp.load_corpus(copy)["corpus"]
         finally:
-            con.close()
             shutil.rmtree(tmp, ignore_errors=True)
-        self.assertLess(latest, cpp.BODY_WITHHELD_FROM_UTC)
+        checked = 0
+        for rec in corpus:
+            expected = cpp.body_withheld_notice(rec["source_slug"],
+                                                rec.get("scraped_at"))
+            if rec["source_slug"] in cpp.RESTRICTED_FAMILIES:
+                checked += 1
+            self.assertEqual(rec.get("china_text_withheld"), expected,
+                             "record %s" % rec["id"])
+            if expected:
+                self.assertIsNone(rec["text_original"])
+        self.assertGreater(checked, 1000)
 
 
 class RenderedSite(unittest.TestCase):

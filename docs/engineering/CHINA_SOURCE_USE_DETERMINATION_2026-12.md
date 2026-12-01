@@ -232,11 +232,20 @@ that:
 - stored ids, URLs and `content_hash` values are untouched;
 - post-cutover Global Times and China Military Online rows still render
   their sentinel body, and so does a pre-cutover `pla_daily` row;
-- the default cutover is later than every stored restricted row.
+- on the real database, the loader withholds exactly the restricted rows
+  stored from the cutover and no others, however the database grows.
 
-A full render of the real database with and without this change was compared
-file by file, and `scripts/validate_output.py` was run on the new render
-(results in the PR).
+On 1 December 2026, two full renders of the real database (one with this
+change, one without) were byte-identical, because no stored row is yet in
+scope. `scripts/validate_output.py` passed with the 10 governed baseline
+warnings.
+
+A third render set the cutover to 2000-01-01, the decision 6.1 setting. It:
+
+- withheld all 2,024 rows from the three families;
+- passed `validate_output.py` with the same 10 warnings;
+- contained none of 40 body excerpts sampled from the stored rows. The
+  default render contained all 40.
 
 ### Limits
 
