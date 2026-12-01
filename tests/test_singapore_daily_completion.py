@@ -861,7 +861,8 @@ class SingaporeAdmission(unittest.TestCase):
         # Opt-in per family: no other family's private attempt behaviour changes.
         from core.daily_sources import SOURCES
         self.assertEqual({f for f, s in SOURCES.items() if s.output_check_before_signing},
-                         {FAMILY, "us_uscc_press_en"})  # USCC opted in with ipr-claims-v2
+                         # USCC and JCG opted in with ipr-claims-v2
+                         {FAMILY, "us_uscc_press_en", "jp_jcg_press_en"})
 
     def test_publisher_name_only_attribution_is_held_before_signing(self):
         """Private QA accepts the publisher's full name, public admission

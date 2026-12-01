@@ -6,7 +6,9 @@ the published English HTML article text of one release from private custody,
 the standing first-party text family of
 ``core.standing_source_rights.POLICIES["jp_jcg_press_en"]``. Linked PDFs,
 photographs and other media are never collected, so they are never model
-input. It returns evidence IDs, never quoted publisher text.
+input. The v3 builder returns evidence IDs, never quoted publisher text; the
+v4 claim builder returns short exact spans that are verified against the
+private original and never published.
 
 Nothing here authorizes a model call: the daily source policy and its owner
 decision do.
@@ -123,3 +125,34 @@ def analysis_messages(title, body):
         json.dumps({"title": title, "passages": [
             {"id": ident, "text": text} for ident, text in passages
         ]}, ensure_ascii=False))}]
+
+
+# jp-jcg-analysis-v4: the claim-grounded contract the processor now emits
+# (ipr-claims-v2, as for MINDEF sg-analysis-v8 and USCC us-uscc-analysis-v3).
+# The model proposes typed candidate claims anchored to exact spans of
+# sentence-bounded passages, with no flag field; processing.claim_grounding
+# verifies every span and sentence deterministically, calling every
+# english_official_quality check, and selects two. VERSION and
+# analysis_messages above stay the v3 evidence-ID builder, kept for rollback;
+# v1-v3 outputs stay admissible. The relevance prompt is unchanged.
+CLAIMS_VERSION = "jp-jcg-relevance-v1+jp-jcg-analysis-v4"
+CLAIMS_ANALYSIS_VERSION = CLAIMS_VERSION.split("+")[1]
+
+
+def claims_analysis_messages(title, body):
+    from processing.claim_grounding import claims_instructions, prompt_payload
+    return [{"role": "user", "content": (
+        claims_instructions(
+            "JCG", "exactly 'The JCG said', 'The JCG announced' or "
+            "'According to the JCG,'", CATEGORIES)
+        + "Attribute with the exact abbreviation JCG. Write every acronym, "
+        "abbreviation and short form exactly as the primary passage writes it "
+        "(MCT stays MCT): never spell one out and never shorten a spelled-out "
+        "term into one. A country, agency or person named only in the title "
+        "and not in the primary passage cannot appear in the sentence. Short "
+        "trailing lines without a verb are photo captions: never use them as "
+        "a primary passage or a span. Text that refers to a linked document or "
+        "image describes that attachment; report nothing from it. Never infer "
+        "readiness from an exercise or training, an agreement from a meeting, "
+        "or intent from another state's vessel movements.\n"
+        + json.dumps(prompt_payload(title, body), ensure_ascii=False))}]

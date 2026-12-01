@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from core.korea_full_content_rehearsal import original_paragraphs
+from core.korea_release_footer import split_contact_block
 from core.korea_english_publication import (
     SCHEMA, KoreaEnglishHold, digest, public_registry, verify_review,
 )
@@ -25,6 +26,10 @@ ROOT = Path(__file__).resolve().parents[1]
 MODEL = "claude-sonnet-4-6"
 MAX_TEXT = 16000
 MAX_PARA = 50
+# Fixed, non-model English for publisher contact-block lines that were
+# excluded from the model input (oversized originals only; see model_input).
+FOOTER_TEXT_EN = ("Publisher contact details (Korean original retained; "
+                  "not machine-translated).")
 
 
 def need(cond, code):
@@ -43,12 +48,55 @@ def private_destination(path):
     return p
 
 
-def source_paragraphs(source):
+def model_input(source):
+    """Pre-spend gate: (all original lines, model body, excluded footer, rule).
+
+    An original within MAX_PARA lines goes to the model whole, exactly as
+    before. Only an original over the bound may drop the MND contact block
+    (core.korea_release_footer closed grammar), and only when every
+    invariant holds; otherwise it stays held with the same reason code. The
+    text byte limit, paragraph bound and quote-catalogue bound are unchanged
+    and are all checked here, before any model call.
+    """
     text = source["text_original"]
     ko = original_paragraphs(text)
-    need(80 <= len(text.encode("utf-8")) <= MAX_TEXT
-         and 1 <= len(ko) <= MAX_PARA, "korea_model_input_over_bounded_budget")
-    return ko
+    need(80 <= len(text.encode("utf-8")) <= MAX_TEXT and 1 <= len(ko),
+         "korea_model_input_over_bounded_budget")
+    if len(ko) <= MAX_PARA:
+        return ko, list(enumerate(ko, 1)), [], None
+    split = split_contact_block(ko, max_body=MAX_PARA)
+    need(split is not None, "korea_model_input_over_bounded_budget")
+    body, footer, rule = split
+    starts = [index for index, _ in footer]
+    need(1 <= len(body) <= MAX_PARA and footer
+         and starts == list(range(starts[0], starts[0] + len(footer)))
+         and [line for _, line in sorted(body + footer)] == ko,
+         "korea_model_input_over_bounded_budget")
+    try:
+        source_quote_catalog([line for _, line in body],
+                             indices=[index for index, _ in body])
+    except KoreaEnglishHold:
+        raise KoreaEnglishHold("korea_model_input_over_bounded_budget") from None
+    return ko, body, footer, rule
+
+
+def source_paragraphs(source):
+    return model_input(source)[0]
+
+
+def footer_disclosure(source):
+    """Owner-facing record of the excluded contact block, or None."""
+    _, _, footer, rule = model_input(source)
+    if not footer:
+        return None
+    return {
+        "rule_id": rule,
+        "first_index": footer[0][0],
+        "last_index": footer[-1][0],
+        "line_count": len(footer),
+        "removed_sha256": digest(
+            "\n".join(line for _, line in footer).encode("utf-8")),
+    }
 
 
 def _exact_model_json(raw):
@@ -105,10 +153,16 @@ def response_json(client, *, system, prompt, max_tokens=6500):
     raise KoreaEnglishHold("korea_model_response_not_exact_json")
 
 
-def source_quote_catalog(paragraphs):
-    """Deterministic, bounded excerpts of pinned source paragraphs."""
+def source_quote_catalog(paragraphs, indices=None):
+    """Deterministic, bounded excerpts of pinned source paragraphs.
+
+    ``indices`` are the original 1-based line numbers when the model sees a
+    body without the excluded contact block; a footer line has no entry.
+    """
     catalog = {}
-    for index, paragraph in enumerate(paragraphs, 1):
+    if indices is None:
+        indices = range(1, len(paragraphs) + 1)
+    for index, paragraph in zip(indices, paragraphs):
         for number, start in enumerate(range(0, len(paragraph), 180), 1):
             quote = paragraph[start:start + 220].strip()
             if len(quote) < 8:
@@ -161,11 +215,13 @@ def resolve_quote_selections(notes, catalog):
 
 
 def draft(source, *, client):
-    original = source_paragraphs(source)
+    original, body, footer, _ = model_input(source)
     numbered = [{
         "index": i, "original_sha256": digest(s.encode("utf-8")), "text_ko": s
-    } for i, s in enumerate(original, 1)]
-    catalog = source_quote_catalog(original)
+    } for i, s in body]
+    catalog = source_quote_catalog([s for _, s in body],
+                                   indices=[i for i, _ in body])
+    footer_indices = {i for i, _ in footer}
     payload = json.dumps({
         "source_identity": source["source_identity"],
         "source_sha256": source["original_text_sha256"],
@@ -192,15 +248,30 @@ def draft(source, *, client):
     translations = translation["translations"]
     # Gate every translation's exact source index and hash immediately,
     # before providing it to the analysis model or writing anything.
-    need(type(translations) is list and len(translations) == len(original),
+    # Only body lines are translated; a returned footer index is misaligned.
+    need(type(translations) is list and len(translations) == len(numbered),
          "korea_machine_translation_count_invalid")
-    for i, pair in enumerate(translations, 1):
+    for expected, pair in zip(numbered, translations):
         need(type(pair) is dict and set(pair) == {
              "index", "original_sha256", "text_en"},
              "korea_machine_translation_fields_invalid")
-        need(type(pair["index"]) is int and pair["index"] == i and
-             pair["original_sha256"] == numbered[i-1]["original_sha256"],
+        need(type(pair["index"]) is int and pair["index"] == expected["index"]
+             and pair["original_sha256"] == expected["original_sha256"],
              "korea_machine_translation_alignment_invalid")
+    # Python, not the model, fills each excluded footer line with a fixed
+    # label so the packet still aligns 1:1 with the full published original.
+    merged_translations = sorted(translations + [{
+        "index": i, "original_sha256": digest(s.encode("utf-8")),
+        "text_en": FOOTER_TEXT_EN,
+    } for i, s in footer], key=lambda pair: pair["index"])
+    need(len(merged_translations) == len(original),
+         "korea_machine_translation_count_invalid")
+
+    def no_footer_citation(notes):
+        need(all(not footer_indices.intersection(claim["source_indices"])
+                 for claim in notes["claims"]),
+             "korea_machine_quote_selection_invalid")
+        return notes
 
     # The model chooses an exact source-owned ID; it never writes Korean
     # quotation text into the analytical response.
@@ -231,17 +302,17 @@ def draft(source, *, client):
             "official_url": source["official_url"],
         }, ensure_ascii=False, separators=(",", ":"))
     )
-    source_notes = resolve_quote_selections(
+    source_notes = no_footer_citation(resolve_quote_selections(
         response_json(client, system=analysis_system,
                       prompt=analysis_prompt, max_tokens=4000),
         catalog,
-    )
+    ))
     review = {
         "schema": SCHEMA,
         "source_identity": source["source_identity"],
         "source_sha256": source["original_text_sha256"],
         "model_id": MODEL,
-        "translations": translations,
+        "translations": merged_translations,
         "analysis": source_notes,
         "review": {
             "status": "machine_unreviewed",
@@ -261,7 +332,7 @@ def draft(source, *, client):
         # never repaired by copying, fuzzy matching or changing the original.
         if str(exc) != "korea_english_unsupported_analysis_type":
             raise
-        source_notes = resolve_quote_selections(
+        source_notes = no_footer_citation(resolve_quote_selections(
             response_json(
                 client, system=analysis_system,
                 prompt=(
@@ -273,7 +344,7 @@ def draft(source, *, client):
                 max_tokens=4000,
             ),
             catalog,
-        )
+        ))
         review["analysis"] = source_notes
         receipt = verify_review(review, source, allow_machine=True)
     need(receipt["machine_only"] and not receipt["editorial_meaning_verified_by_code"],

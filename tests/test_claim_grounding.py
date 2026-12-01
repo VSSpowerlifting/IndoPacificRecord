@@ -1335,7 +1335,10 @@ class AdmissionCompatibility(unittest.TestCase):
         self.assertEqual(d.allowed_prompt_versions(US), us)
         self.assertEqual(d.source_for(SG).quality_version, "ipr-claims-v2")
         self.assertEqual(d.source_for(US).quality_version, "ipr-claims-v2")
-        for family in ("ph_afp_articles", "jp_jcg_press_en", "id_kemhan_news"):
+        jcg = tuple("jp-jcg-relevance-v1+jp-jcg-analysis-v%d" % n for n in (4, 3, 2, 1))
+        self.assertEqual(d.allowed_prompt_versions("jp_jcg_press_en"), jcg)
+        self.assertEqual(d.source_for("jp_jcg_press_en").quality_version, "ipr-claims-v2")
+        for family in ("ph_afp_articles", "id_kemhan_news"):
             self.assertEqual(d.source_for(family).quality_version, "ph-quality-v1")
 
     def test_a_legacy_shaped_reading_gets_the_unchanged_verifier(self):

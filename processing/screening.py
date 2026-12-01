@@ -262,10 +262,11 @@ JAPAN_JCG_DAILY_PROFILE = ScreeningProfile(
     build_messages=jcg_prompts.relevance_messages,
     prompt_version=jcg_prompts.RELEVANCE_VERSION,
     build_system_prompt=jcg_prompts.system_prompt,
-    build_analysis_messages=jcg_prompts.analysis_messages,
+    build_analysis_messages=jcg_prompts.claims_analysis_messages,
     build_analysis_system_prompt=jcg_prompts.system_prompt,
-    analysis_prompt_version=jcg_prompts.ANALYSIS_VERSION, source_language="en",
+    analysis_prompt_version=jcg_prompts.CLAIMS_ANALYSIS_VERSION, source_language="en",
     source_family="jp_jcg_press_en", categories=jcg_prompts.CATEGORIES,
+    claims_contract=True,
 )
 
 from analysis import uscc_daily_prompts as uscc_prompts

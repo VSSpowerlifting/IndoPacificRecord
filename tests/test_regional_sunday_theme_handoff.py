@@ -24,7 +24,8 @@ from scripts.regional_sunday_theme_preview import (
 from scripts.sunday_briefs_auto_writer import choose_evidence, compose
 from tests.test_regional_theme_selector import SECRET, candidate, answer, china_docket
 from tests.test_regional_weekly_inventory import make, row
-from tests.test_weekly_briefs_auto_writer import valid_manuscript, evidence
+from tests.briefs_narrative_fixtures import article_manuscript
+from tests.test_weekly_briefs_auto_writer import evidence
 from tests.test_weekly_editorial_handoff import draft as friday_fixture
 
 SAT, SUN = "2026-10-10", "2026-10-11"
@@ -184,7 +185,8 @@ class ThemeSundayHandoffTests(unittest.TestCase):
         inv, review, proposals = scenario()
         directive = verify_choice(inv, review, SECRET, proposals,
                                   approve(inv, review, proposals))
-        written = valid_manuscript()
+        # The owner-themed rehearsal requests the default article-first shape.
+        written = article_manuscript()
         # Test-only synthetic ids follow the existing writer fixture.
         directive = dict(directive, selected_source_ids=[1, 2])
         response = SimpleNamespace(
@@ -270,10 +272,10 @@ class ThemeSundayHandoffTests(unittest.TestCase):
                     "The published account establishes only the issuer's statement, not the result."),
             } for ident in (1, 2)
         }
-        bad = valid_manuscript()
+        bad = article_manuscript()
         # An invented source ID still fails closed after exactly one paid
         # owner-themed model attempt; one valid cited desk no longer fails.
-        bad["citations"]["cross_desk_comparison"] = [999]
+        bad["article"][1]["citations"] = [999]
         response = SimpleNamespace(stop_reason="tool_use",
             content=[SimpleNamespace(type="tool_use",
                                      name="compose_editorial_draft", input=bad)])
@@ -326,9 +328,9 @@ class ThemeSundayHandoffTests(unittest.TestCase):
         actual_rows = [dict(row(42, "china"), title_english=""),
                        dict(row(47, "singapore"), title_english="")]
         by_id = {item["record_id"]: item for item in scaffold["source_trail"]}
-        original = valid_manuscript()
-        for field, ids in original["citations"].items():
-            original["citations"][field] = [id_map[i] for i in ids]
+        original = article_manuscript()
+        for entry in original["article"] + [original["audit"]]:
+            entry["citations"] = [id_map[i] for i in entry["citations"]]
         record = []
         response = SimpleNamespace(
             stop_reason="tool_use",

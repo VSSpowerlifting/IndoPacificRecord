@@ -593,10 +593,23 @@ def validate_article_manuscript(manuscript, chosen, *, supplemental=()):
     return manuscript
 
 
-def validate_manuscript(manuscript, chosen, *, supplemental=(), automatic_story_selection=False, discovery=None):
-    """Check coverage and mechanical provenance. Humans still verify meaning."""
+def validate_manuscript(manuscript, chosen, *, supplemental=(), automatic_story_selection=False,
+                        discovery=None, article_first=None):
+    """Check coverage and mechanical provenance. Humans still verify meaning.
+
+    ``article_first`` is the shape that was REQUESTED. compose() always passes
+    it, so the output's own shape can never pick a laxer validator: without
+    provider strict grammar (full-week selection) a legacy-shaped reply to an
+    article-first request would otherwise skip every article-first check.
+    ``None`` infers the shape and is kept only for direct offline callers.
+    """
     if not isinstance(manuscript, dict):
         raise ValueError("writer returned no structured manuscript")
+    if article_first is not None and article_first != ("article" in manuscript):
+        raise ValueError(
+            "writer returned a legacy-shaped manuscript for an article-first request"
+            if article_first else
+            "writer returned an article-shaped manuscript for a legacy-shaped request")
     if "article" in manuscript:
         if automatic_story_selection:
             validate_story_selection(manuscript.get("story_selection"), manuscript,
@@ -1043,8 +1056,13 @@ def compose(sidecar, as_of, *, db=DB_PATH, client=None, supplemental=(),
                    "never a publication-ready or approved article. "
                    "Follow the tool schema; no text outside tool input.",
             messages=[{"role": "user", "content": instruction}],
+            # Anthropic rejects the large combined discovery/article grammar
+            # (HTTP 400: compiled grammar too large). The full-week one-call
+            # path still validates every offered ID, exact evidence anchor,
+            # readiness decision, article field and citation before any email.
+            # Keep strict grammar for the smaller non-discovery manuscript path.
             tools=[{"name": "compose_editorial_draft",
-                    "strict": True,
+                    "strict": not automatic_story_selection,
                     "description": "Compose a provisional source-cited editor's Briefs manuscript.",
                     "input_schema": schema}],
             tool_choice={"type": "tool", "name": "compose_editorial_draft"},
@@ -1060,7 +1078,7 @@ def compose(sidecar, as_of, *, db=DB_PATH, client=None, supplemental=(),
                 raise ValueError("writer returned zero or multiple manuscript tool outputs")
             validated = validate_manuscript(uses[0].input, chosen, supplemental=extra,
                                             automatic_story_selection=automatic_story_selection,
-                                            discovery=discovery)
+                                            discovery=discovery, article_first=article_first)
             # Writer-owned metadata distinguishes the human appendix from
             # the exact eligible sources whose content was offered to the model.
             # Never ask the model to generate or modify this accounting.
