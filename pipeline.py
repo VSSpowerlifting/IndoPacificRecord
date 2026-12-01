@@ -45,7 +45,7 @@ from config import (
     TRANSLATION_MODEL, SUMMARY_MODEL, CATEGORIZATION_MODEL, FALLBACK_MODEL,
 )
 from processing.dedup import dedup_articles
-from processing.deduplicator import deduplicate
+from processing.deduplicator import deduplicate, set_aside_stored_duplicates
 from processing.metadata import normalize_article
 from processing.relevance import (
     apply_relevance_threshold,
@@ -929,6 +929,9 @@ def run(
     registry = get_registry()
     source_results = []
     manual_slugs: list[str] = []
+    # Sources handed a catch-up window this run (`production_catchup`). Only
+    # their articles go through `set_aside_stored_duplicates()` below.
+    catchup_slugs: set[str] = set()
 
     for slug in sources:
         if slug not in registry:
@@ -965,6 +968,8 @@ def run(
 
         try:
             adapter = registry.get_adapter(slug)
+            if getattr(adapter, "production_catchup", False) is True:
+                catchup_slugs.add(slug)
             result, documents = adapter.collect(
                 production_window(adapter, target_date))
         except Exception as exc:
@@ -1020,6 +1025,11 @@ def run(
 
     # ── Stages 4–6: Normalize, dedup, keyword filter ──────────────────────────
     normalized  = [normalize_article(a) for a in all_scraped]
+    # A catch-up window re-lists already-stored items. Take them, and new
+    # same-title same-date copies of them, out before batch title selection
+    # can let a stored item decide a group (see the function's docstring).
+    # No catch-up source or no stored match returns `normalized` unchanged.
+    normalized = set_aside_stored_duplicates(normalized, catchup_slugs)
     # Collapse PLA Daily syndicated reposts (same Chinese title across
     # multiple service-branch sub-paths) before the URL/hash dedup.
     title_deduped = dedup_articles(normalized)

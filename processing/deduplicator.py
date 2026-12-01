@@ -13,9 +13,86 @@ import logging
 from typing import Optional
 
 from storage import db
-from processing.dedup import DedupDecision, DedupResult
+from processing.dedup import DedupDecision, DedupResult, title_hash
 
 logger = logging.getLogger(__name__)
+
+
+def set_aside_stored_duplicates(articles: list[dict], catchup_slugs,
+                                *, url_lookup=None,
+                                stored_titles_lookup=None) -> list[dict]:
+    """
+    Remove already-stored items from a catch-up source's batch BEFORE the
+    batch-local title dedup (`processing.dedup.dedup_articles`) sees it.
+
+    A catch-up window (`pipeline.production_window`) re-lists yesterday at
+    ordinary daily cadence, so yesterday's stored items return in every batch.
+    Left in, they take part in title canonical selection, which only knows the
+    batch:
+
+      * a stored item can win its title group and then be dropped as a stored
+        URL, taking a distinct new same-title item (a recurring column) with
+        it; and
+      * a late-listed same-date repost from a higher-priority section can win
+        against its stored original and then be stored as a second copy,
+        because its URL and content hash both differ.
+
+    Two rules, applied only to articles whose `source_slug` is in
+    `catchup_slugs`:
+
+      1. An exact URL already stored or retired (`db.url_exists`) is a known
+         duplicate. `deduplicate()` would drop it anyway; it is removed here
+         so it never competes in title selection.
+      2. A new URL whose normalized title AND publication date match a stored
+         article is a duplicate of that stored article: the outcome the batch
+         rule gives when both copies arrive in one run. The date is required
+         because before the catch-up window only same-listing-date items ever
+         shared a batch. An item with no date never matches.
+
+    Every other article, and every article from a source not in
+    `catchup_slugs`, passes through in its original order. When nothing is
+    removed the input list itself is returned, so batch title dedup is
+    unchanged for runs with no catch-up source or no stored match.
+    """
+    slugs = set(catchup_slugs or ())
+    if not slugs or not any(a.get("source_slug") in slugs for a in articles):
+        return articles
+    url_lookup = db.url_exists if url_lookup is None else url_lookup
+    stored_titles_lookup = (db.get_stored_titles_for_dates
+                            if stored_titles_lookup is None
+                            else stored_titles_lookup)
+
+    known_url: set[int] = set()
+    title_keys: dict[int, tuple[str, str]] = {}
+    for position, article in enumerate(articles):
+        if article.get("source_slug") not in slugs:
+            continue
+        if url_lookup(article["url"]):
+            known_url.add(position)
+            continue
+        published = (article.get("published_date") or "")[:10]
+        h = title_hash(article.get("title_zh")
+                       or article.get("title_original") or "")
+        if published and h:
+            title_keys[position] = (h, published)
+
+    stored_keys: set[tuple[str, str]] = set()
+    dates = {d for _, d in title_keys.values()}
+    if dates:
+        for title, published in stored_titles_lookup(dates):
+            h = title_hash(title or "")
+            published = (published or "")[:10]
+            if h and published:
+                stored_keys.add((h, published))
+    stored_title = {p for p, key in title_keys.items() if key in stored_keys}
+
+    if not known_url and not stored_title:
+        return articles
+    logger.info(
+        "Catch-up set-aside: %d already-stored URL(s), %d same-title same-date "
+        "copy(ies) of stored articles", len(known_url), len(stored_title))
+    removed = known_url | stored_title
+    return [a for p, a in enumerate(articles) if p not in removed]
 
 
 def deduplicate(articles: list[dict]) -> list[dict]:

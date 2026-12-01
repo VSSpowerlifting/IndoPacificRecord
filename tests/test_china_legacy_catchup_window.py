@@ -20,6 +20,7 @@ the tracked database and never a network request.
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import sys
 import unittest
@@ -40,6 +41,11 @@ from processing.deduplicator import deduplicate                    # noqa: E402
 from processing.metadata import normalize_article                  # noqa: E402
 from scraper.sources import china_mil_online as cmo                # noqa: E402
 from scraper.sources import pla_daily as pd                        # noqa: E402
+from core import china_source_use_hold as hold                     # noqa: E402
+from tests.integration.test_pipeline_run import (                  # noqa: E402
+    PipelineRunCase, scraper_factory)
+from tests.integration.test_pipeline_run import (                  # noqa: E402
+    article as pipeline_article)
 from tests.test_singapore_scheduled_production import (            # noqa: E402
     DbBackedCase, sg_adapter)
 
@@ -347,6 +353,156 @@ class StorageAgainstATemporaryDatabase(DbBackedCase):
         self.assertIsNone(conn.execute(
             "SELECT 1 FROM articles WHERE url = ?", (C,)).fetchone())
         conn.close()
+
+
+# ── Dedup: stored items re-fetched by the wider window ───────────────────────
+#
+# At daily cadence the window always includes yesterday, so yesterday's stored
+# items come back in every batch. Batch-local title dedup must not let them
+# (a) be beaten by a late-listed same-date repost that is then stored a second
+# time, or (b) beat a distinct new item that shares their title and so lose it.
+
+STORED_DAY = "2026-05-09"        # the stored original's date
+RUN_DAY = "2026-05-10"           # the harness run's target date
+SHARED = "专栏：强军之路"          # a synthetic recurring column title
+
+
+def catchup_factory(urls, parsed, opt_in=True):
+    """A pla_daily stand-in; `opt_in` mirrors the real PRODUCTION_CATCHUP."""
+    base = scraper_factory(urls=urls, pages={u: "<html/>" for u in urls},
+                           parsed=parsed)
+
+    class _CatchUp(base):
+        PRODUCTION_CATCHUP = opt_in
+    return _CatchUp
+
+
+def item(url, published, title=SHARED):
+    tag = url.rsplit("/", 1)[-1]
+    return dict(pipeline_article(url, title=title,
+                                 body="解放军 演习 正文 %s %s" % (tag, published)),
+                published_date=published)
+
+
+def without_hold_env():
+    env = dict(os.environ)
+    env.pop(hold.HOLD_ENV, None)
+    return patch.dict(os.environ, env, clear=True)
+
+
+class CatchUpDedupThroughThePipeline(PipelineRunCase):
+    """Two real `pipeline.run()` calls on a temporary database: yesterday's
+    run stores X; today's widened window lists X again beside another item
+    with the same title."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = without_hold_env()
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def two_runs(self, x, other, opt_in=True):
+        self.run_pipeline({"pla_daily": catchup_factory(
+            [x["url"]], {x["url"]: x}, opt_in)})
+        self.run_pipeline({"pla_daily": catchup_factory(
+            [x["url"], other["url"]], {x["url"]: x, other["url"]: other},
+            opt_in)})
+
+    def stored_urls(self):
+        conn = sqlite3.connect(str(self.db_path))
+        try:
+            return [r[0] for r in conn.execute(
+                "SELECT url FROM articles WHERE title_original = ? ORDER BY id",
+                (SHARED,))]
+        finally:
+            conn.close()
+
+    def last_pla_daily_result(self):
+        conn = sqlite3.connect(str(self.db_path))
+        conn.row_factory = sqlite3.Row
+        try:
+            return dict(conn.execute(
+                "SELECT * FROM source_run_results WHERE source_slug = "
+                "'pla_daily' ORDER BY id DESC LIMIT 1").fetchone())
+        finally:
+            conn.close()
+
+    def test_a_late_same_date_repost_is_not_stored_beside_its_original(self):
+        """(a) Y is a 要闻 repost of the stored 军委 original X, same title and
+        date. Y outranks X in canonical selection, but X is already stored."""
+        x = item(PD + "/jw_208551/7100001.html", STORED_DAY)
+        y = item(PD + "/yw_208727/7100002.html", STORED_DAY)
+        self.two_runs(x, y)
+        self.assertEqual(self.stored_urls(), [x["url"]])
+        result = self.last_pla_daily_result()
+        self.assertEqual(result["status"], "ok_all_duplicates")
+        self.assertEqual((result["duplicates"], result["new_documents"]), (2, 0))
+
+    def test_a_distinct_new_item_sharing_a_stored_title_is_kept(self):
+        """(b) Z is today's instalment of a recurring column; X is
+        yesterday's, stored and outranking Z. Z must not be lost to it."""
+        x = item(PD + "/yw_208727/7200001.html", STORED_DAY)
+        z = item(PD + "/jw_208551/7200002.html", RUN_DAY)
+        self.two_runs(x, z)
+        self.assertEqual(self.stored_urls(), [x["url"], z["url"]])
+        result = self.last_pla_daily_result()
+        self.assertEqual((result["duplicates"], result["new_documents"]), (1, 1))
+
+    def test_an_adapter_that_does_not_opt_in_is_deduplicated_as_before(self):
+        """Without PRODUCTION_CATCHUP nothing is set aside: the stored X still
+        takes part in batch title selection exactly as it always has."""
+        x = item(PD + "/yw_208727/7300001.html", STORED_DAY)
+        z = item(PD + "/jw_208551/7300002.html", RUN_DAY)
+        self.two_runs(x, z, opt_in=False)
+        self.assertEqual(self.stored_urls(), [x["url"]])
+
+
+class SetAsideStoredDuplicates(unittest.TestCase):
+    """The step before batch title dedup, with injected lookups (no DB)."""
+
+    @staticmethod
+    def art(url, title, published, slug="pla_daily"):
+        return {"url": url, "source_slug": slug, "title_original": title,
+                "published_date": published}
+
+    @staticmethod
+    def run_step(articles, stored_urls=(), stored_titles=(), slugs=OPTED_IN):
+        from processing.deduplicator import set_aside_stored_duplicates
+        return set_aside_stored_duplicates(
+            articles, set(slugs),
+            url_lookup=lambda url: url in stored_urls,
+            stored_titles_lookup=lambda dates: [
+                (t, d) for t, d in stored_titles if d in dates])
+
+    def test_no_catch_up_source_returns_the_batch_untouched(self):
+        batch = [self.art(A, SHARED, STORED_DAY, slug="mod_china"),
+                 self.art(B, SHARED, STORED_DAY, slug="xinhua_mil")]
+        out = self.run_step(batch, stored_urls={A},
+                            stored_titles=[(SHARED, STORED_DAY)])
+        self.assertIs(out, batch)
+
+    def test_nothing_stored_returns_the_batch_untouched(self):
+        batch = [self.art(A, SHARED, STORED_DAY), self.art(B, SHARED, RUN_DAY),
+                 self.art(C, "其他", STORED_DAY)]
+        self.assertIs(self.run_step(batch), batch)
+
+    def test_known_urls_and_same_date_titles_are_set_aside_in_order(self):
+        batch = [
+            self.art(A, "其他", STORED_DAY),                     # new: kept
+            self.art(B, SHARED, STORED_DAY),                     # stored URL
+            self.art(C, "【双语】" + SHARED, STORED_DAY),        # title + date
+            self.art(D, SHARED, RUN_DAY),                        # other date
+            self.art(E, SHARED, STORED_DAY, slug="mod_china"),   # not opted in
+        ]
+        out = self.run_step(batch, stored_urls={B},
+                            stored_titles=[(SHARED, STORED_DAY)])
+        self.assertEqual([a["url"] for a in out], [A, D, E])
+
+    def test_an_undated_item_never_matches_a_stored_title(self):
+        batch = [self.art(A, SHARED, "")]
+        out = self.run_step(batch, stored_titles=[(SHARED, ""),
+                                                  (SHARED, STORED_DAY)])
+        self.assertEqual([a["url"] for a in out], [A])
 
 
 if __name__ == "__main__":

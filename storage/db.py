@@ -166,6 +166,27 @@ def url_exists(url: str) -> bool:
     return row is not None
 
 
+def get_stored_titles_for_dates(dates) -> list:
+    """
+    (title_original, YYYY-MM-DD published date) for every stored article
+    published on one of `dates`. Read-only; used by the catch-up set-aside
+    (`processing.deduplicator.set_aside_stored_duplicates`), which hashes the
+    titles with the same normalization as batch title dedup.
+    """
+    wanted = sorted({str(d)[:10] for d in dates if d})
+    if not wanted:
+        return []
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT title_original, substr(published_date, 1, 10) "
+            "FROM articles WHERE title_original IS NOT NULL "
+            "AND substr(published_date, 1, 10) IN (%s)"
+            % ",".join("?" * len(wanted)),
+            wanted,
+        ).fetchall()
+    return [(r[0], r[1]) for r in rows]
+
+
 def hash_exists(content_hash: str) -> bool:
     """True if an article with this content hash is already stored."""
     with get_conn() as conn:
