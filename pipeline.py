@@ -932,7 +932,7 @@ def run(
     registry = get_registry()
     source_results = []
     manual_slugs: list[str] = []
-    # Sources handed a catch-up window this run (`production_catchup`). Only
+    # Sources actually handed a widened catch-up window this run. Only
     # their articles go through `set_aside_stored_duplicates()` below.
     catchup_slugs: set[str] = set()
     # First date of each catch-up source's BASE window (target minus its
@@ -976,13 +976,17 @@ def run(
 
         try:
             adapter = registry.get_adapter(slug)
-            if getattr(adapter, "production_catchup", False) is True:
+            window = production_window(adapter, target_date)
+            base_lookback = getattr(adapter, "production_lookback_days", 0)
+            # Only a window actually widened beyond the base lookback makes
+            # any item catch-up-only; otherwise this source is deduplicated
+            # exactly as before the catch-up window existed.
+            if (getattr(adapter, "production_catchup", False) is True
+                    and window.lookback_days > base_lookback):
                 catchup_slugs.add(slug)
                 catchup_base_start[slug] = (target_date - timedelta(
-                    days=getattr(adapter, "production_lookback_days", 0))
-                ).isoformat()
-            result, documents = adapter.collect(
-                production_window(adapter, target_date))
+                    days=base_lookback)).isoformat()
+            result, documents = adapter.collect(window)
         except Exception as exc:
             # An adapter that crashes must not take the run down with it: the
             # other sources' collection is still worth keeping.

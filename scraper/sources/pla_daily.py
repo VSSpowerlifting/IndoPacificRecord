@@ -143,13 +143,20 @@ class PLADailyScraper(BaseScraper):
         text  = self._extract_text(soup)
         pub_date = self._extract_date(soup, url)
 
-        return {
+        record = {
             "url":            url,
             "source_slug":    self.source_slug,
             "title_original": title,
             "text_original":  text,
             "published_date": pub_date,
         }
+        # The date the listing carried, which is what discovery selected on.
+        # The catch-up dedup judges window membership by it, not by the page
+        # date. Omitted when the page was not discovered through a listing.
+        listed = self._listing_dates.get(url)
+        if listed is not None:
+            record["listing_date"] = listed.isoformat()
+        return record
 
     def _extract_title(self, soup: BeautifulSoup) -> Optional[str]:
         # 81.cn uses <h2> for article titles (no class)

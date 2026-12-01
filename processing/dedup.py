@@ -474,16 +474,24 @@ def catchup_only_date(article, catchup_slugs, base_window_start=None) -> str:
     such an item, so nothing that happens to it can change how the rest of
     the batch is deduplicated compared with before the window existed. A
     slug missing from `base_window_start` is treated as having no base
-    window. Undated articles, articles from other sources and base-window
-    articles return "".
+    window. Reachability is judged by the listing date the scraper recorded
+    (`listing_date`), falling back to the page date only when there is none.
+    Undated articles, articles from other sources and base-window articles
+    return "".
     """
     if article.get("source_slug") not in set(catchup_slugs or ()):
         return ""
     published = (article.get("published_date") or "")[:10]
     if not published:
         return ""
+    # The scrapers select by LISTING date, so that is the date the base
+    # window is compared with. The page date can differ (an item listed on
+    # the target date whose page says the day before); it is used only when
+    # the scraper recorded no listing date. The returned date stays the page
+    # date, which is what the title and retirement comparisons use.
+    listed = (article.get("listing_date") or "")[:10] or published
     start = (base_window_start or {}).get(article.get("source_slug"))
-    if start is not None and published >= str(start)[:10]:
+    if start is not None and listed >= str(start)[:10]:
         return ""
     return published
 

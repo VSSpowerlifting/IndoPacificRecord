@@ -286,6 +286,18 @@ class PLADailyRecoversAnOutage(unittest.TestCase):
                                  E: ds(3)})
 
 
+    def test_parsed_records_carry_the_listing_date_they_were_found_under(self):
+        adapter, urls = self.discover(T - timedelta(days=3))
+        with pd_offline(adapter._scraper):
+            records = [adapter._scraper.parse_article(
+                u, adapter._scraper.fetch(u)) for u in urls]
+        self.assertEqual([r["listing_date"] for r in records],
+                         [ds(0), ds(1), ds(2), ds(0), ds(3)])
+        # A page parsed without a listing carries no such key.
+        self.assertNotIn("listing_date", pd.PLADailyScraper(
+            target_date=T).parse_article(A, "<html><h1>x</h1></html>") or {})
+
+
 class ChinaMilOnlineRecoversAnOutage(unittest.TestCase):
 
     def test_three_dates_in_window_and_listing_date_fallback(self):
@@ -452,6 +464,39 @@ class CatchUpDedupThroughThePipeline(PipelineRunCase):
         patcher = without_hold_env()
         patcher.start()
         self.addCleanup(patcher.stop)
+        # A prior successful collection the day before the harness target
+        # date, so the first run's window is genuinely widened by one day
+        # (a source with no history keeps its base window). A test that needs
+        # the base window calls `forget_last_success()`.
+        self.seed_last_success(STORED_DAY)
+
+    def seed_last_success(self, completed_on, slug="pla_daily"):
+        conn = sqlite3.connect(str(self.db_path))
+        try:
+            run_id = conn.execute("INSERT INTO scrape_runs (status) "
+                                  "VALUES ('completed')").lastrowid
+            conn.execute(
+                "INSERT INTO source_run_results (scrape_run_id, source_slug, "
+                "status, is_failure, completed_at) VALUES (?, ?, 'ok', 0, ?)",
+                (run_id, slug, completed_on + " 12:00:00"))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def next_day(self):
+        """The harness target date is fixed, so a second run is the same day
+        by default and gets the base window. Backdate the China sources' recorded
+        success to STORED_DAY to make the next run the following day's, with
+        a genuinely widened window."""
+        conn = sqlite3.connect(str(self.db_path))
+        try:
+            conn.execute(
+                "UPDATE source_run_results SET completed_at = ? "
+                "WHERE source_slug IN ('pla_daily', 'china_mil_online')",
+                (STORED_DAY + " 12:00:00",))
+            conn.commit()
+        finally:
+            conn.close()
 
     def two_runs(self, x, other, opt_in=True):
         self.run_pipeline({"pla_daily": catchup_factory(
@@ -553,6 +598,7 @@ class CatchUpDedupThroughThePipeline(PipelineRunCase):
             [x["url"], y["url"]], {x["url"]: x, y["url"]: y})})
         self.assertEqual(self.stored_urls(), [x["url"]])
         self.retire(x["url"], retired_at=RUN_DAY)
+        self.next_day()
         self.run_pipeline({"pla_daily": catchup_factory(
             [y["url"]], {y["url"]: y})})
         self.assertEqual(self.stored_urls(), [])
@@ -571,6 +617,7 @@ class CatchUpDedupThroughThePipeline(PipelineRunCase):
             "pla_daily": catchup_factory([p["url"]], {p["url"]: p})})
         self.assertEqual(self.stored_urls(), [m["url"]])
         self.retire(m["url"], slug="mod_china", retired_at=RUN_DAY)
+        self.next_day()
         self.run_pipeline({"pla_daily": catchup_factory(
             [p["url"]], {p["url"]: p})}, sources=["pla_daily"])
         self.assertEqual(self.stored_urls(), [])
@@ -644,6 +691,7 @@ class CatchUpDedupThroughThePipeline(PipelineRunCase):
                 parsed={m["url"]: m}),
             "pla_daily": catchup_factory([p["url"]], {p["url"]: p})})
         self.assertEqual(self.stored_urls(), [m["url"]])
+        self.next_day()
         self.run_pipeline({"pla_daily": catchup_factory(
             [p["url"]], {p["url"]: p})}, sources=["pla_daily"])
         self.assertEqual(self.stored_urls(), [m["url"]])
@@ -661,6 +709,7 @@ class CatchUpDedupThroughThePipeline(PipelineRunCase):
         self.run_pipeline(adapters)
         first = self.stored_urls()
         self.assertEqual(len(first), 1)
+        self.next_day()
         self.run_pipeline(adapters)
         self.assertEqual(self.stored_urls(), first)
 
@@ -777,6 +826,75 @@ class CatchUpDedupThroughThePipeline(PipelineRunCase):
                 urls=[n["url"]], pages={n["url"]: "<html/>"},
                 parsed={n["url"]: n})})
         self.assertEqual(self.stored_urls(), [p["url"]])
+
+
+    # A lookback-0 run (no history, same-day rerun, --date backfill) has no
+    # catch-up-only item: the scrapers select by LISTING date, so an item
+    # listed on the target date is a base-window item even when its page says
+    # the day before. Both directions must match main's dedup exactly.
+
+    def forget_last_success(self):
+        conn = sqlite3.connect(str(self.db_path))
+        try:
+            conn.execute("DELETE FROM source_run_results")
+            conn.commit()
+        finally:
+            conn.close()
+
+    @staticmethod
+    def listed_on_target(record):
+        """A record as the real scrapers emit it for an item listed on the
+        run's target date: `listing_date` is the target, the page date is
+        whatever the page says."""
+        return dict(record, listing_date=RUN_DAY)
+
+    def test_a_lookback_zero_batch_keeps_main_s_title_group_for_a_retired_item(self):
+        """R (page date 05-09) is listed on the target date 05-10, retired
+        long ago, and Xinhua lists a new same-title item N dated 05-10. On
+        main R's retired original wins the title group and is then dropped
+        by URL, so nothing is stored; N must not be stored in its place."""
+        self.forget_last_success()
+        r = self.listed_on_target(item(PD + "/yw_208727/9800001.html",
+                                       STORED_DAY))
+        n = self.xinhua("http://www.news.cn/mil/2026-05/10/c_980.htm", RUN_DAY)
+        self.run_pipeline({"pla_daily": catchup_factory(
+            [r["url"]], {r["url"]: r})}, sources=["pla_daily"])
+        self.assertEqual(self.stored_urls(), [r["url"]])
+        self.retire(r["url"], retired_at="2026-04-01")
+        self.forget_last_success()
+        self.run_pipeline(self.with_xinhua(r, n))
+        self.assertEqual(self.stored_urls(), [])
+
+    def test_a_lookback_zero_batch_is_not_held_by_the_retirement_floor(self):
+        """The ledger floor is 05-09 and a new item N listed on the target
+        date carries page date 05-09. On main nothing holds it; the
+        retirement hold is for items only a widened window reaches."""
+        self.forget_last_success()
+        x = item(PD + "/yw_208727/9810001.html", STORED_DAY, title="别的标题")
+        self.run_pipeline({"pla_daily": catchup_factory(
+            [x["url"]], {x["url"]: x})}, sources=["pla_daily"])
+        self.retire(x["url"], retired_at=STORED_DAY)
+        self.forget_last_success()
+        n = self.listed_on_target(item(PD + "/jw_208551/9810002.html",
+                                       STORED_DAY))
+        self.run_pipeline({"pla_daily": catchup_factory(
+            [n["url"]], {n["url"]: n})}, sources=["pla_daily"])
+        self.assertEqual(self.stored_urls(), [n["url"]])
+
+    def test_a_widened_window_still_holds_an_item_listed_before_the_target(self):
+        """With a genuinely widened window the same N is listed on 05-09, a
+        date only the catch-up window reaches, on or before the ledger
+        floor: it is held."""
+        x = item(PD + "/yw_208727/9820001.html", STORED_DAY, title="别的标题")
+        self.run_pipeline({"pla_daily": catchup_factory(
+            [x["url"]], {x["url"]: x})}, sources=["pla_daily"])
+        self.retire(x["url"], retired_at=STORED_DAY)
+        self.next_day()
+        n = dict(item(PD + "/jw_208551/9820002.html", STORED_DAY),
+                 listing_date=STORED_DAY)
+        self.run_pipeline({"pla_daily": catchup_factory(
+            [n["url"]], {n["url"]: n})}, sources=["pla_daily"])
+        self.assertEqual(self.stored_urls(), [])
 
 
 class SetAsideStoredDuplicates(unittest.TestCase):
@@ -907,6 +1025,31 @@ class SetAsideStoredDuplicates(unittest.TestCase):
                  self.art(C, SHARED, RUN_DAY)]
         out = self.run_step(batch, retired_through=boom)
         self.assertEqual([a["url"] for a in out], [C])
+
+
+class CatchUpOnlyClassification(unittest.TestCase):
+    """`catchup_only_date` judges reachability by the listing date."""
+
+    @staticmethod
+    def only(article, start=RUN_DAY):
+        from processing.dedup import catchup_only_date
+        return catchup_only_date(article, set(OPTED_IN),
+                                 {"pla_daily": start})
+
+    art = staticmethod(SetAsideStoredDuplicates.art)
+
+    def test_an_item_listed_on_the_base_start_is_never_catch_up_only(self):
+        a = dict(self.art(A, SHARED, STORED_DAY), listing_date=RUN_DAY)
+        self.assertEqual(self.only(a), "")
+
+    def test_an_item_listed_before_the_base_start_is_catch_up_only(self):
+        a = dict(self.art(A, SHARED, RUN_DAY), listing_date=STORED_DAY)
+        self.assertEqual(self.only(a), RUN_DAY)
+
+    def test_without_a_listing_date_the_page_date_decides(self):
+        self.assertEqual(self.only(self.art(A, SHARED, STORED_DAY)),
+                         STORED_DAY)
+        self.assertEqual(self.only(self.art(A, SHARED, RUN_DAY)), "")
 
 
 class CatchUpTitleKey(unittest.TestCase):
