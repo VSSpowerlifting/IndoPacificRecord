@@ -859,10 +859,11 @@ class MonthNamesAndNegation(unittest.TestCase):
     month and was exempt from the name check; and a negated sentence was
     accepted against an affirmative action span."""
 
-    def name(self, passage, sentence, action, date, posted="2026-06-06"):
+    def name(self, passage, sentence, action, date, posted="2026-06-06", participants=()):
         body = "6 Jun 2026 " + passage + "\n" + OTHER + "\n"
         c = claim(sentence, "completed", "Dr Fixture Host", action, "P1",
-                  date=span(date, "P1"))
+                  date=span(date, "P1"),
+                  participants=[span(p, "P1") for p in participants])
         return code(c, sg_record(body=body, posted=posted)), sg_record(body=body), c
 
     MAY = ("Minister for Defence Dr Fixture Host hosted Ms May Lim, the Sample Defence "
@@ -906,13 +907,13 @@ class MonthNamesAndNegation(unittest.TestCase):
         # Should-publish guards: the name as the passage spells it.
         self.assertIsNone(self.name(self.MAY, "MINDEF said Dr Fixture Host hosted Ms May Lim, "
                                     "the Sample Defence Minister.", "hosted Ms May Lim",
-                                    "5 Jun 2026")[0])
+                                    "5 Jun 2026", participants=["Ms May Lim"])[0])
         june = self.MAY.replace("May Lim", "June Lim")
         for when in ("", " on 5 June 2026"):
             with self.subTest(when=when):
                 self.assertIsNone(self.name(june, "MINDEF said Dr Fixture Host hosted Ms June "
                                             "Lim" + when + ".", "hosted Ms June Lim",
-                                            "5 Jun 2026")[0])
+                                            "5 Jun 2026", participants=["Ms June Lim"])[0])
         mary = ("Minister for Defence Dr Fixture Host hosted Ms Mary Visitor at the Sample "
                 "Ministry on 5 Jun 2026.")
         self.assertIsNone(self.name(mary, "MINDEF said Dr Fixture Host hosted Ms Mary Visitor "
@@ -948,9 +949,13 @@ class BareMonthsAreNamesOnlyWhenThePassageSpellsThem(unittest.TestCase):
     DATE = "daily_quantity_or_date_unsupported"
 
     def run_claim(self, passage, sentence, action, date, *, dated="6 Nov 2026",
-                  posted="2026-11-06", status="completed", actor="Dr Fixture Host"):
+                  posted="2026-11-06", status="completed", actor="Dr Fixture Host",
+                  participants=(), short_names=(), obj=None):
         body = dated + " " + passage + "\n" + OTHER + "\n"
-        c = claim(sentence, status, actor, action, "P1", date=span(date, "P1"))
+        c = claim(sentence, status, actor, action, "P1", date=span(date, "P1"),
+                  participants=[span(p, "P1") for p in participants],
+                  short_names=[span(p, "P1") for p in short_names],
+                  obj=span(obj, "P1") if obj else None)
         return code(c, sg_record(body=body, posted=posted)), sg_record(body=body), c
 
     def assertHeld(self, expected, *args, **kwargs):
@@ -1013,13 +1018,94 @@ class BareMonthsAreNamesOnlyWhenThePassageSpellsThem(unittest.TestCase):
             with self.subTest(sentence=sentence):
                 self.assertIsNone(self.run_claim(may, sentence, "hosted Ms May Lim",
                                                  "5 Jun 2026", dated="6 Jun 2026",
-                                                 posted="2026-06-06")[0])
+                                                 posted="2026-06-06",
+                                                 participants=["Ms May Lim"])[0])
         # "May Lim" in the passage only as part of the date "5 May Lim" is no name.
         dated = ("Minister for Defence Dr Fixture Host hosted Ms May Lim at the Fixture "
                  "Ministry on 5 Jun 2026, after 5 May Lim.")
         self.assertHeld(self.DATE, dated.replace("Ms May Lim", "Ms Mary Lim"),
                         "MINDEF said Dr Fixture Host hosted Ms May Lim.", "hosted Ms Mary Lim",
                         "5 Jun 2026", dated="6 Jun 2026", posted="2026-06-06")
+
+    def test_a_month_in_a_dated_clause_of_the_passage_is_a_date(self):
+        # Round 7: each of these publishes at HEAD 3b4dbb9a4e and held at
+        # eed85585dc. The month is not a name verified by this claim, or the
+        # passage occurrence is part of a date, so it is compared and mismatches.
+        uscc = ("Following the Commission's June 5 hearing, the Commission released its "
+                "Annual Report to Congress on November 18, 2026.")
+        body = uscc + "\n" + OTHER + "\n"
+        rec = dict(sg_record(body=body, posted="2026-11-18"), source_family=US)
+        c = claim("USCC said the Commission's June release of its Annual Report to Congress "
+                  "followed hearings.", "completed", "the Commission",
+                  "released its Annual Report to Congress", "P1",
+                  date=span("November 18, 2026", "P1"))
+        with self.assertRaises(d.IntakeHold) as held:
+            cg.verify_claim(c, cg.build_pack(body), rec, d.source_for(US))
+        self.assertEqual(str(held.exception), self.DATE)
+
+    def test_a_preposition_led_month_in_the_passage_is_a_date(self):
+        navy = ("In June Fixture Navy ships sailed to Examplestan, and the Fixture Navy "
+                "conducted the Sample Tide exercise from 10 to 14 October 2026.")
+        self.assertHeld(self.DATE, navy, "MINDEF said in June Fixture Navy ships conducted "
+                        "the Sample Tide exercise.", "conducted the Sample Tide exercise",
+                        "from 10 to 14 October 2026", actor="the Fixture Navy")
+
+    def test_a_month_beside_a_capitalised_exercise_name_is_a_date(self):
+        talks = ("The Fixture Navy conducted Exercise Sample Tide on 6 Nov 2026, after the "
+                 "June Exercise Sample Tide planning talks.")
+        self.assertHeld(self.DATE, talks, "MINDEF said the Fixture Navy conducted its June "
+                        "Exercise Sample Tide.", "conducted Exercise Sample Tide",
+                        "6 Nov 2026", actor="The Fixture Navy")
+
+    def test_a_weekday_month_without_the_day_is_a_date(self):
+        tuesday = ("Dr Fixture Host hosted the Defence Minister at the Fixture Ministry on "
+                   "6 Nov 2026, after the talks on Tuesday May 5.")
+        self.assertHeld(self.DATE, tuesday, "MINDEF said Dr Fixture Host hosted the Defence "
+                        "Minister on Tuesday May.", "hosted the Defence Minister",
+                        "6 Nov 2026")
+
+    def test_a_month_bigram_outside_this_claims_name_spans_is_a_date(self):
+        # (c): the pair is spelled in the passage, outside any date, but no
+        # verified name-bearing span of this claim contains it.
+        passage = ("Dr Fixture Host hosted Ms May Lim at the Fixture Ministry on 5 Jun 2026.")
+        sentence = "MINDEF said Dr Fixture Host hosted Ms May Lim."
+        self.assertHeld(self.DATE, passage, sentence, "hosted Ms May Lim", "5 Jun 2026",
+                        dated="6 Jun 2026", posted="2026-06-06")
+        for slot in ({"participants": ["Ms May Lim"]},
+                     {"obj": "Ms May Lim"}, {"short_names": ["Ms May Lim"]}):
+            with self.subTest(slot=slot):
+                self.assertIsNone(self.run_claim(passage, sentence, "hosted Ms May Lim",
+                                                 "5 Jun 2026", dated="6 Jun 2026",
+                                                 posted="2026-06-06", **slot)[0])
+
+    def test_a_month_first_date_in_the_passage_is_not_a_name_even_if_claimed(self):
+        # (b) alone: the claim does name "Fixture May", but the passage
+        # occurrence is inside the date "May 5".
+        passage = ("Dr Fixture Host chaired the Fixture May 5 review, and the Fixture "
+                   "Navy conducted Exercise Sample Tide on 6 Nov 2026.")
+        self.assertHeld(self.DATE, passage, "MINDEF said the Fixture Navy conducted "
+                        "Exercise Sample Tide under the Fixture May.",
+                        "conducted Exercise Sample Tide", "6 Nov 2026",
+                        actor="the Fixture Navy", short_names=["Fixture May"])
+
+    def test_a_year_after_the_month_in_the_passage_makes_it_a_date(self):
+        # The year-after "dated" check is subsumed by the _DATE_EXPRESSION
+        # test (b), so dropping it alone is an equivalent mutant; this pins
+        # the behaviour of the pair together.
+        passage = ("Dr Fixture Host chaired the Fixture May 2025 review, and the Fixture "
+                   "Navy conducted Exercise Sample Tide on 6 Nov 2026.")
+        self.assertHeld(self.DATE, passage, "MINDEF said the Fixture May Navy conducted "
+                        "Exercise Sample Tide.", "conducted Exercise Sample Tide",
+                        "6 Nov 2026", actor="the Fixture Navy",
+                        short_names=["Fixture May"])
+
+    def test_every_neighbour_pair_must_be_a_name(self):
+        # Kills all() -> any(): "Ms May" is spelled, "May Tan" is not.
+        passage = ("Dr Fixture Host hosted Ms May Lim and Mr Sample Tan at the Fixture "
+                   "Ministry on 5 Jun 2026.")
+        self.assertHeld(self.DATE, passage, "MINDEF said Dr Fixture Host hosted Ms May Tan.",
+                        "hosted Ms May Lim", "5 Jun 2026", dated="6 Jun 2026",
+                        posted="2026-06-06", participants=["Ms May Lim", "Mr Sample Tan"])
 
     def test_an_affirmative_sentence_needs_an_affirmative_action_span(self):
         body = ("6 Nov 2026 Dr Fixture Host has not hosted the Defence Minister of Examplestan "

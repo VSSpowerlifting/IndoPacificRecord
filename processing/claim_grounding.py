@@ -46,7 +46,10 @@ original sentence ban (processing.daily_intake). The only differences are:
   number token of the sentence is a number token of the primary passage,
   with no exemption. A bare month inside a capitalized name sequence
   ("Ms June Lim") is a name, never a date: it is not compared and gets no
-  exemption, and names are checked against the primary passage with the
+  exemption (a bare month is a name only when the passage spells it in a
+  name outside any date AND this claim's verified actor, object, place,
+  participant or short-name span contains it; otherwise it is a date
+  expression compared with the verified date), and names are checked against the primary passage with the
   character map only (no month expansion), so a passage's "Jun" never
   supplies a name "June". The status needs a supporting verb in the action
   span; a completion word or future wording in the sentence must be in that
@@ -405,15 +408,27 @@ def _slot_date(span):
     return found
 
 
-def _in_a_name(text, match, passage):
-    """A bare month (no day, no year) that is part of a name the passage spells.
+def _name_spans(claim):
+    """Verified name-bearing spans of the claim, in the closed normalization."""
+    slots = [claim["actor"], claim.get("object")]
+    slots += list(claim.get("place") or []) + list(claim.get("participants") or [])
+    slots += list(claim.get("short_names") or [])
+    return [normalize(slot["span"]) for slot in slots if slot]
+
+
+def _in_a_name(text, match, passage, names):
+    """A bare month (no day, no year) that is part of a name this claim verifies.
 
     The month token, together with each capitalized neighbour in sentence
-    order ("Ms May", "May Lim"), must occur in the primary passage as whole
-    tokens, and at that occurrence the month must not itself be part of a date
-    (no 1-2 digit day just before it, no 4-digit year just after it). Any other
-    bare month is a date expression: it is compared with the verified date and
-    gets no exemption from the name check.
+    order ("Ms May", "May Lim"), is a name only when ALL hold: (a) the pair
+    occurs in the primary passage as whole tokens; (b) that passage occurrence
+    is not part of a date: not inside any passage match of _DATE_EXPRESSION
+    that carries a day or a year ("June 5", "Tuesday May 5", "5 June",
+    "May 2026"), and no 1-2 digit day just before it or 4-digit year just
+    after it; (c) the pair also lies, on whole tokens, inside one of this
+    claim's verified name-bearing spans (`names`: actor, object, place,
+    participants, short names). Any other bare month is a date expression: it
+    is compared with the verified date and gets no exemption.
     """
     if not match.group("m3") or match.group("y3"):
         return False
@@ -429,13 +444,17 @@ def _in_a_name(text, match, passage):
                         + re.escape(after.group(1)) + r"(?!\w)")
     if not patterns:
         return False
+    dates = [m.span() for m in _DATE_EXPRESSION.finditer(passage)
+             if m.group("m1") or m.group("m2") or m.group("y3")]
 
     def spelled(pattern):
         for found in re.finditer(pattern, passage):
-            dated = (re.search(r"(?<!\d)\d{1,2}(?:st|nd|rd|th)?(?:\s+of)?\s+\Z",
-                               passage[:found.start("m")])
+            start = found.start("m")
+            dated = (any(lo <= start < hi for lo, hi in dates)
+                     or re.search(r"(?<!\d)\d{1,2}(?:st|nd|rd|th)?(?:\s+of)?\s+\Z",
+                                  passage[:start])
                      or re.match(r"(?:,\s*|\s+)\d{4}\b", passage[found.end("m"):]))
-            if not dated:
+            if not dated and any(re.search(pattern, name) for name in names):
                 return True
         return False
     return all(spelled(pattern) for pattern in patterns)
@@ -625,8 +644,9 @@ def verify_claim(claim, pack, record, daily):
     # A bare month the passage spells inside a name ("Ms May Lim") is a name,
     # not a date: it stays in the text for the name check below. Any other
     # bare month is a date and is compared with the verified date.
+    names = _name_spans(claim)
     expressions = [m for m in _DATE_EXPRESSION.finditer(text)
-                   if not _in_a_name(text, m, normalize(primary["text"]))]
+                   if not _in_a_name(text, m, normalize(primary["text"]), names)]
     # A day-like word next to a month that no parsed expression covers is
     # never compared, so it is never trusted (and its month is never exempt
     # from the name check).
