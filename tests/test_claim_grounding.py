@@ -903,11 +903,18 @@ class MonthNamesAndNegation(unittest.TestCase):
                                                "5 %s 2026" % month)[0],
                                      "daily_name_or_office_unsupported")
 
-    def test_a_faithful_month_word_name_publishes(self):
-        # Should-publish guards: the name as the passage spells it.
-        self.assertIsNone(self.name(self.MAY, "MINDEF said Dr Fixture Host hosted Ms May Lim, "
+    def test_a_faithful_month_word_name_publishes_only_in_its_own_month(self):
+        # Round 8: no bare month is exempt. "Ms May Lim" with a June date is an
+        # ACCEPTED FALSE HOLD (stricter, safe); with a May date it publishes.
+        held, _rec, _c = self.name(self.MAY, "MINDEF said Dr Fixture Host hosted Ms May Lim, "
+                                   "the Sample Defence Minister.", "hosted Ms May Lim",
+                                   "5 Jun 2026", participants=["Ms May Lim"])
+        self.assertEqual(held, "daily_quantity_or_date_unsupported")
+        may_dated = self.MAY.replace("5 Jun 2026", "5 May 2026")
+        self.assertIsNone(self.name(may_dated, "MINDEF said Dr Fixture Host hosted Ms May Lim, "
                                     "the Sample Defence Minister.", "hosted Ms May Lim",
-                                    "5 Jun 2026", participants=["Ms May Lim"])[0])
+                                    "5 May 2026", participants=["Ms May Lim"],
+                                    posted="2026-05-06")[0])
         june = self.MAY.replace("May Lim", "June Lim")
         for when in ("", " on 5 June 2026"):
             with self.subTest(when=when):
@@ -1010,16 +1017,23 @@ class BareMonthsAreNamesOnlyWhenThePassageSpellsThem(unittest.TestCase):
                         "Exercise Sample Tide.", "conducted Exercise Sample Tide",
                         "6 Nov 2026", actor="Fixture Navy")
 
-    def test_a_month_name_the_passage_spells_still_publishes(self):
+    def test_a_true_month_name_in_another_months_claim_is_an_accepted_false_hold(self):
+        # Round 8 (known false-hold class): "Ms May Lim" is a real name in the
+        # passage, but no model field may exempt a month, so it holds when the
+        # verified date is another month. It publishes in its own month.
         may = ("Minister for Defence Dr Fixture Host hosted Ms May Lim at the Fixture "
                "Ministry on 5 Jun 2026.")
         for sentence in ("MINDEF said Dr Fixture Host hosted Ms May Lim.",
                          "MINDEF said Dr Fixture Host hosted Ms May Lim on 5 June 2026."):
             with self.subTest(sentence=sentence):
-                self.assertIsNone(self.run_claim(may, sentence, "hosted Ms May Lim",
-                                                 "5 Jun 2026", dated="6 Jun 2026",
-                                                 posted="2026-06-06",
-                                                 participants=["Ms May Lim"])[0])
+                self.assertHeld(self.DATE, may, sentence, "hosted Ms May Lim", "5 Jun 2026",
+                                dated="6 Jun 2026", posted="2026-06-06",
+                                participants=["Ms May Lim"])
+        in_may = may.replace("5 Jun 2026", "5 May 2026")
+        self.assertIsNone(self.run_claim(in_may, "MINDEF said Dr Fixture Host hosted Ms May "
+                                         "Lim on 5 May 2026.", "hosted Ms May Lim",
+                                         "5 May 2026", dated="6 May 2026",
+                                         posted="2026-05-06", participants=["Ms May Lim"])[0])
         # "May Lim" in the passage only as part of the date "5 May Lim" is no name.
         dated = ("Minister for Defence Dr Fixture Host hosted Ms May Lim at the Fixture "
                  "Ministry on 5 Jun 2026, after 5 May Lim.")
@@ -1064,19 +1078,75 @@ class BareMonthsAreNamesOnlyWhenThePassageSpellsThem(unittest.TestCase):
                         "Minister on Tuesday May.", "hosted the Defence Minister",
                         "6 Nov 2026")
 
-    def test_a_month_bigram_outside_this_claims_name_spans_is_a_date(self):
-        # (c): the pair is spelled in the passage, outside any date, but no
-        # verified name-bearing span of this claim contains it.
-        passage = ("Dr Fixture Host hosted Ms May Lim at the Fixture Ministry on 5 Jun 2026.")
-        sentence = "MINDEF said Dr Fixture Host hosted Ms May Lim."
-        self.assertHeld(self.DATE, passage, sentence, "hosted Ms May Lim", "5 Jun 2026",
-                        dated="6 Jun 2026", posted="2026-06-06")
-        for slot in ({"participants": ["Ms May Lim"]},
-                     {"obj": "Ms May Lim"}, {"short_names": ["Ms May Lim"]}):
+    def test_a_month_in_a_model_chosen_name_slot_is_still_a_date(self):
+        # Round 8: the untrusted model can copy an undated passage phrase into
+        # any name slot (a span is only a verbatim substring, never proof of a
+        # name). No slot exempts a month: each shape holds in every slot, with
+        # and without a verified date slot.
+        shapes = (
+            # (passage, sentence, action, date, actor, phrase)
+            ("In June Fixture Navy ships sailed to Examplestan, and the Fixture Navy "
+             "conducted the Sample Tide exercise from 10 to 14 October 2026.",
+             "MINDEF said in June Fixture Navy ships conducted the Sample Tide exercise.",
+             "conducted the Sample Tide exercise", "from 10 to 14 October 2026",
+             "the Fixture Navy", "In June Fixture Navy ships"),
+            ("The Fixture Navy conducted Exercise Sample Tide on 6 Nov 2026, after the "
+             "June Exercise Sample Tide planning talks.",
+             "MINDEF said the Fixture Navy conducted its June Exercise Sample Tide.",
+             "conducted Exercise Sample Tide", "6 Nov 2026",
+             "The Fixture Navy", "June Exercise Sample Tide"),
+            ("The Commission released its Annual Report to Congress on November 18, 2026, "
+             "following the March Beijing visit.",
+             "USCC said the Commission released its Annual Report to Congress after the "
+             "March Beijing visit.",
+             "released its Annual Report to Congress", "November 18, 2026",
+             "The Commission", "March Beijing"),
+        )
+        slots = (("short_names", True), ("obj", False), ("actor", False),
+                 ("participants", True), ("place", True))
+        for passage, sentence, action, date, actor, phrase in shapes:
+            uscc = "USCC" in sentence
+            for slot, is_list in slots:
+                for with_date in (True, False):
+                    with self.subTest(phrase=phrase, slot=slot, with_date=with_date):
+                        kw = dict(dated="6 Nov 2026", posted="2026-11-06")
+                        body = kw["dated"] + " " + passage + "\n" + OTHER + "\n"
+                        extra = {}
+                        the_actor = actor
+                        if slot == "actor":
+                            the_actor = phrase
+                        elif slot == "obj":
+                            extra["obj"] = span(phrase, "P1")
+                        else:
+                            extra[slot] = [span(phrase, "P1")]
+                        c = claim(sentence, "completed", the_actor, action, "P1",
+                                  date=span(date, "P1") if with_date else None, **extra)
+                        rec = sg_record(body=body, posted=kw["posted"])
+                        if uscc:
+                            rec = dict(rec, source_family=US)
+                        daily = d.source_for(US if uscc else rec["source_family"])
+                        with self.assertRaises(d.IntakeHold) as held:
+                            cg.verify_claim(c, cg.build_pack(body), rec, daily)
+                        self.assertEqual(str(held.exception), self.DATE)
+
+    def test_no_digest_for_a_month_in_a_model_chosen_name_slot(self):
+        # End to end: the bypass no longer yields a digest.
+        passage = ("In June Fixture Navy ships sailed to Examplestan, and the Fixture Navy "
+                   "conducted the Sample Tide exercise from 10 to 14 October 2026.")
+        sentence = "MINDEF said in June Fixture Navy ships conducted the Sample Tide exercise."
+        body = "6 Nov 2026 " + passage + "\n" + OTHER + "\n"
+        rec = sg_record(body=body)
+        for slot in ("short_names", "participants", "place"):
             with self.subTest(slot=slot):
-                self.assertIsNone(self.run_claim(passage, sentence, "hosted Ms May Lim",
-                                                 "5 Jun 2026", dated="6 Jun 2026",
-                                                 posted="2026-06-06", **slot)[0])
+                c = claim(sentence, "completed", "the Fixture Navy",
+                          "conducted the Sample Tide exercise", "P1",
+                          date=span("from 10 to 14 October 2026", "P1"),
+                          **{slot: [span("In June Fixture Navy ships", "P1")]})
+                self.assertEqual(code(c, rec), self.DATE)
+                with self.assertRaises(d.ClaimHold) as caught:
+                    cg.select(rec, reading([c, other_claim()]))
+                self.assertEqual(caught.exception.claim_holds,
+                                 [{"claim_id": "C1", "code": self.DATE}])
 
     def test_a_month_first_date_in_the_passage_is_not_a_name_even_if_claimed(self):
         # (b) alone: the claim does name "Fixture May", but the passage
