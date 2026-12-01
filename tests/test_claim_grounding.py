@@ -165,10 +165,12 @@ class PassingClaims(unittest.TestCase):
         self.assertIsNone(code(hosted()))
         self.assertIsNone(code(hosted(), sg_record(posted=None)))
 
-    def test_the_dateline_itself_can_carry_the_date(self):
-        c = hosted()
+    def test_the_dateline_carries_the_date_only_for_a_passage_dated_today(self):
+        c = hosted()  # the primary passage says "today" and states no date
         c["date"] = span("6 Nov 2026", "D")
         self.assertIsNone(code(c))
+        self.assertEqual(code(c, sg_record(posted="2026-11-07")),
+                         "daily_relative_date_unresolved")
 
 
 class RealSubstitutionsStillHold(unittest.TestCase):
@@ -223,9 +225,25 @@ class RealSubstitutionsStillHold(unittest.TestCase):
         self.assertEqual(code(c), "daily_cross_passage_relation")
         c = deploy()
         c["date"] = span("6 Nov 2026", "D")
-        self.assertEqual(code(c), "daily_quantity_or_date_unsupported")
+        self.assertEqual(code(c), "daily_cross_passage_relation")
 
-    def test_captions_support_names_only(self):
+    def test_the_dateline_cannot_redate_an_event_its_passage_dates(self):
+        # The release date pinned on an event its own passage dates 10-14 Nov.
+        c = deploy("MINDEF announced the Fixture Navy will deploy 2,000 personnel on "
+                   "6 November 2026.")
+        c["date"] = span("6 Nov 2026", "D")
+        self.assertEqual(code(c), "daily_cross_passage_relation")
+        # "yesterday" is not the dateline's day either.
+        body = SG_BODY.replace("at the Fixture Ministry today", "at the Fixture Ministry yesterday")
+        c = hosted()
+        c["primary_passage_id"] = pid_of("Ministry yesterday", body)
+        for k in ("actor", "action", "participants"):
+            for s in (c[k] if type(c[k]) is list else [c[k]]):
+                s["passage_id"] = c["primary_passage_id"]
+        c["date"] = span("6 Nov 2026", "D")
+        self.assertEqual(code(c, sg_record(body=body)), "daily_cross_passage_relation")
+
+    def test_captions_support_nothing(self):
         cap = pid_of("Ministry Complex")
         c = hosted()
         c["primary_passage_id"] = cap
@@ -234,8 +252,8 @@ class RealSubstitutionsStillHold(unittest.TestCase):
                    "Mr Sample Visitor, at the Fixture Ministry Complex on 6 November 2026.")
         self.assertEqual(code(c), "daily_name_or_office_unsupported")
         c["short_names"] = [span("Fixture Ministry Complex", cap)]
-        self.assertIsNone(code(c))
-        c["place"] = [span("Fixture Ministry Complex", cap)]
+        self.assertEqual(code(c), "daily_cross_passage_relation")
+        c["short_names"], c["place"] = [], [span("Fixture Ministry Complex", cap)]
         self.assertEqual(code(c), "daily_cross_passage_relation")
 
     def test_boilerplate_supports_nothing(self):

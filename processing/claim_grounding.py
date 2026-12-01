@@ -20,12 +20,13 @@ original sentence ban (processing.daily_intake). The only differences are:
   whole-sentence bans always read the raw text;
 - "today"/"yesterday" in a date span resolves only from the record's own
   dateline or publication date, and holds when they disagree or are absent;
-- passages start and end on sentence boundaries; captions support names only;
-  trailing site boilerplate supports nothing;
-- stricter relational checks: actor, action, object, place, participants and
-  quantities come from ONE primary passage; every number or date in the
-  sentence equals a verified quantity or date span; the status needs a
-  supporting verb in the action span; a completion word must be in that span;
+- passages start and end on sentence boundaries; image captions and trailing
+  site boilerplate support nothing;
+- stricter relational checks: every span comes from ONE primary passage (the
+  dateline may carry the date only for a passage dated "today" with no date
+  of its own); every number or date in the sentence equals a verified
+  quantity or date span; the status needs a supporting verb in the action
+  span; a completion word must be in that span;
 - candidate selection among the passing claims.
 
 Ledger holds carry fixed codes only. Candidate text stays in the private
@@ -280,13 +281,13 @@ def claims_instructions(label, openers, categories):
         "copy of at most " + str(MAX_SPAN_WORDS) + " consecutive words of the "
         "primary passage and the action span contains the verb that shows the "
         "status; object and date: such an object or null, the date from the "
-        "primary passage or from D (a relative word such as today is resolved "
-        "by code from the dateline or publication date, never by you); place, "
+        "primary passage, or from D only when the primary passage says today and "
+        "gives no date (a relative word such as today is resolved by code from "
+        "the dateline or publication date, never by you); place, "
         "participants and quantities: lists of such objects from the primary "
         "passage, quantities listing every number the sentence uses other than "
         "its date; short_names: shorter exact spans for long names, offices or "
-        "titles, from the primary passage or a caption passage (captions "
-        "support names only, never an action or a date); "
+        "titles, from the primary passage (an image caption supports nothing); "
         "sentence: one sentence of at most " + str(MAX_SENTENCE_WORDS) + " words "
         "beginning with " + openers + ", built only from that claim's spans: use "
         "the action span's own verb, write every number exactly as in a "
@@ -368,6 +369,14 @@ def _slot_date(span, pack, record):
     return found
 
 
+def _dated_by_dateline(passage):
+    """True only when the passage says "today", not "yesterday", and no date."""
+    text = normalize(passage)
+    return (re.search(r"\btoday\b", text, re.I) is not None
+            and re.search(r"\byesterday\b", text, re.I) is None
+            and _DATE_EXPRESSION.search(text) is None)
+
+
 def verify_claim(claim, pack, record, daily):
     """Raise IntakeHold with the first failing fixed code; return None on a pass."""
     from processing.daily_intake import (
@@ -396,16 +405,16 @@ def verify_claim(claim, pack, record, daily):
             cited = cited["text"] if cited and cited["kind"] != "boilerplate" else None
         need(cited is not None and len(slot["span"].split()) <= MAX_SPAN_WORDS
              and normalize(slot["span"]) in normalize(cited), SLOT_UNVERIFIED)
-    # Relational support: one primary passage; the dateline only for the date;
-    # a caption only for a name.
+    # Relational support: every span comes from the one primary passage. The
+    # dateline D may carry the date only for a passage that dates its event
+    # "today" and states no date of its own; captions support nothing.
     for key, slot in spans:
         pid = slot["passage_id"]
-        if key == "date":
-            ok = pid in (primary["id"], DATELINE_ID)
-        elif key == "short_names":
-            ok = pid == primary["id"] or passages.get(pid, {}).get("kind") == "caption"
-        else:
-            ok = pid == primary["id"]
+        ok = pid == primary["id"]
+        if key == "date" and pid == DATELINE_ID:
+            ok = _dated_by_dateline(primary["text"])
+            if ok:
+                _anchor(pack, record)  # dateline and publication date must agree
         need(ok, CROSS_PASSAGE)
     verified_date = _slot_date(claim["date"]["span"], pack, record) if claim["date"] else None
 
@@ -445,10 +454,7 @@ def verify_claim(claim, pack, record, daily):
             months.add(month)
         text = text[:match.start()] + " " + text[match.end():]
     check_numbers(text, " ".join(normalize(q["span"]) for q in claim["quantities"]))
-    caption_names = [normalize(s["span"]) for s in claim["short_names"]
-                     if passages.get(s["passage_id"], {}).get("kind") == "caption"]
-    check_names(text, " ".join([normalize(primary["text"])] + caption_names), daily,
-                exempt=months)
+    check_names(text, normalize(primary["text"]), daily, exempt=months)
     check_completion_and_modality(sentence, primary["text"])
     check_no_excerpt(sentence, source)
     check_no_original_sentence(sentence, record["body"])
