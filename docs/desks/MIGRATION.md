@@ -450,7 +450,7 @@ are unaffected.
 The one-time `china_title_completion_batch.yml` workflow (completed 18 October
 2026) was removed on 1 December 2026 as obsolete.
 
-Actions compares strings case-insensitively
+For `IPR_CHINA_SOURCE_USE_HOLD`, Actions compares strings case-insensitively
 while the Python switch requires exactly lowercase `true`; set the variable to
 exactly `true`. Every workflow that holds `secrets.ANTHROPIC_API_KEY` must map
 the switch or be listed in `tests/test_china_source_use_hold.py` with a reason.

@@ -108,5 +108,6 @@ source-use gate, or #225's human publication citation controls.
 covers the observed October 7 evidence shape, 12-hour grace boundary,
 failed slot, explicit-date recovery, 30-day bound, incorrect provenance,
 Git verification ordering, no secrets in logs, and refusal to auto-recover.
-The suite runs in the Vietnam MPS real-state contract workflow and the normal full
-offline tests and production DB/output-preservation gates.
+The suite runs in the normal full offline tests and production
+DB/output-preservation gates. A change to it also triggers the Vietnam MPS
+real-state contract workflow through that workflow's paths filter.

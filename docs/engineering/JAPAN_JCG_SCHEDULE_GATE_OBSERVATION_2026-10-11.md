@@ -50,7 +50,9 @@ This is **material source-policy evidence**, but not yet a verified licence dete
 - Job **failure**, no state ledger, mismatched state/clock, challenge or denied original document: hold as failure/missing evidence, with the correct source family; do not turn into `ok_no_publications`.
 - No authorized daily collection yet: continue the existing original-language, permissions and PDF-completeness review, then seek owner signoff *for that JCG family only*. Japan MOD RSS/PDF/HTML is a separate lane and remains independently constrained.
 
-**Next step (as written 11 October 2026):** the owner or permitted operator runs the metadata observation locally with `scripts/audit_jcg_daily_gate.py`, records its current gate value and exact Actions attempts in issue #205, and checks the **actual Oct 8 first-party publisher/source-rights review**. Any later authorization to activate JCG daily shadow is a distinct action, after owner review; any 7/14/30-day qualification is based on actual collecting days and named human source checks, never calendar elapsed time.
+**Next step (11 October 2026):** the owner or permitted operator runs the metadata observation, records its current gate value and exact Actions attempts in issue #205, and checks the **actual Oct 8 first-party publisher/source-rights review**. Any later authorization to activate JCG daily shadow is a distinct action, after owner review; any 7/14/30-day qualification is based on actual collecting days and named human source checks, never calendar elapsed time.
+
+Since 1 December 2026 that observation runs only locally, with `scripts/audit_jcg_daily_gate.py`.
 
 ## Offline proof and files
 
