@@ -510,10 +510,11 @@ def _unparsed_day(text, expressions, quantities):
     parsed date expression as the month, which is then compared exactly. In a
     sentence with any month word, every other one- or two-digit number and
     every number word must lie inside a parsed date expression or inside an
-    occurrence of a quantity span in the sentence ("4 ships"), so a day set
-    apart from its month ("the fourth day of November", "in November, on the
-    4") cannot borrow a quantity's number. An ordinal in digits ("4th")
-    outside any parsed expression must lie inside a quantity span occurrence.
+    occurrence in the sentence of a verified quantity or name span ("4 ships",
+    "Second Minister for Defence"), so a day set apart from its month ("the
+    fourth day of November", "in November, on the 4") cannot borrow a
+    quantity's number. An ordinal in digits ("4th") outside any parsed
+    expression must lie inside such a span occurrence.
     """
     covered = list(expressions) + [range_ for q in quantities
                                    for range_ in _positions(q, text)]
@@ -543,6 +544,30 @@ def _unparsed_day(text, expressions, quantities):
         if not inside(match.start(), match.end(), covered):
             return True
     return False
+
+
+_NOT_A_NAME_WORD = frozenset("the a an of on in at day".split())
+
+
+def _covering_spans(claim):
+    """Verified spans whose occurrences in the sentence may hold a number.
+
+    Every quantity span counts. A name span (actor, object, place,
+    participants, short names) counts only when it carries a word that is not
+    a number word, a calendar name or a filler word, so a span such as "the
+    fourth day of November" can never cover a day.
+    """
+    spans = [q["span"] for q in claim["quantities"]]
+    names = [claim["actor"], claim.get("object")] + list(claim.get("place") or [])
+    names += list(claim.get("participants") or []) + list(claim.get("short_names") or [])
+    for slot in names:
+        if not slot:
+            continue
+        words = [w for w in re.findall(r"[^\W\d_]+", slot["span"])]
+        if any(w.lower() not in _NUMBER_WORDS and w.lower() not in _NOT_A_NAME_WORD
+               and not _CALENDAR_NAME.fullmatch(w) for w in words):
+            spans.append(slot["span"])
+    return spans
 
 
 def _bounds(span):
@@ -640,7 +665,7 @@ def verify_claim(claim, pack, record, daily):
     # A day-like word next to a month that no parsed expression covers is
     # never compared, so it is never trusted (and its month is never exempt
     # from the name check).
-    need(not _unparsed_day(text, expressions, [q["span"] for q in claim["quantities"]]),
+    need(not _unparsed_day(text, expressions, _covering_spans(claim)),
          "daily_quantity_or_date_unsupported")
     for match in reversed(expressions):
         found = _components(match)

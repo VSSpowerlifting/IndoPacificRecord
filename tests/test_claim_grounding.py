@@ -637,6 +637,39 @@ class FailClosedDates(unittest.TestCase):
             with self.subTest(unparsed=unparsed):
                 self.assertEqual(self.ships(unparsed), "daily_quantity_or_date_unsupported")
 
+    def planned(self, source, sentence, actor, obj=None):
+        body = SG_BODY.replace("The Fixture Navy will deploy 2,000 personnel for Exercise "
+                               "Sample Tide from 10 to 14 Nov 2026.", source)
+        rec, p = sg_record(body=body), pid_of(source[:30], body)
+        action = "will visit" if "will visit" in source else "will deploy"
+        c = claim(sentence, "planned", actor, action, p, date=span("14 Nov 2026", p),
+                  obj=span(obj, p) if obj else None,
+                  quantities=[span("4 ships", p)] if "4 ships" in source else [])
+        return code(c, rec)
+
+    def test_a_number_word_inside_a_verified_name_span_is_not_a_day(self):
+        self.assertIsNone(self.planned(
+            "On 14 Nov 2026, Second Minister for Defence Mr Sample Visitor will visit "
+            "Fixture Navy units at Sample Base.",
+            "MINDEF said Second Minister for Defence Mr Sample Visitor will visit the "
+            "navy's units on 14 November 2026.",
+            "Second Minister for Defence Mr Sample Visitor"))
+        self.assertIsNone(self.planned(
+            "On 14 Nov 2026, the Fixture Navy will deploy 4 ships to Sample Base for the "
+            "second edition of Exercise Sample Tide.",
+            "MINDEF said the Fixture Navy will deploy 4 ships for the second edition of "
+            "Exercise Sample Tide on 14 November 2026.",
+            "the Fixture Navy", obj="the second edition of Exercise Sample Tide"))
+        # A span made only of day, filler and calendar words covers nothing,
+        # even when it is copied exactly from the passage.
+        self.assertEqual(self.planned(
+            "On 14 Nov 2026, the Fixture Navy will deploy 4 ships on the fourth day of "
+            "November to Sample Base.",
+            "MINDEF said the Fixture Navy will deploy 4 ships on the fourth day of "
+            "November 2026.",
+            "the Fixture Navy", obj="the fourth day of November"),
+            "daily_quantity_or_date_unsupported")
+
 
 class ReusedSentenceChecksAreCalled(unittest.TestCase):
     def test_excerpt_regression_holds(self):
