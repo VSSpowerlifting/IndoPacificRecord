@@ -202,7 +202,9 @@ def production_window(adapter, target_date: date,
     collection), capped at CATCHUP_MAX_LOOKBACK_DAYS. Matching one exact
     listing date lost every item listed on a day the scheduled run did not
     collect the source. No history, a lookup error, or a target date at or
-    before the last success (an explicit `--date` recovery) keeps the base.
+    before the last success (e.g. an explicit `--date` earlier than the last
+    success) keeps the base. A past `--date` later than the last success is
+    widened like any other run.
     """
     base = getattr(adapter, "production_lookback_days", 0)
     if getattr(adapter, "production_catchup", False) is not True:
