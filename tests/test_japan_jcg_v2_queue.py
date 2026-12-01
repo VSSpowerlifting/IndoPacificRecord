@@ -120,7 +120,9 @@ class FirstAttemptsFirst(unittest.TestCase):
 
     def test_other_families_keep_newest_first(self):
         flagged = sorted(f for f, s in SOURCES.items() if s.first_attempts_first)
-        self.assertEqual(flagged, sorted([FAMILY, "us_uscc_press_en"]))
+        # MINDEF, AFP and Kemhan opted in with ipr-claims-v2 (order only).
+        self.assertEqual(flagged, sorted([FAMILY, "us_uscc_press_en", "sg_mindef_releases",
+                                          "ph_afp_articles", "id_kemhan_news"]))
 
 
 if __name__ == "__main__":
