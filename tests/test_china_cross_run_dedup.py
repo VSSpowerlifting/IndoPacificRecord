@@ -179,20 +179,133 @@ class CrossRuleWithInjectedLookups(unittest.TestCase):
                                   analyzed=False)])
         self.assertEqual(out, [])
 
-    def test_catch_up_only_items_keep_rules_1_to_3(self):
-        """A catch-up-only item is decided by rules 1-3 alone: rule 4 does
-        not look at it, so its stored-stub match does not keep it."""
-        old = art(PD + "2.html", published="2026-05-09")
+    # ── Finding 1: authority decides before the stub tie-break ──────────────
+
+    def test_lower_tier_repost_never_dequeues_a_higher_tier_record(self):
+        """A short MOD China record (still unanalyzed) is not a stub of a
+        longer Xinhua or PLA Daily repost: the repost is set aside and the
+        MOD record stays queued, as the authority-first rule requires."""
+        for slug, mod_len, new_body in (
+                ("xinhua_mil", 150, "解放军" * 90),         # 270 chars
+                ("pla_daily", 400, "解放军" * 300)):        # 900 chars
+            with self.subTest(slug=slug):
+                out, sup = step(
+                    [art("http://example.cn/%s/r.html" % slug, slug=slug,
+                         body=new_body)],
+                    stored=[row(100, "http://www.mod.gov.cn/1.html",
+                                slug="mod_china", body_len=mod_len,
+                                analyzed=False)])
+                self.assertEqual((out, sup), ([], []))
+
+    def test_lower_tier_full_text_never_dequeues_a_pla_daily_stub(self):
+        for slug in ("xinhua_mil", "global_times_mil"):
+            with self.subTest(slug=slug):
+                out, sup = step(
+                    [art("http://example.cn/%s/f.html" % slug, slug=slug)],
+                    stored=[row(1, PD + "1.html", body_len=68,
+                                analyzed=False)])
+                self.assertEqual((out, sup), ([], []))
+
+    def test_equal_tier_stub_from_another_source_is_superseded(self):
+        """PLA Daily and China Military Online share tier B."""
+        new = art(PD + "2.html")
+        out, sup = step([new], stored=[
+            row(7, "http://example.cn/cmo/1.html", slug="china_mil_online",
+                body_len=68, analyzed=False)])
+        self.assertEqual((out, sup), ([new], [(7, new["url"])]))
+
+    def test_a_higher_tier_stub_beside_a_same_tier_stub_sets_aside(self):
+        out, sup = step([art(PD + "3.html")], stored=[
+            row(1, PD + "1.html", body_len=68, analyzed=False),
+            row(2, "http://www.mod.gov.cn/2.html", slug="mod_china",
+                body_len=68, analyzed=False)])
+        self.assertEqual((out, sup), ([], []))
+
+
+class StubTieBreakForCatchUpOnlyItems(unittest.TestCase):
+    """Finding 2: the 6923 / 6924 shape crossing a day boundary. The stub S
+    was stored on D; the full text N, listed on D, is reached on D+1 only
+    through the catch-up window, so rule 2 (not rule 4) decides it."""
+
+    D = "2026-05-09"
+    STUB_URL = PD + "16503151.html"
+
+    def run_rule(self, batch, stored, known_urls=(), retired_through=None,
+                 cross=CHINA_LEGACY_CROSS_RUN_SLUGS):
+        supersessions: list = []
         out = set_aside_stored_duplicates(
-            [old], {"pla_daily"}, url_lookup=lambda u: False,
+            batch, {"pla_daily", "xinhua_mil"},
+            url_lookup=lambda u: u in set(known_urls),
             stored_titles_lookup=lambda dates: [
-                ("pla_daily", TITLE, "2026-05-09")],
-            base_window_start={"pla_daily": DAY},
-            retired_through_lookup=lambda: None,
-            cross_run_slugs=CHINA_LEGACY_CROSS_RUN_SLUGS,
-            stored_rows_lookup=lambda dates: self.fail("rule 4 consulted"),
-            stub_supersessions=[])
-        self.assertEqual(out, [])
+                (r["slug"], r["title"], r["published"]) for r in stored
+                if r["published"] in dates],
+            base_window_start={"pla_daily": DAY, "xinhua_mil": DAY},
+            retired_through_lookup=lambda: retired_through,
+            cross_run_slugs=cross,
+            stored_rows_lookup=lambda dates: [r for r in stored
+                                              if r["published"] in dates],
+            stub_supersessions=supersessions)
+        return out, supersessions
+
+    def stub(self, **kw):
+        return row(6923, self.STUB_URL, body_len=68, analyzed=False,
+                   published=self.D, **kw)
+
+    def full(self, url=PD + "16503216.html", slug="pla_daily"):
+        return art(url, slug=slug, published=self.D, listing_date=self.D)
+
+    def test_catch_up_full_text_supersedes_a_same_tier_stub(self):
+        n = self.full()
+        out, sup = self.run_rule([n], [self.stub()])
+        self.assertEqual((out, sup), ([n], [(6923, n["url"])]))
+
+    def test_the_stub_relisted_in_the_same_batch_does_not_block(self):
+        s_item = art(self.STUB_URL, body="短", published=self.D,
+                     listing_date=self.D)
+        n = self.full()
+        out, sup = self.run_rule([s_item, n], [self.stub()],
+                                 known_urls={self.STUB_URL})
+        self.assertEqual((out, sup), ([n], [(6923, n["url"])]))
+
+    def test_another_known_url_copy_blocks_the_rescue(self):
+        """A retired same-title copy (URL known, no stored row) holds it."""
+        other = art(PD + "retired.html", published=self.D,
+                    listing_date=self.D)
+        out, sup = self.run_rule([other, self.full()], [self.stub()],
+                                 known_urls={other["url"]})
+        self.assertEqual((out, sup), ([], []))
+
+    def test_an_analyzed_or_full_stored_copy_still_sets_aside(self):
+        for stored in (row(6923, self.STUB_URL, body_len=68, analyzed=True,
+                           published=self.D),
+                       row(6923, self.STUB_URL, body_len=1755, analyzed=False,
+                           published=self.D)):
+            with self.subTest(stored=stored):
+                out, sup = self.run_rule([self.full()], [stored])
+                self.assertEqual((out, sup), ([], []))
+
+    def test_a_higher_tier_stub_still_sets_aside(self):
+        stored = row(5, "http://www.mod.gov.cn/5.html", slug="mod_china",
+                     body_len=68, analyzed=False, published=self.D)
+        out, sup = self.run_rule([self.full()], [stored])
+        self.assertEqual((out, sup), ([], []))
+
+    def test_a_lower_tier_catch_up_copy_of_a_stub_is_set_aside(self):
+        out, sup = self.run_rule(
+            [self.full("https://www.news.cn/milpro/x.html", "xinhua_mil")],
+            [self.stub()])
+        self.assertEqual((out, sup), ([], []))
+
+    def test_the_retirement_floor_still_holds_a_rescued_item(self):
+        import datetime
+        out, sup = self.run_rule([self.full()], [self.stub()],
+                                 retired_through=datetime.date(2026, 5, 9))
+        self.assertEqual((out, sup), ([], []))
+
+    def test_without_cross_run_slugs_rule_2_is_unchanged(self):
+        out, sup = self.run_rule(
+            [self.full()], [self.stub()], cross=())
+        self.assertEqual((out, sup), ([], []))
 
 
 # ── Through the real pipeline on a temporary database ────────────────────────
