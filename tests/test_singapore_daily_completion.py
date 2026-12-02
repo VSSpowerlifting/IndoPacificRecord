@@ -14,8 +14,9 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from core import mindef_public_boundary as boundary
+from core import daily_sources
 from core import singapore_mindef_links as links
-from core.daily_sources import SOURCES, _sg_known_hold, _sg_output_check
+from core.daily_sources import SOURCES, _sg_known_hold, _sg_output_check, attended_only
 from migrations.versions import m0021_dapa_daily_machine_parent as m21
 from migrations.versions import m0022_singapore_mindef_source_records as m22
 from processing import daily_intake as d
@@ -34,6 +35,17 @@ BODY = FIRST + "\n\n" + SECOND
 DAY = "2026-10-28"
 RUN = "77-1"
 REMOTE = "https://github.com/" + d.PRIVATE_REPO
+
+
+# The attended-pilot MECHANISM is kept for a future pilot; production has no
+# attended-only family since the 22 Nov recurring approval (ATTENDED_PILOT_ENV
+# is empty). Tests of the mechanism open it for the family under test.
+PILOT_GATE = {FAMILY: "IPR_SG_MINDEF_ATTENDED_PILOT_IDENTITY"}
+
+
+def pilot_gate_open():
+    """Patch: as if sg_mindef_releases were attended-only (a future pilot)."""
+    return patch.dict(daily_sources.ATTENDED_PILOT_ENV, PILOT_GATE)
 
 
 def sha(text):
@@ -105,21 +117,41 @@ def build_custody(root, rows=None, *, schema_current=True, remote=REMOTE):
 
 
 class SingaporeDefinition(unittest.TestCase):
-    def test_family_is_in_the_shared_lane_but_not_activated(self):
+    def test_family_is_in_the_shared_lane_and_recurring(self):
         s = SOURCES[FAMILY]
         self.assertEqual((s.desk_id, s.label, s.custody_ref, s.language),
                          ("singapore", "MINDEF", "archive/singapore-mindef-daily", "en"))
         self.assertTrue(s.desk_registered)
         self.assertEqual(s.prompt_versions, ("sg-relevance-v2+sg-analysis-v2",
                                              "sg-relevance-v2+sg-analysis-v3",
-                                             "sg-relevance-v2+sg-analysis-v4"))
+                                             "sg-relevance-v2+sg-analysis-v4",
+                                             "sg-relevance-v2+sg-analysis-v5",
+                                             "sg-relevance-v2+sg-analysis-v6",
+                                             "sg-relevance-v2+sg-analysis-v7",
+                                             "sg-relevance-v2+sg-analysis-v8"))
         p = d.load_policy()["sources"][FAMILY]
-        # Founder-authorized retry (12 November) of the one-original pilot: the
-        # three switches are on together for that attended run only and return
-        # to false after public readback or a hold.
+        # Founder approval of 22 November: recurring release. The switches are on
+        # and the attended-pilot gate is empty, so scheduled runs handle the
+        # family (the gate mechanism is kept for a future pilot).
         self.assertEqual((p["private_model_processing"], p["public_machine_explanation"],
-                          p["unattended_release"]), (False, False, False))
+                          p["unattended_release"]), (True, True, True))
+        self.assertEqual(daily_sources.ATTENDED_PILOT_ENV, {})
+        self.assertFalse(attended_only(FAMILY))
+        # Declares the private collector's schedule, so its envelopes sign the
+        # collection block and get a freshness verdict.
+        self.assertEqual(s.collection_cron_utc, "10:37")
+        self.assertEqual(s.collection_expectation()[0], "10:37")
+        self.assertTrue(s.signs_collection())
         self.assertEqual(sorted(p["excluded_source_identities"]), sorted(links.HELD_IDENTITIES))
+
+    def test_declared_cron_matches_the_private_collector_schedule_it_cites(self):
+        import re
+        text = (ROOT / "core" / "daily_sources.py").read_text()
+        cited = re.search(r"singapore_mindef_private_first_collector\.yml: cron "
+                          r"'(\d{1,2}) (\d{1,2}) \* \* \*'", text)
+        self.assertIsNotNone(cited, "the collector cron citation is gone")
+        minute, hour = (int(g) for g in cited.groups())
+        self.assertEqual(SOURCES[FAMILY].collection_cron_utc, "%02d:%02d" % (hour, minute))
 
     def test_held_identities_have_one_value_everywhere(self):
         from scraper.sources.sg_mindef import HELD_RELEASE_SLUGS
@@ -135,7 +167,11 @@ class SingaporeDefinition(unittest.TestCase):
         self.assertFalse(SINGAPORE_MINDEF_DAILY_PROFILE.keyword_prefilter)
         self.assertEqual(d.allowed_prompt_versions(FAMILY), ("sg-relevance-v2+sg-analysis-v2",
                                                             "sg-relevance-v2+sg-analysis-v3",
-                                             "sg-relevance-v2+sg-analysis-v4"))
+                                                            "sg-relevance-v2+sg-analysis-v4",
+                                                            "sg-relevance-v2+sg-analysis-v5",
+                                                            "sg-relevance-v2+sg-analysis-v6",
+                                                            "sg-relevance-v2+sg-analysis-v7",
+                                                            "sg-relevance-v2+sg-analysis-v8"))
 
     def test_output_check_requires_mindef_attribution_and_no_flag(self):
         self.assertIsNone(_sg_output_check({"model_flagged": False, "summary": "MINDEF says x."}))
@@ -223,6 +259,36 @@ class SingaporeGovernedDailyDispatch(unittest.TestCase):
         self.assertEqual(len(errors), 1)
 
 
+class SingaporeNoCollectionVerdict(unittest.TestCase):
+    @pilot_gate_open()
+    def test_attended_pilot_gets_no_freshness_verdict_even_with_failed_facts(self):
+        # If the family were attended-only again, its operator-run collection
+        # gets no freshness verdict.
+        import os
+        import pipeline
+        from core.collection import status as st
+        from core.registry import SourceRegistry
+        from tests.test_collection_attempts import facts
+        f = facts(family=FAMILY)
+        failed = dict(f, latest=dict(f["latest"], result="timeout", health="fail", healthy=False),
+                      latest_healthy_target_date="2026-01-01")
+        for flag in (False, True):
+            for collection in (failed, None):
+                receipt = {"records": 1, "admitted": 1, "holds": [], "collection": collection}
+                with self.subTest(flag=flag, collection=bool(collection)), \
+                     patch.object(pipeline, "_REQUIRE_COLLECTION_ATTESTATION", flag), \
+                     patch.dict(os.environ, {"IPR_PRIVATE_DAILY_ENABLED": "true",
+                                             "IPR_DAILY_INTAKE_DIR": "/scratch/intake",
+                                             "GITHUB_EVENT_NAME": "workflow_dispatch",
+                                             "IPR_SG_MINDEF_ATTENDED_PILOT_IDENTITY": "6nov26-nr2"}), \
+                     patch("processing.daily_intake.load_policy", return_value=policy(True)), \
+                     patch("processing.daily_runner.intake_family", return_value=receipt):
+                    [result] = pipeline.run_governed_manual_sources(
+                        [FAMILY], 7, SourceRegistry(), [])
+                self.assertEqual((result.status, result.new_documents), (st.OK, 1))
+                self.assertIsNone(result.error_detail)
+
+
 class SingaporeCustody(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -285,8 +351,10 @@ class SingaporeCustody(unittest.TestCase):
         shadow_collect.assert_current_schema(Path(self.tmp) / "absent.db")  # first run
 
 
+@pilot_gate_open()
 class SingaporeAttendedPilotGate(unittest.TestCase):
-    """Singapore runs only on a deliberately dispatched, identity-named pilot."""
+    """The attended-pilot mechanism, as if the family were attended-only again:
+    it would run only on a deliberately dispatched, identity-named pilot."""
     ENV = "IPR_SG_MINDEF_ATTENDED_PILOT_IDENTITY"
 
     def run_dispatch(self, env, pol, receipt=None):
@@ -388,6 +456,27 @@ class SingaporeAttendedPilotGate(unittest.TestCase):
         line = ("IPR_SG_MINDEF_ATTENDED_PILOT_IDENTITY: ${{ github.event_name == "
                 "'workflow_dispatch' && inputs.singapore_attended_pilot_identity || '' }}")
         self.assertEqual(wf.count(line), 2)  # shared-Daily fetch step and pipeline step
+
+
+class SingaporeRecurringDispatch(unittest.TestCase):
+    """With no attended-only family, scheduled and ordinary runs reach intake."""
+
+    def test_scheduled_run_reaches_intake_with_no_identity(self):
+        import os
+        import pipeline
+        from core.collection import status as st
+        from core.registry import SourceRegistry
+        errors = []
+        env = {"IPR_PRIVATE_DAILY_ENABLED": "true", "IPR_DAILY_INTAKE_DIR": "/scratch/intake",
+               "GITHUB_EVENT_NAME": "schedule"}
+        receipt = {"records": 1, "admitted": 1, "holds": []}
+        with patch.dict(os.environ, env), \
+             patch("processing.daily_intake.load_policy", return_value=policy(True)), \
+             patch("processing.daily_runner.intake_family", return_value=receipt) as intake:
+            os.environ.pop("IPR_SG_MINDEF_ATTENDED_PILOT_IDENTITY", None)
+            [result] = pipeline.run_governed_manual_sources([FAMILY], 7, SourceRegistry(), errors)
+        self.assertEqual((result.status, errors), (st.OK, []))
+        intake.assert_called_once()
 
 
 class SingaporeAdmission(unittest.TestCase):
@@ -559,6 +648,7 @@ class SingaporeAdmission(unittest.TestCase):
                                           max_input_characters=15999)
         self.assertEqual(self.reader(paused), [])
 
+    @pilot_gate_open()
     def test_singapore_selected_signing_ignores_prior_completed_and_held_rows(self):
         import copy
         old = copy.deepcopy(self.state)
@@ -578,6 +668,7 @@ class SingaporeAdmission(unittest.TestCase):
             d.sign_outputs(old, family=FAMILY, policy=self.p, key=self.key,
                            selected_record=wrong_version)
 
+    @pilot_gate_open()
     def test_public_admission_rejects_a_signed_two_record_singapore_packet(self):
         import copy
         import hmac
@@ -592,6 +683,7 @@ class SingaporeAdmission(unittest.TestCase):
         self.assertEqual(self.connect().execute(
             "SELECT count(*) FROM daily_machine_records").fetchone()[0], 0)
 
+    @pilot_gate_open()
     def test_private_pilot_preserves_unselected_ledger_state_and_envelope(self):
         import copy
         import json
@@ -621,6 +713,58 @@ class SingaporeAdmission(unittest.TestCase):
         self.assertEqual([r["source_identity"] for r in envelope["packet"]["records"]], [IDENT])
         self.assertEqual(envelope["packet"]["held"], [])
 
+    def _private_run(self, ledger, **kwargs):
+        import json
+        import os
+        from processing import daily_runner
+        state_file = Path(self.tmp) / "ledger.json"
+        out_dir = Path(self.tmp) / "out"
+        state_file.write_text(json.dumps(ledger))
+        with patch.dict(os.environ, {"DAILY_OUTPUT_KEY": self.key}), \
+             patch("processing.daily_runner.load_policy", return_value=self.p), \
+             patch.object(daily_runner, "sign_outputs", wraps=d.sign_outputs) as signer:
+            result = daily_runner.private_run(
+                FAMILY + "," + str(self.repo) + "," + self.head,
+                public_db=self.db, state_path=state_file, out_dir=out_dir, **kwargs)
+        envelope = json.loads((out_dir / (FAMILY + ".json")).read_text())
+        return result, json.loads(state_file.read_text()), envelope, signer
+
+    def test_recurring_private_run_without_identity_takes_the_full_family_path(self):
+        self.assertFalse(attended_only(FAMILY))
+        result, persisted, envelope, signer = self._private_run(self.state)
+        self.assertEqual(result["source_family"], FAMILY)
+        signer.assert_called_once()
+        self.assertIsNone(signer.call_args.kwargs["selected_record"])
+        self.assertEqual([r["source_identity"] for r in envelope["packet"]["records"]], [IDENT])
+        self.assertEqual(persisted[FAMILY + ":" + IDENT], self.state[FAMILY + ":" + IDENT])
+        # Recurring: the envelope carries the signed collection block.
+        self.assertIn("collection", envelope["packet"])
+
+    def test_selected_identity_run_of_a_recurring_family_preserves_other_ledger_rows(self):
+        import copy
+        import json
+        self.assertFalse(attended_only(FAMILY))
+        ledger = copy.deepcopy(self.state)
+        previous = copy.deepcopy(ledger[FAMILY + ":" + IDENT])
+        previous["output"]["source_identity"] = "synthetic-previous-release"
+        ledger[FAMILY + ":synthetic-previous-release"] = previous
+        ledger[FAMILY + ":synthetic-previous-held"] = {"status": "held",
+                                                       "reason": "source_version_changed"}
+        before = copy.deepcopy(ledger)
+        result, persisted, envelope, signer = self._private_run(ledger, source_identity=IDENT)
+        self.assertEqual(result["source_family"], FAMILY)
+        for name in ("synthetic-previous-release", "synthetic-previous-held"):
+            key = FAMILY + ":" + name
+            self.assertEqual(persisted[key], before[key])
+        self.assertNotIn("source_missing_or_metadata_changed", json.dumps(persisted))
+        self.assertEqual(persisted[FAMILY + ":" + IDENT]["status"], "complete")
+        # A selected-identity run of a recurring family signs like an ordinary
+        # family run (selected_record is only for an attended pilot), so the
+        # envelope carries the selected release alongside the preserved ledger rows.
+        self.assertIn(IDENT, [r["source_identity"] for r in envelope["packet"]["records"]])
+        self.assertIsNone(signer.call_args.kwargs["selected_record"])
+
+    @pilot_gate_open()
     def test_private_singapore_run_requires_explicit_identity_before_custody(self):
         from processing.daily_runner import private_run
         from processing.daily_intake import IntakeHold
@@ -713,6 +857,48 @@ class SingaporeAdmission(unittest.TestCase):
         entry = state[FAMILY + ":" + IDENT]
         self.assertNotEqual(entry["status"], "complete")
 
+    def test_only_singapore_applies_its_output_check_before_signing(self):
+        # Opt-in per family: no other family's private attempt behaviour changes.
+        from core.daily_sources import SOURCES
+        self.assertEqual({f for f, s in SOURCES.items() if s.output_check_before_signing},
+                         # USCC and JCG opted in with ipr-claims-v2
+                         {FAMILY, "us_uscc_press_en", "jp_jcg_press_en"})
+
+    def test_publisher_name_only_attribution_is_held_before_signing(self):
+        """Private QA accepts the publisher's full name, public admission
+        requires the MINDEF label in the summary. An output that satisfies only
+        the first is a QA hold here, retriable, and is never signed complete."""
+        bound = d.bind_admitted_metadata(self.records, self.connect(), source_repo=self.repo)
+        # A release that itself prints the ministry's name, so every proper
+        # name in the explanation is supported by its evidence passage.
+        first = "The Ministry of Defence held a routine bilateral meeting on Tuesday."
+        second = "The Ministry of Defence described a planned working-level discussion."
+        bound = [dict(bound[0], body=first + "\n\n" + second)]
+        one = "The Ministry of Defence, Singapore says it held a routine bilateral meeting."
+        two = "The Ministry of Defence, Singapore describes a planned working-level discussion."
+        named = reading(summary_english=one + " " + two,
+                        facts=[dict(sentence=one, evidence=first),
+                               dict(sentence=two, evidence=second)])
+        self.assertIsInstance(d.quality_check(bound[0], named), str)  # private QA alone passes
+        state, _ = d.process(bound, {}, family=FAMILY, policy=self.p,
+                             analyzer_factory=lambda: analyzer(named))
+        entry = state[FAMILY + ":" + IDENT]
+        self.assertEqual((entry["status"], entry["attempts"], entry["quality_hold"]),
+                         ("retriable", 1, "daily_singapore_flag_or_attribution_held"))
+        self.assertNotIn("output", entry)
+        envelope = d.sign_outputs(state, family=FAMILY, policy=self.p, key=self.key)
+        self.assertEqual(d.admit(self.connect(), envelope, family=FAMILY, policy=self.p,
+                                 key=self.key)["admitted"], 0)
+        # The same release explained with the MINDEF label still completes.
+        one, two = ("MINDEF says it held a routine bilateral meeting.",
+                    "MINDEF describes a planned working-level discussion.")
+        labelled = reading(summary_english=one + " " + two,
+                           facts=[dict(sentence=one, evidence=first),
+                                  dict(sentence=two, evidence=second)])
+        state, _ = d.process(bound, {}, family=FAMILY, policy=self.p,
+                             analyzer_factory=lambda: analyzer(labelled))
+        self.assertEqual(state[FAMILY + ":" + IDENT]["status"], "complete")
+
     def test_unattributed_or_flagged_output_is_held(self):
         bound = d.bind_admitted_metadata(self.records, self.connect(), source_repo=self.repo)
         unattributed = "It held a routine bilateral meeting between two defence officials."
@@ -747,7 +933,7 @@ class SingaporeAdmission(unittest.TestCase):
         self.assertEqual((sg["max_records_per_run"], sg["max_estimated_cost_usd_per_run"]), (1, 0.35))
         self.assertEqual(sorted(sg["excluded_source_identities"]), sorted(links.HELD_IDENTITIES))
         self.assertEqual((sg["private_model_processing"], sg["public_machine_explanation"],
-                          sg["unattended_release"]), (False, False, False))
+                          sg["unattended_release"]), (True, True, True))
         over = json.loads(json.dumps(committed))
         over["sources"][FAMILY]["max_estimated_cost_usd_per_run"] = 0.36
         tmp = Path(tempfile.mkdtemp()); self.addCleanup(lambda: __import__("shutil").rmtree(tmp, True))
@@ -799,6 +985,18 @@ class SingaporeRenderedDelivery(unittest.TestCase):
         key = "synthetic-singapore-key-" * 2
         conn = sqlite3.connect(str(db))
         conn.execute("PRAGMA foreign_keys=ON")
+        with conn:
+            # Isolate the synthetic chain from genuine released MINDEF Records
+            # that accumulate in the tracked corpus. Those are bound to the
+            # real policy, not this synthetic one, and are covered by the
+            # tracked-database desk tests instead. Scratch copy only.
+            # Every family on this desk is removed, so a further daily family
+            # on the desk cannot crowd the synthetic Record off the desk list.
+            from core.daily_sources import source_for
+            desk_families = sorted(f for f in SOURCES if source_for(f).desk_id == 'singapore')
+            assert FAMILY in desk_families
+            conn.executemany("DELETE FROM daily_machine_records WHERE source_family=?",
+                             [(f,) for f in desk_families])
         records = links.with_title_hash(d.verified_source(repo, _head, FAMILY))
         with conn:
             links.admit_links(conn, records, now="2026-11-09T00:00:00Z")
@@ -823,6 +1021,8 @@ class SingaporeRenderedDelivery(unittest.TestCase):
     def test_admitted_one_record_and_tracked_database_untouched(self):
         self.assertEqual(self.admitted, {"admitted": 1, "holds": []})
         self.assertEqual(len(self.rows), 1)
+        self.assertEqual((self.rows[0]["source_family"], self.rows[0]["source_identity"]),
+                         (FAMILY, IDENT))
         self.assertEqual(hashlib.sha256(self.tracked.read_bytes()).hexdigest(), self.tracked_before)
 
     def test_record_page_shows_permitted_components_and_the_right_desk(self):

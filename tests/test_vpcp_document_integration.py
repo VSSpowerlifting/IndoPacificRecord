@@ -6,6 +6,7 @@ Actual hash-pinned private PDF acceptance is a separate local receipt.
 import copy
 import hashlib
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,6 +22,7 @@ from core import vietnam_source_use as su
 from core import vietnam_corpus_bridge as bridge
 from tests.test_vietnam_government_documents import metadata
 from tests.test_vietnam_daily_pipeline import clone_schema,PROMOTED,grant
+from tests.rendered_text import assert_rendered
 from migrations.versions import m0019_vpcp_article_provenance as migration
 NOW='2026-10-23T23:00:00Z'
 
@@ -374,6 +376,17 @@ class SharedBridge(unittest.TestCase):
                 rendered_db=Path(tmp)/'render.db'
                 shutil.copyfile(Path(__file__).resolve().parents[1]/'pla_watch.db',rendered_db)
                 public=sqlite3.connect(rendered_db,isolation_level=None);migration.up(public)
+                # The desk lists the newest twenty published Vietnam records.
+                # Isolate the synthetic record from genuine published ones in
+                # this scratch copy only, as the SG and JCG delivery tests do,
+                # so newer real records cannot push it off vietnam.html. The
+                # synthetic subject is deliberately topic-free, so it has no
+                # public reference; keep the genuine records that do, so the
+                # desk's machine-explanation link is still exercised.
+                linked={r[0] for r in public.execute('SELECT p.article_id FROM vietnam_article_provenance p JOIN regional_official_source_links r ON r.source_family=p.source_family AND r.source_identity=p.source_identity')}
+                real=[r[0] for r in public.execute('SELECT article_id FROM vietnam_article_provenance') if r[0] not in linked]
+                public.executemany('DELETE FROM vietnam_article_provenance WHERE article_id=?',[(i,) for i in real])
+                public.executemany('DELETE FROM articles WHERE id=?',[(i,) for i in real])
                 # Replay the same fixture metadata into this scratch copy only.
                 admit(public,[(m,capture)],source_sha='c'*40,run_id='synthetic',observed_utc=NOW)
                 outcome,article_id,error=bridge._insert(public,VPCP,record,article['row'],article['provenance'])
@@ -386,10 +399,39 @@ class SharedBridge(unittest.TestCase):
                 self.assertNotIn('id="record-translation"',html)
                 self.assertNotIn(version['text_original'],html)
                 desk_html=(Path(tmp)/'rendered/vietnam.html').read_text()
+                published=gp.vietnam_published_rows(gp.load_corpus(rendered_db)['corpus'])
+                self.assertEqual({r['id'] for r in published},linked|{article_id})
                 self.assertIn('data-vietnam-published-records',desk_html)
-                self.assertIn('record/%s.html'%article_id,desk_html)
-                self.assertIn(reading['title_english'],desk_html)
-                self.assertIn('Read the published English machine explanation',desk_html)
+                # The desk lists only the five newest published records and the five
+                # newest admitted links (#1124); the full index month pages carry every
+                # admitted row once. An explanation link sits on its source row wherever
+                # that row renders: the desk for the newest rows, the month page always.
+                listed=[r['id'] for r in published[:5]]
+                if article_id in listed:
+                    self.assertIn('record/%s.html'%article_id,desk_html)
+                    assert_rendered(self,reading['title_english'],desk_html)
+                else:
+                    self.assertEqual(len(listed),5)
+                    self.assertNotIn('record/%s.html'%article_id,desk_html)
+                # A published record with an admitted public reference gets exactly one
+                # link from that reference to its explanation, on each page it lists.
+                explained={r['vietnam']['source_identity']:r['record_path'] for r in published}
+                month_html=''.join(p.read_text() for p in sorted((Path(tmp)/'rendered/vietnam-official-links').glob('*.html')))
+                self.assertNotIn(version['text_original'],month_html)
+                month_refs=re.findall(r'data-regional-official-source-id="([^"]+)"',month_html)
+                self.assertNotIn(record['source_identity'],month_refs)
+                month_shown=[i for i in month_refs if i in explained]
+                self.assertTrue(month_shown)
+                self.assertEqual(month_html.count('Read the published English machine explanation'),len(month_shown))
+                for ident in month_shown:
+                    self.assertIn('<a href="../%s">Read the published English machine explanation</a>'%explained[ident],month_html)
+                refs=re.findall(r'data-regional-official-source-id="([^"]+)"',desk_html)
+                self.assertNotIn(record['source_identity'],refs)
+                self.assertTrue(set(refs)<=set(month_refs))
+                shown=[i for i in refs if i in explained]
+                self.assertEqual(desk_html.count('Read the published English machine explanation'),len(shown))
+                for ident in shown:
+                    self.assertIn('<a href="%s">Read the published English machine explanation</a>'%explained[ident],desk_html)
                 self.assertNotIn('the document text has not been read or analyzed',desk_html)
                 self.assertNotIn('IPR has not downloaded, verified or translated them',desk_html)
                 self.assertNotIn(version['text_original'],desk_html)
@@ -807,3 +849,232 @@ class EvidenceSupportAndFirstReview(unittest.TestCase):
             with self.assertRaisesRegex(bridge.BridgeError,'complete_model_input_limit'):
                 a._call([{'role':'user','content':'x'*32001}],model=ANALYSIS_MODEL,max_tokens=1000,task='summary')
             reserve.assert_not_called();original.assert_not_called()
+
+
+class DeadlineModality(unittest.TestCase):
+    """Observed false hold: vpcp-vi:220361 (run 46099185588-1) held at
+    document_implementation_claim for an instructed deadline phrased "to be
+    completed first, before <date>". Synthetic English fixtures only."""
+    PAGE=('Synthetic fictional page: the Deputy Prime Minister asked the test agency to report on the fictional work, '
+          'and the test institute must finish the fictional test work before 15 December 2026.')
+    SENTENCE=('The Deputy Prime Minister requested the fictional test company to prioritise '
+              'the handover, with the Fictional Test Institute to be completed first, before 15 December 2026.')
+    SUMMARY='The Government Office conveyed fictional test instructions to a test agency and a test company.'
+
+    def reading(self,sentence=None,status='instructed',summary=None):
+        from config import ANALYSIS_MODEL
+        second='The Deputy Prime Minister asked the test agency to report on the fictional work.'
+        return {'summary_english':summary or self.SUMMARY,'is_significant':False,
+                'title_english':'Synthetic Government Office test instructions','model_id':ANALYSIS_MODEL,
+                'prompt_version':'vn-vpcp-relevance-v1+vn-vpcp-document-analysis-v5','relevance_score':0.85,
+                'categories':['policy_document'],'document_facts':[
+                    {'sentence':sentence or self.SENTENCE,'page':1,'evidence':self.PAGE,'status':status},
+                    {'sentence':second,'page':1,'evidence':self.PAGE,'status':'instructed'}]}
+
+    def version(self):
+        m=metadata()
+        return {'title_original':m['subject'],'pages':[(1,self.PAGE)],'text_original':self.PAGE,
+                'bibliographic':{k:m[k] for k in ('document_number','document_type','issuer','signatory','issue_date','official_url')},
+                'identity_checks':{'number':'match','date':'match','issuer':'match','basis':'page_text'}}
+
+    def test_220361_shaped_deadline_passes_but_old_trigger_held_it(self):
+        old=re.compile(r'\b(completed|implemented|commissioned|funded|operational)\b',re.I)
+        self.assertTrue(old.search(self.SENTENCE))  # The observed false hold.
+        self.assertFalse(doc.implementation_claim(self.SENTENCE))
+        self.assertEqual(doc.output_failures(self.version(),self.reading()),[])
+
+    def test_required_planned_and_conditional_states_pass(self):
+        for status,sentence in [
+                ('instructed','The Deputy Prime Minister asked that the test work must be completed by 15 December 2026.'),
+                ('instructed','The Deputy Prime Minister asked that the test work is to be completed within December 2026.'),
+                ('instructed','The Deputy Prime Minister asked that the test system will be fully operational before 15 December 2026.'),
+                ('instructed','The Deputy Prime Minister asked that the test plan shall be implemented.'),
+                ('instructed','The Deputy Prime Minister requested the test line, which is expected to be operational in 2026.'),
+                ('proposed','The test agency proposed that the test work should be funded from a fictional test budget.'),
+                ('conditional','The test plant would be commissioned if the fictional test review approves it.'),
+                ('instructed','The Deputy Prime Minister asked the test agency to act, with the Test Plant to be operational by 15 December 2026.'),
+                ('instructed','The Deputy Prime Minister requested the work, with Test Line Two to be commissioned within December 2026.'),
+                ('proposed','The test agency proposed the test plant, which is due to be commissioned by the test institute.')]:
+            with self.subTest(sentence):
+                self.assertFalse(doc.implementation_claim(sentence))
+                self.assertNotIn('document_implementation_claim',
+                                 doc.output_failures(self.version(),self.reading(sentence,status)))
+
+    def test_real_implementation_claims_still_hold(self):
+        for status,sentence in [
+                ('instructed','The Deputy Prime Minister asked for a report because the test work has been completed.'),
+                ('instructed','The Deputy Prime Minister asked for a report that the test plan was implemented.'),
+                ('instructed','The Deputy Prime Minister asked the agency to confirm the test system is now operational.'),
+                ('instructed','The Deputy Prime Minister asked for a report that the test plan is being implemented.'),
+                ('proposed','The test agency proposed expanding the test work, which was funded.'),
+                ('proposed','The test agency proposed reviewing the test plant it commissioned last month.'),
+                ('instructed','The Deputy Prime Minister asked for a review of the first phase, completed in 2026.'),
+                ('instructed','The Deputy Prime Minister asked that the test work must be completed by 15 December 2026; the first test has been completed.'),
+                ('conditional','The test plant would expand if approved, since it was completed already.'),
+                ('instructed','The Deputy Prime Minister asked for a report on work that is already completed.'),
+                ('instructed','The Deputy Prime Minister asked for a report on the test line, said to be fully operational.'),
+                ('proposed','The test agency proposed reusing the test plant, which proved to be commissioned on time.'),
+                ('instructed','The Deputy Prime Minister asked for a review of the plan, which used to be funded.'),
+                ('instructed','The Deputy Prime Minister asked for a report on the test line, which has to be operational.'),
+                ('instructed','The Deputy Prime Minister asked for a report on the test line, said to be operational by 15 December 2026.'),
+                # Review of e947754: unlisted reporting verbs, an agent "by", "within
+                # budget" and superlatives defeated the old reported-verb denylist.
+                ('instructed','The Deputy Prime Minister asked for a report on the plant, which turned out to be completed within budget.'),
+                ('proposed','The test agency proposed expanding the plant, verified to be commissioned by the test institute.'),
+                ('instructed','The Deputy Prime Minister asked for a report on the line, confirmed by inspectors to be operational this year.'),
+                ('instructed','The Deputy Prime Minister asked for a report on the plant, the first in the region to be completed this year.'),
+                ('instructed','The Deputy Prime Minister asked for a report on the test plant, which came to be operational this year.'),
+                # The 220361 shape needs a named body and a dated deadline.
+                ('instructed','The Deputy Prime Minister asked for a report, with the Test Plant to be completed by the test agency.'),
+                ('instructed','The Deputy Prime Minister asked for a report, with the Test Plant to be completed within budget.'),
+                ('instructed','The Deputy Prime Minister asked for a report, with the plant found to be completed before 15 December 2026.'),
+                ('instructed','The Deputy Prime Minister asked for a report, with inspectors who found it to be operational by 15 December 2026.'),
+                *[('instructed','The Deputy Prime Minister asked for a report on the test plant, %s to be %s.'%(verb,term))
+                  for verb,term in (('claimed','completed'),('stated','operational'),('thought','funded'),
+                                    ('understood','implemented'),('announced','commissioned'),('alleged','completed'))]]:
+            with self.subTest(sentence):
+                self.assertTrue(doc.implementation_claim(sentence))
+                self.assertEqual(doc.output_failures(self.version(),self.reading(sentence,status)),
+                                 ['document_implementation_claim'])
+        # Reported facts are outside this check, exactly as before.
+        reported='The Deputy Prime Minister reported that the test work has been completed.'
+        self.assertNotIn('document_implementation_claim',
+                         doc.output_failures(self.version(),self.reading(reported,'reported')))
+
+    def test_90_word_cap_is_unchanged_by_the_v6_prompt(self):
+        at_cap='The Government Office conveyed '+'fictional '*85+'instructions.'
+        self.assertEqual(len(at_cap.split()),90)
+        self.assertEqual(doc.output_failures(self.version(),self.reading(summary=at_cap)),[])
+        over=at_cap.replace('instructions.','test instructions.')
+        self.assertEqual(len(over.split()),91)
+        self.assertEqual(doc.output_failures(self.version(),self.reading(summary=over)),['document_summary_coverage'])
+
+    def test_retained_implementation_draft_returns_only_when_every_check_passes(self):
+        reading=self.reading()
+        item={'outcome':'held_review','private_document_review':{'failures':['document_implementation_claim'],'reading':reading}}
+        saved=copy.deepcopy(reading)
+        draft=doc.retained_format_draft(item,self.version())
+        self.assertIsNotNone(draft)
+        self.assertEqual(draft['document_facts'],saved['document_facts'])
+        self.assertEqual(reading,saved)  # The retained draft itself is never rewritten.
+        for changed in (self.reading('The Deputy Prime Minister asked for a report that the test work has been completed.'),
+                        self.reading(summary='The Government Office conveyed '+'fictional '*88+'instructions.'),
+                        self.reading(sentence=self.SENTENCE.replace('15 December','16 December'))):
+            with self.subTest(changed['document_facts'][0]['sentence'][:40]):
+                item['private_document_review']['reading']=changed
+                self.assertIsNone(doc.retained_format_draft(item,self.version()))
+        item['private_document_review']=dict(failures=['document_implementation_claim','document_summary_coverage'],reading=reading)
+        self.assertIsNone(doc.retained_format_draft(item,self.version()))
+        item['private_document_review']=dict(failures=['document_implementation_claim'],reading=reading)
+        self.assertIsNone(doc.retained_format_draft(dict(item,outcome='published'),self.version()))
+        self.assertIsNone(doc.retained_format_draft(dict(item,manual_correction={'decision':'x'}),self.version()))
+
+
+class RetainedImplementationDraftAccounting(unittest.TestCase):
+    """The forced factual review of a retained draft is one recorded,
+    reserved continuation through the real spend guard: never a regeneration,
+    never a reset, and inside the per-run document cap."""
+
+    def setUp(self):
+        from core.collection.vietnam_sources import content_sha256
+        from core.collection.vietnam_government_documents import digest
+        from config import ANALYSIS_MODEL
+        self.tmp=Path(tempfile.mkdtemp());self.addCleanup(__import__('shutil').rmtree,self.tmp)
+        body=DeadlineModality.PAGE
+        m=metadata();m.update(document_id='909904',official_url='https://vanban.chinhphu.vn/?pageid=27160&docid=909904',
+                              subject='Synthetic heading without topical keywords')
+        capture='a'*64;blocks=[['page-1',body]];lead=digest(m)+':'+capture
+        self.sha=sha=content_sha256(doc.HASH_RULE,m['subject'],lead,blocks)
+        self.version={'title_original':m['subject'],'text_original':body,'lead_original':lead,
+            'blocks_json':json.dumps(blocks),'content_hash_rule':doc.HASH_RULE,'content_sha256':sha,
+            'body_status':'text','pages':[(1,body)],'content_labels':['Energy security'],
+            'pdf_sha256':capture,'metadata_sha256':digest(m),
+            'bibliographic':{k:m[k] for k in ('document_number','document_type','issuer','signatory','issue_date','official_url')},
+            'identity_checks':{'number':'match','date':'match','issuer':'match','basis':'page_text'}}
+        self.record={'source_family':VPCP,'source_identity':'vpcp-vi:909904','canonical_official_url':m['official_url'],
+            'publisher_posted_date':m['issue_date'],'content_sha256':sha,'capture_sha256':capture,
+            'source_git_commit':'b'*40,'collector_commit':'c'*40}
+        self.m,self.capture=m,capture
+        self.saved=dict(DeadlineModality().reading(),relevance_reasoning='Synthetic test explanation.')
+        self.policy=vpcp_policy.policy()
+        self.policy.update(owner_approval='DECISION_LOG.md#fictional-test',external_model_transmission=True,public_ipr_analysis=True)
+        permissions={k:k in ('collect_preserve','external_model_transmission','public_ipr_analysis') for k in su.PERMISSIONS}
+        self.approved=grant(VPCP,permissions=permissions)
+        self.ledger=self.tmp/'ledger.json'
+        ledger=bridge.load_ledger(self.ledger,VPCP)
+        ledger['items'][self.record['source_identity']]={'content_sha256':sha,'outcome':'held_review',
+            'failures':['E_ANALYSIS_INCOMPLETE'],'attempts':0,'run_id':'original-generation',
+            'private_document_review':{'failures':['document_implementation_claim'],
+                                       'generation_run_id':'original-generation','reading':self.saved}}
+        bridge.save_ledger(self.ledger,ledger)
+
+    def run_once(self,run_id,db):
+        from processing.government_document_intake import admit
+        conn=clone_schema(self.tmp/db);migration.up(conn);self.addCleanup(conn.close)
+        admit(conn,[(self.m,self.capture)],source_sha='c'*40,run_id='synthetic',observed_utc=NOW);conn.commit()
+        client=SimpleNamespace(base_url='https://api.anthropic.com')
+        client.with_options=lambda **kw:client
+        dispatched=unittest.mock.Mock(return_value='fixture')
+        analyzer=SimpleNamespace(_client=client,_call=dispatched,
+            _parse_task_json=lambda *a:{'ok':True,'reason':'Synthetic first factual review.'},
+            analyze_record=unittest.mock.Mock(side_effect=AssertionError('paid draft must not be regenerated')))
+        packet={'records':[self.record],'logical_date':'2026-10-23','source_hold':None}
+        with patch('core.vietnam_document_custody.prepare',return_value=(packet,{(self.record['source_identity'],self.sha):self.version})), \
+             patch('processing.vpcp_policy.policy',return_value=self.policy), \
+             patch.object(vpcp_policy,'verify_pricing'), \
+             patch.object(vpcp_policy,'reserve_cost') as reserve:
+            report=bridge.run_family(conn,'unused','b'*40,VPCP,source_use=self.approved,api=None,as_of_utc=NOW,
+                analyzer=analyzer,ledger_path=self.ledger,run_id=run_id,second_pass=bridge.model_second_pass(analyzer,VPCP),
+                desk=PROMOTED,custody=bridge.PrivateCustody('0'*40,None),now=lambda:NOW)
+        return report,analyzer,dispatched,reserve
+
+    def test_continuation_reserves_one_recorded_second_pass_and_never_regenerates(self):
+        from core import vietnam_daily_qa as qa
+        report,analyzer,dispatched,reserve=self.run_once('continuation-run','one.db')
+        self.assertEqual(report['counts'],{qa.PUBLISHED:1})
+        analyzer.analyze_record.assert_not_called()
+        self.assertEqual(dispatched.call_count,1)
+        self.assertEqual(dispatched.call_args.kwargs['max_tokens'],300)
+        reserve.assert_called_once()
+        args,kwargs=reserve.call_args
+        self.assertEqual(args[0],'continuation-run')
+        self.assertEqual((kwargs['route'],kwargs['allow_first_qa'],kwargs['generation_run_id'],kwargs['document_sha'],kwargs['manual_correction']),
+                         ('summary:300',True,'original-generation',self.sha,False))
+        item=json.loads(self.ledger.read_text())['items'][self.record['source_identity']]
+        self.assertEqual(item['outcome'],qa.PUBLISHED);self.assertEqual(item['run_id'],'continuation-run')
+        self.assertEqual(item['attempts'],0)  # Carried forward; never reset or rewritten.
+        self.assertIs(item['qa']['second_pass']['ok'],True)
+        # A later run on a fresh corpus copy re-offers the stored projection:
+        # no reservation, no dispatch, no regeneration.
+        again,analyzer,dispatched,reserve=self.run_once('later-run','two.db')
+        self.assertEqual(again['counts'],{qa.PUBLISHED:1})
+        reserve.assert_not_called();dispatched.assert_not_called();analyzer.analyze_record.assert_not_called()
+
+    def test_failing_retained_draft_settles_without_any_reservation(self):
+        ledger=json.loads(self.ledger.read_text())
+        review=ledger['items'][self.record['source_identity']]['private_document_review']
+        review['reading']['document_facts'][0]['sentence']='The Deputy Prime Minister asked for a report that the test work has been completed.'
+        self.ledger.write_text(json.dumps(ledger))
+        before=json.loads(self.ledger.read_text())
+        report,analyzer,dispatched,reserve=self.run_once('hold-run','hold.db')
+        self.assertEqual(report['counts'],{bridge.SETTLED:1})
+        reserve.assert_not_called();dispatched.assert_not_called();analyzer.analyze_record.assert_not_called()
+        self.assertEqual(json.loads(self.ledger.read_text())['items'],before['items'])
+
+    def test_continuation_counts_against_the_per_run_document_cap(self):
+        import base64,requests
+        from datetime import datetime,timezone
+        day=datetime.now(timezone.utc).date().isoformat()
+        state={'schema':'ipr-vpcp-spend/1','days':{day:0.03},'runs':{'122-1':0.01,'123-1':0.02},'documents':{
+            'a'*64:{'run_id':'122-1','routes':['relevance:500','summary:1000']},
+            'b'*64:{'run_id':'123-1','routes':['relevance:500','summary:1000']},
+            'c'*64:{'run_id':'123-1','routes':['relevance:500','summary:1000']}}}
+        response=SimpleNamespace(status_code=200,json=lambda:{'sha':'fixture','content':base64.b64encode(json.dumps(state).encode()).decode()})
+        session=SimpleNamespace(headers={},get=lambda *a,**kw:response,put=unittest.mock.Mock())
+        env={'GITHUB_REPOSITORY':'VSSpowerlifting/ipr-source-evidence-private','GITHUB_RUN_ID':'123','GITHUB_RUN_ATTEMPT':'1','VIETNAM_VPCP_SPEND_TOKEN':'fictional'}
+        with patch.dict('os.environ',env),patch.object(requests,'Session',return_value=session):
+            p=vpcp_policy.policy();self.assertEqual(p['max_documents_per_run'],2)
+            with self.assertRaisesRegex(bridge.BridgeError,'document_run_limit'):
+                vpcp_policy.reserve_cost('123-1',0.01,p,document_sha='a'*64,route='summary:300',
+                                         allow_first_qa=True,generation_run_id='122-1')
+        session.put.assert_not_called()

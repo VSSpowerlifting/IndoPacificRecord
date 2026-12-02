@@ -18,12 +18,14 @@ import hashlib
 import html
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -64,6 +66,24 @@ def ident(slug):
     return "uscc-press:" + slug
 
 
+def load_uscc_links(db):
+    from core.uscc_official_metadata import load_public_links
+    return load_public_links(db)
+
+
+def uscc_desk_listing(db, machine_rows):
+    """(USCC links the U.S. desk lists, in order; identities whose machine
+    explanation the desk shows), with the renderer's own bounds:
+    official_link_index.group_latest for the publisher group and the newest
+    five desk machine records (desk.html ``uscc_explained_shown``)."""
+    from core import official_link_index as oli
+    listed = [r["source_identity"] for r in oli.group_latest("us-indopacific",
+                                                              load_uscc_links(db))]
+    explained = [r["source_identity"] for r in machine_rows
+                 if r["desk_id"] == "us-indopacific"][:5]
+    return listed, explained
+
+
 def release_page(slug, day, *, title=TITLE, narrative=(N1, N2), body_html=None, footer=""):
     """A synthetic USCC release page in the publisher's structure (no USCC text)."""
     url = links.canonical_url(ident(slug))
@@ -95,8 +115,15 @@ def init_custody(root, *, remote=REMOTE, branch=BRANCH):
     return repo
 
 
-def commit_custody(repo, releases, *, run_id="uscc-1", robots=ROBOTS, provenance=None):
-    """Write (slug or identity, day, raw[, access]) captures into custody; return the pin."""
+def commit_custody(repo, releases, *, run_id="uscc-1", robots=ROBOTS, provenance=None,
+                   ledgers=None):
+    """Write (slug or identity, day, raw[, access]) captures into custody; return the pin.
+
+    ``ledgers`` ({basename: dict}) are collector attempt ledgers under state/ledger.
+    """
+    for name, body in (ledgers or {}).items():
+        (repo / "state" / "ledger").mkdir(parents=True, exist_ok=True)
+        (repo / "state" / "ledger" / name).write_text(json.dumps(body))
     rows, captures = [], {}
     for item in releases:
         key, day, raw = item[:3]
@@ -169,8 +196,9 @@ class Lane:
     runs for a registered family. Policy and switch values are synthetic.
     """
 
-    def __init__(self, case, db, tmp, p=None):
+    def __init__(self, case, db, tmp, p=None, clock=None):
         self.case, self.db, self.tmp = case, Path(db), Path(tmp)
+        self.clock = clock  # the public Daily's clock for the freshness verdict
         self.p = p or policy()
         self.handoff = self.tmp / "handoff"
         self.queue = self.handoff / "queues" / (FAMILY + ".json")
@@ -232,7 +260,7 @@ class Lane:
                 patch.object(d, "load_policy", return_value=self.p), \
                 patch.object(daily_runner, "load_policy", return_value=self.p), \
                 patch.object(pipeline, "DB_PATH", self.db):
-            admission = pipeline._daily_admission(FAMILY)
+            admission = pipeline._daily_admission(FAMILY, clock=self.clock)
             self.case.assertIsNone(admission.inactive_reason())
             return admission.admit(1)
 
@@ -290,31 +318,47 @@ def leaks(needles, blobs):
 
 
 class Definition(unittest.TestCase):
-    def test_family_is_disabled_unregistered_and_switch_gated(self):
+    def test_family_is_activated_registered_and_switch_gated(self):
         s = SOURCES[FAMILY]
         self.assertEqual((s.desk_id, s.label, s.custody_ref, s.language, s.identity_max_length),
                          ("us-indopacific", "USCC", BRANCH, "en", links.IDENTITY_MAX))
         self.assertEqual(s.publisher, "U.S.-China Economic and Security Review Commission")
         self.assertEqual((s.key_env, s.public_switch), (links.KEY_ENV, "US_USCC_LINKS_ENABLED"))
-        self.assertFalse(s.desk_registered)
+        self.assertTrue(s.desk_registered)
+        # Private collector cron '35 11 * * *': the family signs /2 and gets a
+        # freshness verdict, reading only ledgers above its pre-schema floor.
+        from core.daily_sources import USCC_LEDGER_AFTER
+        self.assertEqual(s.collection_expectation(), ("11:35", 14))
+        self.assertTrue(s.signs_collection())
+        self.assertEqual(s.collection_ledger_after, USCC_LEDGER_AFTER)
+        self.assertEqual(s.collection_receipt_dirs, ("state/private_attempts",))
         committed = d.load_policy()["sources"][FAMILY]
+        # 2026-11-22 founder first activation, within unchanged ceilings.
         for switch in ("private_model_processing", "public_machine_explanation",
                        "unattended_release"):
-            self.assertIs(committed[switch], False)
-        self.assertIn("NOT authorized", committed["owner_decision"])
+            self.assertIs(committed[switch], True)
+        self.assertIn("2026-11-22 founder", committed["owner_decision"])
+        self.assertIn("US_USCC_LINKS_ENABLED rolls back both public halves",
+                      committed["owner_decision"])
         self.assertEqual((committed["max_records_per_run"],
-                          committed["max_estimated_cost_usd_per_run"]), (1, 0.35))
+                          committed["max_estimated_cost_usd_per_run"],
+                          committed["max_input_characters"],
+                          committed["excluded_source_identities"]), (1, 0.35, 16000, []))
         import pipeline
-        self.assertNotIn(FAMILY, pipeline._governed_admissions())
-        with patch.dict(os.environ, {"IPR_PRIVATE_DAILY_ENABLED": "true",
-                                     "US_USCC_LINKS_ENABLED": "true"}):
-            self.assertEqual(pipeline._daily_admission(FAMILY).inactive_reason(),
-                             "source-use policy withholds unattended release")
-        with patch.dict(os.environ, {"IPR_PRIVATE_DAILY_ENABLED": "true"}), \
-                patch.object(d, "load_policy", return_value=policy()):
+        self.assertIn(FAMILY, pipeline._governed_admissions())
+        # The committed policy is open; the owner switch alone withholds it.
+        with patch.dict(os.environ, {"IPR_PRIVATE_DAILY_ENABLED": "true"}):
             os.environ.pop("US_USCC_LINKS_ENABLED", None)
             self.assertEqual(pipeline._daily_admission(FAMILY).inactive_reason(),
                              "owner public switch is off")
+            os.environ["US_USCC_LINKS_ENABLED"] = "true"
+            self.assertIsNone(pipeline._daily_admission(FAMILY).inactive_reason())
+        # A policy with any flag withheld still stops it.
+        with patch.dict(os.environ, {"IPR_PRIVATE_DAILY_ENABLED": "true",
+                                     "US_USCC_LINKS_ENABLED": "true"}), \
+                patch.object(d, "load_policy", return_value=policy(enabled=False)):
+            self.assertEqual(pipeline._daily_admission(FAMILY).inactive_reason(),
+                             "source-use policy withholds unattended release")
 
     def test_profile_is_source_level_and_evidence_bound(self):
         from analysis.analyzer import _evidence_bound, _fact_only
@@ -325,8 +369,10 @@ class Definition(unittest.TestCase):
                          ("us-indopacific", False, "en"))
         self.assertTrue(_evidence_bound(profile))
         self.assertFalse(_fact_only(profile))
-        self.assertEqual((profile.prompt_version + "+" + profile.analysis_prompt_version,),
-                         SOURCES[FAMILY].prompt_versions)
+        # The profile emits the newest registered pair; earlier pairs stay
+        # admissible (tests/test_uscc_v2_name_discipline.py).
+        self.assertEqual(profile.prompt_version + "+" + profile.analysis_prompt_version,
+                         SOURCES[FAMILY].prompt_versions[0])
 
     def test_prompts_attribute_the_commission_and_disclaim_policy(self):
         from analysis import uscc_daily_prompts as prompts
@@ -363,16 +409,16 @@ class Definition(unittest.TestCase):
             os.environ.pop("US_USCC_LINKS_ENABLED", None)
             call.return_value = "fetched"
             result = fetch.main()
-            self.assertEqual(result[FAMILY], "policy_disabled")
+            self.assertEqual(result[FAMILY], "public_switch_off")
             self.assertNotIn(links.LINKS_NAME, result)
             os.environ["US_USCC_LINKS_ENABLED"] = "true"
             result = fetch.main()
-            # The committed policy still withholds the machine envelope.
-            self.assertEqual(result[FAMILY], "policy_disabled")
+            # The committed policy is open: the owner switch releases both halves.
+            self.assertEqual(result[FAMILY], "fetched")
             self.assertEqual(result[links.LINKS_NAME], "fetched")
             self.assertEqual(call.call_args.args[2], links.LINKS_REF)
-            self.assertNotIn("envelopes/" + FAMILY + ".json",
-                             [c.args[0] for c in call.call_args_list])
+            self.assertIn("envelopes/" + FAMILY + ".json",
+                          [c.args[0] for c in call.call_args_list])
 
 
 class Migration(unittest.TestCase):
@@ -536,7 +582,7 @@ class Custody(unittest.TestCase):
                                           (dalai, "2026-08-26", release_page(dalai, "2026-08-26"))])
         records = d.verified_source(self.repo, head, FAMILY)
         factory = Mock()
-        state, _ = d.process(records, {}, family=FAMILY, policy=d.load_policy(),
+        state, _ = d.process(records, {}, family=FAMILY, policy=policy(enabled=False),
                              analyzer_factory=factory)
         factory.assert_not_called()
         self.assertEqual(state[FAMILY + ":" + ident(SLUG_A)]["reason"], "model_rights_held")
@@ -544,6 +590,10 @@ class Custody(unittest.TestCase):
         state, _ = d.process(held, {}, family=FAMILY, policy=policy(), analyzer_factory=factory)
         factory.assert_not_called()
         self.assertNotEqual(state.get(FAMILY + ":" + ident(dalai), {}).get("status"), "complete")
+
+
+# A public Daily start at which the 2026-11-23 11:35 slot is the expected one.
+LIFECYCLE_NOW = datetime(2026, 11, 24, 14, 23, tzinfo=timezone.utc)
 
 
 class Lifecycle(unittest.TestCase):
@@ -561,10 +611,16 @@ class Lifecycle(unittest.TestCase):
             list_metadata(conn, ident(SLUG_B), DAY_B)
         conn.close()
         self.repo = init_custody(self.tmp)
+        # The collector's attempt ledgers: a pre-schema one at the declared floor
+        # (never read) and a healthy schedule-slot one current at LIFECYCLE_NOW.
+        from core.daily_sources import USCC_LEDGER_AFTER
+        from tests.test_collection_attempts import legacy, new_shape
         self.head = commit_custody(self.repo, [
             (SLUG_A, DAY_A, release_page(SLUG_A, DAY_A)),
-            (SLUG_B, DAY_B, release_page(SLUG_B, DAY_B, narrative=(N3, N4)))])
-        self.lane = Lane(self, self.db, self.tmp)
+            (SLUG_B, DAY_B, release_page(SLUG_B, DAY_B, narrative=(N3, N4)))],
+            ledgers={USCC_LEDGER_AFTER: legacy(),
+                     "20261123T190244Z-45100000000-1.json": new_shape()})
+        self.lane = Lane(self, self.db, self.tmp, clock=lambda: LIFECYCLE_NOW)
 
     def deliver(self, head=None):
         """One Daily cycle; returns (state, envelope, governed outcome)."""
@@ -688,6 +744,13 @@ class RenderedDelivery(unittest.TestCase):
         cls.db = cls.tmp / "scratch.db"
         shutil.copy(tracked, cls.db)
         migrate(cls.db)
+        # Isolate the synthetic chain from genuine released USCC Records
+        # that accumulate in the tracked corpus. Those are bound to the real
+        # policy, not this synthetic one, and are covered by the
+        # tracked-database desk tests instead. Scratch copy only.
+        with sqlite3.connect(str(cls.db)) as conn:
+            conn.execute("DELETE FROM daily_machine_records WHERE source_family=?", (FAMILY,))
+        conn.close()
         with sqlite3.connect(str(cls.db)) as conn:
             list_metadata(conn, ident(SLUG_A), DAY_A)
         conn.close()
@@ -696,6 +759,7 @@ class RenderedDelivery(unittest.TestCase):
         lane = Lane(unittest.TestCase(), cls.db, cls.tmp)
         lane.daily(repo, head)
         cls.rows = [r for r in lane.reader() if r["source_family"] == FAMILY]
+        cls.listing = uscc_desk_listing(cls.db, lane.reader())
         cls.out = cls.tmp / "build"
         render(cls.db, lane.p, cls.out, "USCC delivery test")
         cls.path = cls.rows[0]["record_path"]
@@ -723,8 +787,23 @@ class RenderedDelivery(unittest.TestCase):
         desk = self.page("us-indopacific.html")
         self.assertIn("data-us-uscc-machine-explanations", desk)
         self.assertIn(self.path, desk)
-        self.assertIn('data-uscc-official-link="' + ident(SLUG_A) + '"', desk)
-        self.assertIn("Machine explanation published above", desk)
+        # The desk lists only the newest GROUP_LINK_LIMITS USCC links; the
+        # synthetic parent (DAY_A) moves to the month index once enough
+        # genuine USCC releases are newer. Check it where the renderer must
+        # put it, and the desk list exactly against the renderer's own bound.
+        listed, explained = self.listing
+        self.assertEqual(re.findall(r'data-uscc-official-link="([^"]+)"', desk), listed)
+        self.assertEqual(desk.count("Machine explanation published above"),
+                         len(set(listed) & set(explained)))
+        self.assertIn(ident(SLUG_A), explained)
+        marker = 'data-uscc-official-link="%s"' % ident(SLUG_A)
+        if ident(SLUG_A) in listed:
+            self.assertEqual(desk.count(marker), 1)
+        else:
+            self.assertNotIn(marker, desk)
+            from core import official_link_index as oli
+            month = self.page(oli.month_route("us-indopacific", DAY_A[:7]))
+            self.assertEqual(month.count(marker), 1)
 
     def test_other_record_pages_do_not_gain_the_uscc_note(self):
         for path in (self.out / "record").glob("source-*.html"):
@@ -769,6 +848,13 @@ class AuthenticReplay(unittest.TestCase):
         cls.db = cls.tmp / "scratch.db"
         shutil.copy(tracked, cls.db)
         migrate(cls.db)
+        # Isolate the synthetic chain from genuine released USCC Records
+        # that accumulate in the tracked corpus. Those are bound to the real
+        # policy, not this synthetic one, and are covered by the
+        # tracked-database desk tests instead. Scratch copy only.
+        with sqlite3.connect(str(cls.db)) as conn:
+            conn.execute("DELETE FROM daily_machine_records WHERE source_family=?", (FAMILY,))
+        conn.close()
         repo = init_custody(cls.tmp)
         releases, cls.raw = [], {}
         for r in ledger["releases"]:
@@ -853,7 +939,24 @@ class AuthenticReplay(unittest.TestCase):
         desk = (self.out / "us-indopacific.html").read_text(encoding="utf-8")
         index = (self.out / "archive-research-index.json").read_text(encoding="utf-8")
         self.assertIn("data-us-uscc-machine-explanations", desk)
-        self.assertEqual(desk.count("Machine explanation published above"), 2)
+        # The badge is printed only on USCC links the desk lists (its newest
+        # GROUP_LINK_LIMITS); an accepted parent pushed out by newer genuine
+        # releases is checked on its month index page instead.
+        from core import official_link_index as oli
+        listed, explained = uscc_desk_listing(self.db, self.lane.reader())
+        self.assertEqual(re.findall(r'data-uscc-official-link="([^"]+)"', desk), listed)
+        self.assertEqual(desk.count("Machine explanation published above"),
+                         len(set(ACCEPTED) & set(listed)))
+        self.assertLessEqual(set(ACCEPTED) & set(listed), set(explained))
+        days = {r["source_identity"]: r["published_date"] for r in load_uscc_links(self.db)}
+        for identity in ACCEPTED:
+            marker = 'data-uscc-official-link="%s"' % identity
+            if identity in listed:
+                self.assertEqual(desk.count(marker), 1)
+            else:
+                self.assertNotIn(marker, desk)
+                month = (self.out / oli.month_route("us-indopacific", days[identity][:7]))
+                self.assertEqual(month.read_text(encoding="utf-8").count(marker), 1)
         for r in self.rows:
             page = (self.out / r["record_path"]).read_text(encoding="utf-8")
             self.assertIn("data-uscc-source-note", page)

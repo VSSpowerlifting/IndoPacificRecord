@@ -16,6 +16,8 @@ URL structure (verified May 2026):
 Date filtering: Listing page items include the publication datetime in the
 link text via a <div class="title"> element:
   "China Coast Guard patrols around Diaoyu Dao2026-05-07 18:25"
+A scheduled run accepts every date in [target - lookback, target] (see
+`pipeline.production_window`); lookback is zero unless a day was missed.
 
 Article structure (verified May 2026):
   Title:  <div class="article-header"> → <div class="title"> → <h1>
@@ -24,7 +26,7 @@ Article structure (verified May 2026):
 """
 
 import re
-from datetime import date
+from datetime import date, timedelta
 from typing import Optional
 from urllib.parse import urljoin
 
@@ -33,6 +35,9 @@ from bs4 import BeautifulSoup
 from scraper.base import BaseScraper
 
 _BASE = "http://eng.chinamil.com.cn"
+
+#: Hard ceiling on the listing-date window, whatever the caller asks for.
+MAX_LOOKBACK_DAYS = 7
 
 # Section paths → display labels (verified May 2026)
 _SECTIONS: dict[str, str] = {
@@ -46,13 +51,29 @@ _SECTIONS: dict[str, str] = {
 class ChinaMilOnlineScraper(BaseScraper):
     """Scrapes articles from China Military Online (English)."""
 
-    def __init__(self, target_date: Optional[date] = None) -> None:
+    #: Read by `adapters.legacy.LegacyScraperAdapter`. The scheduled run then
+    #: hands this scraper a lookback reaching back to its last successful
+    #: collection (capped), instead of exactly one listing date.
+    PRODUCTION_CATCHUP = True
+    ACCEPTS_LOOKBACK = True
+
+    def __init__(self, target_date: Optional[date] = None,
+                 lookback_days: int = 0) -> None:
         super().__init__("china_mil_online", target_date=target_date)
+        self.lookback_days = min(MAX_LOOKBACK_DAYS, max(0, int(lookback_days)))
+        # url -> the listing date it was discovered under; the last-resort
+        # publication-date fallback only.
+        self._listing_dates: dict[str, date] = {}
+
+    def window_dates(self) -> list[date]:
+        """[target, target-1, ..., target-lookback], newest first."""
+        return [self.target_date - timedelta(days=i)
+                for i in range(self.lookback_days + 1)]
 
     # ── Listing pages ─────────────────────────────────────────────────────────
 
     def get_article_urls(self) -> list[str]:
-        today_str = self.target_date.strftime("%Y-%m-%d")
+        window = [(d, d.strftime("%Y-%m-%d")) for d in self.window_dates()]
         seen: set[str] = set()
         ordered_urls: list[str] = []
 
@@ -76,7 +97,10 @@ class ChinaMilOnlineScraper(BaseScraper):
                 if time_el is None:
                     continue
                 date_text = time_el.get_text(strip=True)
-                if not date_text.startswith(today_str):
+                listed = next(
+                    (d for d, d_str in window if date_text.startswith(d_str)),
+                    None)
+                if listed is None:
                     continue
 
                 parent_a = title_div.parent
@@ -87,9 +111,10 @@ class ChinaMilOnlineScraper(BaseScraper):
                 if _is_article_url(full_url) and full_url not in seen:
                     seen.add(full_url)
                     ordered_urls.append(full_url)
+                    self._listing_dates[full_url] = listed
                     count += 1
 
-            self.logger.debug("Section %s: %d today's articles", label, count)
+            self.logger.debug("Section %s: %d articles in window", label, count)
 
         # Preserve authored section/DOM order while the set handles membership.
         return ordered_urls
@@ -105,15 +130,22 @@ class ChinaMilOnlineScraper(BaseScraper):
             return None
 
         text = self._extract_text(soup)
-        pub_date = self._extract_date(soup)
+        pub_date = self._extract_date(soup, url)
 
-        return {
+        record = {
             "url":            url,
             "source_slug":    self.source_slug,
             "title_original": title,
             "text_original":  text,
             "published_date": pub_date,
         }
+        # The date the listing carried, which is what discovery selected on.
+        # The catch-up dedup judges window membership by it, not by the page
+        # date. Omitted when the page was not discovered through a listing.
+        listed = self._listing_dates.get(url)
+        if listed is not None:
+            record["listing_date"] = listed.isoformat()
+        return record
 
     def _extract_title(self, soup: BeautifulSoup) -> Optional[str]:
         # Primary: <div class="article-header"> → <h1>
@@ -151,7 +183,8 @@ class ChinaMilOnlineScraper(BaseScraper):
         ]
         return "\n".join(paragraphs)
 
-    def _extract_date(self, soup: BeautifulSoup) -> str:
+    def _extract_date(self, soup: BeautifulSoup,
+                      url: Optional[str] = None) -> str:
         # <div class="pub-info"> contains: <dt>Time</dt><dd>2026-05-08 10:34:11</dd>
         pub_info = soup.find("div", class_="pub-info")
         if pub_info:
@@ -165,7 +198,9 @@ class ChinaMilOnlineScraper(BaseScraper):
         match = re.search(r"(\d{4}-\d{2}-\d{2})", str(soup))
         if match:
             return match.group(1)
-        return self.target_date.isoformat()
+        # Last resort: the listing date the page was discovered under, which
+        # is the target date unless a catch-up window widened discovery.
+        return self._listing_dates.get(url, self.target_date).isoformat()
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────

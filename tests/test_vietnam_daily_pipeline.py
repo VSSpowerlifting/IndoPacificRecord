@@ -165,6 +165,29 @@ class VietnamProfiles(unittest.TestCase):
             seen.add(p.prompt_version)
         self.assertEqual(len(seen), 3)
 
+    def test_new_attempt_prompt_versions_leave_checks_unchanged(self):
+        # MPS analysis v3 and VPCP document analysis v6 are prompt-only bumps
+        # for new attempts; every QA check, the acronym allow-list and the
+        # 90-word cap stay exactly as they were.
+        self.assertTrue(prompts.prompt_version("analysis", MPS).startswith("vn-mps-analysis-v3"))
+        mps = prompts.analysis_builder(MPS)("Synthetic title", "Synthetic body")[0]["content"]
+        self.assertIn(prompts.MPS_NAME_DISCIPLINE.strip(), mps)
+        for family in (ENERGY, INDUSTRY):
+            self.assertIn("-analysis-v1", prompts.prompt_version("analysis", family))
+            other = prompts.analysis_builder(family)("Synthetic title", "Synthetic body")[0]["content"]
+            self.assertNotIn(prompts.MPS_NAME_DISCIPLINE.strip(), other)
+        doc_profile = screening.private_document_profile()
+        self.assertEqual(doc_profile.analysis_prompt_version, "vn-vpcp-document-analysis-v6")
+        vpcp = prompts.document_analysis_messages("Synthetic title", "Synthetic body")[0]["content"]
+        self.assertIn("at most 75 words", vpcp)
+        self.assertIn("90 words", vpcp)
+        self.assertEqual(qa._ACRONYM_ALLOWED, frozenset((
+            "AI", "APEC", "ASEAN", "BOT", "CEO", "CPV", "EPC", "EU", "EUR", "EVN", "FDI",
+            "GDP", "GW", "ICT", "IPR", "IT", "JPY", "KV", "KW", "LNG", "MOIT", "MOU", "MPS",
+            "MW", "ODA", "OK", "PDP", "PPP", "PVN", "TKV", "UK", "UN", "US", "USD", "VND", "WTO")))
+        # The 90-word VPCP cap itself is pinned in
+        # tests.test_vpcp_document_integration.DeadlineModality.
+
     def test_desk_level_profile_screens_nothing(self):
         p = screening.VIETNAM_PROFILE
         with self.assertRaisesRegex(ValueError, "vietnam_source_family_required"):
@@ -426,7 +449,7 @@ class QARubric(unittest.TestCase):
     def test_evaluation_set(self):
         cases = {
             "E_NUMBER_MISMATCH": good(text_english=good()["text_english"].replace(
-                "1,500", "1,800")),
+                "1,500 officers", "1,800 officers")),
             "E_DATE_MISMATCH": good(summary_english="The ministry said the 2025 plan "
                                                     "continues."),
             "E_INFLATION": good(summary_english="The ministry announced a historic "
@@ -981,6 +1004,35 @@ class BridgeRuns(unittest.TestCase):
         with patch.object(mps_recovery, "RELEASED", frozenset(ids[:1])):
             self.assertEqual(self.signed_ids(again, path), set(ids[:1]))
 
+    def test_published_recovery_with_stale_projection_settles_without_analysis(self):
+        ids, path = self.held_number_only()
+        with self.manual():
+            report, analyzer = self.run_bridge(source_use=grant(), ledger=path,
+                                               run_id="recovery-run")
+        self.assertEqual(len(analyzer.calls), 1)
+        published = json.loads(path.read_text())["items"]
+        self.assertEqual(published[ids[0]]["outcome"], qa.PUBLISHED)
+        for field, value in (("rights_decision_sha256", "0" * 64),
+                             ("permissions_json", json.dumps({"stale": True}))):
+            with self.subTest(field):
+                items = copy.deepcopy(published)
+                items[ids[0]]["article"]["provenance"][field] = value
+                ledger = json.loads(path.read_text())
+                ledger["items"] = items
+                path.write_text(json.dumps(ledger))
+                conn = clone_schema(self.tmp / ("stale-%s.db" % field))
+                self.addCleanup(conn.close)
+                with self.manual():
+                    again, analyzer = self.run_bridge(source_use=grant(), ledger=path, conn=conn)
+                # The one recovery attempt is spent: no model call, a fixed
+                # settled code, and the private ledger entry is untouched.
+                self.assertEqual(analyzer.calls, [])
+                outcome = next(o for o in again["outcomes"] if o["source_identity"] == ids[0])
+                self.assertEqual((outcome["outcome"], outcome["failures"]),
+                                 (bridge.SETTLED, ["E_RECOVERY_PROJECTION_STALE"]))
+                self.assertEqual(json.loads(path.read_text())["items"], items)
+                self.assertEqual(self.signed_ids(again, path), set())
+
     def test_failed_recovery_is_kept_and_never_retried(self):
         ids, path = self.held_number_only()
         with self.manual():
@@ -1329,6 +1381,25 @@ class VietnamRecordRender(unittest.TestCase):
         self.conn = sqlite3.connect(str(self.db_path))
         self.addCleanup(self.conn.close)
         m0017.up(self.conn)
+        # The MPS fixtures replay real bocongan.gov.vn article URLs that Daily
+        # may admit for real. Remove only those colliding articles from this
+        # scratch copy, so the replay is never a DUPLICATE or URL conflict.
+        import re
+        from tests.test_vn_ministry_adapters import FIX, URLS
+        urls = set()
+        for name in fixtures.BODIES[MPS]:
+            urls.add(URLS[name])
+            urls.update(re.findall(r'og:url" content="([^"]+)"',
+                                   (FIX / name).read_bytes().decode("utf-8", "replace")))
+        self.assertEqual(len(urls), len(fixtures.BODIES[MPS]))
+        marks = ",".join("?" * len(urls))
+        colliding = [r[0] for r in self.conn.execute(
+            "SELECT id FROM articles WHERE url IN (%s) UNION SELECT article_id FROM "
+            "vietnam_article_provenance WHERE canonical_official_url IN (%s)" % (marks, marks),
+            sorted(urls) * 2)]
+        self.conn.executemany("DELETE FROM vietnam_article_provenance WHERE article_id=?",
+                              [(i,) for i in colliding])
+        self.conn.executemany("DELETE FROM articles WHERE id=?", [(i,) for i in colliding])
         self.conn.commit()
         self.conn.execute("PRAGMA foreign_keys = ON")
         auth = patch.object(vn, "authenticate", side_effect=self.authenticated_fixture)

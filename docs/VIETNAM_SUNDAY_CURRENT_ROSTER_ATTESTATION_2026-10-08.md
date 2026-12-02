@@ -43,4 +43,6 @@ Never treat the output as human review, full publisher coverage, legal permissio
 
 Now that #237 has merged, the Sunday workstream can invoke this attestation on the actual private packet immediately before the model call, after this PR itself passes review and merges. This PR purposely does not modify #237's shared writer, scheduled workflow, model prompts or email controls. Longer-term weeks should generate the whole unified regional roster from source-version-audited country feeders, and use #235's explicit no-Vietnam fallback where Vietnam has no qualifying notes. The October 10 strict complete-Vietnam check must not accidentally become a hard dependency blocking unrelated regional Sundays.
 
-The CI proof already uses `main`, not the retired #237 development branch, so deletion of that branch cannot disable this check. If the merged roster's schema or exact-week source file changes, fail closed until the verification is explicitly reviewed and adapted.
+**Retired 1 December 2026.** The dedicated PR workflow re-attested this completed week against the live MPS shadow branch, which has since moved on, so it could only fail. The October proof stands as recorded here. The synthetic tests still run in the regional Sunday workflows, and the script remains for manual use.
+
+The CI proof used `main`, not the retired #237 development branch, so deletion of that branch could not disable this check. If the merged roster's schema or exact-week source file changes, fail closed until the verification is explicitly reviewed and adapted.

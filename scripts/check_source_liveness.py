@@ -34,6 +34,36 @@ dictionaries are gone. Expectations are now derived:
 A source whose adapter will not even import is UNHEALTHY, not INERT. That is
 the failure this gate exists for, and it must never be reachable by accident.
 
+Governed sources are judged by their recorded runs (2026-11-21)
+---------------------------------------------------------------
+A manual source stores what it admits in its own family tables, not in
+`articles`, so judging it by article count left every governed family INERT
+("nothing admitted yet") however many records it held and however long its
+admission had been failing. INERT is exempt from every threshold. The
+pipeline already records one `source_run_results` row per governed source per
+Daily; that is now the signal. A run is healthy when its stored `is_failure`
+is 0 AND its status is a collection success (`st.SUCCESS_STATUSES`, which
+includes `ok_all_filtered` for an admission that reached its source but held
+what it found). `skipped_disabled` and `not_implemented` are stored with
+`is_failure` 0 yet collected nothing, so they never count as a healthy run.
+The run date is `scrape_runs.started_at`; governed rows leave their own
+`started_at` NULL.
+
+A manual source with no articles and no run that attempted collection (no
+rows at all, or only skipped/not-implemented rows awaiting activation) stays
+INERT; one with articles but no such run is judged by its articles alone.
+Otherwise it is UNHEALTHY when its last healthy run is older than its
+threshold. When it also holds articles, the article-recency verdict is still
+applied and the worse of the two wins: the signal can turn an INERT source
+into a judged one, or a HEALTHY one UNHEALTHY when its admission has stopped,
+but it never turns an UNHEALTHY verdict HEALTHY. The one exception is a
+shared-Daily family (``articles_closed``): once any run has attempted
+collection, its closed pre-cutover article rows are ignored and its runs alone
+decide, so stale pre-cutover articles do not keep it UNHEALTHY. A latest failed run is shown
+in the detail even when the state is HEALTHY. A run whose Daily has no
+parseable date is ignored. A database without the run tables is judged
+exactly as before.
+
 Exit codes:
     0  all sources healthy (or only inert ones are quiet)
     1  at least one source is unhealthy
@@ -46,12 +76,15 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import re
+import sqlite3
 import sys
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -96,6 +129,60 @@ class Expectation:
     #: a fault: it is reported as PAUSED on every run and never fails the gate.
     #: Turning the switch back on restores the ordinary threshold at once.
     paused: Optional[str] = None
+    #: A shared-Daily family (core.daily_sources.SOURCES) admits into its own
+    #: family tables and never writes `articles`. Any article rows it has are a
+    #: closed pre-cutover corpus (MINDEF: public scraper, 2026-08-19..10-29), so
+    #: their age says nothing about collection; it is judged on governed runs.
+    articles_closed: bool = False
+    #: (cron UTC, grace hours) of the private collector, from the shared
+    #: Daily source table. It fixes which target date a fresh attempt must
+    #: have reached; None means freshness cannot be proven, so no verdict that
+    #: depends on it (an accepted access gap, a verified quiet listing) is given.
+    collection: Optional[Tuple[str, int]] = None
+
+
+def _collection_expectation(slug) -> Optional[Tuple[str, int]]:
+    try:
+        from core.daily_sources import source_for
+        source = source_for(slug)
+        cron, grace = source.collection_expectation() if source is not None else (None, 0)
+    except Exception:
+        return None
+    return (cron, grace) if cron else None
+
+
+def _daily_families() -> frozenset:
+    try:
+        from core.daily_sources import SOURCES
+    except Exception:
+        return frozenset()
+    return frozenset(SOURCES)
+
+
+@dataclass(frozen=True)
+class GovernedRuns:
+    """What `source_run_results` records for one governed source.
+
+    `collected` is True once any run attempted collection (a success or a
+    failure); skipped and not-implemented rows alone leave it False.
+    """
+
+    last_healthy: Optional[str] = None
+    collected: bool = False
+    latest_date: Optional[str] = None
+    latest_status: Optional[str] = None
+    latest_failure: bool = False
+    latest_detail: Optional[str] = None
+    #: The latest run's Daily start, "YYYY-MM-DD HH:MM:SS" UTC (SQLite
+    #: datetime('now')); used only to place a collection target on its slot.
+    latest_started: Optional[str] = None
+
+
+#: Run tables present, nothing recorded for this slug.
+NO_GOVERNED_RUNS = GovernedRuns()
+
+#: Longest error_detail quoted in a report line.
+DETAIL_LIMIT = 160
 
 
 #: The expectation for a slug no desk manifest declares. Deliberately not
@@ -106,18 +193,27 @@ UNDECLARED = Expectation()
 
 
 def paused_by_policy() -> Dict[str, str]:
-    """Governed families whose recurring release the Daily policy has off.
+    """Governed families that no scheduled run may release: the Daily policy has
+    recurring release off, or the attended-pilot gate still holds the family.
 
-    Read from the policy file, never listed here. An unreadable policy pauses
+    Read from the policy file and the gate, never listed here. An unreadable policy pauses
     nothing, so a broken file cannot hide a silent source.
     """
     try:
+        from core.daily_sources import attended_only
         from processing.daily_intake import POLICY_PATH, load_policy
         sources = load_policy()["sources"]
     except Exception:
         return {}
-    return {family: "recurring release switched off in %s" % Path(POLICY_PATH).name
-            for family, policy in sources.items() if not policy["unattended_release"]}
+    paused = {}
+    for family, policy in sources.items():
+        if not policy["unattended_release"]:
+            paused[family] = "recurring release switched off in %s" % Path(POLICY_PATH).name
+        elif attended_only(family):
+            # Switches on, but no scheduled run may handle the family until the
+            # attended-pilot gate is removed (core/daily_sources.ATTENDED_PILOT_ENV).
+            paused[family] = "attended-pilot gate: no scheduled runs"
+    return paused
 
 
 def expectations(registry=None, paused=None) -> Dict[str, Expectation]:
@@ -128,6 +224,7 @@ def expectations(registry=None, paused=None) -> Dict[str, Expectation]:
     """
     registry = registry or get_registry()
     paused = paused_by_policy() if paused is None else paused
+    daily = _daily_families()
     out: Dict[str, Expectation] = {}
     for result in registry.healthcheck_all():
         source = registry.get_source(result.source_slug)
@@ -153,7 +250,11 @@ def expectations(registry=None, paused=None) -> Dict[str, Expectation]:
                 threshold=threshold,
                 manual=getattr(source, "access_method", None) == "manual",
                 paused=(paused.get(result.source_slug)
-                        if getattr(source, "access_method", None) == "manual" else None))
+                        if getattr(source, "access_method", None) == "manual" else None),
+                articles_closed=(getattr(source, "access_method", None) == "manual"
+                                 and result.source_slug in daily),
+                collection=(_collection_expectation(result.source_slug)
+                            if getattr(source, "access_method", None) == "manual" else None))
     return out
 
 
@@ -165,8 +266,19 @@ def rows(db_path: Path, today: date):
     # fresh clone died with an unhandled OperationalError — the health gate is
     # the last step of the daily run, and it survived there only because an
     # earlier step had already created the sidecars.
+    #
+    # A family whose collector preserves versioned official documents writes
+    # them to `official_document_versions`, not `articles`. Reading only
+    # `articles` judged such a family silent while its versions kept arriving
+    # (VPCP: 39 versions, newest observed 2026-11-19, reported UNHEALTHY on a
+    # stale article date). Its last-seen date is the later of its newest
+    # article observation and its newest version observation; both are IPR
+    # observation times, not publication dates. The worse-of-two rule against
+    # governed runs is unchanged. `total` stays the article count: versions
+    # only date the last observation, so the reported count does not grow
+    # with every new version (only VPCP can write the table, per its CHECK).
     with read_only(db_path) as conn:
-        return conn.execute(
+        found = conn.execute(
             """
             SELECT s.slug,
                    s.display_name,
@@ -179,17 +291,133 @@ def rows(db_path: Path, today: date):
              ORDER BY total DESC
             """
         ).fetchall()
+        has_versions = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' "
+            "AND name='official_document_versions'").fetchone()
+        versions = {} if not has_versions else dict(conn.execute(
+            "SELECT source_family, MAX(date(first_observed_utc)) "
+            "FROM official_document_versions GROUP BY source_family"))
+    out = []
+    for slug, name, total, last_seen in found:
+        seen = [d for d in (last_seen, versions.get(slug)) if d is not None]
+        out.append((slug, name, total, max(seen) if seen else None))
+    return out
+
+
+def governed_runs(db_path: Path) -> Optional[Dict[str, GovernedRuns]]:
+    """Per-slug run history, or None when the database predates run tables.
+
+    Read through the same scratch copy as `rows()`. Runs are dated and
+    ordered by their Daily (`scrape_runs.started_at`, then id).
+    """
+    with read_only(db_path) as conn:
+        tables = {r[0] for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'")}
+        if not {"source_run_results", "scrape_runs"} <= tables:
+            return None
+        try:
+            found = conn.execute(
+                """
+                SELECT r.source_slug, date(s.started_at), r.status,
+                       r.is_failure, r.error_detail, s.started_at
+                  FROM source_run_results r
+                  JOIN scrape_runs s ON s.id = r.scrape_run_id
+                 WHERE date(s.started_at) IS NOT NULL
+                 ORDER BY r.source_slug, s.started_at, s.id, r.id
+                """
+            ).fetchall()
+        except sqlite3.OperationalError:
+            return None
+    out: Dict[str, GovernedRuns] = {}
+    for slug, day, status, is_failure, detail, started in found:
+        if not day:                     # an undated run cannot be judged
+            continue
+        prior = out.get(slug, NO_GOVERNED_RUNS)
+        succeeded = not is_failure and status in st.SUCCESS_STATUSES
+        out[slug] = GovernedRuns(
+            last_healthy=day if succeeded else prior.last_healthy,
+            collected=prior.collected or bool(is_failure) or succeeded,
+            latest_date=day,
+            latest_status=status,
+            latest_failure=bool(is_failure),
+            latest_detail=detail,
+            latest_started=started,
+        )
+    return out
+
+
+def _quote(detail: Optional[str]) -> str:
+    text = " ".join((detail or "").split())
+    if len(text) > DETAIL_LIMIT:
+        text = text[:DETAIL_LIMIT - 1] + "…"
+    return text
+
+
+def _latest(runs: GovernedRuns) -> str:
+    out = "latest %s %s" % (runs.latest_date, runs.latest_status)
+    # Quoted on success too: a held admission (e.g. "held: ...; signed_held: N")
+    # is reported here without changing the verdict.
+    if runs.latest_detail:
+        out += ": " + _quote(runs.latest_detail)
+    return out
+
+
+def _classify_governed(total, last_seen, today, max_silent, expectation, runs):
+    """A manual source with run evidence: the worse of runs and articles."""
+    has_articles = bool(total) and last_seen is not None
+    if expectation.articles_closed and runs.collected:
+        has_articles = False
+    if not has_articles and not runs.collected:
+        detail = "manual source — nothing admitted yet; no governed run recorded"
+        if runs.latest_status:
+            detail += " (%s)" % _latest(runs)
+        return "INERT", None, detail
+
+    threshold = expectation.threshold or max_silent
+    verdicts = []                       # (unhealthy, days, detail)
+    if has_articles:
+        days = (today - datetime.strptime(last_seen, "%Y-%m-%d").date()).days
+        verdicts.append((days > threshold, days,
+                         f"last article {last_seen} ({days}d ago, threshold {threshold}d)"))
+    if runs.collected:
+        if runs.last_healthy:
+            days = (today - datetime.strptime(runs.last_healthy, "%Y-%m-%d").date()).days
+            verdicts.append((days > threshold, days,
+                             "governed: last healthy run %s (%dd ago, threshold %dd); %s"
+                             % (runs.last_healthy, days, threshold, _latest(runs))))
+        else:
+            verdicts.append((True, None, "governed: no healthy run recorded; %s"
+                             % _latest(runs)))
+
+    detail = "; ".join(v[2] for v in verdicts)
+    failing = [v for v in verdicts if v[0]]
+    deciding = failing or verdicts
+    days = max((v[1] for v in deciding if v[1] is not None), default=None)
+    if failing:
+        if expectation.paused:
+            return "PAUSED", days, "%s; %s" % (detail, expectation.paused)
+        return "UNHEALTHY", days, detail
+    return "HEALTHY", days, detail
 
 
 def classify(slug: str, total: int, last_seen: str | None,
              today: date, max_silent: int,
-             expectation: Expectation = UNDECLARED):
-    """Return (state, days_silent, detail)."""
+             expectation: Expectation = UNDECLARED,
+             runs: Optional[GovernedRuns] = None):
+    """Return (state, days_silent, detail).
+
+    `runs` is consulted only for a manual source; None (no run tables, or no
+    caller evidence) keeps the article-only judgement.
+    """
     if expectation.broken:
         return "UNHEALTHY", None, expectation.reason
 
     if expectation.inert:
         return "INERT", None, expectation.reason
+
+    if expectation.manual and runs is not None:
+        return _classify_governed(total, last_seen, today, max_silent,
+                                  expectation, runs)
 
     if total == 0 or last_seen is None:
         if expectation.manual:
@@ -206,21 +434,321 @@ def classify(slug: str, total: int, last_seen: str | None,
     return "HEALTHY", days, detail
 
 
-def emit_github(unhealthy: list[tuple[str, str]], lines: list[str],
-                paused: list[tuple[str, str]] = ()) -> None:
-    """Annotate the Actions run and write a step summary, when running in CI."""
+# ── Failure classes, accepted gaps and verified quiet (2026-12-01) ────────────
+#
+# UNHEALTHY used to say only that something was wrong. A stale source can be
+# failing at collection (the publisher could not be read), at processing (the
+# source was read and its items held or screened before delivery) or at
+# publication (items were ready but never reached the public database), and
+# the founder's 1 December direction asks that verified upstream silence be
+# told apart from all three. `assess` refines a `classify` verdict without
+# changing it: `classify` and its tuple are untouched, and every refinement
+# below starts from an UNHEALTHY governed verdict and needs positive evidence
+# in the latest run's stored detail. Absent that evidence the verdict is
+# exactly today's.
+#
+# A settled bridge proves nothing about silence. "settled" and "duplicate"
+# dispositions count items the bridge saw before; they never satisfy
+# QUIET_VERIFIED and never, on their own, name a class.
+
+COLLECTION, PROCESSING, PUBLICATION = "collection", "processing", "publication"
+
+#: States that are reported as a notice and never fail the gate.
+NOTICE_STATES = ("ACCEPTED_ACCESS_GAP", "QUIET_VERIFIED")
+
+ACCEPTANCES_PATH = REPO_ROOT / "config" / "source_health_acceptances.json"
+ACCEPTANCES_SCHEMA = "ipr-source-health-acceptances/1"
+_ACCEPTANCE_KEYS = {"source_slug", "accepted_statuses", "decision", "accepted_on"}
+#: Only a publisher-side access gap can be accepted. Every other failure is
+#: IPR's own to fix, so no acceptance may name it.
+ACCEPTABLE_STATUSES = frozenset({st.ACCESS_CHALLENGED})
+_SLUG = re.compile(r"[a-z0-9_]{1,80}\Z")
+_ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
+
+
+@dataclass(frozen=True)
+class Acceptance:
+    statuses: frozenset
+    decision: str
+    accepted_on: str
+
+
+def _acceptance(entry) -> Optional[Acceptance]:
+    if not (isinstance(entry, dict) and set(entry) == _ACCEPTANCE_KEYS):
+        return None
+    slug, statuses = entry["source_slug"], entry["accepted_statuses"]
+    decision, on = entry["decision"], entry["accepted_on"]
+    if not (isinstance(slug, str) and _SLUG.fullmatch(slug)
+            and isinstance(statuses, list) and statuses
+            and all(isinstance(x, str) and x in ACCEPTABLE_STATUSES for x in statuses)
+            and isinstance(decision, str) and decision.strip()
+            and isinstance(on, str) and _ISO_DATE.fullmatch(on)):
+        return None
+    try:
+        datetime.strptime(on, "%Y-%m-%d")
+    except ValueError:
+        return None
+    return Acceptance(frozenset(statuses), " ".join(decision.split()), on)
+
+
+def load_acceptances(path: Path = ACCEPTANCES_PATH):
+    """({slug: Acceptance}, problem): exactly well formed, or nothing.
+
+    A missing file accepts nothing. A malformed one accepts nothing and says
+    so: a broken file must never widen what the gate tolerates.
+    """
+    try:
+        obj = json.loads(Path(path).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}, None
+    except (OSError, ValueError):
+        return {}, "acceptances unreadable; nothing accepted"
+    if not (isinstance(obj, dict) and set(obj) == {"schema", "acceptances"}
+            and obj["schema"] == ACCEPTANCES_SCHEMA
+            and isinstance(obj["acceptances"], list)):
+        return {}, "acceptances malformed; nothing accepted"
+    out = {}
+    for entry in obj["acceptances"]:
+        accepted = _acceptance(entry)
+        if accepted is None or entry["source_slug"] in out:
+            return {}, "acceptances malformed; nothing accepted"
+        out[entry["source_slug"]] = accepted
+    return out, None
+
+
+# The fixed details the pipeline writes (pipeline.py, core/collection/attempts.py),
+# mapped to the stage that failed. Matched per "; "-separated clause after an
+# optional lane prefix; the first clause that matches decides, which is the
+# clause that set the status (`_with_collection` puts a collection verdict
+# first). An unmatched failure keeps the plain UNHEALTHY label.
+_LANE = re.compile(r"[a-z0-9_]{1,80}: ")
+_CLASS_PATTERNS = (
+    (COLLECTION, re.compile(r"(collection\b|collection_not_attested\b|collector exited "
+                            r"|Vietnam bridge: private_source_unavailable\b)")),
+    (PROCESSING, re.compile(r"Vietnam bridge: (bridge_failed|held_source|"
+                            r"bridge_result_invalid)\b")),
+    (PUBLICATION, re.compile(r"(no handoff receipt recorded this run"
+                             r"|no Vietnam handoff receipt path configured"
+                             r"|receipt_unreadable\Z|signed handoff not refreshed since "
+                             r"|signed handoff \(run [A-Za-z0-9_.-]{1,80}\) carried no report"
+                             r"|no signed envelope delivered this run)")),
+)
+#: A handoff receipt that was not OK: "vietnam_daily_handoff: <fixed code>".
+_HANDOFF_RECEIPT = re.compile(r"vietnam_daily_handoff: [a-z0-9_]{1,80}\Z")
+
+
+def _clauses(detail: Optional[str]):
+    return [c.strip() for c in (detail or "").split(";") if c.strip()]
+
+
+def failure_class(detail: Optional[str]) -> Optional[str]:
+    """The stage a failed run's stored detail names, or None."""
+    for clause in _clauses(detail):
+        if _HANDOFF_RECEIPT.fullmatch(clause):
+            return PUBLICATION
+        lane = _LANE.match(clause)
+        for text in (clause, clause[lane.end():] if lane else None):
+            for cls, pattern in _CLASS_PATTERNS:
+                if text and pattern.match(text):
+                    return cls
+    return None
+
+
+#: Written by core.collection.attempts.verdict only from attested facts whose
+#: latest attempt failed; nothing else produces this exact clause.
+_ATTEMPT = re.compile(r"collection ([a-z_]{1,80}) \(run [A-Za-z0-9_.-]{1,80}, "
+                      r"target ([0-9]{4}-[0-9]{2}-[0-9]{2})\)\Z")
+#: Listing-level evidence a later signer change may supply (see
+#: docs/COLLECTION_HEALTH.md). Nothing writes it yet, so QUIET_VERIFIED is
+#: unreachable on today's data by design.
+_LISTING = re.compile(r"listing: newest ([0-9]{4}-[0-9]{2}-[0-9]{2}), coverage complete "
+                      r"\(run [A-Za-z0-9_.-]{1,80}, target ([0-9]{4}-[0-9]{2}-[0-9]{2})\)\Z")
+_BRIDGE = re.compile(r"(?:[a-z0-9_]{1,80}: )?private bridge: (.+)\Z")
+_COUNT = re.compile(r"([0-9]{1,7}) ([a-z_]{1,40})\Z")
+_NOT_DELIVERED = re.compile(r"([0-9]{1,7}) published not delivered "
+                            r"\(owner-withheld or deferred\)\Z")
+
+
+def _day(value) -> Optional[date]:
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").date()
+    except (TypeError, ValueError):
+        return None
+
+
+def _expected_slot(runs: GovernedRuns, expectation: Expectation) -> Optional[date]:
+    """The collector slot a fresh attempt must have reached at the latest Daily,
+    by the same rule as core.collection.attempts.verdict; None if unknowable."""
+    if expectation.collection is None or not runs.latest_started:
+        return None
+    from core.shadow_schedule import ScheduleError, scheduled_slot_date
+    cron, grace = expectation.collection
+    try:
+        started = datetime.strptime(runs.latest_started, "%Y-%m-%d %H:%M:%S").replace(
+            tzinfo=timezone.utc)
+        return scheduled_slot_date(started - timedelta(hours=grace), cron)
+    except (TypeError, ValueError, ScheduleError):
+        return None
+
+
+def _fresh_target(target: Optional[date], runs: GovernedRuns,
+                  expectation: Expectation) -> bool:
+    """True when `target` has reached the slot expected at the latest Daily."""
+    expected = _expected_slot(runs, expectation)
+    return target is not None and expected is not None and target >= expected
+
+
+def _bridge_counts(detail: Optional[str]):
+    """({code: count}, published not delivered) from the latest private bridge
+    clause; (None, 0) when there is none or it is not exactly fixed codes."""
+    found = [m for m in (_BRIDGE.fullmatch(c) for c in _clauses(detail)) if m]
+    if len(found) != 1:
+        return None, 0
+    counts, not_delivered = {}, 0
+    for part in (p.strip() for p in found[0].group(1).split(",")):
+        nd, n = _NOT_DELIVERED.fullmatch(part), _COUNT.fullmatch(part)
+        if nd:
+            not_delivered += int(nd.group(1))
+        elif n and n.group(2) not in counts:
+            counts[n.group(2)] = int(n.group(1))
+        else:
+            return None, 0
+    return counts, not_delivered
+
+
+@dataclass(frozen=True)
+class Verdict:
+    state: str
+    days: Optional[int]
+    detail: str
+    failure_class: Optional[str] = None
+
+    @property
+    def label(self) -> str:
+        return "%s[%s]" % (self.state, self.failure_class) if self.failure_class else self.state
+
+
+def assess(slug: str, total: int, last_seen: Optional[str], today: date,
+           max_silent: int, expectation: Expectation = UNDECLARED,
+           runs: Optional[GovernedRuns] = None,
+           acceptance: Optional[Acceptance] = None) -> Verdict:
+    """`classify`, then the class or notice state its UNHEALTHY verdict earns.
+
+    Order: broken adapter, INERT and PAUSED come straight from `classify`;
+    then a failed latest run (ACCEPTED_ACCESS_GAP only for exactly an accepted,
+    attested, fresh access gap that was already open on the acceptance date;
+    otherwise UNHEALTHY[class]); then, for a
+    healthy latest run, QUIET_VERIFIED on listing evidence, then upstream
+    activity left undelivered (UNHEALTHY[processing] or [publication]).
+    """
+    state, days, detail = classify(slug, total, last_seen, today, max_silent,
+                                   expectation, runs=runs)
+    latest = _day(runs.latest_date) if runs is not None else None
+    if (state != "UNHEALTHY" or expectation.broken or not expectation.manual
+            or runs is None or not runs.collected or latest is None):
+        return Verdict(state, days, detail)
+    threshold = expectation.threshold or max_silent
+    run_age = (today - latest).days
+    clauses = _clauses(runs.latest_detail)
+
+    if runs.latest_failure:
+        attempt = _ATTEMPT.fullmatch(clauses[0]) if clauses else None
+        # An acceptance covers only the gap that was open when it was decided:
+        # the source's last healthy run must predate `accepted_on`. A source
+        # that recovers after the decision and fails again has a new,
+        # unreviewed gap, and one never seen healthy has no provable start.
+        covers_gap = (acceptance is not None and runs.last_healthy is not None
+                      and runs.last_healthy < acceptance.accepted_on)
+        if (acceptance is not None and runs.latest_status in acceptance.statuses
+                and attempt is not None and attempt.group(1) == runs.latest_status
+                and covers_gap
+                and 0 <= run_age <= threshold
+                and _fresh_target(_day(attempt.group(2)), runs, expectation)):
+            return Verdict("ACCEPTED_ACCESS_GAP", days,
+                           "%s; accepted access gap (%s: %s)"
+                           % (detail, acceptance.accepted_on, acceptance.decision))
+        if acceptance is not None and runs.latest_status in acceptance.statuses:
+            # Say why an accepted gap was not applied, from fixed values only.
+            expected = _expected_slot(runs, expectation)
+            if attempt is None or attempt.group(1) != runs.latest_status:
+                why = "attempt not attested"
+            elif runs.last_healthy is None:
+                why = "gap start unknown (no healthy run recorded)"
+            elif not covers_gap:
+                why = "gap began after acceptance (last healthy %s, accepted %s)" % (
+                    runs.last_healthy, acceptance.accepted_on)
+            elif not 0 <= run_age <= threshold:
+                why = "run %dd old" % run_age
+            elif expected is None:
+                why = "collector slot unknown"
+            else:
+                why = "attempt target %s before expected slot %s" % (
+                    attempt.group(2), expected.isoformat())
+            detail += "; acceptance not applied: " + why
+        return Verdict(state, days, detail, failure_class(runs.latest_detail))
+
+    if not (runs.latest_status in st.SUCCESS_STATUSES
+            and runs.last_healthy == runs.latest_date and 0 <= run_age <= threshold):
+        return Verdict(state, days, detail)
+    counts, not_delivered = _bridge_counts(runs.latest_detail)
+    undelivered = {code: n for code, n in (counts or {}).items()
+                   if n and (code.startswith("held_") or code == "screened_out")}
+
+    listing = [m for m in (_LISTING.fullmatch(c) for c in clauses) if m]
+    if len(listing) == 1 and not undelivered and not not_delivered:
+        newest, target = _day(listing[0].group(1)), _day(listing[0].group(2))
+        delivered = _day(last_seen)
+        if (newest is not None and delivered is not None
+                and (today - newest).days > threshold and newest <= delivered
+                and _fresh_target(target, runs, expectation)):
+            return Verdict("QUIET_VERIFIED", days,
+                           "%s; quiet verified: newest listed %s, coverage complete"
+                           % (detail, newest.isoformat()))
+
+    if undelivered:
+        return Verdict(state, days, "%s; upstream active, undelivered: %s" % (
+            detail, ", ".join("%d %s" % (undelivered[c], c) for c in sorted(undelivered))),
+            PROCESSING)
+    if not_delivered:
+        return Verdict(state, days, "%s; upstream active, %d published not delivered"
+                       % (detail, not_delivered), PUBLICATION)
+    return Verdict(state, days, detail)
+
+
+def emit_github(unhealthy: list, lines: list[str], paused: list = (),
+                notices: list = ()) -> None:
+    """Annotate the Actions run and write a step summary, when running in CI.
+
+    `unhealthy` holds (name, detail) or (name, detail, failure class) tuples;
+    `notices` holds (state, name, detail) for the notice-only states.
+    """
     if not os.environ.get("GITHUB_ACTIONS"):
         return
 
-    for name, detail in unhealthy:
-        print(f"::warning title=Source silent::{name}: {detail}")
+    for item in unhealthy:
+        name, detail = item[0], item[1]
+        cls = item[2] if len(item) > 2 else None
+        title = "Source liveness (%s failure)" % cls if cls else "Source liveness"
+        print(f"::warning title={title}::{name}: {detail}")
     for name, detail in paused:
         print(f"::notice title=Source paused by owner decision::{name}: {detail}")
+    for state, name, detail in notices:
+        title = ("Source access gap accepted by owner decision"
+                 if state == "ACCEPTED_ACCESS_GAP" else "Source quiet upstream (verified)")
+        print(f"::notice title={title}::{name}: {detail}")
 
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary_path:
+        classes = {}
+        for item in unhealthy:
+            cls = (item[2] if len(item) > 2 else None) or "unclassified"
+            classes[cls] = classes.get(cls, 0) + 1
         with open(summary_path, "a", encoding="utf-8") as fh:
-            fh.write("### Source liveness\n\n```\n")
+            fh.write("### Source liveness\n\n")
+            if classes:
+                fh.write("Unhealthy by failure class: %s\n\n" % ", ".join(
+                    "%s %d" % (c, classes[c]) for c in sorted(classes)))
+            fh.write("```\n")
             fh.write("\n".join(lines))
             fh.write("\n```\n")
 
@@ -239,28 +767,37 @@ def main() -> int:
         sys.exit(f"ERROR: database not found: {args.db}")
 
     expected = expectations()
-    unhealthy: list[tuple[str, str]] = []
+    runs = governed_runs(args.db)
+    accepted, acceptance_problem = load_acceptances()
+    unhealthy: list = []
     paused: list[tuple[str, str]] = []
+    notices: list = []
     lines: list[str] = []
 
     for slug, name, total, last_seen in rows(args.db, args.today):
-        state, _days, detail = classify(
+        verdict = assess(
             slug, total, last_seen, args.today, args.max_silent_days,
             expected.get(slug, UNDECLARED),
+            runs=None if runs is None else runs.get(slug, NO_GOVERNED_RUNS),
+            acceptance=accepted.get(slug),
         )
-        lines.append(f"{state:<10} {name:<28} {total:>5} article(s)  {detail}")
-        if state == "UNHEALTHY":
-            unhealthy.append((name, detail))
-        elif state == "PAUSED":
-            paused.append((name, detail))
+        lines.append(f"{verdict.label:<10} {name:<28} {total:>5} article(s)  {verdict.detail}")
+        if verdict.state == "UNHEALTHY":
+            unhealthy.append((name, verdict.detail, verdict.failure_class))
+        elif verdict.state == "PAUSED":
+            paused.append((name, verdict.detail))
+        elif verdict.state in NOTICE_STATES:
+            notices.append((verdict.state, name, verdict.detail))
 
     print(f"Source liveness — threshold {args.max_silent_days}d, as of {args.today}")
     print("-" * 78)
     for line in lines:
         print(line)
     print("-" * 78)
+    if acceptance_problem:
+        print(f"Note: {acceptance_problem} ({ACCEPTANCES_PATH.name}).")
 
-    emit_github(unhealthy, lines, paused)
+    emit_github(unhealthy, lines, paused, notices)
 
     if unhealthy:
         print(f"\n{len(unhealthy)} source(s) need attention.")
@@ -268,7 +805,9 @@ def main() -> int:
 
     if paused:
         print(f"\n{len(paused)} source(s) paused by owner decision; not a fault.")
-    print("\nAll non-inert sources are producing.")
+    if notices:
+        print(f"\n{len(notices)} source(s) accepted or verified quiet; not a fault.")
+    print("\nAll applicable source liveness thresholds passed.")
     return 0
 
 

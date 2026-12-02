@@ -1,0 +1,192 @@
+{# Full index of a desk's admitted official-link metadata. The desk page shows
+   only the newest rows; this hub (by month) and its month pages carry every
+   admitted row exactly once, in the same newest-first order and markup. No
+   headline, body, translation, media or analysis enters these pages. #}
+{% extends "base.html" %}
+{% from "_atlas.html" import breadcrumb %}
+{% block title %}{% if index_kind == 'hub' %}{{ desk.name }} official links by month{% else %}{{ desk.name }} official links, {{ index_month.label }}{% endif %} — {{ title }}{% endblock %}
+{% block description %}{% if index_kind == 'hub' %}Every admitted {{ desk.name }} official-link metadata record, grouped by month of its official date.{% else %}Admitted {{ desk.name }} official-link metadata records dated {{ index_month.label }}.{% endif %}{% endblock %}
+{% block head_scripts %}<link rel="stylesheet" href="{{ root }}desk-references.css">{% endblock %}
+{% block content %}
+{% if index_kind == 'hub' %}
+{{ breadcrumb([('Desks', root ~ 'desks.html'), (desk.name, root ~ desk.route), ('Official links by month', none)]) }}
+<header class="page-head">
+  <h1 class="page-name">{{ desk.name }} official links by month</h1>
+  {% if index_desk in ('indonesia', 'philippines') %}
+  <p class="lede">All {{ index_total }} admitted official-link metadata
+  {{ 'record' if index_total == 1 else 'records' }}, grouped by the month of
+  the official date.
+  {% elif index_desk == 'japan' %}
+  <p class="lede">All {{ index_total }} admitted Japan Ministry of Defense
+  news RSS official PDF {{ 'link' if index_total == 1 else 'links' }}, grouped
+  by the month of the RSS pubDate, which is not an independently verified
+  document issue date.
+  {% elif index_desk == 'vietnam' %}
+  <p class="lede">All {{ index_total }} admitted official-link metadata
+  {{ 'record' if index_total == 1 else 'records' }} from Vietnamese government
+  publishers, grouped by the month of the official date or, for formal
+  documents, the issue date.
+  {% elif index_desk == 'us-indopacific' %}
+  <p class="lede">All {{ index_total }} admitted official-link metadata
+  {{ 'record' if index_total == 1 else 'records' }} from the U.S.-China
+  Economic and Security Review Commission, the U.S. Department of the Treasury
+  and the Commerce Bureau of Industry and Security, grouped by the month of the
+  publisher date.
+  {% else %}
+  <p class="lede">All {{ index_total }} automatically admitted official
+  {{ 'link' if index_total == 1 else 'links' }} not already listed among the
+  desk's historical references or published records, grouped by the month of
+  the portal posting date.
+  {% endif %}
+  The <a href="{{ root }}{{ desk.route }}">desk page</a> lists
+  {{ ('up to the latest %d from each publisher' % index_group_limit) if index_group_limit and index_shown < index_total else ('the latest %d' % index_shown if index_shown < index_total else 'all of them') }}.</p>
+</header>
+<section class="desk-references" aria-labelledby="official-link-months-title">
+  <h2 id="official-link-months-title">Months</h2>
+  <ol class="desk-reference-list" data-official-link-index="{{ index_desk }}"
+      data-official-link-total="{{ index_total }}">
+    {% for month in index_months %}
+    <li data-official-link-month="{{ month.month }}" data-official-link-month-count="{{ month.count }}"><a href="{{ root }}{{ month.route }}">{{ month.label }}</a> · {{ month.count }} {{ 'link' if month.count == 1 else 'links' }}</li>
+    {% endfor %}
+  </ol>
+  {% if index_desk == 'vietnam' %}
+  <p class="meta">Article bodies, photos, document files, translations and
+  automatic analysis are excluded. Formal-document subjects are bibliographic
+  metadata, and a published English machine explanation stays linked from its
+  source row. Held records cannot appear in this index.</p>
+  {% else %}
+  <p class="meta">These are publisher links with dates only. Original
+  headlines, article bodies, photos, documents, translations and automatic
+  analysis are excluded. Held records cannot appear in this index.</p>
+  {% endif %}
+</section>
+{% else %}
+{{ breadcrumb([('Desks', root ~ 'desks.html'), (desk.name, root ~ desk.route), ('Official links by month', root ~ index_hub), (index_month.label, none)]) }}
+<header class="page-head">
+  <h1 class="page-name">{{ desk.name }} official links · {{ index_month.label }}</h1>
+  <p class="lede">{{ index_month.count }} admitted official-link metadata
+  {{ 'record' if index_month.count == 1 else 'records' }}, newest first.</p>
+</header>
+<nav class="official-link-month-nav" aria-label="Official-link months">
+  <p class="meta">{% if index_newer %}<a href="{{ root }}{{ index_newer.route }}">Newer: {{ index_newer.label }}</a> · {% endif %}<a href="{{ root }}{{ index_hub }}">All months</a>{% if index_older %} · <a href="{{ root }}{{ index_older.route }}">Older: {{ index_older.label }}</a>{% endif %}</p>
+</nav>
+{% if index_desk in ('indonesia', 'philippines') %}
+<section class="desk-references regional-official-live-links"
+         data-source-scope="official-link-only"
+         aria-labelledby="regional-official-live-links-title">
+  <p class="eyebrow">Verified official sources · publisher links only</p>
+  <h2 id="regional-official-live-links-title">Verified official-source links admitted — original publisher references</h2>
+  <p>These links come from a guarded production metadata index, not the
+  original-text archive. The publisher's statements are not independently
+  verified claims, and this is not comprehensive national defense coverage.</p>
+  <ol class="desk-reference-list" aria-label="Admitted official publisher references">
+    {% for ref in index_rows %}
+    <li data-regional-official-source-id="{{ ref.source_identity }}">
+      <h3><a href="{{ ref.canonical_official_url }}" target="_blank"
+             rel="noopener noreferrer">{{ ref.label }}</a></h3>
+      <p class="meta">Publisher: {{ ref.publisher_label }} · Official date <time datetime="{{ ref.publisher_posted_date }}">{{ ref.publisher_posted_date }}</time> · Official-link metadata only</p>
+    </li>
+    {% endfor %}
+  </ol>
+  <p class="meta">Article bodies, photos, document files, translations and
+  automatic analysis are excluded. Held records cannot appear in this index.</p>
+</section>
+{% elif index_desk in ('japan', 'vietnam') %}
+{# Each row is the desk page's row markup, unchanged: Vietnam formal documents
+   keep their bibliographic subject, issuer, signatory and dates, and a
+   published machine explanation stays linked from its source row. #}
+<section class="desk-references regional-official-live-links"
+         data-source-scope="official-link-only"
+         aria-labelledby="regional-official-live-links-title">
+  <p class="eyebrow">Verified official sources · publisher links only</p>
+  <h2 id="regional-official-live-links-title">Verified official publisher references</h2>
+  <p>These links come from a guarded production metadata index, not the
+  original-text archive. The publisher's statements are not independently
+  verified claims, and this is not comprehensive national defense coverage.</p>
+  {% if index_desk == 'japan' %}
+  <p>Japan Ministry of Defense news RSS: official PDF links only. Dates are
+  RSS pubDate values, not independently verified document issue dates. PDF
+  contents, headlines, translations and images are not reproduced.</p>
+  {% endif %}
+  <ol class="desk-reference-list" aria-label="Admitted official publisher references">
+    {% for ref in index_rows %}
+    <li data-regional-official-source-id="{{ ref.source_identity }}">
+      <h3{% if ref.document | default(none) %} id="{{ ref.source_identity | replace(':', '-') }}"{% endif %}><a href="{{ ref.canonical_official_url }}" target="_blank"
+             rel="noopener noreferrer">{{ ref.label }}</a></h3>
+      {% if ref.document | default(none) %}
+      <p lang="vi">{{ ref.document.subject }}</p>
+      <p>Issuer: {{ ref.issuer_label }} ({{ ref.document.issuer }}) · {{ ref.document_type_label }} ({{ ref.document.document_type }}) · Signatory: {{ ref.document.signatory }}</p>
+      <p class="meta">Subject index: {{ ref.topics | join(' · ') }}. Based on the portal's bibliographic subject only.</p>
+      {% if ref.source_identity in vietnam_explained | default({}) %}
+      <p><a href="{{ root }}{{ vietnam_explained[ref.source_identity] }}">Read the published English machine explanation</a></p>
+      {% endif %}
+      {% endif %}
+      <p class="meta">Publisher: {{ ref.publisher_label }} · {{ ref.date_kind | default('Issue date' if ref.document | default(none) else 'Official date') }} <time datetime="{{ ref.publisher_posted_date }}">{{ ref.publisher_posted_date }}</time> · Official-link metadata only</p>
+      {% if ref.document | default(none) %}
+      <p class="meta">First observed: {{ ref.first_observed_utc }}. Posting date is not established.
+        {% if ref.document.effective_date %}Source-stated effective date: {{ ref.document.effective_date }}.{% else %}Effective date is not established.{% endif %}
+        PDF attachments remain on the official publisher's site. This bibliographic entry does not reproduce their contents; permitted English explanations are linked separately.</p>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  <p class="meta">Article bodies, photos, document files,
+  translations and automatic analysis are excluded. Formal-document subjects are bibliographic metadata. Held records cannot
+  appear in this index.</p>
+</section>
+{% elif index_desk == 'us-indopacific' %}
+{# Each row keeps its own publisher's marker, issuer, date label and
+   metadata-only wording, exactly as on the desk page (without the desk's
+   machine-explanation badge). #}
+<section class="desk-references us-official-link-index" aria-labelledby="us-official-links-title">
+  <p class="eyebrow">Automatically collected · official URL, date and issuer metadata</p>
+  <h2 id="us-official-links-title">U.S. official link metadata — USCC, Treasury and BIS</h2>
+  <p>Verified links to releases by a U.S. congressional commission and two
+  federal executive agencies, admitted into the IPR metadata database. They are
+  not U.S. Pacific Command statements, do not establish Indo-Pacific relevance
+  or independently verify the publisher's claims, and are not IPR analysis.</p>
+  <ol class="desk-reference-list" aria-label="Admitted U.S. official link metadata">
+    {% for ref in index_rows %}
+    {% if ref.publisher_label == 'U.S.-China Economic and Security Review Commission' %}
+    <li data-uscc-official-link="{{ ref.source_identity }}">
+      <h3><a href="{{ ref.source_url }}" target="_blank" rel="noopener noreferrer">{{ ref.neutral_label }}</a></h3>
+      <p class="meta">Issuer: U.S.-China Economic and Security Review Commission · Official publication date <time datetime="{{ ref.published_date }}">{{ ref.published_date }}</time> · Official link metadata only</p>
+    </li>
+    {% elif ref.publisher_label == 'U.S. Department of the Treasury' %}
+    <li data-us-treasury-official-link="{{ ref.source_identity }}">
+      <h3><a href="{{ ref.source_url }}" target="_blank" rel="noopener noreferrer">{{ ref.neutral_label }}</a></h3>
+      <p class="meta">Issuer: U.S. Department of the Treasury · Publisher date <time datetime="{{ ref.published_date }}">{{ ref.published_date }}</time> · First-party link metadata only</p>
+    </li>
+    {% elif ref.publisher_label == 'U.S. Department of Commerce · Bureau of Industry and Security' %}
+    <li data-us-bis-official-link="{{ ref.source_identity }}">
+      <h3><a href="{{ ref.source_url }}" target="_blank" rel="noopener noreferrer">{{ ref.neutral_label }}</a></h3>
+      <p class="meta">Issuer: U.S. Department of Commerce · Bureau of Industry and Security · Publisher date <time datetime="{{ ref.published_date }}">{{ ref.published_date }}</time> · Outbound official link metadata only</p>
+    </li>
+    {% endif %}
+    {% endfor %}
+  </ol>
+  <p class="meta">Original release headlines, article text, documents,
+  photographs and translations are not republished. Held records cannot appear
+  in this index.</p>
+</section>
+{% elif index_desk == 'korea' %}
+<section class="korea-automatically-admitted-official-links" aria-labelledby="korea-auto-official-title">
+  <p class="eyebrow">Continuously collected · official government links only</p>
+  <h2 id="korea-auto-official-title">Verified Korean government references</h2>
+  <p>Official Korea Policy Briefing republications of Korean government
+  releases, admitted to IPR's production metadata database under the standing
+  link-only publication policies. No human editor has verified the underlying
+  event claims, and this list does not contain original headlines, translated
+  text, document bodies, photographs or analysis.</p>
+  <ol class="korea-public-source-list" aria-label="Automatically admitted official Korean source links">
+  {% for ref in index_rows -%}
+    <li data-korea-auto-official-link="{{ ref.source_identity }}">
+      <h3><a href="{{ ref.source_url }}" rel="noopener noreferrer" target="_blank">{{ ref.neutral_label }}</a></h3>
+      <p class="meta">Issuer: {{ ref.issuer_label }} ({{ ref.issuer_original_label }}) · Republication: {{ ref.republisher_label }} (대한민국 정책브리핑) · Portal posted: <time datetime="{{ ref.published_date }}">{{ ref.published_date }}</time> · Official link only</p>
+    </li>
+  {% endfor %}
+  </ol>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

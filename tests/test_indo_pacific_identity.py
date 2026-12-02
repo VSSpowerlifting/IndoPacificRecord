@@ -40,6 +40,12 @@ import generate_preview as gp                                    # noqa: E402
 
 TRACKED_DB = REPO_ROOT / "pla_watch.db"
 
+
+def _index_desks() -> tuple:
+    """The desks the renderer gives an official-link hub and month pages."""
+    from core import official_link_index
+    return official_link_index.INDEX_DESKS
+
 #: The candidate's public identity, as owner-directed.
 TITLE = "Indo-Pacific Record"
 TAGLINE = ("Official defense and security texts, preserved as published and "
@@ -140,6 +146,22 @@ class TestTheMastheadIsTheNewIdentity(IdentityCase):
                                "and source-linked research, with findings, counterevidence and revision history.")
             elif name == "team.html":
                 description = "Meet the team behind Indo-Pacific Record's source-grounded defense and security research."
+            elif re.match(r"(%s)-official-links(\.html|/\d{4}-\d{2}\.html)\Z"
+                          % "|".join(map(re.escape, _index_desks())), name):
+                # Official-link index pages (2026-11-21) describe their own
+                # scope: the hub, or one month of admitted metadata records.
+                # The desks are the renderer's own INDEX_DESKS, so a desk that
+                # gains an index is held to the same exact description.
+                from core import official_link_index as link_index
+                slug = name.split("-official-links", 1)[0]
+                registry = json.loads((REPO_ROOT / "desks/registry.json").read_text(encoding="utf-8"))
+                desk_name = next(d["name"] for d in registry["desks"] if d["slug"] == slug)
+                if name.endswith("-official-links.html"):
+                    description = ("Every admitted %s official-link metadata record, grouped by "
+                                   "month of its official date." % desk_name)
+                else:
+                    description = ("Admitted %s official-link metadata records dated %s."
+                                   % (desk_name, link_index.month_label(Path(name).stem)))
             elif name.startswith("authors/"):
                 from core.staff_directory import load_staff
                 member = next(p for p in load_staff(REPO_ROOT / "site/preview/staff.json") if p["route"] == name)

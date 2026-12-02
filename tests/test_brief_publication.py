@@ -359,7 +359,16 @@ class MindefHoldAgainstRealWorks(unittest.TestCase):
             gp.load_editions(ROOT), load_registry(), briefs_dir=ROOT / 'briefs')
         slugs = {b['slug'] for b in coll.briefs}
         self.assertTrue(slugs.isdisjoint(self.HELD))
-        self.assertEqual({b['issue'] for b in coll.briefs}, {18, 19, 20, 21, 22, 23, 24})
+        # Every approved, unheld sidecar is published, read from the raw
+        # sidecars rather than from the collection; Nos. 18-26 never vanish.
+        from core.mindef_public_boundary import editorial_hold
+        sidecars = [json.loads(p.read_text()) for p in (ROOT / 'briefs').glob('*.json')]
+        expected = {s['issue_number'] for s in sidecars
+                    if s.get('editorial_status') == 'approved' and not editorial_hold(s)}
+        issues = {b['issue'] for b in coll.briefs}
+        self.assertEqual(issues, expected)
+        self.assertLessEqual(set(range(18, 27)), issues)
+        self.assertTrue(issues.isdisjoint(self.HELD.values()))
         for slug in self.HELD:
             self.assertIn(slug, coll.withheld)
 

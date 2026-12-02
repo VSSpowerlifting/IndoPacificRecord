@@ -83,6 +83,9 @@ _SOURCE_AUTHORITY_TIER: dict[str, str] = {
     # desks/us-indopacific: USCC and Treasury official listing metadata,
     # governed admission under the standing 2026-10-15 approval; never fetched.
     "uscc_press_official_metadata": "A",
+    # USCC press-release narratives (founder activation 2026-11-22); a manual,
+    # tier A source in the same desk manifest.
+    "us_uscc_press_en": "A",
     "us_treasury_press_official_metadata": "A",
 }
 
@@ -454,12 +457,106 @@ class DedupResult:
     decisions: list[DedupDecision]
 
 
+def _title_key(article) -> str:
+    """The default grouping key: the normalized Chinese-title hash."""
+    return title_hash(article.get("title_zh") or article.get("title_original")
+                      or "")
+
+
+def catchup_only_date(article, catchup_slugs, base_window_start=None) -> str:
+    """
+    The publication date (YYYY-MM-DD) of an article that only the catch-up
+    window reaches, or "" for every other article.
+
+    That is an article from a catch-up source (`catchup_slugs`) dated before
+    its source's base window (`base_window_start[slug]`, the first date a run
+    without catch-up would collect). A run without catch-up never collects
+    such an item, so nothing that happens to it can change how the rest of
+    the batch is deduplicated compared with before the window existed. A
+    slug missing from `base_window_start` is treated as having no base
+    window. Reachability is judged by the listing date the scraper recorded
+    (`listing_date`), falling back to the page date only when there is none.
+    Undated articles, articles from other sources and base-window articles
+    return "".
+    """
+    if article.get("source_slug") not in set(catchup_slugs or ()):
+        return ""
+    published = (article.get("published_date") or "")[:10]
+    if not published:
+        return ""
+    # The scrapers select by LISTING date, so that is the date the base
+    # window is compared with. The page date can differ (an item listed on
+    # the target date whose page says the day before); it is used only when
+    # the scraper recorded no listing date. The returned date stays the page
+    # date, which is what the title and retirement comparisons use.
+    listed = (article.get("listing_date") or "")[:10] or published
+    start = (base_window_start or {}).get(article.get("source_slug"))
+    if start is not None and listed >= str(start)[:10]:
+        return ""
+    return published
+
+
+def catchup_title_key(articles: list[dict], catchup_slugs, *,
+                      base_window_start=None):
+    """
+    The grouping key for a batch that includes catch-up sources, or None to
+    keep the default title-only key.
+
+    Before the catch-up window (`pipeline.production_window`) a batch held one
+    listing date, so title-only grouping collapsed syndicated reposts and
+    nothing else. A widened window can hold two distinct items that share a
+    title on different dates (a recurring column, a standing headline), and
+    title-only grouping would keep one and lose the other for good. So a title
+    that any catch-up item carries is grouped per (title, date) when the
+    articles carrying it, from ANY source, span two or more non-empty dates.
+    Every article carrying that title, catch-up source or not, is then
+    grouped by its own date, and canonical selection still runs within each
+    date: same-title items on different dates each survive whatever their
+    source, and same-date copies still collapse by the authority rule.
+
+    Only an item the catch-up window alone reaches (`catchup_only_date`,
+    with the run's `base_window_start`) can trigger a split. A batch whose
+    catch-up sources list only their base window (a lookback-0 run, a
+    same-day rerun, an explicit --date backfill) keeps title-only grouping
+    exactly as before the window existed, even when another source lists the
+    title on several dates. A title no such item carries keeps its
+    title-only group, as do titles found on one date only.
+
+    Returns None when no title needs splitting, so the caller makes the
+    unchanged default call.
+    """
+    slugs = set(catchup_slugs or ())
+    if not slugs:
+        return None
+    catchup_titles = {
+        h for h in (_title_key(a) for a in articles
+                    if catchup_only_date(a, slugs, base_window_start)) if h}
+    if not catchup_titles:
+        return None
+    dates_by_title: dict[str, set] = {}
+    for article in articles:
+        h = _title_key(article)
+        published = (article.get("published_date") or "")[:10]
+        if h in catchup_titles and published:
+            dates_by_title.setdefault(h, set()).add(published)
+    split = {h for h, dates in dates_by_title.items() if len(dates) > 1}
+    if not split:
+        return None
+
+    def key(article):
+        h = _title_key(article)
+        if h not in split:
+            return h
+        return (h, (article.get("published_date") or "")[:10])
+    return key
+
+
 def dedup_articles(articles: list[dict]) -> list[dict]:
     """Compatibility wrapper for the pure, batch-local title engine."""
     return dedup_articles_detailed(articles).articles
 
 
-def dedup_articles_detailed(articles: list[dict]) -> DedupResult:
+def dedup_articles_detailed(articles: list[dict], key=None) -> DedupResult:
     """
     Group articles by Chinese-title hash and keep the highest-priority copy
     from each group. PLA Daily reposts the same piece across multiple
@@ -473,6 +570,11 @@ def dedup_articles_detailed(articles: list[dict]) -> DedupResult:
     same for body. Articles with no usable Chinese title pass through
     unchanged (we have no reliable grouping signal for them).
 
+    `key` replaces the grouping key (default: the title hash); an article
+    whose key is empty passes through. It is a pure function of one article,
+    never a database lookup. Only `catchup_title_key()` supplies one, and
+    only when a catch-up batch spans dates; see there.
+
     Returns a new list; does not mutate the input.
 
     Provenance limitation (unresolved, deliberately out of scope here): this
@@ -485,14 +587,14 @@ def dedup_articles_detailed(articles: list[dict]) -> DedupResult:
     storage / document versioning, Phase 3 of the Defense Discourse
     foundation), not something a title-dedup filter should invent.
     """
-    groups: dict[str, list[int]] = {}
+    key = _title_key if key is None else key
+    groups: dict = {}
     passthrough: list[int] = []
     decisions = [DedupDecision(i, "missing_title_passthrough")
                  for i in range(len(articles))]
 
     for position, article in enumerate(articles):
-        title = article.get("title_zh") or article.get("title_original") or ""
-        h = title_hash(title)
+        h = key(article)
         if not h:
             passthrough.append(position)
             continue

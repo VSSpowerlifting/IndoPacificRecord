@@ -2,6 +2,9 @@
 
 Existing curated historical references are outside the admitted feed section.
 This verifies public fields and full page bytes, never publisher PDF contents.
+The desk page lists the newest official_link_index.desk_limit("japan") rows;
+the hub and month pages carry every admitted row once, with the same exact
+row text, and are read back alongside the desk page.
 """
 from __future__ import annotations
 
@@ -12,13 +15,16 @@ from pathlib import Path
 from urllib.request import urlopen
 
 from bs4 import BeautifulSoup
+from core import official_link_index as link_index
 from core.regional_official_link_render import load_admitted_links
 from core.regional_official_link_release import need
+from scripts.verify_regional_source_index_readback import hub_link_count, verify_index
+
+LIVE_ORIGIN = "https://indopacificrecord.org/"
 
 
-def verify(db, page, *, pages_repo=None, live=False):
-    raw = Path(page).read_bytes()
-    rows = load_admitted_links(db, "japan")
+def check_rows(raw, rows):
+    """The page's single feed section lists exactly `rows`, in order."""
     soup = BeautifulSoup(raw, "html.parser")
     sections = soup.select("section.regional-official-live-links")
     need(len(sections) == (1 if rows else 0), "japan_feed_section_mismatch")
@@ -38,13 +44,42 @@ def verify(db, page, *, pages_repo=None, live=False):
             + row["date_kind"] + " " + row["publisher_posted_date"] + " · Official-link metadata only")
         need(" ".join(item.get_text(" ", strip=True).split()) == expected,
              "japan_html_unapproved_content")
+    return len(items)
+
+
+def verify(db, page, *, pages_repo=None, live=False):
+    page = Path(page)
+    raw = page.read_bytes()
+    rows = load_admitted_links(db, "japan")
+    shown = link_index.desk_listing("japan", rows)
+    check_rows(raw, shown)
+    if rows:
+        need(hub_link_count(raw.decode("utf-8"), "japan") == 1,
+             "japan_full_index_link_missing_or_repeated")
+    # Every admitted row, on its month page, in DB order; no index without rows.
+    index = verify_index(page.parent, "japan", rows, check_rows)
+    routes = {"japan.html": raw}
+    for route in index.get("page_sha256", {}):
+        routes[route] = (page.parent / route).read_bytes()
     if pages_repo is not None:
-        published = subprocess.check_output(["git", "-C", str(pages_repo), "show", "origin/gh-pages:japan.html"])
-        need(published == raw, "japan_pages_bytes_disagree")
+        for route, data in routes.items():
+            published = subprocess.check_output(
+                ["git", "-C", str(pages_repo), "show", "origin/gh-pages:" + route])
+            need(published == data, "japan_pages_bytes_disagree")
+        if rows:
+            listed = subprocess.check_output(
+                ["git", "-C", str(pages_repo), "ls-tree", "--name-only",
+                 "origin/gh-pages", link_index.month_dir("japan") + "/"]).decode()
+            need(sorted(listed.split()) == sorted(r for r in routes if "/" in r),
+                 "japan_pages_month_inventory_disagrees")
     if live:
-        with urlopen("https://indopacificrecord.org/japan.html", timeout=30) as response:
-            need(response.status == 200 and response.read() == raw, "japan_https_bytes_disagree")
-    return {"admitted_links": len(rows), "html_sha256": hashlib.sha256(raw).hexdigest()}
+        for route, data in routes.items():
+            with urlopen(LIVE_ORIGIN + route, timeout=30) as response:
+                need(response.status == 200 and response.read() == data,
+                     "japan_https_bytes_disagree")
+    return {"admitted_links": len(rows), "desk_links": len(shown),
+            "routes": sorted(routes),
+            "html_sha256": hashlib.sha256(raw).hexdigest()}
 
 
 def main(argv=None):

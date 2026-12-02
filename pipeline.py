@@ -40,11 +40,15 @@ from typing import Callable, NamedTuple, Optional
 
 from config import (
     ANTHROPIC_API_KEY, BACKLOG_RESERVE_FRACTION, CACHE_DIR, DAILY_ANALYSIS_CAP,
+    DAILY_ANALYSIS_WORKERS,
     DB_PATH, LIVE_BACKLOG_DAYS, OUTPUT_DIR, ANALYSIS_MODEL, RELEVANCE_MODEL,
     TRANSLATION_MODEL, SUMMARY_MODEL, CATEGORIZATION_MODEL, FALLBACK_MODEL,
 )
-from processing.dedup import dedup_articles
-from processing.deduplicator import deduplicate
+from processing.dedup import (catchup_title_key, dedup_articles,
+                              dedup_articles_detailed)
+from processing.deduplicator import (CHINA_LEGACY_CROSS_RUN_SLUGS,
+                                     apply_stub_supersessions, deduplicate,
+                                     set_aside_stored_duplicates)
 from processing.metadata import normalize_article
 from processing.relevance import (
     apply_relevance_threshold,
@@ -178,7 +182,14 @@ def prior_processing_attempts(*stored_queue_lanes) -> dict[int, int]:
 ATOMIC_BATCH_SLUGS = frozenset({"sg_mindef_releases"})
 
 
-def production_window(adapter, target_date: date) -> CollectionWindow:
+#: Upper bound on a catch-up lookback: the window is never wider than
+#: [target - 7, target], however long a source has gone uncollected.
+CATCHUP_MAX_LOOKBACK_DAYS = 7
+
+
+def production_window(adapter, target_date: date,
+                      last_success_lookup: Optional[Callable] = None,
+                      ) -> CollectionWindow:
     """
     The window a scheduled run hands one adapter: its target date plus the
     adapter's own `production_lookback_days` (zero unless it declares more).
@@ -188,10 +199,40 @@ def production_window(adapter, target_date: date) -> CollectionWindow:
     that meant a release was collectable on its slug date and never again, so
     the first week of production lost three releases the shadow collector
     still holds (see `SGMindefAdapter.production_lookback_days`).
+
+    An adapter that sets `production_catchup = True` (and only such an
+    adapter) is instead handed max(base, days since its last successful
+    collection), capped at CATCHUP_MAX_LOOKBACK_DAYS. Matching one exact
+    listing date lost every item listed on a day the scheduled run did not
+    collect the source. No history, a lookup error, or a target date at or
+    before the last success (e.g. an explicit `--date` earlier than the last
+    success) keeps the base. A past `--date` later than the last success is
+    widened like any other run.
     """
-    return CollectionWindow(
-        target_date=target_date,
-        lookback_days=getattr(adapter, "production_lookback_days", 0))
+    base = getattr(adapter, "production_lookback_days", 0)
+    if getattr(adapter, "production_catchup", False) is not True:
+        return CollectionWindow(target_date=target_date, lookback_days=base)
+
+    slug = getattr(adapter, "slug", None)
+    lookup = last_success_lookup or db.get_last_successful_collection_date
+    try:
+        last_success = lookup(slug)
+    except Exception as exc:
+        logger.warning("%s: last successful collection unreadable (%s); "
+                       "using the base window", slug, exc)
+        last_success = None
+    if last_success is None:
+        return CollectionWindow(target_date=target_date, lookback_days=base)
+
+    gap = (target_date - last_success).days
+    # The cap bounds the catch-up; it never shrinks a declared base window.
+    lookback = max(base, min(CATCHUP_MAX_LOOKBACK_DAYS, gap))
+    if lookback > base:
+        logger.info(
+            "%s: catch-up window %s..%s (last successful collection %s)",
+            slug, (target_date - timedelta(days=lookback)).isoformat(),
+            target_date.isoformat(), last_success.isoformat())
+    return CollectionWindow(target_date=target_date, lookback_days=lookback)
 
 
 def _store_atomic_batches(kw_passed: list, kw_rejected: list, run_id,
@@ -332,7 +373,23 @@ def _korea_admission(bridge=None) -> GovernedAdmission:
 # Shared Daily: independently signed machine-output envelopes from private
 # custody (core/daily_sources.py). Public Daily never fetches these sources.
 
-def _daily_admission(family: str, *, intake=None) -> GovernedAdmission:
+# While False, a missing collection block (every schema /1 envelope) is "no
+# verdict". Flip only after every enabled, non-attended family signs /2; see
+# docs/desks/MIGRATION.md.
+_REQUIRE_COLLECTION_ATTESTATION = False
+
+
+def _with_collection(base: GovernedOutcome, verdict) -> GovernedOutcome:
+    """base, or the collection verdict's status over it. Counts and the
+    existing 'held:' detail are kept, as in _combine_lanes."""
+    if verdict is None:
+        return base
+    status, detail = verdict
+    return GovernedOutcome(status, base.new_documents, base.duplicates,
+                           "; ".join(d for d in (detail, base.error_detail) if d))
+
+
+def _daily_admission(family: str, *, intake=None, clock=None) -> GovernedAdmission:
     from processing.daily_intake import IntakeHold
 
     def inactive_reason():
@@ -359,7 +416,7 @@ def _daily_admission(family: str, *, intake=None) -> GovernedAdmission:
         if not intake_dir:
             return GovernedOutcome(collection_status.SKIPPED_DISABLED,
                                    error_detail="no shared Daily intake directory configured")
-        from core.daily_sources import source_for
+        from core.daily_sources import attended_only, source_for
         source = source_for(family)
         evidence = source.evidence_outcome(intake_dir) if source is not None else None
         if evidence is not None:
@@ -380,9 +437,25 @@ def _daily_admission(family: str, *, intake=None) -> GovernedAdmission:
                                    error_detail="no signed envelope delivered this run")
         admitted = receipt["admitted"]
         unchanged = max(receipt["records"] - admitted, 0)
-        logger.info("%s: governed admission — %d records, %d admitted, %d held",
-                    family, receipt["records"], admitted, len(receipt["holds"]))
-        return _receipt_outcome(admitted, unchanged, holds=receipt["holds"])
+        signed_held = len(receipt.get("signed_held") or ())
+        logger.info("%s: governed admission — %d records, %d admitted, %d held, %d signed_held",
+                    family, receipt["records"], admitted, len(receipt["holds"]), signed_held)
+        if "originals_admitted" in receipt:
+            logger.info("%s: %d original components admitted", family, receipt["originals_admitted"])
+        base = _receipt_outcome(admitted, unchanged, holds=receipt["holds"])
+        if signed_held:
+            # Reporting only: persistent paused holds never change the status.
+            base = GovernedOutcome(base.status, base.new_documents, base.duplicates,
+                                   "; ".join(d for d in (base.error_detail,
+                                             "signed_held: %d" % signed_held) if d))
+        if attended_only(family):
+            # An operator-run pilot has no scheduled collector to attest.
+            return base
+        from core.collection import attempts
+        cron, grace = source.collection_expectation()
+        return _with_collection(base, attempts.verdict(
+            receipt.get("collection"), now=(clock or _utcnow)(), cron_utc=cron,
+            grace_hours=grace, require_attestation=_REQUIRE_COLLECTION_ATTESTATION))
 
     return GovernedAdmission("daily_intake", inactive_reason, admit,
                              holds=(IntakeHold,))
@@ -509,6 +582,9 @@ _VN_HANDOFF_RECEIPT_ENV = "IPR_VIETNAM_HANDOFF_RECEIPT"
 # The private runner signs a fresh envelope on every scheduled run, including
 # runs that publish nothing. One older than this was re-served after a missed
 # private run: its records are duplicates, not evidence of a quiet source.
+# This is only a backstop. A fresh signed handoff does not show a fresh
+# collection: the per-family `collection` facts (core/collection/attempts.py)
+# report that, and the signer is fresh even when the latest attempt failed.
 _VN_HANDOFF_MAX_AGE = timedelta(hours=36)
 _VN_CODE = re.compile(r"[a-z0-9_]{1,80}")
 _VN_RUN = re.compile(r"[A-Za-z0-9_.-]{1,80}")
@@ -528,6 +604,33 @@ def _vn_handoff_inactive() -> Optional[str]:
     if os.environ.get("VPCP_METADATA_ONLY") == "true":
         return "metadata-only run: Vietnam handoff not admitted"
     return None
+
+
+def _vn_dispositions_detail(family: str, run: str, by_family,
+                            crossed: int = 0) -> Optional[str]:
+    """The private bridge's signed outcome counts for this family, as a fixed-code
+    detail; None when the receipt carries none (an older signer) or nothing
+    beyond published records, which by_family already reports. Signed published
+    outcomes beyond the records that crossed in the envelope (``crossed``: an
+    owner-withheld recovery, or a record the size budget deferred) are counted
+    so the health check can tell a publication gap from a quiet source."""
+    if not isinstance(by_family, dict) or by_family.get(family) is None:
+        return None
+    from core.vietnam_daily_handoff import DISPOSITIONS, valid_dispositions
+    from core.vietnam_daily_qa import PUBLISHED
+    block = by_family[family]
+    if not valid_dispositions(block):
+        logger.warning("%s: handoff run %s — private bridge dispositions invalid", family, run)
+        return "private bridge: dispositions_invalid"
+    counts = ", ".join("%d %s" % (block[code], code) for code in DISPOSITIONS
+                       if block.get(code))
+    logger.info("%s: handoff run %s — private bridge: %s", family, run, counts or "no outcomes")
+    parts = ["%d %s" % (block[code], code) for code in DISPOSITIONS
+             if code != PUBLISHED and block.get(code)]
+    if block.get(PUBLISHED, 0) > crossed:
+        parts.append("%d published not delivered (owner-withheld or deferred)"
+                     % (block[PUBLISHED] - crossed))
+    return "private bridge: " + ", ".join(parts) if parts else None
 
 
 def _vn_handoff_outcome(family: str, now: datetime) -> GovernedOutcome:
@@ -577,7 +680,39 @@ def _vn_handoff_outcome(family: str, now: datetime) -> GovernedOutcome:
              if k not in (PUBLISHED, DUPLICATE)]
     logger.info("%s: handoff run %s — %d admitted, %d unchanged, %d held",
                 family, run, admitted, unchanged, len(holds))
-    return _receipt_outcome(admitted, unchanged, holds=holds)
+    from core.collection import attempts
+    by_collection = receipt.get("collection_by_family")
+    facts = by_collection.get(family) if isinstance(by_collection, dict) else None
+    bridge_by_family = receipt.get("bridge_by_family", {})
+    bridge_status = bridge_by_family.get(family) if isinstance(bridge_by_family, dict) else None
+    if bridge_status in ("bridge_failed", "bridge_result_invalid", "held_source",
+                         "private_source_unavailable"):
+        status = {
+            "bridge_failed": collection_status.ANALYSIS_FAILURE,
+            "bridge_result_invalid": collection_status.ADAPTER_ERROR,
+            "held_source": collection_status.ANALYSIS_FAILURE,
+            "private_source_unavailable": collection_status.FETCH_FAILURE,
+        }[bridge_status]
+        outcome = GovernedOutcome(status, error_detail="Vietnam bridge: %s (run %s)"
+                                  % (bridge_status, run))
+    else:
+        latest = facts.get("latest") if isinstance(facts, dict) else None
+        if isinstance(latest, dict) and latest.get("result") == collection_status.OK_ALL_FILTERED:
+            holds.append("collection_all_filtered")
+        outcome = _receipt_outcome(admitted, unchanged, holds=holds)
+        private = _vn_dispositions_detail(
+            family, run, receipt.get("dispositions_by_family"),
+            sum(n for n in tally.values() if type(n) is int))
+        if private:
+            # Reporting only: the private bridge's outcomes never change the
+            # status or the admitted/unchanged counts read from by_family.
+            outcome = GovernedOutcome(outcome.status, outcome.new_documents, outcome.duplicates,
+                                      "; ".join(d for d in (outcome.error_detail, private) if d))
+    # private vietnam_private_first_collector.yml: cron '17 18 * * *'
+    return _with_collection(
+        outcome,
+        attempts.verdict(facts, now=now, cron_utc="18:17", grace_hours=14,
+                         require_attestation=_REQUIRE_COLLECTION_ATTESTATION))
 
 
 def _vpcp_metadata_inactive() -> Optional[str]:
@@ -808,6 +943,14 @@ def run(
     registry = get_registry()
     source_results = []
     manual_slugs: list[str] = []
+    # Sources actually handed a widened catch-up window this run. Only
+    # their articles go through `set_aside_stored_duplicates()` below.
+    catchup_slugs: set[str] = set()
+    # First date of each catch-up source's BASE window (target minus its
+    # declared `production_lookback_days`). Items dated earlier are reachable
+    # only through the catch-up widening; the set-aside holds those on or
+    # before the latest retirement date (rule 3 in its docstring).
+    catchup_base_start: dict[str, str] = {}
 
     for slug in sources:
         if slug not in registry:
@@ -844,8 +987,17 @@ def run(
 
         try:
             adapter = registry.get_adapter(slug)
-            result, documents = adapter.collect(
-                production_window(adapter, target_date))
+            window = production_window(adapter, target_date)
+            base_lookback = getattr(adapter, "production_lookback_days", 0)
+            # Only a window actually widened beyond the base lookback makes
+            # any item catch-up-only; otherwise this source is deduplicated
+            # exactly as before the catch-up window existed.
+            if (getattr(adapter, "production_catchup", False) is True
+                    and window.lookback_days > base_lookback):
+                catchup_slugs.add(slug)
+                catchup_base_start[slug] = (target_date - timedelta(
+                    days=base_lookback)).isoformat()
+            result, documents = adapter.collect(window)
         except Exception as exc:
             # An adapter that crashes must not take the run down with it: the
             # other sources' collection is still worth keeping.
@@ -899,9 +1051,28 @@ def run(
 
     # ── Stages 4–6: Normalize, dedup, keyword filter ──────────────────────────
     normalized  = [normalize_article(a) for a in all_scraped]
+    # A catch-up window re-lists already-stored items. Among items only the
+    # catch-up window reaches (dated before the source's base window), take
+    # stored or retired URLs, new same-title same-date copies of them, and
+    # items on or before the latest retirement date out before batch title
+    # selection can let a stored item decide a group (see the function's
+    # docstring). China legacy base-window items with a new URL are also set
+    # aside when a stored copy of equal or higher authority has the same
+    # title and date, unless that copy is an unanalyzed stub (rule 4).
+    stub_supersessions: list = []
+    normalized = set_aside_stored_duplicates(
+        normalized, catchup_slugs, base_window_start=catchup_base_start,
+        cross_run_slugs=CHINA_LEGACY_CROSS_RUN_SLUGS,
+        stub_supersessions=stub_supersessions)
     # Collapse PLA Daily syndicated reposts (same Chinese title across
-    # multiple service-branch sub-paths) before the URL/hash dedup.
-    title_deduped = dedup_articles(normalized)
+    # multiple service-branch sub-paths) before the URL/hash dedup. A title a
+    # catch-up-only item carries, found on two or more dates across the
+    # batch, is grouped per date (`catchup_title_key()`); otherwise
+    # `title_key` is None and the call is the unchanged title-only one.
+    title_key = catchup_title_key(normalized, catchup_slugs,
+                                  base_window_start=catchup_base_start)
+    title_deduped = dedup_articles(normalized) if title_key is None \
+        else dedup_articles_detailed(normalized, key=title_key).articles
     logger.info(
         "Title-dedup: %d in → %d out (%d syndicated reposts removed)",
         len(normalized), len(title_deduped), len(normalized) - len(title_deduped),
@@ -955,6 +1126,9 @@ def run(
     atomic_inserted, atomic_failed_slugs = _store_atomic_batches(
         kw_passed, kw_rejected, run_id)
     inserted.extend(atomic_inserted)
+    # Dequeue a stored stub only now that its fuller copy is in the database.
+    apply_stub_supersessions(stub_supersessions,
+                             {a.get("url") for _, a in inserted})
 
     logger.info("Stored %d new articles (%d keyword-rejected, stored with passed=0)",
                 len(inserted), len(kw_rejected))
@@ -1297,40 +1471,30 @@ def run(
         from analysis.analyzer import Analyzer, FatalAPIError
         analyzer = Analyzer()
 
-        for i, (aid, title_zh, body_zh, url) in enumerate(queue, 1):
-            logger.info(
-                "[%d/%d] Analyzing: %s",
-                i, len(queue), title_zh[:70],
-            )
+        from scripts.bounded_analysis import process_bounded
 
-            try:
-                result = analyzer.analyze_record(
-                    title_zh, body_zh, profile_for_desk(queue_desk.get(aid)))
-            except FatalAPIError as exc:
-                # Account-level failure: every remaining call would fail the
-                # same way. On 2026-07-31 the spend limit was reached mid-run
-                # and the loop made 40 further doomed calls before finishing.
-                account_blocked = str(exc)
-                logger.error(
-                    "ABORTING analysis at %d/%d — account-level API failure, not "
-                    "an article-level one: %s\n"
-                    "The %d remaining queued article(s) were NOT attempted; they "
-                    "stay unscored and re-enter the backlog on a later run. "
-                    "Articles scraped this run are already stored.",
-                    i, len(queue), account_blocked, len(queue) - i,
-                )
-                errors.append(f"Analysis aborted: {account_blocked}")
-                break
+        def _analyze_queued(item):
+            i, (aid, title_zh, body_zh, url) = item
+            logger.info("[%d/%d] Analyzing: %s", i, len(queue), title_zh[:70])
+            # A shared Analyzer has an internally synchronized usage ledger.
+            # Its per-task relevance-failure context is isolated by ContextVar.
+            result = analyzer.analyze_record(
+                title_zh, body_zh, profile_for_desk(queue_desk.get(aid)))
+            return result, analyzer.last_relevance_failure
 
+        def _persist_analysis(item, outcome):
+            nonlocal articles_analyzed, passed_relevance_count
+            _index, (aid, title_zh, body_zh, url) = item
+            result, relevance_failure = outcome
+            # Every DB mutation stays on this calling thread, in queue order.
             if result is None:
-                relevance_failure_kinds.append(
-                    getattr(analyzer, "last_relevance_failure", None))
+                relevance_failure_kinds.append(relevance_failure)
                 msg = f"Analysis failed entirely for article {aid} ({url})"
                 logger.error(msg)
                 errors.append(msg)
                 _record_failure(aid, body_zh, "analysis_failed",
                                 attempts_before, content_verdicts)
-                continue
+                return
 
             # Always write relevance result
             db.update_relevance(
@@ -1396,6 +1560,33 @@ def run(
                 errors.append(msg)
                 _record_failure(aid, body_zh, "analysis_incomplete",
                                 attempts_before, content_verdicts)
+
+        def _on_analysis_fatal(item, exc):
+            nonlocal account_blocked
+            i, _article = item
+            account_blocked = str(exc)
+            # With N workers, at most N-1 peers were dispatched before the
+            # fatal result was observed. They may finish and incur charges;
+            # their results are held, never marked complete or published.
+            speculative = min(DAILY_ANALYSIS_WORKERS - 1, len(queue) - i)
+            not_dispatched = len(queue) - i - speculative
+            logger.error(
+                "ABORTING analysis at %d/%d — account-level API failure: %s. "
+                "Up to %d peer article(s) already dispatched; these results "
+                "are not committed. %d article(s) not dispatched. All "
+                "uncommitted records remain retryable.",
+                i, len(queue), account_blocked, speculative, not_dispatched,
+            )
+            errors.append(f"Analysis aborted: {account_blocked}")
+
+        logger.info("Daily article analysis: %d worker(s); cap=%d",
+                    DAILY_ANALYSIS_WORKERS, DAILY_ANALYSIS_CAP)
+        process_bounded(
+            enumerate(queue, 1), _analyze_queued, _persist_analysis,
+            workers=DAILY_ANALYSIS_WORKERS,
+            fatal_error=FatalAPIError,
+            on_fatal=_on_analysis_fatal,
+        )
 
     # Korea MND lane (processing/korea_shared_queue.py): the shared engine's
     # Korea profile over governed admissions, after the China/Singapore queue

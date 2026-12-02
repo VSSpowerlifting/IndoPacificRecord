@@ -78,6 +78,8 @@ EDITORIAL_TEST_PATTERNS = (
     "tests.test_identity_assets",
     "tests.test_home_briefs_band_veil",
     "tests.test_home_paired_records",
+    "tests.test_home_hero",
+    "tests.test_homepage_veil_contract",
     "tests.test_indo_pacific_identity",
     "tests.test_japan_jcg_daily",
     "tests.test_korea_output_release_scope",
@@ -220,12 +222,20 @@ def classify_entries(entries: list[Entry]) -> Scope:
 def main_push_scope(root: Path, base: str, head: str, paths: list[str]) -> Scope:
     # Only the workflow's authenticated main-push event uses the data lane.
     # Compare modes/types/blob maps too: a .db symlink or executable HTML is
-    # an input change, never mutable data. Unknown paths stay fail-closed.
+    # an input change, never data. Unknown paths stay fail-closed.
+    #
+    # Every main push that changes an execution input runs the full suite, so
+    # it emits the versioned qualification receipt Daily can reuse, even where
+    # a PR with the same diff would take the docs or focused lane (a document
+    # that tests read, a timeline stylesheet). A push that changes only data or
+    # unread document wording runs no suite: its input map equals the last
+    # full run's, and Daily's search matches that run by equivalence.
     from scripts.code_qualification import Git
     git = Git(root)
     if git.inputs(base) == git.inputs(head):
         return Scope("data", False, False)
-    return classify(paths)
+    scope = classify(paths)
+    return scope if scope.mode == "full" else Scope("full", True, scope.source_replay)
 
 
 def main() -> None:

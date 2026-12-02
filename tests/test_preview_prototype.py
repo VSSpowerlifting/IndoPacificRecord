@@ -41,6 +41,7 @@ from core.desk_registry import load_registry                     # noqa: E402
 from migrations.runner import apply_all, connect                 # noqa: E402
 from tests.test_migrations import build_legacy_db                # noqa: E402
 from core.mindef_permissions import MINDEF_SOURCE_SLUG, source_link_approved  # noqa: E402
+from tests.rendered_text import assert_rendered                  # noqa: E402
 
 TRACKED_DB = REPO_ROOT / "pla_watch.db"
 PRODUCTION_OUT = REPO_ROOT / "output"
@@ -239,14 +240,10 @@ def weeks_from_sql(db_path):
     con = sqlite3.connect(uri, uri=True)
     try:
         # Reproduce the release eligibility rule independently in SQL.
-        # Korea's admitted-but-QA-held rows are stored, not publicly counted.
-        korea_filter = (
-            "(COALESCE(s.desk_id, '') != 'korea' "
-            "AND s.slug != 'kr_policy_mnd_releases') "
-            "OR EXISTS (SELECT 1 FROM korea_corpus_admissions k "
-            "WHERE k.article_id = a.id AND k.state = 'admitted' "
-            "AND k.processing_state IN ('processed', 'not_relevant'))"
-        )
+        # Korea's admitted-but-unfinished rows count only when a released,
+        # hash-matching original backs them (tests/korea_release_rule.py).
+        from tests.korea_release_rule import public_filter
+        korea_filter = public_filter(con)
         rows = con.execute(
             "SELECT date(a.published_date,'weekday 0','-6 days') AS start, "
             "       COUNT(*) AS n "
@@ -486,8 +483,11 @@ class TestNoFabricatedCoverage(PreviewCase):
                     block, r"\b\d[\d,]*\s+(records|runs|articles)\b",
                     "%s must not show a public corpus count" % entry.name)
                 if entry.status == "shadow":
-                    self.assertIn("Corpus records</dt><dd>Not admitted", block)
-                    self.assertIn("Last corpus collection</dt><dd>Not admitted", block)
+                    # A shadow desk says it holds nothing in the public record
+                    # and shows no collection date at all.
+                    self.assertIn("<dt>Records</dt><dd>None in the public record", block)
+                    self.assertNotIn("Last collected", block)
+                    self.assertNotRegex(block, r"<time\b")
                 else:
                     self.assertIn("Records</dt><dd>None collected", block)
                 self.assertIn(entry.status_label, block)
@@ -497,12 +497,42 @@ class TestNoFabricatedCoverage(PreviewCase):
         from core.viewmodel import PublicView
         desks = PublicView(TRACKED_DB).desk_directory()
         soup = BeautifulSoup(self.page('index.html'), 'html.parser')
-        shown = soup.select('.home-desk-list a')
+        # One row per desk in the home page's newest section, the desk name
+        # and count where a dated list puts the day.
+        shown = soup.select('.home-newest .records-desks > .records-day')
         self.assertTrue(shown)
-        self.assertIn('Coverage is selective and concentrated in Chinese sources.', soup.get_text())
-        for item in shown:
-            self.assertIn('public records in this snapshot', item.get_text())
+        # Exactly the desks that hold public records, in directory order, each
+        # under its own name and its own stored count. A desk with nothing to
+        # show is absent rather than listed with a zero.
+        held = [d for d in desks if d.record_count]
+        self.assertEqual(
+            [li.select_one('.desk-cell a')['href'] for li in shown],
+            [d.route for d in held])
+        for item, desk in zip(shown, held):
+            name = item.select_one('.desk-cell')
+            self.assertEqual(name.a.get_text(strip=True), desk.name)
+            self.assertEqual(
+                name.span.get_text(strip=True),
+                '{:,} {}'.format(desk.record_count,
+                                 'record' if desk.record_count == 1 else 'records'))
             self.assertNotIn('None collected', item.get_text())
+        # The concentration is disclosed where the desks are listed, and it is
+        # measured here rather than taken on trust.
+        # The clause is printed only while China holds a majority (home.html),
+        # which the eight-desk growth is meant to end.
+        note = soup.select_one('.home-desks-note')
+        corpus_total = len(gp.load_corpus(TRACKED_DB)['corpus'])
+        self.assertEqual(corpus_total, sum(d.record_count for d in held))
+        majority = desks.get('china').record_count * 2 > corpus_total
+        clause = '; most of the records come from Chinese sources'
+        text = ' '.join(note.get_text().split())
+        self.assertIn('%d desks hold public records so far%s.'
+                      % (len(held), clause if majority else ''), text)
+        if not majority:
+            self.assertNotIn(clause, text)
+        self.assertEqual(note.a['href'], 'coverage.html')
+        self.assertIn('Coverage is selective.',
+                      soup.select_one('footer.site .footer-standing').get_text())
         directory = self.page('desks.html')
         for desk in desks:
             self.assertIn(desk.name, directory)
@@ -514,8 +544,10 @@ class TestNoFabricatedCoverage(PreviewCase):
         desk it governs.
         """
         desks = self.page("desks.html")
-        self.assertIn("Corpus records</dt><dd>Not admitted", desks)
-        self.assertIn("Only collecting desks show public-corpus record totals", desks)
+        self.assertIn("<dt>Records</dt><dd>None in the public record", desks)
+        self.assertIn("Only collecting desks show record totals. A desk in trial "
+                      "collection may hold originals privately",
+                      " ".join(desks.split()))
         self.assertIn("Consecutive days required</dt><dd>30",
                       self.page("singapore.html"))
         self.assertIn("Desks", self.page("index.html"))
@@ -1514,15 +1546,19 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
 
     def test_home_orders_purpose_records_desks_analysis_coverage(self):
         html = self.page('index.html')
-        markers = ('id="home-title"', 'id="finder-title"', 'id="latest-title"',
-                   'id="latest-analysis"', 'id="home-desks-title"', 'class="wrap home-method"')
+        # The search now sits in the opening beside the claim (2026-11-14);
+        # the order a reader meets is otherwise the one this test always held.
+        # Since the parallel-text redesign (2026-11-16) the desks are the
+        # newest-records section itself: one row per desk, then the desk note.
+        markers = ('id="home-title"', 'id="home-q"', 'id="latest-title"',
+                   'class="home-desks-note"', 'id="latest-analysis"', 'id="home-method-title"')
         positions = [html.index(marker) for marker in markers]
         self.assertEqual(positions, sorted(positions))
 
     def test_the_lead_record_opening_does_not_reorder_desks_and_analysis(self):
         html = self.page('index.html')
-        self.assertLess(html.index('id="latest-title"'), html.index('id="latest-analysis"'))
-        self.assertLess(html.index('id="latest-analysis"'), html.index('id="home-desks-title"'))
+        self.assertLess(html.index('id="latest-title"'), html.index('class="home-desks-note"'))
+        self.assertLess(html.index('class="home-desks-note"'), html.index('id="latest-analysis"'))
         self.assertNotIn('class="section-index"', html)
         self.assertNotRegex(html, r'<p[^>]*aria-hidden="true"[^>]*>\s*0\d\s*</p>')
 
@@ -1536,9 +1572,17 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
     def test_home_does_not_lead_with_a_cross_desk_total(self):
         from bs4 import BeautifulSoup
         soup = BeautifulSoup(self.page('index.html'), 'html.parser')
-        self.assertNotIn('{:,}'.format(self.corpus_size), soup.select_one('.pacific-copy').get_text())
-        self.assertIn('{:,} preserved records'.format(self.corpus_size), soup.select_one('.home-finder').get_text())
-        self.assertIn('Snapshot', soup.select_one('.home-finder').get_text())
+        total = '{:,}'.format(self.corpus_size)
+        # Neither the claim nor its dek leads with the figure ...
+        for selector in ('h1.claim', '.home-dek'):
+            self.assertNotIn(total, soup.select_one(selector).get_text())
+        # ... it is stated where it is used, beside the search it scopes ...
+        note = ' '.join(soup.select_one('.home-open-note').get_text().split())
+        self.assertIn(total + ' records.', note)
+        # ... and the dateline ties the same figure to the snapshot's date.
+        status = ' '.join(soup.select_one('.masthead .publication-status').get_text(' ').split())
+        self.assertIn('%s records, as of %s' % (
+            total, gp.reader_date(self.snapshot['date'])), status)
 
     # ── Corpus counts and labels ────────────────────────────────────────
 
@@ -1651,15 +1695,97 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
                 self.assertNotIn("%d articles" % trail, page)
 
     def test_latest_records_blurb_does_not_deny_translation(self):
+        from bs4 import BeautifulSoup
         html = self.page('index.html')
-        self.assertIn('Original-language titles, source-stated dates', html)
-        self.assertIn('Machine translation', html)
+        newest = BeautifulSoup(html, 'html.parser').select_one('.home-newest')
+        # The list names its two columns: the English beside the title as the
+        # institution published it. Neither is presented as the other.
+        #
+        # Which rows lead is corpus data: a desk's newest record can be one
+        # whose title is not yet translated (Daily 46578435703: China's newest,
+        # record 6899, awaited title translation and the home list held no
+        # title pair). So the expectation follows the template's own rule
+        # (_records.html desk_front/records_key) over the rows actually listed,
+        # and test_desk_front_key_follows_the_listed_rows below pins both
+        # branches on fixed records, so neither branch depends on the corpus.
+        by_id = {r['id']: r for r in gp.load_corpus(TRACKED_DB)['corpus']}
+        listed = []
+        for row in newest.select('.record-row'):
+            record = by_id[int(row.select_one('h3 a')['href'].split('/')[1].split('.')[0])]
+            listed.append(record)
+            # Since the parallel-text redesign no row repeats the disclosure.
+            self.assertNotIn('Machine-translated title', row.get_text(), record['id'])
+        self.assertTrue(listed)
+        paired = [r['id'] for r in listed
+                  if r['title_english'] and r['title_original']
+                  and r['title_original'].strip()
+                  and r['title_original'].strip() != r['title_english'].strip()]
+        machine = [r['id'] for r in listed if gp.title_kind(r) == 'machine_translation']
+        key = newest.select('.records-key > span')
+        if paired:
+            self.assertEqual(
+                [k.find(string=True, recursive=False).strip() for k in key],
+                ['In English', 'As published'])
+            self.assertTrue(newest.select('.record-row p.original[lang]'))
+        else:
+            self.assertEqual(newest.select('.records-key'), [],
+                             'no listed row has a title pair')
+        # The translation disclosure is stated once, at the head of the English
+        # column, whenever a listed row with a pair is a machine translation.
+        note = newest.select_one('.records-key .key-note')
+        if paired and machine:
+            self.assertIsNotNone(note)
+            self.assertEqual(' '.join(note.get_text().split()),
+                             'Machine translations of the published titles. '
+                             'Human review is not recorded.')
+            self.assertIn('Machine translation', html)
+        else:
+            self.assertIsNone(note)
         self.assertNotIn('in the language they were published in', html)
+
+    def test_desk_front_key_follows_the_listed_rows(self):
+        """Both branches of the home key on fixed records, independent of
+        which records happen to lead the tracked corpus."""
+        from bs4 import BeautifulSoup
+        from jinja2 import Environment, FileSystemLoader
+        env = Environment(loader=FileSystemLoader(str(gp.TEMPLATES)), autoescape=True)
+        macro = env.from_string(
+            '{% from "_records.html" import desk_front %}{{ desk_front(front) }}')
+        desk = {'name': 'China Desk', 'route': 'china.html', 'record_count': 2}
+
+        def record(rid, english, original, lang):
+            row = {'id': rid, 'title_english': english, 'title_original': original,
+                   'language_tag': lang, 'source_slug': 'xinhua_mil',
+                   'published_date': '2026-12-01', 'record_path': 'record/%d.html' % rid,
+                   'institution': 'Xinhua News Agency', 'source_name': 'Xinhua',
+                   'language_label': '', 'state': 'not_selected',
+                   'state_label': 'Not selected for analysis', 'in_trails': []}
+            row['title_kind'] = gp.title_kind(row)
+            return row
+
+        translated = record(1, "Iran's official warns of crisis", '伊朗高官：警告', 'zh-Hans')
+        untranslated = record(2, None, '一如既往的坚守', 'zh-Hans')
+
+        soup = BeautifulSoup(macro.render(front=[{'desk': desk, 'record': translated}]),
+                             'html.parser')
+        self.assertEqual(
+            [k.find(string=True, recursive=False).strip()
+             for k in soup.select('.records-key > span')],
+            ['In English', 'As published'])
+        self.assertEqual(' '.join(soup.select_one('.records-key .key-note').get_text().split()),
+                         'Machine translations of the published titles. '
+                         'Human review is not recorded.')
+        self.assertTrue(soup.select('.record-row p.original[lang="zh-Hans"]'))
+
+        soup = BeautifulSoup(macro.render(front=[{'desk': desk, 'record': untranslated}]),
+                             'html.parser')
+        self.assertEqual(soup.select('.records-key'), [])
+        self.assertIsNone(soup.select_one('.key-note'))
 
     def test_home_as_published_records_match_focus_and_show_actual_state(self):
         from bs4 import BeautifulSoup
         soup = BeautifulSoup(self.page('index.html'), 'html.parser')
-        cards = soup.select('.home-recent .home-card')
+        cards = soup.select('.home-newest .record-row')
         recent = [
             int(card.select_one('h3 a')['href'].split('/')[1].split('.')[0])
             for card in cards
@@ -1676,24 +1802,48 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
         for row in data["corpus"]:
             row["in_trails"] = trails.get(row["url"], [])
         focused = gp.build_focus(data["corpus"])["rows"]
-        self.assertEqual(recent, [r["id"] for r in focused[:4]])
+        # One row per desk holding public records, in directory order: the
+        # first row that desk's own page lists, which is the desk's first row
+        # of the discovery focus (Vietnam lists its QA-published rows).
+        from core.viewmodel import PublicView
+        held = [d for d in PublicView(TRACKED_DB).desk_directory() if d.record_count]
+        vietnam = gp.vietnam_published_rows(data["corpus"])
+        expected = []
+        for desk in held:
+            if desk.slug == "vietnam" and vietnam:
+                expected.append(vietnam[0]["id"])
+            else:
+                expected.append(next(r["id"] for r in focused
+                                     if r.get("desk_id") == desk.slug))
+        self.assertEqual(len(recent), len(held))
+        self.assertEqual(recent, expected)
         by_id = {r['id']: r for r in data['corpus']}
         for card, rid in zip(cards, recent):
-            badge = card.select_one('.state')
-            self.assertIsNotNone(badge)
-            self.assertIn('state--' + by_id[rid]['state'], badge.get('class', []))
-        # "A record to explore" remains drawn from the analyzed-only feed.
-        selected = soup.select_one('.home-selected h3 a')
-        if selected:
-            rid = int(selected['href'].split('/')[1].split('.')[0])
-            self.assertIn(rid, by_id)
-            self.assertEqual(by_id[rid]['state'], 'analyzed')
+            badges = card.select('.state')
+            self.assertEqual(len(badges), 1)
+            self.assertIn('state--' + by_id[rid]['state'], badges[0].get('class', []))
+            self.assertEqual(badges[0].get_text(strip=True), by_id[rid]['state_label'])
+        # The opening shows no record (founder direction, 2026-11-16): its
+        # photograph is illustrative, and every record on the page is a desk row.
+        self.assertEqual(soup.select('.home-open a[href^="record/"]'), [])
 
     def test_the_layer_explainer_claims_only_what_holds(self):
         flat = ' '.join(re.sub(r'<[^>]+>', ' ', self.page('index.html')).split())
         self.assertIn('Human-controlled analysis', flat)
-        self.assertIn('machine output is published without human review', flat)
-        self.assertIn('interpretation', flat.lower())
+        from bs4 import BeautifulSoup
+        legend = BeautifulSoup(self.page('index.html'), 'html.parser').select(
+            'dl.home-legend > div')
+        # Three kinds of text, each under the mark it carries everywhere else.
+        self.assertEqual(
+            [(d.dt.span['class'][-1], d.dt.get_text(strip=True)) for d in legend],
+            [('evidence--record', 'Source record'),
+             ('evidence--model', 'Machine output'),
+             ('evidence--analysis', 'Human-controlled analysis')])
+        machine = ' '.join(legend[1].dd.get_text().split())
+        self.assertIn('published without human review and can be wrong', machine)
+        analysis = ' '.join(legend[2].dd.get_text().split())
+        self.assertIn('People make the judgments, and each one shows the '
+                      'sources it rests on.', analysis)
         for claim in ('No model writes it', 'no script derives it', 'written by a person', 'never reviewed by a human'):
             self.assertNotIn(claim, flat)
 
@@ -1792,9 +1942,19 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
         for name, html in self._all_html().items():
             with self.subTest(page=name):
                 self.assertNotIn("not an intelligence service", html)
-        html = self.page("index.html")
-        self.assertIn("Publication records what an institution said, not "
-                      "whether its\n    claims are true", html)
+        from bs4 import BeautifulSoup
+        # The standing qualification opens the colophon of every page.
+        for name in ("index.html", "archive.html", "china.html",
+                     "methodology.html"):
+            with self.subTest(colophon=name):
+                standing = BeautifulSoup(
+                    self.page(name), "html.parser").select_one(
+                        "footer.site .footer-standing")
+                self.assertEqual(
+                    " ".join(standing.get_text().split()),
+                    "Coverage is selective. A record shows what an institution "
+                    "published, not whether its claims are true or its "
+                    "capabilities exist.")
 
     def test_coverage_note_is_reader_language(self):
         """
@@ -1810,7 +1970,7 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
 
     # ── Callouts and citations ──────────────────────────────────────────
 
-    def test_only_two_boxed_treatments_render_site_wide(self):
+    def test_only_one_boxed_treatment_renders_site_wide(self):
         """
         Counting `.notice` alone missed three citation blocks that were also
         boxed. This counts every element carrying a boxed visual treatment.
@@ -1819,7 +1979,10 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
         for html in self._all_html().values():
             boxed += html.count('class="notice"')
             boxed += html.count('class="citation"')
-        self.assertEqual(boxed, 2)
+        # One, since 2026-11-14: the Earlier Briefs page states its note as a
+        # plain section. The single box left is Coverage's run notice.
+        self.assertEqual(boxed, 1)
+        self.assertEqual(self.page("coverage.html").count('class="notice"'), 1)
 
     def test_no_duplicate_corpus_citation_blocks(self):
         for page in ("index.html", "china.html"):
@@ -1929,8 +2092,13 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
         html = self.page("desks.html")
         entry = load_registry().get("japan")
         # The directory entry is the registry's own words, not a second copy.
+        # The registry's operating note moved, verbatim, to the desk page's
+        # closed Collection notes (2026-11-16); the directory no longer carries it.
         self.assertIn(entry.scope, html)
-        self.assertIn(entry.status_explanation, html)
+        self.assertNotIn(entry.status_explanation, html)
+        desk_page = self.page("japan.html")
+        notes = desk_page.split('<details class="collection-notes">', 1)[1].split("</details>", 1)[0]
+        self.assertIn(str(markupsafe.escape(entry.status_explanation)), notes)
         # The map's accessible label and selected-scope preview also name
         # Japan. Inspect its actual registry entry rather than the first name.
         japan = html.split('id="desk-japan"', 1)[1].split("</section>", 1)[0]
@@ -2236,7 +2404,19 @@ class TestRecordPages(PreviewCase):
                                    "label": gp.STATE_LABELS[state]},
                                   index["states"])
                     continue
-                html = self.record(self.first_in_state(state))
+                # A Korean Record shown only for its released original states
+                # its English status (e.g. "English held for QA") instead of
+                # the generic stored-state label; it is checked on its own.
+                rid = next((r["id"] for r in self.data["corpus"]
+                            if r["state"] == state
+                            and not r.get("korea_english_status")), None)
+                if rid is None:
+                    rid = self.first_in_state(state)
+                    rec = next(r for r in self.data["corpus"] if r["id"] == rid)
+                    self.assertIn('<p class="record-state">%s</p>'
+                                  % rec["korea_english_status"], self.record(rid))
+                    continue
+                html = self.record(rid)
                 self.assertIn(gp.STATE_LABELS[state], html)
 
     def test_records_without_english_claim_no_translation_or_summary(self):
@@ -2312,7 +2492,8 @@ class TestRecordPages(PreviewCase):
         rec = next(r for r in self.data["corpus"] if not r["has_text"]
                    and r["source_slug"] != MINDEF_SOURCE_SLUG
                    and not r.get("korea_identity")
-                   and not r.get("vietnam", {}).get("original_withheld"))
+                   and not r.get("vietnam", {}).get("original_withheld")
+                   and not r.get("china_text_withheld"))
         html = self.record(rec["id"])
         self.assertIn("Original text is unavailable in this stored record.",
                       html)
@@ -2345,7 +2526,9 @@ class TestRecordPages(PreviewCase):
         """
         rec = next(r for r in self.data["corpus"] if not r["title_english"])
         html = self.record(rec["id"])
-        self.assertIn('<h1 lang="%s">' % (rec["language_tag"] or "zh"), html)
+        # The heading falls back to the title as published and says so in
+        # its own language attribute (a styling class may follow it).
+        self.assertRegex(html, r'<h1 lang="%s"[ >]' % re.escape(rec["language_tag"] or "zh"))
         self.assertIn(str(markupsafe.escape(rec["title_original"][:20])), html)
 
     def test_exactly_one_h1_per_record_page(self):
@@ -2619,10 +2802,10 @@ class TestWeekShards(PreviewCase):
         week = self.weeks[0]
         html = self.shard_html[week["path"]]
         sample = week["records"][0]
-        self.assertIn(sample["source_name"], html)
-        self.assertIn(sample["state_label"], html)
+        assert_rendered(self, sample["source_name"], html)
+        assert_rendered(self, sample["state_label"], html)
         self.assertIn(sample["language_tag"], html)
-        self.assertIn(sample["institution"] or sample["source_name"], html)
+        assert_rendered(self, sample["institution"] or sample["source_name"], html)
 
     def test_date_boundaries_are_monday_to_sunday_and_correct(self):
         from datetime import date
@@ -2747,7 +2930,8 @@ class TestWeekShards(PreviewCase):
     def test_run_dates_are_never_presented_as_a_denominator(self):
         pages = dict(self.shard_html)
         pages["corpus.html"] = self.page("corpus.html")
-        ratio = re.compile(r"\d\s*(?:/|of)\s*7\b")
+        # "Page 2 of 7" is shard pagination, not a run-date ratio.
+        ratio = re.compile(r"(?<!Page )(?<!\d)\d+\s*(?:/|of)\s*7\b")
         for name, html in pages.items():
             with self.subTest(page=name):
                 self.assertIsNone(ratio.search(html),
@@ -3079,6 +3263,15 @@ class TestRecordSemantics(PreviewCase):
                     self.assertNotIn('class="original-text"', html)
                     self.assertNotIn("Original text is unavailable", html)
                     self.assertIsNone(rec["text_original"])
+                elif rec.get("china_text_withheld"):
+                    # core.china_public_projection: a held body, not an
+                    # empty capture. The contract is test_china_public_projection.
+                    self.assertIn('<h2 id="record-text">Source text</h2>', html)
+                    self.assertIn("data-china-text-withheld", html)
+                    self.assertNotIn('class="original-text"', html)
+                    self.assertNotIn("Original text is unavailable", html)
+                    self.assertNotIn("Stored source text", html)
+                    self.assertIsNone(rec["text_original"])
                 else:
                     self.assertIn('<h2 id="record-text">Stored source text</h2>', html)
                 self.assertNotIn("<h2>Original text</h2>", html)
@@ -3087,7 +3280,8 @@ class TestRecordSemantics(PreviewCase):
         return [r for r in self.data["corpus"]
                 if not r.get("korea_identity")
                 and r["source_slug"] != MINDEF_SOURCE_SLUG
-                and not r.get("vietnam", {}).get("original_withheld")]
+                and not r.get("vietnam", {}).get("original_withheld")
+                and not r.get("china_text_withheld")]
 
     def test_the_extraction_caveat_renders_on_every_record(self):
         caveat = ("Text captured from the source page. Extraction may omit "
@@ -3189,7 +3383,8 @@ class TestTransitionalArchiveIsTruthful(PreviewCase):
 
     def test_completeness_is_backed_by_a_reachable_complete_path(self):
         html = re.sub(r"\s+", " ", self.page("archive.html"))
-        self.assertIn("{:,} preserved records".format(self.corpus_size), html)
+        self.assertIn("Every record ({:,})".format(self.corpus_size), html)
+        self.assertIn("Search all {:,} records".format(self.corpus_size), html)
         self.assertIn("Every record is also reachable by publication week",
                       html)
 
@@ -3671,7 +3866,12 @@ class TestCompactQueryIndex(PreviewCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
     def test_the_index_is_materially_smaller_than_production_inline(self):
-        self.assertLess(len(self.raw), 1_766_953 // 2)
+        # Baseline (c0b57f38d4): production's inline archive was 1,766,953
+        # bytes for 3,250 records. Both grow with the corpus, so hold the
+        # index under half of that per record rather than under a fixed size.
+        records = len(self.index["records"])
+        self.assertGreater(records, 0)
+        self.assertLess(len(self.raw), (1_766_953 // 2) * records // 3_250)
 
     def test_the_index_is_emitted_only_after_the_snapshot_assertions(self):
         source = (REPO_ROOT / "site" / "preview"
@@ -4566,11 +4766,11 @@ class TestAuthoredProseStaysGuarded(PreviewCase):
         return _authored_text((self.out / rel).read_text(encoding="utf-8"), rel)
 
     def test_authored_corpus_index_h1_stays_guarded(self):
-        self.assertIn("Corpus by publication week",
+        self.assertIn('<h1 class="page-name">Records by week</h1>',
                       self.authored("corpus.html"))
 
     def test_authored_non_record_titles_stay_guarded(self):
-        for rel, fragment in (("corpus.html", "Corpus by week"),
+        for rel, fragment in (("corpus.html", "Records by week"),
                               ("archive.html", "The record"),
                               ("methodology.html", "Methodology"),
                               ("about.html", "About")):
@@ -4604,8 +4804,8 @@ class TestAuthoredProseStaysGuarded(PreviewCase):
             r"\s+", " ",
             self.authored("record/%d.html" % self.analyzed["id"]))
         self.assertIn("Machine translation", text)
-        self.assertIn("The heading is a machine translation of the original "
-                      "title above. Human review is not recorded.", text)
+        self.assertIn("The English heading is a machine translation of the "
+                      "title as published. Human review is not recorded.", text)
 
     def test_source_record_label_stays_guarded(self):
         self.assertIn("Source record",
@@ -4655,7 +4855,8 @@ class TestAuthoredProseStaysGuarded(PreviewCase):
         empty = next(r for r in self.corpus["corpus"] if not r["has_text"]
                      and r["source_slug"] != MINDEF_SOURCE_SLUG
                      and not r.get("korea_identity")
-                     and not r.get("vietnam", {}).get("original_withheld"))
+                     and not r.get("vietnam", {}).get("original_withheld")
+                     and not r.get("china_text_withheld"))
         authored = self.authored("record/%d.html" % empty["id"])
         self.assertIn("Original text is unavailable in this stored record.",
                       authored)
@@ -5228,7 +5429,7 @@ class TestCorpusGuide(PreviewCase):
         identical markup is identical footprint.
         """
         def masthead(html):
-            return html.split('<header class="masthead">', 1)[1].split(
+            return html.split('<header class="masthead masthead--dark">', 1)[1].split(
                 "</header>", 1)[0]
         # corpus.html, not archive.html: the compared page must also be absent
         # from the nav, or its `aria-current` marker is the only difference.
@@ -5407,8 +5608,11 @@ class TestCorpusGuide(PreviewCase):
         corpus = self.corpus["corpus"]
         expected = {
             "total": len(corpus),
+            # A China body withheld from the public site is held, not an
+            # empty capture; only a non-blank stored body is ever withheld.
             "empty_text": sum(1 for r in corpus
-                              if not (r.get("text_original") or "").strip()),
+                              if not (r.get("text_original") or "").strip()
+                              and not r.get("china_text_withheld")),
             "no_english": sum(1 for r in corpus
                               if not (r.get("title_english") or "").strip()),
             "analyzed": sum(1 for r in corpus if r["state"] == "analyzed"),
@@ -5586,8 +5790,11 @@ class TestSnapshotScopedCitations(PreviewCase):
 
     def first_in_state(self, state):
         # MINDEF pages are metadata-only and are asserted separately below.
+        # A Korea record whose English is withheld carries its own English
+        # status note instead (tests/test_korea_render_gate.py).
         for rec in self.corpus:
-            if rec["state"] == state and rec["source_slug"] != MINDEF_SOURCE_SLUG:
+            if (rec["state"] == state and rec["source_slug"] != MINDEF_SOURCE_SLUG
+                    and not rec.get("korea_english_state")):
                 return rec["id"]
         raise AssertionError("no record in state %s" % state)
 
@@ -6663,7 +6870,7 @@ class TestShardLedeGrammar(PreviewCase):
 
     def _page_count(self, path: Path) -> int:
         html = path.read_text(encoding="utf-8")
-        return len(re.findall(r'<li class="record-row"', html))
+        return len(re.findall(r'<li class="record-row[" ]', html))
 
     def test_every_shard_lede_is_exactly_the_authored_sentence(self):
         """Every shard, reconstructed from its own real page count."""
@@ -6922,25 +7129,53 @@ class TestStop4RoutesAreIntact(PreviewCase):
         staff = load_staff(REPO_ROOT / "site/preview/staff.json")
         self.assertEqual(sorted(q.name for q in (self.out / "authors").glob("*.html")),
                          sorted(p["slug"] + ".html" for p in staff))
+        # Official-link month pages (2026-11-21) are nested routes under
+        # `<desk>-official-links/`; their hubs are top-level and already in
+        # `top`. Derived from the readbacks' own DB queries, never a literal.
+        from core import official_link_index as link_index
+        from scripts.verify_korea_official_link_index import korea_index_rows
+        from scripts.verify_regional_source_index_readback import (
+            load_admitted_links as regional_admitted)
+        from scripts.verify_us_official_link_index import merged_rows, us_group_rows
+        index_months = set()
+        index_rows = (("indonesia", regional_admitted(TRACKED_DB, "indonesia")),
+                      ("korea", korea_index_rows(TRACKED_DB)),
+                      ("philippines", regional_admitted(TRACKED_DB, "philippines")),
+                      ("us-indopacific", merged_rows(us_group_rows(TRACKED_DB))),
+                      ("japan", regional_admitted(TRACKED_DB, "japan")),
+                      ("vietnam", regional_admitted(TRACKED_DB, "vietnam")))
+        # Every desk the renderer indexes is counted here, so a desk that
+        # gains month pages cannot pass as unexplained output files.
+        self.assertEqual(sorted(d for d, _ in index_rows),
+                         sorted(link_index.INDEX_DESKS))
+        for desk, rows in index_rows:
+            expected = {r for r in link_index.index_routes(desk, rows) if "/" in r}
+            folder = self.out / link_index.month_dir(desk)
+            built = ({link_index.month_dir(desk) + "/" + q.name
+                      for q in folder.iterdir() if q.is_file()}
+                     if folder.is_dir() else set())
+            self.assertEqual(built, expected,
+                             "official-link month routes must match admitted rows")
+            index_months |= expected
         self.assertEqual(len(files),
                          self.corpus_size + len(top) + len(sources) + len(staff)
                          + len(covers) + len(atmosphere)
                          + registered_korean_originals + reviewed_english_pages
-                         + len(machine_paths)
+                         + len(machine_paths) + len(index_months)
                          + len([q for q in (self.out / "assets").rglob("*") if q.is_file()]))
-        # Three declared files since 2026-09-15: the withdrawn J-20 derivative,
+        # One declared file since 2026-11-16: the withdrawn J-20 derivative,
         # which stays published with its licence record because "do not render
-        # it" is not "delete it", and the Ocean Signal Veil's two encodings,
-        # offered through `image-set()` so exactly one is ever fetched. Their
-        # names are checked, not just their count — an extra image here would
-        # be an undeclared addition to the page.
+        # it" is not "delete it". The Ocean Signal Veil's two encodings left the
+        # build with the home veil (parallel-text redesign; source assets and
+        # manifest entry kept). Names are checked, not just the count — an
+        # extra image here would be an undeclared addition to the page.
         self.assertEqual(
             sorted(q.name for q in atmosphere),
-            ["chengdu-j20-duo-paper.jpg", "veil-ocean.jpg", "veil-ocean.webp"],
+            ["chengdu-j20-duo-paper.jpg"],
             "an undeclared image joined atmosphere/")
-        self.assertLessEqual(len(atmosphere), 3,
-                             "the veil is one asset; a second image here would "
-                             "be an undeclared addition to the page")
+        self.assertLessEqual(len(atmosphere), 1,
+                             "nothing paints an atmosphere image; a second "
+                             "file here would be an undeclared addition")
         self.assertEqual(len(covers), len(gp.load_editions(REPO_ROOT)))
         self.assertEqual(len(sources), self.source_count)
         self.assertEqual(

@@ -257,6 +257,46 @@ class RecordCandidateTest(unittest.TestCase):
                 self.assertEqual(receipt["rights_basis"]["hwpx_attachment_prose"],
                                  "held_pending_clean_candidate")
 
+    def test_whitespace_only_headline_difference_is_a_match(self):
+        # Observed 1 Dec 2026 (pinned archive 9fcc238): 156788862, 156790881 and
+        # 156791211 held as headline_title_mismatch where the stored title had
+        # one extra U+0020 and no other character differed.
+        for title in ("가상 사업 회의 개최 결과  공개", "가상 사업회의 개최 결과 공개",
+                      "가상 사업 회의 개최\t결과 공개"):
+            with self.subTest(title=title):
+                receipt, paragraphs = self.build(title=title)
+                self.assertEqual(receipt["status"], "CANDIDATE", receipt["reason_codes"])
+                self.assertTrue(receipt["selection"]["headline_whitespace_normalized"])
+                self.assertFalse(receipt["selection"]["headline_matches_db_title_exactly"])
+                self.assertIsNotNone(paragraphs)
+        exact, _ = self.build()
+        self.assertFalse(exact["selection"]["headline_whitespace_normalized"])
+        # Any real character difference still holds, with or without spacing.
+        cases = (
+            ("가상 사업 회의 개최 결과 공계", "headline_title_mismatch"),
+            ("가상 사업 회의 개최 결과 공개.", "headline_title_mismatch"),
+            ("[가상] 가상 사업 회의 개최 결과 공개", "headline_title_mismatch"),
+            ("가상 사업 회의 개최결과공계", "headline_title_mismatch"),
+        )
+        for title, reason in cases:
+            with self.subTest(title=title):
+                receipt, paragraphs = self.build(title=title)
+                self.assertEqual(receipt["status"], "HOLD")
+                self.assertEqual(receipt["reason_codes"], [reason])
+                self.assertFalse(receipt["selection"]["headline_whitespace_normalized"])
+                self.assertIsNone(paragraphs)
+        # A middle-dot variant is not whitespace: it still holds as before,
+        # also when the spacing differs as well.
+        for title in ("가상·사업 회의 개최 결과 공개", "가상·사업 회의 개최 결과  공개"):
+            with self.subTest(title=title):
+                receipt, _ = self.build(
+                    raw=release(headline=("가상‧사업 회의", "개최 결과 공개")), title=title)
+                self.assertEqual(receipt["status"], "HOLD")
+                self.assertFalse(receipt["selection"]["headline_whitespace_normalized"])
+        receipt, _ = self.build(raw=release(headline=("가상‧사업 회의", "개최 결과 공개")),
+                                title="가상·사업 회의 개최 결과 공개")
+        self.assertEqual(receipt["reason_codes"], ["headline_punctuation_variant"])
+
     def test_embargo_must_have_elapsed(self):
         raw = release(embargo="2026.10.28.(수) 16:00")
         before = datetime(2026, 10, 28, 6, 0, tzinfo=timezone.utc)

@@ -12,6 +12,7 @@ from core.korea_reference_gate import KoreaGateHold
 from core.korea_public_bibliography import load_public_korea_links
 from core import korea_additional_public_links as public
 from scripts.preview_korea_fourteen_official_links import validate
+from tests.rendered_text import assert_rendered
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -100,7 +101,11 @@ class KoreaAdditionalPublicLinkReleaseTests(unittest.TestCase):
             # fixed bibliography and released original exhibits stay intact.
             corpus = set(gp.load_corpus(ROOT / "pla_watch.db")["korea_publishable"].values())
             auto = load_live_korea_official_links(ROOT / "pla_watch.db", exclude=fixed | corpus)
-            self.assertEqual(page.count('data-korea-auto-official-link='), len(auto))
+            # The desk lists the newest DESK_LINK_LIMIT auto rows; the full
+            # official-link index lists every one of them.
+            from core import official_link_index as link_index
+            shown = link_index.latest("korea", auto)
+            self.assertEqual(page.count('data-korea-auto-official-link='), len(shown))
             from core.korea_published_originals import read_release_index
             # The 14 static official outbound links remain exactly fixed.
             # Owner-released Korean original-text cards add independent
@@ -108,9 +113,9 @@ class KoreaAdditionalPublicLinkReleaseTests(unittest.TestCase):
             originals = read_release_index()
             self.assertEqual(page.count(
                 "https://www.korea.kr/briefing/pressReleaseView.do?newsId="),
-                14 + len(auto) + len(originals))
-            for row in auto:
-                self.assertIn(row["source_url"], page)
+                14 + len(shown) + len(originals))
+            for row in shown:
+                assert_rendered(self, row["source_url"], page)
             self.assertIn("unresolved excavation-year discrepancy", page)
             self.assertIn("not IPR archived records", page)
             self.assertIn("KOGL Type 1", page)

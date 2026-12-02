@@ -14,8 +14,9 @@ import sqlite3
 import subprocess
 import tempfile
 from pathlib import Path
+from typing import Optional
 
-from core import processing_state
+from core import daily_record_originals, processing_state
 from core.crossdesk_official_metadata_candidates import canonical
 from core.daily_sources import SOURCES, attended_only, source_for
 from processing.screening import profile_for_source
@@ -29,6 +30,21 @@ REFS = {family: s.custody_ref for family, s in SOURCES.items()}
 SHA = re.compile(r"[a-f0-9]{64}\Z")
 COMMIT = re.compile(r"[a-f0-9]{40}\Z")
 DOMAIN = b"ipr-shared-daily-machine-output/1\n"
+# Schema /2 adds one signed `collection` block (see core/collection/attempts.py).
+# It is MACed under its own domain so a /2 body can never verify as a /1 one.
+DOMAIN_V2 = b"ipr-shared-daily-machine-output/2\n"
+SCHEMA_V1 = "ipr-shared-daily-machine-output/1"
+SCHEMA_V2 = "ipr-shared-daily-machine-output/2"
+SCHEMA_V3 = "ipr-shared-daily-machine-output/3"
+DOMAIN_V3 = (SCHEMA_V3 + "\n").encode()
+_BASE_KEYS = {"schema", "family", "source_repository", "source_ref", "processor_commit",
+              "records", "held"}
+PACKET_FIELDS = {
+    SCHEMA_V1: _BASE_KEYS,
+    SCHEMA_V2: _BASE_KEYS | {"collection"},
+    SCHEMA_V3: _BASE_KEYS | {"collection", "originals"},
+}
+PACKET_DOMAINS = {SCHEMA_V1: DOMAIN, SCHEMA_V2: DOMAIN_V2, SCHEMA_V3: DOMAIN_V3}
 PUBLIC_FIELDS = (
     "source_family", "source_identity", "metadata_version_sha256",
     "content_sha256", "capture_sha256", "source_git_commit", "source_run",
@@ -46,6 +62,19 @@ CALL_FRAMING_BYTES = 8192
 
 class IntakeHold(ValueError):
     """Fixed diagnostic only: no originals or model responses in logs."""
+
+
+class ClaimHold(IntakeHold):
+    """Too few candidate claims passed (processing.claim_grounding).
+
+    ``claim_holds`` is [{claim_id, code}] with fixed codes only; the candidate
+    text stays in the private reading written before QA.
+    """
+
+    def __init__(self, reason, claim_holds, prompt_version=None):
+        super().__init__(reason)
+        self.claim_holds = claim_holds
+        self.prompt_version = prompt_version
 
 
 def need(ok, reason):
@@ -199,6 +228,12 @@ def bound_private_calls(analyzer, policy):
     return budget
 
 
+def emitted_prompt_version(family):
+    """The relevance+analysis pair the family's profile emits now."""
+    profile = profile_for_source(family)
+    return profile.prompt_version + "+" + profile.analysis_prompt_version
+
+
 def quality_check(record, reading):
     """Run the source definition's quality check; unknown sources hold."""
     source = source_for(record["source_family"])
@@ -206,15 +241,19 @@ def quality_check(record, reading):
     return source.quality_check(record, reading)
 
 
-def english_official_quality(record, reading):
-    """Conservative exact-fact checks; no model confidence is accepted as proof.
+# The shared English quality checks, extracted unchanged so that the
+# claim-grounded verifier (processing.claim_grounding) CALLS the same code.
+# english_official_quality calls them in its original order; the ph-quality-v1
+# golden test pins its digests and first-hold codes.
+NUMERIC = r"(?<!\w)[+-]?\d+(?:[.,:/-]\d+)*(?:%)?"
+NAME_TOKEN = r"\b[A-Z][A-Za-z'-]+\b"
+NAME_EXEMPT = frozenset({"The", "According", "It", "This"})
+COMPLETION_WORDS = ("completed", "delivered", "signed", "acquired", "agreed", "deployed")
+MODALITY = r"\b(will|plans?|planned|intends?|proposed|not|never|denied)\b"
 
-    These checks cannot certify arbitrary paraphrase semantics. Each sentence
-    must carry a verbatim evidence span; novel numerical/name/rank tokens and
-    unsupported completion language hold. Evidence spans stay private.
-    """
-    daily = source_for(record["source_family"])
-    profile = profile_for_source(daily.family)
+
+def check_summary_and_facts(reading):
+    """Relevance, 5-90 word summary, 2-3 facts that exactly compose it."""
     need(type(reading) is dict and reading.get("passed_relevance") is True
          and reading.get("requires_translation") is False, "daily_analysis_incomplete")
     summary = reading.get("summary_english")
@@ -226,52 +265,68 @@ def english_official_quality(record, reading):
          "daily_evidence_invalid")
     need(" ".join(f["sentence"] for f in facts) == summary,
          "daily_summary_coverage_incomplete")
-    source = record["title"] + "\n" + record["body"]
-    attribution = daily.label
-    flagged = reading.get("is_significant")
-    flag_reason = reading.get("significance_reasoning") if flagged else ""
+    return summary, facts
+
+
+def check_explanation_word_limit(summary, flag_reason):
     need(type(flag_reason) is str and len((summary + " " + flag_reason).split()) <= 90,
          "daily_explanation_word_limit")
-    checked_facts = list(facts)
-    if flagged:
-        checked_facts.append({"sentence": reading.get("significance_reasoning"),
-                              "evidence": reading.get("flag_evidence")})
-    for fact in checked_facts:
-        need(type(fact) is dict and set(fact) == {"sentence", "evidence"},
-             "daily_evidence_invalid")
-        sentence, evidence = fact["sentence"], fact["evidence"]
-        need(type(sentence) is str and type(evidence) is str
-             and 20 <= len(evidence) <= 500 and evidence in source,
-             "daily_evidence_not_in_original")
-        need(attribution in sentence or daily.publisher in sentence,
-             "daily_attribution_missing")
-        numeric = r"(?<!\w)[+-]?\d+(?:[.,:/-]\d+)*(?:%)?"
-        source_numbers = set(re.findall(numeric, evidence))
-        for number in re.findall(numeric, sentence):
-            need(number in source_numbers, "daily_quantity_or_date_unsupported")
-        # Exact proper-name/office/rank components must occur in source evidence.
-        institutional_words = set(daily.publisher.split())
-        for token in re.findall(r"\b[A-Z][A-Za-z'-]+\b", sentence):
-            if token not in {"The", "According", "It", "This", attribution} | institutional_words:
-                need(token in evidence, "daily_name_or_office_unsupported")
-        for word in ("completed", "delivered", "signed", "acquired", "agreed", "deployed"):
-            if re.search(r"\b" + word + r"\b", sentence, re.I):
-                need(re.search(r"\b" + word + r"\b", evidence, re.I) is not None,
-                     "daily_completed_action_unsupported")
-                if re.search(r"\b(will|plans?|planned|intends?|proposed|not|never|denied)\b", evidence, re.I):
-                    need(re.search(r"\b(will|plans?|planned|intends?|proposed|not|never|denied)\b", sentence, re.I) is not None,
-                         "daily_modality_or_contradiction_hold")
-        # No copied sentence or long excerpt in the output, even with attribution.
-        words = re.findall(r"\w+", sentence.casefold())
-        source_words = " " + " ".join(re.findall(r"\w+", source.casefold())) + " "
-        need(all(" " + " ".join(words[i:i+12]) + " " not in source_words
-                 for i in range(max(0, len(words) - 11))), "daily_original_excerpt_prohibited")
-        normalized = " " + " ".join(words) + " "
-        for original_sentence in re.split(r"(?<=[.!?])\s+", record["body"]):
-            original_words = re.findall(r"\w+", original_sentence.casefold())
-            if len(original_words) >= 6:
-                need(" " + " ".join(original_words) + " " not in normalized,
-                     "daily_original_sentence_prohibited")
+
+
+def check_evidence_span(evidence, source):
+    need(type(evidence) is str and 20 <= len(evidence) <= 500 and evidence in source,
+         "daily_evidence_not_in_original")
+
+
+def check_attribution(sentence, daily):
+    need(daily.label in sentence or daily.publisher in sentence,
+         "daily_attribution_missing")
+
+
+def check_numbers(sentence, evidence):
+    """Every number token in the sentence is a number token of the evidence."""
+    source_numbers = set(re.findall(NUMERIC, evidence))
+    for number in re.findall(NUMERIC, sentence):
+        need(number in source_numbers, "daily_quantity_or_date_unsupported")
+
+
+def check_names(name_text, evidence, daily, exempt=frozenset()):
+    """Exact proper-name/office/rank components must occur in the evidence."""
+    allowed = NAME_EXEMPT | {daily.label} | set(daily.publisher.split()) | set(exempt)
+    for token in re.findall(NAME_TOKEN, name_text):
+        if token not in allowed:
+            need(token in evidence, "daily_name_or_office_unsupported")
+
+
+def check_completion_and_modality(sentence, evidence):
+    for word in COMPLETION_WORDS:
+        if re.search(r"\b" + word + r"\b", sentence, re.I):
+            need(re.search(r"\b" + word + r"\b", evidence, re.I) is not None,
+                 "daily_completed_action_unsupported")
+            if re.search(MODALITY, evidence, re.I):
+                need(re.search(MODALITY, sentence, re.I) is not None,
+                     "daily_modality_or_contradiction_hold")
+
+
+def check_no_excerpt(sentence, source):
+    """No run of 12 consecutive casefolded \\w+ words of title plus body."""
+    words = re.findall(r"\w+", sentence.casefold())
+    source_words = " " + " ".join(re.findall(r"\w+", source.casefold())) + " "
+    need(all(" " + " ".join(words[i:i+12]) + " " not in source_words
+             for i in range(max(0, len(words) - 11))), "daily_original_excerpt_prohibited")
+
+
+def check_no_original_sentence(sentence, body):
+    """No whole original body sentence of 6 or more words."""
+    normalized = " " + " ".join(re.findall(r"\w+", sentence.casefold())) + " "
+    for original_sentence in re.split(r"(?<=[.!?])\s+", body):
+        original_words = re.findall(r"\w+", original_sentence.casefold())
+        if len(original_words) >= 6:
+            need(" " + " ".join(original_words) + " " not in normalized,
+                 "daily_original_sentence_prohibited")
+
+
+def check_categories_and_provenance(reading, daily, profile, source):
     cats, flagged = reading.get("categories"), reading.get("is_significant")
     need(type(cats) is list and cats and all(c in profile.categories for c in cats)
          and type(flagged) is bool and (not flagged or
@@ -283,6 +338,49 @@ def english_official_quality(record, reading):
     need(type(reading.get("model_id")) is str and bool(reading["model_id"])
          and reading.get("prompt_version") in daily.prompt_versions,
          "daily_model_provenance_incomplete")
+
+
+def english_official_quality(record, reading):
+    """Conservative exact-fact checks; no model confidence is accepted as proof.
+
+    These checks cannot certify arbitrary paraphrase semantics. Each sentence
+    must carry a verbatim evidence span; novel numerical/name/rank tokens and
+    unsupported completion language hold. Evidence spans stay private.
+    """
+    daily = source_for(record["source_family"])
+    profile = profile_for_source(daily.family)
+    summary, facts = check_summary_and_facts(reading)
+    source = record["title"] + "\n" + record["body"]
+    flagged = reading.get("is_significant")
+    flag_reason = reading.get("significance_reasoning") if flagged else ""
+    check_explanation_word_limit(summary, flag_reason)
+    checked_facts = list(facts)
+    if flagged:
+        checked_facts.append({"sentence": reading.get("significance_reasoning"),
+                              "evidence": reading.get("flag_evidence")})
+    for fact in checked_facts:
+        need(type(fact) is dict and set(fact) == {"sentence", "evidence"},
+             "daily_evidence_invalid")
+        sentence, evidence = fact["sentence"], fact["evidence"]
+        need(type(sentence) is str, "daily_evidence_not_in_original")
+        check_evidence_span(evidence, source)
+        check_attribution(sentence, daily)
+        check_numbers(sentence, evidence)
+        name_text = sentence
+        # AFP sometimes prints a place in all caps at the start of a dateline.
+        # Normalize only the exact place span, keeping the surrounding name check.
+        if daily.family == "ph_afp_articles":
+            dateline = re.match(r"[A-Z]+(?: [A-Z]+)+(?=,)", evidence)
+            if dateline:
+                place = re.escape(dateline.group().title())
+                name_text = re.sub(r"(?<![\w'-])" + place + r"(?![\w'-])",
+                                   dateline.group(), name_text)
+        check_names(name_text, evidence, daily)
+        check_completion_and_modality(sentence, evidence)
+        # No copied sentence or long excerpt in the output, even with attribution.
+        check_no_excerpt(sentence, source)
+        check_no_original_sentence(sentence, record["body"])
+    check_categories_and_provenance(reading, daily, profile, source)
     return digest({"source": record["content_sha256"], "facts": facts, "version": "ph-quality-v1"})
 
 
@@ -342,6 +440,10 @@ def process(records, state, *, family, policy, analyzer_factory=None, reading_ob
     result = json.loads(json.dumps(state))
     used, analyzer, budget, exhausted = 0, None, None, False
     present = {family + ":" + r["source_identity"] for r in records}
+    if source.first_attempts_first:
+        # Stable sort: never-attempted entries first, input order within groups.
+        records = sorted(records, key=lambda r: bool(
+            result.get(family + ":" + r["source_identity"], {}).get("attempts")))
     for key, entry in result.items():
         if key.startswith(family + ":") and key not in present:
             entry.update(status="held", reason="source_missing_or_metadata_changed")
@@ -377,6 +479,16 @@ def process(records, state, *, family, policy, analyzer_factory=None, reading_ob
         if prior.get("version") not in (None, version):
             result[key] = {**prior, "status": "held", "reason": "source_version_changed"}
             continue
+        pause = prior.get("pause")
+        if (prior.get("status") == "paused" and type(pause) is dict
+                and pause.get("kind") == "deterministic"
+                and (pause.get("prompt_version"), pause.get("quality_version"))
+                != (emitted_prompt_version(family), source.quality_version)):
+            # A repeated identical claim failure paused the item without a
+            # model call. A new prompt or verifier version is a changed input:
+            # it resumes, keeping every attempt already counted.
+            prior = {k: v for k, v in prior.items() if k not in (
+                "status", "reason", "pause", "failure_signature", "claim_holds", "quality_hold")}
         if prior.get("status") == "complete" and p["private_model_processing"]:
             prior["output"]["policy_sha256"] = policy_binding(p)
         if prior.get("status") in ("complete", "not_selected", "paused", "held", "terminal"):
@@ -427,8 +539,13 @@ def process(records, state, *, family, policy, analyzer_factory=None, reading_ob
             if reading and reading.get("passed_relevance") is False:
                 entry.update(status="not_selected")
                 continue
+            if type(reading) is dict and "claims" in reading:
+                # Claim-grounded contract: deterministic verification and
+                # selection; the family's quality check re-verifies the result.
+                from processing.claim_grounding import select
+                reading = select(r, reading)
             quality = quality_check(r, reading)
-            entry.update(status="complete", output={
+            output = {
                 **{k: r[k] for k in PUBLIC_FIELDS[:7]},
                 "summary": reading["summary_english"], "categories": reading["categories"],
                 "model_flagged": reading["is_significant"],
@@ -436,7 +553,19 @@ def process(records, state, *, family, policy, analyzer_factory=None, reading_ob
                 "flag_reason": reading.get("significance_reasoning") if reading["is_significant"] else None,
                 "model_id": reading["model_id"], "prompt_version": reading["prompt_version"],
                 "quality_sha256": quality, "policy_sha256": policy_binding(p),
-            })
+            }
+            # For a family that opts in, its public attribution check is applied
+            # before signing. Public admission runs the same check
+            # (validate_output). An output it would hold for attribution is then
+            # a QA failure, not signed "complete" here, where it would use the
+            # item's completion and never publish. A model flag stays a public
+            # editorial disposition: it completes here and admission holds it.
+            if source.output_check_before_signing:
+                attribution_hold = source.output_hold(dict(output, model_flagged=False,
+                                                           flag_reason=None))
+                if attribution_hold:
+                    raise IntakeHold(attribution_hold)
+            entry.update(status="complete", output=output)
         except FatalAPIError:
             entry.update(status="pending", reason="account_blocked")
             break
@@ -453,6 +582,20 @@ def process(records, state, *, family, policy, analyzer_factory=None, reading_ob
                          reason="analysis_or_quality_failed")
             if isinstance(exc, IntakeHold):
                 entry["quality_hold"] = str(exc)  # fixed diagnostic, never source text
+            if isinstance(exc, ClaimHold):
+                # Fixed per-claim codes only. The same codes under the same
+                # prompt and verifier versions twice in a row cannot change on
+                # a third paid call: pause without one. The attempt counts.
+                entry["claim_holds"] = exc.claim_holds
+                signature = digest({"prompt_version": exc.prompt_version,
+                                    "quality_version": source.quality_version,
+                                    "codes": sorted(h["code"] for h in exc.claim_holds)})
+                if prior.get("failure_signature") == signature and entry["status"] == "retriable":
+                    entry.update(status="paused", reason="deterministic_failure_repeated",
+                                 pause={"kind": "deterministic",
+                                        "prompt_version": exc.prompt_version,
+                                        "quality_version": source.quality_version})
+                entry["failure_signature"] = signature
     usage_record = None
     if analyzer is not None:
         from analysis.usage import build_run_record
@@ -469,7 +612,13 @@ def process(records, state, *, family, policy, analyzer_factory=None, reading_ob
     return result, usage_record or []
 
 
-def sign_outputs(state, *, family, policy, key, selected_record=None):
+def sign_outputs(state, *, family, policy, key, selected_record=None, collection=None,
+                 verified_records=()):
+    """Sign the family's outputs. ``collection=None`` emits the exact /1 packet
+    and MAC; a facts dict emits /2 with that block, MACed under DOMAIN_V2. A
+    block that fails validation is replaced by a not-attested one, never
+    dropped or signed as given. A packet with eligible optional title and text
+    components uses /3 with a separate MAC domain."""
     p = policy["sources"][family]
     need(p["private_model_processing"] and p["public_machine_explanation"]
          and p["unattended_release"], "daily_output_rights_held")
@@ -504,13 +653,30 @@ def sign_outputs(state, *, family, policy, key, selected_record=None):
                     "metadata_version_sha256", "content_sha256", "capture_sha256")
         need(all(out.get(k) == selected_record.get(k) for out in outputs for k in expected),
              "daily_singapore_pilot_version_mismatch")
-    packet = {"schema": "ipr-shared-daily-machine-output/1", "family": family,
+    packet = {"schema": SCHEMA_V1, "family": family,
               "source_repository": PRIVATE_REPO, "source_ref": REFS[family],
               "processor_commit": git(ROOT, "rev-parse", "HEAD").decode().strip(), "records": outputs,
               "held": held}
+    domain = DOMAIN
+    if collection is not None:
+        from core.collection import attempts
+        facts = attempts.validate(collection)
+        if facts is None or facts["family"] != family:
+            commit = collection.get("custody_commit") if isinstance(collection, dict) else None
+            facts = attempts.unattested(
+                family, commit if isinstance(commit, str) and COMMIT.fullmatch(commit)
+                else "0" * 40, "collection_attestation_invalid")
+        packet["schema"], packet["collection"], domain = SCHEMA_V2, facts, DOMAIN_V2
+    if family == daily_record_originals.AFP and collection is not None and verified_records:
+        publishable = {out["source_identity"] for out in outputs}
+        originals = daily_record_originals.project(
+            (r for r in verified_records if r["source_identity"] in publishable),
+            state, family, daily_record_originals.load_pins())
+        if originals:
+            packet["schema"], packet["originals"], domain = SCHEMA_V3, originals, DOMAIN_V3
     raw = canonical(packet)
     need(len(raw) <= 512000, "daily_envelope_too_large")
-    return {"packet": packet, "mac": hmac.new(key.encode(), DOMAIN + raw, hashlib.sha256).hexdigest()}
+    return {"packet": packet, "mac": hmac.new(key.encode(), domain + raw, hashlib.sha256).hexdigest()}
 
 
 def admit(conn, envelope, *, family, policy, key):
@@ -521,18 +687,29 @@ def admit(conn, envelope, *, family, policy, key):
     packet = envelope["packet"]
     need(type(packet) is dict, "daily_envelope_invalid")
     raw = canonical(packet)
+    schema = packet.get("schema")
+    need(type(schema) is str and schema in PACKET_DOMAINS, "daily_envelope_source_mismatch")
+    domain = PACKET_DOMAINS[schema]
     need(len(raw) <= 512000 and type(envelope["mac"]) is str
-         and hmac.compare_digest(hmac.new(key.encode(), DOMAIN + raw, hashlib.sha256).hexdigest(),
+         and hmac.compare_digest(hmac.new(key.encode(), domain + raw, hashlib.sha256).hexdigest(),
                                  envelope["mac"]), "daily_envelope_mac_invalid")
     p = policy["sources"][family]
     need(p["private_model_processing"] and p["public_machine_explanation"] and p["unattended_release"],
          "daily_output_rights_held")
-    need(set(packet) == {"schema", "family", "source_repository", "source_ref", "processor_commit", "records", "held"}
-         and packet["schema"] == "ipr-shared-daily-machine-output/1"
-         and packet["family"] == family and packet["source_repository"] == PRIVATE_REPO
+    # The `collection` block is deliberately not read here: admission of the
+    # records never depends on it. See collection_facts().
+    need(set(packet) == PACKET_FIELDS[schema] and packet["family"] == family and packet["source_repository"] == PRIVATE_REPO
          and packet["source_ref"] == REFS[family] and type(packet["records"]) is list
          and type(packet["held"]) is list and all(type(s) is str for s in packet["held"]),
          "daily_envelope_source_mismatch")
+    if schema == SCHEMA_V3:
+        originals = packet["originals"]
+        need(family == daily_record_originals.AFP and type(originals) is list
+             and 0 < len(originals) <= len(packet["records"])
+             and daily_record_originals.is_already_applied(conn),
+             "daily_original_components_invalid")
+    else:
+        originals = ()
     if attended_only(family):
         # A one-item pilot is limited at public admission too. The MAC alone
         # authenticates the signer, but cannot compensate for an old multi-row
@@ -548,6 +725,8 @@ def admit(conn, envelope, *, family, policy, key):
     from migrations.versions.m0015_daily_machine_records import is_already_applied
     need(is_already_applied(conn) and source.admission_ready(conn), "daily_migration_required")
     accepted, held = 0, []
+    accepted_identities = set()
+    originals_admitted = 0
     with conn:
         for ident in packet["held"]:
             conn.execute("UPDATE daily_machine_records SET publication_state='held' "
@@ -565,6 +744,7 @@ def admit(conn, envelope, *, family, policy, key):
                     (family, r.get("source_identity") if type(r) is dict else None,
                      r.get("prompt_version") if type(r) is dict else None)).fetchone()
                 validate_output(r, family, p, released=stored is not None)
+                need(r["source_identity"] not in packet["held"], "daily_output_also_held")
                 if source.parent:
                     link = source.parent_link(conn, r["source_identity"])
                     need(link is not None and link["metadata_version_sha256"] == r["metadata_version_sha256"]
@@ -586,14 +766,61 @@ def admit(conn, envelope, *, family, policy, key):
                         conn.execute("UPDATE daily_machine_records SET policy_sha256=? "
                                      "WHERE source_family=? AND source_identity=?",
                                      (r["policy_sha256"], family, r["source_identity"]))
+                    accepted_identities.add(r["source_identity"])
                     continue
                 values = [canonical(r[k]).decode() if k == "categories" else r[k] for k in PUBLIC_FIELDS]
                 columns = ["categories_json" if k == "categories" else k for k in PUBLIC_FIELDS]
                 conn.execute("INSERT INTO daily_machine_records (" + ",".join(columns) + ") VALUES (" + ",".join("?" for _ in values) + ")", values)
                 accepted += 1
+                accepted_identities.add(r["source_identity"])
             except IntakeHold as exc:
                 held.append(str(exc))
-    return {"admitted": accepted, "holds": held}
+        if family == daily_record_originals.AFP:
+            pins = daily_record_originals.load_pins()
+            daily_record_originals.prune(conn, pins)
+            for component in originals:
+                identity = component.get("source_identity") if type(component) is dict else None
+                if (type(identity) is not str or identity not in accepted_identities
+                        or component.get("source_family") != family):
+                    held.append("daily_original_parent_unaccepted")
+                    continue
+                disposition = daily_record_originals.store(conn, component, pins)
+                if disposition == "held":
+                    held.append("daily_original_version_or_policy_held")
+                elif disposition == "inserted":
+                    originals_admitted += 1
+    # Signed paused holds are applied above as withdrawals only. Report which
+    # of them are not currently released (identities only), so the receipt
+    # does not silently drop them. Status semantics are unchanged.
+    still_held = []
+    for ident in sorted(set(packet["held"])):
+        if conn.execute("SELECT 1 FROM daily_machine_records WHERE source_family=? "
+                        "AND source_identity=? AND publication_state='released'",
+                        (family, ident)).fetchone() is None:
+            still_held.append(ident)
+    result = {"admitted": accepted, "holds": held}
+    if still_held:
+        # Present only when non-empty, so the receipt shape is otherwise unchanged.
+        result["signed_held"] = still_held
+    if originals:
+        result["originals_admitted"] = originals_admitted
+    return result
+
+
+def collection_facts(packet) -> Optional[dict]:
+    """The packet's validated collection facts, from an already admitted packet.
+
+    None for a /1 packet (no facts). For /2 or /3, the validated block, or a
+    not-attested marker when the signed block is malformed: a defect in the
+    attestation never blocks the records, it is reported instead.
+    """
+    if not (isinstance(packet, dict) and packet.get("schema") in (SCHEMA_V2, SCHEMA_V3)):
+        return None
+    from core.collection import attempts
+    facts = attempts.validate(packet.get("collection"))
+    if facts is None or facts["family"] != packet.get("family"):
+        return {"attested": False, "reason": "collection_attestation_invalid"}
+    return facts
 
 
 def _is_ancestor(repo, older, newer):

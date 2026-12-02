@@ -1,5 +1,836 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-01 — Engineering: founder direction of 1 December executed
+
+**Context.** The founder's 1 December message approved:
+- merging #909 and resuming eligible Korea owner drafts within the
+  existing caps;
+- validated footer extraction for oversized Korea documents;
+- health reporting that separates verified upstream silence from
+  collection, processing and publication failures;
+- engineering discretion over internal constraints;
+- retiring genuinely redundant workflows;
+- resolving the China, Japan MOD and DAPA source-use questions.
+
+Engineering merged the work under that direction and the standing
+engineering authority in `AGENTS.md` (12 November, expanded 1 December). Each merge was a squash pinned to its reviewed head with green
+CI, and the PR records the head and production effect. The post-merge
+validator passes with the 10 governed warnings.
+
+**Decisions.**
+- **Korea owner drafts (#909, e2db4330e6).**
+  - A held item no longer blocks the queue.
+  - First live run 46713789037: 2 private drafts delivered (156786043,
+    156786154), 8 oversized items held, 0 public writes. Receipts are in
+    51925b1da5.
+- **Korea receipt race (#1141, fcbc55dab0).**
+  - The receipt commit rebases over unrelated main advances, up to 3
+    attempts.
+  - It never force-pushes, and it still refuses when the receipts ledger
+    changed upstream.
+  - Live run 46743082673: 2 drafts delivered (156786296, 156786306),
+    8 held, 0 public writes. Receipts are in 3b9747419f.
+- **Korea footer extraction (#1140, 23a24bcce7; rule
+  `kr-mnd-contact-block/1`).**
+  - Only a ministry contact block that the grammar validates is withheld
+    from model input. Each removed line is re-inserted with fixed
+    placeholder text.
+  - The owner email discloses the removed line range and its SHA-256.
+  - MAX_TEXT, MAX_PARA, MAX_DRAFTS and max_tokens are unchanged.
+  - Live run 46746723186 delivered 156785987 (footer-rescued; a 134-line
+    contact block) and 156786587. 0 public writes. Receipts are in
+    c9fc7a3080.
+  - The budget hold fell from 8 items to 3: 156790541, 156791187 and
+    156791430, as predicted offline. 156787548, 156787800, 156789950 and
+    156790578 are no longer budget-held and wait for later runs under
+    MAX_DRAFTS=2.
+- **Source health classes (#1131, df40e145c6).**
+  - Every unhealthy source names its failed stage: collection, processing
+    or publication.
+  - "Quiet" requires listing evidence. A settled bridge never qualifies.
+  - `config/source_health_acceptances.json` records the NSC
+    `access_challenged` gap under the narrowest reading:
+    - It covers only a gap that was already open on 1 December (the last
+      healthy run is strictly earlier than `accepted_on`).
+    - A later episode fails the gate until a new acceptance is recorded.
+    - A malformed file accepts nothing.
+- **China source use (#1135, b8e7521d6b; determination
+  `docs/engineering/CHINA_SOURCE_USE_DETERMINATION_2026-12.md`).**
+  - For `mod_china`, `pla_daily` and `xinhua_mil` rows first stored on or
+    after 2026-12-02 00:00 UTC, the stored body is withheld from public
+    pages, because these publishers post explicit restriction notices.
+  - Metadata, links and machine explanations are unaffected.
+  - It is render-time only and reversible through one constant. The site
+    rendered byte-identical at merge.
+  - Extending it to existing rows remains a founder decision.
+- **Japan MOD (#1132, 23533edfdf;
+  `docs/engineering/JAPAN_MOD_SOURCE_USE_RESOLUTION_2026-12.md`).**
+  - #996's offline PDF text-rights bridge is recovered, unwired.
+  - `pypdf>=6.20.0` is pinned, because replay of the archived 2026-10-23
+    capture fails closed below 6.20.
+  - The MOD terms pages return 403 to automated clients, and nothing
+    bypasses that.
+  - Japan MOD stays links-only until the founder adopts a human-attested
+    policy capture.
+- **DAPA (#1134, c5c9bc1f00; private #59, 881b88456e).**
+  - A whitespace-only headline difference now counts as a match.
+  - A rollback switch and the private shared-daily wiring are added.
+  - Both are inert: every DAPA policy flag and `KR_DAPA_DAILY_ENABLED`
+    stay off.
+  - An offline evaluation gives 6 candidates.
+- **Vietnam processing (#1133, 49b2b6156e).** This change lets previously
+  held content publish, so it follows the held-content clause:
+  - **Narrowed check.** VPCP `document_implementation_claim` treats only an
+    allow-list of pending phrasings as pending:
+    - modal "be";
+    - is/are/due/set/scheduled/expected/required/planned "to be";
+    - "with <Named Body> to be <term> before/by/within/until <date>".
+
+    Every other phrasing holds.
+  - **False-hold evidence.** vpcp-vi:220361 held in private run
+    46099185588-1 on "to be completed first, before" a date. It is the only
+    ledger item held at that check.
+  - **Real claims still hold.** Thirty real implementation and declarative
+    claims are pinned as hold tests.
+  - **No resets.** No ledger entry, attempt count or spending record was
+    reset. The retained-draft second pass is reserved through the real
+    spend guard and counts against the per-run cap.
+  - **Bridge guard.** A recovery item whose projection is stale settles as
+    `E_RECOVERY_PROJECTION_STALE` instead of being re-analysed.
+  - **Prompt bumps.** New attempts use VPCP v6 and MPS v3. The checks are
+    unchanged.
+- **China cross-run duplicates (#1137, 2b5e5d7dc8).**
+  - An unanalyzed short stub is dequeued after a fuller copy from the
+    *same* authority tier is stored. No row is deleted.
+  - Catch-up-only items keep rule-1 blocking and the retirement floor.
+- **JCG claim grounding (#1139, 47ed31a9f3).**
+  - `jp_jcg_press_en` moves to `jp-jcg-analysis-v4` under `ipr-claims-v2`,
+    mirroring #1122.
+  - Every check that `english_official_quality` calls also runs per claim.
+  - v1–v3 readings stay admissible.
+  - jcg-en:9519 stays paused at its attempt ceiling; nothing was reset.
+- **Budgets and hygiene (#1136, 40fcdf5e0c).**
+  - The Philippines desk lists 40 links, taking the route from 95.2% to
+    89.2% of its cap.
+  - The delivery-gate cap for archive and index JS is 12 KB.
+  - The orphan `DEFAULT_DESK` constant is removed.
+- **Workflow retirement (#1138, 22ec4a07c4; private #60, 5fc608a403).**
+  Three unused or completed workflows are retired:
+  - `us_shadow.yml`: last ran on 7 October; it hit robots.txt failures and
+    the DVIDS egress pause.
+  - `vietnam_shadow.yml`: never ran.
+  - private `korea_dapa_historical_owner_handoff.yml`: a one-shot handoff
+    that completed on 18 October.
+
+  Editorial, backup, break-glass and recovery workflows are kept:
+  `weekly_briefs_editorial_handoff`, `deploy_output_only`,
+  `jcg_september_historical_backfill`, `vietnam_ministry_shadow` and
+  private `china_active_corpus_private_backup`.
+- **Recovered outstanding work.**
+  - #1143 (3612652d2b) recovers #1058 (see the next entry).
+  - #1142 (ad86282627) recovers #993. The Sunday Briefs writer validates
+    against the requested shape, not the shape the model returned. Forged,
+    mistyped and extra top-level fields are refused on the production
+    article-first path.
+  - #1145 (0767a0a905) recovers #736 and #940. The copy is made truthful;
+    no status, activation or data changed.
+    - The U.S. desk names only the link families that have rows, and says
+      no U.S. military or command source is collected.
+    - It discloses that USCC text is collected privately and not
+      republished.
+    - It states PACOM is a fixed reference list with no originals.
+    - The Japan and Indonesia registry copy reflects the JCG and Indonesia
+      links and explanations that are already admitted.
+- **Owner decision of 3 November, recorded here.**
+  - Vietnam MPS recovery projection mps-vi:1792026540 (content_sha256
+    020b852f…530ecd, recovered in run 41578652903-1) is never released.
+    The recorded reason is "unsupported location and two softened
+    attributions".
+  - Its private output, ledger entry and $0.021025 recovery cost stay
+    preserved.
+  - Only 1791803388, 1791881212 and 1791960707 are proposed for release
+    (draft #1130 for founder merge; private packet #58).
+
+**Superseded PRs closed** (branches kept; each closing comment names what
+supersedes it):
+- Public: #996 and #997 (into #1132); #971 (into #1130); #978 (into
+  #1135); #1058 and #1056 (into #1143); #993 (into #1142); #736 and #940 (into
+  #1145);
+  #976, #970, #961, #1013, #966, #907, #838, #989, #1009, #201, #225, #148,
+  #146, #192, #746, #741, #932, #967, #990, #977, #1016, #1012, #712, #710,
+  #689, #672, #895, #892, #643 and #606.
+- Private: #31.
+
+**Not changed.**
+- No ledger, attempt or spending record was reset.
+- No source, model lane, var or public scope was activated.
+- No cap or word limit was raised.
+- No held output was released.
+
+## 2026-12-01 — Archive search reaches published material from the homepage and from an empty scope
+
+This supersedes items 4 and 5 of the 2026-11-13 reader-polish entry. It was
+recovered from #1058 in #1143 (3612652d2b). Every address, default and index
+is unchanged.
+
+1. **Home search** submits `scope=published` with the same title-contains
+   `q`. That scope holds:
+   - every preserved record;
+   - Briefs and Dossiers;
+   - published originals and translations;
+   - machine explanations;
+   - official-page links;
+   - the sources that Briefs cite.
+
+   The caption says so without claiming the list is complete. The figure
+   shown is still the preserved-record count; cited material is not added
+   to it.
+2. **Empty state.** When the current scope has no match but All published
+   material does, the finder offers "Search all published material
+   (N matching)".
+   - The offer keeps the query, records the scope in the address and is
+     announced in the live region.
+   - When nothing matches anywhere, it offers only to clear the search and
+     filters, keeping the scope.
+   - Focus returns to the search box either way.
+3. **Not changed.** These stay as they were:
+   - the Archive default (`scope=focus`);
+   - title and keyword matching, and sort order;
+   - publisher, source-type, hold and citation display.
+
+   The archive bundle's 10,000- and 9,500-byte build budgets were not
+   raised.
+
+## 2026-12-01 — Founder: engineering governance rationalized; standing engineering authority
+
+**Authority.** The founder's chat directive of 1 December 2026 authorizes
+rationalizing IPR's internal engineering governance. That includes amending
+`AGENTS.md`, `CLAUDE.md`, this log, engineering standards, CI contracts and
+historical owner-imposed technical constraints, and merging and releasing
+qualified changes without another routine approval.
+
+**Decisions.**
+- **One standing engineering authority.** The new section in `AGENTS.md`
+  replaces the 9/11 November narrow merge delegation and the 12 November
+  eight-desk delegation. It covers internal technical limits, workflows, CI
+  contracts and the engineering-governance text itself.
+- **What stays binding.** These are not delegated:
+  - publisher restrictions and source rights;
+  - legal obligations;
+  - private-evidence integrity;
+  - factual accuracy;
+  - spending ceilings;
+  - first activations;
+  - external contact;
+  - human editorial approval;
+  - destructive actions.
+- **The 4,300–4,500 China retirement range is retired as a live
+  constraint.** It was a parameter of the retirement executed on
+  16 October 2026 (ee6ca4aaad). That retirement left 4,400 tombstones in
+  `retired_article_urls`: pla_daily 3,883, china_mil_online 391 and
+  global_times_mil 126, under one selection SHA-256. Any future retirement is
+  a new decision with its own parameters.
+- **ID-level custody replaces frozen counts.** The dated source-trail and
+  Brief-claim audits load the exact 5,230 baseline record IDs from the pinned
+  14 October index fixture (blob `fa94525320`). Every baseline ID must be
+  live, or tombstoned after the baseline date, so corpus growth cannot mask
+  the loss of a baseline record. Each docket baseline is left unchanged. A
+  missing ID fails and is named, and so does a retired ID reappearing in the
+  live corpus.
+  - On 1 December, 842 baseline records were live and 4,388 were tombstoned,
+    so none is missing. 1,688 records have been added since.
+  - The other 12 of the 4,400 tombstones are records collected after the
+    baseline, so they do not count toward it.
+- **Code qualification is separate from historical reconciliation.** Four
+  read-only PR-path workflows for completed October operations were retired:
+  - `china_editorial_batch01.yml`;
+  - `china_curation_review_ledger.yml`;
+  - `china_retirement_full_preflight.yml`;
+  - `china_active_retirement.yml`.
+
+  They failed on any PR that touched them only because the corpus had been
+  legitimately retired. Their scripts and tests remain.
+- **Other frozen one-off gates.**
+  - `vietnam_sunday_roster_attestation.yml` re-attested the 10 October
+    Sunday packet against the live MPS shadow branch, which has since moved
+    on. That proof was completed in October and is recorded in its doc. The
+    workflow is retired. Its synthetic tests still run in two regional
+    workflows, and the script remains for manual use.
+  - The stored LLM capacity audit assumed one run per date. The tracked
+    history legitimately holds 65 run receipts on 53 dates, from recovery
+    Dailies and retries. Each receipt is now keyed by date and recording
+    time. An exact duplicate receipt is still refused.
+- **No. 17 source photograph withdrawn from output.** The 18 November
+  regeneration copied the unaltered Trident Resolve photograph into
+  `output/assets/editorial/`. That contradicts the 12 October owner decision
+  that it is not shipped, and the Briefs release contract caught it. No page
+  referenced it. `site/render.py` now refuses to carry it forward, and the
+  canonical render removed it. The same render also brought the Philippines
+  desk page up to its governed 40-link list (#1136).
+- **Risk-proportionate verification** replaces exhaustive review rituals:
+  - focused tests;
+  - required CI on the exact final head;
+  - for production-reaching changes, the validator, last-good-site
+    protection and HTTPS readback.
+
+**Evidence, not reconciliation by assertion.**
+- Every ID cited by the four China dockets is either live or tombstoned;
+  none is missing.
+- Batch 01's Record 2180 was tombstoned on 16 October, and its page is
+  no longer generated.
+- No docket, ledger, attempt or spending record was edited or reset.
+- No output was hand-edited.
+
+**Not changed.** No source, model lane or public scope was activated. No
+spending ceiling, rights limit or factual check was changed.
+
+## 2026-12-01 — Engineering: eight-desk mandate, delegated merges and month rule
+
+**Context.** This follows the founder mandate of 30 November ("Complete the
+Eight Desks"). Engineering merged under the standing 12 November delegation.
+Reserved items are consolidated, with recommendations, in #673.
+
+**Decisions.**
+- **Claim grounding (#1122).** No model-supplied field may exempt a month.
+  Every bare month that the date grammar parses in a claim sentence is
+  compared with the verified date.
+  - Round 7 exempted a month inside a model-supplied name. A reviewer showed
+    a model could exploit that, so round 8 deleted the exemption.
+  - The accepted cost is a false hold for a genuine month-word name (for
+    example "Ms May Lim") in a claim dated another month.
+  - Relative dates are held, not resolved.
+  - Every factual check stays at least as strict as `ph-quality-v1` and
+    eed85585dc.
+- **China catch-up (#1119).**
+  - After a missed day, the legacy collectors widen to a bounded window.
+  - Catch-up-only items are deduplicated against stored and retired items.
+  - The retirement floor fails closed: an unreadable ledger holds every
+    catch-up-only item.
+  - The retired-URL ledger is never written.
+- **Recovery Dailies.** When the once-a-day guard has already recorded the
+  NY day, a manual dispatch on main is the only way to admit newly
+  released custody that day. It uses the existing workflow and caps.
+
+**Not changed.**
+- No ledger, attempt or spending record was reset.
+- No source, model lane or public scope was activated.
+- No limit was raised.
+- No held output was released.
+- No policy file was edited.
+
+Details and run evidence are in `docs/desks/MIGRATION.md` under "Eight-desk
+completion mandate — 1 December 2026".
+
+## 2026-11-22 — Founder: Global Times custody in the private evidence repo (action D)
+
+**Decision.** On 22 November 2026 the founder chose action D for
+`global_times_mil`: collection and custody of Global Times pages move to the
+private evidence repository, and the public Daily stops requesting the
+publisher. The public side only replays what the private collector signed.
+This entry records the public half; the private collector is a separate change.
+
+**Design.**
+- Private `core.collection.global_times_handoff collect` (cron `'17 1 * * *'`,
+  window [target-2, target]) runs the unchanged scraper and records every
+  observation in `capture_versions`, append-only and ordered by `version_seq`:
+  a new version whenever `(capture_sha256, text_held)` differs from the
+  article's latest one. It keeps the exact wire bytes as
+  `captures/<sha>.bin`. A held page (`text_held`, another agency's byline) keeps
+  no bytes and a blank body.
+- Every attempt writes an `ipr-collection-attempts/1` ledger, initialised as a
+  failure, plus an exit receipt. The private `IPR_CHINA_SOURCE_USE_HOLD`
+  governs collection. It must be exactly `true` (hold) or `false` (allow).
+  A private hold or invalid setting makes no publisher request. The public
+  variable of the same name independently governs public admission.
+- `verify` checks the fresh clone's hashes and append-only history. `sign` builds the envelope
+  from that clone only: the latest version per article fetched in the last
+  3 days, with HMAC key `DAILY_GLOBAL_TIMES_MIL_KEY`, at most 512,000 bytes.
+  The running parser must reproduce each candidate from verified bytes.
+  Parser mismatches and holds without bytes are excluded and counted. It
+  is published as `global_times_mil.captures.json` on
+  `state/global-times-captures`.
+- Public: the fetch step copies the envelope only when
+  `CN_GLOBAL_TIMES_HANDOFF_ENABLED` is exactly `true`.
+  `adapters.global_times_handoff` authenticates it, imports no network
+  library, and yields the legacy `parse_article` dicts. Source-run receipts
+  bind replay to the signed envelope digest and custody commit, which identify
+  the exact capture even when distinct HTML versions normalize identically.
+- An absent, unauthenticated, unattested, failed or stale envelope fails the
+  source closed with a named status. Stale means the slot plus 14 hours has
+  passed.
+- A held row's `content_hash` folds in its URL, so two held pages with one
+  headline are not reposts of each other. No existing hash changes: the old
+  scraper never set `text_held` on a stored row.
+
+**Unchanged.** Every spend cap, word or character limit, rights flag, factual
+check, model and retry ceiling is unchanged. `IPR_CHINA_SOURCE_USE_HOLD` still
+skips the source before its adapter is built, and `insert_article` still
+asserts it. URL dedup, content-hash dedup and the id allocator are unchanged,
+so existing record ids and Record URLs are unchanged. A canonical URL must
+match `https://www.globaltimes.cn/page/YYYYMM/<id>.shtml` exactly and is
+refused, never rewritten. The public database gains no custody table, migration
+or write path.
+
+**Release and rollback order.** This public PR merges first. Until the private
+collector is live and the variable is `true`, the Daily records
+`global_times_mil` as `listing_failure` `gt_handoff_not_delivered`, which
+degrades it exactly as an unreachable listing did. Rollback order:
+1. Turn off `CN_GLOBAL_TIMES_PRIVATE_COLLECTION_ENABLED` in the private
+   repository, stop dispatches and wait for any in-flight collection to finish.
+2. Revert the public manifest `adapter` through the reviewed PR path to
+   `scraper.sources.global_times_mil:GlobalTimesMilScraper`.
+3. Unset the public `CN_GLOBAL_TIMES_HANDOFF_ENABLED`.
+
+Legacy collection keeps reporting the parser's hold reasons. Recovery reports
+the matched version's hold even when an unheld version references the same
+bytes. Preserve private custody and attempt history throughout rollback.
+
+## 2026-11-22 — Founder: USCC press releases first activation approved
+
+**Authority.** On 22 November 2026 the founder approved, in chat, "USCC first
+activation of us_uscc_press_en: policy flags, owner decision,
+US_USCC_LINKS_ENABLED, key and desk registration". It builds on the founder
+decisions of 3, 4 and 7 November already quoted in
+`config/philippines_daily_policy.json` (`owner_decision` for
+`us_uscc_press_en`) and on the shared-Daily path recorded on 14 November.
+
+**Ceilings (unchanged).** USD 0.35 estimated per run; 1 record per run; 16,000
+input characters; 5 attempts per version (the existing retry budget);
+independently worded, USCC-attributed machine explanations of at most 90 words.
+Exclusions, factual checks and rights limits are unchanged, including the
+individually held identities and the six-check qualifier.
+
+**What this change does.**
+- Sets `private_model_processing`, `public_machine_explanation` and
+  `unattended_release` to true for `us_uscc_press_en` and appends this decision
+  to its `owner_decision`; the earlier text stays as history and its activation
+  hold is superseded.
+- Registers the source in `desks/us-indopacific/manifest.json` (manual, English
+  release text, existing `us_uscc` institution) and sets `desk_registered=True`.
+  It does not declare a collection cadence. The private collector,
+  `uscc_private_first_collector.yml` `'35 11 * * *'`
+  (VSSpowerlifting/ipr-source-evidence-private#50, merge commit `37b4aa2`), writes
+  ledger results `success`/`hold` without `target_date`, `target_date_source` or
+  `health`. The shared reader cannot read that shape, so a declared cron would
+  report `collection_not_attested` on every Daily. USCC keeps signing `/1`
+  (no freshness verdict) until the collector writes the shared ledger schema.
+- Desk status is unchanged: `us-indopacific` stays `shadow`, inactive and
+  `access_blocked` in the registry.
+
+**What goes live, and behind which variable.** Nothing runs until the variables
+are set:
+- private collection by the private collector: `US_USCC_PRIVATE_COLLECTION_ENABLED`;
+- the signed official-link bridge: `US_USCC_LINKS_BRIDGE_ENABLED`;
+- private processing (model input and signed outputs): `US_USCC_DAILY_ENABLED`;
+- public admission of parent links and machine explanations:
+  `US_USCC_LINKS_ENABLED`.
+
+**Rollback.** Unset or set any of those variables to anything but `true`.
+`US_USCC_LINKS_ENABLED` withholds both public halves (links and machine
+explanations); the others stop collection, link signing and model use.
+
+**Not authorized.** No backfill of older releases; no PDFs, media, linked
+reports, testimony or attachments; no change to any ceiling, word limit,
+exclusion, factual check or rights limit; no second record per run. This entry
+does not itself set a variable, run a collector, spend, deploy or publish.
+
+## 2026-11-22 — Singapore MINDEF: attended-pilot gate removed; recurring processing begins
+
+**Authority.** Action B of the founder's 22 November approval (entry below):
+recurring unattended processing and release of eligible MINDEF-owned official
+releases inside the existing per-run limits. This change merges only after
+action A's single attended run has been signed.
+
+**Action A result (attended run, held).** Private run 44993720678
+(dispatch, 06:26Z) made exactly 2 model calls, estimated USD 0.013113
+(3,537 input and 392 output tokens). The other five family jobs made no
+model calls. State commit `093f8e7a86` (after `a00eaf7503`) changed only
+the MINDEF queue and envelope. `sg_mindef_releases:6nov26-nr2` is
+`retriable`, 3 of 5 attempts, hold `daily_quantity_or_date_unsupported`
+(reading file `6b65918e…`). The hold is genuine: one sentence carries a date
+that its cited passage does not contain. The date appears elsewhere in the
+original, but the check binds every number to the sentence's own passage, and
+prompt v5 already says so. No check, prompt or policy was changed. Nothing was
+admitted. MINDEF still has no live machine explanation, and its processing gate
+is not met. `SG_MINDEF_DAILY_ENABLED` was set back to `false` at 06:29:39Z.
+
+**Queue order after this change.** The private runner sorts eligible
+releases newest first, and only releases whose links are already admitted
+publicly are eligible. With one record per run, a newer unprocessed release
+takes the slot ahead of the 6 November retry. On the first recurring day, new
+links are admitted only by that evening's Daily. That day's processing will
+therefore very likely spend attempt 4 of 5 on `6nov26-nr2`, inside the
+existing caps.
+
+**What changed in this PR.**
+- `core/daily_sources.ATTENDED_PILOT_ENV` is empty. Scheduled and ordinary
+  runs now handle `sg_mindef_releases` under its policy ceilings: one record,
+  $0.35 estimated, 16,000 input characters, 90 words, five attempts per
+  version. The gate mechanism stays in place for any future pilot.
+- `sg_mindef_releases` declares its private collector cron, `10:37` UTC
+  (`singapore_mindef_private_first_collector.yml`, `37 10 * * *`). Its
+  envelopes therefore carry a signed collection block, and the family gets a
+  freshness verdict.
+- A private run that names one identity (an operator recovery dispatch) keeps
+  the per-identity ledger view. Without the pilot flag it would otherwise
+  hold every other MINDEF row as `source_missing_or_metadata_changed`.
+- Liveness: a shared-Daily family never writes `articles`. MINDEF's 102
+  article rows are the closed corpus of the pre-cutover public scraper (scraped
+  19 August to 29 October), so the family is judged on governed runs only.
+  It reads UNHEALTHY until its first healthy governed run, which is accurate:
+  nothing has been admitted since 29 October.
+- The policy object, `owner_decision` and prompt (`sg-analysis-v5`) are
+  byte-identical to the A change.
+
+**Runtime switches (private repository variables).**
+`SG_MINDEF_PRIVATE_COLLECTION_ENABLED`, `SG_MINDEF_LINKS_BRIDGE_ENABLED`,
+`SG_MINDEF_DAILY_ENABLED` and `SG_MINDEF_RECURRING_ENABLED`, plus the public
+`SG_MINDEF_LINKS_ENABLED`. Rollback, fastest first:
+1. `SG_MINDEF_RECURRING_ENABLED=false` stops model processing and spend.
+2. `SG_MINDEF_PRIVATE_COLLECTION_ENABLED=false` stops collection.
+3. The links variables stop new parents.
+
+**Not authorized here.** No backfill, no change to the excluded speech
+identities, and no ledger or attempt reset. Original text and media stay
+private.
+
+## 2026-11-22 — Founder: third attended Singapore MINDEF pilot and recurring release approved
+
+**Authority.** Founder chat reply of 22 November, "Approve all four", to the
+lead's list of four reserved actions. Two of them concern Singapore:
+
+- **A.** One attended processing run of `6nov26-nr2` on
+  `sg-relevance-v2+sg-analysis-v5`: at most one private dispatch, two model
+  calls and $0.35 estimated spend. The exclusions are unchanged.
+- **B.** Recurring unattended processing and release of eligible
+  MINDEF-owned official releases, inside the existing per-run limits: one
+  record, $0.35, 16,000 input characters and the 90-word explanation maximum.
+
+This supersedes the 11 November "pilot ended" entry and the 12 November
+"retry held; switches off" entry. It also supersedes the earlier
+instructions to return the switches to false after readback or a hold, and
+the earlier no-recurrence limit.
+
+**What changed in this PR.**
+- The three Singapore policy switches are true.
+- `owner_decision` records the approval.
+- Caps, exclusions, factual QA, retry history and the attempt ledger are
+  unchanged. The committed private ledger stands at two attempts, retriable at
+  `daily_explanation_word_limit`. The second attempt was recovered from run
+  43276741401 in private commit `1543be4`.
+- The attended-pilot gate in `core/daily_sources.py` still limits scheduled
+  runs to the named original. Lifting it is B's separate reviewed change.
+  "Revert" after A's run means the private run variable, not these policy
+  switches.
+
+**Two engineering fixes ship with A.**
+- **Private attribution check before signing (Singapore only).**
+  `processing/daily_intake.py` now applies the family's public attribution
+  check (`output_check`, the same one admission's `validate_output` applies)
+  before signing an output "complete", for a family that sets
+  `output_check_before_signing`. Only `sg_mindef_releases` sets it. An output that public admission would hold for attribution
+  becomes a retriable private QA hold and counts an attempt. Before this, it
+  would use the item's completion and never publish. A model flag stays a
+  public editorial disposition, as before.
+  - No check is loosened. The public Singapore check still requires
+    `MINDEF` and an unflagged output.
+  - No other family's private attempt behaviour changes.
+- **Liveness.** `scripts/check_source_liveness.py` now reports a family as
+  paused while the attended-pilot gate holds it, as well as when its policy
+  has recurring release off. With the switches on and the gate still in
+  place, MINDEF reads PAUSED rather than UNHEALTHY.
+
+**Not authorized here.** No backfill, no second record per run, no change
+to the excluded identities or the word limit, and no ledger or attempt reset.
+
+## 2026-11-17 — Regional atlas: geography returns as real coastline, seats and waterlines
+
+**Authority.** Founder brief of 17 November ("Take ownership of the next
+visual evolution of Indo-Pacific Record"), which authorizes this bounded
+visual phase through merge and deployment under repository governance.
+
+**What changed.**
+- One drawing of real geography, `site/assets/geo/atlas.svg`, built by
+  `scripts/build_atlas.py`. Its source, `site/assets/geo/atlas-50m.json`, is
+  cut from the retired Desks map's committed generated SVG (commit
+  `46f7431982`, SHA-256 pinned): Natural Earth 1:50m via world-atlas 2.0.2,
+  generalized by `scripts/desk_map.py`. No new data was downloaded. Singapore
+  island, dropped from that map's land by its smallest-ring cut, is restored
+  from the same file's Singapore polygon.
+- The sea is drawn with waterlines: the coastline repeated at five fixed
+  distances. They mean distance from the drawn coast, not depth. The retired
+  page terrain (invented contours) is not revived.
+- Desks page: the atlas sits beside the opening; each seat is a link to its
+  row and carries the registry state glyph; rows gain "Seat: <place>".
+- Desk pages: a regional locator beside the head, captioned with the seat.
+- Page heads: the 2px rule gains two waterline hairlines (`surfaces.css`).
+
+**Placement decisions.**
+- Indonesia is placed at Jakarta, where its declared institution (Kemhan)
+  is based. It was left unplaced while its status page was new.
+- The US Indo-Pacific Reference Desk is no longer drawn at Hawaii. Its
+  registered sources are the USCC and the Treasury; nothing from U.S. Pacific
+  Command, the Hawaii institution, is configured. The atlas shows an edge
+  pointer, "United States, outside this map", in open sea at 6°N, away from
+  Hawaii's latitude (a test keeps it off land at every width).
+- No country fills: a filled country reads as coverage. A point is a seat.
+- `desks/geography.json` loses the retired plate placements and country ids;
+  `scripts/desk_map.py` loses the plate layout. `scripts/build_geo_assets.py`
+  keeps its Hawaii emblem point as a constant.
+
+**Unchanged.** Every desk state, count, label, limit and scope is read from
+the registry and the record as before; `CONTENT_AND_DATA_RIGHTS.md` (whose
+"Map base" paragraph covers Natural Earth) is untouched. No script, motion,
+source activation or editorial content was added.
+
+## 2026-11-16 — Owner: temporary 130 KB delivery budget for korea.html
+
+In PR #1064 the owner was asked how the Korea desk page should keep room as
+its link list grows. The owner answered: "Raise the Korea cap".
+
+**Scope.** The allowance applies only to the root `korea.html` route
+(`scripts/verify_frontend_delivery.py`, `KOREA_HTML_CSS_CAP` in
+`html_css_cap`). It is 130 KB, the same as the temporary Indonesia allowance,
+which was granted for the same reason. Every other desk page keeps 120 KB, as
+do the Korea originals, translations and analysis pages, any nested path named
+`korea.html`, records, Briefs and week pages. Hubs, dossiers, `indonesia.html`
+and `record/476.html` keep their caps, and the JS caps are unchanged.
+`tests/test_briefs_enrichment.py` checks two things: the allowance covers only
+that route, and `korea.html` is still rejected at 130,001 bytes.
+
+**Why.** Each MND or DAPA official link admitted to the Korea desk page adds
+about 510 bytes. With the parallel text redesign the page measured 119,046
+bytes after the three links admitted on 16 November (`c9fba5e3ef`), which
+left room for about two more. `main` itself had about 4.5 KB. The budget is
+enforced in PR CI (`CompleteDelivery` on the committed tree), so a committed
+Korea page over the cap would fail every later pull request.
+
+**Not chosen.** Two other options were offered. One was a Korea-only desk
+stylesheet without the other desks' reference-list rules, which would change
+the Korea and country-research release-scope guards. The other was fewer
+newest rows on the Korea page.
+
+## 2026-11-16 — Parallel text redesign (pending review)
+
+**Status.** An engineering and design change awaiting the owner's review in
+its pull request. It is not merged, deployed or live, and it creates no
+release authority. Several items below reverse earlier owner approvals; they
+stand only if the owner accepts them.
+
+**Identity.** Every record is shown as a pair: the English heading (Source
+Serif 4, 600) on the left and the title as published on the right in its own
+script, with a hairline between; the pair stacks on narrow screens. Three
+marks keep the kinds of text apart: source record (solid ink rule), machine
+output (dotted slate rule, `--machine-ink`), human-controlled analysis (solid
+jade rule, `--editorial-ink`). Navy masthead and colophon, paper between,
+radius 0, no pills or cards; Instrument Serif, Source Serif 4 and Inter only.
+
+**Photographic home opening (founder direction, 16 November).** The founder
+directed the home page to open on a large photograph, and then to use the
+original U.S. Navy photograph of the Ronald Reagan Carrier Strike Group under
+way with Japan Maritime Self-Defense Force ships (23 November 2015, MC3
+Nathan Burke, DoD 151123-N-OI810-363), which IPR's homepage carried before
+this redesign, as a stable homepage asset. It replaces the first choice in
+this PR, Brief No. 26's cover (DVIDS 8834151), which followed the latest
+Brief and had no home surface grant. Brief covers are back on their own
+surfaces only.
+
+- **Rights.** The photograph's manifest entry (`reagan-jmsdf-2015`) routes it
+  to `home` and records the basis: public domain as a work of the U.S.
+  federal government by a service member in official duties (17 U.S.C.
+  § 105). Its Commons file page still carried `{{PD-USGov-Military}}` when
+  checked on 16 November. Public domain places no condition on cropping,
+  resizing or an overlay. The credit stays visible because IPR credits every
+  photograph it shows.
+- **The gate.** `home_hero()` opens on it only while the manifest entry
+  exists and is routed to `home`, the committed source matches the manifest's
+  SHA-256, and every served derivative (`assets/frontend/pacific-fleet-{800,
+  1600,2500}.webp`, built by `scripts/build_frontend_assets.py`) matches the
+  hash `DELIVERY.json` records for it. Otherwise the opening is plain navy.
+  It never changes with the Briefs. `tests/test_home_hero.py` covers each
+  gate.
+- **Treatment.** A full-colour crop sits behind the claim and title search
+  under a CSS-only IPR gradient, dark enough for every text run to clear
+  WCAG AA at twelve widths. The retired Ocean Signal Veil (duotone
+  derivative, `make_veil.py`) is not restored.
+- **Credit.** The credit runs beneath it: "Illustrative photograph, not a
+  record.", the manifest caption, the creator with the DoD ID, "Public
+  domain" (linked to the § 105 text), "via Wikimedia Commons" (linked to the
+  file page), "Cropped and resized by IPR; IPR gradient overlaid." and
+  "Visual context, not evidence."
+
+The opening record that used to stand beside the claim now appears once, in
+its desk row. Elsewhere pictures stay on Briefs, and records never carry
+source media. This supersedes the text-only proposal first made in this PR.
+
+**Home page.** After the photographic opening (claim, title search, the
+photograph's credit), one section, "Newest from each desk", shows the first row of each
+public-record desk's own page (China, Singapore, South Korea, Vietnam, read
+from data), the desk name where a dated list puts the day, a line saying how
+many desks hold public records and (computed from the counts) that most of
+the records come from Chinese sources, with a link to Coverage, then one quiet line naming the
+desks with no public records and their registry state. The
+separate home Desks section is removed. The rule is deterministic
+(`desk_front_rows`), not editorial selection.
+
+**Stored-summary sentence.** The home desk rows and the five
+newest rows on each desk page show the first complete sentence of the
+record's stored machine summary, verbatim, under the dotted machine mark.
+`summary_lead()` returns an exact prefix of the stored summary or nothing; an
+ambiguous boundary or a first sentence over 400 characters means no line.
+It reads the shaped record after source holds apply, so MINDEF (summary
+withheld) never carries one. Korea MND and Vietnam records already publish
+these summaries on their record pages. Not on the Records page, week pages or
+the search index. **Korea page headroom:** the Korea desk page carries no
+summary lines. Measured on this build with `verify_frontend_delivery` against
+its then 120,000-byte HTML-plus-CSS budget: 118,586 bytes without them,
+120,058 with them (over the cap), and its link lists grow daily. The owner
+has since raised the Korea cap to 130 KB (entry above). That room is kept
+for admitted links, so the page still carries no summary lines; adding them
+would be a separate change.
+
+**Scaffolding language.** Lists state once, at the head of the English
+column, that English titles are machine translations with human review not
+recorded (on the Records page always, since search can surface any record),
+and mark only rows that differ; the Desks page rows, which have no
+column head, keep the per-row label. "Research focus" is named "Selected
+records" with one sentence of qualification and a one-step link to all
+records. Desk state shows the registry `status_label` verbatim. Registry
+operating notes leave `desks.html` and move, verbatim, into a closed
+"Collection notes" disclosure on each desk page (this replaces the earlier
+plan to leave them in place). One vocabulary for the path to the source:
+"Read the record", "Open original source", "Cite this record". Briefs
+catalogue rows drop the cover caption; credit, licence, changes and required
+notices stay beside each image. The row's provenance line stays, because it
+carries the retrospective and source-linked labels a Brief may hold.
+
+Korea's reviewed analysis page carries the "Human-controlled analysis"
+mark; its reviewed translation page carries its own "Reviewed translation"
+mark (machine colour, solid rule), since a translation an editor reviewed for
+meaning is not analysis. The record page's guarded caveat now reads
+"The English heading is a machine translation of the title as published.
+Human review is not recorded."
+
+**Record page.** Order: title pair, actions, summary, "What this record
+supports" (before the source text on narrow screens), source text, citation,
+provenance. Metadata-only records (the governed Singapore label from
+`core/mindef_permissions.py`, unchanged) get a quieter heading. Stored text
+keeps one paragraph per stored line; China texts store no line breaks (record
+476: 18,148 characters, none), so they remain one paragraph rather than gain
+structure the data does not have.
+
+**Desks without the map.** The desk map, its script and geometry are retired;
+`desks.html` is a directory with on-page contents.
+
+**Desk-page lanes kept as deployed.** Below the redesigned head (count line,
+verbatim status label, Collection notes, newest rows), every desk-page lane is
+`main`'s markup unchanged: official-link and reference lists, the Sources
+table with its Authority column, and the comment markers live workflows read
+back (Japan MOD links, Indonesia operational health, US BIS metadata, the
+regional source index). Those lists keep ISO visible dates, because
+`verify_japan_mod_official_links` reads them; `reader_date` applies to the
+redesigned rows only. The China selected-records staging guard
+(`stage_china_focus_output.py`) reads the new archive wording.
+
+**Retired (reversals of earlier owner approvals where noted).** The homepage
+opening title and `intro.js` (approved 2026-10-05); the abstract page terrain
+and every page's `--topo-*` inline style (approved 2026-10-05); the desk map;
+scroll-reveal (`reveal.js`); relief primitives and sprites; the home Ocean
+Signal Veil emission (source assets and manifest entry kept). The withdrawn
+J-20 atmosphere record is kept, per the earlier ruling that withdrawn is not
+deleted.
+
+**Unchanged.** Every page address and anchor, record identities, citations,
+source URLs, rights and source-specific notices (MINDEF, KOGL, Vietnam
+withheld text, PDL attribution, DoW image disclaimers), registry data and
+Brief editorial content.
+
+## 2026-11-16 — Briefs Nos. 25 and 26 source rulings and context covers
+
+Benjamin Yang approved publication, credits, and both photographs for the
+article and catalogue in [PR #1049](https://github.com/VSSpowerlifting/IndoPacificRecord/pull/1049#issuecomment-6908194818)
+and [PR #1051](https://github.com/VSSpowerlifting/IndoPacificRecord/pull/1051#issuecomment-6908195484).
+He subsequently reviewed both exact rendered presentations and accepted the
+source-access limits in the final review packet for
+[PR #1061](https://github.com/VSSpowerlifting/IndoPacificRecord/pull/1061).
+Dylan Tanzi's manuscript and source reviews were relayed by Benjamin Yang in
+the same publication conversation. The Briefs' receipts bind each review and
+ruling to the corresponding exact version.
+
+- **No. 25.** Use DVIDS image 9009505 with the standard Brief gradient and the
+  reviewed 3:2 catalogue crop. It shows the Balikatan 25 exercise coordination
+  center in April 2025. Direct source retrieval was limited for s5–s7, s10,
+  s12–s13, s16 and s18. The ruling accepts the packet's documented evidence
+  limits. [Cover receipt](docs/evidence/brief-cover-no25-2026-11-16/receipt.json)
+- **No. 26.** Use DVIDS image 8834151 with the standard Brief gradient and the
+  reviewed 3:2 catalogue crop. It shows the conventional submarine ROKS Ahn
+  Jung-Geun in November 2024. The official IAEA agreement was available as an
+  indexed original, with direct retrieval returning HTTP 403. The ruling
+  accepts that access limit. [Cover receipt](docs/evidence/brief-cover-no26-2026-11-16/receipt.json)
+
+Both image pages mark the photographs public domain. Both surfaces preserve
+the photographer's credit, context caption and DVIDS non-endorsement notice.
+The reviewed source use is limited to the independently worded reporting,
+analysis and citations in these two manuscripts.
+
+## 2026-11-16 — Korea MND: an oversized attachment holds one release, not the batch (engineering record of the founder's 15 November direction)
+
+**Evidence.** Private scheduled runs 43323731703-1 (12 Nov), 43522842740-1
+(13 Nov), 43644113227-1 (14 Nov) and 43767278137-1 (15 Nov) each ended
+`oversized_response` with no corpus write (ledgers on
+`archive/korea-policy-briefing`, rechecked 16 Nov). The collector's own 2,000,000-byte cap refused one HWPX
+attachment on 12 Nov (4 selected, 3 retrieved) and two on 13, 14 and 15 Nov
+(6 selected, 4 retrieved). Each run discarded the releases it had retrieved in
+full. The last successful run is 43121868448-1 (11 Nov, `ok_all_duplicates`,
+44 stored). The source refused nothing; no access, rights or factual check
+failed.
+
+**Cause.** Any single failure fails the whole run: "success-only atomic
+collection" in the 6 October 2026 cadence entry. The byte cap is an engineering
+default with no decision record. A release whose attachment is over the cap
+therefore blocks every other MND release for as long as it stays in the
+six-day window.
+
+**Decision.** The founder directed this fix in the engineering session of
+15 November ("Yes, fix Korea", answering "Fix the Korea collector's
+all-or-nothing batch rule now, as a draft PR?"). For desk `korea` only, and for
+one case only (the collector's own cap refusing a release's single HWPX
+attachment, on an HTTP 200 document response, after the release page was
+captured and agreed with the listing, for a release not yet in custody), the
+runner holds that release and stores the run's complete releases. For that case
+this supersedes the "success-only atomic collection" clause of the 6 October
+entry, which is otherwise unchanged and is not edited.
+
+- Unchanged: the byte cap; DAPA, Indonesia and JCG; every other failure, which
+  still fails the whole batch, including alongside a hold; every access, rights
+  and factual check.
+- A held release is never stored as a record, signed or published; its
+  release-page capture is kept as attempt evidence. It is listed in the
+  run ledger (`attachment_holds`, `attachment_hold_items`). Under the standing
+  rule that partial degradation "must be recorded in a place that survives the
+  runner, and must be loud", the public slot watchdog fails while the latest
+  mature scheduled slot has holds and warns on a hold in any in-window ledger
+  of any origin, failed runs included; a clean later run never clears it. A
+  run with holds and nothing new to store is recorded as failed.
+- No ledger entry, attempt or clock is reset. The 12–15 November runs stay
+  failed.
+- Not decided or done: any change to the cap; collection of the releases held
+  so far; any workflow dispatch or recovery run.
+
+**Authority and effect of merge.** The founder directed the fix on 15 November
+and, in the 16 November eight-desk program brief, its exact-head review and
+release; merge is under the 12 November engineering delegation (collector code
+for an already-activated source). The private collector checks out public
+`main` unpinned, so merging takes effect at the next scheduled 17:47 UTC run.
+Releases stored by a held run then reach two existing scheduled publishers:
+the Daily link admission (no numeric cap) and
+`korea_standing_original_text_production.yml` (eligible KOGL Type 1 original
+text, at most four new per run and fifty in total), which reads the private
+archive without a ledger or health gate. No factual, rights or access check
+changed, and no ledger entry, attempt or clock was reset.
+
+Details: `docs/engineering/KOREA_DESK_OPERATION.md`, "MND attachment size hold".
+
 ## 2026-11-14 — Owner: PCG 97-meter dossier evidence lane
 
 Benjamin Yang selected the evidence approach for the private Philippine Coast

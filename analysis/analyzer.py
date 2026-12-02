@@ -198,6 +198,7 @@ def _response_text(content) -> str:
 # not change the other worker's model or usage attribution.
 _ACTIVE_TASK_MODEL = ContextVar("ipr_task_model", default=None)
 _RECORD_MODELS = ContextVar("ipr_record_models", default=None)
+_LAST_RELEVANCE_FAILURE = ContextVar("ipr_last_relevance_failure", default=None)
 
 
 def task_route(task):
@@ -290,6 +291,15 @@ class Analyzer:
             )
         self._client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
         self._usage = UsageLedger()
+
+    @property
+    def last_relevance_failure(self):
+        """Per-task failure kind; parallel article workers must not overwrite peers."""
+        return _LAST_RELEVANCE_FAILURE.get()
+
+    @last_relevance_failure.setter
+    def last_relevance_failure(self, value):
+        _LAST_RELEVANCE_FAILURE.set(value)
 
     def task_model(self, task: str) -> str:
         active = _ACTIVE_TASK_MODEL.get()
@@ -1026,6 +1036,13 @@ class Analyzer:
         try:
             if profile.desk_id == "vietnam":
                 fields = self._desk_analysis_fields(title, body, profile)
+            elif getattr(profile, "claims_contract", False):
+                # The same one bound analysis call; candidate claims replace
+                # the summary, and processing.claim_grounding selects facts.
+                claims, categories = self._desk_claims(title, body, profile)
+                fields = {"summary": None, "flag": False, "flag_reason": None,
+                          "categories": categories, "facts": None,
+                          "flag_evidence": None, "claims": claims}
             else:
                 reading = self._desk_summary_and_flag(title, body, profile)
                 fields = {
@@ -1063,6 +1080,7 @@ class Analyzer:
             **({"document_facts":fields.get("facts")} if profile.source_family == "vn_vpcp_official_documents_vi" else {}),
             **({"facts": fields["facts"], "flag_evidence": fields["flag_evidence"]}
                if _evidence_bound(profile) else {}),
+            **({"claims": fields["claims"]} if "claims" in fields else {}),
             "title_english":          title_en,
             "text_english":           text_en,
             "summary_english":        fields["summary"],
@@ -1160,6 +1178,30 @@ class Analyzer:
                              summary + "\n" + (reason if flagged else ""))
         result = (summary, flagged, (reason if flagged else None))
         return result + (categories, data.get("facts"), data.get("flag_evidence")) if profile.categories else result
+
+    @task_route(TASK_SUMMARY)
+    def _desk_claims(self, title: str, body: str, profile) -> tuple:
+        """Candidate claims (processing.claim_grounding) in the one summary call.
+
+        Same model, token cap and temperature as _desk_summary_and_flag. Only
+        the reply's structure is checked here; every span and sentence is
+        verified deterministically before any output exists.
+        """
+        from processing.claim_grounding import parse_claims
+        system = [{"type": "text", "text": profile.analysis_system_prompt,
+                   "cache_control": {"type": "ephemeral"}}]
+        raw = self._call(profile.build_analysis_messages(title, body),
+                         max_tokens=2200, temperature=0.3, system=system,
+                         task=TASK_SUMMARY, model=self.task_model(TASK_SUMMARY))
+        data = self._parse_task_json(raw, TASK_SUMMARY, self.task_model(TASK_SUMMARY))
+        try:
+            claims, categories = parse_claims(data, profile.categories)
+        except ValueError:
+            self.usage.mark_failed(TASK_SUMMARY, self.task_model(TASK_SUMMARY))
+            raise AnalysisError("Invalid claim-grounded contract")
+        self._check_fidelity(TASK_SUMMARY, title + "\n" + body,
+                             "\n".join(c["sentence"] for c in claims))
+        return claims, categories
 
     @task_route(TASK_SUMMARY)
     def _desk_analysis_fields(self, title: str, body: str, profile) -> dict:

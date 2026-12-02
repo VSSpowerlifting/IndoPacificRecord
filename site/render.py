@@ -120,6 +120,16 @@ CARRIED_FORWARD = (
     ".nojekyll",
 )
 
+# Assets that must not be carried forward into the reader site.
+# - The alternate atlas inking is withdrawn; it and its receipt stay in source.
+# - The unaltered No. 17 source photograph is comparison evidence only and is
+#   not shipped (owner decision, 12 October 2026). Only its governed crops and
+#   derivatives are public; no page references the original.
+RETIRED_ASSET_PATHS = {
+    "geo/atlas-night.svg",
+    "editorial/trident-resolve-basarnas-drone.jpg",
+}
+
 #: `/signals.html` moves to `/methodology.html`: "Signals & Methodology" has no
 #: separate page in the regional model because its content is the methodology.
 #: The renderer does not emit this stub — it emits no legacy route outside
@@ -388,8 +398,9 @@ def publish(staged: Path, target: Path, gp) -> tuple:
             # older referenced asset without nesting assets/assets or replacing
             # the newly built fonts, identity and responsive photographs.
             for source in sorted((holding / name).rglob("*")):
-                if source.is_file():
-                    destination = target / name / source.relative_to(holding / name)
+                relative = source.relative_to(holding / name)
+                if source.is_file() and relative.as_posix() not in RETIRED_ASSET_PATHS:
+                    destination = target / name / relative
                     if not destination.exists():
                         destination.parent.mkdir(parents=True, exist_ok=True)
                         shutil.copy2(source, destination)

@@ -62,18 +62,16 @@ universal per-record editorial approval. Standing-authority eligible machine
 Records already run automatically; human-controlled Briefs and other articles
 retain their human approvals.
 
-**Proportionate processing limits, challenged rather than blindly removed.**
-The shared private intake presently enforces exactly one processed Record,
-16,000 input characters and 90-word public explanations. These are not universal
-legal safe harbors or evidence of quality. Prefer a tested cost-bounded,
-multiple-eligible-record queue and full-source section-aware processing over
-unnecessary hard rejections; retain intact originals and fact-to-passage
-citation, source-specific rights/word limits, reasonable model context,
-provider limits, per-run spending ceilings, attempt history and safe holds.
-The one-original attended Singapore pilot, DAPA's inactive model authority,
-and source-specific <=90-word decisions cannot be silently broadened by this
-direction. Implementing any capacity change needs its own bounded, source-aware
-engineering verification and separately applicable paid/activation authorization.
+**Processing limits are engineering parameters, not policy.** Record counts
+per run, input-character limits, queue design, page budgets, scheduling and
+similar internal limits are set by engineering judgement and changed through
+ordinary verified PRs (see the standing engineering authority below). They are
+not legal safe harbors or evidence of quality. Retain intact originals,
+fact-to-passage citation, source-specific rights and word limits, provider
+limits, per-run spending ceilings, attempt history and safe holds; those are
+substantive constraints, not internal parameters. DAPA's inactive model
+authority and source-specific <=90-word rights decisions are not broadened by
+this.
 
 **Execution discipline:** consolidate the overlapping review candidates
 rather than opening another parallel engine or conflicting integration lane.
@@ -82,27 +80,8 @@ runs, with its fail-closed fallback. Do not require publisher correspondence,
 a founder signature per permitted Record or a new independent reviewer when
 the specific standing determination already applies. No broad merge,
 activation, external provider, spend, public-writer or editorial authority
-is created by this decision. Governance changes themselves still require
-a separately authorized merge.
-
-### Narrow standing merge delegation (founder approval 9 November; reaffirmed 11 November)
-
-Without seeking an additional per-PR founder decision, an agent may merge
-only *wholly* non-governing documentation spelling/formatting/internal-link
-repairs, or strictly additive offline synthetic tests/fixtures that do not
-change, delete, weaken or rebaseline an existing check, after normal required
-review and exact-final-head checks. The agent must verify clean mergeability,
-no outstanding reviewer objection or ownership conflict, and that the resulting
-main-push workflows cannot dispatch models, publish, deploy, spend, activate a
-source or mutate production. Record exact head and verification in the PR.
-
-**Excluded:** AGENTS.md, CLAUDE.md, decision/governance documents, source rights
-and policies, budgets, private evidence, collector/processing/application code,
-workflows, DB/migrations, generated content, editorial work, all other
-production-impacting changes, and stacked/conflicted PRs. If uncertain, stop
-at a reviewed PR. The delegation never authorizes external contact,
-source/model activation, expenditure, deployment or public release.
-This governance cleanup PR is itself outside the delegation.
+is created by this decision. Internal engineering governance changes now fall
+under the standing engineering authority below.
 
 ## Standing owner decision — 30 October 2026
 
@@ -134,60 +113,93 @@ These requirements replace older architectural *preferences* and artificial
 system. The standard documents the narrow owner-decided architecture exception;
 normal implementation within the shared design needs no extra approval.
 
-### Standing engineering merge and release delegation — eight-desk program (founder directive 12 November 2026)
+### Standing engineering authority (founder directive 12 November 2026; expanded 1 December 2026)
 
-**Effective only on the founder's approval and merge of the PR that adds this
-section.** It supplements the narrow delegation above for the eight-desk
-operational program and ends when the founder withdraws it or the sixteen-family
-milestone is accepted.
+The founder's 1 December 2026 directive replaces the narrower 9/11 November and
+12 November delegations. It stands until the founder withdraws it.
 
-**Delegated.** Without a per-PR founder decision, the program's engineering
-agent may choose the next desk or blocker and, in this repository and its
-private evidence companion, open, update, review and merge engineering PRs:
-collector, processing, admission, rendering and application code; tests and
-fixtures; repairs to existing workflows and a new workflow file only for a
-source family whose collection is already authorized; monitoring and health
-checks; migrations required by that code; non-governing documentation; and
-factual `DECISION_LOG.md` entries recording what was changed and why. It may
-also run existing workflows for already-activated sources within their existing
-budgets and attempt rules (verification, recovery of missed slots, permitted
-retries), and release verified changes through the existing Daily/Pages release
-contract.
+**Delegated: internal engineering and its governance.** Without a per-PR founder
+decision, the engineering agent may choose the next desk or blocker, and open,
+review, merge and release engineering changes in this repository and its private
+evidence companion. This covers:
 
-**Conditions for every delegated merge.** Required CI green on the exact final
-head; clean mergeability; merge pinned to that head; no outstanding reviewer
-objection and no conflict with another session's branch or worktree; head,
-checks and intended production effect recorded in the PR; and, where the change
-reaches production, the deployment validator, last-good-site protection and
-independent HTTPS readback confirmed afterwards. A failed post-merge check is
-repaired or reverted before other work continues.
+- collector, processing, admission, rendering and application code; tests,
+  fixtures and migrations;
+- workflows, including consolidating, retiring or adding them;
+- internal technical limits: page budgets, run sizes, queue design, scheduling,
+  processing architecture and validation implementation;
+- CI contracts and engineering standards;
+- the engineering-governance text of `AGENTS.md`, `CLAUDE.md` and
+  `DECISION_LOG.md`.
+
+The agent may also run existing workflows for activated sources within their
+budgets and attempt rules, and release verified changes through the existing
+Daily/Pages contract.
+
+**Historical gates and corpus checks.** A numerical gate written for a completed
+operation, such as the 4,300–4,500 China retirement range of 16 October 2026,
+is a parameter of that operation and is not a live constraint. Production
+checks enforce invariants that survive valid growth, not frozen counts. Corpus
+shrinkage is acceptable only when authenticated evidence explains it, for
+example `retired_article_urls` tombstones. Unexplained loss still fails and is
+reported. Code qualification is separated from historical corpus
+reconciliation:
+
+- a failing check that exercises the changed code blocks the change;
+- an unrelated historical failure is isolated, kept visible in a tracked issue
+  or a retained check, and does not indefinitely block independently verified
+  engineering work.
+
+**Risk-proportionate verification.** Verify with what the change can affect:
+
+- focused tests;
+- the required CI on the exact final head;
+- for production-reaching changes, the deployment validator, last-good-site
+  protection and independent HTTPS readback.
+
+Exhaustive review rituals, serial rehearsals and per-record sign-offs are not
+required where they add no evidence. A failed post-merge check is repaired or
+reverted before other work continues. Merges are pinned to the verified head.
+They are never forced past required checks or another session's work.
 
 **A check that decides what is published.** A change that lets previously held
-content publish must cite the observed false-hold evidence, leave every
-factual check (numbers, dates, names, attribution, outcome and inflation
-claims, source binding) at least as strict, add tests showing real
-substitutions still hold, and never reset a ledger entry, attempt count or
-spending record. Removing a factual check, or raising a rights or word limit,
-is reserved.
+content publish must cite the observed false-hold evidence. It must leave every
+factual check at least as strict: numbers, dates, names, attribution, outcome
+and inflation claims, and source binding. It must add tests showing that real
+substitutions still hold. It must never reset a ledger entry, attempt count or
+spending record.
 
-**Reserved to the founder (not delegated).** `AGENTS.md`, `CLAUDE.md` and any
-decision that creates or changes policy; `CONTENT_AND_DATA_RIGHTS.md`, source
-rights and publisher-access determinations; first activation of a source,
-of model processing or of public release for a source family, including the
-policy switches, repository variables and secrets that effect it; budget and
-spending ceilings and any paid operation outside them; the deferred third
-Singapore pilot and DAPA model/output authority; external contact, accounts
-and contractual commitments; human-controlled Briefs and editorial
-publication; and destructive actions (force-push, history rewrite, deletion of
-custody, evidence or attempt records). Access controls are never bypassed and
-evidence is never manufactured under any authority.
+**Binding constraints (not delegated).** These are substantive legal, financial
+and editorial obligations, not internal engineering restrictions:
 
-**Decisions and reporting.** When a reserved decision is needed the agent
-first advances other desks, then brings the outstanding decisions together.
-Routine detail stays in PRs; the founder is told of substantive breakthroughs,
+- actual publisher restrictions, robots rules and access controls;
+- `CONTENT_AND_DATA_RIGHTS.md` and source rights determinations, including
+  raising a rights or word limit;
+- legal obligations;
+- private-evidence integrity;
+- factual accuracy, including removing a factual check;
+- budget and spending ceilings, and any paid operation outside them;
+- first activation of a source, of model processing or of public release for
+  a source family, including the policy switches, repository variables and
+  secrets that effect it;
+- external contact, accounts and contractual commitments;
+- human editorial approval of Briefs and editorial publication;
+- destructive actions: force-push, history rewrite, and deletion of custody,
+  evidence or attempt records.
+
+Access controls are never bypassed and evidence is never manufactured under
+any authority. Removing or narrowing a binding constraint, or widening this
+authority's own scope, remains a founder decision.
+
+**Decisions and reporting.** When a reserved decision is needed, the agent
+advances other desks first and then brings the outstanding decisions together.
+Routine detail stays in PRs. The founder is told of substantive breakthroughs,
 reserved decisions and verified operational completion. No desk is reported
-operational without authentic source-to-reader delivery, independent readback
-and a genuine unattended cycle.
+operational without:
+
+- authentic source-to-reader delivery;
+- independent readback;
+- a genuine unattended cycle.
 
 ## Authority, work admission and completion — owner decision, 30 October 2026
 
@@ -278,8 +290,8 @@ Stop at the assigned phase; no implicit production authorization.
 - Task/standing authority governs edits, commits and review PRs. Do not infer
   merge, new paid operation, production DB mutation, schedule activation,
   publication or outside contact. Reuse authority already given; do not ask again.
-  The two standing delegations above state the only merges and releases an
-  agent may make without a per-PR founder decision.
+  The standing engineering authority above states which merges and releases
+  an agent may make without a per-PR founder decision.
 - Be explicit: policy adopted, code migrated, tested, merged, deployed and live
   verified are different states. This policy change does not migrate runtime.
 - Keep continuity in code, commits, PRs and the current migration map. Report the

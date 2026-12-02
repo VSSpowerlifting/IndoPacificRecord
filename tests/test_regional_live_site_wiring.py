@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +14,7 @@ from types import SimpleNamespace
 
 from jinja2 import Environment, FileSystemLoader
 
+from core import official_link_index
 from core.regional_official_link_release import SCHEMA_SQL
 from core.regional_official_link_render import (
     RegionalRenderHold, load_admitted_links,
@@ -26,7 +28,9 @@ def desk(slug):
     return SimpleNamespace(
         slug=slug,
         name={"philippines": "Philippines Desk",
-              "indonesia": "Indonesia Desk"}[slug],
+              "indonesia": "Indonesia Desk",
+              "vietnam": "Vietnam Desk",
+              "japan": "Japan Desk"}[slug],
         route=slug + ".html",
         scope="Single verified institutional source family",
         status="shadow",
@@ -37,16 +41,45 @@ def desk(slug):
     )
 
 
-def html_for(slug, references):
-    env = Environment(loader=FileSystemLoader(
+def template_env():
+    from tests.preview_filters import with_filters
+    return with_filters(Environment(loader=FileSystemLoader(
         str(ROOT / "site" / "preview" / "templates")),
-        autoescape=True, trim_blocks=True, lstrip_blocks=True)
+        autoescape=True, trim_blocks=True, lstrip_blocks=True))
+
+
+def index_pages_for(slug, references, **ctx):
+    """{route: html} for the bounded desk's full official-link index, rendered
+    by the production renderer exactly as build() writes it.
+
+    generate_preview loads config (and dotenv), so it is imported here, not
+    at module level: the source-free wiring job installs only jinja2 and never
+    calls this helper.
+    """
+    sys.path.insert(0, str(ROOT / "site" / "preview"))
+    import generate_preview as gp
+    return gp.render_official_link_index(
+        template_env(), desk(slug), references, title="Indo-Pacific Record",
+        maintainer=SimpleNamespace(name="Example Maintainer",
+                                   email="staff@example.invalid"), **ctx)
+
+
+def html_for(slug, references, *, index_rows=None, **extra):
+    """The desk page. `index_rows`, when given, is the full admitted set the
+    desk's index context counts while `references` is the listed subset, as
+    build() passes a bounded desk (Japan, Vietnam)."""
+    env = template_env()
     return env.get_template("desk.html").render(
         title="Indo-Pacific Record", page=slug + ".html",
         desk=desk(slug),
         maintainer=SimpleNamespace(name="Example Maintainer",
                                    email="staff@example.invalid"),
         regional_official_links=references,
+        official_link_index=(official_link_index.desk_context(
+                                 slug, references if index_rows is None
+                                 else index_rows)
+                             if slug in official_link_index.INDEX_DESKS
+                             else None),
         public_source_links=[],
         published_research=[],
         public_source_options=[],
@@ -56,6 +89,7 @@ def html_for(slug, references):
         us_treasury_official_links=[],
         korea_public_links=[], korea_additional_links=[],
         display_limits=[], source_options=[],
+        **extra,
     )
 
 
@@ -111,7 +145,7 @@ class RegionalLiveSiteWiring(unittest.TestCase):
         self.assertIn("AFP official source", page)
         self.assertIn("Official links and machine explanations, published automatically", page)
         self.assertIn("Verified official publisher references", page)
-        self.assertIn("Original documents in the IPR corpus</dt><dd>None", page)
+        self.assertIn("Records with original text</dt><dd>None yet</dd>", page)
         self.assertNotIn("Kemhan Berita official source", page)
         self.assertNotIn("title_original", page)
         self.assertEqual(self._digest(), before)
@@ -171,13 +205,45 @@ class RegionalLiveSiteWiring(unittest.TestCase):
         source = (ROOT / "site/preview/generate_preview.py").read_text(
             encoding="utf-8")
         self.assertIn("load_admitted_links(db_path, desk.slug)", source)
-        self.assertIn("regional_official_links=regional_official_links", source)
+        # The desk receives the DB rows, bounded to the newest
+        # DESK_LINK_LIMIT; the full index is rendered from the same rows.
+        self.assertIn("desk_regional_links = regional_official_links", source)
+        self.assertIn("regional_official_links=desk_regional_links", source)
+        self.assertIn("official_link_index_mod.latest(desk.slug, index_rows)", source)
         self.assertNotIn("stage_afp_kemhan_official_links", source)
         self.assertNotIn("reconcile_ph_afp_first23_originals", source)
         template = (ROOT / "site/preview/templates/desk.html").read_text(
             encoding="utf-8")
         self.assertIn("regional_official_links | default([])", template)
         self.assertIn("data-regional-official-source-id", template)
+
+    def test_vietnam_desk_lists_five_newest_records_and_links_the_archive(self):
+        """The published-records list is fixed-length (Daily class B2): with
+        more than five QA-published explanations the desk lists the newest
+        five, newest first, and the archive link counts and reaches them all."""
+        import re
+        records = [{"id": 900 + n, "published_date": "2026-11-%02d" % (20 - n),
+                    "title_english": "Synthetic Vietnam record %d" % n,
+                    "title_kind": "machine", "summary_lead": "Synthetic lead.",
+                    "state": "analyzed", "state_label": "Analyzed",
+                    "institution": "Synthetic ministry", "source_name": "Synthetic",
+                    "source_slug": "synthetic-vn", "language_label": "Vietnamese"}
+                   for n in range(8)]
+        html = html_for("vietnam", [], vietnam_records=records)
+        start = html.index("data-vietnam-published-records")
+        archive = html.index("archive.html?desk=vietnam&amp;scope=published", start)
+        section = html[start:html.index("</a>", archive) + 4]
+        linked = re.findall(r'href="record/(\d+)\.html"', section)
+        self.assertEqual(linked, ["900", "901", "902", "903", "904"])
+        for n in range(5, 8):
+            self.assertNotIn("record/%d.html" % (900 + n), html)
+        self.assertIn('href="archive.html?desk=vietnam&amp;scope=published">'
+                      "Browse all 8 published Vietnam records</a>", section)
+        # Fewer than five: every record, and the same archive link.
+        few = html_for("vietnam", [], vietnam_records=records[:3])
+        self.assertEqual(re.findall(r'href="record/(\d+)\.html"', few),
+                         ["900", "901", "902"])
+        self.assertIn("Browse all 3 published Vietnam records", few)
 
 
 if __name__ == "__main__":

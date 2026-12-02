@@ -137,7 +137,8 @@ def validate_record(obj):
 def analyze_lines(raw):
     lines = raw.splitlines()
     require(0 < len(lines) <= MAX_RUNS, "LLM history empty or outside bounded range")
-    dates = {}
+    dates = set()
+    receipts = {}
     cost = Decimal("0")
     sums = Counter()
     tasks = {}
@@ -151,8 +152,12 @@ def analyze_lines(raw):
         except json.JSONDecodeError as exc:
             raise CapacityEvidenceError("malformed stored usage JSON") from exc
         dt = validate_record(obj)
-        require(dt not in dates, "duplicate date in stored usage history")
-        dates[dt] = obj
+        # A day can hold several genuine runs (recovery Dailies, retries); each
+        # receipt is identified by its run date and recording timestamp.
+        key = (dt, obj["recorded_at"])
+        require(key not in receipts, "duplicate run receipt in stored usage history")
+        receipts[key] = obj
+        dates.add(dt)
         cost += money(obj["estimated_cost_usd"], "estimated_cost_usd")
         any_unpriced |= bool(obj["unpriced_models"])
         status[obj["run_status"]] += 1
@@ -174,10 +179,10 @@ def analyze_lines(raw):
             calendar.append(current.isoformat())
         current += timedelta(days=1)
     daily = []
-    for dt in sorted_days:
-        record = dates[dt]
+    for (dt, recorded_at), record in sorted(receipts.items()):
         daily.append({
             "run_date": dt.isoformat(),
+            "recorded_at": recorded_at,
             "run_status_reported": record["run_status"],
             "articles_queued": record["articles_queued"],
             "articles_fully_analyzed": record["articles_fully_analyzed"],
@@ -192,6 +197,7 @@ def analyze_lines(raw):
         "first_record_date": sorted_days[0].isoformat(),
         "last_record_date": sorted_days[-1].isoformat(),
         "recorded_run_dates": len(dates),
+        "run_receipts": len(receipts),
         "calendar_dates_with_no_usage_record": calendar,
         "no_record_does_not_prove_no_execution": True,
         "reported_run_statuses": dict(sorted(status.items())),

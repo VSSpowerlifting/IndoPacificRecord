@@ -1,5 +1,7 @@
 # Korea — authenticated read-only Actions census (manual runbook)
 
+> Retired (1 December 2026): the manual workflow described below, `korea_authenticated_actions_census.yml`, was removed as obsolete. It last ran on 18 October 2026; the workflow it audited is retired and its public ledger branch is frozen. The runner script `scripts/run_korea_authenticated_actions_census.py` remains; live slot observation is `korea_shadow_slot_watchdog.yml`. The text below is a historical runbook.
+
 This is the next operational layer after the **offline, caller-supplied**
 run/ledger scanner in PR #454 and the fail-closed Day 7 machine preflight
 merged in #449. It cannot be used as a source publishing workflow.

@@ -6,7 +6,6 @@ on:
       - scripts/run_korea_authenticated_actions_census.py
       - tests/test_korea_authenticated_actions_census.py
       - .github/workflows/korea_authenticated_actions_census_contract.yml
-      - .github/workflows/korea_authenticated_actions_census.yml
 
 permissions:
   contents: read

@@ -159,6 +159,8 @@ def build_custody(root, rows=None, *, remote=REMOTE, branch="archive/japan-jcg",
         requests_.insert(0, request(rights.POLICY_URL, raw, policy_at or now))
     (repo / "state/ledger" / ("20261101T000000-" + RUN + ".json")).write_text(json.dumps({
         "run_id": RUN, "result": ledger_result, "finished_utc": iso(now),
+        "target_date": now.strftime("%Y-%m-%d"), "target_date_source": "schedule-slot",
+        "health": "ok" if ledger_result == "ok" else "fail",
         "requests": requests_}))
     git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
     subprocess.run(git + ["init", "-q"], check=True)
@@ -214,7 +216,8 @@ class JcgDefinition(unittest.TestCase):
         self.assertFalse(_fact_only(JAPAN_JCG_DAILY_PROFILE))
         pair = (JAPAN_JCG_DAILY_PROFILE.prompt_version + "+"
                 + JAPAN_JCG_DAILY_PROFILE.analysis_prompt_version)
-        self.assertEqual((pair,), SOURCES[FAMILY].prompt_versions)
+        self.assertEqual(pair, SOURCES[FAMILY].prompt_versions[0])
+        self.assertEqual(pair, "jp-jcg-relevance-v1+jp-jcg-analysis-v4")
 
     def test_prompts_name_only_the_coast_guard_and_exclude_attachments(self):
         from analysis import japan_jcg_prompts as prompts
@@ -769,6 +772,126 @@ QUOTED = (FIRST + "\n\n" + SECOND + ' The visiting commandant said "our two serv
           'keep training together on every patrol route across the region this year."')
 
 
+def _golden_record(n, hold=None):
+    ident = "jcg-en:%d" % n
+    fields = {"source_identity": ident, "canonical_official_url": links.canonical_url(ident),
+              "publisher_posted_date": "2026-11-0%d" % (n % 9 + 1),
+              "content_sha256": hashlib.sha256(b"c%d" % n).hexdigest(),
+              "capture_sha256": hashlib.sha256(b"r%d" % n).hexdigest(),
+              "title_sha256": hashlib.sha256(b"t%d" % n).hexdigest()}
+    return {**fields, "metadata_version_sha256": links.version_hash(fields),
+            "source_git_commit": "a" * 40, "source_run": "run-%d" % n,
+            "jcg_scope_hold": hold, "title": "T", "body": "B"}
+
+
+class JcgSignReceiptHolds(unittest.TestCase):
+    """The sign receipt reports every held custody row; signed bytes never change."""
+
+    # Captured from sign_links on origin/main before held-row reporting existed.
+    GOLDEN_MAC = "44ab80b6a052cdf5b9640aecaffdce64ecd72bacf45ed6b98a5dc3b49d572a33"
+    GOLDEN_FILE_SHA = "3afff6e3de41664bfae967b002c9365657ba034741400c43dfca0bde8225e142"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+
+    def test_signed_envelope_bytes_match_the_pre_change_golden(self):
+        clean = [_golden_record(9701), _golden_record(9702)]
+        held = [_golden_record(9436, "jcg_link_extraction_profile_superseded"),
+                _golden_record(9668, "jcg_rights_item_third_party_text")]
+        key = "synthetic-jcg-golden-key-" * 2
+        evidence = {"site_terms": "ok", "listing": "ok"}
+        for records in (clean, held + clean):
+            envelope, holds = links.sign_links_with_holds(records, key=key,
+                                                          source_evidence=evidence)
+            raw = json.dumps(envelope, sort_keys=True).encode()
+            self.assertEqual(envelope["mac"], self.GOLDEN_MAC)
+            self.assertEqual(hashlib.sha256(raw).hexdigest(), self.GOLDEN_FILE_SHA)
+            self.assertEqual(envelope, links.sign_links(records, key=key,
+                                                        source_evidence=evidence))
+        self.assertEqual(holds, [
+            {"source_identity": "jcg-en:9436", "hold_code": "jcg_link_extraction_profile_superseded"},
+            {"source_identity": "jcg-en:9668", "hold_code": "jcg_rights_item_third_party_text"}])
+
+    def test_held_entries_carry_fixed_codes_and_identities_only(self):
+        bad = dict(_golden_record(9437), source_identity="jcg-en:9437 " + TITLE,
+                   jcg_scope_hold="jcg_rights hold: " + FIRST)
+        _, holds = links.sign_links_with_holds([_golden_record(9701), bad], key="k" * 40)
+        self.assertEqual(holds, [{"source_identity": links.HOLD_IDENTITY_INVALID,
+                                  "hold_code": links.HOLD_CODE_UNRECOGNIZED}])
+
+    def test_every_reachable_hold_code_is_reported_verbatim(self):
+        """No real scope or rights code may collapse to the unrecognized placeholder."""
+        import ast
+        root = Path(__file__).resolve().parents[1]
+
+        def literals(rel, pred):
+            tree = ast.parse((root / rel).read_text())
+            return {n.value for n in ast.walk(tree)
+                    if isinstance(n, ast.Constant) and type(n.value) is str and pred(n.value)}
+
+        def need_reasons(rel):
+            out = set()
+            for n in ast.walk(ast.parse((root / rel).read_text())):
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Name):
+                    i = {"need": 1, "StandingLicenseHold": 0}.get(n.func.id)
+                    if i is not None and len(n.args) > i and isinstance(n.args[i], ast.Constant):
+                        out.add(n.args[i].value)
+            return out
+
+        codes = (literals("core/japan_jcg_links.py", lambda s: s.startswith("jcg_link_"))
+                 | literals("core/japan_jcg_rights.py", lambda s: s.startswith("jcg_rights_"))
+                 | {"jcg_rights_" + r for r in need_reasons("core/standing_source_rights.py")})
+        self.assertIn("jcg_rights_item_third_party_text", codes)
+        self.assertIn("jcg_link_extraction_profile_superseded", codes)
+        # "jcg_rights_" alone is the prefix the rights screen joins to a
+        # standing-rights reason; "%s" templates are filled with a field name.
+        rejected = sorted(c for c in codes if c != "jcg_rights_"
+                          and not links.HOLD_CODE.fullmatch(c.replace("%s", "content_sha256")))
+        self.assertEqual(rejected, [])
+
+    def test_sign_receipt_reports_scope_and_rights_held_rows(self):
+        import contextlib
+        import io
+        import os
+        from scripts import japan_jcg_links as bridge
+        old = {k: v for k, v in META.items() if k != "extraction_profile"}
+        rows = [(IDENT, TITLE, BODY, DAY, META),
+                (IDENT2, TITLE + " two", QUOTED, DAY, dict(META, source_identity=IDENT2)),
+                ("jcg-en:90005", TITLE + " five", BODY + " five", DAY,
+                 dict(old, source_identity="jcg-en:90005"))]
+        repo, head = build_custody(str(self.tmp), rows)
+        key = "synthetic-japan-jcg-key-" * 2
+        out = self.tmp / "links.json"
+        stdout = io.StringIO()
+        with patch.dict(os.environ, {links.KEY_ENV: key}), contextlib.redirect_stdout(stdout):
+            code = bridge.main(["sign", "--source-checkout", str(repo),
+                                "--source-commit", head, "--output", str(out)])
+        self.assertEqual(code, 0)
+        printed = stdout.getvalue()
+        receipt = json.loads(printed)
+        self.assertEqual(receipt["status"], "ok")
+        self.assertEqual(receipt["signed_links"], 1)
+        self.assertEqual(receipt["held_count"], 2)
+        self.assertEqual(receipt["held"], [
+            {"source_identity": IDENT2, "hold_code": "jcg_rights_item_third_party_text"},
+            {"source_identity": "jcg-en:90005",
+             "hold_code": "jcg_link_extraction_profile_superseded"}])
+        for text in (TITLE, FIRST, SECOND, THIRD, QUOTED, key):
+            self.assertNotIn(text, printed)
+        envelope = json.loads(out.read_text())
+        self.assertEqual(set(envelope), {"packet", "mac"})
+        self.assertEqual([l["source_identity"] for l in envelope["packet"]["links"]], [IDENT])
+        links.authenticated_packet(envelope, key=key)
+        # The signed file is byte-identical to signing the clean row alone.
+        records = links.with_title_hash(d.verified_source(repo, head, FAMILY))
+        clean = [r for r in records if r["source_identity"] == IDENT]
+        evidence = rights.source_evidence(repo, head)
+        self.assertEqual(out.read_text(), json.dumps(
+            links.sign_links(clean, key=key, source_evidence=evidence), sort_keys=True))
+
+
 def commit_run(repo, run_id, *, terms, raw=None):
     """Commit a later collector run to custody; returns the new pinned commit.
 
@@ -790,12 +913,46 @@ def commit_run(repo, run_id, *, terms, raw=None):
         attempts = [dict(request(rights.POLICY_URL, b"<html></html>", now), http_status=503)]
     (repo / "state/ledger" / (now.strftime("%Y%m%dT%H%M%S%f") + "-" + run_id + ".json")).write_text(
         json.dumps({"run_id": run_id, "result": "ok_no_publications", "finished_utc": iso(now),
-                    "listing_report": {"site_terms": terms}, "requests": attempts}))
+                    "target_date": now.strftime("%Y-%m-%d"), "target_date_source": "schedule-slot",
+                    "health": "ok", "listing_report": {"site_terms": terms}, "requests": attempts}))
     git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
     subprocess.run(git + ["add", "state"], check=True)
     subprocess.run(git + ["commit", "-qm", "run " + run_id], check=True)
     return subprocess.run(git + ["rev-parse", "HEAD"], check=True, capture_output=True,
                           text=True).stdout.strip()
+
+
+class JcgCollectionVerdictOrdering(unittest.TestCase):
+    """The terms-evidence early return still runs before intake, and a clean
+    JCG receipt carrying failed collection facts reports that failure."""
+
+    def run_admit(self, evidence, receipt):
+        import os
+        import pipeline
+        from datetime import datetime, timezone
+        intake = Mock(return_value=receipt)
+        clock = lambda: datetime(2026, 11, 16, 12, 0, tzinfo=timezone.utc)
+        with patch.dict(os.environ, {"IPR_DAILY_INTAKE_DIR": "/scratch/intake"}), \
+                patch("core.daily_sources._jcg_evidence_report", return_value=evidence):
+            out = pipeline._daily_admission(FAMILY, intake=intake, clock=clock).admit(1)
+        return out, intake
+
+    def test_evidence_failure_returns_before_intake_and_ignores_facts(self):
+        out, intake = self.run_admit(("listing_failure", "terms page refused"),
+                                     {"records": 1, "admitted": 1, "holds": []})
+        self.assertEqual((out.status, out.error_detail), ("listing_failure", "terms page refused"))
+        intake.assert_not_called()
+
+    def test_failed_facts_apply_after_intake_only_without_evidence_failure(self):
+        from tests.test_collection_attempts import facts
+        f = facts(family=FAMILY)
+        failed = dict(f, latest=dict(f["latest"], result="timeout", health="fail", healthy=False))
+        out, intake = self.run_admit(None, {"records": 2, "admitted": 0, "holds": [],
+                                            "collection": failed})
+        intake.assert_called_once()
+        self.assertEqual((out.status, out.duplicates), ("timeout", 2))
+        out, _ = self.run_admit(None, {"records": 2, "admitted": 0, "holds": []})
+        self.assertEqual(out.status, "ok_all_duplicates")
 
 
 class JcgPolicyEvidenceTransitions(unittest.TestCase):
@@ -1216,6 +1373,18 @@ class JcgRenderedDelivery(unittest.TestCase):
         key = "synthetic-japan-jcg-key-" * 2
         conn = sqlite3.connect(str(db))
         conn.execute("PRAGMA foreign_keys=ON")
+        with conn:
+            # Isolate the synthetic chain from real JCG Records the tracked
+            # corpus accumulates (jcg-en:9477 from the 2026-11-23 Daily on).
+            # Those are bound to the real policy, not this synthetic one, and
+            # are covered by the tracked-database desk tests instead.
+            # Every family on this desk is removed, so a further daily family
+            # on the desk cannot crowd the synthetic Record off the desk list.
+            from core.daily_sources import source_for
+            desk_families = sorted(f for f in SOURCES if source_for(f).desk_id == 'japan')
+            assert FAMILY in desk_families
+            conn.executemany("DELETE FROM daily_machine_records WHERE source_family=?",
+                             [(f,) for f in desk_families])
         records = links.with_title_hash(d.verified_source(repo, head, FAMILY))
         with conn:
             links.admit_links(conn, records, now="2026-11-12T00:00:00Z")
@@ -1239,6 +1408,8 @@ class JcgRenderedDelivery(unittest.TestCase):
     def test_admitted_one_record_and_tracked_database_untouched(self):
         self.assertEqual(self.admitted, {"admitted": 1, "holds": []})
         self.assertEqual(len(self.rows), 1)
+        self.assertEqual((self.rows[0]["source_family"], self.rows[0]["source_identity"]),
+                         (FAMILY, IDENT))
         self.assertEqual(hashlib.sha256(self.tracked.read_bytes()).hexdigest(), self.tracked_before)
 
     def test_record_page_carries_the_licence_attribution_and_edited_notice(self):

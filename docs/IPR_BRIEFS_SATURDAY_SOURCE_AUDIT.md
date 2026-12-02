@@ -9,17 +9,21 @@ Saturday-dated records the current repository has stored and detects changes
 in the *currently offered* Sunday-Friday source-candidate set against the
 original Friday attachment.
 
-## Fast, secretless GitHub Actions audit
+## Aggregate audit (local)
 
-On Sunday or later, open **Actions → IPR Briefs Saturday Source Audit (No
-Model, No Send)**. Select Run workflow on main and enter the edition's
-week-ending **Saturday** in YYYY-MM-DD format, such as 2026-10-10.
-The workflow refuses Saturdays that have not ended in New York.
+The manual GitHub Actions wrapper for this audit ("IPR Briefs Saturday Source
+Audit (No Model, No Send)", `ipr_briefs_saturday_audit.yml`) was removed on 1
+December 2026 as obsolete (it was dispatch-only and had never run; the Friday
+provisional cycle it served is retired; see the pull request that removed it).
+The same aggregate-only output is available locally:
 
-The output is aggregate-only: stored Saturday records by live desk,
-Saturday candidates not screened out, and Friday source-candidate counts.
-It does not print unpublished manuscript prose, record bodies, source URLs,
-or titles. It does not authorize publication.
+    python -m scripts.weekly_briefs_saturday_audit --saturday YYYY-MM-DD
+
+The Sunday recheck is documented in `docs/IPR_SUNDAY_EDITORIAL_HANDOFF.md`.
+The output is aggregate-only: stored Saturday records by live desk, Saturday
+candidates not screened out, and Friday source-candidate counts. It does not
+print unpublished manuscript prose, record bodies, source URLs, or titles. It
+does not authorize publication.
 
 ## Stronger comparison against the Friday packet
 
@@ -65,7 +69,7 @@ The full process remains:
 4. Only afterward may Ben authorize a separate unnumbered editorial sidecar,
    readiness/approval workflow, numbering, and eventual publication.
 
-This CLI and workflow perform none of those owner-only operations, do not
+This CLI performs none of those owner-only operations, do not
 send Gmail messages, do not call Claude and never write database state.
 Keep IPR_EDITOR_DELIVERY_ENABLED aligned with the separately verified
 Friday workflow gates; this audit has no effect on that variable.

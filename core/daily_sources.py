@@ -36,7 +36,9 @@ _THIRD_PARTY_CREDIT = re.compile(r"(?im)^\s*(?:sumber|source|credit)\s*:")
 # ordinary manual Daily runs, whatever its source-policy flags say. The gate is
 # open only for a deliberately dispatched run that names the one identity; the
 # identity then bounds both the envelope fetch and governed admission.
-ATTENDED_PILOT_ENV = {"sg_mindef_releases": "IPR_SG_MINDEF_ATTENDED_PILOT_IDENTITY"}
+# Empty since Singapore MINDEF recurring activation (DECISION_LOG 2026-11-22):
+# no family is attended-only now; the mechanism stays for a future pilot.
+ATTENDED_PILOT_ENV = {}
 _PILOT_IDENTITY = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 
 
@@ -83,11 +85,19 @@ class DailySource:
     identity_max_length: int  # bound for policy exclusion identifiers
     links: str                # adapter: (repo, commit) -> verified link dicts
     quality: str              # adapter: (record, reading) -> quality digest
+    # Version of the deterministic verifier behind `quality`. It names the
+    # verifier in a claim failure signature, so a changed verifier resumes an
+    # item paused for a repeated identical failure (processing.daily_intake).
+    quality_version: str = "ph-quality-v1"
     first_party: bool = False  # require the link record's first-party binding
     reject_credit_line: bool = False
     release_gate: Optional[str] = None  # adapter: () -> hold reason | None
     known_hold: Optional[str] = None    # adapter: record -> bool
     output_check: Optional[str] = None  # adapter: output -> hold reason | None
+    # Apply output_check in private processing too, before signing, so an output
+    # admission would hold for attribution is a retriable QA hold rather than a
+    # signed item that never publishes. Opt-in per family.
+    output_check_before_signing: bool = False
     # Families whose candidate builder narrows the original to an approved prose
     # scope: (private link fields, shadow row) -> model input body. Unset, the
     # whole preserved original is the input, as before.
@@ -122,10 +132,52 @@ class DailySource:
     # restores them once the hold clears; the signer neither releases nor
     # withdraws the identity meanwhile. Item-specific holds never resume.
     resumable_holds: Tuple[str, ...] = ()
+    # Queue order within one private processing run. False keeps newest-first.
+    # True tries never-attempted entries before retriable ones (newest-first
+    # within each group), so a one-record-per-run cap cannot keep a fresh
+    # version waiting behind a version still spending its retry budget. It
+    # changes order only: no attempt count, budget, hold or check changes.
+    first_attempts_first: bool = False
     # adapter: intake_dir -> (run-result status, fixed detail) | None. Lets a
     # family report source-wide evidence (a refused terms page) on its own
     # run-result row when the envelope alone would read as "nothing new".
     evidence_report: Optional[str] = None
+    # UTC HH:MM of the private collector's scheduled cron, mirrored from its
+    # workflow (cited beside each value below). With the grace window it fixes
+    # which target date a healthy collection must have reached; None means no
+    # cadence is declared, so no staleness verdict is applied.
+    collection_cron_utc: Optional[str] = None
+    # Hours after the cron slot during which the previous slot is still the
+    # expected one. Observed cron-to-finish lags are 4 to 10.5 hours.
+    collection_grace_hours: int = 14
+    # Receipt directories (at the custody commit) holding "<run_id>.json" files
+    # with the collector's exit status, written even when no ledger is.
+    collection_receipt_dirs: Tuple[str, ...] = ()
+    # Cutover floor for a family whose custody holds ledgers written before its
+    # collector adopted the shared schema: ledger file names that sort at or
+    # below it are not read (core.collection.attempts.read_custody). None reads
+    # every ledger.
+    collection_ledger_after: Optional[str] = None
+
+    def collection_expectation(self) -> Tuple[Optional[str], int]:
+        """(cron, grace hours) for the freshness verdict; no cron for an
+        attended pilot, whose collection is operator-run, not scheduled."""
+        if attended_only(self.family):
+            return None, self.collection_grace_hours
+        return self.collection_cron_utc, self.collection_grace_hours
+
+    def signs_collection(self) -> bool:
+        """True when the private signer emits schema /2 with a signed
+        collection block: exactly the families with a declared, unattended
+        cadence. Others (attended pilot, no cadence) keep signing /1."""
+        return self.collection_expectation()[0] is not None
+
+    def collection_attempt(self, repo, commit) -> dict:
+        """Signed-facts block read from custody at ``commit``; never raises."""
+        from core.collection import attempts
+        return attempts.read_custody(repo, commit, self.family,
+                                     receipt_dirs=self.collection_receipt_dirs,
+                                     ledger_after=self.collection_ledger_after)
 
     def evidence_outcome(self, intake_dir) -> Optional[Tuple[str, str]]:
         return _call(self.evidence_report)(intake_dir) if self.evidence_report else None
@@ -475,19 +527,34 @@ def _uscc_parent(conn, identity) -> Optional[dict]:
     from core import uscc_press_links
     return uscc_press_links.read_parent(conn, identity)
 
+# Cutover floor for archive/uscc-press: the lead-verified basename of the last
+# pre-schema ledger in custody at release time. Pre-schema ledgers carry result
+# "success"/"hold" and no target_date, target_date_source or health, so
+# read_custody would report the whole custody unreadable. Shared-schema ledgers
+# (named "%Y%m%dT%H%M%SZ-<run_id>.json") sort after it and are read as usual.
+# If the pre-schema collector writes another ledger before the first
+# shared-schema ledger lands, the lead moves this floor to that ledger.
+USCC_LEDGER_AFTER = "20261122T183844Z-45056204824-1.json"
+
 SOURCES: Dict[str, DailySource] = {s.family: s for s in (
     DailySource(
         family="ph_afp_articles", desk_id="philippines", custody_ref="archive/ph-afp",
         language="en", label="AFP", publisher="Armed Forces of the Philippines",
         public_issuer="Armed Forces of the Philippines", prompt_versions=_PH_PROMPTS,
         identity_max_length=120, first_party=True,
+        # private afp_private_first_collector.yml: cron '40 6 * * *'
+        collection_cron_utc="06:40", collection_receipt_dirs=("private_attempts",),
         links="core.daily_sources:_afp_links",
-        quality="processing.daily_intake:english_official_quality"),
+        quality="processing.daily_intake:english_official_quality",
+        # Order only (see the field): a fresh version is tried first.
+        first_attempts_first=True),
     DailySource(
         family="ph_nsc_official_statements", desk_id="philippines",
         custody_ref="archive/ph-nsc", language="en", label="NSC",
         publisher="National Security Council", public_issuer=None,
         prompt_versions=_PH_PROMPTS, identity_max_length=120,
+        # private nsc_private_first_collector.yml: cron '10 10 * * *'
+        collection_cron_utc="10:10", collection_receipt_dirs=("private_attempts",),
         links="core.daily_sources:_nsc_links",
         quality="processing.daily_intake:english_official_quality",
         release_gate="core.daily_sources:_nsc_category_gate"),
@@ -500,8 +567,11 @@ SOURCES: Dict[str, DailySource] = {s.family: s for s in (
         # readable. No other superseded Indonesia pair was ever released.
         released_prompt_versions=("id-relevance-v1+id-analysis-v4",),
         first_party=True, reject_credit_line=True,
+        # private indonesia_private_first_collector.yml: cron '17 17 * * *'
+        collection_cron_utc="17:17", collection_receipt_dirs=("state/private_attempts",),
         links="core.daily_sources:_kemhan_links",
         quality="processing.indonesia_quality:quality_check",
+        first_attempts_first=True,  # order only (see the field)
         known_hold="core.daily_sources:_kemhan_known_hold",
         output_check="core.daily_sources:_kemhan_output_check"),
     DailySource(
@@ -518,6 +588,11 @@ SOURCES: Dict[str, DailySource] = {s.family: s for s in (
         approved_input="core.daily_sources:_dapa_approved_input",
         parent="core.daily_sources:_dapa_parent",
         admission_migration="migrations.versions.m0021_dapa_daily_machine_parent:is_already_applied",
+        # Owner rollback switch, as for JCG and USCC; off by default.
+        public_switch="KR_DAPA_EXPLANATIONS_ENABLED",
+        # private korea_dapa_private_first_collector.yml: cron '17 22 * * *';
+        # every attempt writes state/private_attempts/<run_id>.json.
+        collection_cron_utc="22:17", collection_receipt_dirs=("state/private_attempts",),
         desk_registered=False),
     DailySource(
         family="sg_mindef_releases", desk_id="singapore",
@@ -526,16 +601,32 @@ SOURCES: Dict[str, DailySource] = {s.family: s for s in (
         public_issuer="Ministry of Defence, Singapore",
         prompt_versions=("sg-relevance-v2+sg-analysis-v2",
                          "sg-relevance-v2+sg-analysis-v3",
-                         "sg-relevance-v2+sg-analysis-v4"),
+                         "sg-relevance-v2+sg-analysis-v4",
+                         "sg-relevance-v2+sg-analysis-v5",
+                         "sg-relevance-v2+sg-analysis-v6",
+                         # v7: short-form fallback for long names and offices.
+                         "sg-relevance-v2+sg-analysis-v7",
+                         # v8 is what the processor now emits: candidate
+                         # claims verified by processing.claim_grounding.
+                         # v2-v7 stay admissible for outputs signed before.
+                         "sg-relevance-v2+sg-analysis-v8"),
         identity_max_length=64,
         links="core.daily_sources:_sg_links",
-        quality="processing.daily_intake:english_official_quality",
+        # Claim-grounded readings get ipr-claims-v2; a legacy-shaped reading
+        # (earlier prompt versions) gets the unchanged english_official_quality.
+        quality="processing.claim_grounding:claims_quality",
+        quality_version="ipr-claims-v2",
+        first_attempts_first=True,  # order only (see the field)
         known_hold="core.daily_sources:_sg_known_hold",
         output_check="core.daily_sources:_sg_output_check",
+        output_check_before_signing=True,
         parent="core.daily_sources:_sg_parent",
         admission_migration="migrations.versions.m0022_singapore_mindef_source_records:is_already_applied",
-        # A manifest-registered manual source: public Daily admits signed outputs,
-        # never fetches MINDEF originals. Runtime source-use gates stay off.
+        # private singapore_mindef_private_first_collector.yml: cron '37 10 * * *'
+        collection_cron_utc="10:37",
+        # A manifest-registered manual source: public Daily admits signed links
+        # and outputs, never fetches MINDEF originals. Recurring since the
+        # founder's 22 Nov approval (DECISION_LOG 2026-11-22).
         desk_registered=True),
     DailySource(
         # Standing first-party text family (PR #1015, Public Data License 1.0):
@@ -544,13 +635,27 @@ SOURCES: Dict[str, DailySource] = {s.family: s for s in (
         family="jp_jcg_press_en", desk_id="japan", custody_ref="archive/japan-jcg",
         language="en", label="JCG", publisher="Japan Coast Guard",
         public_issuer="Japan Coast Guard",
-        prompt_versions=("jp-jcg-relevance-v1+jp-jcg-analysis-v1",),
+        # v4 is what the processor now emits: candidate claims verified by
+        # processing.claim_grounding, no flag field. v3, v2 and v1 stay
+        # admissible for any output signed before each switch.
+        prompt_versions=("jp-jcg-relevance-v1+jp-jcg-analysis-v4",
+                         "jp-jcg-relevance-v1+jp-jcg-analysis-v3",
+                         "jp-jcg-relevance-v1+jp-jcg-analysis-v2",
+                         "jp-jcg-relevance-v1+jp-jcg-analysis-v1"),
         identity_max_length=64,
+        # private japan_jcg_private_first_collector.yml: cron '13 19 * * *'
+        collection_cron_utc="19:13",
         links="core.daily_sources:_jcg_links",
-        quality="processing.daily_intake:english_official_quality",
+        # Claim-grounded readings get ipr-claims-v2; a legacy-shaped reading
+        # (v1-v3) gets the unchanged english_official_quality.
+        quality="processing.claim_grounding:claims_quality",
+        quality_version="ipr-claims-v2",
+        # The public attribution check, applied before signing as for USCC.
+        output_check_before_signing=True,
         known_hold="core.daily_sources:_jcg_known_hold",
         known_hold_reason="core.daily_sources:_jcg_known_hold_reason",
         resumable_holds=JCG_RESUMABLE_HOLDS,
+        first_attempts_first=True,
         evidence_report="core.daily_sources:_jcg_evidence_report",
         output_check="core.daily_sources:_jcg_output_check",
         parent="core.daily_sources:_jcg_parent",
@@ -570,21 +675,43 @@ SOURCES: Dict[str, DailySource] = {s.family: s for s in (
         language="en", label="USCC",
         publisher="U.S.-China Economic and Security Review Commission",
         public_issuer="U.S.-China Economic and Security Review Commission",
-        prompt_versions=("us-uscc-relevance-v1+us-uscc-analysis-v1",),
+        # v3 is what the processor now emits: candidate claims verified by
+        # processing.claim_grounding, no flag field. v2 (sentence openers, no
+        # possessives) and v1 stay admissible for any output signed before
+        # each switch (none passed factual QA).
+        prompt_versions=("us-uscc-relevance-v1+us-uscc-analysis-v3",
+                         "us-uscc-relevance-v1+us-uscc-analysis-v2",
+                         "us-uscc-relevance-v1+us-uscc-analysis-v1"),
         identity_max_length=140,
         links="core.daily_sources:_uscc_links",
         approved_input="core.daily_sources:_uscc_approved_input",
-        quality="processing.daily_intake:english_official_quality",
+        quality="processing.claim_grounding:claims_quality",
+        quality_version="ipr-claims-v2",
+        # The public attribution check, applied before signing as for MINDEF.
+        output_check_before_signing=True,
         known_hold="core.daily_sources:_uscc_known_hold",
         known_hold_reason="core.daily_sources:_uscc_known_hold_reason",
         output_check="core.daily_sources:_uscc_output_check",
         parent="core.daily_sources:_uscc_parent",
+        # Observed 2026-11-23 (private queue at state/shared-daily f61c044):
+        # the newest release was retriable after a factual-QA hold while the
+        # only other bindable release had 0 attempts and, under newest-first
+        # with one record per run, would wait out the first one's retries.
+        # Order only; attempts, budget, cap and checks are unchanged.
+        first_attempts_first=True,
         admission_migration="migrations.versions.m0024_uscc_press_source_records:is_already_applied",
         # One owner switch for both public halves, off by default.
         public_switch="US_USCC_LINKS_ENABLED",
-        # Not registered: the U.S. desk has no governed Daily admission or
-        # run-result row until a founder activation decision registers it.
-        desk_registered=False),
+        # A manifest-registered manual source (2026-11-22 founder activation):
+        # public Daily admits signed links and outputs, never fetches uscc.gov.
+        desk_registered=True,
+        # private uscc_private_first_collector.yml: cron '35 11 * * *'. Every
+        # attempt writes state/private_attempts/<run_id>-<attempt>.json with its
+        # exit status, so a refusal or crash that wrote no ledger is reported.
+        collection_cron_utc="11:35", collection_receipt_dirs=("state/private_attempts",),
+        # Custody keeps the pre-schema ledger(s) of the first collector forever
+        # (the collector refuses to modify or delete under state/ledger).
+        collection_ledger_after=USCC_LEDGER_AFTER),
 )}
 
 
