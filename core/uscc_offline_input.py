@@ -18,7 +18,18 @@ attempt and hold state live in the shared queue and the link-only parent
 
 Qualification attaches to one exact captured version. The 90-word figure is an
 output size limit on a later note, not a legal basis or an authorization.
+
+Founder rulings of 5 December 2026 (directive D2) widen the recognised template
+without changing any release that already qualified (R2, R3; see ``_select``):
+an exact trailing ``###`` paragraph is excluded institutional boilerplate
+(assessment component 5), a release without a social-labels paragraph is
+recognised, and anchors to Commission reports on uscc.gov inside narrative
+paragraphs are removed with their visible text kept. The linked report is never
+fetched, quoted or summarised (component 3); every other link still holds. A
+manifest records these only when they applied, so the input and manifest of
+every earlier qualifying version are byte-identical (tests pin both).
 """
+import copy
 import hashlib
 import json
 import re
@@ -56,6 +67,14 @@ SOCIAL_HOSTS = frozenset({'x.com', 'twitter.com', 'www.twitter.com', 'instagram.
 INLINE_TAGS = frozenset({'em', 'strong', 'span', 'i', 'b', 'br'})
 MEDIA = 'script,style,img,picture,svg,iframe,object,embed,video,audio,canvas,figure,form,table'
 QUOTES = ('“', '”', '"')
+# 2026-12-05 founder directive D2, rulings R2 and R3 (recorded on a manifest only
+# when one of them applied to that release).
+RULINGS = '2026-12-05 founder directive D2 (uscc rulings R2, R3)'
+END_MARKER = '###'
+# R3: Commission report pages only. Attachments (PDFs and other files), other
+# uscc.gov paths, other hosts, relative or query links stay linked works that hold.
+REPORT_HOSTS = frozenset({'uscc.gov', 'www.uscc.gov'})
+REPORT_PATHS = ('/research/', '/annual-report/')
 # Check 4 indicators (same patterns as the preserved 11-03 qualification probe).
 CONTRACTED = re.compile(r'contracted|commissioned|prepared by|authored by|written by', re.I)
 RIGHTS_WORDS = re.compile(r'copyright|all rights reserved|licen[cs]e|©', re.I)
@@ -130,38 +149,84 @@ def _check_access(raw, url, access, robots_txt):
           and can_fetch(policy, '*', url), 'robots_restricted')
 
 
-def _select(body):
-    """Check 2: narrative -> quotations -> boilerplate -> social-labels template.
+def _https_host(a, hosts):
+    u = urlparse(a.get('href', ''))
+    return u.scheme == 'https' and u.netloc.lower() in hosts
 
-    Anything outside the recognised template holds the whole release. Linked
-    works anywhere outside the social-label paragraph hold the whole release.
+
+def _report_anchor(a):
+    """R3: an https link to a Commission report page on uscc.gov (not a file)."""
+    u = urlparse(a.get('href', ''))
+    return (_https_host(a, REPORT_HOSTS) and u.path.startswith(REPORT_PATHS)
+            and not u.query and not u.params and '.' not in u.path.rsplit('/', 1)[-1])
+
+
+def _select(body):
+    """Check 2: narrative -> quotations -> boilerplate -> [social labels] -> [###].
+
+    Anything outside the recognised template holds the whole release. A release
+    without social labels is recognised and an exact trailing ``###`` is
+    excluded boilerplate (R2). Narrative paragraphs may link Commission report
+    pages: the anchors are removed, their visible text kept, and only the link's
+    hash is recorded (R3); the report itself is never read. Any other link, and
+    any link in a quotation or boilerplate paragraph, holds the whole release.
     """
     _need(all(c.name in ('h2', 'p') for c in body.find_all(recursive=False))
           and not [s for s in body.find_all(string=True, recursive=False) if s.strip()],
           'unrecognized_release_structure')
     paragraphs = [p for p in body.select('p') if p.get_text(strip=True)]
     values = [p.get_text(' ', strip=True) for p in paragraphs]
-    _need(len(paragraphs) >= 3, 'unrecognized_release_structure')
-    social = paragraphs[-1].find_all('a')
-    _need(social and all(urlparse(a.get('href', '')).scheme == 'https'
-                         and urlparse(a.get('href', '')).netloc.lower() in SOCIAL_HOSTS
-                         for a in social), 'unrecognized_release_structure')
-    _need(not paragraphs[-2].find('a') and not any(q in values[-2] for q in QUOTES),
+    boiler_reason = 'institutional_boilerplate_and_social_labels'
+    excluded, rulings, linked = {}, [], []
+    end = len(paragraphs)
+    if end and values[-1] == END_MARKER and not paragraphs[-1].find('a'):
+        end -= 1
+        excluded[end] = boiler_reason
+        rulings.append('trailing_end_marker_excluded')
+    social = paragraphs[end - 1].find_all('a') if end else []
+    if social:
+        # The social paragraph's own text is not checked (it may itself end in
+        # '###', as the accepted July 25 version does).
+        _need(all(_https_host(a, SOCIAL_HOSTS) for a in social), 'unrecognized_release_structure')
+        end -= 1
+        excluded[end] = boiler_reason
+    else:
+        rulings.append('social_labels_absent')
+    # A marker anywhere else, or a near miss such as '###.', is not recognised.
+    _need(not any(END_MARKER in v for v in values[:end]), 'unrecognized_release_structure')
+    _need(end >= 2, 'unrecognized_release_structure')
+    boiler = end - 1
+    _need(not paragraphs[boiler].find('a') and not any(q in values[boiler] for q in QUOTES),
           'unrecognized_release_structure')
-    _need(not any(p.find('a') for p in paragraphs[:-1]), 'linked_work_present')
-    included, excluded, seen_quote = [], {}, False
-    for i in range(len(paragraphs) - 2):
-        if any(q in values[i] for q in QUOTES):
+    excluded[boiler] = boiler_reason
+    quoted = [any(q in values[i] for q in QUOTES) for i in range(boiler)]
+    _need(all(not paragraphs[i].find('a') if quoted[i]
+              else all(_report_anchor(a) for a in paragraphs[i].find_all('a'))
+              for i in range(boiler)), 'linked_work_present')
+    included, seen_quote = [], False
+    for i in range(boiler):
+        if quoted[i]:
             excluded[i], seen_quote = 'quotation', True
         else:
             _need(not seen_quote, 'unrecognized_release_structure')
             included.append(i)
-    for i in (len(paragraphs) - 2, len(paragraphs) - 1):
-        excluded[i] = 'institutional_boilerplate_and_social_labels'
     _need(included, 'no_official_narrative')
+    for i in included:
+        anchors = paragraphs[i].find_all('a')
+        if not anchors:
+            continue  # untouched: every earlier qualifying paragraph takes this path
+        linked += [{'paragraph_index': i, 'href_sha256': _sha(a['href'].encode()),
+                    'reason': 'linked_work_not_fetched'} for a in anchors]
+        stripped = copy.copy(paragraphs[i])
+        for a in stripped.find_all('a'):
+            a.unwrap()
+        stripped.smooth()
+        paragraphs[i], values[i] = stripped, stripped.get_text(' ', strip=True)
+    if linked:
+        rulings.append('report_anchors_removed')
     _need(all({t.name for t in paragraphs[i].find_all(True)} <= INLINE_TAGS for i in included),
           'unsupported_body_content')
-    return paragraphs, values, included, excluded
+    return paragraphs, values, included, excluded, rulings, linked
 
 
 def qualify(raw, *, source_identity, canonical_url, publication_date, access, robots_txt):
@@ -210,7 +275,7 @@ def qualify(raw, *, source_identity, canonical_url, publication_date, access, ro
           and not RIGHTS_WORDS.search(body_text) and not CREDIT_LINE.search(body_text),
           'authorship_indicator_present')
     # Check 2: unquoted institutional narrative only.
-    paragraphs, values, included, excluded = _select(body)
+    paragraphs, values, included, excluded, rulings, linked = _select(body)
     title = titles[0].get_text(' ', strip=True)
     _need(not NOT_NARRATIVE.search(title) and
           not any(NOT_NARRATIVE.search(values[i]) for i in included), 'speech_or_testimony')
@@ -235,4 +300,10 @@ def qualify(raw, *, source_identity, canonical_url, publication_date, access, ro
                 'complete_original_input': False, 'model_transmission_authorized': False,
                 'publication_authorized': False, 'public_scope': 'official_link_only',
                 'potential_note_max_words': 90}
+    # Present only when a 5 December ruling applied, so the manifest of every
+    # release that qualified before the rulings is unchanged.
+    if rulings:
+        manifest['structure_rulings'] = {'decision_reference': RULINGS, 'applied': rulings}
+    if linked:
+        manifest['linked_works_excluded'] = linked
     return {'potential_input': potential, 'manifest': manifest}
