@@ -532,6 +532,18 @@ class TestTheWorkflowHandsTheGuardsDateToTheRender(WorkflowCase):
             "PLA_WATCH_DAILY_RUN_DATE: ${{ steps.timecheck.outputs.today_ny }}",
             pipeline)
 
+    def test_the_post_rebase_rerender_receives_the_guards_date(self):
+        """
+        The commit step re-renders after rebasing onto main. Without the run
+        date that render reads the marker, which still names the previous run,
+        and the deployed site publishes yesterday as "Last full update".
+        """
+        commit = self.step("Commit updated database and site output")
+        self.assertIn("python site/render.py", commit)
+        self.assertIn(
+            "PLA_WATCH_DAILY_RUN_DATE: ${{ steps.timecheck.outputs.today_ny }}",
+            commit)
+
     def test_the_environment_name_matches_the_one_the_code_reads(self):
         self.assertEqual(DAILY_RUN_DATE_ENV, "PLA_WATCH_DAILY_RUN_DATE")
         self.assertIn(DAILY_RUN_DATE_ENV, self.step("Run pipeline"))

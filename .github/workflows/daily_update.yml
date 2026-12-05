@@ -705,6 +705,10 @@ jobs:
         if: steps.timecheck.outputs.should_run == 'true'
         env:
           JAPAN_MOD_OFFICIAL_LINKS_ENABLED: ${{ vars.JAPAN_MOD_OFFICIAL_LINKS_ENABLED }}
+          # The post-rebase re-render below must publish the same "Last full
+          # update" as the pipeline render. Without the run date it reads the
+          # marker, which still names the previous run until the success step.
+          PLA_WATCH_DAILY_RUN_DATE: ${{ steps.timecheck.outputs.today_ny }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
