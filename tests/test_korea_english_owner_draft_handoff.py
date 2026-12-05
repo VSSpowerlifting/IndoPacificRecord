@@ -431,6 +431,33 @@ class OwnerDraftTests(unittest.TestCase):
         self.assertIn("held_count=", wf)
         self.assertIn("Fail visibly when only source-budget holds remain", wf)
 
+    def test_workflow_pending_step_warns_when_sources_wait_in_backoff(self):
+        # Execute the workflow's own pending-step Python: a queue that holds
+        # only backed-off sources must not look like a healthy quiet run.
+        import io, os, re as _re
+        wf = (Path(__file__).resolve().parents[1] /
+              ".github/workflows/korea_english_owner_draft_handoff.yml").read_text()
+        block = _re.search(r"python - <<'PY'\n(.*?)\n\s*PY\n", wf, _re.S).group(1)
+        code = "\n".join(line[10:] for line in block.splitlines())
+        self.path.write_text(json.dumps({"schema": sut.SCHEMA, "delivered": [],
+            "failed_attempts": [{"source_identity": "korea-policy:1",
+                                 "source_sha256": "1" * 64,
+                                 "reason_code": "korea_english_claim_indices_invalid",
+                                 "failed_at_utc": "2999-01-01T00:00:00Z"}]}))
+        outputs = Path(self.temp.name) / "gh_output"
+        out = io.StringIO()
+        with patch.object(sut.pending_with_budget_holds, "__defaults__", (self.path,)), \
+             patch.object(sut.model_output_backoff, "__defaults__", (self.path,)), \
+             patch.object(sut, "read_release_index",
+                          return_value=[self.eligible(1, "1", "2026-10-01")]), \
+             patch.object(sut, "public_registry", return_value=[]), \
+             patch.dict(os.environ, {"GITHUB_OUTPUT": str(outputs)}), \
+             patch("sys.stdout", out):
+            exec(compile(code, "pending-step", "exec"), {})
+        self.assertIn("has_pending=false", outputs.read_text())
+        self.assertIn("::warning::Korea owner drafts: 1 source(s) wait in "
+                      "model-output backoff: korea-policy:1 after", out.getvalue())
+
 
 if __name__=="__main__":
     unittest.main()

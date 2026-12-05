@@ -907,6 +907,17 @@ merge SHAs are in `DECISION_LOG.md` (2026-12-01, "founder direction of
     runs alone. A source needing more than 3 calls, or whose pre-spend
     analysis input exceeds that of two admissible maximal within-bound
     sources, stays held with the same code.
+  - Owner-draft queue (5 December). Unsorted or exactly repeated citations
+    are sorted and deduplicated, since each excerpt stays bound to its own
+    line. One line cited with two different excerpts gets the single fresh
+    analysis retry, then holds. A source whose model output fails is
+    appended to `failed_attempts` in the receipt ledger and skipped for 24h,
+    then 48h, doubling to at most 16 days, so it neither repays every run
+    nor blocks the queue. Rows are never reset. At 148 rows the run holds
+    before spending (`korea_english_owner_failure_ledger_full`). The
+    owner-draft pre-spend readback alone re-reads a Pages lag at the newest
+    earlier main commit with HEAD's exact registry; publication readbacks
+    keep exact HEAD parity.
   - DAPA engineering is merged but inert. Activation is a founder decision.
 - **China.** From 2 December, stored bodies of `mod_china`, `pla_daily` and
   `xinhua_mil` rows are withheld from public pages (#1135). Cross-run stub
