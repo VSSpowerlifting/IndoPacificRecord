@@ -341,8 +341,14 @@ def main(argv=None, *, now=None, jobs_reader=fetch_jobs, history_reader=fetch_hi
         run = event.get("workflow_run", {}) if isinstance(event, dict) else {}
         repo = os.environ.get("GITHUB_REPOSITORY", "")
         marker = args.marker.read_text(encoding="utf-8").strip()
-        billing = (args.billing_marker.read_text(encoding="utf-8").strip()
-                   if args.billing_marker is not None else None)
+        # The Daily treats an absent billing marker as normal; absent or
+        # unreadable here only means "unknown", which verify() refuses for a
+        # failed run and ignores for a green one.
+        try:
+            billing = (args.billing_marker.read_text(encoding="utf-8").strip()
+                       if args.billing_marker is not None else None)
+        except FileNotFoundError:
+            billing = None
         jobs = jobs_reader(repo=repo, run_id=run.get("id"),
                            token=os.environ.get("GITHUB_TOKEN", ""))
         try:

@@ -414,18 +414,22 @@ class HealthGateOnlyFailure(unittest.TestCase):
                        marker="2026-10-23", now=datetime(2026, 10, 23, 12, tzinfo=NY),
                        billing=None)
 
-    def run_cli(self, *, jobs_reader, billing="2026-11-11\n"):
+    def run_cli(self, *, jobs_reader, billing="2026-11-11\n", event=None,
+                billing_flag=False):
         import json
         import os
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as tmp:
             paths = {name: Path(tmp) / name for name in ("e.json", "m.txt", "b.txt", "o.txt")}
-            paths["e.json"].write_text(json.dumps(health_failed_parent()), encoding="utf-8")
+            paths["e.json"].write_text(json.dumps(event or health_failed_parent()),
+                                       encoding="utf-8")
             paths["m.txt"].write_text("2026-10-24\n", encoding="utf-8")
             argv = ["--event", str(paths["e.json"]), "--marker", str(paths["m.txt"]),
                     "--github-output", str(paths["o.txt"])]
             if billing is not None:
                 paths["b.txt"].write_text(billing, encoding="utf-8")
+            if billing is not None or billing_flag:
+                # billing_flag with billing=None passes a path that does not exist.
                 argv += ["--billing-marker", str(paths["b.txt"])]
             env = {"GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "t", "GITHUB_RUN_ID": "700"}
             with patch.dict(os.environ, env):
@@ -443,10 +447,20 @@ class HealthGateOnlyFailure(unittest.TestCase):
         self.assertEqual(output, "mode=saturday\nweek_ending=2026-10-24\n"
                                  "collection_day=2026-10-24\n"
                                  "reservation=ipr-weekend-saturday-2026-10-24\n")
-        for billing in (None, "2026-10-24\n"):
-            with self.subTest(billing=billing):
+        for billing, flag in ((None, False), (None, True), ("2026-10-24\n", True)):
+            with self.subTest(billing=billing, flag=flag):
                 self.assertEqual(self.run_cli(jobs_reader=lambda **_: health_failed_jobs(),
-                                              billing=billing), (2, ""))
+                                              billing=billing, billing_flag=flag), (2, ""))
+
+    def test_cli_green_run_ignores_an_absent_billing_marker(self):
+        # The Daily treats a missing billing marker as normal; a green run is
+        # unaffected by it, exactly as before this path existed.
+        code, output = self.run_cli(jobs_reader=lambda **_: jobs(), event=parent(),
+                                    billing=None, billing_flag=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(output, "mode=saturday\nweek_ending=2026-10-24\n"
+                                 "collection_day=2026-10-24\n"
+                                 "reservation=ipr-weekend-saturday-2026-10-24\n")
 
     def test_cli_refuses_when_the_evidence_fetch_fails(self):
         def broken(**_):
