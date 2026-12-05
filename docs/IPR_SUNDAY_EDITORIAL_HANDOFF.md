@@ -11,6 +11,11 @@ validation, deploy and "Record successful run" steps all succeeded, and only whe
 `.github/state/last_daily_run_date.txt` still equals that run's own New York
 "Scheduling guard" date (never the time the event is delivered). Weekdays and
 guard-skipped green runs end with `mode=none`. Reruns of either workflow are refused.
+A Daily run that is red only because its final, notification-only "Health gate"
+step failed (after commit, deploy and the success marker) still counts, but only
+when its attempt-1 job steps show the Health gate as the sole failure, every other
+step succeeded or was skipped, and `.github/state/last_billing_failure_date.txt`
+does not name the collection day. Any other failure, or unreadable evidence, holds.
 
 The Saturday draft is attempted **at most once per reporting week** (ported from
 #957). Immediately before the model call the draft job runs a step named

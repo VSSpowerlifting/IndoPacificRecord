@@ -6,6 +6,14 @@ can be green because its guard SKIPPED collection, and a manual dispatch skips
 the guards altogether. Only the original scheduled, successfully deployed main
 run that wrote its own success marker may unlock the weekend editorial job.
 
+That run may be red for exactly one reason. The Daily's last step, "Health
+gate", fails AFTER commit, deploy and the success marker to notify a human (a
+stale source, a failed shared-output fetch); it is not a publish failure.
+Attempt-1 job evidence must then show that "Health gate" is the only failed
+step, every other step succeeded or was skipped by design, and no API billing
+block was recorded for that day (a partial block publishes an incompletely
+analysed corpus, so it still holds the paid draft). Any other failure is refused.
+
 The reporting day is the New York date on which the upstream run's
 "Scheduling guard" step ran, because that is the date the Daily run records in
 its success marker. It is never the time this event happens to be delivered:
@@ -40,9 +48,13 @@ GUARD_STEP = "Scheduling guard"
 REQUIRED_STEPS = (
     "Run pipeline",
     "Validate rendered output",
+    "Commit updated database and site output",
     "Deploy to GitHub Pages",
     "Record successful run",
 )
+# The Daily's final, notification-only step. Its failure alone does not
+# disqualify an otherwise complete collection (see the module docstring).
+HEALTH_STEP = "Health gate"
 REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z")
 MODES = {5: "saturday", 6: "sunday"}
 # Daily cron windows open about 08:00-10:30 New York time. Twenty hours from
@@ -98,12 +110,34 @@ def collection_day_of(job):
     return first, started
 
 
-def verify(event, jobs, *, repo, marker, now):
-    """Reconfirm one original, live, successful scheduled weekend collection.
+def health_gate_only_failure(job):
+    """True only if the sole failed step of a failed job is the Health gate.
+
+    Every other step must have concluded success or skipped; anything else
+    (failure, cancelled, missing or null) refuses. Step names must be unique.
+    """
+    steps = job["steps"]
+    if not steps or not all(isinstance(step, dict) and isinstance(step.get("name"), str)
+                            for step in steps):
+        return False
+    names = [step["name"] for step in steps]
+    if len(set(names)) != len(names) or names.count(HEALTH_STEP) != 1:
+        return False
+    for step in steps:
+        expected = ("failure",) if step["name"] == HEALTH_STEP else ("success", "skipped")
+        if step.get("conclusion") not in expected:
+            return False
+    return True
+
+
+def verify(event, jobs, *, repo, marker, now, billing_marker=None):
+    """Reconfirm one original, live, scheduled weekend collection.
 
     The reporting day comes from the upstream run itself. Saturday unlocks the
     provisional draft for the week ending that Saturday; Sunday unlocks only
-    the recheck notice for the week ending the day before.
+    the recheck notice for the week ending the day before. A failed run counts
+    only when its sole failed step is the Health gate and ``billing_marker``
+    (the Daily's billing-failure date) does not name the collection day.
     """
     if not REPO.fullmatch(repo):
         raise CollectionTriggerRefused("invalid repository")
@@ -116,7 +150,7 @@ def verify(event, jobs, *, repo, marker, now):
             or run.get("path") != UPSTREAM_PATH
             or run.get("event") != "schedule"
             or run.get("head_branch") != "main"
-            or run.get("conclusion") != "success"
+            or run.get("conclusion") not in ("success", "failure")
             or run.get("status") != "completed"
             or type(run.get("run_attempt")) is not int
             or run["run_attempt"] != 1
@@ -133,9 +167,18 @@ def verify(event, jobs, *, repo, marker, now):
         raise CollectionTriggerRefused("ambiguous upstream jobs")
     job = jobs["jobs"][0]
     if (not isinstance(job, dict) or job.get("name") != "update"
-            or job.get("conclusion") != "success"
+            or job.get("conclusion") != run["conclusion"]
             or not isinstance(job.get("steps"), list)):
         raise CollectionTriggerRefused("upstream daily job not successful")
+    # Evidence must be the original attempt's, never a later rerun's.
+    if (type(job.get("run_id")) is not int or job["run_id"] != run["id"]
+            or type(job.get("run_attempt")) is not int or job["run_attempt"] != 1):
+        raise CollectionTriggerRefused("upstream job evidence is not the original attempt's")
+    health_only = run["conclusion"] == "failure"
+    if health_only and not health_gate_only_failure(job):
+        raise CollectionTriggerRefused(
+            "not the original successful main scheduled collection: "
+            "a step other than the Health gate failed")
     day, guard_started = collection_day_of(job)
     mode = MODES.get(day.weekday())
     if mode is None:
@@ -150,6 +193,11 @@ def verify(event, jobs, *, repo, marker, now):
         raise NoNewCollection("green run skipped production collection")
     if any(state.get(step) != "success" for step in REQUIRED_STEPS):
         raise CollectionTriggerRefused("upstream full collection/deployment was skipped or failed")
+    if health_only and (not isinstance(billing_marker, str)
+                        or billing_marker == day.isoformat()):
+        raise CollectionTriggerRefused(
+            "Health gate failed and the collection day's API billing status is "
+            "blocked or unknown")
     lag = now - guard_started
     if lag < timedelta(0) or lag > MAX_TRIGGER_LAG:
         raise CollectionTriggerRefused(mode.capitalize() + " collection event is stale or from the future")
@@ -193,10 +241,12 @@ def _read_json(url, *, token, what):
 
 
 def fetch_jobs(*, repo, run_id, token):
+    """The upstream run's attempt-1 jobs, never those of a later rerun."""
     if not REPO.fullmatch(repo) or type(run_id) is not int or run_id <= 0 or not token:
         raise CollectionTriggerRefused("upstream jobs cannot be authenticated")
     return _read_json(
-        "https://api.github.com/repos/{}/actions/runs/{}/jobs?per_page=100".format(repo, run_id),
+        "https://api.github.com/repos/{}/actions/runs/{}/attempts/1/jobs?per_page=100".format(
+            repo, run_id),
         token=token, what="upstream jobs")
 
 
@@ -274,6 +324,9 @@ def main(argv=None, *, now=None, jobs_reader=fetch_jobs, history_reader=fetch_hi
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--event", required=True, type=Path)
     parser.add_argument("--marker", required=True, type=Path)
+    parser.add_argument("--billing-marker", type=Path,
+                        help="The Daily's billing-failure date file; required to accept "
+                             "a run whose only failed step is the Health gate")
     parser.add_argument("--github-output", type=Path,
                         help="Set mode=saturday|sunday|none, week_ending and collection_day")
     args = parser.parse_args(argv)
@@ -288,10 +341,13 @@ def main(argv=None, *, now=None, jobs_reader=fetch_jobs, history_reader=fetch_hi
         run = event.get("workflow_run", {}) if isinstance(event, dict) else {}
         repo = os.environ.get("GITHUB_REPOSITORY", "")
         marker = args.marker.read_text(encoding="utf-8").strip()
+        billing = (args.billing_marker.read_text(encoding="utf-8").strip()
+                   if args.billing_marker is not None else None)
         jobs = jobs_reader(repo=repo, run_id=run.get("id"),
                            token=os.environ.get("GITHUB_TOKEN", ""))
         try:
-            report = verify(event, jobs, repo=repo, marker=marker, now=now)
+            report = verify(event, jobs, repo=repo, marker=marker, now=now,
+                            billing_marker=billing)
         except NoNewCollection:
             _write(args.github_output, mode="none")
             print("Daily run did not collect for a weekend day. No Brief job.")

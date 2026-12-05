@@ -44,7 +44,9 @@ concurrency:
 
 jobs:
   # Reconfirm that the triggering Daily run was the original scheduled main
-  # collection and that its success marker is still the newest. The reporting
+  # collection and that its success marker is still the newest. A red Daily
+  # counts only when attempt-1 step evidence shows the notification-only
+  # Health gate as its sole failure and no billing block that day. The reporting
   # day is that run's own New York guard date, not this job's clock, and the
   # corpus commit read here is pinned for the draft job. Weekdays and
   # guard-skipped green runs end here with mode=none. Metadata only.
@@ -82,6 +84,7 @@ jobs:
           python -m scripts.weekend_collection_trigger \
             --event "$GITHUB_EVENT_PATH" \
             --marker .github/state/last_daily_run_date.txt \
+            --billing-marker .github/state/last_billing_failure_date.txt \
             --github-output "$GITHUB_OUTPUT"
           # The marker just verified belongs to this exact commit.
           echo "corpus_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
