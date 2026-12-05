@@ -167,9 +167,17 @@ class DapaSwitchCadenceAndWorkflow(unittest.TestCase):
         import os
         import pipeline
         committed = d.load_policy()["sources"][FAMILY]
-        for flag in ("private_model_processing", "public_machine_explanation",
-                     "unattended_release"):
+        # Stage 1 (2026-12-05 founder directive): private model processing
+        # only. Public explanation and unattended release stay off, and the
+        # per-run bounds are the approved ones.
+        self.assertIs(committed["private_model_processing"], True)
+        for flag in ("public_machine_explanation", "unattended_release"):
             self.assertIs(committed[flag], False)
+        self.assertEqual((committed["max_records_per_run"], committed["max_input_characters"],
+                          committed["max_estimated_cost_usd_per_run"]), (1, 16000, 0.35))
+        self.assertEqual(committed["excluded_source_identities"],
+                         ["korea-dapa-policy:156787071"])
+        self.assertIn("2026-12-05 founder directive: DAPA stage 1", committed["owner_decision"])
         with patch.dict(os.environ, {"IPR_PRIVATE_DAILY_ENABLED": "true",
                                      "KR_DAPA_EXPLANATIONS_ENABLED": "true"}):
             self.assertEqual(pipeline._daily_admission(FAMILY).inactive_reason(),
