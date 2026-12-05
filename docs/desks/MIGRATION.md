@@ -904,8 +904,9 @@ merge SHAs are in `DECISION_LOG.md` (2026-12-01, "founder direction of
     verbatim and identical repeats reuse the first translation; the owner
     email discloses both. Each run is filled against the unchanged
     worst-case envelope (12 calls, 58,000 output tokens), so a chunked item
-    runs alone. A source needing more than 3 calls, or whose analysis input
-    exceeds two maximal within-bound sources, stays held with the same code.
+    runs alone. A source needing more than 3 calls, or whose pre-spend
+    analysis input exceeds that of two admissible maximal within-bound
+    sources, stays held with the same code.
   - DAPA engineering is merged but inert. Activation is a founder decision.
 - **China.** From 2 December, stored bodies of `mod_china`, `pla_daily` and
   `xinhua_mil` rows are withheld from public pages (#1135). Cross-run stub

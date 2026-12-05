@@ -328,8 +328,10 @@ def analysis_source_bytes(body):
 # Its pre-spend analysis input is bounded by RUN_SOURCES times that of one
 # admissible within-bound source: MAX_PARA lines filling MAX_TEXT (each
 # line long enough for two catalogue quotes). Any admissible source is at
-# most the old per-source maximum, so a run's analysis input never exceeds
-# what RUN_SOURCES within-bound sources could already send.
+# most the old per-source maximum, so a run's pre-spend analysis input
+# never exceeds what RUN_SOURCES within-bound sources could already send.
+# The English text in the analysis input is not known before spending; it
+# is bounded only by the unchanged translation output caps.
 MAX_ANALYSIS_SOURCE_BYTES = RUN_SOURCES * analysis_source_bytes(
     list(enumerate(["a" * ((MAX_TEXT - MAX_PARA + 1) // MAX_PARA)] * MAX_PARA,
                    1)))
