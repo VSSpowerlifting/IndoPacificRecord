@@ -441,7 +441,10 @@ def _daily_admission(family: str, *, intake=None, clock=None) -> GovernedAdmissi
         logger.info("%s: governed admission — %d records, %d admitted, %d held, %d signed_held",
                     family, receipt["records"], admitted, len(receipt["holds"]), signed_held)
         if "originals_admitted" in receipt:
-            logger.info("%s: %d original components admitted", family, receipt["originals_admitted"])
+            # Like the records line: the signer re-sends every pinned component,
+            # so a replay of an already public one is unchanged, not a failure.
+            logger.info("%s: %d original components admitted, %d unchanged", family,
+                        receipt["originals_admitted"], receipt.get("originals_unchanged", 0))
         base = _receipt_outcome(admitted, unchanged, holds=receipt["holds"])
         if signed_held:
             # Reporting only: persistent paused holds never change the status.

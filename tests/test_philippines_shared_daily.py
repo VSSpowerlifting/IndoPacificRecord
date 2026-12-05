@@ -337,6 +337,32 @@ class SharedDaily(unittest.TestCase):
         state, _ = d.process([r], state, family="ph_afp_articles", policy=policy(), analyzer_factory=factory)
         self.assertEqual(state["ph_afp_articles:afp:1"]["reason"], "source_version_changed")
 
+    def test_absent_and_oversize_original_text_hold_under_distinct_reasons(self):
+        p = policy()
+        empty = dict(record(), body="  \n ", content_sha256=hashlib.sha256(b"").hexdigest())
+        big = dict(record(), source_identity="afp:2",
+                   body="x" * (p["sources"]["ph_afp_articles"]["max_input_characters"] + 1))
+        factory = Mock(side_effect=AssertionError("paid call"))
+        state, usage = d.process([empty, big], {}, family="ph_afp_articles", policy=p,
+                                 analyzer_factory=factory)
+        self.assertEqual((usage, factory.call_count), ([], 0))
+        self.assertEqual({k: (v["status"], v["reason"], v["attempts"]) for k, v in state.items()},
+                         {"ph_afp_articles:afp:1": ("held", "original_text_absent", 0),
+                          "ph_afp_articles:afp:2": ("held", "original_input_bound", 0)})
+        # Both stay held and signed as held: neither resumes nor publishes.
+        replay, _ = d.process([empty, big], state, family="ph_afp_articles", policy=p,
+                              analyzer_factory=factory)
+        self.assertEqual(replay, state)
+        envelope = d.sign_outputs(state, family="ph_afp_articles", policy=p, key="synthetic-key-"*4)
+        self.assertEqual((envelope["packet"]["records"], envelope["packet"]["held"]),
+                         ([], ["afp:1", "afp:2"]))
+        # An entry recorded under the earlier shared reason is left exactly as it is.
+        legacy = {"ph_afp_articles:afp:1": dict(state["ph_afp_articles:afp:1"],
+                                                reason="original_input_bound")}
+        again, _ = d.process([empty], legacy, family="ph_afp_articles", policy=p,
+                             analyzer_factory=factory)
+        self.assertEqual(again, legacy)
+
     def test_missing_source_withdraws_only_affected_output(self):
         p = policy()
         state, _ = d.process([record()], {}, family="ph_afp_articles", policy=p, analyzer_factory=fake_analyzer)
@@ -649,12 +675,19 @@ class SharedDaily(unittest.TestCase):
             mac = hmac.new(self.KEY.encode(), d.DOMAIN_V3 + d.canonical(packet),
                            hashlib.sha256).hexdigest()
             bad_version = admit({"packet": packet, "mac": mac})
-            self.assertEqual(bad_version["originals_admitted"], 0)
+            self.assertEqual((bad_version["originals_admitted"], bad_version["originals_unchanged"]),
+                             (0, 0))
             self.assertIn("daily_original_version_or_policy_held", bad_version["holds"])
-            self.assertEqual(admit(good)["originals_admitted"], 1)
-            self.assertEqual(admit(good)["originals_admitted"], 0)
+            first = admit(good)
+            self.assertEqual((first["originals_admitted"], first["originals_unchanged"]), (1, 0))
+            # The signer re-sends the pinned component each run: unchanged, not held.
+            replay = admit(good)
+            self.assertEqual((replay["originals_admitted"], replay["originals_unchanged"]), (0, 1))
+            self.assertNotIn("daily_original_version_or_policy_held", replay["holds"])
         with patch.object(original, "load_pins", return_value={}):
-            self.assertEqual(admit(good)["originals_admitted"], 0)
+            unpinned = admit(good)
+            self.assertEqual((unpinned["originals_admitted"], unpinned["originals_unchanged"]), (0, 0))
+            self.assertIn("daily_original_version_or_policy_held", unpinned["holds"])
             self.assertIsNone(original.stored_component(conn, original.AFP, item["source_identity"]))
             self.assertIsNotNone(original.released_parent(conn, original.AFP, item["source_identity"]))
 
@@ -676,6 +709,18 @@ class SharedDaily(unittest.TestCase):
         self.assertEqual(d.collection_facts(self._v2(envelope, good)["packet"]), good)
         other = dict(good, family="ph_nsc_official_statements")
         self.assertFalse(d.collection_facts(self._v2(envelope, other)["packet"])["attested"])
+
+    def test_pipeline_reports_a_replayed_original_as_unchanged(self):
+        import os
+        import pipeline
+        receipt = {"records": 11, "admitted": 1, "holds": [], "collection": None,
+                   "originals_admitted": 0, "originals_unchanged": 1}
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.dict(os.environ, {"IPR_DAILY_INTAKE_DIR": tmp}), \
+                self.assertLogs("pipeline", "INFO") as logs:
+            pipeline._daily_admission("ph_afp_articles", intake=lambda *a: receipt).admit("1-1")
+        self.assertIn("INFO:pipeline:ph_afp_articles: 0 original components admitted, 1 unchanged",
+                      logs.output)
 
     def test_intake_family_adds_collection_to_its_receipt(self):
         from processing.daily_runner import intake_family
