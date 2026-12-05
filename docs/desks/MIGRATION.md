@@ -976,8 +976,13 @@ reliability task is the attested Pages writer and parity witness (#1068,
   - Private #61: the Vietnam pin-guard closure.
 - **Open defects found on 5 December.**
   - The USCC and Treasury official-metadata admissions fail inside the Daily
-    with `OperationalError`. They succeed in a fresh process, so the cause is
-    a SQLite connection or lock in the same process.
+    with `OperationalError` (`SQLITE_BUSY`, "database is locked"). Cause: a
+    `with sqlite3.connect()` block never closes its connection. On 3.9
+    reference counting closed it at once; from 3.11 it sits in a reference
+    cycle until cyclic GC. The Daily intake and Japan connections were still
+    open when the U.S. importers forced `journal_mode=DELETE` on the WAL
+    database. The fix closes those connections, keeps WAL with a busy
+    timeout, and logs the SQLite result-code name.
   - Global Times is stale. Its private cutover gate holds on an
     unauthenticated API read that it never retries.
   - The weekend Brief trigger refuses any scheduled Daily whose conclusion is

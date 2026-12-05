@@ -10,6 +10,7 @@ import json
 import os
 import sqlite3
 import subprocess
+from contextlib import closing
 from pathlib import Path
 
 from core.japan_mod_official_links import (
@@ -35,7 +36,9 @@ def run(repo, commit, db, *, fetch_run=github_run):
             cache[number] = fetch_run(number)
         return cache[number]
     rows, evidence = candidates(repo, commit, fetch_run=fetch)
-    with sqlite3.connect(str(db)) as con:
+    # Closed on exit: Daily runs this inside pipeline.py, and a connection
+    # left for garbage collection stays open for the admissions after it.
+    with closing(sqlite3.connect(str(db), timeout=30)) as con, con:
         con.execute("BEGIN IMMEDIATE")
         result = admit(con, rows, evidence)
         if con.execute("PRAGMA quick_check").fetchone() != ("ok",):
