@@ -271,6 +271,143 @@ class OwnerDraftTests(unittest.TestCase):
                         password="notused")
         self.assertEqual(json.loads(self.path.read_text())["delivered"], [])
 
+    def failing_draft(self, failing_ids, reason="korea_english_claim_indices_invalid"):
+        from core.korea_english_publication import KoreaEnglishHold
+        def fake(row, *, client):
+            if row["source_identity"] in failing_ids:
+                self.generated += 1
+                raise KoreaEnglishHold(reason)
+            return self.fake_draft(row, client=client)
+        return fake
+
+    def run_at(self, rows, now, draft_fn):
+        with patch.object(sut, "read_release_index", return_value=rows), \
+             patch.object(sut, "public_registry", return_value=[]), \
+             patch.object(sut, "draft", side_effect=draft_fn), \
+             patch.object(sut, "send_owner",
+                          side_effect=lambda *a, **k: self.sent.append(a[0]["source_identity"])):
+            return sut.run(ledger=self.path, client=object(),
+                           sender="ipr@gmail.com", recipient="owner@gmail.com",
+                           password="notused", now=now)
+
+    def test_failing_head_item_is_recorded_and_does_not_block_next_source(self):
+        from datetime import datetime, timezone
+        rows = [self.eligible(1, "1", "2026-10-01"), self.eligible(2, "2", "2026-10-02")]
+        now = datetime(2026, 12, 5, 12, tzinfo=timezone.utc)
+        result = self.run_at(rows, now, self.failing_draft({"korea-policy:1"}))
+        self.assertEqual(result["status"], sut.ITEM_HOLD_STATUS)
+        self.assertEqual(result["ids"], ["korea-policy:2"])
+        self.assertEqual(self.sent, ["korea-policy:2"])
+        self.assertEqual(result["model_output_failed"], [
+            {"source_identity": "korea-policy:1",
+             "reason_code": "korea_english_claim_indices_invalid"}])
+        d = json.loads(self.path.read_text())
+        self.assertEqual([x["source_identity"] for x in d["delivered"]],
+                         ["korea-policy:2"])
+        self.assertEqual(len(d["failed_attempts"]), 1)
+        row = d["failed_attempts"][0]
+        self.assertEqual(set(row), {"source_identity", "source_sha256",
+                                    "reason_code", "failed_at_utc"})
+        self.assertEqual(row["source_sha256"], "1" * 64)
+        self.assertNotIn("analysis", str(d))
+        sut.read_receipts(self.path)
+
+    def test_backoff_doubles_skips_without_spend_and_never_resets_records(self):
+        from datetime import datetime, timedelta, timezone
+        rows = [self.eligible(1, "1", "2026-10-01"), self.eligible(3, "3", "2026-10-03")]
+        fail = self.failing_draft({"korea-policy:1"})
+        t0 = datetime(2026, 12, 5, 12, tzinfo=timezone.utc)
+        self.run_at(rows, t0, fail)
+        self.assertEqual(self.generated, 2)
+        failed_at = sut._utc(json.loads(self.path.read_text())
+                             ["failed_attempts"][0]["failed_at_utc"])
+        # Inside the first 24h window: no model call for the failed source,
+        # it is reported, and an empty queue otherwise.
+        quiet = self.run_at(rows, failed_at + timedelta(hours=23), fail)
+        self.assertEqual(self.generated, 2)
+        self.assertEqual(quiet["status"], "NO_NEW_ENGLISH_DRAFTS")
+        self.assertEqual(quiet["model_output_backoff"][0]["source_identity"],
+                         "korea-policy:1")
+        self.assertEqual(quiet["model_output_backoff"][0]["failed_attempts"], 1)
+        # After 24h it is tried exactly once more, fails, and now waits 48h.
+        retry_at = failed_at + timedelta(hours=24, minutes=1)
+        self.run_at(rows, retry_at, fail)
+        self.assertEqual(self.generated, 3)
+        d = json.loads(self.path.read_text())
+        self.assertEqual(len(d["failed_attempts"]), 2)
+        second = max(sut._utc(x["failed_at_utc"]) for x in d["failed_attempts"])
+        self.assertEqual(sut.backoff_until([failed_at, second]),
+                         second + timedelta(hours=48))
+        self.run_at(rows, second + timedelta(hours=47), fail)
+        self.assertEqual(self.generated, 3)
+        # Records are append-only: a later success keeps the failure rows.
+        self.run_at(rows, second + timedelta(hours=49), self.fake_draft)
+        d = json.loads(self.path.read_text())
+        self.assertEqual(len(d["failed_attempts"]), 2)
+        self.assertIn("korea-policy:1", [x["source_identity"] for x in d["delivered"]])
+
+    def test_backoff_is_capped_and_bound_to_exact_source_version(self):
+        from datetime import datetime, timedelta, timezone
+        t = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        self.assertEqual(sut.backoff_until([t] * 30) - t,
+                         timedelta(hours=sut.BACKOFF_MAX_HOURS))
+        self.path.write_text(json.dumps({"schema": sut.SCHEMA, "delivered": [],
+            "failed_attempts": [{"source_identity": "korea-policy:1",
+                                 "source_sha256": "f" * 64,
+                                 "reason_code": "korea_machine_quote_selection_invalid",
+                                 "failed_at_utc": "2026-12-05T00:00:00Z"}]}))
+        rows = [self.eligible(1, "1", "2026-10-01")]  # a different source version
+        with patch.object(sut, "read_release_index", return_value=rows), \
+             patch.object(sut, "public_registry", return_value=[]):
+            selected, _, _, _, backoff = sut.plan_run_with_backoff(
+                self.path, now=t + timedelta(days=4, hours=1))
+        self.assertEqual([r["source_identity"] for r in selected], ["korea-policy:1"])
+        self.assertEqual(backoff, [])
+
+    def test_provider_error_is_not_recorded_as_item_failure(self):
+        from datetime import datetime, timezone
+        class ProviderDown(Exception):
+            pass
+        rows = [self.eligible(1, "1", "2026-10-01")]
+        with self.assertRaises(ProviderDown):
+            self.run_at(rows, datetime(2026, 12, 5, tzinfo=timezone.utc),
+                        lambda row, *, client: (_ for _ in ()).throw(ProviderDown()))
+        self.assertNotIn("failed_attempts", json.loads(self.path.read_text()))
+
+    def test_failure_rows_are_strictly_validated(self):
+        bad = {"source_identity": "korea-policy:1", "source_sha256": "f" * 64,
+               "reason_code": "SECRET Korean text", "failed_at_utc": "2026-12-05T00:00:00Z"}
+        for row in (bad, {**bad, "reason_code": "ok_code", "failed_at_utc": "yesterday"},
+                    {**bad, "reason_code": "ok_code", "extra": 1}):
+            self.path.write_text(json.dumps({"schema": sut.SCHEMA, "delivered": [],
+                                             "failed_attempts": [row]}))
+            with self.assertRaisesRegex(Exception, "failure_row_invalid"):
+                sut.read_receipts(self.path)
+
+    def test_item_hold_run_exits_nonzero_with_codes_only(self):
+        from core.korea_english_publication import KoreaEnglishHold
+        env = {"IPR_SMTP_USER": "ipr@gmail.com", "IPR_PREVIEW_TO": "owner@gmail.com",
+               "IPR_SMTP_APP_PASSWORD": "a" * 16, "ANTHROPIC_API_KEY": "x"}
+        import io, sys, types
+        fake = types.ModuleType("anthropic")
+        fake.Anthropic = lambda: object()
+        out = io.StringIO()
+        with patch.dict("os.environ", env, clear=False), \
+             patch.dict(sys.modules, {"anthropic": fake}), \
+             patch.object(sut, "read_release_index",
+                          return_value=[self.eligible(1, "1", "2026-10-01")]), \
+             patch.object(sut, "public_registry", return_value=[]), \
+             patch.object(sut, "RECEIPT_PATH", self.path), \
+             patch.object(sut, "draft",
+                          side_effect=KoreaEnglishHold("PRIVATE model text")), \
+             patch("sys.stdout", out):
+            code = sut.main(["--send-owner-only-unreviewed"])
+        self.assertEqual(code, sut.ITEM_HOLD_EXIT)
+        printed = json.loads(out.getvalue())
+        self.assertEqual(printed["model_output_failed"][0]["reason_code"],
+                         "korea_owner_draft_processing_failed")
+        self.assertNotIn("PRIVATE", out.getvalue())
+
     def test_workflow_surfaces_held_only_instead_of_quiet_skip(self):
         wf = (Path(__file__).resolve().parents[1] /
               ".github/workflows/korea_english_owner_draft_handoff.yml").read_text()

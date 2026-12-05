@@ -13,7 +13,7 @@ import os
 import re
 import smtplib
 import ssl
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
 
@@ -34,6 +34,18 @@ if MAX_DRAFTS != RUN_SOURCES:  # the run envelope is sized from RUN_SOURCES
     raise RuntimeError("korea_owner_draft_run_envelope_mismatch")
 HELD_ONLY_STATUS = "HELD_ONLY_SOURCE_BUDGET"
 HELD_ONLY_EXIT = 3
+ITEM_HOLD_STATUS = "ITEM_MODEL_OUTPUT_HOLD_RECORDED"
+ITEM_HOLD_EXIT = 4
+# Per-source backoff after a draft that failed on model output (a fixed
+# KoreaEnglishHold from draft()). Each recorded failure doubles the wait
+# before the same exact source version is tried again: 24h, 48h, 96h, ...
+# capped at 16 days. Failure rows are append-only evidence; they are never
+# reset, and a backed-off source never blocks the sources behind it.
+BACKOFF_BASE_HOURS = 24
+BACKOFF_MAX_HOURS = 16 * 24
+MAX_FAILED_ATTEMPT_ROWS = 250
+REASON = re.compile(r"[a-z][a-z0-9_]{2,127}\Z")
+STAMP = "%Y-%m-%dT%H:%M:%SZ"
 
 
 def need(ok, reason):
@@ -51,6 +63,21 @@ def address(text):
     return parsed[0][1]
 
 
+def _utc(value):
+    if type(value) is not str:
+        return None
+    try:
+        return datetime.strptime(value,STAMP).replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+def backoff_until(failures):
+    """Earliest UTC retry time after ``failures`` (their timestamps)."""
+    hours=min(BACKOFF_BASE_HOURS*2**(len(failures)-1),BACKOFF_MAX_HOURS)
+    return max(failures)+timedelta(hours=hours)
+
+
 def read_receipts(path=RECEIPT_PATH):
     p=Path(path)
     need(p.is_file() and not p.is_symlink() and p.stat().st_size < 100000,
@@ -59,9 +86,23 @@ def read_receipts(path=RECEIPT_PATH):
         d=json.loads(p.read_text(encoding="utf-8"))
     except (OSError,ValueError):
         raise KoreaEnglishHold("korea_english_owner_delivery_ledger_invalid") from None
-    need(type(d) is dict and set(d)=={"schema","delivered"}
+    need(type(d) is dict and set(d) in ({"schema","delivered"},
+                                        {"schema","delivered","failed_attempts"})
          and d["schema"]==SCHEMA and type(d["delivered"]) is list
          and len(d["delivered"])<=150,"korea_english_owner_delivery_ledger_invalid")
+    failed=d.get("failed_attempts",[])
+    need(type(failed) is list and len(failed)<=MAX_FAILED_ATTEMPT_ROWS,
+         "korea_english_owner_failure_ledger_invalid")
+    for item in failed:
+        need(type(item) is dict and set(item)=={
+             "source_identity","source_sha256","reason_code","failed_at_utc"}
+             and type(item["source_identity"]) is str
+             and type(item["source_sha256"]) is str
+             and re.fullmatch(r"[0-9a-f]{64}",item["source_sha256"])
+             and type(item["reason_code"]) is str
+             and REASON.fullmatch(item["reason_code"])
+             and _utc(item["failed_at_utc"]) is not None,
+             "korea_english_owner_failure_row_invalid")
     known=set()
     for item in d["delivered"]:
         need(type(item) is dict and set(item)=={
@@ -77,7 +118,17 @@ def read_receipts(path=RECEIPT_PATH):
     return d, known
 
 
-def plan_run(ledger=RECEIPT_PATH):
+def plan_run(ledger=RECEIPT_PATH, *, now=None):
+    selected, receipts, held, deferred, _ = plan_run_with_backoff(
+        ledger, now=now)
+    return selected, receipts, held, deferred
+
+
+def model_output_backoff(ledger=RECEIPT_PATH, *, now=None):
+    return plan_run_with_backoff(ledger, now=now)[4]
+
+
+def plan_run_with_backoff(ledger=RECEIPT_PATH, *, now=None):
     """Select eligible sources within the per-run spending envelope.
 
     The existing draft() source gate remains authoritative. A source that
@@ -88,18 +139,32 @@ def plan_run(ledger=RECEIPT_PATH):
     output-token envelope that MAX_DRAFTS within-bound sources already had,
     and stops at the first eligible source that does not fit (it is never
     skipped, so it heads the next run, where it always fits alone). That
-    source is deferred, not held. Returns already-public identities and
-    fixed reason codes only.
+    source is deferred, not held. A source version whose recorded model-
+    output failures put it inside its backoff window (backoff_until) is
+    skipped for this run and reported, so a repeatedly failing head item
+    neither pays again on every run nor blocks the queue behind it.
+    Returns already-public identities and fixed reason codes only.
     """
     receipts, known=read_receipts(ledger)
+    now=now or datetime.now(timezone.utc)
+    failures={}
+    for item in receipts.get("failed_attempts",[]):
+        failures.setdefault((item["source_identity"],item["source_sha256"]),
+                            []).append(_utc(item["failed_at_utc"]))
     originals=read_release_index()
     reviewed={r["source_identity"] for r,_,_ in public_registry()}
-    selected, held, deferred=[],[],[]
+    selected, held, deferred, backoff=[],[],[],[]
     calls=tokens=0
     for row in sorted(originals,key=lambda r:(r["publisher_posted_date"],
                                                r["source_identity"])):
         key=(row["source_identity"],row["original_text_sha256"])
         if key in known or row["source_identity"] in reviewed:
+            continue
+        if key in failures and now < backoff_until(failures[key]):
+            backoff.append({
+                "source_identity":row["source_identity"],
+                "failed_attempts":len(failures[key]),
+                "retry_after_utc":backoff_until(failures[key]).strftime(STAMP)})
             continue
         try:
             source_paragraphs(row)
@@ -123,7 +188,7 @@ def plan_run(ledger=RECEIPT_PATH):
             tokens+=worst_case_output_tokens(chunks)
         else:
             deferred.append(row["source_identity"])
-    return selected, receipts, held, deferred
+    return selected, receipts, held, deferred, backoff
 
 
 def pending_with_budget_holds(ledger=RECEIPT_PATH):
@@ -200,14 +265,48 @@ def send_owner(row, review, receipt, *, sender, recipient, password,
             smtp.send_message(message)
 
 
-def run(*, ledger=RECEIPT_PATH, client, sender, recipient, password, send=None):
+def _write_ledger(ledger, data):
+    p=Path(ledger)
+    temp=p.with_name(p.name+".new-delivery")
+    need(not temp.exists() and not temp.is_symlink(),
+         "korea_delivery_ledger_temp_path_exists")
+    flags=os.O_CREAT|os.O_EXCL|os.O_WRONLY
+    if hasattr(os,"O_NOFOLLOW"): flags|=os.O_NOFOLLOW
+    with os.fdopen(os.open(temp,flags,0o644),"w",encoding="utf-8") as f:
+        json.dump(data,f,ensure_ascii=False,sort_keys=True,separators=(",",":"))
+        f.write("\n")
+    os.replace(temp,p)
+
+
+def run(*, ledger=RECEIPT_PATH, client, sender, recipient, password, send=None,
+        now=None):
     need(type(sender) is str and type(recipient) is str
          and sender and recipient,
          "korea_owner_delivery_addresses_invalid")
-    rows,data,holds,deferred=plan_run(ledger)
-    sent=[]
+    rows,data,holds,deferred,backoff=plan_run_with_backoff(ledger,now=now)
+    sent,failed=[],[]
     for row in rows:
-        draft_packet,receipt=draft(row,client=client)
+        try:
+            draft_packet,receipt=draft(row,client=client)
+        except KoreaEnglishHold as exc:
+            # A fixed draft hold is this source's model output failing its
+            # contract after calls were paid. Record it (append-only) so the
+            # source backs off, then continue with the next source already
+            # inside this run's envelope. Provider, network and other errors
+            # are not item-specific and still stop the run unrecorded.
+            reason=safe_hold_reason(exc)
+            data.setdefault("failed_attempts",[]).append({
+                "source_identity":row["source_identity"],
+                "source_sha256":row["original_text_sha256"],
+                "reason_code":reason,
+                "failed_at_utc":datetime.now(timezone.utc).strftime(STAMP),
+            })
+            need(len(data["failed_attempts"])<=MAX_FAILED_ATTEMPT_ROWS,
+                 "korea_english_owner_failure_ledger_full")
+            _write_ledger(ledger,data)
+            failed.append({"source_identity":row["source_identity"],
+                           "reason_code":reason})
+            continue
         need(receipt["machine_only"] and
              draft_packet["review"]["status"]=="machine_unreviewed",
              "korea_owner_mail_model_not_unreviewed")
@@ -224,20 +323,14 @@ def run(*, ledger=RECEIPT_PATH, client, sender, recipient, password, send=None):
         data["delivered"].append(entry)
         # After a successful send, commit the receipt even if a later
         # candidate fails, so retry does not duplicate an earlier email.
-        p=Path(ledger)
-        temp=p.with_name(p.name+".new-delivery")
-        need(not temp.exists() and not temp.is_symlink(),
-             "korea_delivery_ledger_temp_path_exists")
-        flags=os.O_CREAT|os.O_EXCL|os.O_WRONLY
-        if hasattr(os,"O_NOFOLLOW"): flags|=os.O_NOFOLLOW
-        with os.fdopen(os.open(temp,flags,0o644),"w",encoding="utf-8") as f:
-            json.dump(data,f,ensure_ascii=False,sort_keys=True,separators=(",",":"))
-            f.write("\n")
-        os.replace(temp,p)
+        _write_ledger(ledger,data)
         sent.append(entry["source_identity"])
-    # A hold must never look like a healthy quiet run: a run that delivered
-    # nothing but has held sources reports a distinct status (main() exits 3).
-    if sent:
+    # A hold must never look like a healthy quiet run: a run with a recorded
+    # model-output failure (main() exits 4) or that delivered nothing but
+    # has held sources (main() exits 3) reports a distinct status.
+    if failed:
+        status=ITEM_HOLD_STATUS
+    elif sent:
         status="OWNER_PRIVATE_DRAFTS_DELIVERED"
     elif holds:
         status=HELD_ONLY_STATUS
@@ -246,7 +339,9 @@ def run(*, ledger=RECEIPT_PATH, client, sender, recipient, password, send=None):
     return {"status":status,
             "count":len(sent),"ids":sent,"public_writes":0,
             "held_source_budget":holds,"held_count":len(holds),
-            "deferred_run_budget":deferred}
+            "deferred_run_budget":deferred,
+            "model_output_failed":failed,
+            "model_output_backoff":backoff}
 
 
 def safe_hold_reason(error):
@@ -280,10 +375,11 @@ def main(argv=None):
         need(bool(os.environ.get("ANTHROPIC_API_KEY")),
              "korea_owner_draft_anthropic_credential_unavailable")
         import anthropic
-        result=run(client=anthropic.Anthropic(),sender=sender,
+        result=run(ledger=RECEIPT_PATH,client=anthropic.Anthropic(),sender=sender,
                    recipient=recipient,password=password)
         print(json.dumps(result,sort_keys=True))
-        return HELD_ONLY_EXIT if result["status"]==HELD_ONLY_STATUS else 0
+        return {HELD_ONLY_STATUS:HELD_ONLY_EXIT,
+                ITEM_HOLD_STATUS:ITEM_HOLD_EXIT}.get(result["status"],0)
     except Exception as exc:
         # Provider and SMTP exceptions may include private Korean source text.
         # Only predefined reason codes can enter the Actions log.

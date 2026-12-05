@@ -122,6 +122,9 @@ jobs:
               out.write("held_count=" + str(len(held)) + "\n")
           print("Pending published originals eligible for private owner review:", len(selected))
           print("Korea source-budget holds (no model calls):", len(held))
+          from scripts.send_korea_english_owner_drafts import model_output_backoff
+          print("Korea model-output failures in backoff (no model calls):",
+                len(model_output_backoff()))
           PY
       - name: Fail visibly when only source-budget holds remain
         if: steps.pending.outputs.has_pending == 'false' && steps.pending.outputs.held_count != '0'
