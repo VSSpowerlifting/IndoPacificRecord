@@ -144,54 +144,83 @@ def analysis_messages(title, body):
 # with no flag field; processing.claim_grounding verifies every span and
 # sentence deterministically and selects two.
 #
-# sg-analysis-v9 (the version the processor now emits) keeps that contract and
-# every deterministic check unchanged. Private v8 readings of real MINDEF
-# releases returned only the minimum two candidates, each breaking one stated
-# rule (spans over the word limit, short names cited from another passage, a
-# name absent from the primary passage, under_way given for a past-tense
-# verb), so every item was held. v9 asks for three or four candidates and
-# restates those rules as a checklist the model applies before answering.
+# sg-analysis-v9 kept that contract and every deterministic check unchanged.
+# Private v8 readings of real MINDEF releases returned only the minimum two
+# candidates, each breaking one stated rule (spans over the word limit, short
+# names cited from another passage, a name absent from the primary passage,
+# under_way given for a past-tense verb), so every item was held. v9 asked for
+# three or four candidates and restated those rules as a checklist.
+#
+# sg-analysis-v10 (the version the processor now emits) keeps v9's five rules
+# word for word and every deterministic check unchanged, and adds three rules
+# for failure shapes v9 does not name. The 5 December v8 reading of a real
+# release held both candidates at daily_quantity_or_date_unsupported: one wrote
+# a date range across two months (the verifier compares one calendar
+# expression, so the second date and its year never verify) and an ordinal
+# that no quantities span covered; the other wrote numerals inside
+# unit designators that no quantities span listed, and with those listed it
+# still copied a run of 12 source words because the copy check counts each
+# part of a hyphenated word. Rules 6 and 7 reuse the shared CHECK_ONE_DATE and
+# CHECK_NUMBERS text (as JCG v5 and USCC v4 do) with a MINDEF addendum for
+# ordinals and numbered unit names; rule 8 states how the copy limit counts.
 # VERSION and analysis_messages above stay the v7 evidence-ID builder, kept
-# for rollback; v2-v8 outputs stay admissible.
-CLAIMS_VERSION = "sg-relevance-v2+sg-analysis-v9"
+# for rollback; v2-v9 outputs stay admissible.
+CLAIMS_VERSION = "sg-relevance-v2+sg-analysis-v10"
 CLAIMS_ANALYSIS_VERSION = CLAIMS_VERSION.split("+")[1]
 CLAIMS_COUNT = "3 or 4"
 
+# MINDEF addendum to the shared number rule. The verifier holds an ordinal in
+# digits that no covering span holds whether or not the sentence names a month,
+# and every numeral of the sentence must be a quantities numeral.
+NUMBERS_ADDENDUM = (
+    " An ordinal in digits (12th, 1st) needs this even when the sentence names "
+    "no month: write it only inside a whole quantities span together with the "
+    "word after it, such as 12th edition. A numeral inside a unit, ship or "
+    "exercise name (for example 7 FIR) is a number too: list that exact name "
+    "as a quantities span as well, or leave the name out.")
+COPY_RULE = (
+    "Copying: the 12-word limit counts each part of a hyphenated word or a "
+    "word with an apostrophe as a separate word (live-firing is two words, "
+    "ship's is two). Never copy a list or series of activities from the "
+    "passage: name at most two of its items, or describe them in your own "
+    "words.")
+
 
 def claims_checklist():
-    """The v9 MINDEF rules restated from processing.claim_grounding's checks."""
-    from processing.claim_grounding import MAX_SPAN_WORDS
+    """The v10 MINDEF rules restated from processing.claim_grounding's checks."""
+    from processing import claim_grounding as cg
     return (
         "For a speech or statement, the actor is the actual speaker or "
         "office the passage names; keep the source of a claim distinct from "
         "the actor it describes.\n"
-        "Before answering, check every claim against these rules; a claim that "
-        "breaks any one of them is discarded, so replace it rather than return it:\n"
-        "1. One passage per claim: actor, action, object, date and every place, "
-        "participant, quantity and short_names span cite the claim's "
-        "primary_passage_id and are copied exactly from that passage. Never cite "
-        "another passage, even for the full form of a name; if the primary "
-        "passage uses only a short form, use that form.\n"
-        "2. Length: each span has at most " + str(MAX_SPAN_WORDS) + " words. "
-        "When a name with its rank or office is longer, use a shorter exact form "
-        "the primary passage writes; when two people or bodies act together, put "
-        "one in actor and the other in participants.\n"
-        "3. Names: every capitalized word of the sentence, other than MINDEF and "
-        "the opener, appears with the same spelling in the primary passage. Do "
-        "not bring a name, office or place from the title or another passage.\n"
-        "4. Status follows the action span's own verb: a past-tense verb such as "
-        "held, met, visited, made or a verb ending in -ed is completed; said, "
-        "announced or stated is announced; will, plans or scheduled is planned "
-        "and the sentence then says will or plans; under_way only when the action "
-        "span has is, are, was or were followed by an -ing verb, or says under "
-        "way, ongoing or continuing; issued, released or published is released; "
-        "appointed, named or elected is appointed. Do not write completed, "
-        "delivered, signed, acquired, agreed or deployed in the sentence unless "
-        "the action span contains that word.\n"
-        "5. The actor span is a named person, office or organization, never a "
-        "pronoun or a clause.\n"
-        "Prefer passages that state one complete action in their own words, and "
-        "give claims about different actions.\n")
+        + cg.claims_checklist((
+            "One passage per claim: actor, action, object, date and every place, "
+            "participant, quantity and short_names span cite the claim's "
+            "primary_passage_id and are copied exactly from that passage. Never cite "
+            "another passage, even for the full form of a name; if the primary "
+            "passage uses only a short form, use that form.",
+            "Length: each span has at most " + str(cg.MAX_SPAN_WORDS) + " words. "
+            "When a name with its rank or office is longer, use a shorter exact form "
+            "the primary passage writes; when two people or bodies act together, put "
+            "one in actor and the other in participants.",
+            "Names: every capitalized word of the sentence, other than MINDEF and "
+            "the opener, appears with the same spelling in the primary passage. Do "
+            "not bring a name, office or place from the title or another passage.",
+            "Status follows the action span's own verb: a past-tense verb such as "
+            "held, met, visited, made or a verb ending in -ed is completed; said, "
+            "announced or stated is announced; will, plans or scheduled is planned "
+            "and the sentence then says will or plans; under_way only when the action "
+            "span has is, are, was or were followed by an -ing verb, or says under "
+            "way, ongoing or continuing; issued, released or published is released; "
+            "appointed, named or elected is appointed. Do not write completed, "
+            "delivered, signed, acquired, agreed or deployed in the sentence unless "
+            "the action span contains that word.",
+            "The actor span is a named person, office or organization, never a "
+            "pronoun or a clause.",
+            cg.CHECK_ONE_DATE,
+            cg.CHECK_NUMBERS + NUMBERS_ADDENDUM,
+            COPY_RULE,
+        )))
 
 
 def claims_analysis_messages(title, body):
