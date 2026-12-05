@@ -149,11 +149,23 @@ an automated fetch of the challenged page.
 - Unchanged: the `jp_mod_news_ja` policy entry, `MAX_POLICY_AGE`, all
   exclusions, metadata-only production, the activation switch and all
   spending ceilings.
+- *5 December (D5 deferred):* two inert, unwired pieces of preparation:
+  - `core/japan_mod_policy_attestation.py` reads a §5 record and capture at a
+    pinned private commit. It holds with
+    `japan_mod_policy_human_attestation_not_adopted` until the founder adopts
+    decision (a) and names attesters.
+  - `core/japan_mod_msip_screen.py` is a hold-only MSIP check with an empty
+    allowlist, for decision (b). It is not an `exception_replay`.
+
+  The founder request is
+  [JAPAN_MOD_ATTESTATION_REQUEST_2026-12.md](JAPAN_MOD_ATTESTATION_REQUEST_2026-12.md).
 
 ## 7. Next bounded tasks (only after the founder decisions)
 
 1. Human-capture `policy_replay` verifier over private custody (decision (a)).
+   *Built, inert (5 December); needs adoption and named attesters.*
 2. Japanese hold-only text-layer exception screen, including the MSIP label
-   allowlist (decision (b)).
+   allowlist (decision (b)). *The MSIP hold is built with an empty allowlist;
+   the text-layer screen is not.*
 3. Japanese-language processing profile.
 4. First activation under stated ceilings (decision (c)).
