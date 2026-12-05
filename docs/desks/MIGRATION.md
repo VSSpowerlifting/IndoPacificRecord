@@ -929,7 +929,9 @@ merge SHAs are in `DECISION_LOG.md` (2026-12-01, "founder direction of
     that changes the closure now fails
     `tests/test_vietnam_collector_closure.py` against
     `tests/fixtures/vietnam_collector_import_closure.txt`. Any path it adds
-    needs private `COLLECTOR_PATHS` coverage merged first.
+    needs private `COLLECTOR_PATHS` coverage merged first. The private test
+    also requires more than 40 files, so shrinking the closure further needs
+    that floor lowered privately first; the public test checks it too.
 - **Singapore and the U.S. Indo-Pacific Reference.** MINDEF and USCC run
   under `ipr-claims-v2`, which has no live outcome yet.
   - *5 December:* private MINDEF readings under `sg-analysis-v8` returned

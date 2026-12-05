@@ -36,6 +36,17 @@ class CommittedClosureManifest(unittest.TestCase):
         detail = "".join(["\n  added:   " + p for p in added] + ["\n  removed: " + p for p in removed])
         self.assertFalse(added or removed, PRIVATE_FOLLOW_UP.format(detail=detail))
 
+    def test_closure_stays_above_the_private_guards_sanity_floor(self):
+        # The private test also asserts len(closure) > 40 so that a broken
+        # walk cannot pass vacuously. Shrinking the closure below that floor
+        # (further decoupling) needs the private floor lowered first, or the
+        # private test fails and Vietnam collection stops just the same.
+        size = len(vcc.closure(ROOT))
+        self.assertGreater(size, vcc.PRIVATE_MINIMUM_CLOSURE_SIZE,
+                           "closure has %d files; the private pin-guard test requires more than %d. "
+                           "Lower its floor in a private PR before merging this."
+                           % (size, vcc.PRIVATE_MINIMUM_CLOSURE_SIZE))
+
     def test_manifest_file_is_the_generated_form(self):
         text = vcc.MANIFEST.read_text(encoding="utf-8")
         self.assertEqual(text, vcc.render_manifest(vcc.read_manifest()),
