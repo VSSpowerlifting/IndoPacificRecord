@@ -913,6 +913,12 @@ merge SHAs are in `DECISION_LOG.md` (2026-12-01, "founder direction of
   3 November.
 - **Singapore and the U.S. Indo-Pacific Reference.** MINDEF and USCC run
   under `ipr-claims-v2`, which has no live outcome yet.
+  - *5 December:* private MINDEF readings under `sg-analysis-v8` returned
+    only two candidates, each breaking a stated span, passage, name or
+    status rule, so every item was held as `insufficient`. The prompt is now
+    `sg-relevance-v2+sg-analysis-v9` (3 or 4 candidates plus a rule
+    checklist). The verifier, record count, ceiling and attempts are
+    unchanged; v2-v8 stay admissible, and JCG/USCC prompts are byte-identical.
   - *Corrected later on 1 December:* PACOM is a frozen reference list of 9
     links. It has no originals, no schedule and
     `has_production_records: false`, so it does not qualify under the

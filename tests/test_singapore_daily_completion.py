@@ -128,7 +128,8 @@ class SingaporeDefinition(unittest.TestCase):
                                              "sg-relevance-v2+sg-analysis-v5",
                                              "sg-relevance-v2+sg-analysis-v6",
                                              "sg-relevance-v2+sg-analysis-v7",
-                                             "sg-relevance-v2+sg-analysis-v8"))
+                                             "sg-relevance-v2+sg-analysis-v8",
+                                             "sg-relevance-v2+sg-analysis-v9"))
         p = d.load_policy()["sources"][FAMILY]
         # Founder approval of 22 November: recurring release. The switches are on
         # and the attended-pilot gate is empty, so scheduled runs handle the
@@ -171,7 +172,8 @@ class SingaporeDefinition(unittest.TestCase):
                                                             "sg-relevance-v2+sg-analysis-v5",
                                                             "sg-relevance-v2+sg-analysis-v6",
                                                             "sg-relevance-v2+sg-analysis-v7",
-                                                            "sg-relevance-v2+sg-analysis-v8"))
+                                                            "sg-relevance-v2+sg-analysis-v8",
+                                             "sg-relevance-v2+sg-analysis-v9"))
 
     def test_output_check_requires_mindef_attribution_and_no_flag(self):
         self.assertIsNone(_sg_output_check({"model_flagged": False, "summary": "MINDEF says x."}))
