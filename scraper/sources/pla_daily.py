@@ -8,6 +8,12 @@ URL structure (verified May 2026):
   Listing page:  http://www.81.cn/{section_slug}_{section_id}/index.html
   Article page:  http://www.81.cn/{section_slug}_{section_id}/{numeric_id}.html
 
+Listing pagination (probed 5 December 2026, one section, robots.txt 404):
+  page 1 is index.html, page N >= 2 is index_N.html (index_1.html is 404), and
+  the listing declares its page count in a `createPageHTML('<count>', ...)`
+  script. Only a catch-up run (lookback > 0) reads past page 1; see
+  `PLADailyScraper.get_article_urls`.
+
 Date filtering is done via link text on listing pages, which include
 the publication datetime (e.g. "2026-05-07 06:00").  Since the article
 URL path carries no date, this is the most reliable date filter. A scheduled
@@ -49,6 +55,18 @@ _BASE = "http://www.81.cn"
 #: Hard ceiling on the listing-date window, whatever the caller asks for.
 MAX_LOOKBACK_DAYS = 7
 
+#: Listing pages a catch-up run may read per section, page 1 included.
+MAX_LISTING_PAGES = 5
+
+#: Hard ceiling on listing pages per section, whatever the caller asks for.
+MAX_LISTING_PAGES_CEILING = 10
+
+#: The page count a section listing declares, e.g. `createPageHTML('10', 0, ...)`.
+_PAGE_COUNT = re.compile(r"createPageHTML\(\s*['\"]?(\d+)")
+
+#: The listing date in an item's link text, e.g. "2026-05-07 06:00".
+_LISTING_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
 #: The class token both article templates put on the body container.
 _CONTENT_CLASS = "m-t-list"
 
@@ -78,9 +96,12 @@ class PLADailyScraper(BaseScraper):
     ACCEPTS_LOOKBACK = True
 
     def __init__(self, target_date: Optional[date] = None,
-                 lookback_days: int = 0) -> None:
+                 lookback_days: int = 0,
+                 max_listing_pages: int = MAX_LISTING_PAGES) -> None:
         super().__init__("pla_daily", target_date=target_date)
         self.lookback_days = min(MAX_LOOKBACK_DAYS, max(0, int(lookback_days)))
+        self.max_listing_pages = min(MAX_LISTING_PAGES_CEILING,
+                                     max(1, int(max_listing_pages)))
         # url -> the listing date it was discovered under. Used only as the
         # publication-date fallback for pages that carry no 发布 marker.
         self._listing_dates: dict[str, date] = {}
@@ -93,37 +114,87 @@ class PLADailyScraper(BaseScraper):
     # ── Listing pages ─────────────────────────────────────────────────────────
 
     def get_article_urls(self) -> list[str]:
+        """Discover window items, section by section, in on-page order.
+
+        A daily run (no lookback) reads page 1 of each section, as it always
+        has. A catch-up run may read further listing pages of a section, and
+        stops at the first of:
+
+        * the configured cap (`max_listing_pages`, default 5);
+        * the page count the section itself declares, so a page past the last
+          is never requested (it would 404, be retried and be reported as a
+          listing failure);
+        * a page that cannot be fetched;
+        * a page that adds no item not already seen in the section;
+        * a page whose oldest listed date is before the window's first day,
+          or that carries no listed date at all.
+
+        Every page goes through `fetch()`, so the politeness delay, retries
+        and failure reporting are those of page 1.
+        """
         # e.g. [(date(2026, 5, 7), "2026-05-07")]; one entry unless widened.
         window = [(d, d.strftime("%Y-%m-%d")) for d in self.window_dates()]
+        window_start = window[-1][0]
         seen: set[str] = set()
         ordered_urls: list[str] = []
 
         for section_id, label in _SECTIONS.items():
-            listing_url = f"{_BASE}/{section_id}/index.html"
+            listing_url = listing_page_url(section_id, 1)
             html = self.fetch(listing_url)
             if not html:
                 self.logger.warning("Could not fetch section: %s", label)
                 continue
 
-            soup = self.parse(html)
+            last_page = 1
+            if self.lookback_days > 0:
+                last_page = min(self.max_listing_pages,
+                                _declared_page_count(html) or 1)
+
             count = 0
-            for a in soup.find_all("a", href=True):
-                href: str = a["href"]
-                full_url = urljoin(listing_url, href)
-                link_text = a.get_text()
+            section_seen: set[str] = set()
+            page = 1
+            while True:
+                soup = self.parse(html)
+                new_on_page = 0
+                oldest_listed: Optional[date] = None
+                for a in soup.find_all("a", href=True):
+                    href: str = a["href"]
+                    full_url = urljoin(listing_url, href)
+                    link_text = a.get_text()
 
-                if not _is_article_url(full_url) or full_url in seen:
-                    continue
-                listed = next(
-                    (d for d, d_str in window if d_str in link_text), None)
-                if listed is None:
-                    continue
-                seen.add(full_url)
-                ordered_urls.append(full_url)
-                self._listing_dates[full_url] = listed
-                count += 1
+                    if not _is_article_url(full_url):
+                        continue
+                    stamped = _listed_date(link_text)
+                    if stamped is not None and (oldest_listed is None
+                                                or stamped < oldest_listed):
+                        oldest_listed = stamped
+                    if full_url not in section_seen:
+                        section_seen.add(full_url)
+                        new_on_page += 1
+                    if full_url in seen:
+                        continue
+                    listed = next(
+                        (d for d, d_str in window if d_str in link_text), None)
+                    if listed is None:
+                        continue
+                    seen.add(full_url)
+                    ordered_urls.append(full_url)
+                    self._listing_dates[full_url] = listed
+                    count += 1
 
-            self.logger.debug("Section %s: %d articles in window", label, count)
+                if (page >= last_page or new_on_page == 0
+                        or oldest_listed is None or oldest_listed < window_start):
+                    break
+                page += 1
+                listing_url = listing_page_url(section_id, page)
+                html = self.fetch(listing_url)
+                if not html:
+                    self.logger.warning("Could not fetch page %d of section: %s",
+                                        page, label)
+                    break
+
+            self.logger.debug("Section %s: %d articles in window (to page %d)",
+                              label, count, page)
 
         # Preserve section and on-page order, not Python set/hash iteration.
         # The caller stores and cap-selects fresh documents in discovery order.
@@ -246,6 +317,33 @@ class PLADailyScraper(BaseScraper):
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
+
+def listing_page_url(section_id: str, page: int) -> str:
+    """Listing page `page` (1-based) of a section: index.html, index_2.html, ..."""
+    if page <= 1:
+        return f"{_BASE}/{section_id}/index.html"
+    return f"{_BASE}/{section_id}/index_{page}.html"
+
+
+def _declared_page_count(html: str) -> Optional[int]:
+    """The page count a listing declares in its pager script, or None."""
+    match = _PAGE_COUNT.search(html or "")
+    if not match:
+        return None
+    count = int(match.group(1))
+    return count if count >= 1 else None
+
+
+def _listed_date(link_text: str) -> Optional[date]:
+    """The listing date carried in an item's link text, or None."""
+    match = _LISTING_DATE.search(link_text)
+    if not match:
+        return None
+    try:
+        return date.fromisoformat(match.group(0))
+    except ValueError:
+        return None
+
 
 def _is_article_url(url: str) -> bool:
     """
