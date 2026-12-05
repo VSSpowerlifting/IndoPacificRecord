@@ -7,7 +7,11 @@ and claims that follow the v9 checklist pass selection and the quality digest.
 The JCG and USCC prompts that share claims_instructions stay byte-identical.
 """
 import hashlib
+import sqlite3
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
 
 from analysis import japan_jcg_prompts, singapore_daily_prompts as prompts, uscc_daily_prompts
 from core.daily_sources import SOURCES
@@ -170,6 +174,55 @@ class VerifierUnchanged(unittest.TestCase):
         rd = cg.select(record(), reading([received(), conducting()], family=FAMILY, version=V8))
         self.assertEqual(rd["prompt_version"], V8)
         self.assertRegex(cg.claims_quality(record(), rd), r"^[0-9a-f]{64}$")
+
+
+class SignAdmitRoundTrip(unittest.TestCase):
+    """A v9 claims reading through process -> pre-signing check -> sign -> admit -> reader.
+
+    No ipr-claims-v2 record has been released yet, so this exercises the
+    stages after selection on a scratch database with a synthetic key.
+    """
+
+    IDENT = "synthetic-release-v9"
+
+    def test_v9_claims_reading_is_signed_admitted_and_read(self):
+        from core import daily_machine_records as reader
+        from core import singapore_mindef_links as links
+        from tests.test_migrations import build_legacy_db
+        from tests.test_reconcile import migrate
+        from tests.test_singapore_daily_completion import build_custody, policy
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        db = Path(tmp.name) / "scratch.db"
+        build_legacy_db(db)
+        migrate(db)
+        repo, head = build_custody(tmp.name, rows=[(self.IDENT, TITLE, BODY, "2026-11-25")])
+        p, key = policy(), "synthetic-singapore-key-" * 2
+        conn = sqlite3.connect(str(db))
+        self.addCleanup(conn.close)
+        conn.execute("PRAGMA foreign_keys=ON")
+        records = links.with_title_hash(d.verified_source(repo, head, FAMILY))
+        with conn:
+            self.assertEqual(links.admit_links(conn, records, now="2026-11-26T00:00:00Z")
+                             ["admitted"], [self.IDENT])
+        bound = d.bind_admitted_metadata(records, conn, source_repo=repo)
+        analyzer = Mock()
+        analyzer.analyze_record.return_value = reading(
+            [received(), conducting()], family=FAMILY, version=V9)
+        analyzer.usage.rows.return_value = []
+        state, _ = d.process(bound, {}, family=FAMILY, policy=p,
+                             analyzer_factory=lambda: analyzer)
+        entry = state[FAMILY + ":" + self.IDENT]
+        self.assertEqual(entry["status"], "complete", entry.get("quality_hold"))
+        self.assertEqual(entry["output"]["prompt_version"], V9)
+        envelope = d.sign_outputs(state, family=FAMILY, policy=p, key=key)
+        self.assertEqual(envelope["packet"]["held"], [])
+        self.assertEqual(d.admit(conn, envelope, family=FAMILY, policy=p, key=key)["admitted"], 1)
+        with patch.object(reader, "load_policy", return_value=p):
+            (row,) = reader.load(db)
+        self.assertEqual(row["summary"],
+                         received()["sentence"] + " " + conducting()["sentence"])
+        self.assertEqual((row["source_label"], row["desk_id"]), ("MINDEF", "singapore"))
 
 
 if __name__ == "__main__":
