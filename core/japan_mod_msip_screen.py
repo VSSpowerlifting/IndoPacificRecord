@@ -30,8 +30,11 @@ MSIP_LABEL_ALLOWLIST: Dict[str, str] = {}
 MAX_PDF_BYTES = 50_000_000
 _GUID = r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}"
 _INFO_KEY = re.compile(r"/?MSIP_Label_(" + _GUID + r")_([A-Za-z]+)\Z")
+# Element form (opening tag only, so a closing tag never yields an empty name)
+# or attribute form.
 _XMP_NAME = re.compile(
-    rb"MSIP_Label_(" + _GUID.encode() + rb")_Name\s*(?:=\s*\"([^\"]*)\"|>([^<]*)<)")
+    rb"(?:<(?:[\w.-]+:)?MSIP_Label_(" + _GUID.encode() + rb")_Name>([^<]*)<"
+    rb"|[\s:]MSIP_Label_(" + _GUID.encode() + rb")_Name\s*=\s*\"([^\"]*)\")")
 _XMP_GUID = re.compile(rb"MSIP_Label_(" + _GUID.encode() + rb")_")
 _MARKER = b"MSIP_Label"
 
@@ -66,9 +69,9 @@ def _labels(raw: bytes):
         for match in _XMP_GUID.finditer(data):
             labels.setdefault(match.group(1).decode().lower(), set())
         for match in _XMP_NAME.finditer(data):
-            value = match.group(2) if match.group(2) is not None else match.group(3)
-            labels[match.group(1).decode().lower()].add(
-                value.decode("utf-8", "strict"))
+            guid = match.group(1) or match.group(3)
+            value = match.group(2) if match.group(1) else match.group(4)
+            labels[guid.decode().lower()].add(value.decode("utf-8", "strict"))
         if _MARKER in data and not labels:
             raise _Unrecognized()
     return labels

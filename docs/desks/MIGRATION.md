@@ -924,7 +924,7 @@ merge SHAs are in `DECISION_LOG.md` (2026-12-01, "founder direction of
   duplicates are dequeued without deleting rows (#1137).
 - **Japan.** JCG English uses claim grounding (#1139). MOD stays
   links-only. A human-attested terms capture, an MSIP label allowlist and
-  first activation are founder decisions (D5, deferred 5 December).
+  first activation are founder decisions (D5, deferred 5 December; #1158).
   - The inert policy-evidence slot (`core/japan_mod_policy_attestation.py`)
     and the hold-only MSIP check (`core/japan_mod_msip_screen.py`) are built
     and unwired.

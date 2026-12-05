@@ -48,11 +48,31 @@ def test_any_label_holds_while_allowlist_is_empty():
     assert screen.msip_hold(pdf(labelled())) == "japan_mod_msip_label_not_allowlisted"
 
 
+def xmp_element(name=NAME):
+    return (b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><pdfx:MSIP_Label_' + GUID.encode()
+            + b'_Name>' + name.encode() + b'</pdfx:MSIP_Label_' + GUID.encode()
+            + b'_Name></x:xmpmeta>')
+
+
+def xmp_attribute(name=NAME):
+    return (b'<rdf:Description pdfx:MSIP_Label_' + GUID.encode() + b'_Name="'
+            + name.encode() + b'"/>')
+
+
 def test_xmp_only_label_holds():
-    xmp = (b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><pdfx:MSIP_Label_' + GUID.encode()
-           + b'_Name>' + NAME.encode() + b'</pdfx:MSIP_Label_' + GUID.encode()
-           + b'_Name></x:xmpmeta>')
-    assert screen.msip_hold(pdf(xmp=xmp)) == "japan_mod_msip_label_not_allowlisted"
+    assert screen.msip_hold(pdf(xmp=xmp_element())) == \
+        "japan_mod_msip_label_not_allowlisted"
+
+
+def test_allowlisted_label_in_xmp_reads_its_name_not_the_closing_tag():
+    with patch.dict(screen.MSIP_LABEL_ALLOWLIST, {GUID: NAME}):
+        assert screen.msip_hold(pdf(xmp=xmp_element())) is None
+        assert screen.msip_hold(pdf(xmp=xmp_attribute())) is None
+        assert screen.msip_hold(pdf(labelled(), xmp=xmp_element())) is None
+        assert screen.msip_hold(pdf(labelled(), xmp=xmp_element("Other"))) == \
+            "japan_mod_msip_label_name_mismatch"
+        assert screen.msip_hold(pdf(xmp=xmp_element(""))) == \
+            "japan_mod_msip_label_name_mismatch"
 
 
 def test_allowlisted_label_with_exact_name_passes_mechanics_only():
