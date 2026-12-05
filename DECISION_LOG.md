@@ -260,6 +260,14 @@ qualified changes without another routine approval.
     history legitimately holds 65 run receipts on 53 dates, from recovery
     Dailies and retries. Each receipt is now keyed by date and recording
     time. An exact duplicate receipt is still refused.
+  - `desks_p4a_render_only_release.yml` was the one-off October overlay
+    release of the Phase 4A Desks map. Phase 4A shipped. The Desks page has
+    since been redesigned and is rendered and published by the Daily. The
+    guard's frozen page markers ("8 declared", the `dm-country` map) no
+    longer exist, and a ready pull request touching the workflow could only
+    fail. The workflow, its staging and guard scripts, and its contract test
+    are retired. Current Desks output is covered by the validator and the
+    Daily's render.
 - **No. 17 source photograph withdrawn from output.** The 18 November
   regeneration copied the unaltered Trident Resolve photograph into
   `output/assets/editorial/`. That contradicts the 12 October owner decision
