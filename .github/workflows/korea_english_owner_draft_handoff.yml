@@ -12,8 +12,10 @@ on:
       - scripts/draft_korea_english_analysis.py
   pull_request:
     paths:
+      - core/korea_release_footer.py
       - scripts/draft_korea_english_analysis.py
       - scripts/send_korea_english_owner_drafts.py
+      - tests/test_korea_release_footer.py
       - tests/test_korea_english_publication.py
       - tests/test_korea_english_owner_draft_handoff.py
       - tests/test_korea_owner_handoff_recovery_contract.py
@@ -51,7 +53,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.9'
+          python-version: '3.13'
       - run: python -m pip install -r requirements.txt
       - name: Prove no-repeat private owner-email delivery and unreviewed-only drafts
         run: >-
@@ -60,6 +62,7 @@ jobs:
           tests.test_korea_english_owner_draft_handoff
           tests.test_korea_original_deployed_readback
           tests.test_korea_owner_handoff_recovery_contract
+          tests.test_korea_release_footer
 
   send-unreviewed-korea-drafts-to-owner:
     if: >-
@@ -80,7 +83,7 @@ jobs:
           persist-credentials: true
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.9'
+          python-version: '3.13'
       - name: Verify owner-only credentials configured without logging secrets
         id: credentials
         env:
@@ -112,12 +115,19 @@ jobs:
           set -euo pipefail
           python - <<'PY'
           import os
-          from scripts.send_korea_english_owner_drafts import pending
-          selected, _ = pending()
+          from scripts.send_korea_english_owner_drafts import pending_with_budget_holds
+          selected, _, held = pending_with_budget_holds()
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write("has_pending=" + ("true" if selected else "false") + "\n")
+              out.write("held_count=" + str(len(held)) + "\n")
           print("Pending published originals eligible for private owner review:", len(selected))
+          print("Korea source-budget holds (no model calls):", len(held))
           PY
+      - name: Fail visibly when only source-budget holds remain
+        if: steps.pending.outputs.has_pending == 'false' && steps.pending.outputs.held_count != '0'
+        run: |
+          echo "::error::Korea owner drafts: every selectable source is held over the bounded input budget; no model call was made. This is not an empty queue."
+          exit 1
       - name: Read existing Pages branch without publish credentials
         if: steps.pending.outputs.has_pending == 'true'
         shell: bash
@@ -171,16 +181,57 @@ jobs:
           staged="$(git diff --cached --name-only)"
           test -z "$staged" || test "$staged" = "research/korea_english_draft_handoff_receipts.json"
           if [ -n "$staged" ]; then
+            # The owner email is already sent. If unrelated commits land on
+            # main during the run, replay ONLY this receipt commit on top
+            # rather than dropping it (a lost receipt means a duplicate send
+            # and spend next run). The receipt ledger itself must be untouched
+            # on main since this run's starting HEAD; otherwise fail closed.
+            receipts=research/korea_english_draft_handoff_receipts.json
             before="$(git rev-parse HEAD)"
-            git fetch origin main
-            test "$(git rev-parse origin/main)" = "$before" || {
-              echo "::error::Main changed; refuse to replace another review receipt"
-              exit 1
-            }
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git commit -m "Korea: record private English draft owner-delivery SHA only"
-            git push origin HEAD:main
+            pushed=""
+            for attempt in 1 2 3; do
+              git fetch origin main
+              if [ "$(git rev-parse origin/main)" != "$before" ]; then
+                git merge-base --is-ancestor "$before" origin/main || {
+                  echo "::error::Main was rewritten since this run began; refuse to replay the receipt"
+                  exit 1
+                }
+                git diff --quiet "$before" origin/main -- research/korea_english_draft_handoff_receipts.json || {
+                  echo "::error::Main changed; refuse to replace another review receipt"
+                  exit 1
+                }
+                git diff --quiet || {
+                  echo "::error::Unexpected unstaged tracked changes; refuse to rebase the receipt"
+                  exit 1
+                }
+                git rebase origin/main || {
+                  git rebase --abort || true
+                  echo "::error::Receipt commit did not rebase cleanly; refuse to push"
+                  exit 1
+                }
+              fi
+              test "$(git rev-list --count origin/main..HEAD)" = "1" || {
+                echo "::error::Expected exactly one receipt commit above main"
+                exit 1
+              }
+              test "$(git diff --name-only origin/main HEAD)" = "$receipts" || {
+                echo "::error::Receipt commit touches more than the receipt ledger"
+                exit 1
+              }
+              if git push origin HEAD:main; then
+                pushed=1
+                break
+              fi
+              echo "::warning::Receipt push rejected (attempt $attempt of 3); re-checking main"
+              sleep 5
+            done
+            test -n "$pushed" || {
+              echo "::error::Receipt push failed after 3 bounded attempts"
+              exit 1
+            }
           fi
           git diff --exit-code -- pla_watch.db output/ research/korea_english_publications.json
           test ! -e pla_watch.db-wal

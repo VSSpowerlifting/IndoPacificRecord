@@ -114,7 +114,8 @@ class SignOutputs(unittest.TestCase):
     def test_signing_rule_is_the_declared_unattended_cadence(self):
         self.assertEqual({f for f, s in SOURCES.items() if s.signs_collection()},
                          {"ph_afp_articles", "ph_nsc_official_statements", "id_kemhan_news",
-                          "jp_jcg_press_en", "sg_mindef_releases", "us_uscc_press_en"})
+                          "jp_jcg_press_en", "sg_mindef_releases", "us_uscc_press_en",
+                          "kr_policy_dapa_releases"})
 
 
 class SignerEndToEnd(unittest.TestCase):
@@ -251,11 +252,17 @@ def private_run_for(family, files, root):
 
 
 class NoCadenceFamiliesStayV1(unittest.TestCase):
-    def test_private_run_for_dapa_signs_v1_and_never_reads_custody(self):
-        # DAPA declares no collection_cron_utc (no scheduled private collector).
+    def test_private_run_for_a_no_cadence_family_signs_v1_and_never_reads_custody(self):
+        # Every registered family now declares its collector cron (DAPA since
+        # 1 Dec 2026), so a synthetic copy of DAPA without one keeps the /1 path
+        # covered.
+        import dataclasses
         family = "kr_policy_dapa_releases"
-        self.assertFalse(SOURCES[family].signs_collection())
+        bare = dataclasses.replace(SOURCES[family], collection_cron_utc=None,
+                                   collection_receipt_dirs=())
+        self.assertFalse(bare.signs_collection())
         with tempfile.TemporaryDirectory() as tmp, \
+                patch.dict(SOURCES, {family: bare}), \
                 patch("core.daily_sources.DailySource.collection_attempt") as read:
             result, envelope, _ = private_run_for(family, {"README": "x"}, Path(tmp))
         read.assert_not_called()

@@ -30,7 +30,7 @@
 <link rel="stylesheet" href="desk-references.css"></head>
 <body><a class="skip" href="#main">Skip to content</a>
 <header class="masthead masthead--dark">
-<div class="publication-status"><span>Independent publication</span><span>2,530 records, as of 1 December 2026</span></div>
+<div class="publication-status"><span>Independent publication</span><span>2,659 records, as of 5 December 2026</span></div>
 <div class="wrap header-inner">
 <a class="brand" href="index.html" aria-label="Indo-Pacific Record home">
 <img class="brand-mark" src="assets/identity/selected-ipr/ipr-ivory-160.png"
@@ -66,7 +66,7 @@ sizes="(max-width:500px) 48px, 52px" width="160" height="133" alt="" aria-hidden
 <div>
 <h2>Official USCC, Treasury and BIS link metadata feeds live — PACOM collection blocked</h2>
 <p>The U.S. Desk displays automatically admitted official URL, publisher date and issuer metadata from the U.S.-China Economic and Security Review Commission (congressional), U.S. Treasury (executive) and Commerce Bureau of Industry and Security (executive). BIS references come only from its bounded first-party homepage teasers, not the full BIS publication directory. Direct PACOM collection remains access-blocked and DVIDS paused; these neutral external links are neither comprehensive Indo-Pacific military-source coverage nor automatic republication of headlines, source bodies, translations, photographs or analysis.</p>
-<details class="collection-notes"><summary>Collection notes</summary><p>Declared scope only, and access-blocked at the edge. Probed once per endpoint on 2026-08-26 with the project user agent: the site root, the Press Releases and Readouts listing, and robots.txt itself all return HTTP 403 from the edge. An RSS endpoint does answer, but robots.txt cannot be read, so there is no basis on which to say collection is permitted. Collecting only through the one endpoint that happens to answer, while the same edge refuses everything else including the file that would state the rules, would be opportunistic rather than honest.</p></details>
+<details class="collection-notes"><summary>Collection notes</summary><p>The desk&#39;s access-blocked status refers to U.S. Pacific Command. Probed once per endpoint on 2026-08-26 with the project user agent: the site root, the Press Releases and Readouts listing, and robots.txt itself all return HTTP 403 from the edge. An RSS endpoint does answer, but robots.txt cannot be read, so there is no basis on which to say collection is permitted. Collecting only through the one endpoint that happens to answer, while the same edge refuses everything else including the file that would state the rules, would be opportunistic rather than honest. The PACOM links shown here are a fixed reference list with no collected originals. Official link metadata from other U.S. government publishers is admitted separately and does not substitute for PACOM collection.</p></details>
 </div>
 </div>
 
@@ -301,14 +301,15 @@ PACOM remains access-blocked; the DVIDS media-service feed remains paused.</p>
 <dl class="stat-rows">
 <div class="stat-row"><dt>Collected official congressional metadata links</dt><dd>10</dd></div>
 <div class="stat-row"><dt>Collected official Treasury metadata links</dt><dd>48</dd></div>
+<div class="stat-row"><dt>Collected official Commerce BIS metadata links</dt><dd>5</dd></div>
 <div class="stat-row"><dt>Direct PACOM command collection</dt><dd>Access blocked</dd></div>
 <div class="stat-row"><dt>DVIDS media collection</dt><dd>Paused</dd></div>
 <div class="stat-row"><dt>Admitted U.S. source-body articles</dt><dd>None</dd></div>
 </dl>
-<p class="meta">These automatically admitted USCC metadata rows are held in the production
-SQLite database separately from the source-body article corpus. They do not
-inflate the archive's article count. The congressional feed is live, but no
-PACOM military statement has been collected through it.</p>
+<p class="meta">These automatically admitted official-link metadata rows are held in the
+production SQLite database separately from the source-body article corpus. They
+do not inflate the archive's article count. None of these feeds collects a PACOM
+or other U.S. military statement.</p>
 
 <h2>Sources</h2>
 <div class="table-scroll">
@@ -349,9 +350,11 @@ source's own outcome is recorded every run.</p>
 
 <h2>Limits of this desk, stated plainly</h2>
 <ul>
-<li>Automatic collection currently covers the official USCC press listing only, not the entire U.S. military or government.</li>
-<li>Direct PACOM site access is blocked; Navy fleet sites also returned access restrictions. DVIDS is a distinct media service and its collector is paused.</li>
-<li>Admitted USCC entries preserve publisher URL, publication date and issuer metadata, not original documents, photographs, summaries or IPR analysis.</li>
+<li>Official links come only from the USCC, Treasury and Commerce BIS press listings; no U.S. military or command source is collected.</li>
+<li>USCC English press-release text is collected by a separate private collector and is not republished.</li>
+<li>BIS links are a bounded sample of current homepage press cards.</li>
+<li>Direct PACOM site access is blocked; Navy fleet sites also returned access restrictions. The PACOM links here are a fixed reference list; no PACOM original is held. DVIDS is a distinct media service and its collector is paused.</li>
+<li>Admitted U.S. official-link entries preserve publisher URL, publication date and issuer metadata, not original documents, photographs, summaries or IPR analysis.</li>
 <li>A government statement is an attributable source, not independent verification of the statement's claims.</li>
 </ul>
 <p class="meta">These are properties of the desk a reader needs before citing it — see
@@ -366,16 +369,16 @@ source's own outcome is recorded every run.</p>
 <div class="wrap">
 <dl>
 <div><dt>Records last collected</dt>
-<dd>2026-12-01</dd></div>
+<dd>2026-12-05</dd></div>
 <div><dt>Analysis last produced</dt>
-<dd>2026-12-01</dd></div>
+<dd>2026-12-05</dd></div>
 <div><dt>Last full update</dt>
-<dd>2026-12-01</dd></div>
+<dd>2026-12-05</dd></div>
 <div><dt>Records held</dt>
-<dd>2,530</dd></div><div><dt>Of those, analyzed</dt>
-<dd>1,500</dd></div>    </dl>
+<dd>2,659</dd></div><div><dt>Of those, analyzed</dt>
+<dd>1,556</dd></div>    </dl>
 <p class="detail"><a href="coverage.html">Run
-222 in full</a></p>
+224 in full</a></p>
 </div>
 </aside>
 </details>

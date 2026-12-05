@@ -27,9 +27,20 @@ jobs:
           ref: gh-pages
           path: existing-pages
           persist-credentials: false
+      # Parity is a property of main and what is deployed, not of a pull
+      # request: a PR that regenerates output cannot be live before it merges.
+      # Read main as it is NOW (not the PR's pinned base, which Daily and
+      # file-only releases can overtake) with enough history to recognise a
+      # deployment that is still in flight.
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: deployed-main
+          fetch-depth: 200
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.9'
+          python-version: '3.13'
       - run: python -m pip install beautifulsoup4
       - name: Validate synthetic delivery mismatch contracts first
         run: python -m unittest tests.test_us_desk_distribution -v
@@ -38,7 +49,30 @@ jobs:
         run: |
           set -euo pipefail
           test -z "$(git -C existing-pages status --porcelain --untracked-files=all)"
-          cmp output/us-indopacific.html existing-pages/us-indopacific.html
+          test -z "$(git -C deployed-main status --porcelain --untracked-files=all)"
+          page=output/us-indopacific.html
+          pages="existing-pages/us-indopacific.html"
+          verified="$RUNNER_TEMP/main-us-indopacific.html"
+          if cmp -s "deployed-main/$page" "$pages"; then
+            cp "deployed-main/$page" "$verified"
+            echo "Pages matches main $(git -C deployed-main rev-parse HEAD)"
+          else
+            # Pages may lag main only while the deploy for the newest change
+            # is in flight. It must then hold the version main replaced, and
+            # that change must be recent. Any other content, or a lag past the
+            # window, is a genuine deployment mismatch.
+            newest=$(git -C deployed-main log -1 --format=%H -- "$page")
+            age=$(( $(date +%s) - $(git -C deployed-main log -1 --format=%ct "$newest") ))
+            previous=$(git -C deployed-main log -1 --skip=1 --format=%H -- "$page")
+            if [ -n "$previous" ] && [ "$age" -lt 3600 ] \
+               && git -C deployed-main show "$previous:$page" | cmp -s - "$pages"; then
+              git -C deployed-main show "$previous:$page" > "$verified"
+              echo "::warning title=U.S. Desk deploy in flight::Pages holds $previous; main changed the page at $newest ${age}s ago"
+            else
+              echo "::error title=U.S. Desk deployment mismatch::Pages differs from main $newest (changed ${age}s ago) and from the version it replaced"
+              exit 1
+            fi
+          fi
           git diff --exit-code -- pla_watch.db output/ site/ desks/
       - name: Independently check the actual public HTTPS response
         shell: bash
@@ -60,10 +94,11 @@ jobs:
             echo "::error::Public U.S. Desk not byte-identical to gh-pages"; exit 1;
           }
           python -m scripts.verify_us_desk_distribution \
-            --main-html output/us-indopacific.html \
+            --main-html "$RUNNER_TEMP/main-us-indopacific.html" \
             --pages-html existing-pages/us-indopacific.html \
             --public-html "$RUNNER_TEMP/us-desk-http.html"
       - name: No local production, source or Pages changes
         run: |
           git diff --exit-code -- pla_watch.db output/ site/ desks/
           test -z "$(git -C existing-pages status --porcelain --untracked-files=all)"
+          test -z "$(git -C deployed-main status --porcelain --untracked-files=all)"

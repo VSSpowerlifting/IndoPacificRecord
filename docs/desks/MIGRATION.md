@@ -38,7 +38,7 @@ and source-specific decisions, not the retired 4 November amendment draft.
 | Philippines | `processing/daily_intake.py`, `processing/daily_runner.py`, AFP/NSC validators, `daily_machine_records`; source-definition pilot merged in PR #928; manual production manifest `desks/philippines/manifest.json` and governed dispatch (runtime migration 3, review candidate) | AFP and NSC registry, lifecycle dispatch, screening and machine-record projection share `core/daily_sources.py` following merged PR #928; admission runs through `pipeline.run_governed_manual_sources` with every other manual source; broader cross-desk convergence remains | AFP first-party title and prose use a separate version-pinned component on the existing Daily Record; first delivery and recurrence require production receipts. NSC originals stay private and the source identities, attribution and holds remain distinct |
 | Indonesia | Same private intake/runner as Philippines, Kemhan validator and Indonesian quality checks; source-definition pilot merged in PR #928; manual production manifest `desks/indonesia/manifest.json` (runtime migration 3, review candidate) | Kemhan uses the same shared registry, caller paths and governed dispatch as AFP/NSC; source-specific evidence/policy stays authoritative | Preserve accepted output, version bindings, Yonif TP 880 hold, source-use decisions and bounded spend; no new paid attempts are authorized |
 | Vietnam | `core/vietnam_corpus_bridge.py`, `core/vietnam_daily_handoff.py`, MPS/VPCP source decisions and factual QA; run-result reporting through the governed dispatcher in review candidate #953 | Common transport, checkpoints, admission and allowed-component interface; preserve source-specific document checks | Private originals, issuer versus decision-maker distinction, formal-document evidence, sealed source-use decisions and prior held/settled versions |
-| Japan | Isolated shadow RSS/PDF collection under `shadow/jp_mod/`, `core/japan_mod_official_links.py` and public link admission; manual production manifest `desks/japan/manifest.json` registering only `jp_mod_news_ja` (runtime migration 3, review candidate) | Same metadata/component projection and delivery contracts; link admission runs through the governed dispatcher rather than a separate Daily step; no separate Japan publisher | Retrieved/verified news-PDF metadata only under current grant; challenged HTML and all excluded original/model/media uses remain excluded; JCG English HTML releases (`jp_jcg_press_en`) are one disabled-by-default `DailySource` on the existing private custody ref `archive/japan-jcg` with a link-only parent table (m0023): published HTML article text only under the PR #1015 standing basis, PDL 1.0 source attribution and edited-content notice on every Record, PDFs/media never collected or admitted. Before model input and signing, `core/japan_jcg_rights.py` binds each stored text to its authenticated raw HTML capture at the pinned custody revision, verifies the captured publisher terms (`/questions/post-1.html`, captured every collector run, at most 7 days old) through the standing contract, and holds item-specific rights notations, third-party prose and privacy/secrecy markers. A failed terms capture does not abort the collector run: it is recorded as `listing_report.site_terms`, the run re-signs, and every row is held on the newer failed attempt. Such a source-wide evidence lapse (`JCG_RESUMABLE_HOLDS`) keeps each queue entry's attempts and output, neither releases nor withdraws it, and resumes it once a later run captures valid terms; changed or conflicting terms and item-specific holds are withdrawn and never resume without review. When the terms page and the listing both fail on transport (503/404, timeout, 401/403, access challenge, or robots.txt unreachable, recorded as `site_terms: not_reached`), the run stays a failure in its ledger (no shadow day) but is marked `jcg_source_outage_hold` and exits 0, so the existing link bridge and shared processing re-sign from it and hold the previously queued output; a listing failure with valid terms still fails the collector. The signed link envelope carries the latest run's `source_evidence` codes, and a failed or refused terms page sets the `jp_jcg_press_en` run-result row (the source-health report) to `fetch_failure`, `timeout`, `auth_failure` or `access_challenged` with `jcg_site_terms_unavailable` / `jcg_site_terms_access_refused`, instead of a quiet day. Not covered: a run that fails before writing its ledger, or a broken private workflow, still leaves the last envelope admissible; the public side has no envelope age bound. PR #1045 (founder-reserved, unmerged) registers it and turns on its policy; `JP_JCG_LINKS_ENABLED` is the single public rollback switch for both parent links and machine outputs. Variables and keys stay unset until the founder's activation decision. The JCG shadow qualification workflows are redundant once the shared lane is read back live and are retired then (index cross-section rows remain disclosed exclusions, not identities, per `shadow/jp_jcg/README.md`) |
+| Japan | Isolated shadow RSS/PDF collection under `shadow/jp_mod/`, `core/japan_mod_official_links.py` and public link admission; manual production manifest `desks/japan/manifest.json` registering only `jp_mod_news_ja` (runtime migration 3, review candidate) | Same metadata/component projection and delivery contracts; link admission runs through the governed dispatcher rather than a separate Daily step; no separate Japan publisher | Retrieved/verified news-PDF metadata only under current grant; challenged HTML and all excluded original/model/media uses remain excluded; JCG English HTML releases (`jp_jcg_press_en`) are one disabled-by-default `DailySource` on the existing private custody ref `archive/japan-jcg` with a link-only parent table (m0023): published HTML article text only under the PR #1015 standing basis, PDL 1.0 source attribution and edited-content notice on every Record, PDFs/media never collected or admitted. Before model input and signing, `core/japan_jcg_rights.py` binds each stored text to its authenticated raw HTML capture at the pinned custody revision, verifies the captured publisher terms (`/questions/post-1.html`, captured every collector run, at most 7 days old) through the standing contract, and holds item-specific rights notations, third-party prose and privacy/secrecy markers. A failed terms capture does not abort the collector run: it is recorded as `listing_report.site_terms`, the run re-signs, and every row is held on the newer failed attempt. Such a source-wide evidence lapse (`JCG_RESUMABLE_HOLDS`) keeps each queue entry's attempts and output, neither releases nor withdraws it, and resumes it once a later run captures valid terms; changed or conflicting terms and item-specific holds are withdrawn and never resume without review. When the terms page and the listing both fail on transport (503/404, timeout, 401/403, access challenge, or robots.txt unreachable, recorded as `site_terms: not_reached`), the run stays a failure in its ledger (no shadow day) but is marked `jcg_source_outage_hold` and exits 0, so the existing link bridge and shared processing re-sign from it and hold the previously queued output; a listing failure with valid terms still fails the collector. The signed link envelope carries the latest run's `source_evidence` codes, and a failed or refused terms page sets the `jp_jcg_press_en` run-result row (the source-health report) to `fetch_failure`, `timeout`, `auth_failure` or `access_challenged` with `jcg_site_terms_unavailable` / `jcg_site_terms_access_refused`, instead of a quiet day. Not covered: a run that fails before writing its ledger, or a broken private workflow, still leaves the last envelope admissible; the public side has no envelope age bound. PR #1045 (founder activation, merged 13 November as 8cfb75aab1) registers it and turns on its policy; `JP_JCG_LINKS_ENABLED` is the single public rollback switch for both parent links and machine outputs. Since 1 December (#1139) its English output is checked by claim grounding (`jp-jcg-analysis-v4`, `ipr-claims-v2`). A failed claims call (the analyzer's relevance-only partial) holds and counts the attempt as `daily_claims_analysis_failed`, not the legacy verifier's misleading `daily_summary_invalid`; the same applies to the MINDEF and USCC claims families. The JCG shadow qualification workflows are redundant once the shared lane is read back live and are retired then (index cross-section rows remain disclosed exclusions, not identities, per `shadow/jp_jcg/README.md`) |
 | US reference | Existing `core/us_*` metadata adapters and source-specific release paths | Common source-link identity, projection, admission and delivery | Keep publisher access restrictions and narrow source scopes; this does not authorize a broad US collection program |
 
 These are required destinations for all desks, not optional per-country plans.
@@ -807,23 +807,31 @@ within their caps and attempt rules:
   - The Vietnam and Japan reconciles succeeded.
   - Live HTTPS bytes for `index.html`, `korea.html`, `china.html` and
     `singapore.html` are identical to `gh-pages`.
-  - MINDEF and USCC had no new items, so `ipr-claims-v2` has not yet
-    processed a live record. Its first live outcome is evidence that
-    depends on the next publication.
+  - MINDEF and USCC admitted no new items. *Corrected later on
+    1 December:* that is true of admission, not of processing.
+    - MINDEF has at least 9 eligible releases in the private queue that
+      have not yet been processed under the per-run cap.
+    - USCC `departs` is retriable at 3 of 5 attempts.
+    - `ipr-claims-v2` has not yet produced a live outcome.
   - Global Times was reported as stale collection for 1 December. The
     private collector's `17 1 * * *` schedule had not been delivered by
     15:45Z (on earlier days it arrived between 08:46Z and 10:55Z), and
     this Daily was dispatched before it. This is not a new defect.
     Private #55 redelivers custody that was never admitted, so the next
-    collection carries any 1 December items forward. A second same-day
-    collection was not dispatched.
+    collection carries any 1 December items forward. *Corrected later
+    on 1 December:* no Global Times collection for 1 December had run at
+    that point; run 46585043740 targeted 30 November.
 
 Held, with the remaining evidence named:
 
 - **Health gate.** It reported three sources; two remain:
   - Korea Policy Briefing MND: cleared by Daily 46678559945.
-  - Vietnam MPS: it last published on 9 November. The silence is genuine,
-    because the private bridge settles every slot.
+  - Vietnam MPS: it last published on 9 November. *Corrected later on
+    1 December:* this is not silence.
+    - 22 items were collected and processed after the last publication:
+      13 were screened out and 9 are held by QA.
+    - The gap is in processing, and the Health gate (#1131) now reports it
+      as a processing failure.
   - NSC: `access_challenged`, a publisher access control. It is not
     bypassed.
 - **Korea English owner drafts.** Private runs 46644707909 and 46645497996
@@ -832,8 +840,9 @@ Held, with the remaining evidence named:
   because the sender stops at the first hold.
   - Draft PR #909 removes the head-of-line block and changes no limit.
   - Merging it starts paid owner drafts: at most 2 per run, from the 36
-    eligible items. That is a founder spending decision (#673), so #909
-    stays a draft.
+    eligible items. That is a founder spending decision (#673). The
+    founder approved it on 1 December, and it merged as e2db4330e6 (see
+    the next section).
 - **Qualification reuse.** Its first certification needs a scheduled Daily
   whose head has a matching PR receipt. Dispatched recovery Dailies run the
   full suite by design.
@@ -851,3 +860,118 @@ Not changed:
 - No attempts, ledgers or spending records were reset or edited.
 - No source, model lane or public scope was activated.
 - No held output was released.
+
+### Engineering governance and historical China checks — 1 December 2026
+
+The founder's directive of 1 December replaces the earlier merge delegations
+with the standing engineering authority in `AGENTS.md`. Under it:
+
+- The dated China source-trail and Brief-claim audits now check custody by
+  record ID (`core/corpus_custody.py`). They no longer require a frozen
+  record count. Every one of the 5,230 October baseline IDs must be live or
+  tombstoned in `retired_article_urls`.
+  - Today 842 are live and 4,388 are retired; none is missing.
+  - 1,688 records have been added since October.
+- Four PR-path workflows for completed October China operations were retired:
+  batch 01 editorial packet, curation review ledger, full retirement
+  preflight and active retirement planner. Their scripts and unit tests
+  remain. `china_retirement_release.yml` remains, and its 4,300–4,500 gate
+  correctly refuses to re-plan the executed selection.
+- Record 2180, cited by the batch 01 packet, was retired with a tombstone on
+  16 October. It is not missing, so nothing was regenerated.
+- `vietnam_sunday_roster_attestation.yml` was also retired. It re-checked the
+  completed 10 October packet against live MPS state. The synthetic tests
+  still run in the regional workflows.
+- The stored LLM capacity audit now accepts several run receipts on one date.
+- The unaltered No. 17 photograph is no longer carried into `output/`, per the
+  12 October owner decision.
+
+### Founder direction of 1 December — executed
+
+The founder's 1 December message approved #909, Korea owner drafts within
+existing caps, validated footer extraction and stage-specific health
+reporting. It delegated internal engineering constraints. Decisions and
+merge SHAs are in `DECISION_LOG.md` (2026-12-01, "founder direction of
+1 December executed"). The current state by desk:
+
+- **Korea.** Owner drafts run again.
+  - Three live runs (46713789037, 46743082673 and 46746723186) delivered
+    6 private drafts with 0 public writes.
+  - Footer extraction (#1140) took 5 of the 8 items off the budget
+    hold. 156790541, 156791187 and 156791430 still exceeded 50 lines.
+  - Chunked translation (#1148) admits those 3 for 2, 3 and 3 consecutive
+    translation calls of at most 50 lines. Numeric-only lines are copied
+    verbatim and identical repeats reuse the first translation; the owner
+    email discloses both. Each run is filled against the unchanged
+    worst-case envelope (12 calls, 58,000 output tokens), so a chunked item
+    runs alone. A source needing more than 3 calls, or whose pre-spend
+    analysis input exceeds that of two admissible maximal within-bound
+    sources, stays held with the same code.
+  - DAPA engineering is merged but inert. Activation is a founder decision.
+- **China.** From 2 December, stored bodies of `mod_china`, `pla_daily` and
+  `xinhua_mil` rows are withheld from public pages (#1135). Cross-run stub
+  duplicates are dequeued without deleting rows (#1137).
+- **Japan.** JCG English uses claim grounding (#1139). MOD stays
+  links-only. A human-attested terms capture, an MSIP label allowlist and
+  first activation are founder decisions.
+- **Vietnam.** VPCP's pending-phrasing allow-list (#1133) follows the
+  held-content clause. *Corrected 5 December:* from 2 to 5 December both
+  MPS and VPCP were stopped at collection, not processing. Public #1122 added
+  `processing/claim_grounding.py` to the private collector's import closure,
+  so the private pin-guard test failed, offline-contracts failed, and every
+  private-first collection was skipped. Private #61 extends the guard. Three recovery projections await founder release (#1130, private
+  #58). mps-vi:1792026540 is never released, under the owner decision of
+  3 November.
+- **Singapore and the U.S. Indo-Pacific Reference.** MINDEF and USCC run
+  under `ipr-claims-v2`, which has no live outcome yet.
+  - *5 December:* private MINDEF readings under `sg-analysis-v8` returned
+    only two candidates, each breaking a stated span, passage, name or
+    status rule, so every item was held as `insufficient`. The prompt is now
+    `sg-relevance-v2+sg-analysis-v9` (3 or 4 candidates plus a rule
+    checklist). The verifier, record count, ceiling and attempts are
+    unchanged; v2-v8 stay admissible, and JCG/USCC prompts are byte-identical.
+  - *Corrected later on 1 December:* PACOM is a frozen reference list of 9
+    links. It has no originals, no schedule and
+    `has_production_records: false`, so it does not qualify under the
+    original-backed operational standard.
+  - The U.S. desk has no qualifying family until a USCC explanation is
+    released or a second family is activated.
+- **Health.** Unhealthy sources name the failed stage (#1131). The NSC
+  `access_challenged` gap already open on 1 December is accepted under the
+  narrowest reading. A later episode fails the gate.
+- **Page headroom.** `philippines.html` is at 89.2% of its cap (#1136).
+  The delivery gate's cap for archive and index JS is 12 KB.
+- **Workflows.** `us_shadow`, `vietnam_shadow` and the private one-shot
+  DAPA handoff are retired (#1138, private #60). Editorial, backup and
+  recovery workflows are kept.
+
+Open founder decisions are consolidated in #673. Engineering's next
+reliability task is the attested Pages writer and parity witness (#1068,
+#725 and #740, for #346).
+
+### Python 3.13 runtime and 5 December Daily
+
+- **Runtime.** #943 moved CI and the Daily to Python 3.13 (merge
+  `5cb275d11b`). It also fixed the `UNHEALTHY[stage]` test regex that had
+  failed every Daily on 3 and 4 December. Daily 47551096529 (dispatched
+  manually) published 2026-12-05, deployed Pages and reconciled Japan and
+  Vietnam on 3.13. The live index reads "Last full update 2026-12-05". The
+  Health gate failed only on the stale Vietnam MPS handoff; it notifies and
+  does not block publishing. The private repo's workflows still pin 3.9.
+- **Merged on 5 December.**
+  - #1149: Singapore `sg-analysis-v9`.
+  - #1148: Korea chunked translation.
+  - #1147: a failed claims call is now recorded as
+    `daily_claims_analysis_failed`.
+  - Private #61: the Vietnam pin-guard closure.
+- **Open defects found on 5 December.**
+  - The USCC and Treasury official-metadata admissions fail inside the Daily
+    with `OperationalError`. They succeed in a fresh process, so the cause is
+    a SQLite connection or lock in the same process.
+  - Global Times is stale. Its private cutover gate holds on an
+    unauthenticated API read that it never retries.
+  - The weekend Brief trigger refuses any scheduled Daily whose conclusion is
+    not `success`. A Health-gate notification therefore blocks weekly Brief
+    work.
+  - Wave-2 PRs address each of these.
+

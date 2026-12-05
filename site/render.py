@@ -120,9 +120,15 @@ CARRIED_FORWARD = (
     ".nojekyll",
 )
 
-# Withdrawn presentation asset. Keep the alternate inking and its receipt
-# in source; it is no longer part of the reader site.
-RETIRED_ASSET_PATHS = {"geo/atlas-night.svg"}
+# Assets that must not be carried forward into the reader site.
+# - The alternate atlas inking is withdrawn; it and its receipt stay in source.
+# - The unaltered No. 17 source photograph is comparison evidence only and is
+#   not shipped (owner decision, 12 October 2026). Only its governed crops and
+#   derivatives are public; no page references the original.
+RETIRED_ASSET_PATHS = {
+    "geo/atlas-night.svg",
+    "editorial/trident-resolve-basarnas-drone.jpg",
+}
 
 #: `/signals.html` moves to `/methodology.html`: "Signals & Methodology" has no
 #: separate page in the regional model because its content is the methodology.

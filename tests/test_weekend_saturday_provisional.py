@@ -27,7 +27,7 @@ from scripts.weekly_briefs_sunday_window import (
     SundayHandoffRefused, resolve_saturday_provisional,
 )
 from tests.test_briefs_editorial_evidence import SAT, manuscript, scaffold
-from tests.test_sunday_automatic_story_selection import selected
+from tests.test_sunday_automatic_story_selection import selected_article
 from tests.test_sunday_corpus_readiness import row
 from tests.test_weekly_briefs_auto_writer import evidence
 
@@ -151,7 +151,7 @@ class SaturdayProvisionalWriter(unittest.TestCase):
     def test_mocked_single_model_call_receives_provisional_cutoff(self):
         offered = []
         response = SimpleNamespace(stop_reason="tool_use", content=[SimpleNamespace(
-            type="tool_use", name="compose_editorial_draft", input=selected())])
+            type="tool_use", name="compose_editorial_draft", input=selected_article())])
         stream = lambda **kw: (offered.append(kw), nullcontext(
             SimpleNamespace(get_final_message=lambda: response)))[1]
         fake = SimpleNamespace(messages=SimpleNamespace(stream=stream))

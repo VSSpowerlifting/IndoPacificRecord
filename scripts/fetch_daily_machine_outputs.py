@@ -23,6 +23,30 @@ LINKS_NAME = "sg_mindef_releases.links.json"
 LINKS_REF = "state/singapore-mindef-links"
 
 
+# Signed envelopes are shallow records. Bound nesting explicitly instead of
+# relying on the interpreter's recursion limit: Python 3.12+ decodes far
+# deeper JSON than 3.9 without raising RecursionError.
+_MAX_ENVELOPE_DEPTH = 100
+
+
+def _nesting_depth(value):
+    """Deepest container nesting in a decoded JSON value, iteratively."""
+    deepest, stack = 0, [(value, 1)]
+    while stack:
+        node, depth = stack.pop()
+        if isinstance(node, dict):
+            children = node.values()
+        elif isinstance(node, list):
+            children = node
+        else:
+            continue
+        deepest = max(deepest, depth)
+        if deepest > _MAX_ENVELOPE_DEPTH:
+            return deepest
+        stack.extend((child, depth + 1) for child in children)
+    return deepest
+
+
 def _fetch(remote_path, path, ref="state/shared-daily"):
     """One signed envelope from a private state branch to ``path``; a status."""
     try:
@@ -43,6 +67,8 @@ def _fetch(remote_path, path, ref="state/shared-daily"):
         envelope = json.loads(proc.stdout)
         if not isinstance(envelope, dict):
             raise ValueError("not an envelope object")
+        if _nesting_depth(envelope) > _MAX_ENVELOPE_DEPTH:
+            raise ValueError("envelope nested too deeply")
     except (ValueError, UnicodeError, RecursionError):
         return "envelope_malformed"
     # Authentication and public-field validation remain in the admitting code.

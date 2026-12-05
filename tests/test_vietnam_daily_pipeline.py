@@ -165,6 +165,29 @@ class VietnamProfiles(unittest.TestCase):
             seen.add(p.prompt_version)
         self.assertEqual(len(seen), 3)
 
+    def test_new_attempt_prompt_versions_leave_checks_unchanged(self):
+        # MPS analysis v3 and VPCP document analysis v6 are prompt-only bumps
+        # for new attempts; every QA check, the acronym allow-list and the
+        # 90-word cap stay exactly as they were.
+        self.assertTrue(prompts.prompt_version("analysis", MPS).startswith("vn-mps-analysis-v3"))
+        mps = prompts.analysis_builder(MPS)("Synthetic title", "Synthetic body")[0]["content"]
+        self.assertIn(prompts.MPS_NAME_DISCIPLINE.strip(), mps)
+        for family in (ENERGY, INDUSTRY):
+            self.assertIn("-analysis-v1", prompts.prompt_version("analysis", family))
+            other = prompts.analysis_builder(family)("Synthetic title", "Synthetic body")[0]["content"]
+            self.assertNotIn(prompts.MPS_NAME_DISCIPLINE.strip(), other)
+        doc_profile = screening.private_document_profile()
+        self.assertEqual(doc_profile.analysis_prompt_version, "vn-vpcp-document-analysis-v6")
+        vpcp = prompts.document_analysis_messages("Synthetic title", "Synthetic body")[0]["content"]
+        self.assertIn("at most 75 words", vpcp)
+        self.assertIn("90 words", vpcp)
+        self.assertEqual(qa._ACRONYM_ALLOWED, frozenset((
+            "AI", "APEC", "ASEAN", "BOT", "CEO", "CPV", "EPC", "EU", "EUR", "EVN", "FDI",
+            "GDP", "GW", "ICT", "IPR", "IT", "JPY", "KV", "KW", "LNG", "MOIT", "MOU", "MPS",
+            "MW", "ODA", "OK", "PDP", "PPP", "PVN", "TKV", "UK", "UN", "US", "USD", "VND", "WTO")))
+        # The 90-word VPCP cap itself is pinned in
+        # tests.test_vpcp_document_integration.DeadlineModality.
+
     def test_desk_level_profile_screens_nothing(self):
         p = screening.VIETNAM_PROFILE
         with self.assertRaisesRegex(ValueError, "vietnam_source_family_required"):
@@ -981,9 +1004,9 @@ class BridgeRuns(unittest.TestCase):
         with patch.object(mps_recovery, "RELEASED", frozenset(ids[:1])):
             self.assertEqual(self.signed_ids(again, path), set(ids[:1]))
 
-    def test_owner_release_names_exactly_three_reviewed_recoveries(self):
+    def test_owner_release_names_exactly_the_reconciled_recovery(self):
         # The real pins, not the fixture's: withheld() is the seam handoff.sign uses.
-        released = {"mps-vi:1791803388", "mps-vi:1791881212", "mps-vi:1791960707"}
+        released = {"mps-vi:1791960707"}
         self.assertEqual(mps_recovery.RELEASED, released)
         self.assertLessEqual(mps_recovery.RELEASED, set(mps_recovery.RECORDS))
         batch = {i: n for n, ids in enumerate(mps_recovery.BATCHES) for i in ids}
@@ -994,13 +1017,44 @@ class BridgeRuns(unittest.TestCase):
             with self.subTest(identity=identity):
                 self.assertIs(mps_recovery.withheld(identity, recovered),
                               identity not in released)
-        # Never released (owner, 3 November); batch 2 stays unopened and withheld.
-        self.assertTrue(mps_recovery.withheld("mps-vi:1792026540", recovered))
+        # Withheld after the 5 December reconciliation; never released (owner,
+        # 3 November); batch 2 stays unopened and withheld.
+        for identity in ("mps-vi:1791803388", "mps-vi:1791881212", "mps-vi:1792026540"):
+            self.assertTrue(mps_recovery.withheld(identity, recovered))
         for identity in mps_recovery.BATCHES[2]:
             self.assertTrue(mps_recovery.withheld(identity, recovered))
         # Releasing relaxes no check: a real day substitution still holds.
         self.assertTrue(summary_numbers_held("Ngày 12/10/2026, Bộ trưởng tiếp đoàn.",
                                              "On 13 October 2026, the ministry said a delegation met."))
+
+    def test_published_recovery_with_stale_projection_settles_without_analysis(self):
+        ids, path = self.held_number_only()
+        with self.manual():
+            report, analyzer = self.run_bridge(source_use=grant(), ledger=path,
+                                               run_id="recovery-run")
+        self.assertEqual(len(analyzer.calls), 1)
+        published = json.loads(path.read_text())["items"]
+        self.assertEqual(published[ids[0]]["outcome"], qa.PUBLISHED)
+        for field, value in (("rights_decision_sha256", "0" * 64),
+                             ("permissions_json", json.dumps({"stale": True}))):
+            with self.subTest(field):
+                items = copy.deepcopy(published)
+                items[ids[0]]["article"]["provenance"][field] = value
+                ledger = json.loads(path.read_text())
+                ledger["items"] = items
+                path.write_text(json.dumps(ledger))
+                conn = clone_schema(self.tmp / ("stale-%s.db" % field))
+                self.addCleanup(conn.close)
+                with self.manual():
+                    again, analyzer = self.run_bridge(source_use=grant(), ledger=path, conn=conn)
+                # The one recovery attempt is spent: no model call, a fixed
+                # settled code, and the private ledger entry is untouched.
+                self.assertEqual(analyzer.calls, [])
+                outcome = next(o for o in again["outcomes"] if o["source_identity"] == ids[0])
+                self.assertEqual((outcome["outcome"], outcome["failures"]),
+                                 (bridge.SETTLED, ["E_RECOVERY_PROJECTION_STALE"]))
+                self.assertEqual(json.loads(path.read_text())["items"], items)
+                self.assertEqual(self.signed_ids(again, path), set())
 
     def test_failed_recovery_is_kept_and_never_retried(self):
         ids, path = self.held_number_only()

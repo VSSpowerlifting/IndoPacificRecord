@@ -22,7 +22,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.9'
+          python-version: '3.13'
       - name: Pin original DB and usage history before any computation
         run: |
           sha256sum pla_watch.db > "$RUNNER_TEMP/original-db.sha256"
@@ -58,8 +58,8 @@ jobs:
           assert r["model_spend_authorized"] is False
           assert r["publication_authorized"] is False
           assert r["model_calls"] == 0 and r["writes"] == 0
-          print("Verified tracked usage history: run receipts=%d from %s through %s" % (
-              r["recorded_run_dates"], r["first_record_date"], r["last_record_date"]))
+          print("Verified tracked usage history: run receipts=%d on %d dates from %s through %s" % (
+              r["run_receipts"], r["recorded_run_dates"], r["first_record_date"], r["last_record_date"]))
           print("Recorded selected tasks=%d, fully analyzed=%d, calls=%d, failed=%d" % (
               totals["articles_queued"], totals["articles_fully_analyzed"],
               totals["calls"], totals["failed_calls"]))

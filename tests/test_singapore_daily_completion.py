@@ -128,7 +128,8 @@ class SingaporeDefinition(unittest.TestCase):
                                              "sg-relevance-v2+sg-analysis-v5",
                                              "sg-relevance-v2+sg-analysis-v6",
                                              "sg-relevance-v2+sg-analysis-v7",
-                                             "sg-relevance-v2+sg-analysis-v8"))
+                                             "sg-relevance-v2+sg-analysis-v8",
+                                             "sg-relevance-v2+sg-analysis-v9"))
         p = d.load_policy()["sources"][FAMILY]
         # Founder approval of 22 November: recurring release. The switches are on
         # and the attended-pilot gate is empty, so scheduled runs handle the
@@ -171,7 +172,8 @@ class SingaporeDefinition(unittest.TestCase):
                                                             "sg-relevance-v2+sg-analysis-v5",
                                                             "sg-relevance-v2+sg-analysis-v6",
                                                             "sg-relevance-v2+sg-analysis-v7",
-                                                            "sg-relevance-v2+sg-analysis-v8"))
+                                                            "sg-relevance-v2+sg-analysis-v8",
+                                             "sg-relevance-v2+sg-analysis-v9"))
 
     def test_output_check_requires_mindef_attribution_and_no_flag(self):
         self.assertIsNone(_sg_output_check({"model_flagged": False, "summary": "MINDEF says x."}))
@@ -861,7 +863,8 @@ class SingaporeAdmission(unittest.TestCase):
         # Opt-in per family: no other family's private attempt behaviour changes.
         from core.daily_sources import SOURCES
         self.assertEqual({f for f, s in SOURCES.items() if s.output_check_before_signing},
-                         {FAMILY, "us_uscc_press_en"})  # USCC opted in with ipr-claims-v2
+                         # USCC and JCG opted in with ipr-claims-v2
+                         {FAMILY, "us_uscc_press_en", "jp_jcg_press_en"})
 
     def test_publisher_name_only_attribution_is_held_before_signing(self):
         """Private QA accepts the publisher's full name, public admission

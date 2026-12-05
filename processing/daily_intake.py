@@ -544,6 +544,15 @@ def process(records, state, *, family, policy, analyzer_factory=None, reading_ob
                 # selection; the family's quality check re-verifies the result.
                 from processing.claim_grounding import select
                 reading = select(r, reading)
+            elif (type(reading) is dict and reading.get("passed_relevance") is True
+                  and "summary_english" not in reading
+                  and getattr(profile_for_source(family), "claims_contract", False)):
+                # The analyzer returns only its relevance partial when the
+                # claims call fails (unparseable reply, invalid contract or
+                # fidelity failure). Name that failure instead of letting the
+                # legacy verifier report daily_summary_invalid. Same hold,
+                # same counted attempt; a legacy-shaped reading is unaffected.
+                raise IntakeHold("daily_claims_analysis_failed")
             quality = quality_check(r, reading)
             output = {
                 **{k: r[k] for k in PUBLIC_FIELDS[:7]},

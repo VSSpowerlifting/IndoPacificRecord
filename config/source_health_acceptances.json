@@ -1,0 +1,11 @@
+{
+  "schema": "ipr-source-health-acceptances/1",
+  "acceptances": [
+    {
+      "source_slug": "ph_nsc_official_statements",
+      "accepted_statuses": ["access_challenged"],
+      "decision": "Founder 2026-12-01: accept current NSC access gap; no bypass of publisher controls",
+      "accepted_on": "2026-12-01"
+    }
+  ]
+}

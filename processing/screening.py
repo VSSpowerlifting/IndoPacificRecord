@@ -65,8 +65,6 @@ from analysis.prompts import (
     build_singapore_system_prompt,
 )
 
-DEFAULT_DESK = "china"
-
 
 def _declared_scope(desk_id: str) -> str:
     from core.desk_registry import get_desk_registry
@@ -264,10 +262,11 @@ JAPAN_JCG_DAILY_PROFILE = ScreeningProfile(
     build_messages=jcg_prompts.relevance_messages,
     prompt_version=jcg_prompts.RELEVANCE_VERSION,
     build_system_prompt=jcg_prompts.system_prompt,
-    build_analysis_messages=jcg_prompts.analysis_messages,
+    build_analysis_messages=jcg_prompts.claims_analysis_messages,
     build_analysis_system_prompt=jcg_prompts.system_prompt,
-    analysis_prompt_version=jcg_prompts.ANALYSIS_VERSION, source_language="en",
+    analysis_prompt_version=jcg_prompts.CLAIMS_ANALYSIS_VERSION, source_language="en",
     source_family="jp_jcg_press_en", categories=jcg_prompts.CATEGORIES,
+    claims_contract=True,
 )
 
 from analysis import uscc_daily_prompts as uscc_prompts
@@ -365,5 +364,5 @@ def private_document_profile():
         build_analysis_messages=vn_prompts.analysis_builder("vn_vpcp_official_documents_vi"),
         build_analysis_system_prompt=vn_prompts.analysis_system_builder("vn_vpcp_official_documents_vi"),
         categories=vn_prompts.EVENT_TYPES, prompt_version="vn-vpcp-relevance-v1",
-        analysis_prompt_version="vn-vpcp-document-analysis-v5",source_language="vi",
+        analysis_prompt_version="vn-vpcp-document-analysis-v6",source_language="vi",
         source_family="vn_vpcp_official_documents_vi")

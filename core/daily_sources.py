@@ -588,6 +588,11 @@ SOURCES: Dict[str, DailySource] = {s.family: s for s in (
         approved_input="core.daily_sources:_dapa_approved_input",
         parent="core.daily_sources:_dapa_parent",
         admission_migration="migrations.versions.m0021_dapa_daily_machine_parent:is_already_applied",
+        # Owner rollback switch, as for JCG and USCC; off by default.
+        public_switch="KR_DAPA_EXPLANATIONS_ENABLED",
+        # private korea_dapa_private_first_collector.yml: cron '17 22 * * *';
+        # every attempt writes state/private_attempts/<run_id>.json.
+        collection_cron_utc="22:17", collection_receipt_dirs=("state/private_attempts",),
         desk_registered=False),
     DailySource(
         family="sg_mindef_releases", desk_id="singapore",
@@ -601,10 +606,14 @@ SOURCES: Dict[str, DailySource] = {s.family: s for s in (
                          "sg-relevance-v2+sg-analysis-v6",
                          # v7: short-form fallback for long names and offices.
                          "sg-relevance-v2+sg-analysis-v7",
-                         # v8 is what the processor now emits: candidate
-                         # claims verified by processing.claim_grounding.
-                         # v2-v7 stay admissible for outputs signed before.
-                         "sg-relevance-v2+sg-analysis-v8"),
+                         # v8: candidate claims verified by
+                         # processing.claim_grounding.
+                         "sg-relevance-v2+sg-analysis-v8",
+                         # v9 is what the processor now emits: the same
+                         # claim contract with 3-4 candidates and a rule
+                         # checklist. v2-v8 stay admissible for outputs
+                         # signed before.
+                         "sg-relevance-v2+sg-analysis-v9"),
         identity_max_length=64,
         links="core.daily_sources:_sg_links",
         # Claim-grounded readings get ipr-claims-v2; a legacy-shaped reading
@@ -630,16 +639,23 @@ SOURCES: Dict[str, DailySource] = {s.family: s for s in (
         family="jp_jcg_press_en", desk_id="japan", custody_ref="archive/japan-jcg",
         language="en", label="JCG", publisher="Japan Coast Guard",
         public_issuer="Japan Coast Guard",
-        # v3 is what the processor now emits; v2 and v1 stay admissible for
-        # any output signed before each switch (none was complete at either).
-        prompt_versions=("jp-jcg-relevance-v1+jp-jcg-analysis-v3",
+        # v4 is what the processor now emits: candidate claims verified by
+        # processing.claim_grounding, no flag field. v3, v2 and v1 stay
+        # admissible for any output signed before each switch.
+        prompt_versions=("jp-jcg-relevance-v1+jp-jcg-analysis-v4",
+                         "jp-jcg-relevance-v1+jp-jcg-analysis-v3",
                          "jp-jcg-relevance-v1+jp-jcg-analysis-v2",
                          "jp-jcg-relevance-v1+jp-jcg-analysis-v1"),
         identity_max_length=64,
         # private japan_jcg_private_first_collector.yml: cron '13 19 * * *'
         collection_cron_utc="19:13",
         links="core.daily_sources:_jcg_links",
-        quality="processing.daily_intake:english_official_quality",
+        # Claim-grounded readings get ipr-claims-v2; a legacy-shaped reading
+        # (v1-v3) gets the unchanged english_official_quality.
+        quality="processing.claim_grounding:claims_quality",
+        quality_version="ipr-claims-v2",
+        # The public attribution check, applied before signing as for USCC.
+        output_check_before_signing=True,
         known_hold="core.daily_sources:_jcg_known_hold",
         known_hold_reason="core.daily_sources:_jcg_known_hold_reason",
         resumable_holds=JCG_RESUMABLE_HOLDS,

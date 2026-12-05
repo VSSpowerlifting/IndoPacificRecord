@@ -532,6 +532,18 @@ class TestTheWorkflowHandsTheGuardsDateToTheRender(WorkflowCase):
             "PLA_WATCH_DAILY_RUN_DATE: ${{ steps.timecheck.outputs.today_ny }}",
             pipeline)
 
+    def test_the_post_rebase_rerender_receives_the_guards_date(self):
+        """
+        The commit step re-renders after rebasing onto main. Without the run
+        date that render reads the marker, which still names the previous run,
+        and the deployed site publishes yesterday as "Last full update".
+        """
+        commit = self.step("Commit updated database and site output")
+        self.assertIn("python site/render.py", commit)
+        self.assertIn(
+            "PLA_WATCH_DAILY_RUN_DATE: ${{ steps.timecheck.outputs.today_ny }}",
+            commit)
+
     def test_the_environment_name_matches_the_one_the_code_reads(self):
         self.assertEqual(DAILY_RUN_DATE_ENV, "PLA_WATCH_DAILY_RUN_DATE")
         self.assertIn(DAILY_RUN_DATE_ENV, self.step("Run pipeline"))
@@ -596,13 +608,20 @@ class TestTheWorkflowHandsTheGuardsDateToTheRender(WorkflowCase):
         for key in ("VIETNAM_DAILY_HANDOFF_ENABLED", "VIETNAM_VPCP_METADATA_ENABLED"):
             self.assertIn(key + ": ${{ vars." + key + " }}", pipeline)
         self.assertIn("JP_JCG_LINKS_ENABLED: ${{ vars.JP_JCG_LINKS_ENABLED }}", pipeline)
+        # Korea DAPA: the same presence-only key mapping and owner rollback
+        # switch as JCG/USCC. The fetcher stops at policy_disabled while the
+        # three kr_policy_dapa_releases policy booleans are false, so neither
+        # input adds a source or model use; activation stays founder-reserved.
+        self.assertIn("DAILY_KR_POLICY_DAPA_RELEASES_KEY: "
+                      "${{ secrets.DAILY_KR_POLICY_DAPA_RELEASES_KEY }}", pipeline)
+        self.assertIn("KR_DAPA_EXPLANATIONS_ENABLED: ${{ vars.KR_DAPA_EXPLANATIONS_ENABLED }}", pipeline)
         self.assertIn("IPR_USCC_SOURCE_CHECKOUT: ${{ runner.temp }}/uscc-preserved-metadata", pipeline)
         self.assertIn("IPR_US_TREASURY_SOURCE_CHECKOUT: ${{ runner.temp }}/treasury-preserved-metadata", pipeline)
         self.assertEqual(sorted(env_keys),
                          ["ANALYSIS_MODEL", "ANTHROPIC_API_KEY", "CATEGORIZATION_MODEL",
                           "CHINA_TITLE_TRANSLATION_LIMIT", "DAILY_ANALYSIS_WORKERS",
                           "DAILY_GLOBAL_TIMES_MIL_KEY", "DAILY_ID_KEMHAN_NEWS_KEY",
-                          "DAILY_JP_JCG_PRESS_EN_KEY",
+                          "DAILY_JP_JCG_PRESS_EN_KEY", "DAILY_KR_POLICY_DAPA_RELEASES_KEY",
                           "DAILY_PH_AFP_ARTICLES_KEY", "DAILY_PH_NSC_OFFICIAL_STATEMENTS_KEY",
                           "DAILY_SG_MINDEF_RELEASES_KEY", "DAILY_US_USCC_PRESS_EN_KEY",
                           "FALLBACK_MODEL", "GH_TOKEN", "IPR_CHINA_SOURCE_USE_HOLD",
@@ -611,7 +630,8 @@ class TestTheWorkflowHandsTheGuardsDateToTheRender(WorkflowCase):
                           "IPR_US_TREASURY_SOURCE_CHECKOUT", "IPR_VIETNAM_HANDOFF_RECEIPT",
                            "JAPAN_MOD_OFFICIAL_LINKS_ENABLED", "JP_JCG_LINKS_ENABLED",
                           "KOREA_DAILY_AUTOMATION_ENABLED",
-                          "KOREA_DAILY_PROCESSING_CAP", "LLM_USAGE_RECORD_PATH",
+                          "KOREA_DAILY_PROCESSING_CAP", "KR_DAPA_EXPLANATIONS_ENABLED",
+                          "LLM_USAGE_RECORD_PATH",
                           "PLA_WATCH_DAILY_RUN_DATE", "RELEVANCE_MODEL", "SUMMARY_MODEL",
                           "TRANSLATION_MODEL", "US_USCC_LINKS_ENABLED", "VIETNAM_DAILY_HANDOFF_ENABLED",
                            "VIETNAM_VPCP_METADATA_ENABLED", "VPCP_METADATA_ONLY"])
