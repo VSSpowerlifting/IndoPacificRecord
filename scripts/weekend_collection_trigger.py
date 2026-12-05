@@ -207,7 +207,10 @@ def verify(event, jobs, *, repo, marker, now, billing_marker=None):
         raise CollectionTriggerRefused(mode.capitalize() + " marker not fresh and complete")
     saturday = day if mode == "saturday" else day - timedelta(days=1)
     return {"mode": mode, "week_ending": saturday.isoformat(),
-            "collection_day": day.isoformat(), "upstream_id": run["id"]}
+            "collection_day": day.isoformat(), "upstream_id": run["id"],
+            # Disclosed in the draft with the source-liveness findings; a
+            # Health-gate-only red never reaches the editor as a green run.
+            "daily_outcome": "health_gate_only" if health_only else "green"}
 
 
 def candidate(event):
@@ -328,7 +331,8 @@ def main(argv=None, *, now=None, jobs_reader=fetch_jobs, history_reader=fetch_hi
                         help="The Daily's billing-failure date file; required to accept "
                              "a run whose only failed step is the Health gate")
     parser.add_argument("--github-output", type=Path,
-                        help="Set mode=saturday|sunday|none, week_ending and collection_day")
+                        help="Set mode=saturday|sunday|none, week_ending, collection_day, "
+                             "reservation and daily_outcome=green|health_gate_only")
     args = parser.parse_args(argv)
     now = now or datetime.now(NY)
     try:
@@ -373,7 +377,8 @@ def main(argv=None, *, now=None, jobs_reader=fetch_jobs, history_reader=fetch_hi
     except (OSError, ValueError, TypeError) as exc:
         parser.exit(2, "Weekend collector handoff HELD: {}\n".format(exc))
     _write(args.github_output, mode=report["mode"], week_ending=report["week_ending"],
-           collection_day=report["collection_day"], reservation=name)
+           collection_day=report["collection_day"], reservation=name,
+           daily_outcome=report["daily_outcome"])
     print("Validated {} production collection for {} (week ending {}).".format(
         report["mode"], report["collection_day"], report["week_ending"]))
     return 0

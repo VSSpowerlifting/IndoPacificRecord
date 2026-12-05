@@ -139,7 +139,8 @@ class WeekendCollectionTrigger(unittest.TestCase):
     def test_saturday_collection_unlocks_only_that_saturdays_provisional_draft(self):
         result = verify(parent(), jobs(), repo=REPO, marker="2026-10-24", now=SATURDAY)
         self.assertEqual(result, {"mode": "saturday", "week_ending": "2026-10-24",
-                                  "collection_day": "2026-10-24", "upstream_id": 98765})
+                                  "collection_day": "2026-10-24", "upstream_id": 98765,
+                                  "daily_outcome": "green"})
 
     def test_sunday_collection_unlocks_recheck_for_the_previous_saturday(self):
         result = verify(parent(SUNDAY_GUARD), jobs(SUNDAY_GUARD), repo=REPO,
@@ -165,7 +166,8 @@ class WeekendCollectionTrigger(unittest.TestCase):
         result = verify(parent(guard_at), jobs(guard_at), repo=REPO,
                         marker="2026-10-24", now=delivered)
         self.assertEqual(result, {"mode": "saturday", "week_ending": "2026-10-24",
-                                  "collection_day": "2026-10-24", "upstream_id": 98765})
+                                  "collection_day": "2026-10-24", "upstream_id": 98765,
+                                  "daily_outcome": "green"})
 
     def test_sunday_collection_delivered_on_monday_stays_sunday(self):
         guard_at = datetime(2026, 10, 25, 23, 50, tzinfo=NY)
@@ -273,7 +275,8 @@ class WeekendCollectionTrigger(unittest.TestCase):
                                       history_reader=unreserved), 0)
             self.assertEqual(out.read_text(), "mode=saturday\nweek_ending=2026-10-24\n"
                                               "collection_day=2026-10-24\n"
-                                              "reservation=ipr-weekend-saturday-2026-10-24\n")
+                                              "reservation=ipr-weekend-saturday-2026-10-24\n"
+                                              "daily_outcome=green\n")
             out.write_text("")
             # A Thursday collection skips on its own start, not on the clock,
             # even when the event is read on a Saturday.
@@ -312,7 +315,8 @@ class HealthGateOnlyFailure(unittest.TestCase):
     def test_accepts_health_gate_only_failure(self):
         self.assertEqual(self.check(), {"mode": "saturday", "week_ending": "2026-10-24",
                                         "collection_day": "2026-10-24",
-                                        "upstream_id": 98765})
+                                        "upstream_id": 98765,
+                                        "daily_outcome": "health_gate_only"})
         sunday = self.check(health_failed_parent(SUNDAY_GUARD),
                             health_failed_jobs(SUNDAY_GUARD), marker="2026-10-25",
                             now=SUNDAY)
@@ -446,7 +450,8 @@ class HealthGateOnlyFailure(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(output, "mode=saturday\nweek_ending=2026-10-24\n"
                                  "collection_day=2026-10-24\n"
-                                 "reservation=ipr-weekend-saturday-2026-10-24\n")
+                                 "reservation=ipr-weekend-saturday-2026-10-24\n"
+                                 "daily_outcome=health_gate_only\n")
         for billing, flag in ((None, False), (None, True), ("2026-10-24\n", True)):
             with self.subTest(billing=billing, flag=flag):
                 self.assertEqual(self.run_cli(jobs_reader=lambda **_: health_failed_jobs(),
@@ -460,7 +465,8 @@ class HealthGateOnlyFailure(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(output, "mode=saturday\nweek_ending=2026-10-24\n"
                                  "collection_day=2026-10-24\n"
-                                 "reservation=ipr-weekend-saturday-2026-10-24\n")
+                                 "reservation=ipr-weekend-saturday-2026-10-24\n"
+                                 "daily_outcome=green\n")
 
     def test_cli_refuses_when_the_evidence_fetch_fails(self):
         def broken(**_):
