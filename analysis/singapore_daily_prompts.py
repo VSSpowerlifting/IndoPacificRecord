@@ -139,14 +139,59 @@ def analysis_messages(title, body):
         ]}, ensure_ascii=False))}]
 
 
-# sg-analysis-v8: the claim-grounded contract the processor now emits. The
-# model proposes typed candidate claims anchored to exact spans of
-# sentence-bounded passages, with no flag field; processing.claim_grounding
-# verifies every span and sentence deterministically and selects two.
+# sg-analysis-v8 introduced the claim-grounded contract: the model proposes
+# typed candidate claims anchored to exact spans of sentence-bounded passages,
+# with no flag field; processing.claim_grounding verifies every span and
+# sentence deterministically and selects two.
+#
+# sg-analysis-v9 (the version the processor now emits) keeps that contract and
+# every deterministic check unchanged. Private v8 readings of real MINDEF
+# releases returned only the minimum two candidates, each breaking one stated
+# rule (spans over the word limit, short names cited from another passage, a
+# name absent from the primary passage, under_way given for a past-tense
+# verb), so every item was held. v9 asks for three or four candidates and
+# restates those rules as a checklist the model applies before answering.
 # VERSION and analysis_messages above stay the v7 evidence-ID builder, kept
-# for rollback; v2-v7 outputs stay admissible.
-CLAIMS_VERSION = "sg-relevance-v2+sg-analysis-v8"
+# for rollback; v2-v8 outputs stay admissible.
+CLAIMS_VERSION = "sg-relevance-v2+sg-analysis-v9"
 CLAIMS_ANALYSIS_VERSION = CLAIMS_VERSION.split("+")[1]
+CLAIMS_COUNT = "3 or 4"
+
+
+def claims_checklist():
+    """The v9 MINDEF rules restated from processing.claim_grounding's checks."""
+    from processing.claim_grounding import MAX_SPAN_WORDS
+    return (
+        "For a speech or statement, the actor is the actual speaker or "
+        "office the passage names; keep the source of a claim distinct from "
+        "the actor it describes.\n"
+        "Before answering, check every claim against these rules; a claim that "
+        "breaks any one of them is discarded, so replace it rather than return it:\n"
+        "1. One passage per claim: actor, action, object, date and every place, "
+        "participant, quantity and short_names span cite the claim's "
+        "primary_passage_id and are copied exactly from that passage. Never cite "
+        "another passage, even for the full form of a name; if the primary "
+        "passage uses only a short form, use that form.\n"
+        "2. Length: each span has at most " + str(MAX_SPAN_WORDS) + " words. "
+        "When a name with its rank or office is longer, use a shorter exact form "
+        "the primary passage writes; when two people or bodies act together, put "
+        "one in actor and the other in participants.\n"
+        "3. Names: every capitalized word of the sentence, other than MINDEF and "
+        "the opener, appears with the same spelling in the primary passage. Do "
+        "not bring a name, office or place from the title or another passage.\n"
+        "4. Status follows the action span's own verb: a past-tense verb such as "
+        "held, met, visited, made or a verb ending in -ed is completed; said, "
+        "announced or stated is announced; will, plans or scheduled is planned "
+        "and the sentence then says will or plans; under_way only when the action "
+        "span has is, are, was or were followed by an -ing verb, or says under "
+        "way, ongoing or continuing; issued, released or published is released; "
+        "appointed, named or elected is appointed. Do not write completed, "
+        "delivered, signed, acquired, agreed or deployed in the sentence unless "
+        "the action span contains that word.\n"
+        "5. The actor span is a named person, office or organization, never a "
+        "pronoun or a clause.\n"
+        "Prefer passages that state one complete action in their own words, and "
+        "give claims about different actions.\n")
 
 
 def claims_analysis_messages(title, body):
@@ -154,8 +199,6 @@ def claims_analysis_messages(title, body):
     return [{"role": "user", "content": (
         claims_instructions(
             "MINDEF", "exactly 'MINDEF said', 'MINDEF announced' or "
-            "'According to MINDEF,'", CATEGORIES)
-        + "For a speech or statement, the actor is the actual speaker or "
-        "office the passage names; keep the source of a claim distinct from "
-        "the actor it describes.\n"
+            "'According to MINDEF,'", CATEGORIES, count=CLAIMS_COUNT)
+        + claims_checklist()
         + json.dumps(prompt_payload(title, body), ensure_ascii=False))}]

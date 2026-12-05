@@ -13,6 +13,7 @@ from processing import daily_intake as d
 SG = "sg_mindef_releases"
 US = "us_uscc_press_en"
 SG_V8 = "sg-relevance-v2+sg-analysis-v8"
+SG_V9 = "sg-relevance-v2+sg-analysis-v9"  # what the processor emits now
 US_V3 = "us-uscc-relevance-v1+us-uscc-analysis-v3"
 
 LEDE = ("Minister for Defence Dr Fixture Host hosted the Defence Minister of "
@@ -107,7 +108,7 @@ def tide(p, date):
                  place=[span("Fixture Bay", p)])
 
 
-def reading(claims, family=SG, version=SG_V8, categories=("military_diplomacy",)):
+def reading(claims, family=SG, version=SG_V9, categories=("military_diplomacy",)):
     return {"passed_relevance": True, "requires_translation": False,
             "relevance_score": 0.9, "relevance_reasoning": "synthetic",
             "model_id": "synthetic-offline", "prompt_version": version,
@@ -1250,7 +1251,7 @@ class Selection(unittest.TestCase):
         self.assertEqual(caught.exception.claim_holds,
                          [{"claim_id": "C%d" % i, "code": "daily_attribution_missing"}
                           for i in range(1, 6)])
-        self.assertEqual(caught.exception.prompt_version, SG_V8)
+        self.assertEqual(caught.exception.prompt_version, SG_V9)
 
     def test_hold_codes_carry_no_text(self):
         with self.assertRaises(d.ClaimHold) as caught:
@@ -1329,7 +1330,7 @@ class Uscc(unittest.TestCase):
 
 class AdmissionCompatibility(unittest.TestCase):
     def test_every_released_version_is_still_admitted(self):
-        sg = tuple("sg-relevance-v2+sg-analysis-v%d" % n for n in range(2, 9))
+        sg = tuple("sg-relevance-v2+sg-analysis-v%d" % n for n in range(2, 10))
         us = tuple("us-uscc-relevance-v1+us-uscc-analysis-v%d" % n for n in (3, 2, 1))
         self.assertEqual(d.allowed_prompt_versions(SG), sg)
         self.assertEqual(d.allowed_prompt_versions(US), us)
