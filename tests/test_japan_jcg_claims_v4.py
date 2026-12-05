@@ -336,5 +336,70 @@ class AnalyzerCallBound(unittest.TestCase):
                       c.create_kwargs[1]["messages"][0]["content"])
 
 
+class ClaimsAnalysisFailure(unittest.TestCase):
+    """A failed claims call is named, still held and still counted.
+
+    analyze_desk returns only its relevance partial when the claims call fails;
+    the legacy verifier used to report that as daily_summary_invalid.
+    """
+
+    def partial(self, family=FAMILY, title=TITLE, body=BODY):
+        # A real analyzer run: a passing relevance reply, then an invalid
+        # contract (three keys). Synthetic text only; no paid call.
+        from processing.screening import profile_for_source
+        from tests.test_llm_usage_telemetry import (
+            FakeClient, RELEVANCE_JSON, analyzer_for, text_response)
+        bad = json.dumps({"categories": list(CATEGORIES), "claims": [], "summary": "x"})
+        c = FakeClient(creates=[text_response(RELEVANCE_JSON), text_response(bad)])
+        a = analyzer_for(c)
+        a._client.with_options = lambda **kwargs: a._client
+        with self.assertLogs("analysis.analyzer", level="ERROR") as logs:
+            result = a.analyze_record(title, body, profile_for_source(family))
+        self.assertIn("Invalid claim-grounded contract", "\n".join(logs.output))
+        self.assertIs(result["passed_relevance"], True)
+        self.assertNotIn("claims", result)
+        self.assertNotIn("summary_english", result)
+        return result
+
+    def test_jcg_partial_holds_with_the_named_code_and_counts_the_attempt(self):
+        rec = queue_record(FAMILY, body=BODY)
+        key = FAMILY + ":synthetic-1"
+        partial = self.partial()
+        state = run({}, model(partial), family=FAMILY, records=[rec])
+        entry = state[key]
+        self.assertEqual((entry["status"], entry["attempts"]), ("retriable", 1))
+        self.assertEqual(entry["reason"], "analysis_or_quality_failed")
+        self.assertEqual(entry["quality_hold"], "daily_claims_analysis_failed")
+        for absent in ("output", "claim_holds", "failure_signature", "pause"):
+            self.assertNotIn(absent, entry)
+        # Not a deterministic claim hold: a repeat stays retriable and counts.
+        state = run(state, model(partial), family=FAMILY, records=[rec])
+        self.assertEqual((state[key]["status"], state[key]["attempts"]), ("retriable", 2))
+        self.assertEqual(state[key]["quality_hold"], "daily_claims_analysis_failed")
+
+    def test_every_claims_family_gets_the_named_code(self):
+        from tests.test_claim_grounding import SG, US
+        for family in (SG, US):
+            with self.subTest(family=family):
+                state = run({}, model(self.partial(family)), family=family,
+                            records=[queue_record(family)])
+                self.assertEqual(state[family + ":synthetic-1"]["quality_hold"],
+                                 "daily_claims_analysis_failed")
+
+    def test_legacy_family_and_legacy_shaped_readings_are_unchanged(self):
+        # A non-claims family's partial keeps the legacy verifier's code.
+        ph = "ph_nsc_official_statements"
+        partial = self.partial()
+        state = run({}, model(partial), family=ph, records=[queue_record(ph)])
+        self.assertEqual(state[ph + ":synthetic-1"]["quality_hold"], "daily_summary_invalid")
+        # A legacy-shaped (summary-bearing) reading of a claims family is
+        # still routed to the legacy verifier, not to the new code.
+        legacy = dict(partial, prompt_version=V3, summary_english="Invalid.",
+                      categories=list(CATEGORIES), is_significant=False,
+                      significance_reasoning=None)
+        state = run({}, model(legacy), family=FAMILY, records=[queue_record(FAMILY, body=BODY)])
+        self.assertEqual(state[FAMILY + ":synthetic-1"]["quality_hold"], "daily_summary_invalid")
+
+
 if __name__ == "__main__":
     unittest.main()
