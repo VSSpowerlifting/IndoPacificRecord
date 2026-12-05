@@ -966,10 +966,10 @@ reliability task is the attested Pages writer and parity witness (#1068,
   - Private #61: the Vietnam pin-guard closure.
 - **Open defects found on 5 December.**
   - The USCC and Treasury official-metadata admissions fail inside the Daily
-    with `OperationalError` (`SQLITE_BUSY`, "database is locked"). Cause: on
-    Python 3.11+ a `with sqlite3.connect()` block commits but does not close,
-    and the connection then lives in a reference cycle until cyclic GC. On
-    3.9 it closed at once. The Daily intake and Japan connections were still
+    with `OperationalError` (`SQLITE_BUSY`, "database is locked"). Cause: a
+    `with sqlite3.connect()` block never closes its connection. On 3.9
+    reference counting closed it at once; from 3.11 it sits in a reference
+    cycle until cyclic GC. The Daily intake and Japan connections were still
     open when the U.S. importers forced `journal_mode=DELETE` on the WAL
     database. The fix closes those connections, keeps WAL with a busy
     timeout, and logs the SQLite result-code name.

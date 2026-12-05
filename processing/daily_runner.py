@@ -173,8 +173,9 @@ def intake_family(db_path, input_dir, family, *, policy=None):
              "daily_attended_pilot_identity_mismatch")
     policy = policy or load_policy()
     # Closed on exit, not left to garbage collection: from Python 3.11 an
-    # unclosed connection outlives this call and stays open for the governed
-    # admissions that follow it in the same Daily process.
+    # unclosed connection sits in a reference cycle, outlives this call and
+    # stays open for the governed admissions that follow it in the same
+    # Daily process.
     with closing(sqlite3.connect(str(db_path), timeout=30)) as conn, conn:
         conn.execute("PRAGMA foreign_keys=ON")
         receipt = admit(conn, envelope, family=family, policy=policy,

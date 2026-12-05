@@ -2,9 +2,11 @@
 
 Daily 2026-12-05 recorded `treasury_official_metadata: OperationalError` and
 `uscc_official_metadata: OperationalError`, on the first Daily to run on
-Python 3.13 (#943; it was 3.9). Offline replay showed why: from Python 3.11 a
-`with sqlite3.connect(...)` block commits but never closes, and the connection
-is kept alive by a reference cycle until cyclic GC (on 3.9 it closed at once).
+Python 3.13 (#943; it was 3.9). Offline replay showed why. A
+`with sqlite3.connect(...)` block commits but never closes the connection, on
+any Python version. On 3.9 and 3.10 reference counting closed it as soon as
+the block's function returned; from 3.11 the connection sits in a reference
+cycle and stays open until cyclic GC runs.
 The Daily intake connections (id_kemhan, jp_jcg, ph_afp, ph_nsc, sg_mindef)
 and the Japan importer's were still open when the U.S. importers ran
 `PRAGMA journal_mode=DELETE`, which on a WAL database fails at once with
