@@ -23,6 +23,7 @@ from processing.screening import profile_for_source
 
 ROOT = Path(__file__).resolve().parents[1]
 POLICY_PATH = ROOT / "config/philippines_daily_policy.json"
+ATTEMPT_GRANTS_PATH = ROOT / "config/daily_attempt_grants.json"
 PRIVATE_REPO = "VSSpowerlifting/ipr-source-evidence-private"
 # Derived view of the source definitions. The private signer and its tests read
 # REFS from this module; it is not an independent registry.
@@ -126,6 +127,57 @@ def load_policy(path=POLICY_PATH):
              or (type(p["owner_decision"]) is str and len(p["owner_decision"].strip()) >= 10),
              "daily_owner_decision_missing")
     return value
+
+
+# A dated owner grant may raise the retry budget of one queued version by at
+# most this many attempts. It never resets the stored count or spend history.
+MAX_GRANTED_ATTEMPTS = 2
+DATE = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
+GRANT_FIELDS = {"family", "source_identity", "version", "base_budget", "extra_attempts",
+                "ceiling", "requires_prompt_version", "decided", "owner_decision"}
+
+
+def load_attempt_grants(path=ATTEMPT_GRANTS_PATH):
+    """Owner attempt grants, keyed by (family, source_identity).
+
+    Each grant names one exact queued version and raises its budget from
+    processing_state.RETRY_BUDGET to a fixed ceiling, only while the family
+    emits the named prompt version. One grant per identity: grants cannot stack.
+    """
+    value = json.loads(Path(path).read_text())
+    need(type(value) is dict and set(value) == {"schema", "grants"}
+         and value["schema"] == "ipr-daily-attempt-grants/1"
+         and type(value["grants"]) is list, "daily_attempt_grants_invalid")
+    grants = {}
+    for g in value["grants"]:
+        need(type(g) is dict and set(g) == GRANT_FIELDS
+             and g["family"] in SOURCES
+             and type(g["source_identity"]) is str
+             and 0 < len(g["source_identity"]) < SOURCES[g["family"]].identity_max_length
+             and type(g["version"]) is str and bool(SHA.fullmatch(g["version"]))
+             and g["base_budget"] == processing_state.RETRY_BUDGET
+             and type(g["extra_attempts"]) is int
+             and 1 <= g["extra_attempts"] <= MAX_GRANTED_ATTEMPTS
+             and g["ceiling"] == g["base_budget"] + g["extra_attempts"]
+             and type(g["requires_prompt_version"]) is str and bool(g["requires_prompt_version"])
+             and type(g["decided"]) is str and bool(DATE.fullmatch(g["decided"]))
+             and type(g["owner_decision"]) is str
+             and g["owner_decision"].startswith(g["decided"])
+             and len(g["owner_decision"].strip()) >= 20, "daily_attempt_grants_invalid")
+        key = (g["family"], g["source_identity"])
+        need(key not in grants, "daily_attempt_grants_invalid")
+        grants[key] = g
+    return grants
+
+
+def attempt_grant(grants, family, identity, version):
+    """The grant that applies to this exact version now, or None."""
+    g = grants.get((family, identity))
+    if g is None or g["version"] != version:
+        return None
+    if g["requires_prompt_version"] != emitted_prompt_version(family):
+        return None
+    return g
 
 
 def git(repo, *args):
@@ -426,13 +478,16 @@ def bind_admitted_metadata(records, conn, *, source_repo):
     return bound
 
 
-def process(records, state, *, family, policy, analyzer_factory=None, reading_observer=None):
+def process(records, state, *, family, policy, analyzer_factory=None, reading_observer=None,
+            attempt_grants=None):
     """Bounded shared Analyzer dispatch, reversible retries, isolated item holds.
 
     `state` is a private JSON processing ledger persisted by the private runner.
     No originals are serialized. A new immutable version holds for review.
+    `attempt_grants` defaults to the committed config/daily_attempt_grants.json.
     """
     from analysis.analyzer import Analyzer, AnalysisError, FatalAPIError
+    grants = load_attempt_grants() if attempt_grants is None else attempt_grants
     source = source_for(family)
     need(source is not None and all(type(r) is dict and r.get("source_family") == family for r in records),
          "daily_processing_source_family_mismatch")
@@ -489,6 +544,13 @@ def process(records, state, *, family, policy, analyzer_factory=None, reading_ob
             # it resumes, keeping every attempt already counted.
             prior = {k: v for k, v in prior.items() if k not in (
                 "status", "reason", "pause", "failure_signature", "claim_holds", "quality_hold")}
+        grant = attempt_grant(grants, family, r["source_identity"], version)
+        if (grant is not None and prior.get("status") == "paused" and "pause" not in prior
+                and prior.get("reason") == "analysis_or_quality_failed"
+                and grant["base_budget"] <= prior.get("attempts", 0) < grant["ceiling"]):
+            # A dated owner grant for this exact version: back in the queue with
+            # its attempt count unchanged; the raised ceiling pauses it again.
+            prior = {k: v for k, v in prior.items() if k not in ("status", "reason")}
         if prior.get("status") == "complete" and p["private_model_processing"]:
             prior["output"]["policy_sha256"] = policy_binding(p)
         if prior.get("status") in ("complete", "not_selected", "paused", "held", "terminal"):
@@ -496,6 +558,9 @@ def process(records, state, *, family, policy, analyzer_factory=None, reading_ob
             if not (prior.get("reason") == "model_rights_held" and p["private_model_processing"]):
                 continue
         entry = {"version": version, "attempts": prior.get("attempts", 0)}
+        if grant is not None:
+            entry["attempt_grant"] = {"decided": grant["decided"], "ceiling": grant["ceiling"],
+                                      "grant_sha256": digest(grant)}
         result[key] = entry
         if not p["private_model_processing"]:
             entry.update(status="held", reason="model_rights_held")
@@ -586,7 +651,8 @@ def process(records, state, *, family, policy, analyzer_factory=None, reading_ob
                 continue
             disposition = processing_state.classify(
                 attempts_before=entry["attempts"], has_body=True,
-                failure=processing_state.ANALYSIS_INCOMPLETE)
+                failure=processing_state.ANALYSIS_INCOMPLETE,
+                budget=grant["ceiling"] if grant is not None else processing_state.RETRY_BUDGET)
             entry.update(status=disposition.state, attempts=disposition.attempts,
                          reason="analysis_or_quality_failed")
             if isinstance(exc, IntakeHold):
