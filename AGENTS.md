@@ -20,68 +20,22 @@ This general reform does not clear unresolved uses or change runtime authority.
 Keep source-specific grants, legitimate publisher/access and third-party
 restrictions, component-level holds, budgets and activation controls.
 
-**MINDEF updated founder decision (9 November 2026):** the founder attests
-standing written publisher authorization for eligible MINDEF-owned official
-release original custody, bounded external-model use and independently worded
-public factual explanations, in addition to standing official outbound links.
-Do not reimpose the superseded two-link ceiling or treat the old source-family
-collection/model ban as a newly required per-article publisher request.
-The later publisher original remains unindependently authenticated in this
-repository; do not claim that it explicitly enumerates the above components.
-The existing MINDEF runtime acquisition, model and public-data holds remain
-**technically active until separately implemented, qualified and authorized
-for activation**. Third-party media, original-text republication, privacy,
-provenance, QA and paid/release safeguards are not cleared by this decision.
-Routine eligible records under established standing authority need no new
-publisher request or per-record owner approval. Substantive governance/source-
-rights amendments stop at founder PR review; collection/model activation,
-deployment, historical-content treatment and outside contact remain separate.
+**MINDEF:** the 9 November standing source-use decision covers eligible
+MINDEF-owned release custody, bounded external-model processing and
+independent factual explanations; recurring processing has run since
+22 November (`DECISION_LOG.md`). Third-party media and original-text
+republication stay excluded.
 
-## Founder decision — minimum operational desks and removal of redundant gates (11 November 2026)
+## Operational milestones (11 November 2026)
 
-**First milestone: one genuinely operational source family per desk; second milestone:
-all sixteen previously agreed source families.** The eight-desk completion plan
-defines the two milestones. Do not claim full-scope coverage from a single family
-or call a metadata-only link an original-backed Record. The first milestone
-requires permitted authentic original retrieval and custody, source-appropriate
-factual QA, shared authenticated admission, real Record/desk/Archive/search
-delivery and independent HTTPS readback, followed by a genuine unattended cycle
-and recoverable failures. No fixed seven-/thirty-day clock or country-specific
-review ceremony is a prerequisite.
-
-**Remove process, not controls.** The 1 November waiting period for seven
-consecutive eight-desk Daily runs before even proposing a new workflow file is
-retired. Reuse or repair the shared workflow first; new workflows must have a
-demonstrated nonduplicative need, owner, exact-head verification and separate
-authorization for their operational effects. Older Day 7/14/30 checkpoint
-requirements are historical, not live launch instructions. Retain real missing
-runs, unresolved failures, publisher terms, source rights, quality, custody,
-budgets, model/provider restrictions, final-head CI, production readback and
-last-good-site protections. Do not turn source-specific factual review into
-universal per-record editorial approval. Standing-authority eligible machine
-Records already run automatically; human-controlled Briefs and other articles
-retain their human approvals.
-
-**Processing limits are engineering parameters, not policy.** Record counts
-per run, input-character limits, queue design, page budgets, scheduling and
-similar internal limits are set by engineering judgement and changed through
-ordinary verified PRs (see the standing engineering authority below). They are
-not legal safe harbors or evidence of quality. Retain intact originals,
-fact-to-passage citation, source-specific rights and word limits, provider
-limits, per-run spending ceilings, attempt history and safe holds; those are
-substantive constraints, not internal parameters. DAPA's inactive model
-authority and source-specific <=90-word rights decisions are not broadened by
-this.
-
-**Execution discipline:** consolidate the overlapping review candidates
-rather than opening another parallel engine or conflicting integration lane.
-Reuse existing authenticated CI qualification for unchanged data-only Daily
-runs, with its fail-closed fallback. Do not require publisher correspondence,
-a founder signature per permitted Record or a new independent reviewer when
-the specific standing determination already applies. No broad merge,
-activation, external provider, spend, public-writer or editorial authority
-is created by this decision. Internal engineering governance changes now fall
-under the standing engineering authority below.
+One genuinely operational source family per desk first, then all sixteen
+families; [the eight-desk plan](docs/desks/EIGHT_DESK_OPERATIONAL_COMPLETION_PLAN.md)
+defines both and the six gates a family must pass. A metadata-only link is not
+an original-backed Record. No fixed day-count clock, review ceremony, workflow
+freeze or per-record founder signature applies. Record counts, input sizes,
+queue design and scheduling are engineering parameters; intact originals,
+fact-to-passage citation, source-specific rights and word limits, per-run
+spending ceilings, attempt history and safe holds are not.
 
 ## Standing owner decision — 30 October 2026
 
@@ -113,10 +67,10 @@ These requirements replace older architectural *preferences* and artificial
 system. The standard documents the narrow owner-decided architecture exception;
 normal implementation within the shared design needs no extra approval.
 
-### Standing engineering authority (founder directive 12 November 2026; expanded 1 December 2026)
+### Standing engineering authority (founder directives of 1 and 5 December 2026)
 
-The founder's 1 December 2026 directive replaces the narrower 9/11 November and
-12 November delegations. It stands until the founder withdraws it.
+The 1 December directive replaced the earlier merge delegations; the
+5 December directive adds operating authority. Both stand until withdrawn.
 
 **Delegated: internal engineering and its governance.** Without a per-PR founder
 decision, the engineering agent may choose the next desk or blocker, and open,
@@ -135,6 +89,21 @@ evidence companion. This covers:
 The agent may also run existing workflows for activated sources within their
 budgets and attempt rules, and release verified changes through the existing
 Daily/Pages contract.
+
+**Delegated operations (5 December).** Without a further founder decision, and
+recorded in `DECISION_LOG.md` (2026-12-05):
+
+- spend within two aggregates above the existing baseline, $25 one-time and
+  $25 a month, under the existing per-run caps; family allocations and run
+  limits are engineering parameters inside them;
+- after a material repair, give each affected version up to two attempts
+  beyond its ceiling, keeping all attempt, hold and cost history; more needs a
+  substantive diagnosis;
+- advance staged activation (private processing, public explanation,
+  unattended release) of the sixteen designated families under the
+  directive's conditions, including the policy switches and variables that
+  effect it (and, for DAPA, the approved key). Staging never creates a source
+  right or bypasses an access control.
 
 **Historical gates and corpus checks.** A numerical gate written for a completed
 operation, such as the 4,300–4,500 China retirement range of 16 October 2026,
@@ -178,14 +147,15 @@ and editorial obligations, not internal engineering restrictions:
 - legal obligations;
 - private-evidence integrity;
 - factual accuracy, including removing a factual check;
-- budget and spending ceilings, and any paid operation outside them;
-- first activation of a source, of model processing or of public release for
-  a source family, including the policy switches, repository variables and
-  secrets that effect it;
+- new source-rights determinations;
+- spending beyond the 5 December aggregates and per-run ceilings;
+- activation of anything outside the sixteen designated families;
 - external contact, accounts and contractual commitments;
 - human editorial approval of Briefs and editorial publication;
+- reversing expressly withheld content, such as `mps-vi:1792026540` and
+  Vietnam batch 2;
 - destructive actions: force-push, history rewrite, and deletion of custody,
-  evidence or attempt records.
+  evidence or attempt records, including resetting an attempt count.
 
 Access controls are never bypassed and evidence is never manufactured under
 any authority. Removing or narrowing a binding constraint, or widening this
@@ -287,11 +257,9 @@ Stop at the assigned phase; no implicit production authorization.
 - Never hand-edit generated `output/` or canonical edition sidecars. The
   production renderer is `site/render.py`; deployment validator is
   `scripts/validate_output.py`, with 10 governed warnings at this baseline.
-- Task/standing authority governs edits, commits and review PRs. Do not infer
-  merge, new paid operation, production DB mutation, schedule activation,
-  publication or outside contact. Reuse authority already given; do not ask again.
-  The standing engineering authority above states which merges and releases
-  an agent may make without a per-PR founder decision.
+- The standing engineering authority above states what an agent may merge,
+  release, spend and activate. Do not infer anything beyond it. Reuse authority
+  already given; do not ask again.
 - Be explicit: policy adopted, code migrated, tested, merged, deployed and live
   verified are different states. This policy change does not migrate runtime.
 - Keep continuity in code, commits, PRs and the current migration map. Report the

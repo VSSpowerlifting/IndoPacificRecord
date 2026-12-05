@@ -8,15 +8,15 @@ For domain authority, follow the documentation map in `AGENTS.md`.
 For source use, read `CONTENT_AND_DATA_RIGHTS.md` §7: evaluate an evidenced
 use-specific legal basis rather than demanding a publisher letter for every use.
 Preserve actual publisher/access, third-party content, budget and release
-safeguards. For MINDEF, the founder's **9 November standing-source-use
-direction** (see `AGENTS.md` and `DECISION_LOG.md`) accepts eligible official
-release custody, bounded external-model processing and independent factual
-machine explanations in addition to standing links. Do not resurrect the
-superseded two-link limit. Existing MINDEF collection/model/public-data
-**runtime controls are still deployed** until a separate reviewed engineering
-change; removing an obsolete permission hold from policy text does not
-authorize executing a collector, spending, a public DB mutation or publishing.
-Original media and unrestricted source-body republication remain excluded.
+safeguards.
+
+**What no longer needs the founder** (AGENTS.md, standing engineering
+authority): engineering merges and releases; spending inside the 5 December
+$25 one-time and $25-a-month aggregates under per-run caps; up to two extra
+attempts per version after a material repair, with history kept; and staged
+activation of the sixteen designated families. Rights determinations,
+spending beyond the aggregates, contracts, human editorial publication,
+withheld content and destructive evidence operations still do.
 
 IPR is an independent, source-grounded research publication. Automated
 source records are not human-authored IPR Briefs. *The PLA Watch* and
@@ -36,8 +36,8 @@ Never describe IPR as an OSINT tool or intelligence agency.
    tests and final exact-revision checks. Use the existing issue/PR body for
    any major-growth justification; do not create a new policy packet.
 4. Stop at the bounded implementation/verification finish line.
-   A verified PR is not automatically merged, deployed, activated or live.
-   The standing engineering authority in `AGENTS.md` is the exception.
+   A verified PR is not automatically merged, deployed, activated or live
+   unless the standing engineering authority in `AGENTS.md` covers it.
    Do not expand into unrelated cleanup, follow-on releases or paid models.
 
 Never hand-edit generated `output/` or published canonical edition sidecars.

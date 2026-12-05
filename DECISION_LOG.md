@@ -1,5 +1,82 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-05 — Founder: 5 December directive — approvals, spending, retries and staged activation
+
+**Authority.** The founder's 5 December 2026 directive, answering the
+consolidated packet in #673. It stands until the founder withdraws it.
+
+**Approved.**
+- **D1, Vietnam MPS (#1130).** Release `mps-vi:1791803388`, `1791881212` and
+  `1791960707` after a final source-to-claim reconciliation, merged at its
+  reviewed head outside a Vietnam collection run.
+- **D2, USCC R1–R3.** R1: two further attempts each for the 18 July `departs`
+  and 25 July `returns` identities after the USCC prompt repair merges, with the
+  5-of-5 history kept. R2: an exact trailing `###` paragraph is excluded
+  boilerplate, and a release without a social-label paragraph is accepted.
+  R3: narrative paragraphs linking to USCC reports are processed with anchors
+  removed and text kept; the reports stay excluded and claims must be grounded
+  in the release text.
+- **D3, Korea DAPA, all three stages,** including secure provisioning of
+  `DAILY_KR_POLICY_DAPA_RELEASES_KEY`. Each stage is subject to verifying the
+  provider's actual terms, the established source-use rights (7 November
+  option A) and a successful review of the private stage-1 output.
+- **D6.** One bounded, robots-compliant PLA Daily listing-pagination probe on
+  81.cn, then pagination in catch-up if the pages exist.
+- **D7.** The #1135 body withholding extends to `mod_china`, `pla_daily` and
+  `xinhua_mil` rows stored before 2 December.
+- **D4** (Korea MND English drafts) is prepared for the founder's human
+  review. **D5** (Japan MOD human-attested terms capture and MSIP allowlist)
+  is deferred.
+
+**Spending authority.** Two aggregate ceilings, in addition to the existing
+per-run limits: **$25 one-time** for recovery, processing, backlog and
+qualification, and **$25 a month** recurring above the existing baseline.
+They are ceilings, not targets. Engineering may revise the family allocation
+and run limits below within those aggregates. Existing per-run caps
+(`max_estimated_cost_usd_per_run`, VPCP's run/day/month caps, the spend guard)
+and the private cost receipts remain the enforcement; no code yet sums the
+aggregate, so allocations are reconciled from per-run receipts.
+
+| Family | One-time | Monthly | Basis |
+|---|---|---|---|
+| USCC R1 (and R3 releases) | $1.40 | $2.00 | 4 runs × $0.35; packet estimate under $2/month |
+| Singapore MINDEF backlog drain | $5.00 | $0 | about 14 runs × $0.35; more records per run stay inside the $0.35 run cap |
+| Korea DAPA (stage 1 and the 6 preserved items) | $2.50 | $10.50 | 1 record × $0.35 × 30 runs, worst case |
+| Vietnam MPS/VPCP recovery | $3.00 | $3.00 | MPS $0.10/record recovery bound; VPCP $0.50/run |
+| Japan JCG repaired holds | $1.40 | $0 | 4 runs × $0.35 |
+| AFP, Kemhan, NSC repaired holds | $3.00 | $3.00 | about 8 runs × $0.35 |
+| Global Times | $0 | $0 | collection repair; no new paid lane |
+| Unallocated reserve | $8.70 | $6.50 | |
+| **Total** | **$25.00** | **$25.00** | |
+
+**Retry authority.** After a material repair, each affected version may
+receive up to **two attempts beyond its ceiling**. Engineering reads "material
+repair" as a merged code, prompt, rule or evidence change that addresses the
+recorded hold. Further retries need a
+substantive diagnosis of why the repaired attempts held. Attempt, hold and
+cost history is preserved; nothing is reset.
+
+**Advance staged activation.** Engineering may advance staged activation
+(private processing, then public explanation, then unattended release) for
+all sixteen designated families under the six conditions stated in the
+directive, without a further per-stage founder decision. It creates no source
+rights: where rights or access are unresolved (model input for the restricted
+China families, Japan MOD's terms capture and MSIP list, NSC's access
+challenge), the stage stays held.
+
+**Process removed.** Approval gates that protect no genuine factual, legal,
+financial, security, evidence-integrity or editorial requirement are removed.
+The audit is in the PR that records this entry.
+
+**Reserved to the founder.**
+- new source-rights determinations;
+- spending beyond the aggregates above;
+- external contracts and accounts;
+- human editorial publication;
+- reversing expressly withheld content, such as `mps-vi:1792026540` and
+  Vietnam batch 2;
+- destructive evidence operations.
+
 ## 2026-12-01 — Engineering: founder direction of 1 December executed
 
 **Context.** The founder's 1 December message approved:

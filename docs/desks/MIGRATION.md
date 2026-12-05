@@ -6,6 +6,37 @@ Baseline inspected: public `e0c0920cc4628a594df3954556739b6f73915691`,
 30 October 2026; runtime migrations 1–4 are recorded in the phase receipts below. Recheck
 current main, PRs and actual source decisions before implementation.
 
+## Sixteen-family state — 5 December 2026
+
+Evidence: tracked `pla_watch.db` at `e1177896cd` (`daily_machine_records`,
+latest `source_run_results` per source), #673 and the PRs named. "Released"
+counts admitted machine explanations. A family-level HTTPS readback is named
+only where one is recorded; no desk is certified. Authority for the next
+actions is the 5 December directive (`DECISION_LOG.md`).
+
+| Family | Stage reached | Blocker | Next action |
+|---|---|---|---|
+| Kemhan Berita | Activated; 5 released; 5 Dec run ok (1 new) | 7 signed holds | Diagnose holds; +2 attempts only after a material repair |
+| AFP | Activated; 11 released; 5 Dec run ok (1 new) | 16 signed holds | #1155 (replayed original, image-only holds) |
+| NSC | Activated; 1 released | Publisher `access_challenged` since before 1 Dec; not bypassed | None in engineering; acceptance is #1131's narrow reading |
+| MPS (Vietnam) | Activated; 6 articles, newest dated 8 Nov | Collection failed 2–5 Dec: #1122 widened the private collector's import closure past its pin guard; 9 QA holds | D1 release of 3 projections (#1130) after reconciliation; #1152; first fixed run due 6 Dec |
+| VPCP (Vietnam) | Activated; 55 document versions (newest observed 5 Dec), 1 analysed article | Signed handoff not refreshed since 1 Dec (same failure) | Read back the 6 Dec scheduled run |
+| MND (Korea) | Activated; originals admitted 1 Dec with HTTP 200 readback; 5 Dec all duplicates | English Records need human approval | D4: founder reviews 6 private drafts; #1154 |
+| DAPA (Korea) | Implemented and merged, inert (#1134, private #59) | Provider-terms check, key provisioning, stage-1 private review | D3 staged activation |
+| PLA Daily | Live legacy pipeline; articles to 5 Dec; bodies of rows from 2 Dec withheld | Catch-up reads listing page 1 only; model-input rights open | D6 pagination probe; D7 withholding of older rows |
+| MOD China | Live; articles to 5 Dec; body withholding from 2 Dec | Model-input rights open | D7 |
+| Xinhua Military | Live; articles to 4 Dec, 5 Dec run ok | Model-input rights open | D7 |
+| China Military Online | Live; articles to 5 Dec | Treatment of its rights notice is a founder decision | Unknown until decided (determination §6) |
+| Global Times | Private custody (action D); last article 1 Dec | Collection stale (`fetch_failure`) | Private collector hardening (in progress) |
+| Japan MOD | Links only; 5 Dec run ok (1 new link) | Terms page 403s automation; no MSIP allowlist | D5 deferred |
+| JCG | Activated 13 Nov; 2 released; 5 Dec all duplicates | 2 signed holds, including 9681 | #1156 prompt v5, then +2 rule on 9681 |
+| MINDEF | Recurring since 22 Nov; 0 released | Claim-grounding holds; 1 record per run | `sg-analysis-v9` merged; raise records per run inside $0.35 |
+| USCC | Activated 22 Nov; 0 released | `departs`/`returns` paused 5/5; no new release since 22 Sep; metadata `OperationalError` | #1156, then D2 R1–R3; #1153 |
+
+PACOM is a frozen 9-link reference list with no originals and does not
+qualify, so the U.S. desk has no qualifying family until USCC releases an
+explanation.
+
 ## Research-first governance reconciliation — 4 November 2026
 
 The [canonical source-use standard](../../CONTENT_AND_DATA_RIGHTS.md#7-research-first-source-use-standard)
@@ -892,58 +923,8 @@ The founder's 1 December message approved #909, Korea owner drafts within
 existing caps, validated footer extraction and stage-specific health
 reporting. It delegated internal engineering constraints. Decisions and
 merge SHAs are in `DECISION_LOG.md` (2026-12-01, "founder direction of
-1 December executed"). The current state by desk:
-
-- **Korea.** Owner drafts run again.
-  - Three live runs (46713789037, 46743082673 and 46746723186) delivered
-    6 private drafts with 0 public writes.
-  - Footer extraction (#1140) took 5 of the 8 items off the budget
-    hold. 156790541, 156791187 and 156791430 still exceeded 50 lines.
-  - Chunked translation (#1148) admits those 3 for 2, 3 and 3 consecutive
-    translation calls of at most 50 lines. Numeric-only lines are copied
-    verbatim and identical repeats reuse the first translation; the owner
-    email discloses both. Each run is filled against the unchanged
-    worst-case envelope (12 calls, 58,000 output tokens), so a chunked item
-    runs alone. A source needing more than 3 calls, or whose pre-spend
-    analysis input exceeds that of two admissible maximal within-bound
-    sources, stays held with the same code.
-  - DAPA engineering is merged but inert. Activation is a founder decision.
-- **China.** From 2 December, stored bodies of `mod_china`, `pla_daily` and
-  `xinhua_mil` rows are withheld from public pages (#1135). Cross-run stub
-  duplicates are dequeued without deleting rows (#1137).
-- **Japan.** JCG English uses claim grounding (#1139). MOD stays
-  links-only. A human-attested terms capture, an MSIP label allowlist and
-  first activation are founder decisions.
-- **Vietnam.** VPCP's pending-phrasing allow-list (#1133) follows the
-  held-content clause. *Corrected 5 December:* from 2 to 5 December both
-  MPS and VPCP were stopped at collection, not processing. Public #1122 added
-  `processing/claim_grounding.py` to the private collector's import closure,
-  so the private pin-guard test failed, offline-contracts failed, and every
-  private-first collection was skipped. Private #61 extends the guard. Three recovery projections await founder release (#1130, private
-  #58). mps-vi:1792026540 is never released, under the owner decision of
-  3 November.
-- **Singapore and the U.S. Indo-Pacific Reference.** MINDEF and USCC run
-  under `ipr-claims-v2`, which has no live outcome yet.
-  - *5 December:* private MINDEF readings under `sg-analysis-v8` returned
-    only two candidates, each breaking a stated span, passage, name or
-    status rule, so every item was held as `insufficient`. The prompt is now
-    `sg-relevance-v2+sg-analysis-v9` (3 or 4 candidates plus a rule
-    checklist). The verifier, record count, ceiling and attempts are
-    unchanged; v2-v8 stay admissible, and JCG/USCC prompts are byte-identical.
-  - *Corrected later on 1 December:* PACOM is a frozen reference list of 9
-    links. It has no originals, no schedule and
-    `has_production_records: false`, so it does not qualify under the
-    original-backed operational standard.
-  - The U.S. desk has no qualifying family until a USCC explanation is
-    released or a second family is activated.
-- **Health.** Unhealthy sources name the failed stage (#1131). The NSC
-  `access_challenged` gap already open on 1 December is accepted under the
-  narrowest reading. A later episode fails the gate.
-- **Page headroom.** `philippines.html` is at 89.2% of its cap (#1136).
-  The delivery gate's cap for archive and index JS is 12 KB.
-- **Workflows.** `us_shadow`, `vietnam_shadow` and the private one-shot
-  DAPA handoff are retired (#1138, private #60). Editorial, backup and
-  recovery workflows are kept.
+1 December executed"). Per-family state is in the sixteen-family table
+above.
 
 Open founder decisions are consolidated in #673. Engineering's next
 reliability task is the attested Pages writer and parity witness (#1068,

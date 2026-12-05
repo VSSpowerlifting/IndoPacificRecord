@@ -7,6 +7,9 @@
 **Intended repository home:** `docs/desks/EIGHT_DESK_OPERATIONAL_COMPLETION_PLAN.md`  
 **Review trigger:** An explicit founder change of source scope or certification standard, or discovery of a material inconsistency with higher authority. Do not overwrite this stable plan with transient progress notes.
 
+**5 December amendment:** §§4–6 no longer carry the November execution
+sequence or its approval gates; see §4.
+
 **11 November scope amendment:** Initial minimum operation now means one
 authentic, permitted substantive source-to-reader family per desk; full
 coverage still requires the original sixteen families. Fixed seven- and
@@ -143,74 +146,24 @@ Both publishers remain separate source families. Each needs shared source-to-rea
 
 Investigate the existing USCC **Commission-authored official press-release family** first. Verify the applicable use-specific legal basis and permitted access, original first-party text (not just publisher metadata), exact Commission authorship versus commissioned third-party studies, canonical URL/date/version/hash, applicable original retention/external model/public-output authority and accurate short English explanations. Qualifying U.S. government-work status may support use without a publisher letter; it must be established for the actual work and jurisdiction, not inferred from the host. Prove real recurring original-to-reader delivery and recovery. Treasury and BIS remain permitted **metadata-only reference** sources; maintain their reliability and truthful labels but do not make full-text activation a prerequisite. PACOM access holds and paused DVIDS cannot be bypassed. If USCC proves unqualified, present a *specific* independent first-party alternative to the founder before changing the source selection; the one-family standard does not authorize a random substitute.
 
-## 4. Priority-ordered execution plan (not eight simultaneous rewrites)
+## 4. Execution and current state
 
-### P0 — Decision installation, no activation
+The November P0–P4 execution sequence, its workstream split and the
+2 November PR snapshot were completed or superseded and are in Git history.
+Current per-family state, blockers and next actions are in the
+[sixteen-family table](MIGRATION.md#sixteen-family-state--5-december-2026).
+What engineering may now spend and activate without a further founder
+decision, and what stays reserved, is in `AGENTS.md` (standing engineering
+authority) and `DECISION_LOG.md` (5 December 2026). Agents still work one
+bounded objective per session and stop at its verified finish line.
 
-Record all eight founder source-scope decisions through the repo's existing `DECISION_LOG.md` / #673 review mechanism and reference **this one document** from existing desk navigation. Only source scope and acceptance requirements are approved; they do **not** grant rights, merge, activation, model spend, outside contact, human publication or deployment. **This document is not itself an approval to modify production.**
+## 5. Evidence still to prove
 
-### P1 — Repair shared release/recovery defects, with one integration owner
+Present-day scheduled success and real original-version-to-reader delivery
+for every required family; CI and live readback at the exact released
+revision; follow-up unattended cycles and representative recovery.
 
-1. **#966:** qualify and resolve the reproduced frozen-corpus test-fixture false positive without weakening real corpus-count guards. Avoid duplicate work already in overlapping #952. Final-head CI and review first; separate merge authority.
-2. **#954:** discard genuinely stale private handoffs; report truthful source-level failures while preserving old accepted output and healthy unrelated sources.
-3. **#964:** retain private failed QA readings/retry reasons to diagnose real problems without resetting attempts, budget or source holds.
-4. **#950 + #953:** finish existing governed common source registration/dispatch and Vietnam run results; #953 is stacked on #950. Coordinate overlapping `pipeline.py`, processing and workflow owners. Record genuine `source_run_results` from current scheduled runs; do not create another dispatcher.
-
-Sequence is a dependency/review heuristic, **not** authorization to merge these PRs, overwrite their active branches, or broaden their objectives. In particular, #954 and #964 share recovery territory and require conflict/ownership inspection. The existing qualified code-reuse mechanism (merged #935) should be used rather than replaced.
-
-### P2 — Close strongest existing original-backed lanes
-
-- **Indonesia / Kemhan Berita:** verify routine permitted queue progress, provenance, QA, source-to-HTTPS and next cycle without broad backfill.
-- **Philippines / AFP then NSC:** independent authentic processing, holds, delivery and recurrence for each.
-- **Vietnam / MPS and VPCP:** MPS narrow, owner-approved QA recovery; VPCP document-level holds; governed run receipts and deployed parity.
-- **South Korea / MND:** finish current bounded recovery and normal licensed-source recurrence. This does **not** certify the full MND+DAPA desk.
-- **China / all five:** read-only authentic per-family audit followed by *only demonstrated* repairs. Certify without new functionality where existing verified operation suffices.
-
-These can overlap only with isolated ownership and no competing edits to the common pipeline. No new qualification-framework project.
-
-### P3 — Parallel evidence-first source-use decisions (no unapproved activation)
-
-| Source | Prepare next | Separate founder decision |
-|---|---|---|
-| DAPA | Actual per-release KOGL, original files/text, exclusions, model rights, source identity | Bounded substantive processing/public component approval |
-| Japan MOD | Eligible news PDFs, extract completeness, document-level terms and reuse | Japanese processing/public explanations beyond metadata grant |
-| Japan JCG | Actual English HTML and source date anomalies, PDL/exceptions, recurrence plan | Production collection and independently permitted public explanations |
-| U.S. USCC | Direct Commission-authored source terms, full article integrity and reusable existing adapters | New original-custody/model/public-use/activation authorization if required |
-| Singapore MINDEF | Draft the narrow correspondence and technical-use boundaries | **Explicit permission to contact MINDEF first**; then assess actual grant |
-
-Other lawful, source-grounded engineering can continue while these approvals are pending. If rights are unavailable, record a real blocker rather than relabeling metadata as completed original-source delivery.
-
-### P4 — Per-family integration, released live proof and certification
-
-For the later DAPA/Japan/USCC/MINDEF lanes, after rights decisions: integrate existing adapters/custody/profiles into the mandatory common lifecycle; verify with appropriate isolated tests and exact-final-head CI; obtain separately applicable release authority; inspect authenticated production DB/`gh-pages`/HTTPS and genuine follow-up scheduled run; test recovery and record limitations. Certify **full-scope completion** only when every retained family passes; initial minimum operation needs one independently qualified family.
-
-## 5. Workstream ownership and coding-agent stop conditions
-
-- **A. Shared daily / one public writer:** one integration owner serializes changes to shared guards, dispatcher, recovery, final rendering and deployment. Inspect active #966/#954/#964/#950/#953 and overlapping file ownership first.
-- **B. Source completion:** one bounded task per source family or coherent defect; keep adapters, source-policy checks and negative tests. Do not touch shared files already owned by A without integration agreement. Source audit may be read-only and parallel.
-- **C. Rights/evidence qualification:** independently prepare precise permission and source-use recommendations, never treat them as grants or contact publishers without delegated authority.
-
-Each agent session gets one objective, existing repository state and exact PR dependencies, a clear file/owner boundary, verification on final head, and a **stop at reviewed engineering candidate** unless the task explicitly and validly authorizes further action. Follow `AGENTS.md`, `CLAUDE.md`, `docs/desks/README.md`, the relevant decision and actual source rights; use the existing migration map/PR to hand off. Do not extend a session into unrelated cleanup, deployment, another desk or an extra PR.
-
-**Workflow rule (11 November 2026):** the seven-successful-eight-desk-Daily
-waiting prerequisite for adding a workflow file is retired. Reuse or repair
-existing shared workflows first. Any new file still needs an actual unmet
-need, a maintainer, exact-head checks and any separately applicable approval
-for new schedules, collection, spending, activation or deployment.
-
-## 6. Evidence and decisions still open
-
-**Settled:** the 11 November initial single-family-per-desk milestone,
-retained sixteen-family full-coverage roster, explicit exclusions and one
-genuine original-to-reader acceptance test. Singapore's current November 9–11
-source-use decision and technical holds supersede the historical two-link
-description in the earlier scope. No new broad scope interview is required.
-
-**Unsettled and requiring source evidence/owner action:** Singapore MINDEF contact and scoped written grant; DAPA/Japan/USCC use-specific legal-basis findings and any separately required operational decisions; any new cost or source activation; exceptional rights remediation; actual merge/release authority beyond task/standing rules. A new publisher letter is not universally required for those findings.
-
-**Still to prove:** present-day source-specific scheduled success and real original-version-to-reader delivery for every required family; CI and live readback at the exact released revision; follow-up unattended cycles and representative recovery.
-
-**Historical snapshot warning (2 November 2026):** GitHub PRs #966, #954, #964, #950, #953, #965, #932 and #940 were reviewed as open at or around the planning session; #953 depended on #950; #955 and #959 were merged; #913, #888, #951 and #935 were merged. These are **time-stamped leads, not reliable future statuses**. Re-query GitHub before work and never infer deployment from merge.
+## 6. Source-use evidence
 
 ### 6.1 Source-use reconciliation — 4 November 2026
 
