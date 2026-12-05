@@ -88,7 +88,11 @@ class CountryPublisherNavigationTests(DeskCase):
         self.assertIn("repository gate was observed unset or unavailable on October 12", jcg["note"])
         self.assertIn("No JCG daily qualification", jcg["note"])
         self.assertIn("per-version rights review", jcg["note"])
-        self.assertIn("distinct collection clocks", desk.limits[-1])
+        # The JCG Day 0 history lives in the research note above; the desk
+        # limit no longer frames JCG as unadmitted now that it publishes.
+        self.assertIn("confers no Ministry of Defense original-text publication authority",
+                      desk.limits[-1])
+        self.assertNotIn("JCG's separate manual Day 0", desk.limits[-1])
         self.assertIn("30 scheduled MOD collection slots", desk.limits[-1])
         self.assertIn("8 of 142 news-feed items (6 percent) were PDF-format candidates",
                       desk.limits[1])

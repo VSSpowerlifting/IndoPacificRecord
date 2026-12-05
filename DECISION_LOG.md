@@ -1,4 +1,206 @@
 # DECISION_LOG — Indo-Pacific Record
+
+## 2026-12-01 — Engineering: founder direction of 1 December executed
+
+**Context.** The founder's 1 December message approved:
+- merging #909 and resuming eligible Korea owner drafts within the
+  existing caps;
+- validated footer extraction for oversized Korea documents;
+- health reporting that separates verified upstream silence from
+  collection, processing and publication failures;
+- engineering discretion over internal constraints;
+- retiring genuinely redundant workflows;
+- resolving the China, Japan MOD and DAPA source-use questions.
+
+Engineering merged the work under that direction and the standing
+engineering authority in `AGENTS.md` (12 November, expanded 1 December). Each merge was a squash pinned to its reviewed head with green
+CI, and the PR records the head and production effect. The post-merge
+validator passes with the 10 governed warnings.
+
+**Decisions.**
+- **Korea owner drafts (#909, e2db4330e6).**
+  - A held item no longer blocks the queue.
+  - First live run 46713789037: 2 private drafts delivered (156786043,
+    156786154), 8 oversized items held, 0 public writes. Receipts are in
+    51925b1da5.
+- **Korea receipt race (#1141, fcbc55dab0).**
+  - The receipt commit rebases over unrelated main advances, up to 3
+    attempts.
+  - It never force-pushes, and it still refuses when the receipts ledger
+    changed upstream.
+  - Live run 46743082673: 2 drafts delivered (156786296, 156786306),
+    8 held, 0 public writes. Receipts are in 3b9747419f.
+- **Korea footer extraction (#1140, 23a24bcce7; rule
+  `kr-mnd-contact-block/1`).**
+  - Only a ministry contact block that the grammar validates is withheld
+    from model input. Each removed line is re-inserted with fixed
+    placeholder text.
+  - The owner email discloses the removed line range and its SHA-256.
+  - MAX_TEXT, MAX_PARA, MAX_DRAFTS and max_tokens are unchanged.
+  - Live run 46746723186 delivered 156785987 (footer-rescued; a 134-line
+    contact block) and 156786587. 0 public writes. Receipts are in
+    c9fc7a3080.
+  - The budget hold fell from 8 items to 3: 156790541, 156791187 and
+    156791430, as predicted offline. 156787548, 156787800, 156789950 and
+    156790578 are no longer budget-held and wait for later runs under
+    MAX_DRAFTS=2.
+- **Source health classes (#1131, df40e145c6).**
+  - Every unhealthy source names its failed stage: collection, processing
+    or publication.
+  - "Quiet" requires listing evidence. A settled bridge never qualifies.
+  - `config/source_health_acceptances.json` records the NSC
+    `access_challenged` gap under the narrowest reading:
+    - It covers only a gap that was already open on 1 December (the last
+      healthy run is strictly earlier than `accepted_on`).
+    - A later episode fails the gate until a new acceptance is recorded.
+    - A malformed file accepts nothing.
+- **China source use (#1135, b8e7521d6b; determination
+  `docs/engineering/CHINA_SOURCE_USE_DETERMINATION_2026-12.md`).**
+  - For `mod_china`, `pla_daily` and `xinhua_mil` rows first stored on or
+    after 2026-12-02 00:00 UTC, the stored body is withheld from public
+    pages, because these publishers post explicit restriction notices.
+  - Metadata, links and machine explanations are unaffected.
+  - It is render-time only and reversible through one constant. The site
+    rendered byte-identical at merge.
+  - Extending it to existing rows remains a founder decision.
+- **Japan MOD (#1132, 23533edfdf;
+  `docs/engineering/JAPAN_MOD_SOURCE_USE_RESOLUTION_2026-12.md`).**
+  - #996's offline PDF text-rights bridge is recovered, unwired.
+  - `pypdf>=6.20.0` is pinned, because replay of the archived 2026-10-23
+    capture fails closed below 6.20.
+  - The MOD terms pages return 403 to automated clients, and nothing
+    bypasses that.
+  - Japan MOD stays links-only until the founder adopts a human-attested
+    policy capture.
+- **DAPA (#1134, c5c9bc1f00; private #59, 881b88456e).**
+  - A whitespace-only headline difference now counts as a match.
+  - A rollback switch and the private shared-daily wiring are added.
+  - Both are inert: every DAPA policy flag and `KR_DAPA_DAILY_ENABLED`
+    stay off.
+  - An offline evaluation gives 6 candidates.
+- **Vietnam processing (#1133, 49b2b6156e).** This change lets previously
+  held content publish, so it follows the held-content clause:
+  - **Narrowed check.** VPCP `document_implementation_claim` treats only an
+    allow-list of pending phrasings as pending:
+    - modal "be";
+    - is/are/due/set/scheduled/expected/required/planned "to be";
+    - "with <Named Body> to be <term> before/by/within/until <date>".
+
+    Every other phrasing holds.
+  - **False-hold evidence.** vpcp-vi:220361 held in private run
+    46099185588-1 on "to be completed first, before" a date. It is the only
+    ledger item held at that check.
+  - **Real claims still hold.** Thirty real implementation and declarative
+    claims are pinned as hold tests.
+  - **No resets.** No ledger entry, attempt count or spending record was
+    reset. The retained-draft second pass is reserved through the real
+    spend guard and counts against the per-run cap.
+  - **Bridge guard.** A recovery item whose projection is stale settles as
+    `E_RECOVERY_PROJECTION_STALE` instead of being re-analysed.
+  - **Prompt bumps.** New attempts use VPCP v6 and MPS v3. The checks are
+    unchanged.
+- **China cross-run duplicates (#1137, 2b5e5d7dc8).**
+  - An unanalyzed short stub is dequeued after a fuller copy from the
+    *same* authority tier is stored. No row is deleted.
+  - Catch-up-only items keep rule-1 blocking and the retirement floor.
+- **JCG claim grounding (#1139, 47ed31a9f3).**
+  - `jp_jcg_press_en` moves to `jp-jcg-analysis-v4` under `ipr-claims-v2`,
+    mirroring #1122.
+  - Every check that `english_official_quality` calls also runs per claim.
+  - v1–v3 readings stay admissible.
+  - jcg-en:9519 stays paused at its attempt ceiling; nothing was reset.
+- **Budgets and hygiene (#1136, 40fcdf5e0c).**
+  - The Philippines desk lists 40 links, taking the route from 95.2% to
+    89.2% of its cap.
+  - The delivery-gate cap for archive and index JS is 12 KB.
+  - The orphan `DEFAULT_DESK` constant is removed.
+- **Workflow retirement (#1138, 22ec4a07c4; private #60, 5fc608a403).**
+  Three unused or completed workflows are retired:
+  - `us_shadow.yml`: last ran on 7 October; it hit robots.txt failures and
+    the DVIDS egress pause.
+  - `vietnam_shadow.yml`: never ran.
+  - private `korea_dapa_historical_owner_handoff.yml`: a one-shot handoff
+    that completed on 18 October.
+
+  Editorial, backup, break-glass and recovery workflows are kept:
+  `weekly_briefs_editorial_handoff`, `deploy_output_only`,
+  `jcg_september_historical_backfill`, `vietnam_ministry_shadow` and
+  private `china_active_corpus_private_backup`.
+- **Recovered outstanding work.**
+  - #1143 (3612652d2b) recovers #1058 (see the next entry).
+  - #1142 (ad86282627) recovers #993. The Sunday Briefs writer validates
+    against the requested shape, not the shape the model returned. Forged,
+    mistyped and extra top-level fields are refused on the production
+    article-first path.
+  - #1145 (0767a0a905) recovers #736 and #940. The copy is made truthful;
+    no status, activation or data changed.
+    - The U.S. desk names only the link families that have rows, and says
+      no U.S. military or command source is collected.
+    - It discloses that USCC text is collected privately and not
+      republished.
+    - It states PACOM is a fixed reference list with no originals.
+    - The Japan and Indonesia registry copy reflects the JCG and Indonesia
+      links and explanations that are already admitted.
+- **Owner decision of 3 November, recorded here.**
+  - Vietnam MPS recovery projection mps-vi:1792026540 (content_sha256
+    020b852f…530ecd, recovered in run 41578652903-1) is never released.
+    The recorded reason is "unsupported location and two softened
+    attributions".
+  - Its private output, ledger entry and $0.021025 recovery cost stay
+    preserved.
+  - Only 1791803388, 1791881212 and 1791960707 are proposed for release
+    (draft #1130 for founder merge; private packet #58).
+
+**Superseded PRs closed** (branches kept; each closing comment names what
+supersedes it):
+- Public: #996 and #997 (into #1132); #971 (into #1130); #978 (into
+  #1135); #1058 and #1056 (into #1143); #993 (into #1142); #736 and #940 (into
+  #1145);
+  #976, #970, #961, #1013, #966, #907, #838, #989, #1009, #201, #225, #148,
+  #146, #192, #746, #741, #932, #967, #990, #977, #1016, #1012, #712, #710,
+  #689, #672, #895, #892, #643 and #606.
+- Private: #31.
+
+**Not changed.**
+- No ledger, attempt or spending record was reset.
+- No source, model lane, var or public scope was activated.
+- No cap or word limit was raised.
+- No held output was released.
+
+## 2026-12-01 — Archive search reaches published material from the homepage and from an empty scope
+
+This supersedes items 4 and 5 of the 2026-11-13 reader-polish entry. It was
+recovered from #1058 in #1143 (3612652d2b). Every address, default and index
+is unchanged.
+
+1. **Home search** submits `scope=published` with the same title-contains
+   `q`. That scope holds:
+   - every preserved record;
+   - Briefs and Dossiers;
+   - published originals and translations;
+   - machine explanations;
+   - official-page links;
+   - the sources that Briefs cite.
+
+   The caption says so without claiming the list is complete. The figure
+   shown is still the preserved-record count; cited material is not added
+   to it.
+2. **Empty state.** When the current scope has no match but All published
+   material does, the finder offers "Search all published material
+   (N matching)".
+   - The offer keeps the query, records the scope in the address and is
+     announced in the live region.
+   - When nothing matches anywhere, it offers only to clear the search and
+     filters, keeping the scope.
+   - Focus returns to the search box either way.
+3. **Not changed.** These stay as they were:
+   - the Archive default (`scope=focus`);
+   - title and keyword matching, and sort order;
+   - publisher, source-type, hold and citation display.
+
+   The archive bundle's 10,000- and 9,500-byte build budgets were not
+   raised.
+
 ## 2026-12-01 — Founder: engineering governance rationalized; standing engineering authority
 
 **Authority.** The founder's chat directive of 1 December 2026 authorizes
