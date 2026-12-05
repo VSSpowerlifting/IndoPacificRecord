@@ -441,7 +441,10 @@ def _daily_admission(family: str, *, intake=None, clock=None) -> GovernedAdmissi
         logger.info("%s: governed admission — %d records, %d admitted, %d held, %d signed_held",
                     family, receipt["records"], admitted, len(receipt["holds"]), signed_held)
         if "originals_admitted" in receipt:
-            logger.info("%s: %d original components admitted", family, receipt["originals_admitted"])
+            # Like the records line: the signer re-sends every pinned component,
+            # so a replay of an already public one is unchanged, not a failure.
+            logger.info("%s: %d original components admitted, %d unchanged", family,
+                        receipt["originals_admitted"], receipt.get("originals_unchanged", 0))
         base = _receipt_outcome(admitted, unchanged, holds=receipt["holds"])
         if signed_held:
             # Reporting only: persistent paused holds never change the status.
@@ -832,6 +835,19 @@ def _governed_admissions() -> dict:
     return out
 
 
+def _exception_kind(exc: BaseException) -> str:
+    """The exception's type name, plus SQLite's fixed result-code name.
+
+    Never str(exc): a message can carry SQL or source text. The code name
+    (e.g. SQLITE_BUSY) is one of SQLite's fixed constants and is what tells a
+    lock apart from a schema or I/O fault.
+    """
+    code = getattr(exc, "sqlite_errorname", None)
+    if isinstance(code, str) and re.fullmatch(r"SQLITE_[A-Z_]{1,40}", code):
+        return "%s[%s]" % (type(exc).__name__, code)
+    return type(exc).__name__
+
+
 def run_governed_manual_sources(manual_slugs: list, run_id: Optional[int],
                                 registry, errors: list, *,
                                 dry_run: bool = False) -> list:
@@ -873,11 +889,12 @@ def run_governed_manual_sources(manual_slugs: list, run_id: Optional[int],
                                    "%s: %s" % (entry.label, exc)))
             continue
         except Exception as exc:
-            msg = "%s: governed admission failed — %s" % (slug, type(exc).__name__)
+            kind = _exception_kind(exc)
+            msg = "%s: governed admission failed — %s" % (slug, kind)
             logger.error(msg)
             errors.append(msg)
             results.append(_result(collection_status.ADAPTER_ERROR,
-                                   "%s: %s" % (entry.label, type(exc).__name__)))
+                                   "%s: %s" % (entry.label, kind)))
             continue
 
         if collection_status.is_failure(outcome.status):

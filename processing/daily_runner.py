@@ -151,6 +151,7 @@ def intake_family(db_path, input_dir, family, *, policy=None):
     deploy gates own the resulting SQLite/site changes.
     """
     import sqlite3
+    from contextlib import closing
     source = source_for(family)
     need(source is not None, "daily_source_family_invalid")
     from core.daily_sources import attended_pilot_gate
@@ -171,7 +172,11 @@ def intake_family(db_path, input_dir, family, *, policy=None):
              and all(h == pilot for h in packet["held"]),
              "daily_attended_pilot_identity_mismatch")
     policy = policy or load_policy()
-    with sqlite3.connect(str(db_path), timeout=30) as conn:
+    # Closed on exit, not left to garbage collection: from Python 3.11 an
+    # unclosed connection sits in a reference cycle, outlives this call and
+    # stays open for the governed admissions that follow it in the same
+    # Daily process.
+    with closing(sqlite3.connect(str(db_path), timeout=30)) as conn, conn:
         conn.execute("PRAGMA foreign_keys=ON")
         receipt = admit(conn, envelope, family=family, policy=policy,
                         key=os.environ.get(source.key_env, ""))
@@ -186,5 +191,6 @@ def intake_family(db_path, input_dir, family, *, policy=None):
             "collection": collection_facts(envelope["packet"]),
             **({"signed_held": list(receipt["signed_held"])}
                if receipt.get("signed_held") else {}),
-            **({"originals_admitted": receipt["originals_admitted"]}
+            **({"originals_admitted": receipt["originals_admitted"],
+                "originals_unchanged": receipt["originals_unchanged"]}
                if "originals_admitted" in receipt else {})}

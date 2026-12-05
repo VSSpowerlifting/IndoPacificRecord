@@ -290,9 +290,23 @@ def check_numbers(sentence, evidence):
         need(number in source_numbers, "daily_quantity_or_date_unsupported")
 
 
+def publisher_compounds(publisher):
+    """Publisher parts joined inside by a hyphen or period ("U.S.-China").
+
+    check_names exempts the publisher's whitespace-split words, but such a
+    part is never one NAME_TOKEN, so it never matched. It is exempt only where
+    it occurs whole; its pieces ("China") alone still need evidence.
+    """
+    return tuple(part.strip(",;:") for part in publisher.split()
+                 if re.search(r"\w[.-]\w", part))
+
+
 def check_names(name_text, evidence, daily, exempt=frozenset()):
     """Exact proper-name/office/rank components must occur in the evidence."""
     allowed = NAME_EXEMPT | {daily.label} | set(daily.publisher.split()) | set(exempt)
+    for compound in publisher_compounds(daily.publisher):
+        name_text = re.sub(r"(?<![\w'.-])" + re.escape(compound) + r"(?![\w'-])", " ",
+                           name_text)
     for token in re.findall(NAME_TOKEN, name_text):
         if token not in allowed:
             need(token in evidence, "daily_name_or_office_unsupported")
@@ -504,7 +518,13 @@ def process(records, state, *, family, policy, analyzer_factory=None, reading_ob
         if hold:
             entry.update(status="held", reason=hold)
             continue
-        if not r["body"].strip() or len((r["title"] + r["body"]).encode("utf-8")) > p["max_input_characters"]:
+        if not r["body"].strip():
+            # A release published without extractable prose (for example a
+            # statement issued only as an image) has nothing to explain. The
+            # hold is the same; the reason no longer reads as an oversize input.
+            entry.update(status="held", reason="original_text_absent")
+            continue
+        if len((r["title"] + r["body"]).encode("utf-8")) > p["max_input_characters"]:
             entry.update(status="held", reason="original_input_bound")
             continue
         def defer():
@@ -735,7 +755,7 @@ def admit(conn, envelope, *, family, policy, key):
     need(is_already_applied(conn) and source.admission_ready(conn), "daily_migration_required")
     accepted, held = 0, []
     accepted_identities = set()
-    originals_admitted = 0
+    originals_admitted = originals_unchanged = 0
     with conn:
         for ident in packet["held"]:
             conn.execute("UPDATE daily_machine_records SET publication_state='held' "
@@ -798,6 +818,10 @@ def admit(conn, envelope, *, family, policy, key):
                     held.append("daily_original_version_or_policy_held")
                 elif disposition == "inserted":
                     originals_admitted += 1
+                elif disposition == "duplicate":
+                    # The signer re-sends every pinned component each run; an
+                    # identical stored one is already public, not a new admission.
+                    originals_unchanged += 1
     # Signed paused holds are applied above as withdrawals only. Report which
     # of them are not currently released (identities only), so the receipt
     # does not silently drop them. Status semantics are unchanged.
@@ -813,6 +837,7 @@ def admit(conn, envelope, *, family, policy, key):
         result["signed_held"] = still_held
     if originals:
         result["originals_admitted"] = originals_admitted
+        result["originals_unchanged"] = originals_unchanged
     return result
 
 

@@ -29,11 +29,25 @@ MAX_TEXT = 16000
 MAX_PARA = 50
 # Per-call output ceilings and attempt counts already in force: translation
 # allows one format retry; analysis allows one format retry plus one fresh
-# source-only retry for an unsupported claim type (two more attempts).
+# source-only retry (two more attempts) for one of ANALYSIS_RETRY_HOLDS.
 TRANSLATION_MAX_TOKENS = 6500
 ANALYSIS_MAX_TOKENS = 4000
 TRANSLATION_ATTEMPTS = 2
 ANALYSIS_ATTEMPTS = 4
+# The single fresh source-only analysis retry counted in ANALYSIS_ATTEMPTS
+# is allowed only for these fixed holds. Its prompt prefix is fixed text and
+# never includes the rejected response.
+ANALYSIS_RETRY_HOLDS = {
+    "korea_english_unsupported_analysis_type": (
+        "SOURCE-ONLY RETRY: The preceding response used an "
+        "unsupported claim classification; it is not included. "
+        "Use ONLY the two allowed assessment_type values.\n"),
+    "korea_machine_claim_indices_ambiguous": (
+        "SOURCE-ONLY RETRY: The preceding response cited one source index "
+        "with two different quote IDs in one claim; it is not included. "
+        "Cite each source index at most once per claim, with exactly one "
+        "quote ID.\n"),
+}
 # Sources per run; send_korea_english_owner_drafts.MAX_DRAFTS must match.
 RUN_SOURCES = 2
 
@@ -355,17 +369,27 @@ def resolve_quote_selections(notes, catalog):
         need(type(indices) is list and type(refs) is list
              and len(indices) == len(refs) and 1 <= len(indices) <= 6,
              "korea_machine_quote_selection_invalid")
-        quotes = []
+        pairs = []
         for index, ref in zip(indices, refs):
             need(type(index) is int and type(ref) is str
                  and ref in catalog and catalog[ref]["index"] == index,
                  "korea_machine_quote_selection_invalid")
-            quotes.append(catalog[ref]["text_ko"])
+            pairs.append((index, ref))
+        # The public contract wants a claim's citations as ascending, unique
+        # paragraph indices with exactly one excerpt each. Citation order
+        # carries no meaning (every excerpt stays bound to its own
+        # paragraph), so an out-of-order list is sorted, and an exact repeat
+        # of the same (paragraph, excerpt ID) pair is dropped. One paragraph
+        # cited with two DIFFERENT excerpts cannot become one citation
+        # without discarding an excerpt the model chose: held, never guessed.
+        pairs = sorted(set(pairs))
+        need(len({index for index, _ in pairs}) == len(pairs),
+             "korea_machine_claim_indices_ambiguous")
         converted.append({
             "heading_en": claim["heading_en"],
             "analysis_en": claim["analysis_en"],
-            "source_indices": indices,
-            "source_quotes_ko": quotes,
+            "source_indices": [index for index, _ in pairs],
+            "source_quotes_ko": [catalog[ref]["text_ko"] for _, ref in pairs],
             "assessment_type": claim["assessment_type"],
         })
     return {
@@ -486,51 +510,45 @@ def draft(source, *, client):
             "official_url": source["official_url"],
         }, ensure_ascii=False, separators=(",", ":"))
     )
-    source_notes = no_footer_citation(resolve_quote_selections(
-        response_json(client, system=analysis_system,
-                      prompt=analysis_prompt, max_tokens=ANALYSIS_MAX_TOKENS),
-        catalog,
-    ))
     review = {
         "schema": SCHEMA,
         "source_identity": source["source_identity"],
         "source_sha256": source["original_text_sha256"],
         "model_id": MODEL,
         "translations": merged_translations,
-        "analysis": source_notes,
+        "analysis": None,
         "review": {
             "status": "machine_unreviewed",
             "reviewer": "unreviewed_machine_draft",
-            "reviewed_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "reviewed_at_utc": None,
             "translation_semantics_checked": False,
             "analysis_fact_checked": False,
             "attribution_checked": False,
             "source_limitations_checked": False,
         },
     }
-    try:
-        receipt = verify_review(review, source, allow_machine=True)
-    except KoreaEnglishHold as exc:
-        # One fresh source-only analytical attempt for a disallowed claim type.
-        # Any unrecognized citation ID or cross-paragraph selection is held,
-        # never repaired by copying, fuzzy matching or changing the original.
-        if str(exc) != "korea_english_unsupported_analysis_type":
-            raise
-        source_notes = no_footer_citation(resolve_quote_selections(
-            response_json(
-                client, system=analysis_system,
-                prompt=(
-                    "SOURCE-ONLY RETRY: The preceding response used an "
-                    "unsupported claim classification; it is not included. "
-                    "Use ONLY the two allowed assessment_type values.\n"
-                    + analysis_prompt
-                ),
-                max_tokens=ANALYSIS_MAX_TOKENS,
-            ),
+
+    def analyse(prefix):
+        review["analysis"] = no_footer_citation(resolve_quote_selections(
+            response_json(client, system=analysis_system,
+                          prompt=prefix + analysis_prompt,
+                          max_tokens=ANALYSIS_MAX_TOKENS),
             catalog,
         ))
-        review["analysis"] = source_notes
-        receipt = verify_review(review, source, allow_machine=True)
+        review["review"]["reviewed_at_utc"] = datetime.now(
+            timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return verify_review(review, source, allow_machine=True)
+
+    try:
+        receipt = analyse("")
+    except KoreaEnglishHold as exc:
+        # At most ONE fresh source-only analytical attempt, only for a fixed
+        # hold in ANALYSIS_RETRY_HOLDS (already counted in ANALYSIS_ATTEMPTS).
+        # Any unrecognized citation ID or cross-paragraph selection is held,
+        # never repaired by copying, fuzzy matching or changing the original.
+        if str(exc) not in ANALYSIS_RETRY_HOLDS:
+            raise
+        receipt = analyse(ANALYSIS_RETRY_HOLDS[str(exc)])
     need(receipt["machine_only"] and not receipt["editorial_meaning_verified_by_code"],
          "korea_machine_draft_unexpectedly_marked_reviewed")
     return review, receipt

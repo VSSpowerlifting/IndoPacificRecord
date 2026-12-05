@@ -359,17 +359,110 @@ class ReviewTests(unittest.TestCase):
             self.assertIn(entry["text_ko"], original)
             self.assertTrue(8 <= len(entry["text_ko"]) <= 240)
 
-    def test_reordered_source_indices_still_fail_original_validator(self):
+    def test_hand_built_unsorted_or_repeated_indices_still_fail_validator(self):
+        # The public contract is unchanged: only the model-selection step
+        # normalizes; a packet that reaches verify_review unsorted is held.
+        ko = original_paragraphs(TEXT)
+        for indices in ([2, 1], [1, 1]):
+            review = make_review()
+            review["review"] = {**review["review"], "status": "machine_unreviewed"}
+            review["analysis"]["claims"][0]["source_indices"] = indices
+            review["analysis"]["claims"][0]["source_quotes_ko"] = [
+                ko[n - 1][:20] for n in indices]
+            with self.assertRaisesRegex(
+                    KoreaEnglishHold, "^korea_english_claim_indices_invalid$"):
+                verify_review(review, make_source(), allow_machine=True)
+
+    def test_reordered_selection_is_sorted_with_each_quote_kept_on_its_index(self):
         shape = model_source_ids(make_review()["analysis"])
         shape["claims"][0]["source_indices"] = [2, 1]
         shape["claims"][0]["source_quote_ids"] = ["P02Q001", "P01Q001"]
-        converted = draft.resolve_quote_selections(
-            shape, draft.source_quote_catalog(original_paragraphs(TEXT)))
+        catalog = draft.source_quote_catalog(original_paragraphs(TEXT))
+        converted = draft.resolve_quote_selections(shape, catalog)
+        claim = converted["claims"][0]
+        self.assertEqual(claim["source_indices"], [1, 2])
+        self.assertEqual(claim["source_quotes_ko"],
+                         [catalog["P01Q001"]["text_ko"],
+                          catalog["P02Q001"]["text_ko"]])
         review = make_review()
+        review["review"] = {**review["review"], "status": "machine_unreviewed"}
         review["analysis"] = converted
+        self.assertTrue(verify_review(review, make_source(), allow_machine=True))
+
+    def test_exact_repeated_citation_pair_is_dropped_not_its_text(self):
+        shape = model_source_ids(make_review()["analysis"])
+        shape["claims"][0]["source_indices"] = [1, 1]
+        shape["claims"][0]["source_quote_ids"] = ["P01Q001", "P01Q001"]
+        catalog = draft.source_quote_catalog(original_paragraphs(TEXT))
+        claim = draft.resolve_quote_selections(shape, catalog)["claims"][0]
+        self.assertEqual(claim["source_indices"], [1])
+        self.assertEqual(claim["source_quotes_ko"],
+                         [catalog["P01Q001"]["text_ko"]])
+        self.assertEqual(claim["analysis_en"],
+                         shape["claims"][0]["analysis_en"])
+
+    def long_text_catalog(self):
+        long_line = "국방부는 연합훈련 일정과 세부 계획을 발표했다. " * 12
+        text = long_line + "\n" + TEXT.split("\n")[1]
+        catalog = draft.source_quote_catalog(original_paragraphs(text))
+        self.assertIn("P01Q002", catalog)
+        return text, catalog
+
+    def test_one_index_with_two_different_quotes_is_ambiguous_hold(self):
+        _, catalog = self.long_text_catalog()
+        shape = model_source_ids(make_review()["analysis"])
+        shape["claims"][0]["source_indices"] = [1, 1]
+        shape["claims"][0]["source_quote_ids"] = ["P01Q001", "P01Q002"]
         with self.assertRaisesRegex(
-                KoreaEnglishHold, "^korea_english_claim_indices_invalid$"):
-            verify_review(review, make_source(), allow_machine=True)
+                KoreaEnglishHold, "^korea_machine_claim_indices_ambiguous$"):
+            draft.resolve_quote_selections(shape, catalog)
+
+    def ambiguous_then(self, second):
+        text, _ = self.long_text_catalog()
+        ko = original_paragraphs(text)
+        source = {**make_source(), "text_original": text,
+                  "original_text_sha256": hashlib.sha256(text.encode()).hexdigest()}
+        translations = [
+            {"index": i, "original_sha256": hashlib.sha256(s.encode()).hexdigest(),
+             "text_en": "Translated line %d." % i}
+            for i, s in enumerate(ko, 1)]
+        good = model_source_ids(make_review()["analysis"])
+        ambiguous = json.loads(json.dumps(good))
+        ambiguous["claims"][0]["source_indices"] = [1, 1]
+        ambiguous["claims"][0]["source_quote_ids"] = ["P01Q001", "P01Q002"]
+        calls = []
+        def fake(client, *, system, prompt, max_tokens=6500):
+            calls.append(prompt)
+            if len(calls) == 1:
+                return {"translations": translations}
+            return ambiguous if len(calls) == 2 else second(good, ambiguous)
+        return source, calls, fake
+
+    def test_ambiguous_citation_gets_the_one_fresh_source_only_retry(self):
+        source, calls, fake = self.ambiguous_then(lambda good, _: good)
+        with patch.object(draft, "response_json", side_effect=fake):
+            candidate, receipt = draft.draft(source, client=object())
+        self.assertEqual(len(calls), 3)
+        # Fixed prefix + the unchanged source prompt: the rejected response
+        # is never echoed back to the model.
+        self.assertEqual(calls[2], draft.ANALYSIS_RETRY_HOLDS[
+            "korea_machine_claim_indices_ambiguous"] + calls[1])
+        self.assertTrue(receipt["machine_only"])
+        self.assertEqual(candidate["review"]["status"], "machine_unreviewed")
+
+    def test_second_ambiguous_or_other_retry_hold_fails_closed(self):
+        for second in (lambda _, ambiguous: ambiguous,
+                       lambda good, _: {**good, "claims": [
+                           {**good["claims"][0],
+                            "assessment_type": "independently_verified"},
+                           good["claims"][1]]}):
+            source, calls, fake = self.ambiguous_then(second)
+            with patch.object(draft, "response_json", side_effect=fake):
+                with self.assertRaises(KoreaEnglishHold):
+                    draft.draft(source, client=object())
+            # Never more than one fresh retry: analysis calls stay within
+            # ANALYSIS_ATTEMPTS (each response_json is at most two calls).
+            self.assertEqual(len(calls), 3)
 
     def test_unsupported_claim_type_gets_one_source_only_retry(self):
         shape = make_review()

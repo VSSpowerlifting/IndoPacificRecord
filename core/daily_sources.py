@@ -639,10 +639,12 @@ SOURCES: Dict[str, DailySource] = {s.family: s for s in (
         family="jp_jcg_press_en", desk_id="japan", custody_ref="archive/japan-jcg",
         language="en", label="JCG", publisher="Japan Coast Guard",
         public_issuer="Japan Coast Guard",
-        # v4 is what the processor now emits: candidate claims verified by
-        # processing.claim_grounding, no flag field. v3, v2 and v1 stay
-        # admissible for any output signed before each switch.
-        prompt_versions=("jp-jcg-relevance-v1+jp-jcg-analysis-v4",
+        # v5 is what the processor now emits: the v4 claim contract
+        # (candidate claims verified by processing.claim_grounding, no flag
+        # field) with 3-4 candidates and a rule checklist. v4, v3, v2 and v1
+        # stay admissible for any output signed before each switch.
+        prompt_versions=("jp-jcg-relevance-v1+jp-jcg-analysis-v5",
+                         "jp-jcg-relevance-v1+jp-jcg-analysis-v4",
                          "jp-jcg-relevance-v1+jp-jcg-analysis-v3",
                          "jp-jcg-relevance-v1+jp-jcg-analysis-v2",
                          "jp-jcg-relevance-v1+jp-jcg-analysis-v1"),
@@ -679,11 +681,13 @@ SOURCES: Dict[str, DailySource] = {s.family: s for s in (
         language="en", label="USCC",
         publisher="U.S.-China Economic and Security Review Commission",
         public_issuer="U.S.-China Economic and Security Review Commission",
-        # v3 is what the processor now emits: candidate claims verified by
-        # processing.claim_grounding, no flag field. v2 (sentence openers, no
-        # possessives) and v1 stay admissible for any output signed before
-        # each switch (none passed factual QA).
-        prompt_versions=("us-uscc-relevance-v1+us-uscc-analysis-v3",
+        # v4 is what the processor now emits: the v3 claim contract
+        # (candidate claims verified by processing.claim_grounding, no flag
+        # field) with 3-4 candidates and a rule checklist. v3, v2 (sentence
+        # openers, no possessives) and v1 stay admissible for any output
+        # signed before each switch (none passed factual QA).
+        prompt_versions=("us-uscc-relevance-v1+us-uscc-analysis-v4",
+                         "us-uscc-relevance-v1+us-uscc-analysis-v3",
                          "us-uscc-relevance-v1+us-uscc-analysis-v2",
                          "us-uscc-relevance-v1+us-uscc-analysis-v1"),
         identity_max_length=140,

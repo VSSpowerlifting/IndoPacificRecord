@@ -9,6 +9,10 @@ consolidated packet in #673. It stands until the founder withdraws it.
 - **D1, Vietnam MPS (#1130).** Release `mps-vi:1791803388`, `1791881212` and
   `1791960707` after a final source-to-claim reconciliation, merged at its
   reviewed head outside a Vietnam collection run.
+  *Outcome:* the reconciliation passed only `mps-vi:1791960707`, so #1130
+  releases that identity alone. `1791803388` (unsupported claims in its title
+  and summary) and `1791881212` (an unsupported claim in its stored relevance
+  reasoning) stay held.
 - **D2, USCC R1–R3.** R1: two further attempts each for the 18 July `departs`
   and 25 July `returns` identities after the USCC prompt repair merges, with the
   5-of-5 history kept. R2: an exact trailing `###` paragraph is excluded
@@ -65,11 +69,19 @@ cost history is preserved; nothing is reset.
 
 **Advance staged activation.** Engineering may advance staged activation
 (private processing, then public explanation, then unattended release) for
-all sixteen designated families under the six conditions stated in the
-directive, without a further per-stage founder decision. Those conditions are
-not yet recorded verbatim here; until they are, engineering's reading is that
-each stage needs at least D3's three: verified provider terms, established
-source-use rights and a clean review of the preceding private stage. It creates
+all sixteen designated families, without a further per-stage founder
+decision, where:
+1. the applicable source-specific rights determination explicitly permits
+   the intended use;
+2. actual publisher restrictions and access controls are respected;
+3. applicable model-provider terms and data-handling requirements have been
+   verified;
+4. existing substantive factual and production safeguards pass;
+5. required credentials can be securely provisioned within authorized
+   access; and
+6. processing remains within the approved financial limits.
+
+A stage advances only after the preceding stage is verified. This creates
 no source rights: where rights or access are unresolved (model input for the restricted
 China families, Japan MOD's terms capture and MSIP list, NSC's access
 challenge), the stage stays held.

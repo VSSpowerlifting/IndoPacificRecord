@@ -1325,18 +1325,21 @@ class Uscc(unittest.TestCase):
         from processing.screening import profile_for_source
         profile = profile_for_source(US)
         self.assertTrue(profile.claims_contract)
-        self.assertEqual(profile.prompt_version + "+" + profile.analysis_prompt_version, US_V3)
+        # us-uscc-analysis-v4 (the checklist, same contract) superseded v3; see
+        # tests/test_jcg_uscc_claims_checklist.py.
+        self.assertEqual(profile.prompt_version + "+" + profile.analysis_prompt_version,
+                         "us-uscc-relevance-v1+us-uscc-analysis-v4")
 
 
 class AdmissionCompatibility(unittest.TestCase):
     def test_every_released_version_is_still_admitted(self):
         sg = tuple("sg-relevance-v2+sg-analysis-v%d" % n for n in range(2, 10))
-        us = tuple("us-uscc-relevance-v1+us-uscc-analysis-v%d" % n for n in (3, 2, 1))
+        us = tuple("us-uscc-relevance-v1+us-uscc-analysis-v%d" % n for n in (4, 3, 2, 1))
         self.assertEqual(d.allowed_prompt_versions(SG), sg)
         self.assertEqual(d.allowed_prompt_versions(US), us)
         self.assertEqual(d.source_for(SG).quality_version, "ipr-claims-v2")
         self.assertEqual(d.source_for(US).quality_version, "ipr-claims-v2")
-        jcg = tuple("jp-jcg-relevance-v1+jp-jcg-analysis-v%d" % n for n in (4, 3, 2, 1))
+        jcg = tuple("jp-jcg-relevance-v1+jp-jcg-analysis-v%d" % n for n in (5, 4, 3, 2, 1))
         self.assertEqual(d.allowed_prompt_versions("jp_jcg_press_en"), jcg)
         self.assertEqual(d.source_for("jp_jcg_press_en").quality_version, "ipr-claims-v2")
         for family in ("ph_afp_articles", "id_kemhan_news"):

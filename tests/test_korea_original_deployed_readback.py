@@ -2,6 +2,7 @@
 import hashlib
 import json
 import re
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -314,6 +315,115 @@ class KoreaRecordReadbackTests(KoreaOriginalReadbackTests):
             (parent / "korea-originals" / (ID + ".html")).write_bytes(tampered)
         with self.assertRaisesRegex(ReadbackHold, "rendered_bytes_differ"):
             self._verify()
+
+class KoreaPinnedMainReadbackTests(KoreaRecordReadbackTests):
+    """Owner-draft pre-spend gate: a Pages lag behind a later main commit.
+
+    A real temporary git history: commit 1 is what Pages holds; commit 2
+    (HEAD) re-renders a Korea surface on main only, as a site-wide merge does
+    before the next Pages deploy. Fictional source text only.
+    """
+
+    def _git(self, *args):
+        done = subprocess.run(
+            ["git", "-C", str(self.main), "-c", "user.name=t",
+             "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
+             "-c", "core.hooksPath=/dev/null", *args],
+            capture_output=True, text=True, check=True)
+        return done.stdout.strip()
+
+    def _commit(self, message):
+        self._git("add", "-A")
+        self._git("commit", "-q", "--allow-empty", "-m", message)
+        return self._git("rev-parse", "HEAD")
+
+    def setUp(self):
+        super().setUp()
+        self._git("init", "-q")
+        self.deployed = self._commit("state on Pages")
+
+    def _lag_record_on_main(self):
+        (self.main / "output" / RECORD).write_bytes(
+            self.record.replace(b"</html>", b"<p>Last full update</p></html>"))
+        return self._commit("re-render on main only")
+
+    def test_record_lag_is_held_without_the_pinned_flag(self):
+        self._lag_record_on_main()
+        with self.assertRaisesRegex(ReadbackHold, "korea_record_main_pages_bytes_differ"):
+            self._verify()
+
+    def test_record_lag_is_proved_at_the_deployed_main_commit(self):
+        head = self._lag_record_on_main()
+        out = self._verify(pinned_history=5)
+        self.assertFalse(out["main_head_pages_parity"])
+        self.assertEqual(out["main_pinned_commit"], self.deployed)
+        self.assertNotEqual(head, self.deployed)
+        self.assertEqual(out["registered_originals"], 1)
+        self.assertEqual(out["korea_record_pages_verified"], 1)
+
+    def test_desk_lag_is_proved_at_the_deployed_main_commit(self):
+        desk = (self.main / "output/korea.html").read_bytes()
+        (self.main / "output/korea.html").write_bytes(desk + b"\n")
+        self._commit("desk re-render on main only")
+        self.assertEqual(self._verify(pinned_history=5)["main_pinned_commit"],
+                         self.deployed)
+
+    def test_head_parity_reports_no_pinned_commit(self):
+        out = self._verify(pinned_history=5)
+        self.assertTrue(out["main_head_pages_parity"])
+        self.assertIsNone(out["main_pinned_commit"])
+
+    def test_https_is_proved_against_the_pinned_bytes(self):
+        self._lag_record_on_main()
+        out = self._verify(pinned_history=5, require_https=True,
+                           session=Session(self.http_pages), attempts=1)
+        self.assertTrue(out["public_https_verified"])
+        self.assertEqual(out["main_pinned_commit"], self.deployed)
+
+    def test_registry_change_since_pages_is_never_pinned_past(self):
+        # HEAD registers a source that Pages does not carry: the walk stops
+        # at the registry boundary rather than proving an older source set.
+        self._lag_record_on_main()
+        (self.main / "research/korea_published_original_texts.json").write_text(
+            (self.main / "research/korea_published_original_texts.json").read_text(
+                encoding="utf-8") + "\n", encoding="utf-8")
+        self._commit("registry change on main")
+        with self.assertRaisesRegex(ReadbackHold, "korea_record_main_pages_bytes_differ"):
+            self._verify(pinned_history=5)
+
+    def test_pages_matching_no_commit_in_the_window_is_held(self):
+        self._lag_record_on_main()
+        self._write_record(self.record + b" ", pages_only=True)
+        with self.assertRaisesRegex(ReadbackHold, "korea_record_main_pages_bytes_differ"):
+            self._verify(pinned_history=5)
+
+    def test_history_window_is_bounded(self):
+        for _ in range(2):
+            (self.main / "output" / RECORD).write_bytes(
+                (self.main / "output" / RECORD).read_bytes() + b" ")
+            self._commit("another main-only re-render")
+        with self.assertRaisesRegex(ReadbackHold, "korea_record_main_pages_bytes_differ"):
+            self._verify(pinned_history=1)
+        self.assertEqual(self._verify(pinned_history=2)["main_pinned_commit"],
+                         self.deployed)
+        for bad in (-1, 51, True):
+            with self.subTest(bad=bad), self.assertRaisesRegex(
+                    ReadbackHold, "korea_pinned_history_budget_invalid"):
+                self._verify(pinned_history=bad)
+
+    def test_non_lag_hold_is_never_re_read(self):
+        self._lag_record_on_main()
+        (self.pages / RECORD).unlink()
+        with self.assertRaisesRegex(ReadbackHold, "original_deployed_html_missing_or_oversize"):
+            self._verify(pinned_history=5)
+
+    def test_owner_handoff_gate_uses_the_pinned_reread_and_publishers_do_not(self):
+        root = Path(__file__).resolve().parents[1] / ".github/workflows"
+        handoff = (root / "korea_english_owner_draft_handoff.yml").read_text(encoding="utf-8")
+        self.assertIn("--require-https-readback --attempts 8 --pinned-main-history 30", handoff)
+        standalone = (root / "korea_original_deployed_readback.yml").read_text(encoding="utf-8")
+        self.assertNotIn("--pinned-main-history", standalone)
+
 
 if __name__ == "__main__":
     unittest.main()
