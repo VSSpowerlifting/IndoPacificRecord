@@ -36,10 +36,13 @@ stored in either repository**:
   private English draft owner-delivery SHA only") is an example.
 - `.github/workflows/korea_english_owner_draft_handoff.yml` uploads no
   Actions artifact.
-- The private evidence repository
-  (`VSSpowerlifting/ipr-source-evidence-private`) holds no English draft on
-  `main` or on any Korea branch. It holds only MND/DAPA collector,
-  custody and manifest files.
+- On 5 December the recursive trees of `main` and all 12 Korea-named
+  branches of the private evidence repository
+  (`VSSpowerlifting/ipr-source-evidence-private`) were scanned. None was
+  truncated. No path matched `english`, `draft`, `unreviewed`,
+  `translation` or `_en.`/`_en_`, and no path contained a delivered draft
+  SHA-256 prefix. Those trees hold MND/DAPA collector, custody and
+  manifest files.
 
 The only copy of each draft is the attachment in the owner's mailbox.
 Each email is marked "PRIVATE / UNREVIEWED — DO NOT PUBLISH", and this
@@ -167,10 +170,17 @@ Nothing below has been run. Each step is the founder's.
 
 - Source family `kr_policy_mnd_releases`, policy
   `korea-policy-briefing-kogl-type1-text`
-  (`core/standing_source_rights.py`). Each original was admitted only
-  after its own item was verified as marked **KOGL Type 1**, text only
-  (`scripts/admit_korea_standing_original_texts.py`). That is why it is on
-  the site.
+  (`core/standing_source_rights.py`). Two admission paths write
+  `research/korea_published_original_texts.json`:
+  `scripts/admit_korea_original_text.py` and
+  `scripts/admit_korea_standing_original_texts.py`. Both hold unless
+  `item_license_replay(source, "KOGL_TYPE_1_TEXT")` returns true for that
+  specific item, which means the item is marked **KOGL Type 1**, text
+  only. Each of the 24 rows carries the `release_decision_sha256` written
+  by its admission. Their `policy_sha256` values differ (10 distinct
+  values across the 24) because each one hashes the publisher-terms page
+  captured at that admission run. It is not a per-item mark. This packet
+  did not re-fetch korea.kr to observe the marks again.
 - Permitted scopes: `original_text`, `translation_en`. Excluded:
   `original_pdf`, `original_media`, `embedded_assets`. The drafts
   translate text only, and no images or attachments are involved.
