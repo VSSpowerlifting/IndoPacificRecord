@@ -31,9 +31,10 @@ def sha(text):
 
 def policy(enabled=True):
     p = d.load_policy()
-    if enabled:
-        p["sources"][FAMILY].update(private_model_processing=True, public_machine_explanation=True,
-                                    unattended_release=True, owner_decision="synthetic test policy only")
+    # Synthetic: every flag on, or every flag off (the pre-stage-1 withholding
+    # policy). The committed policy is tested on its own.
+    p["sources"][FAMILY].update(private_model_processing=enabled, public_machine_explanation=enabled,
+                                unattended_release=enabled, owner_decision="synthetic test policy only")
     return p
 
 
@@ -224,7 +225,7 @@ class DapaSwitchCadenceAndWorkflow(unittest.TestCase):
 
 
 class DapaLifecycle(unittest.TestCase):
-    def test_committed_policy_holds_before_any_analyzer(self):
+    def test_withheld_policy_holds_before_any_analyzer(self):
         factory = Mock()
         state, _ = d.process([record()], {}, family=FAMILY, policy=policy(False),
                              analyzer_factory=factory)
@@ -232,6 +233,15 @@ class DapaLifecycle(unittest.TestCase):
         factory.assert_not_called()
         with self.assertRaises(d.IntakeHold):
             d.sign_outputs(state, family=FAMILY, policy=policy(False), key="k" * 40)
+
+    def test_committed_stage1_policy_never_signs_a_public_envelope(self):
+        # Stage 1 permits private processing only: whatever the queue holds,
+        # the signer refuses while public explanation and release are off.
+        committed = d.load_policy()
+        state = {FAMILY + ":" + IDENT: {"version": "v" * 64, "attempts": 1, "status": "held",
+                                        "reason": "model_rights_held"}}
+        with self.assertRaises(d.IntakeHold):
+            d.sign_outputs(state, family=FAMILY, policy=committed, key="k" * 40)
 
     def test_held_candidate_and_excluded_identity_never_reach_model(self):
         factory = Mock()
