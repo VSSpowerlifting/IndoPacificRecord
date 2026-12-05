@@ -130,9 +130,8 @@ jobs:
               # Visible without failing every day: the failing run itself
               # was red, and each bounded retry that fails is red again.
               print("::warning::Korea owner drafts: %d source(s) wait in "
-                    "model-output backoff: %s" % (len(backoff), ", ".join(
-                        "%s after %s" % (b["source_identity"], b["retry_after_utc"])
-                        for b in backoff)))
+                    "model-output backoff; the next retry is due after %s"
+                    % (len(backoff), min(b["retry_after_utc"] for b in backoff)))
           PY
       - name: Fail visibly when only source-budget holds remain
         if: steps.pending.outputs.has_pending == 'false' && steps.pending.outputs.held_count != '0'

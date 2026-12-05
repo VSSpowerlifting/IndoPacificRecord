@@ -456,7 +456,9 @@ class OwnerDraftTests(unittest.TestCase):
             exec(compile(code, "pending-step", "exec"), {})
         self.assertIn("has_pending=false", outputs.read_text())
         self.assertIn("::warning::Korea owner drafts: 1 source(s) wait in "
-                      "model-output backoff: korea-policy:1 after", out.getvalue())
+                      "model-output backoff; the next retry is due after "
+                      "2999-01-02T00:00:00Z", out.getvalue())
+        self.assertNotIn("korea-policy:", out.getvalue())
 
 
 if __name__=="__main__":
