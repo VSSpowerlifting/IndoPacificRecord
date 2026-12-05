@@ -27,6 +27,14 @@ jobs:
           ref: gh-pages
           path: existing-pages
           persist-credentials: false
+      # Parity is a property of main and what is deployed, not of a pull
+      # request: a PR that regenerates output cannot be live before it merges.
+      # Compare the PR's base commit (or the dispatched ref) with Pages.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: deployed-main
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -38,7 +46,8 @@ jobs:
         run: |
           set -euo pipefail
           test -z "$(git -C existing-pages status --porcelain --untracked-files=all)"
-          cmp output/us-indopacific.html existing-pages/us-indopacific.html
+          test -z "$(git -C deployed-main status --porcelain --untracked-files=all)"
+          cmp deployed-main/output/us-indopacific.html existing-pages/us-indopacific.html
           git diff --exit-code -- pla_watch.db output/ site/ desks/
       - name: Independently check the actual public HTTPS response
         shell: bash
@@ -60,10 +69,11 @@ jobs:
             echo "::error::Public U.S. Desk not byte-identical to gh-pages"; exit 1;
           }
           python -m scripts.verify_us_desk_distribution \
-            --main-html output/us-indopacific.html \
+            --main-html deployed-main/output/us-indopacific.html \
             --pages-html existing-pages/us-indopacific.html \
             --public-html "$RUNNER_TEMP/us-desk-http.html"
       - name: No local production, source or Pages changes
         run: |
           git diff --exit-code -- pla_watch.db output/ site/ desks/
           test -z "$(git -C existing-pages status --porcelain --untracked-files=all)"
+          test -z "$(git -C deployed-main status --porcelain --untracked-files=all)"
