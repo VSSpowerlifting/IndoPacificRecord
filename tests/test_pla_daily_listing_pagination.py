@@ -91,9 +91,10 @@ class ListingPageUrls(unittest.TestCase):
 
 class CatchUpPagination(unittest.TestCase):
 
-    def test_daily_run_reads_page_one_only(self):
-        """Zero lookback: the same single request as before, even when page 1
-        is entirely today's items and declares further pages."""
+    def test_single_date_run_reads_page_one_only(self):
+        """Zero lookback (an explicit single-date run): the same single request
+        as before, even when page 1 is entirely today's items and declares
+        further pages."""
         pages = {1: page([(101, ds(0)), (102, ds(0))]),
                  2: page([(103, ds(0))])}
         result, requested, _ = run(pages, lookback=0)
@@ -116,6 +117,19 @@ class CatchUpPagination(unittest.TestCase):
         pages = {1: page([(101, ds(0)), (102, ds(5))])}
         _, requested, _ = run(pages, lookback=3)
         self.assertEqual(requested, [listing(1)])
+
+    def test_ordinary_scheduled_window_reads_page_one_when_it_reaches_back(self):
+        """Lookback 1 (today and yesterday) is the ordinary scheduled run. A
+        page 1 that already lists an item older than yesterday costs nothing
+        extra; one holding only today's and yesterday's items reads page 2."""
+        _, requested, _ = run({1: page([(101, ds(0)), (102, ds(2))])},
+                              lookback=1)
+        self.assertEqual(requested, [listing(1)])
+        result, requested, _ = run(
+            {1: page([(101, ds(0)), (102, ds(1))]),
+             2: page([(103, ds(1)), (104, ds(3))])}, lookback=1)
+        self.assertEqual(requested, [listing(1), listing(2)])
+        self.assertEqual(result, [url(101), url(102), url(103)])
 
     def test_cap_bounds_the_pages_read(self):
         pages = {p: page([(100 + p, ds(0))]) for p in range(1, 11)}

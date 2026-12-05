@@ -11,7 +11,8 @@ URL structure (verified May 2026):
 Listing pagination (probed 5 December 2026, one section, robots.txt 404):
   page 1 is index.html, page N >= 2 is index_N.html (index_1.html is 404), and
   the listing declares its page count in a `createPageHTML('<count>', ...)`
-  script. Only a catch-up run (lookback > 0) reads past page 1; see
+  script. Only a run with a lookback window reads past page 1, and only
+  while a page still reaches into the window; see
   `PLADailyScraper.get_article_urls`.
 
 Date filtering is done via link text on listing pages, which include
@@ -116,9 +117,14 @@ class PLADailyScraper(BaseScraper):
     def get_article_urls(self) -> list[str]:
         """Discover window items, section by section, in on-page order.
 
-        A daily run (no lookback) reads page 1 of each section, as it always
-        has. A catch-up run may read further listing pages of a section, and
-        stops at the first of:
+        A run without a lookback (an explicit single-date run) reads page 1
+        of each section, as it always has. A run with a lookback, which
+        includes the ordinary scheduled run (lookback 1: today and yesterday,
+        `pipeline.production_window`) and any catch-up after a missed day,
+        may read further listing pages of a section. Page N+1 is requested
+        only while page N's oldest listed item is still inside the window, so
+        a section whose page 1 already reaches back before the window costs
+        no extra request. It stops at the first of:
 
         * the configured cap (`max_listing_pages`, default 5);
         * the page count the section itself declares, so a page past the last
