@@ -186,5 +186,6 @@ def intake_family(db_path, input_dir, family, *, policy=None):
             "collection": collection_facts(envelope["packet"]),
             **({"signed_held": list(receipt["signed_held"])}
                if receipt.get("signed_held") else {}),
-            **({"originals_admitted": receipt["originals_admitted"]}
+            **({"originals_admitted": receipt["originals_admitted"],
+                "originals_unchanged": receipt["originals_unchanged"]}
                if "originals_admitted" in receipt else {})}
