@@ -34,8 +34,9 @@ defines both and the six gates a family must pass. A metadata-only link is not
 an original-backed Record. No fixed day-count clock, review ceremony, workflow
 freeze or per-record founder signature applies. Record counts, input sizes,
 queue design and scheduling are engineering parameters; intact originals,
-fact-to-passage citation, source-specific rights and word limits, per-run
-spending ceilings, attempt history and safe holds are not.
+fact-to-passage citation, source-specific rights and word limits, attempt
+history and safe holds are not. Per-run spending ceilings are revisable only
+within the 5 December aggregates.
 
 ## Standing owner decision — 30 October 2026
 
@@ -94,8 +95,9 @@ Daily/Pages contract.
 recorded in `DECISION_LOG.md` (2026-12-05):
 
 - spend within two aggregates above the existing baseline, $25 one-time and
-  $25 a month, under the existing per-run caps; family allocations and run
-  limits are engineering parameters inside them;
+  $25 a month; family allocations and per-run limits, including cost caps,
+  may be revised inside them by reviewed PR, and the configured per-run cap
+  stays the enforcement;
 - after a material repair, give each affected version up to two attempts
   beyond its ceiling, keeping all attempt, hold and cost history; more needs a
   substantive diagnosis;
