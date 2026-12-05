@@ -154,6 +154,8 @@ and editorial obligations, not internal engineering restrictions:
 - activation of anything outside the sixteen designated families;
 - external contact, accounts and contractual commitments;
 - human editorial approval of Briefs and editorial publication;
+- a required human attestation, such as the Japan MOD attestation (D5);
+- material strategic changes;
 - reversing expressly withheld content, such as `mps-vi:1792026540` and
   Vietnam batch 2;
 - destructive actions: force-push, history rewrite, and deletion of custody,
