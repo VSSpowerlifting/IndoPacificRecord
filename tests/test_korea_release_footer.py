@@ -26,8 +26,14 @@ EXTRACTED = {
     "156789950": (61, (51, 61), 50),
     "156790578": (57, (20, 57), 19),
 }
-# Substantive attachments keep these over the bound after extraction.
-STILL_HELD = ("156790541", "156791187", "156791430")
+# Substantive attachments keep these over the per-call bound after
+# extraction; they are translated in consecutive calls of <= 50 lines:
+# id -> exact (first index, last index, model lines) per call.
+CHUNKED = {
+    "156790541": [(1, 26, 26), (38, 113, 44)],
+    "156791187": [(1, 81, 50), (82, 183, 41), (185, 314, 36)],
+    "156791430": [(1, 21, 21), (33, 85, 50), (88, 128, 40)],
+}
 
 
 def corpus():
@@ -134,6 +140,9 @@ class RealCorpusTests(unittest.TestCase):
                 self.assertLessEqual(len(row["text_original"].encode()),
                                      draft.MAX_TEXT)
                 self.assertEqual(draft.source_paragraphs(row), ko)
+                # One call carrying every body line, no Python copies.
+                self.assertEqual(draft.translation_plan(kept), ([kept], {}))
+                self.assertIsNone(draft.copy_disclosure(row))
 
     def test_attachment_captions_after_block_stay_in_model_body(self):
         _, kept, _, _ = draft.model_input(self.rows["156787800"])
@@ -141,13 +150,71 @@ class RealCorpusTests(unittest.TestCase):
                          list(range(1, 31)) + list(range(42, 54)))
         self.assertTrue(kept[30][1].startswith("붙임"))
 
-    def test_substantive_attachments_remain_held_with_same_code(self):
-        for number in STILL_HELD:
+    def test_long_originals_get_exact_bounded_chunk_plan(self):
+        for number, calls in CHUNKED.items():
             with self.subTest(number=number):
-                with self.assertRaisesRegex(KoreaEnglishHold, BUDGET):
-                    draft.source_paragraphs(self.rows[number])
-                with self.assertRaisesRegex(KoreaEnglishHold, BUDGET):
-                    draft.draft(self.rows[number], client=object())
+                row = self.rows[number]
+                ko, kept, removed, rule = draft.model_input(row)
+                self.assertEqual(rule, RULE_ID)
+                self.assertGreater(len(kept), draft.MAX_PARA)
+                chunks, copies = draft.translation_plan(kept)
+                self.assertEqual([(c[0][0], c[-1][0], len(c)) for c in chunks],
+                                 calls)
+                self.assertEqual(draft.translation_call_count(row), len(calls))
+                self.assertLessEqual(len(chunks), draft.MAX_TRANSLATION_CHUNKS)
+                self.assertTrue(all(len(c) <= draft.MAX_PARA for c in chunks))
+                # Every body line is sent once or filled by a disclosed rule;
+                # nothing is dropped and no footer line is sent.
+                sent = [i for c in chunks for i, _ in c]
+                self.assertEqual(sorted(sent + list(copies)),
+                                 [i for i, _ in kept])
+                self.assertFalse(set(sent) & {i for i, _ in removed})
+                line = dict(kept)
+                for index, (rule_id, first) in copies.items():
+                    if rule_id == draft.NUMERIC_RULE:
+                        self.assertRegex(line[index].strip(),
+                                         r"^[0-9.,%/()~:+\- ]+$")
+                        self.assertRegex(line[index], "[0-9]")
+                    else:
+                        self.assertEqual(rule_id, draft.REPEAT_RULE)
+                        self.assertLess(first, index)
+                        self.assertEqual(line[first], line[index])
+                        self.assertIn(first, sent)
+                self.assertEqual(len(ko), len(original_paragraphs(row["text_original"])))
+                self.assertIsNotNone(draft.copy_disclosure(row))
+
+    def test_budget_envelope_is_unchanged_and_bounds_chunks(self):
+        self.assertEqual((draft.worst_case_calls(1),
+                          draft.worst_case_output_tokens(1)), (6, 29000))
+        self.assertEqual((draft.RUN_CALL_CEILING,
+                          draft.RUN_OUTPUT_TOKEN_CEILING), (12, 58000))
+        self.assertEqual(draft.MAX_TRANSLATION_CHUNKS, 3)
+        self.assertEqual(draft.MAX_PARA, 50)
+        self.assertEqual(sender.MAX_DRAFTS, draft.RUN_SOURCES)
+
+    def test_source_needing_more_than_three_calls_stays_held(self):
+        def row(n):
+            # Distinct non-numeric lines, no contact block; one quotable line.
+            text = "\n".join(["국방부는 시험 문단을 공개했다고 밝혔다."]
+                             + ["항목 %d" % i for i in range(2, n + 1)])
+            return {"text_original": text, "source_identity": "kr-mnd:0",
+                    "original_text_sha256": sha(text), "official_url": "x"}
+        self.assertEqual(draft.translation_call_count(row(150)), 3)
+        with self.assertRaisesRegex(KoreaEnglishHold, BUDGET):
+            draft.source_paragraphs(row(151))
+        with self.assertRaisesRegex(KoreaEnglishHold, BUDGET):
+            draft.draft(row(151), client=object())
+
+    def test_python_filled_lines_cannot_grow_analysis_input_unbounded(self):
+        def row(numeric):
+            text = "\n".join(["국방부는 시험 문단을 공개했다고 밝혔다."]
+                             + ["%d.5" % i for i in range(numeric)])
+            return {"text_original": text}
+        limit = draft.MAX_BODY_LINES
+        self.assertEqual(limit, 400)
+        self.assertEqual(draft.translation_call_count(row(limit - 1)), 1)
+        with self.assertRaisesRegex(KoreaEnglishHold, BUDGET):
+            draft.model_input(row(limit))
 
     def test_within_bound_originals_send_byte_identical_model_payloads(self):
         checked = 0
@@ -308,28 +375,193 @@ class DraftStructureTests(unittest.TestCase):
         self.assertEqual(len(calls), 2)
 
 
+def chunked_model(row, *, mutate=None):
+    """Answer each translation call with exactly the lines it was sent."""
+    _, kept, _, _ = draft.model_input(row)
+    catalog = draft.source_quote_catalog([s for _, s in kept],
+                                         indices=[i for i, _ in kept])
+    ids = sorted(catalog)
+    calls = []
+
+    def fake(client, *, system, prompt, max_tokens=6500):
+        calls.append(prompt)
+        if prompt.startswith("Translate these exact"):
+            sent = json.loads(prompt.split("\n", 1)[1])["paragraphs"]
+            out = [{"index": p["index"], "original_sha256": p["original_sha256"],
+                    "text_en": "English line %d." % p["index"]} for p in sent]
+            if mutate is not None:
+                out = mutate(len(calls), out)
+            return {"translations": out}
+        return {
+            "heading_en": "A bounded reading of one official release",
+            "thesis_en": "The ministry describes its own activity; nothing here corroborates it.",
+            "claims": [
+                {"heading_en": "Attributed statement", "analysis_en":
+                 "The ministry states this in its own release text.",
+                 "source_indices": [catalog[ids[0]]["index"]],
+                 "source_quote_ids": [ids[0]],
+                 "assessment_type": "attributed_source_interpretation"},
+                {"heading_en": "Limited inference", "analysis_en":
+                 "The release text alone cannot establish any outcome.",
+                 "source_indices": [catalog[ids[-1]]["index"]],
+                 "source_quote_ids": [ids[-1]],
+                 "assessment_type": "bounded_analytical_inference"},
+            ],
+            "limitations_en": "Single official release; no independent corroboration.",
+        }
+    return fake, calls
+
+
+class ChunkedDraftTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = corpus()
+
+    def test_chunked_packets_pass_unchanged_verify_review(self):
+        for number, plan in CHUNKED.items():
+            with self.subTest(number=number):
+                row = self.rows[number]
+                ko, kept, removed, _ = draft.model_input(row)
+                _, copies = draft.translation_plan(kept)
+                fake, calls = chunked_model(row)
+                with patch.object(draft, "response_json", side_effect=fake):
+                    packet, receipt = draft.draft(row, client=object())
+                self.assertEqual(len(calls), len(plan) + 1)
+                for prompt, (first, last, size) in zip(calls, plan):
+                    sent = json.loads(prompt.split("\n", 1)[1])["paragraphs"]
+                    self.assertEqual(len(sent), size)
+                    self.assertEqual((sent[0]["index"], sent[-1]["index"]),
+                                     (first, last))
+                    self.assertFalse({p["index"] for p in sent} & set(copies))
+                # The analysis model sees every body line and its English.
+                analysis = json.loads(calls[-1][calls[-1].rindex("\n{") + 1:])
+                self.assertEqual([p["index"] for p in analysis["korean_source"]],
+                                 [i for i, _ in kept])
+                self.assertEqual([p["index"] for p in analysis["machine_translation"]],
+                                 [i for i, _ in kept])
+                pairs = {p["index"]: p for p in packet["translations"]}
+                self.assertEqual(sorted(pairs), list(range(1, len(ko) + 1)))
+                self.assertEqual(receipt["paragraphs"], len(ko))
+                for i, _ in removed:
+                    self.assertEqual(pairs[i]["text_en"], draft.FOOTER_TEXT_EN)
+                for i, (rule_id, first) in copies.items():
+                    expected = (ko[i - 1].strip() if rule_id == draft.NUMERIC_RULE
+                                else "English line %d." % first)
+                    self.assertEqual(pairs[i]["text_en"], expected)
+                for i, p in pairs.items():
+                    self.assertEqual(p["original_sha256"], sha(ko[i - 1]))
+                verify_review(packet, row, allow_machine=True)
+
+    def test_misaligned_later_chunk_holds_before_analysis(self):
+        row = self.rows["156791187"]
+
+        def swap(call, out):
+            if call == 2:
+                out[0], out[1] = out[1], out[0]
+            return out
+        fake, calls = chunked_model(row, mutate=swap)
+        with patch.object(draft, "response_json", side_effect=fake):
+            with self.assertRaisesRegex(
+                    KoreaEnglishHold, "^korea_machine_translation_alignment_invalid$"):
+                draft.draft(row, client=object())
+        self.assertEqual(len(calls), 2)
+
+    def test_model_translating_a_copied_line_is_rejected(self):
+        row = self.rows["156791187"]
+        ko, kept, _, _ = draft.model_input(row)
+        _, copies = draft.translation_plan(kept)
+        index = min(copies)
+
+        def extra(call, out):
+            return out + [{"index": index, "original_sha256": sha(ko[index - 1]),
+                           "text_en": "model text"}]
+        fake, calls = chunked_model(row, mutate=extra)
+        with patch.object(draft, "response_json", side_effect=fake):
+            with self.assertRaisesRegex(
+                    KoreaEnglishHold, "^korea_machine_translation_count_invalid$"):
+                draft.draft(row, client=object())
+        self.assertEqual(len(calls), 1)
+
+
 class OwnerHandoffTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.rows = corpus()
 
-    def test_queue_admits_extracted_sources_and_holds_the_rest(self):
-        wanted = set(EXTRACTED) | set(STILL_HELD)
-        rows = [r for n, r in self.rows.items() if n in wanted]
+    def plan(self, rows):
         with tempfile.TemporaryDirectory() as tmp:
             ledger = Path(tmp) / "receipts.json"
             ledger.write_text(json.dumps({"schema": sender.SCHEMA, "delivered": []}))
             with patch.object(sender, "read_release_index", return_value=rows), \
                     patch.object(sender, "public_registry", return_value=[]):
-                selected, _, held = sender.pending_with_budget_holds(ledger)
-        self.assertEqual(sender.MAX_DRAFTS, 2)
-        self.assertEqual(len(selected), 2)
-        self.assertTrue({r["source_identity"].split(":")[1] for r in selected}
-                        <= set(EXTRACTED))
-        self.assertEqual(sorted(h["source_identity"].split(":")[1] for h in held),
-                         sorted(STILL_HELD))
-        self.assertEqual({h["reason_code"] for h in held},
-                         {"korea_model_input_over_bounded_budget"})
+                return sender.plan_run(ledger), sender.pending_with_budget_holds(ledger)
+
+    def dated(self, *numbers):
+        return [dict(self.rows[n], publisher_posted_date="2026-01-%02d" % day)
+                for day, n in enumerate(numbers, 1)]
+
+    def spend(self, selected):
+        chunks = [draft.translation_call_count(r) for r in selected]
+        return (sum(map(draft.worst_case_calls, chunks)),
+                sum(map(draft.worst_case_output_tokens, chunks)))
+
+    def test_queue_admits_every_oversized_source_without_holds(self):
+        wanted = set(EXTRACTED) | set(CHUNKED)
+        rows = [r for n, r in self.rows.items() if n in wanted]
+        (selected, _, held, deferred), legacy = self.plan(rows)
+        self.assertEqual(held, [])
+        self.assertEqual(legacy[2], [])
+        self.assertEqual([r["source_identity"] for r in legacy[0]],
+                         [r["source_identity"] for r in selected])
+        self.assertTrue(1 <= len(selected) <= sender.MAX_DRAFTS)
+        calls, tokens = self.spend(selected)
+        self.assertLessEqual(calls, draft.RUN_CALL_CEILING)
+        self.assertLessEqual(tokens, draft.RUN_OUTPUT_TOKEN_CEILING)
+        self.assertEqual(len(selected) + len(deferred), len(wanted))
+
+    def test_run_never_co_selects_beyond_the_spending_envelope(self):
+        cases = (
+            (("156791187", "156785987", "156787548"), ["156791187"]),
+            (("156785987", "156790541", "156787548"), ["156785987"]),
+            (("156790541", "156791430"), ["156790541"]),
+            (("156785987", "156787548", "156791430"), ["156785987", "156787548"]),
+        )
+        for order, expected in cases:
+            with self.subTest(order=order):
+                (selected, _, held, deferred), _ = self.plan(self.dated(*order))
+                ids = [r["source_identity"].split(":")[1] for r in selected]
+                self.assertEqual(ids, expected)
+                self.assertEqual(held, [])
+                # The first misfit is deferred, never skipped past.
+                self.assertEqual([d.split(":")[1] for d in deferred],
+                                 list(order[len(expected):]))
+                calls, tokens = self.spend(selected)
+                self.assertLessEqual(calls, draft.RUN_CALL_CEILING)
+                self.assertLessEqual(tokens, draft.RUN_OUTPUT_TOKEN_CEILING)
+
+    def test_deferred_source_is_reported_but_not_held(self):
+        rows = self.dated("156791187", "156785987")
+        sent = []
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = Path(tmp) / "receipts.json"
+            ledger.write_text(json.dumps({"schema": sender.SCHEMA, "delivered": []}))
+
+            def fake_draft(row, *, client):
+                return ({"review": {"status": "machine_unreviewed"},
+                         "model_id": "m"},
+                        {"machine_only": True, "review_sha256": "c" * 64})
+            with patch.object(sender, "read_release_index", return_value=rows), \
+                    patch.object(sender, "public_registry", return_value=[]), \
+                    patch.object(sender, "draft", side_effect=fake_draft), \
+                    patch.object(sender, "send_owner",
+                                 side_effect=lambda row, *a, **k: sent.append(row)):
+                result = sender.run(ledger=ledger, client=object(), sender="a@b.c",
+                                    recipient="d@e.f", password="x")
+        self.assertEqual(result["status"], "OWNER_PRIVATE_DRAFTS_DELIVERED")
+        self.assertEqual(result["ids"], [rows[0]["source_identity"]])
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(result["held_count"], 0)
+        self.assertEqual(result["deferred_run_budget"], [rows[1]["source_identity"]])
 
     def owner_mail(self, row):
         messages = []
@@ -350,7 +582,26 @@ class OwnerHandoffTests(unittest.TestCase):
         row = self.rows["156784297"]
         self.assertLessEqual(len(original_paragraphs(row["text_original"])),
                              draft.MAX_PARA)
-        self.assertNotIn("contact block", self.owner_mail(row))
+        text = self.owner_mail(row)
+        self.assertNotIn("contact block", text)
+        self.assertNotIn("consecutive model calls", text)
+        self.assertNotIn("filled by Python", text)
+
+    def test_owner_email_discloses_chunked_calls_and_python_filled_lines(self):
+        row = self.rows["156791187"]
+        disclosure = draft.copy_disclosure(row)
+        text = self.owner_mail(row)
+        self.assertIn("Translated in 3 consecutive model calls", text)
+        self.assertIn("original lines 1-81 (50 lines); original lines 82-183 "
+                      "(41 lines); original lines 185-314 (36 lines)", text)
+        self.assertIn(draft.NUMERIC_RULE, text)
+        self.assertIn(draft.REPEAT_RULE, text)
+        self.assertIn(", ".join(map(str, disclosure["numeric_indices"])), text)
+        self.assertIn(", ".join("%d<-%d" % p for p in disclosure["repeat_pairs"]),
+                      text)
+        self.assertIn("original lines 23-33 (11 lines)", text)
+        self.assertNotIn("consecutive model calls",
+                         self.owner_mail(self.rows["156785987"]))
 
 
 if __name__ == "__main__":
