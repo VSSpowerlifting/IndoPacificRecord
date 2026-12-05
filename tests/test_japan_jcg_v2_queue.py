@@ -38,9 +38,9 @@ def record(ident="jcg-en:90001", day="2026-10-28"):
 
 class JcgV2Prompt(unittest.TestCase):
     def test_v2_and_v1_stay_admissible_after_v3_and_v4(self):
-        # v4 is emitted now (tests/test_japan_jcg_claims_v4.py), after v3; a v2
+        # v5 is emitted now (after v4 and v3); a v2
         # or v1 reading signed before either switch is still admissible.
-        self.assertEqual(SOURCES[FAMILY].prompt_versions[2:],
+        self.assertEqual(SOURCES[FAMILY].prompt_versions[3:],
                          (V2, "jp-jcg-relevance-v1+jp-jcg-analysis-v1"))
 
     def test_v2_instructs_no_flag_and_the_single_passage_token_check(self):
