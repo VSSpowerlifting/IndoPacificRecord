@@ -6,6 +6,37 @@ Baseline inspected: public `e0c0920cc4628a594df3954556739b6f73915691`,
 30 October 2026; runtime migrations 1–4 are recorded in the phase receipts below. Recheck
 current main, PRs and actual source decisions before implementation.
 
+## Sixteen-family state — 5 December 2026
+
+Evidence: tracked `pla_watch.db` at `e1177896cd` (`daily_machine_records`,
+latest `source_run_results` per source), #673 and the PRs named. "Released"
+counts admitted machine explanations. A family-level HTTPS readback is named
+only where one is recorded; no desk is certified. Authority for the next
+actions is the 5 December directive (`DECISION_LOG.md`).
+
+| Family | Stage reached | Blocker | Next action |
+|---|---|---|---|
+| Kemhan Berita | Activated; 5 released; 5 Dec run ok (1 new) | 7 signed holds | Diagnose holds; +2 attempts only after a material repair |
+| AFP | Activated; 11 released; 5 Dec run ok (1 new) | 16 signed holds | #1155 (replayed original, image-only holds) |
+| NSC | Activated; 1 released | Publisher `access_challenged` since before 1 Dec; not bypassed | None in engineering; acceptance is #1131's narrow reading |
+| MPS (Vietnam) | Activated; 6 articles, newest dated 8 Nov | Collection failed 2–5 Dec: #1122 widened the private collector's import closure past its pin guard; 9 QA holds | D1 release of 3 projections (#1130) after reconciliation; #1152; first fixed run due 6 Dec |
+| VPCP (Vietnam) | Activated; 55 document versions (newest observed 5 Dec), 1 analysed article | Signed handoff not refreshed since 1 Dec (same failure) | Read back the 6 Dec scheduled run |
+| MND (Korea) | Activated; originals admitted 1 Dec with HTTP 200 readback; 5 Dec all duplicates | English Records need human approval | D4: founder reviews 6 private drafts; #1154 |
+| DAPA (Korea) | Implemented and merged, inert (#1134, private #59) | Provider-terms check, key provisioning, stage-1 private review | D3 staged activation |
+| PLA Daily | Live legacy pipeline; articles to 5 Dec; bodies of rows from 2 Dec withheld | Catch-up reads listing page 1 only; model-input rights open | D6 pagination probe; D7 withholding of older rows |
+| MOD China | Live; articles to 5 Dec; body withholding from 2 Dec | Model-input rights open | D7 |
+| Xinhua Military | Live; articles to 4 Dec, 5 Dec run ok | Model-input rights open | D7 |
+| China Military Online | Live; articles to 5 Dec | Treatment of its rights notice is a founder decision | Unknown until decided (determination §6) |
+| Global Times | Private custody (action D); last article 1 Dec | Collection stale (`fetch_failure`) | Private collector hardening (in progress) |
+| Japan MOD | Links only; 5 Dec run ok (1 new link) | Terms page 403s automation; no MSIP allowlist | D5 deferred |
+| JCG | Activated 13 Nov; 2 released; 5 Dec all duplicates | 2 signed holds, including 9681 | #1156 prompt v5, then +2 rule on 9681 |
+| MINDEF | Recurring since 22 Nov; 0 released | Claim-grounding holds; 1 record per run | `sg-analysis-v9` merged; raise records per run inside $0.35 |
+| USCC | Activated 22 Nov; 0 released | `departs`/`returns` paused 5/5; no new release since 22 Sep; metadata `OperationalError` | #1156, then D2 R1–R3; #1153 |
+
+PACOM is a frozen 9-link reference list with no originals and does not
+qualify, so the U.S. desk has no qualifying family until USCC releases an
+explanation.
+
 ## Research-first governance reconciliation — 4 November 2026
 
 The [canonical source-use standard](../../CONTENT_AND_DATA_RIGHTS.md#7-research-first-source-use-standard)
@@ -892,7 +923,8 @@ The founder's 1 December message approved #909, Korea owner drafts within
 existing caps, validated footer extraction and stage-specific health
 reporting. It delegated internal engineering constraints. Decisions and
 merge SHAs are in `DECISION_LOG.md` (2026-12-01, "founder direction of
-1 December executed"). The current state by desk:
+1 December executed"). Current per-family state is in the sixteen-family
+table above; the notes below record what changed from 1 to 5 December.
 
 - **Korea.** Owner drafts run again.
   - Three live runs (46713789037, 46743082673 and 46746723186) delivered
@@ -913,12 +945,13 @@ merge SHAs are in `DECISION_LOG.md` (2026-12-01, "founder direction of
     analysis retry, then holds. A source whose model output fails is
     appended to `failed_attempts` in the receipt ledger and skipped for 24h,
     then 48h, doubling to at most 16 days, so it neither repays every run
-    nor blocks the queue. Rows are never reset. At 148 rows the run holds
+    nor blocks the queue. Rows are never reset. Above 148 rows the run holds
     before spending (`korea_english_owner_failure_ledger_full`). The
     owner-draft pre-spend readback alone re-reads a Pages lag at the newest
     earlier main commit with HEAD's exact registry; publication readbacks
     keep exact HEAD parity.
-  - DAPA engineering is merged but inert. Activation is a founder decision.
+  - DAPA: the founder approved staged activation on 5 December, subject to
+    verified provider terms, established rights and a clean private review.
 - **China.** From 2 December, stored bodies of `mod_china`, `pla_daily` and
   `xinhua_mil` rows are withheld from public pages (#1135). Cross-run stub
   duplicates are dequeued without deleting rows (#1137).
@@ -930,8 +963,9 @@ merge SHAs are in `DECISION_LOG.md` (2026-12-01, "founder direction of
   MPS and VPCP were stopped at collection, not processing. Public #1122 added
   `processing/claim_grounding.py` to the private collector's import closure,
   so the private pin-guard test failed, offline-contracts failed, and every
-  private-first collection was skipped. Private #61 extends the guard. Three recovery projections await founder release (#1130, private
-  #58). mps-vi:1792026540 is never released, under the owner decision of
+  private-first collection was skipped. Private #61 extends the guard. Of the three recovery projections in #1130, only mps-vi:1791960707
+  passed the 5 December source-to-claim reconciliation and is released;
+  1791803388 and 1791881212 stay held. mps-vi:1792026540 is never released, under the owner decision of
   3 November.
   - *5 December:* the private collector's static import closure is 44
     files, down from 121. `processing/vpcp_policy` now takes `BridgeError`

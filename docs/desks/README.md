@@ -23,13 +23,9 @@ restrictions and human editorial approvals remain authoritative in their scope.
 recognizes use-specific legal bases, including applicable exceptions, without
 a universal publisher-letter prerequisite. It does not itself activate any
 source or waive legitimate third-party, access, model-spending or public
-component controls. For MINDEF, the founder's 9 November standing-source-use
-decision now accepts eligible official-release custody, bounded external-model
-processing and independent factual explanation as implementation scope,
-**separate from** the 7 November standing-link rule. The old blanket MINDEF
-runtime collection/model/public-data stops are still installed and require
-their own qualified shared-desk replacement; historical raw-original/media
-exclusions and human-controlled publication authority remain.
+component controls. MINDEF's 9 November standing source-use decision runs
+through the shared Daily (`sg_mindef_releases`, recurring since 22 November);
+raw-original/media exclusions and human-controlled publication remain.
 
 **Adoption is not migration.** This documentation change does not consolidate
 the running code, qualify a revision, grant source rights, activate a collector,
