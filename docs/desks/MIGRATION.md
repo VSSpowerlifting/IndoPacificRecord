@@ -922,6 +922,16 @@ merge SHAs are in `DECISION_LOG.md` (2026-12-01, "founder direction of
   private-first collection was skipped. Private #61 extends the guard. Three recovery projections await founder release (#1130, private
   #58). mps-vi:1792026540 is never released, under the owner decision of
   3 November.
+  - *5 December:* the private collector's static import closure is 44
+    files, down from 121. `processing/vpcp_policy` now takes `BridgeError`
+    from the import-free `core/vietnam_bridge_errors`, not from the bridge,
+    which pulled in the Analyzer and every desk's processing. A public PR
+    that changes the closure now fails
+    `tests/test_vietnam_collector_closure.py` against
+    `tests/fixtures/vietnam_collector_import_closure.txt`. Any path it adds
+    needs private `COLLECTOR_PATHS` coverage merged first. The private test
+    also requires more than 40 files, so shrinking the closure further needs
+    that floor lowered privately first; the public test checks it too.
 - **Singapore and the U.S. Indo-Pacific Reference.** MINDEF and USCC run
   under `ipr-claims-v2`, which has no live outcome yet.
   - *5 December:* private MINDEF readings under `sg-analysis-v8` returned
