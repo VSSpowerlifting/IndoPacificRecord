@@ -84,21 +84,18 @@ def hold_code(c):
     return None
 
 
-class V9IsEmitted(unittest.TestCase):
-    def test_v9_is_emitted_and_every_earlier_version_stays_admissible(self):
-        self.assertEqual(prompts.CLAIMS_VERSION, V9)
-        self.assertEqual(prompts.CLAIMS_ANALYSIS_VERSION, "sg-analysis-v9")
+class V9StaysAdmissible(unittest.TestCase):
+    # sg-analysis-v10 (tests/test_singapore_claims_v10.py) is emitted now; it
+    # keeps every v9 rule below word for word, so these prompt checks still
+    # read the emitted prompt.
+    def test_v9_stays_admissible_after_v10(self):
         profile = profile_for_source(FAMILY)
         self.assertIs(profile.build_analysis_messages, prompts.claims_analysis_messages)
         self.assertTrue(profile.claims_contract)
-        self.assertEqual(d.emitted_prompt_version(FAMILY), V9)
-        admissible = tuple("sg-relevance-v2+sg-analysis-v%d" % n for n in range(2, 10))
-        self.assertEqual(SOURCES[FAMILY].prompt_versions, admissible)
-        self.assertEqual(d.allowed_prompt_versions(FAMILY), admissible)
-        # The verifier, record count and spending ceiling are not changed here.
+        self.assertIn(V9, SOURCES[FAMILY].prompt_versions)
+        self.assertIn(V9, d.allowed_prompt_versions(FAMILY))
+        self.assertNotEqual(d.emitted_prompt_version(FAMILY), V9)
         self.assertEqual(d.source_for(FAMILY).quality_version, "ipr-claims-v2")
-        policy = d.load_policy()["sources"][FAMILY]
-        self.assertEqual(policy["max_records_per_run"], 1)
 
     def test_v9_prompt_asks_for_three_or_four_candidates_and_states_the_checks(self):
         text = prompts.claims_analysis_messages(TITLE, BODY)[0]["content"]

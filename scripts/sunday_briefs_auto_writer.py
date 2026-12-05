@@ -663,15 +663,27 @@ def validate_manuscript(manuscript, chosen, *, supplemental=(), automatic_story_
     return manuscript
 
 
-def prepare_discovery(sidecar, chosen, extra, inventory):
-    """Shared metadata/context construction for the writer and no-model audit."""
+def prepare_discovery(sidecar, chosen, extra, inventory, source_coverage=()):
+    """Shared metadata/context construction for the writer and no-model audit.
+
+    ``source_coverage`` holds ``scripts.weekend_source_liveness.coverage_entries``:
+    one per-desk gap per deficient source, or a "liveness unknown" gap for every
+    desk, each with its fixed machine reason, so a stale, failed or unverified
+    source's empty week is never offered to the writer as a quiet one. Empty
+    leaves coverage unchanged.
+    """
     from core.brief_story_discovery import discovery_packet
     from core.desk_registry import load_registry
+    for entry in source_coverage:
+        if (not isinstance(entry, dict) or set(entry) != {"desk", "status", "reason"}
+                or not str(entry["status"]).startswith("source ")):
+            raise ValueError("source coverage entries come from weekend_source_liveness only")
     coverage = [{"desk": d.slug, "status": d.status,
                  "reason": "weekly corpus is not comprehensive source collection; "
                  "no research offered" if not any(e["desk"] == d.slug for e in extra)
                  else "typed private research only; verify originals"}
                 for d in load_registry()]
+    coverage.extend(dict(entry) for entry in source_coverage)
     continuity = []
     for path in sorted((Path(__file__).resolve().parents[1] / "briefs").glob("*.json")):
         brief = json.loads(path.read_text())
@@ -757,7 +769,9 @@ ARTICLE_RETRY = (
 def compose(sidecar, as_of, *, db=DB_PATH, client=None, supplemental=(),
             selected_theme=None, reviewed_synopses=None,
             automatic_story_selection=False, article_first=True,
-            saturday_provisional=False):
+            saturday_provisional=False, source_coverage=()):
+    if source_coverage and not automatic_story_selection:
+        raise ValueError("source-liveness gaps apply to automatic story discovery only")
     if saturday_provisional and not automatic_story_selection:
         raise ValueError("Saturday provisional draft uses ordinary automatic selection only")
     cutoff_statement(as_of, sidecar["week_ending"], saturday_provisional)
@@ -821,7 +835,8 @@ def compose(sidecar, as_of, *, db=DB_PATH, client=None, supplemental=(),
             raise ValueError("automatic discovery requires the complete Saturday window")
         from core.brief_story_discovery import NoQualifyingStory, receipt
         from core.brief_story_discovery import prompt_packet
-        discovery = prepare_discovery(sidecar, chosen, extra, inventory)
+        discovery = prepare_discovery(sidecar, chosen, extra, inventory,
+                                      source_coverage)
         if not chosen:
             raise NoQualifyingStory({**receipt(discovery), "candidates": [],
                 "selected_slug": None, "selection_rationale": "No eligible screened production full-text evidence in this weekly snapshot.",
@@ -991,6 +1006,10 @@ def compose(sidecar, as_of, *, db=DB_PATH, client=None, supplemental=(),
             "but leave all prose (including editorial_focus if present) empty and all citation arrays empty. "
             "This abstention instruction overrides manuscript length, focus and citation requirements. "
             "Explain important alternatives, missed baselines and coverage gaps in omission_rationale. "
+            + ("A coverage entry whose status begins 'source ' names a deficient source or unknown "
+               "source liveness: never describe its desk's week as quiet, routine or complete from "
+               "the absence of items, and name the gap in omission_rationale. "
+               if source_coverage else "")
             + ("Only after this provisional decision compose the selected article; its first block and "
                "the audit notes must cite selected supporting sources and only selected/counterevidence IDs. "
                "If abstaining, leave the article array empty and every other prose field an empty string. "

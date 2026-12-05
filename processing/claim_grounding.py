@@ -375,7 +375,8 @@ def claims_instructions(label, openers, categories, count=None):
 # us-uscc-analysis-v4). Each family adds its own name and status rules.
 # Changing any text here changes those prompts' bytes, so it needs a new prompt
 # version for each family that uses it (tests pin the prompt hashes).
-# Singapore sg-analysis-v9 keeps its own checklist text.
+# Singapore sg-analysis-v10 composes CHECK_ONE_DATE and CHECK_NUMBERS with
+# its own rules.
 CHECK_ONE_PASSAGE = (
     "One passage per claim: actor, action, object, date and every place, "
     "participant, quantity and short_names span cite the claim's "

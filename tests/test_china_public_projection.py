@@ -26,8 +26,8 @@ from core import china_public_projection as cpp                  # noqa: E402
 
 TRACKED_DB = REPO_ROOT / "pla_watch.db"
 
-AFTER = "2026-12-02 03:00:00"     # first stored after the cutover
-BEFORE = "2026-12-01 23:59:59"    # first stored before it
+AFTER = "2026-12-02 03:00:00"     # first stored after the #1135 cutover
+BEFORE = "2026-12-01 23:59:59"    # first stored before it (D7 extension)
 
 
 def _stored_bodies(db):
@@ -45,20 +45,19 @@ class NoticeRule(unittest.TestCase):
         self.assertEqual(set(cpp.RESTRICTED_FAMILIES),
                          {"mod_china", "pla_daily", "xinhua_mil"})
 
-    def test_cutover_boundary(self):
+    def test_every_stored_row_is_in_scope_whenever_it_was_stored(self):
+        """D7: rows stored before 2 December are withheld like newer ones."""
         for slug in cpp.RESTRICTED_FAMILIES:
-            with self.subTest(slug=slug):
-                self.assertIsNone(cpp.body_withheld_notice(slug, BEFORE))
-                self.assertTrue(cpp.body_withheld_notice(
-                    slug, cpp.BODY_WITHHELD_FROM_UTC))
-                self.assertTrue(cpp.body_withheld_notice(slug, AFTER))
-                self.assertTrue(cpp.body_withheld_notice(
-                    slug, "2026-12-02T00:00:00"))
-
-    def test_unreadable_first_stored_time_fails_closed(self):
-        for value in (None, "", "yesterday", "2026-13-45 99:99:99", 20261202):
-            with self.subTest(value=value):
-                self.assertTrue(cpp.body_withheld_notice("pla_daily", value))
+            for value in (BEFORE, "2026-05-08 06:00:00",
+                          cpp.NEW_ROWS_WITHHELD_FROM_UTC, AFTER,
+                          "2026-12-02T00:00:00", None, "", "yesterday",
+                          "2026-13-45 99:99:99", 20261202):
+                with self.subTest(slug=slug, value=value):
+                    self.assertEqual(cpp.body_withheld_notice(slug, value),
+                                     cpp.RESTRICTED_FAMILIES[slug])
+            with self.subTest(slug=slug, value="omitted"):
+                self.assertEqual(cpp.body_withheld_notice(slug),
+                                 cpp.RESTRICTED_FAMILIES[slug])
 
     def test_other_families_are_never_withheld(self):
         for slug in ("global_times_mil", "china_mil_online", "sg_mindef_releases",
@@ -67,11 +66,12 @@ class NoticeRule(unittest.TestCase):
                 with self.subTest(slug=slug, value=value):
                     self.assertIsNone(cpp.body_withheld_notice(slug, value))
 
-    def test_real_corpus_withholds_exactly_the_rows_stored_from_the_cutover(self):
-        """Rows stored before the cutover are untouched; none after it leaks.
+    def test_real_corpus_withholds_every_non_blank_restricted_body(self):
+        """Every restricted row with a stored body is withheld; no other is.
 
         Holds however the tracked database grows: it checks the loader's
-        decision for every stored row rather than a point-in-time maximum.
+        decision for every stored row rather than a point-in-time maximum,
+        and it covers the rows stored before 2 December (D7).
         """
         tmp = Path(tempfile.mkdtemp(prefix="china-cutover-"))
         copy = tmp / "db.sqlite"
@@ -81,7 +81,7 @@ class NoticeRule(unittest.TestCase):
             stored = _stored_bodies(copy)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-        checked = 0
+        checked = pre_cutover = 0
         for rec in corpus:
             expected = cpp.body_withheld_notice(rec["source_slug"],
                                                 rec.get("scraped_at"))
@@ -93,7 +93,10 @@ class NoticeRule(unittest.TestCase):
                              "record %s" % rec["id"])
             if expected:
                 self.assertIsNone(rec["text_original"])
+                if (rec.get("scraped_at") or "") < cpp.NEW_ROWS_WITHHELD_FROM_UTC:
+                    pre_cutover += 1
         self.assertGreater(checked, 1000)
+        self.assertGreater(pre_cutover, 1000)
 
 
 class RenderedSite(unittest.TestCase):
@@ -112,37 +115,40 @@ class RenderedSite(unittest.TestCase):
                 "JOIN sources s ON s.id = a.source_id WHERE s.slug = ? "
                 "ORDER BY a.id DESC LIMIT 1 OFFSET ?", (slug, offset)).fetchone()
 
+        # Each restricted family gets one planted row stored after the #1135
+        # cutover and one stored before it (D7). Both must be withheld.
         cls.withheld = {}
         for slug in sorted(cpp.RESTRICTED_FAMILIES):
-            rec_id, url, digest = latest(slug)
-            sentinel = "IPRSENTINELWITHHELD%s%d" % (slug.upper().replace("_", ""), rec_id)
-            con.execute("UPDATE articles SET text_original=?, scraped_at=? "
-                        "WHERE id=?", (sentinel + " body text.", AFTER, rec_id))
-            cls.withheld[slug] = (rec_id, url, digest, sentinel)
+            for offset, (when, stored_at) in enumerate(
+                    (("after", AFTER), ("before", BEFORE))):
+                rec_id, url, digest = latest(slug, offset)
+                sentinel = "IPRSENTINELWITHHELD%s%s%d" % (
+                    slug.upper().replace("_", ""), when.upper(), rec_id)
+                con.execute("UPDATE articles SET text_original=?, scraped_at=? "
+                            "WHERE id=?", (sentinel + " body text.", stored_at,
+                                           rec_id))
+                cls.withheld["%s_%s_cutover" % (slug, when)] = (
+                    rec_id, url, digest, sentinel)
 
+        # Unrestricted China families keep their body at both dates.
         cls.kept = {}
-        rec_id, url, digest = latest("pla_daily", offset=1)
-        sentinel = "IPRSENTINELKEPTPLADAILYBEFORE%d" % rec_id
-        con.execute("UPDATE articles SET text_original=?, scraped_at=? "
-                    "WHERE id=?", (sentinel + " body text.", BEFORE, rec_id))
-        cls.kept["pla_daily_before_cutover"] = (rec_id, sentinel)
-        rec_id, url, digest = latest("global_times_mil")
-        sentinel = "IPRSENTINELKEPTGLOBALTIMES%d" % rec_id
-        con.execute("UPDATE articles SET text_original=?, scraped_at=? "
-                    "WHERE id=?", (sentinel + " body text.", AFTER, rec_id))
-        cls.kept["global_times_after_cutover"] = (rec_id, sentinel)
-        rec_id, url, digest = latest("china_mil_online")
-        sentinel = "IPRSENTINELKEPTCMO%d" % rec_id
-        con.execute("UPDATE articles SET text_original=?, scraped_at=? "
-                    "WHERE id=?", (sentinel + " body text.", AFTER, rec_id))
-        cls.kept["china_mil_online_after_cutover"] = (rec_id, sentinel)
-        # A restricted-family capture stored after the cutover with an empty
+        for slug, tag in (("global_times_mil", "GLOBALTIMES"),
+                          ("china_mil_online", "CMO")):
+            for offset, (when, stored_at) in enumerate(
+                    (("after", AFTER), ("before", BEFORE))):
+                rec_id, url, digest = latest(slug, offset)
+                sentinel = "IPRSENTINELKEPT%s%s%d" % (tag, when.upper(), rec_id)
+                con.execute("UPDATE articles SET text_original=?, scraped_at=? "
+                            "WHERE id=?", (sentinel + " body text.", stored_at,
+                                           rec_id))
+                cls.kept["%s_%s_cutover" % (slug, when)] = (rec_id, sentinel)
+        # A restricted-family capture stored before the cutover with an empty
         # body: nothing to withhold, so it must stay a disclosed, counted
         # empty capture rather than read as a publisher hold.
-        rec_id, url, digest = latest("mod_china", offset=1)
+        rec_id, url, digest = latest("mod_china", offset=2)
         con.execute("UPDATE articles SET text_original='', scraped_at=? "
-                    "WHERE id=?", (AFTER, rec_id))
-        cls.blank_after_cutover = rec_id
+                    "WHERE id=?", (BEFORE, rec_id))
+        cls.blank_restricted = rec_id
         con.commit()
         con.close()
 
@@ -171,8 +177,9 @@ class RenderedSite(unittest.TestCase):
                 self.assertEqual(hits, [])
 
     def test_withheld_record_page_keeps_its_url_link_and_notice(self):
-        for slug, (rec_id, url, _, _) in self.withheld.items():
-            with self.subTest(slug=slug):
+        for label, (rec_id, url, _, _) in self.withheld.items():
+            slug = label.rsplit("_", 2)[0]
+            with self.subTest(label=label):
                 html = self.page(rec_id)
                 self.assertIn("data-china-text-withheld", html)
                 self.assertIn(cpp.RESTRICTED_FAMILIES[slug].split("'")[0][:40],
@@ -184,8 +191,8 @@ class RenderedSite(unittest.TestCase):
                 self.assertNotIn("Stored source text", html)
                 self.assertNotIn('class="original-text"', html)
 
-    def test_blank_post_cutover_capture_stays_a_disclosed_empty_capture(self):
-        rec_id = self.blank_after_cutover
+    def test_blank_restricted_capture_stays_a_disclosed_empty_capture(self):
+        rec_id = self.blank_restricted
         rec = next(r for r in self.data["corpus"] if r["id"] == rec_id)
         self.assertIsNone(rec.get("china_text_withheld"))
         self.assertFalse(rec["has_text"])
