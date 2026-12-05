@@ -368,9 +368,7 @@ class PublisherNameTokens(unittest.TestCase):
         self.assertIsNone(self.code(
             "The USCC said the U.S.-China Economic and Security Review Commission met "
             "officials in Sample City.", evidence, USCC))
-        self.assertEqual(d.publisher_name_parts(SOURCES[USCC].publisher),
-                         ({"Economic", "and", "Security", "Review", "Commission"},
-                          ("U.S.-China",)))
+        self.assertEqual(d.publisher_compounds(SOURCES[USCC].publisher), ("U.S.-China",))
 
     def test_its_pieces_are_not_exempt_on_their_own(self):
         evidence = "The Commission met officials in Sample City."
@@ -384,20 +382,20 @@ class PublisherNameTokens(unittest.TestCase):
         self.assertIsNone(self.code("The USCC said China met officials.",
                                     "China met officials.", USCC))
 
-    def test_a_publisher_word_with_trailing_punctuation_is_exempt_as_that_word(self):
+    def test_a_publisher_word_with_trailing_punctuation_is_unchanged(self):
+        # "Defence," was never exempt as "Defence"; that is not widened here.
         sg = "sg_mindef_releases"
-        self.assertEqual(d.publisher_name_parts(SOURCES[sg].publisher),
-                         ({"Ministry", "of", "Defence", "Singapore"}, ()))
-        self.assertIsNone(self.code("MINDEF said the Ministry of Defence, Singapore hosted it.",
-                                    "The ministry hosted it.", sg))
-        self.assertEqual(self.code("MINDEF said the Examplestan Defence Minister hosted it.",
+        self.assertEqual(d.publisher_compounds(SOURCES[sg].publisher), ())
+        self.assertEqual(self.code("MINDEF said the Ministry of Defence, Singapore hosted it.",
                                    "The ministry hosted it.", sg),
                          "daily_name_or_office_unsupported")
+        self.assertIsNone(self.code("MINDEF said the Ministry of Defence hosted it.",
+                                    "The Ministry of Defence hosted it.", sg))
 
-    def test_simple_publishers_are_unchanged(self):
-        for family in ("ph_afp_articles", "jp_jcg_press_en", "id_kemhan_news"):
-            publisher = SOURCES[family].publisher
-            self.assertEqual(d.publisher_name_parts(publisher), (set(publisher.split()), ()))
+    def test_other_publishers_have_no_compound_parts(self):
+        for family, daily in SOURCES.items():
+            if family != USCC:
+                self.assertEqual(d.publisher_compounds(daily.publisher), (), family)
 
 
 if __name__ == "__main__":

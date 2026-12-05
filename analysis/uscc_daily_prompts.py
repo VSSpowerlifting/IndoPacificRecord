@@ -139,11 +139,11 @@ def analysis_messages(title, body):
 # contract, the USCC rules and every deterministic check unchanged. The live
 # v3 reading returned only the minimum two candidates and both held: C1 on the
 # status verb (daily_claim_status_unsupported) and C2 on a run of 12 copied
-# source words (daily_original_excerpt_prohibited). Commission releases often
-# state an action with a bare present-tense verb (departs, returns), which
-# supports no status, and the Commission's full name alone is 8 of the 12
-# words. As MINDEF sg-analysis-v9 does, v4 asks for three or four candidates
-# and restates the verifier's rules as a checklist. VERSION and
+# source words (daily_original_excerpt_prohibited). Both queued Commission
+# releases are named by a bare present-tense verb (departs, returns in their
+# URLs), which supports no status, and the Commission's full name alone is 8
+# of the 12 words. As MINDEF sg-analysis-v9 does, v4 asks for three or four
+# candidates and restates the verifier's rules as a checklist. VERSION and
 # analysis_messages above stay the v2 builder, kept for rollback; v1-v3
 # outputs stay admissible.
 CLAIMS_VERSION = "us-uscc-relevance-v1+us-uscc-analysis-v4"
