@@ -2000,10 +2000,15 @@ if __name__ == "__main__":
         if not args.private_daily_state or not args.private_daily_out:
             parser.error("private Daily requires state and output paths")
         from processing.daily_runner import private_run
+        from processing.spend_aggregates import from_environ
+        # Aggregate spend (DECISION_LOG 2026-12-05): ledger path and trigger
+        # come from the environment, so old and new private workflows both parse.
+        spend_ledger, run_context = from_environ(os.environ)
         print(json.dumps(private_run(args.private_daily_source, public_db=DB_PATH,
             state_path=args.private_daily_state, out_dir=args.private_daily_out,
             no_analysis=args.no_analysis or args.dry_run,
-            source_identity=args.private_daily_source_identity, no_release=args.private_daily_no_release)))
+            source_identity=args.private_daily_source_identity, no_release=args.private_daily_no_release,
+            spend_ledger=spend_ledger, run_context=run_context)))
         sys.exit(0)
 
     target   = args.date or date.today()

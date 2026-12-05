@@ -46,6 +46,12 @@ the allocation and per-run limits by reviewed PR within the aggregates. The
 configured per-run caps (`max_estimated_cost_usd_per_run`, VPCP's run/day/month
 caps) and the private cost receipts remain the enforcement; no code yet sums
 the aggregates, so they are reconciled from per-run receipts.
+*Implementation:* `config/spend_aggregates.json` now records this table and the
+baseline, and `processing/spend_aggregates.py` refuses a paid shared Daily run,
+before any model call, when its row or aggregate cannot cover the run's per-run
+cap. It records each such run in an append-only private ledger, and
+`scripts/spend_aggregate_report.py` reports spend read-only. Vietnam MPS/VPCP and
+dispatched public `daily_update` runs are reported, not ledger-enforced.
 
 | Use | One-time | Monthly | Basis |
 |---|---|---|---|
