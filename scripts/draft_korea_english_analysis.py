@@ -71,10 +71,8 @@ NUMERIC_RULE = "kr-numeric-line-verbatim/1"
 # Oversized originals only: a byte-identical repeat of an earlier body line
 # (repeated table headers and labels) reuses that line's model translation.
 REPEAT_RULE = "kr-repeated-line-reuse/1"
-# The analysis call still receives every body line (with its hash and
-# English), so Python-filled lines are not free input. Bound the body so
-# the analysis input stays a small multiple of a within-bound source's.
-MAX_BODY_LINES = 8 * MAX_PARA
+# The analysis call still receives every body line with its hash, so
+# Python-filled lines are not free input: see MAX_ANALYSIS_SOURCE_BYTES.
 # Fixed, non-model English for publisher contact-block lines that were
 # excluded from the model input (oversized originals only; see model_input).
 FOOTER_TEXT_EN = ("Publisher contact details (Korean original retained; "
@@ -173,7 +171,7 @@ def model_input(source):
         need(footer and starts == list(range(starts[0],
                                               starts[0] + len(footer))),
              "korea_model_input_over_bounded_budget")
-    need(1 <= len(body) <= MAX_BODY_LINES
+    need(1 <= len(body)
          and [line for _, line in sorted(body + footer)] == ko
          and len(translation_plan(body)[0]) <= MAX_TRANSLATION_CHUNKS,
          "korea_model_input_over_bounded_budget")
@@ -182,6 +180,9 @@ def model_input(source):
                              indices=[index for index, _ in body])
     except KoreaEnglishHold:
         raise KoreaEnglishHold("korea_model_input_over_bounded_budget") from None
+    need(len(body) <= MAX_PARA
+         or analysis_source_bytes(body) <= MAX_ANALYSIS_SOURCE_BYTES,
+         "korea_model_input_over_bounded_budget")
     return ko, body, footer, rule
 
 
@@ -299,6 +300,39 @@ def source_quote_catalog(paragraphs, indices=None):
     need(bool(catalog) and len(catalog) <= 150,
          "korea_machine_quote_catalog_unavailable")
     return catalog
+
+
+def analysis_source_bytes(body):
+    """Pre-spend size of the source part of the analysis input (UTF-8).
+
+    This is the Korean body with per-line hashes, the quote catalogue and
+    the per-line index/hash frame of the machine translation, i.e. all of
+    the analysis prompt that is known before any call (only the English
+    text itself is not).
+    """
+    numbered = [{"index": i, "original_sha256": digest(s.encode("utf-8")),
+                 "text_ko": s} for i, s in body]
+    catalog = source_quote_catalog([s for _, s in body],
+                                   indices=[i for i, _ in body])
+    frame = [{"index": n["index"], "original_sha256": n["original_sha256"],
+              "text_en": ""} for n in numbered]
+    return len(json.dumps({"korean_source": numbered,
+                           "source_quote_catalog": catalog,
+                           "machine_translation": frame},
+                          ensure_ascii=False,
+                          separators=(",", ":")).encode("utf-8"))
+
+
+# A chunked source makes ANALYSIS_ATTEMPTS analysis calls where RUN_SOURCES
+# within-bound sources could already make RUN_SOURCES * ANALYSIS_ATTEMPTS.
+# Its pre-spend analysis input is bounded by RUN_SOURCES times that of one
+# admissible within-bound source: MAX_PARA lines filling MAX_TEXT (each
+# line long enough for two catalogue quotes). Any admissible source is at
+# most the old per-source maximum, so a run's analysis input never exceeds
+# what RUN_SOURCES within-bound sources could already send.
+MAX_ANALYSIS_SOURCE_BYTES = RUN_SOURCES * analysis_source_bytes(
+    list(enumerate(["a" * ((MAX_TEXT - MAX_PARA + 1) // MAX_PARA)] * MAX_PARA,
+                   1)))
 
 
 def resolve_quote_selections(notes, catalog):

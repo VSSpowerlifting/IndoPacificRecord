@@ -210,11 +210,22 @@ class RealCorpusTests(unittest.TestCase):
             text = "\n".join(["국방부는 시험 문단을 공개했다고 밝혔다."]
                              + ["%d.5" % i for i in range(numeric)])
             return {"text_original": text}
-        limit = draft.MAX_BODY_LINES
-        self.assertEqual(limit, 400)
-        self.assertEqual(draft.translation_call_count(row(limit - 1)), 1)
+        # RUN_SOURCES x a 50-line, MAX_TEXT within-bound source.
+        limit = draft.MAX_ANALYSIS_SOURCE_BYTES
+        self.assertEqual(limit, 97264)
+        # 200 numeric lines fit (one call); 1500 exceed the bound and hold
+        # although they still need only one translation call.
+        _, body, _, _ = draft.model_input(row(200))
+        self.assertLessEqual(draft.analysis_source_bytes(body), limit)
+        self.assertEqual(draft.translation_call_count(row(200)), 1)
+        self.assertLessEqual(len(row(1500)["text_original"].encode()),
+                             draft.MAX_TEXT)
         with self.assertRaisesRegex(KoreaEnglishHold, BUDGET):
-            draft.model_input(row(limit))
+            draft.model_input(row(1500))
+        # The real chunked sources sit inside the derived bound.
+        for number in CHUNKED:
+            _, body, _, _ = draft.model_input(self.rows[number])
+            self.assertLessEqual(draft.analysis_source_bytes(body), limit)
 
     def test_within_bound_originals_send_byte_identical_model_payloads(self):
         checked = 0
