@@ -915,8 +915,11 @@ merge SHAs are in `DECISION_LOG.md` (2026-12-01, "founder direction of
   links-only. A human-attested terms capture, an MSIP label allowlist and
   first activation are founder decisions.
 - **Vietnam.** VPCP's pending-phrasing allow-list (#1133) follows the
-  held-content clause. The MPS gap is a processing gap; see the correction
-  above. Three recovery projections await founder release (#1130, private
+  held-content clause. *Corrected 5 December:* from 2 to 5 December both
+  MPS and VPCP were stopped at collection, not processing. Public #1122 added
+  `processing/claim_grounding.py` to the private collector's import closure,
+  so the private pin-guard test failed, offline-contracts failed, and every
+  private-first collection was skipped. Private #61 extends the guard. Three recovery projections await founder release (#1130, private
   #58). mps-vi:1792026540 is never released, under the owner decision of
   3 November.
 - **Singapore and the U.S. Indo-Pacific Reference.** MINDEF and USCC run
@@ -945,3 +948,30 @@ merge SHAs are in `DECISION_LOG.md` (2026-12-01, "founder direction of
 Open founder decisions are consolidated in #673. Engineering's next
 reliability task is the attested Pages writer and parity witness (#1068,
 #725 and #740, for #346).
+
+### Python 3.13 runtime and 5 December Daily
+
+- **Runtime.** #943 moved CI and the Daily to Python 3.13 (merge
+  `5cb275d11b`). It also fixed the `UNHEALTHY[stage]` test regex that had
+  failed every Daily on 3 and 4 December. Daily 47551096529 (dispatched
+  manually) published 2026-12-05, deployed Pages and reconciled Japan and
+  Vietnam on 3.13. The live index reads "Last full update 2026-12-05". The
+  Health gate failed only on the stale Vietnam MPS handoff; it notifies and
+  does not block publishing. The private repo's workflows still pin 3.9.
+- **Merged on 5 December.**
+  - #1149: Singapore `sg-analysis-v9`.
+  - #1148: Korea chunked translation.
+  - #1147: a failed claims call is now recorded as
+    `daily_claims_analysis_failed`.
+  - Private #61: the Vietnam pin-guard closure.
+- **Open defects found on 5 December.**
+  - The USCC and Treasury official-metadata admissions fail inside the Daily
+    with `OperationalError`. They succeed in a fresh process, so the cause is
+    a SQLite connection or lock in the same process.
+  - Global Times is stale. Its private cutover gate holds on an
+    unauthenticated API read that it never retries.
+  - The weekend Brief trigger refuses any scheduled Daily whose conclusion is
+    not `success`. A Health-gate notification therefore blocks weekly Brief
+    work.
+  - Wave-2 PRs address each of these.
+
