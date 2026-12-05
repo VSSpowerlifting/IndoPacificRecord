@@ -715,6 +715,45 @@ def assess(slug: str, total: int, last_seen: Optional[str], today: date,
     return Verdict(state, days, detail)
 
 
+@dataclass(frozen=True)
+class Finding:
+    """One active source's verdict, exactly as `main` judges it."""
+    slug: str
+    name: str
+    total: int
+    last_seen: Optional[str]
+    verdict: Verdict
+    #: The source's governed run history (``NO_GOVERNED_RUNS`` when the
+    #: database has no run tables or no run for it). Read-only context for
+    #: the weekend disclosure; ``assess`` already judged it.
+    runs: Optional[GovernedRuns] = None
+
+
+def evaluate(db_path: Path, today: date, max_silent: int = 7):
+    """Judge every active source as of `today`: ``(findings, acceptance_problem)``.
+
+    The single implementation behind `main` (the Daily's Health gate) and the
+    weekend Brief's source-liveness disclosure, so the two can never disagree
+    about a source. Offline: a scratch read of the database plus the tracked
+    registry and acceptances; no network and no model.
+    """
+    expected = expectations()
+    runs = governed_runs(db_path)
+    accepted, acceptance_problem = load_acceptances()
+    found = []
+    for slug, name, total, last_seen in rows(db_path, today):
+        history = None if runs is None else runs.get(slug, NO_GOVERNED_RUNS)
+        verdict = assess(
+            slug, total, last_seen, today, max_silent,
+            expected.get(slug, UNDECLARED),
+            runs=history,
+            acceptance=accepted.get(slug),
+        )
+        found.append(Finding(slug, name, total, last_seen, verdict,
+                             history if history is not None else NO_GOVERNED_RUNS))
+    return found, acceptance_problem
+
+
 def emit_github(unhealthy: list, lines: list[str], paused: list = (),
                 notices: list = ()) -> None:
     """Annotate the Actions run and write a step summary, when running in CI.
@@ -766,21 +805,14 @@ def main() -> int:
     if not args.db.exists():
         sys.exit(f"ERROR: database not found: {args.db}")
 
-    expected = expectations()
-    runs = governed_runs(args.db)
-    accepted, acceptance_problem = load_acceptances()
+    found, acceptance_problem = evaluate(args.db, args.today, args.max_silent_days)
     unhealthy: list = []
     paused: list[tuple[str, str]] = []
     notices: list = []
     lines: list[str] = []
 
-    for slug, name, total, last_seen in rows(args.db, args.today):
-        verdict = assess(
-            slug, total, last_seen, args.today, args.max_silent_days,
-            expected.get(slug, UNDECLARED),
-            runs=None if runs is None else runs.get(slug, NO_GOVERNED_RUNS),
-            acceptance=accepted.get(slug),
-        )
+    for finding in found:
+        name, total, verdict = finding.name, finding.total, finding.verdict
         lines.append(f"{verdict.label:<10} {name:<28} {total:>5} article(s)  {verdict.detail}")
         if verdict.state == "UNHEALTHY":
             unhealthy.append((name, verdict.detail, verdict.failure_class))
