@@ -147,9 +147,12 @@ jobs:
           set -euo pipefail
           python -m scripts.verify_korea_original_deployed_readback \
             --main-checkout . --pages-checkout "$RUNNER_TEMP/korea-owner-draft-pages" \
-            --require-https-readback --attempts 8
+            --require-https-readback --attempts 8 --pinned-main-history 30
           # A green upstream job is insufficient; original source bytes,
           # main/gh-pages parity and live HTTP must all be proved again.
+          # A merge that re-renders output/ on main is not on Pages until the
+          # next deploy; that lag is re-read at the newest earlier main commit
+          # with HEAD's exact Korea source registry (full checkout above).
           git diff --exit-code -- pla_watch.db output/ \
             research/korea_published_original_texts.json \
             research/korea_published_original_texts
