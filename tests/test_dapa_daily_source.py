@@ -31,9 +31,10 @@ def sha(text):
 
 def policy(enabled=True):
     p = d.load_policy()
-    if enabled:
-        p["sources"][FAMILY].update(private_model_processing=True, public_machine_explanation=True,
-                                    unattended_release=True, owner_decision="synthetic test policy only")
+    # Synthetic: every flag on, or every flag off (the pre-stage-1 withholding
+    # policy). The committed policy is tested on its own.
+    p["sources"][FAMILY].update(private_model_processing=enabled, public_machine_explanation=enabled,
+                                unattended_release=enabled, owner_decision="synthetic test policy only")
     return p
 
 
@@ -167,9 +168,17 @@ class DapaSwitchCadenceAndWorkflow(unittest.TestCase):
         import os
         import pipeline
         committed = d.load_policy()["sources"][FAMILY]
-        for flag in ("private_model_processing", "public_machine_explanation",
-                     "unattended_release"):
+        # Stage 1 (2026-12-05 founder directive): private model processing
+        # only. Public explanation and unattended release stay off, and the
+        # per-run bounds are the approved ones.
+        self.assertIs(committed["private_model_processing"], True)
+        for flag in ("public_machine_explanation", "unattended_release"):
             self.assertIs(committed[flag], False)
+        self.assertEqual((committed["max_records_per_run"], committed["max_input_characters"],
+                          committed["max_estimated_cost_usd_per_run"]), (1, 16000, 0.35))
+        self.assertEqual(committed["excluded_source_identities"],
+                         ["korea-dapa-policy:156787071"])
+        self.assertIn("2026-12-05 founder directive: DAPA stage 1", committed["owner_decision"])
         with patch.dict(os.environ, {"IPR_PRIVATE_DAILY_ENABLED": "true",
                                      "KR_DAPA_EXPLANATIONS_ENABLED": "true"}):
             self.assertEqual(pipeline._daily_admission(FAMILY).inactive_reason(),
@@ -216,7 +225,7 @@ class DapaSwitchCadenceAndWorkflow(unittest.TestCase):
 
 
 class DapaLifecycle(unittest.TestCase):
-    def test_committed_policy_holds_before_any_analyzer(self):
+    def test_withheld_policy_holds_before_any_analyzer(self):
         factory = Mock()
         state, _ = d.process([record()], {}, family=FAMILY, policy=policy(False),
                              analyzer_factory=factory)
@@ -224,6 +233,15 @@ class DapaLifecycle(unittest.TestCase):
         factory.assert_not_called()
         with self.assertRaises(d.IntakeHold):
             d.sign_outputs(state, family=FAMILY, policy=policy(False), key="k" * 40)
+
+    def test_committed_stage1_policy_never_signs_a_public_envelope(self):
+        # Stage 1 permits private processing only: whatever the queue holds,
+        # the signer refuses while public explanation and release are off.
+        committed = d.load_policy()
+        state = {FAMILY + ":" + IDENT: {"version": "v" * 64, "attempts": 1, "status": "held",
+                                        "reason": "model_rights_held"}}
+        with self.assertRaises(d.IntakeHold):
+            d.sign_outputs(state, family=FAMILY, policy=committed, key="k" * 40)
 
     def test_held_candidate_and_excluded_identity_never_reach_model(self):
         factory = Mock()
