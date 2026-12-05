@@ -78,8 +78,8 @@ ACCEPTANCE_PROBLEMS = (
 LATEST_RUN_FAILED = "LATEST_RUN_FAILED"
 _STATES = ("UNHEALTHY", "ACCEPTED_ACCESS_GAP", "PAUSED", "INERT", "QUIET_VERIFIED",
            LATEST_RUN_FAILED)
-#: States that explain a red Health gate (a source finding or a failed run).
-_EXPLAINS_RED = ("UNHEALTHY", LATEST_RUN_FAILED)
+#: The governed status a missing shared-output envelope records (pipeline.py).
+_FETCH_FAILURE = "fetch_failure"
 
 _SLUG = re.compile(r"[a-z0-9_]{1,80}\Z")
 _DESK = re.compile(r"[a-z0-9-]{1,40}\Z")
@@ -312,18 +312,41 @@ def _validated(payload, as_of):
             "acceptance_problem": payload["acceptance_problem"], "gaps": out}
 
 
-def unknown_code(liveness, daily_outcome):
+def shared_fetch_slugs():
+    """Source slugs whose envelope the Daily's shared-output fetch delivers.
+
+    A failed fetch of one of these is counted by the Health gate; a failed
+    run of any other source inside its threshold never turns the gate red.
+    """
+    from core.collection.global_times_handoff import SOURCE_SLUG as GLOBAL_TIMES
+    from core.daily_sources import SOURCES
+    return frozenset(SOURCES) | {GLOBAL_TIMES}
+
+
+def explains_red(entry, fetched):
+    """True when this finding alone would turn the Daily's Health gate red."""
+    return entry["state"] == "UNHEALTHY" or (
+        entry["state"] == LATEST_RUN_FAILED
+        and entry["latest_failed_status"] == _FETCH_FAILURE
+        and entry["slug"] in fetched)
+
+
+def unknown_code(liveness, daily_outcome, *, fetched=None):
     """Why completeness cannot be established, or None when it was determined.
 
-    A red Health gate with no UNHEALTHY source and no failed latest run has a
-    cause this check does not reconstruct (for example a checker error, or a
-    threshold judged on a different calendar day), so it is unknown too.
+    A red Health gate with no UNHEALTHY source and no failed shared-output
+    fetch has a cause this check does not reconstruct (for example a checker
+    error, a links-file fetch, or a threshold judged on a different calendar
+    day), so it is unknown too. An unrelated failed run (say a scraper's
+    adapter_error inside its threshold) cannot have caused the red and never
+    explains it away.
     """
     if liveness["status"] != "determined":
         return liveness["unknown_code"]
-    if daily_outcome == "health_gate_only" and not any(
-            e["state"] in _EXPLAINS_RED for e in liveness["gaps"]):
-        return "health_gate_unexplained"
+    if daily_outcome == "health_gate_only":
+        fetched = shared_fetch_slugs() if fetched is None else fetched
+        if not any(explains_red(e, fetched) for e in liveness["gaps"]):
+            return "health_gate_unexplained"
     return None
 
 

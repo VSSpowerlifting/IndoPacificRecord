@@ -208,6 +208,28 @@ class UnknownLiveness(unittest.TestCase):
                 self.assertIsNone(wsl.unknown_code(liveness([HEALTHY, explaining]),
                                                    "health_gate_only"))
 
+    def test_unrelated_failed_run_never_explains_a_red_health_gate(self):
+        # A scraper's adapter_error inside its threshold, or a fetch failure of
+        # a source the shared-output step does not deliver, cannot turn the
+        # Health gate red: the red stays unexplained, so every desk is UNKNOWN.
+        for slug, status in (("uscc_press_official_metadata", "adapter_error"),
+                             ("vn_vpcp_official_documents_vi", "fetch_failure"),
+                             ("ph_afp_articles", "adapter_error")):
+            with self.subTest(slug=slug, status=status):
+                other = finding(slug, "Other", "HEALTHY", runs=GovernedRuns(
+                    last_healthy="2026-10-09", collected=True, latest_date=SAT,
+                    latest_status=status, latest_failure=True))
+                live = liveness([HEALTHY, other])
+                self.assertEqual(live["gaps"][0]["state"], "LATEST_RUN_FAILED")
+                self.assertEqual(wsl.unknown_code(live, "health_gate_only"),
+                                 "health_gate_unexplained")
+                entries = wsl.coverage_entries(live, daily_outcome="health_gate_only",
+                                               desks=ALL_DESKS)
+                self.assertEqual({e["desk"] for e in entries
+                                  if e["status"] == "source liveness_unknown"}, set(ALL_DESKS))
+        self.assertIn("global_times_mil", wsl.shared_fetch_slugs())
+        self.assertIn("ph_afp_articles", wsl.shared_fetch_slugs())
+
     def test_all_healthy_green_adds_nothing(self):
         self.assertEqual(wsl.coverage_entries(liveness([HEALTHY]), daily_outcome="green",
                                               desks=ALL_DESKS), [])
