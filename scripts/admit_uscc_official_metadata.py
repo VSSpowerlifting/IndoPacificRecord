@@ -9,6 +9,7 @@ import json
 import re
 import sqlite3
 import subprocess
+from contextlib import closing
 from pathlib import Path
 from core.uscc_official_metadata import admit, USCCAdmissionHold
 
@@ -23,8 +24,12 @@ def run(source_checkout, production_db):
     paths = sorted(observation_dir.glob("*.json"))
     if not paths or len(paths) > 5000:
         raise USCCAdmissionHold("missing_or_excessive_source_history")
-    with sqlite3.connect(str(production_db)) as con:
-        con.execute("PRAGMA journal_mode=DELETE")
+    # Daily calls this inside pipeline.py, where other connections to the
+    # same WAL database may still be open. The database keeps its own journal
+    # mode (switching WAL to DELETE fails at once while any other connection
+    # is open), and the connection is closed on exit rather than left for
+    # garbage collection. The busy timeout covers a competing writer only.
+    with closing(sqlite3.connect(str(production_db), timeout=30)) as con, con:
         con.execute("BEGIN IMMEDIATE")
         newly = 0
         for path in paths:
