@@ -3,6 +3,7 @@
 All PDFs are SYNTHETIC, built in memory; every label GUID and name is invented.
 """
 import io
+import unittest
 from unittest.mock import patch
 
 from pypdf import PdfWriter
@@ -36,18 +37,6 @@ def labelled(guid=GUID, name=NAME):
             prefix + "SiteId": "synthetic-site"}
 
 
-def test_allowlist_is_empty_until_founder_decision():
-    assert screen.MSIP_LABEL_ALLOWLIST == {}
-
-
-def test_unlabelled_pdf_gets_no_msip_hold():
-    assert screen.msip_hold(pdf({"/Title": "synthetic"})) is None
-
-
-def test_any_label_holds_while_allowlist_is_empty():
-    assert screen.msip_hold(pdf(labelled())) == "japan_mod_msip_label_not_allowlisted"
-
-
 def xmp_element(name=NAME):
     return (b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><pdfx:MSIP_Label_' + GUID.encode()
             + b'_Name>' + name.encode() + b'</pdfx:MSIP_Label_' + GUID.encode()
@@ -59,52 +48,69 @@ def xmp_attribute(name=NAME):
             + name.encode() + b'"/>')
 
 
-def test_xmp_only_label_holds():
-    assert screen.msip_hold(pdf(xmp=xmp_element())) == \
-        "japan_mod_msip_label_not_allowlisted"
+class JapanModMsipScreenTests(unittest.TestCase):
+    def test_allowlist_is_empty_until_founder_decision(self):
+        self.assertEqual(screen.MSIP_LABEL_ALLOWLIST, {})
+
+    def test_unlabelled_pdf_gets_no_msip_hold(self):
+        self.assertIsNone(screen.msip_hold(pdf({"/Title": "synthetic"})))
+
+    def test_any_label_holds_while_allowlist_is_empty(self):
+        self.assertEqual(screen.msip_hold(pdf(labelled())),
+                         "japan_mod_msip_label_not_allowlisted")
+
+    def test_xmp_only_label_holds(self):
+        self.assertEqual(screen.msip_hold(pdf(xmp=xmp_element())),
+                         "japan_mod_msip_label_not_allowlisted")
+
+    def test_allowlisted_label_in_xmp_reads_its_name_not_the_closing_tag(self):
+        with patch.dict(screen.MSIP_LABEL_ALLOWLIST, {GUID: NAME}):
+            self.assertIsNone(screen.msip_hold(pdf(xmp=xmp_element())))
+            self.assertIsNone(screen.msip_hold(pdf(xmp=xmp_attribute())))
+            self.assertIsNone(screen.msip_hold(pdf(labelled(), xmp=xmp_element())))
+            self.assertEqual(
+                screen.msip_hold(pdf(labelled(), xmp=xmp_element("Other"))),
+                "japan_mod_msip_label_name_mismatch")
+            self.assertEqual(
+                screen.msip_hold(pdf(xmp=xmp_element(""))),
+                "japan_mod_msip_label_name_mismatch")
+
+    def test_allowlisted_label_with_exact_name_passes_mechanics_only(self):
+        with patch.dict(screen.MSIP_LABEL_ALLOWLIST, {GUID: NAME}):
+            self.assertIsNone(screen.msip_hold(pdf(labelled())))
+            self.assertEqual(screen.msip_hold(pdf(labelled(name="Other"))),
+                             "japan_mod_msip_label_name_mismatch")
+            nameless = {k: v for k, v in labelled().items()
+                        if not k.endswith("_Name")}
+            self.assertEqual(screen.msip_hold(pdf(nameless)),
+                             "japan_mod_msip_label_name_unresolved")
+            second = {**labelled(),
+                      **labelled(guid="99999999-1111-2222-3333-444444444444")}
+            self.assertEqual(screen.msip_hold(pdf(second)),
+                             "japan_mod_msip_label_not_allowlisted")
+
+    def test_unrecognized_msip_key_holds(self):
+        self.assertEqual(screen.msip_hold(pdf({"/MSIP_Something": "x"})),
+                         "japan_mod_msip_metadata_unrecognized")
+
+    def test_unreadable_pdf_holds(self):
+        self.assertEqual(
+            screen.msip_hold(b"%PDF-1.7 not really a pdf MSIP_Label_"),
+            "japan_mod_msip_metadata_unreadable")
+        self.assertEqual(screen.msip_hold(b""), "japan_mod_msip_pdf_bytes_invalid")
+        self.assertEqual(screen.msip_hold("text"), "japan_mod_msip_pdf_bytes_invalid")
+
+    def test_hold_codes_never_carry_label_values(self):
+        code = screen.msip_hold(pdf(labelled()))
+        self.assertNotIn(GUID, code)
+        self.assertNotIn(NAME, code)
+
+    def test_result_is_a_code_or_none_never_an_exception_receipt(self):
+        for raw in (pdf(), pdf(labelled())):
+            with self.subTest(raw_length=len(raw)):
+                result = screen.msip_hold(raw)
+                self.assertTrue(result is None or type(result) is str)
 
 
-def test_allowlisted_label_in_xmp_reads_its_name_not_the_closing_tag():
-    with patch.dict(screen.MSIP_LABEL_ALLOWLIST, {GUID: NAME}):
-        assert screen.msip_hold(pdf(xmp=xmp_element())) is None
-        assert screen.msip_hold(pdf(xmp=xmp_attribute())) is None
-        assert screen.msip_hold(pdf(labelled(), xmp=xmp_element())) is None
-        assert screen.msip_hold(pdf(labelled(), xmp=xmp_element("Other"))) == \
-            "japan_mod_msip_label_name_mismatch"
-        assert screen.msip_hold(pdf(xmp=xmp_element(""))) == \
-            "japan_mod_msip_label_name_mismatch"
-
-
-def test_allowlisted_label_with_exact_name_passes_mechanics_only():
-    with patch.dict(screen.MSIP_LABEL_ALLOWLIST, {GUID: NAME}):
-        assert screen.msip_hold(pdf(labelled())) is None
-        assert screen.msip_hold(pdf(labelled(name="Other"))) == \
-            "japan_mod_msip_label_name_mismatch"
-        nameless = {k: v for k, v in labelled().items() if not k.endswith("_Name")}
-        assert screen.msip_hold(pdf(nameless)) == \
-            "japan_mod_msip_label_name_unresolved"
-        second = {**labelled(), **labelled(guid="99999999-1111-2222-3333-444444444444")}
-        assert screen.msip_hold(pdf(second)) == "japan_mod_msip_label_not_allowlisted"
-
-
-def test_unrecognized_msip_key_holds():
-    assert screen.msip_hold(pdf({"/MSIP_Something": "x"})) == \
-        "japan_mod_msip_metadata_unrecognized"
-
-
-def test_unreadable_pdf_holds():
-    assert screen.msip_hold(b"%PDF-1.7 not really a pdf MSIP_Label_") == \
-        "japan_mod_msip_metadata_unreadable"
-    assert screen.msip_hold(b"") == "japan_mod_msip_pdf_bytes_invalid"
-    assert screen.msip_hold("text") == "japan_mod_msip_pdf_bytes_invalid"
-
-
-def test_hold_codes_never_carry_label_values():
-    code = screen.msip_hold(pdf(labelled()))
-    assert GUID not in code and NAME not in code
-
-
-def test_result_is_a_code_or_none_never_an_exception_receipt():
-    for raw in (pdf(), pdf(labelled())):
-        result = screen.msip_hold(raw)
-        assert result is None or type(result) is str
+if __name__ == "__main__":
+    unittest.main()
