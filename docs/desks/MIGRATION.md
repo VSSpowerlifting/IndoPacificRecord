@@ -898,7 +898,15 @@ merge SHAs are in `DECISION_LOG.md` (2026-12-01, "founder direction of
   - Three live runs (46713789037, 46743082673 and 46746723186) delivered
     6 private drafts with 0 public writes.
   - Footer extraction (#1140) took 5 of the 8 items off the budget
-    hold. 3 remain held: 156790541, 156791187 and 156791430.
+    hold. 156790541, 156791187 and 156791430 still exceeded 50 lines.
+  - Chunked translation (#1148) admits those 3 for 2, 3 and 3 consecutive
+    translation calls of at most 50 lines. Numeric-only lines are copied
+    verbatim and identical repeats reuse the first translation; the owner
+    email discloses both. Each run is filled against the unchanged
+    worst-case envelope (12 calls, 58,000 output tokens), so a chunked item
+    runs alone. A source needing more than 3 calls, or whose pre-spend
+    analysis input exceeds that of two admissible maximal within-bound
+    sources, stays held with the same code.
   - DAPA engineering is merged but inert. Activation is a founder decision.
 - **China.** From 2 December, stored bodies of `mod_china`, `pla_daily` and
   `xinhua_mil` rows are withheld from public pages (#1135). Cross-run stub
