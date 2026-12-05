@@ -374,6 +374,23 @@ class OwnerDraftTests(unittest.TestCase):
                         lambda row, *, client: (_ for _ in ()).throw(ProviderDown()))
         self.assertNotIn("failed_attempts", json.loads(self.path.read_text()))
 
+    def test_nearly_full_failure_ledger_holds_before_any_model_call(self):
+        row = {"source_identity": "korea-policy:9", "source_sha256": "f" * 64,
+               "reason_code": "korea_machine_quote_selection_invalid",
+               "failed_at_utc": "2026-01-01T00:00:00Z"}
+        full = sut.MAX_FAILED_ATTEMPT_ROWS - sut.MAX_DRAFTS + 1
+        self.path.write_text(json.dumps({"schema": sut.SCHEMA, "delivered": [],
+                                         "failed_attempts": [row] * full}))
+        sut.read_receipts(self.path)  # still a valid ledger
+        with patch.object(sut, "read_release_index",
+                          return_value=[self.eligible(1, "1", "2026-10-01")]), \
+             patch.object(sut, "public_registry", return_value=[]), \
+             patch.object(sut, "draft", side_effect=self.fake_draft):
+            with self.assertRaisesRegex(Exception, "failure_ledger_full"):
+                sut.run(ledger=self.path, client=object(), sender="ipr@gmail.com",
+                        recipient="owner@gmail.com", password="notused")
+        self.assertEqual(self.generated, 0)
+
     def test_failure_rows_are_strictly_validated(self):
         bad = {"source_identity": "korea-policy:1", "source_sha256": "f" * 64,
                "reason_code": "SECRET Korean text", "failed_at_utc": "2026-12-05T00:00:00Z"}

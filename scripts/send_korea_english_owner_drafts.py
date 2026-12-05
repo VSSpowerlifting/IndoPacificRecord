@@ -43,7 +43,9 @@ ITEM_HOLD_EXIT = 4
 # reset, and a backed-off source never blocks the sources behind it.
 BACKOFF_BASE_HOURS = 24
 BACKOFF_MAX_HOURS = 16 * 24
-MAX_FAILED_ATTEMPT_ROWS = 250
+# Bounded so a full ledger (150 deliveries + 150 failures) stays under the
+# 100,000-byte read_receipts limit even with 128-character reason codes.
+MAX_FAILED_ATTEMPT_ROWS = 150
 REASON = re.compile(r"[a-z][a-z0-9_]{2,127}\Z")
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 
@@ -147,6 +149,11 @@ def plan_run_with_backoff(ledger=RECEIPT_PATH, *, now=None):
     """
     receipts, known=read_receipts(ledger)
     now=now or datetime.now(timezone.utc)
+    # Pre-spend: a run must always be able to record the failure of every
+    # source it pays for, or that source would pay again next run.
+    need(len(receipts.get("failed_attempts",[]))
+         <= MAX_FAILED_ATTEMPT_ROWS-MAX_DRAFTS,
+         "korea_english_owner_failure_ledger_full")
     failures={}
     for item in receipts.get("failed_attempts",[]):
         failures.setdefault((item["source_identity"],item["source_sha256"]),
