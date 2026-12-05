@@ -290,9 +290,32 @@ def check_numbers(sentence, evidence):
         need(number in source_numbers, "daily_quantity_or_date_unsupported")
 
 
+def publisher_name_parts(publisher):
+    """The publisher's own words, split as NAME_TOKEN reads a sentence.
+
+    Returns (words, compounds). A whitespace part that is one clean word once
+    edge punctuation is dropped ("Defence," in "Ministry of Defence,
+    Singapore") is exempt as that word. A part joined inside by a hyphen or
+    period ("U.S.-China") is never one NAME_TOKEN: it is exempt only where it
+    occurs whole, so its pieces ("China") are not exempt on their own.
+    """
+    words, compounds = set(), []
+    for part in publisher.split():
+        word = part.strip(".,;:")
+        if re.fullmatch(r"[A-Za-z]+", word):
+            words.add(word)
+        elif word:
+            compounds.append(word)
+    return words, tuple(compounds)
+
+
 def check_names(name_text, evidence, daily, exempt=frozenset()):
     """Exact proper-name/office/rank components must occur in the evidence."""
-    allowed = NAME_EXEMPT | {daily.label} | set(daily.publisher.split()) | set(exempt)
+    words, compounds = publisher_name_parts(daily.publisher)
+    allowed = NAME_EXEMPT | {daily.label} | words | set(exempt)
+    for compound in compounds:
+        name_text = re.sub(r"(?<![\w'.-])" + re.escape(compound) + r"(?![\w'-])", " ",
+                           name_text)
     for token in re.findall(NAME_TOKEN, name_text):
         if token not in allowed:
             need(token in evidence, "daily_name_or_office_unsupported")

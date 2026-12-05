@@ -127,16 +127,53 @@ def analysis_messages(title, body):
         ]}, ensure_ascii=False))}]
 
 
-# jp-jcg-analysis-v4: the claim-grounded contract the processor now emits
-# (ipr-claims-v2, as for MINDEF sg-analysis-v8 and USCC us-uscc-analysis-v3).
-# The model proposes typed candidate claims anchored to exact spans of
-# sentence-bounded passages, with no flag field; processing.claim_grounding
-# verifies every span and sentence deterministically, calling every
-# english_official_quality check, and selects two. VERSION and
-# analysis_messages above stay the v3 evidence-ID builder, kept for rollback;
-# v1-v3 outputs stay admissible. The relevance prompt is unchanged.
-CLAIMS_VERSION = "jp-jcg-relevance-v1+jp-jcg-analysis-v4"
+# jp-jcg-analysis-v4 introduced the claim-grounded contract (ipr-claims-v2, as
+# for MINDEF and USCC): the model proposes typed candidate claims anchored to
+# exact spans of sentence-bounded passages, with no flag field;
+# processing.claim_grounding verifies every span and sentence
+# deterministically, calling every english_official_quality check, and selects
+# two.
+#
+# jp-jcg-analysis-v5 (the version the processor now emits) keeps that contract,
+# the JCG rules and every deterministic check unchanged. Live v4 readings
+# returned only the minimum two candidates and none passed: release 9681 was
+# paused when its C1 broke the date and number rule
+# (daily_quantity_or_date_unsupported) and its C2 cited a second passage
+# (daily_cross_passage_relation) on two readings in a row. As MINDEF
+# sg-analysis-v9 does, v5 asks for three or four candidates and restates the
+# verifier's rules as a checklist. VERSION and analysis_messages above stay the
+# v3 evidence-ID builder, kept for rollback; v1-v4 outputs stay admissible. The
+# relevance prompt is unchanged.
+CLAIMS_VERSION = "jp-jcg-relevance-v1+jp-jcg-analysis-v5"
 CLAIMS_ANALYSIS_VERSION = CLAIMS_VERSION.split("+")[1]
+CLAIMS_COUNT = "3 or 4"
+
+
+def claims_checklist():
+    """The v5 JCG rules restated from processing.claim_grounding's checks."""
+    from processing import claim_grounding as cg
+    return cg.claims_checklist((
+        cg.CHECK_ONE_PASSAGE,
+        cg.CHECK_ONE_DATE,
+        cg.CHECK_NUMBERS,
+        cg.check_length(),
+        "Names: every capitalized word of the sentence other than JCG, Japan, "
+        "Coast, Guard and the opener appears with the same spelling in the "
+        "primary passage. Begin with the exact opener, never with On, During, "
+        "In or a name. Do not bring a name, country, vessel, unit or place from "
+        "the title or another passage.",
+        "Status follows the action span's own verb, and the sentence uses that "
+        "verb: a past-tense verb such as held, met, conducted, were dispatched "
+        "or another verb ending in -ed is completed; said, announced or stated "
+        "is announced; will, plans or scheduled is planned and the sentence then "
+        "says will or plans; under_way only when the action span has is, are, "
+        "was or were followed by an -ing verb, or says under way, ongoing or "
+        "continuing; issued, released or published is released. Do not write "
+        "completed, delivered, signed, acquired, agreed or deployed in the "
+        "sentence unless the action span contains that word.",
+        cg.CHECK_NEGATION,
+        cg.CHECK_ACTOR,
+    ))
 
 
 def claims_analysis_messages(title, body):
@@ -144,7 +181,7 @@ def claims_analysis_messages(title, body):
     return [{"role": "user", "content": (
         claims_instructions(
             "JCG", "exactly 'The JCG said', 'The JCG announced' or "
-            "'According to the JCG,'", CATEGORIES)
+            "'According to the JCG,'", CATEGORIES, count=CLAIMS_COUNT)
         + "Attribute with the exact abbreviation JCG. Write every acronym, "
         "abbreviation and short form exactly as the primary passage writes it "
         "(MCT stays MCT): never spell one out and never shorten a spelled-out "
@@ -155,4 +192,5 @@ def claims_analysis_messages(title, body):
         "image describes that attachment; report nothing from it. Never infer "
         "readiness from an exercise or training, an agreement from a meeting, "
         "or intent from another state's vessel movements.\n"
+        + claims_checklist()
         + json.dumps(prompt_payload(title, body), ensure_ascii=False))}]

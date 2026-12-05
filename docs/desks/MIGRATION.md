@@ -930,6 +930,14 @@ merge SHAs are in `DECISION_LOG.md` (2026-12-01, "founder direction of
     `sg-relevance-v2+sg-analysis-v9` (3 or 4 candidates plus a rule
     checklist). The verifier, record count, ceiling and attempts are
     unchanged; v2-v8 stay admissible, and JCG/USCC prompts are byte-identical.
+  - *5 December, later:* JCG `jp-jcg-analysis-v5` and USCC
+    `us-uscc-analysis-v4` adopt the same 3-4 candidate checklist, restated
+    from the unchanged `ipr-claims-v2` checks. JCG 9681 (deterministically
+    paused on v4 at 3 of 5 attempts) resumes on v5 with its attempts kept;
+    JCG 9519 and both USCC items are paused at the 5-attempt ceiling and stay
+    paused, so USCC v4 applies only to new releases. The shared name check
+    now exempts a hyphen-joined publisher word (`U.S.-China`) only where it
+    occurs whole; `China` alone still needs evidence.
   - *Corrected later on 1 December:* PACOM is a frozen reference list of 9
     links. It has no originals, no schedule and
     `has_production_records: false`, so it does not qualify under the

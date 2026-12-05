@@ -131,13 +131,61 @@ def analysis_messages(title, body):
         ]}, ensure_ascii=False))}]
 
 
-# us-uscc-analysis-v3: the claim-grounded contract the processor now emits.
-# Candidate claims with exact spans and no flag field (the USCC lane publishes
-# factual explanations only); processing.claim_grounding verifies and selects.
-# VERSION and analysis_messages above stay the v2 builder, kept for rollback;
-# v1 and v2 outputs stay admissible.
-CLAIMS_VERSION = "us-uscc-relevance-v1+us-uscc-analysis-v3"
+# us-uscc-analysis-v3 introduced the claim-grounded contract: candidate claims
+# with exact spans and no flag field (the USCC lane publishes factual
+# explanations only); processing.claim_grounding verifies and selects.
+#
+# us-uscc-analysis-v4 (the version the processor now emits) keeps that
+# contract, the USCC rules and every deterministic check unchanged. The live
+# v3 reading returned only the minimum two candidates and both held: C1 on the
+# status verb (daily_claim_status_unsupported) and C2 on a run of 12 copied
+# source words (daily_original_excerpt_prohibited). Commission releases often
+# state an action with a bare present-tense verb (departs, returns), which
+# supports no status, and the Commission's full name alone is 8 of the 12
+# words. As MINDEF sg-analysis-v9 does, v4 asks for three or four candidates
+# and restates the verifier's rules as a checklist. VERSION and
+# analysis_messages above stay the v2 builder, kept for rollback; v1-v3
+# outputs stay admissible.
+CLAIMS_VERSION = "us-uscc-relevance-v1+us-uscc-analysis-v4"
 CLAIMS_ANALYSIS_VERSION = CLAIMS_VERSION.split("+")[1]
+CLAIMS_COUNT = "3 or 4"
+
+
+def claims_checklist():
+    """The v4 USCC rules restated from processing.claim_grounding's checks."""
+    from processing import claim_grounding as cg
+    return cg.claims_checklist((
+        cg.CHECK_ONE_PASSAGE,
+        "Status follows the action span's own verb, and the sentence uses that "
+        "verb. A bare present-tense verb such as departs, returns, travels, "
+        "leaves, meets or visits supports no status, and a claim built on one is "
+        "discarded; choose an action span whose verb shows the status: will, "
+        "plans or scheduled is planned and the sentence then says will or plans; "
+        "under_way only when the action span has is, are, was or were followed "
+        "by an -ing verb (is traveling), or says under way, ongoing or "
+        "continuing; a past-tense verb such as met, held or another verb ending "
+        "in -ed is completed; said, stated, announced or announces is announced; "
+        "released, releases, issued or published is released; appointed, "
+        "appoints, named or elected is appointed; recommends or recommended is "
+        "recommended. Do not write completed, delivered, signed, acquired, "
+        "agreed or deployed in the sentence unless the action span contains "
+        "that word.",
+        "No copied run: never 12 or more consecutive words of the title or the "
+        "passages, counting every word of a name, title or office; "
+        "U.S.-China Economic and Security Review Commission alone is 8 words. "
+        "Write USCC instead of that name, and never reproduce a whole passage "
+        "sentence.",
+        "Names: every capitalized word of the sentence other than USCC and the "
+        "opener appears with the same spelling in the primary passage. Begin "
+        "with the exact opener, never with During, On, In or a name. Do not "
+        "bring a name, title, country or place from the title or another "
+        "passage.",
+        cg.CHECK_ONE_DATE,
+        cg.CHECK_NUMBERS,
+        cg.check_length(),
+        cg.CHECK_NEGATION,
+        cg.CHECK_ACTOR,
+    ))
 
 
 def claims_analysis_messages(title, body):
@@ -145,11 +193,12 @@ def claims_analysis_messages(title, body):
     return [{"role": "user", "content": (
         claims_instructions(
             "Commission narrative", "exactly 'The USCC' or 'According to the USCC,'",
-            CATEGORIES)
+            CATEGORIES, count=CLAIMS_COUNT)
         + "Attribute with the exact abbreviation USCC; never the Commission's "
         "full name or 'the Commission' alone. Never write a possessive or any "
         "word with an apostrophe. A Commission recommendation is not adopted "
         "policy; the USCC is not the U.S. executive branch or Congress. Do not "
         "end a sentence with an abbreviation that has its own period (such as "
         "U.S.).\n"
+        + claims_checklist()
         + json.dumps(prompt_payload(title, body), ensure_ascii=False))}]

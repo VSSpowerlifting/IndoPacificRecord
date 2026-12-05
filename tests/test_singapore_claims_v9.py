@@ -4,9 +4,9 @@ Every fixture is invented text; no custody or publisher text is used. The
 verifier (processing.claim_grounding, ipr-claims-v2) is unchanged: the
 failure shapes private v8 readings produced still hold with the same codes,
 and claims that follow the v9 checklist pass selection and the quality digest.
-The JCG and USCC prompts that share claims_instructions stay byte-identical.
+The JCG and USCC prompts that share claims_instructions moved to their own
+checklists (jp-jcg-analysis-v5, us-uscc-analysis-v4) in a later change.
 """
-import hashlib
 import sqlite3
 import tempfile
 import unittest
@@ -123,17 +123,14 @@ class V9IsEmitted(unittest.TestCase):
 
 
 class SharedContractUnchanged(unittest.TestCase):
-    # sha256 of the JCG v4 and USCC v3 prompts for this body, computed from
-    # main before the optional ``count`` parameter was added.
-    BODY = ("The Coast Guard said Commander Example met officials in Tokyo on "
-            "1 December 2026.\n\nIt held a drill.")
-    PINNED = {"jcg": "7ed8ea21f86feeb17f1e2a571491b92271aeabbf0615e3b45b9a17925e07a4ad",
-              "uscc": "b96af59d05f4fa9c5fa5c1de3c60b974ff43535f6b52747196ca168e40e71403"}
+    # The JCG v4 and USCC v3 prompt hashes pinned here were superseded by
+    # jp-jcg-analysis-v5 and us-uscc-analysis-v4, whose bytes (and this
+    # Singapore v9 prompt's) are pinned in tests/test_jcg_uscc_claims_checklist.py.
 
-    def test_jcg_and_uscc_prompts_are_byte_identical(self):
-        for key, module in (("jcg", japan_jcg_prompts), ("uscc", uscc_daily_prompts)):
-            text = module.claims_analysis_messages("Synthetic", self.BODY)[0]["content"]
-            self.assertEqual(hashlib.sha256(text.encode()).hexdigest(), self.PINNED[key], key)
+    def test_jcg_and_uscc_now_ask_for_three_or_four(self):
+        for module in (japan_jcg_prompts, uscc_daily_prompts):
+            text = module.claims_analysis_messages("Synthetic", "It held a drill.")[0]["content"]
+            self.assertIn("Propose 3 or 4 candidate claims, best first.", text)
 
     def test_default_count_is_the_original_range(self):
         text = cg.claims_instructions("X", "'X said'", ("military_diplomacy",))

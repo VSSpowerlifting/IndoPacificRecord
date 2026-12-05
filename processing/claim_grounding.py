@@ -370,6 +370,55 @@ def claims_instructions(label, openers, categories, count=None):
         "only IDs from the supplied passages or D.\n")
 
 
+# Candidate-claim checklist rules restated from verify_claim below, for the
+# families whose prompts compose them (JCG jp-jcg-analysis-v5, USCC
+# us-uscc-analysis-v4). Each family adds its own name and status rules.
+# Changing any text here changes those prompts' bytes, so it needs a new prompt
+# version for each family that uses it (tests pin the prompt hashes).
+# Singapore sg-analysis-v9 keeps its own checklist text.
+CHECK_ONE_PASSAGE = (
+    "One passage per claim: actor, action, object, date and every place, "
+    "participant, quantity and short_names span cite the claim's "
+    "primary_passage_id and are copied exactly from that passage. Never cite "
+    "another passage or D, even for a date or the full form of a name; when "
+    "the primary passage itself gives no calendar date, set date to null and "
+    "write no date in the sentence.")
+CHECK_ONE_DATE = (
+    "One date: the sentence writes at most one date, the date span's own day, "
+    "month and year (a month may be written in full; leave out the weekday). A "
+    "range is allowed only inside one month and only when the date span holds "
+    "the whole range; for a range across two months or years, use its start "
+    "date alone as the date span or give no date. Never add a second date, "
+    "another year or a day number outside that date.")
+CHECK_NUMBERS = (
+    "Numbers: every other number in the sentence is copied exactly from a "
+    "quantities span. When the sentence names a month, write any other number, "
+    "number word or ordinal (two, 3, 2nd) only inside a whole quantities, "
+    "actor, object, place or participants span that also has an ordinary word "
+    "(3 boarding drills, never 3 alone); otherwise leave that number out.")
+CHECK_ACTOR = ("The actor span is a named person, office, unit or organization, "
+               "never a pronoun or a clause.")
+CHECK_NEGATION = ("Write a negation (not, no, never, cannot, denied) in the sentence "
+                  "only when the action span has one, and always when it does.")
+
+
+def check_length():
+    return ("Length: each span has at most " + str(MAX_SPAN_WORDS) + " words and the "
+            "sentence at most " + str(MAX_SENTENCE_WORDS) + " words. When a name with "
+            "its rank or office is longer, use a shorter exact form the primary "
+            "passage writes as a short_names span.")
+
+
+def claims_checklist(rules):
+    """Number ``rules`` into the checklist the model applies before answering."""
+    return (
+        "Before answering, check every claim against these rules; a claim that "
+        "breaks any one of them is discarded, so replace it rather than return it:\n"
+        + "".join("%d. %s\n" % (i, rule) for i, rule in enumerate(rules, 1))
+        + "Prefer passages that state one complete action in their own words, and "
+        "give claims about different actions.\n")
+
+
 # ── Contract parsing (analyzer side, before any verification) ───────────────
 
 def _is_span(value):

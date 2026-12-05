@@ -23,6 +23,7 @@ from tests.test_english_processing_order import model, record as queue_record, r
 from tests import test_english_quality_golden as golden
 
 FAMILY = "jp_jcg_press_en"
+V5 = "jp-jcg-relevance-v1+jp-jcg-analysis-v5"
 V4 = "jp-jcg-relevance-v1+jp-jcg-analysis-v4"
 V3 = "jp-jcg-relevance-v1+jp-jcg-analysis-v3"
 V2 = "jp-jcg-relevance-v1+jp-jcg-analysis-v2"
@@ -91,19 +92,20 @@ def code(c, rec=None):
 
 
 class Registration(unittest.TestCase):
-    def test_v4_is_emitted_and_v1_to_v3_stay_admissible(self):
+    def test_the_claims_contract_is_emitted_and_v1_to_v4_stay_admissible(self):
         from processing.screening import profile_for_source
-        self.assertEqual(prompts.CLAIMS_VERSION, V4)
-        self.assertEqual(prompts.CLAIMS_ANALYSIS_VERSION, "jp-jcg-analysis-v4")
+        # jp-jcg-analysis-v5 (the checklist, same contract) superseded v4.
+        self.assertEqual(prompts.CLAIMS_VERSION, V5)
+        self.assertEqual(prompts.CLAIMS_ANALYSIS_VERSION, "jp-jcg-analysis-v5")
         # The v3 builder stays importable for rollback; relevance is unchanged.
         self.assertEqual(prompts.VERSION, V3)
         self.assertEqual(prompts.RELEVANCE_VERSION, "jp-jcg-relevance-v1")
-        self.assertEqual(d.allowed_prompt_versions(FAMILY), (V4, V3, V2, V1))
+        self.assertEqual(d.allowed_prompt_versions(FAMILY), (V5, V4, V3, V2, V1))
         profile = profile_for_source(FAMILY)
         self.assertTrue(profile.claims_contract)
         self.assertIs(profile.build_analysis_messages, prompts.claims_analysis_messages)
         # The emitted pair is exactly an admitted version (provenance check).
-        self.assertEqual(d.emitted_prompt_version(FAMILY), V4)
+        self.assertEqual(d.emitted_prompt_version(FAMILY), V5)
         self.assertIn(d.emitted_prompt_version(FAMILY), d.source_for(FAMILY).prompt_versions)
 
     def test_the_family_opts_in_to_ipr_claims_v2(self):
@@ -328,7 +330,8 @@ class AnalyzerCallBound(unittest.TestCase):
         d.bound_private_calls(a, policy(FAMILY)["sources"][FAMILY])
         result = a.analyze_record(TITLE, BODY, profile_for_source(FAMILY))
         self.assertEqual([k["max_tokens"] for k in c.create_kwargs], [500, 2200])
-        self.assertEqual(result["prompt_version"], V4)
+        # The analyzer stamps the emitted version (v5 since the checklist).
+        self.assertEqual(result["prompt_version"], V5)
         self.assertIsNone(result["summary_english"])
         self.assertIs(result["is_significant"], False)
         self.assertEqual([x["claim_id"] for x in result["claims"]], ["C1", "C2"])
