@@ -41,6 +41,7 @@ from core import vietnam_daily_qa as qa
 from core import vietnam_official_link_admission as vn
 from core.collection.vietnam_sources import PROCESSING_SOURCES as SOURCES
 from core.retired_article_urls import is_retired, next_available_article_id
+from core.vietnam_bridge_errors import BridgeError  # re-exported as bridge.BridgeError
 from core.vietnam_source_use import SourceUse
 from processing.screening import profile_for_source
 from scripts import review_vietnam_ministry_state as ministry
@@ -56,10 +57,6 @@ _INSTITUTIONS = {
     "vn_mps": ("Ministry of Public Security", "Bộ Công an"),
     "vn_moit": ("Ministry of Industry and Trade", "Bộ Công Thương"),
 }
-
-
-class BridgeError(RuntimeError):
-    """The run cannot continue (bad ledger path, unauthenticated source)."""
 
 
 def desk_promoted(desk) -> bool:

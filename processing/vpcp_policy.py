@@ -39,7 +39,7 @@ def reserve_cost(run_id,cost,p,*,document_sha,route,allow_first_qa=False,generat
     import os,base64,requests
     from datetime import datetime,timezone
     from core.vietnam_document_custody import PRIVATE_REPO,REF
-    from core.vietnam_corpus_bridge import BridgeError
+    from core.vietnam_bridge_errors import BridgeError
     from processing import vpcp_correction as correction
     if (os.environ.get('GITHUB_REPOSITORY')!=PRIVATE_REPO
         or run_id!=os.environ.get('GITHUB_RUN_ID','')+'-'+os.environ.get('GITHUB_RUN_ATTEMPT','')):
@@ -120,7 +120,7 @@ def reserve_cost(run_id,cost,p,*,document_sha,route,allow_first_qa=False,generat
 
 
 def guard(analyzer,run_id):
-    from core.vietnam_corpus_bridge import BridgeError
+    from core.vietnam_bridge_errors import BridgeError
     from analysis.pricing import estimate_usage_cost_usd
     from config import RELEVANCE_MODEL,ANALYSIS_MODEL,RELEVANCE_TOOL_OUTPUT_ENABLED
     p=require_permission('external_model_transmission')
@@ -154,7 +154,7 @@ def verify_pricing():
     """Revalidate only the provider's public prices, never send source text."""
     import requests,re
     from bs4 import BeautifulSoup
-    from core.vietnam_corpus_bridge import BridgeError
+    from core.vietnam_bridge_errors import BridgeError
     from analysis.pricing import PRICING_USD_PER_MTOK,CACHE_WRITE_5M_MULTIPLIER,CACHE_READ_MULTIPLIER
     expected={'Claude Sonnet 4.6':('claude-sonnet-4-6',[3,15,3.75,6,0.30]),
               'Claude Haiku 4.5':('claude-haiku-4-5-20251001',[1,5,1.25,2,0.10])}
