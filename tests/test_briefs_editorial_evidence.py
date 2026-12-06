@@ -72,6 +72,33 @@ class RealResearchEvidenceTests(unittest.TestCase):
         self.assertTrue(all("text_original" not in x for x in rows))
         self.assertTrue(all(x["copy_scope"].startswith("private-") for x in rows))
 
+    def test_japan_records_carry_no_approval_or_eligibility_claim(self):
+        """Ported from the retired Japan Sunday attestation tool: the real
+        October ten packet holds three Japan candidates, all unapproved, and
+        the record itself never asserts human review, editorial inclusion or
+        production eligibility."""
+        doc = packet()
+        self.assertEqual(doc["status"], "unapproved-source-linked-editorial-candidate")
+        japan = [x for x in doc["items"] if x["desk"] == "japan"]
+        self.assertEqual({x["id"] for x in japan},
+                         {"JP-W41-01", "JP-W41-02", "JP-W41-06"})
+        def keys(obj):
+            if isinstance(obj, dict):
+                for k, v in obj.items():
+                    yield k, v
+                    yield from keys(v)
+            elif isinstance(obj, list):
+                for v in obj:
+                    yield from keys(v)
+        for k, v in keys(doc):
+            if k in ("human_source_review_completed", "editorial_inclusion_approved",
+                     "japan_production_eligible", "production_eligible",
+                     "human_review_approved"):
+                self.assertIs(v, False, k)
+        for item in japan:
+            self.assertEqual(item["status"], "unapproved-source-linked-editorial-candidate")
+            self.assertTrue(item["copy_scope"].startswith("private-"))
+
     def test_source_pins_reconcile_with_existing_country_review_packets(self):
         data = packet()["items"]
         vn = json.loads((ROOT / "research/vietnam_briefs_candidates" /

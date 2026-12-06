@@ -692,7 +692,7 @@ def generate_site(output_dir: Path = OUTPUT_DIR) -> None:
     logger.info("Wrote %d article pages", count)
 
     # Prune orphan per-article pages whose article was removed from the DB
-    # (e.g. by scripts/cleanup_duplicates.py). Without this, deleted articles
+    # (e.g. by a manual cleanup). Without this, deleted articles
     # remain reachable via their direct URL even though nothing links to them.
     expected_ids = {a["id"] for a in articles}
     removed = 0

@@ -14,6 +14,12 @@ class KoreaRegistryTruth(unittest.TestCase):
         legacy = (workflows / "indonesia_korea_shadow.yml").read_text()
         self.assertNotIn("  schedule:", legacy)
         self.assertNotIn("scripts/shadow_collect_desk.py", legacy)
+        # Retired public writer: manual-only, and it must not regain the
+        # ability to collect originals or push them to the public shadow branch.
+        self.assertIn("workflow_dispatch:", legacy)
+        self.assertNotIn("shadow/korea-policy-briefing", legacy)
+        self.assertNotIn("git push", legacy)
+        self.assertNotIn("git clone", legacy)
         for name in ("korea_verified_official_link_production.yml",
                      "korea_standing_original_text_production.yml"):
             flow = (workflows / name).read_text()
@@ -33,8 +39,7 @@ class KoreaRegistryTruth(unittest.TestCase):
         doc = json.loads((ROOT / "desks/registry.json").read_text(encoding="utf-8"))
         rows = doc["desks"] if type(doc) is dict else doc
         korea = next(x for x in rows if x["slug"] == "korea")
-        # Live is set only by scripts/korea_daily_activation.py, together with
-        # the production manifest; copy changes alone never promote the desk.
+        # Live is set only together with the production manifest; copy changes alone never promote the desk.
         self.assertEqual((korea["status"], korea["manifest"],
                           korea["has_production_records"]),
                          ("live", "desks/korea/manifest.json", True))
@@ -77,6 +82,20 @@ class KoreaRegistryTruth(unittest.TestCase):
         self.assertIn("group: korea-verified-official-link-production", flow)
         self.assertIn("cancel-in-progress: false", flow)
         self.assertNotIn("korea_dapa_single_article_canary.yml", flow)
+
+    def test_the_manual_source_is_healthy_and_judged_after_admission(self):
+        """The Korea source stays manual: the Daily never fetches the portal."""
+        from core import korea_corpus_bridge as bridge
+        from core.collection import status as st
+        from core.registry import get_registry
+        from scripts import check_source_liveness as liveness
+
+        self.assertEqual(get_registry().healthcheck(bridge.SOURCE_SLUG).status, st.OK)
+        self.assertEqual({r.source_slug: r.status for r in get_registry().healthcheck_all()}
+                         [bridge.SOURCE_SLUG], st.OK)
+        expected = liveness.expectations()[bridge.SOURCE_SLUG]
+        self.assertEqual((expected.manual, expected.inert, expected.broken),
+                         (True, False, False))
 
 
 if __name__ == "__main__":

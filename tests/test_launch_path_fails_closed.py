@@ -162,6 +162,50 @@ class TestTheAcceptedSnapshot(unittest.TestCase):
         self.assertNotEqual(derived["logical_sha256"],
                             self.ACCEPTED["logical_sha256"])
 
+    # Ported from the retired China post-cull / legacy-capture verifiers.
+    PINNED_RETIRED_CASES = (
+        170, 793, 1246, 1954, 2753, 3180, 3181, 792, 1630,
+        2180, 4348, 4346, 946, 419, 905,
+    )
+    SURVIVING_CASES = (2849, 2391, 2265)
+
+    def test_retired_articles_stay_tombstoned_and_never_rehosted(self):
+        """Every retired article ID is tombstoned, inactive and unpublished.
+
+        Retired Global Times originals must not be rehosted: neither the
+        record route nor the legacy article route may exist in the tracked
+        output for any ID in the retired-URL ledger. The check is skipped
+        only when output/ itself is absent from the checkout.
+        """
+        from scripts.reconcile_db import read_only
+        with read_only(gp.TRACKED_DB) as conn:
+            retired = {row[0] for row in conn.execute(
+                "SELECT original_article_id FROM retired_article_urls")}
+            ids = sorted(set(self.PINNED_RETIRED_CASES)
+                         | set(self.SURVIVING_CASES))
+            active = {row[0] for row in conn.execute(
+                "SELECT id FROM articles WHERE id IN (%s)"
+                % ",".join("?" for _ in ids), ids)}
+        self.assertGreaterEqual(len(retired), 4400)
+        self.assertTrue(set(self.PINNED_RETIRED_CASES) <= retired,
+                        "historical samples must have exact retired-ID custody")
+        self.assertFalse(active & set(self.PINNED_RETIRED_CASES),
+                         "retired sample reentered the active corpus")
+        self.assertEqual(active & set(self.SURVIVING_CASES),
+                         set(self.SURVIVING_CASES))
+        self.assertFalse(retired & set(self.SURVIVING_CASES),
+                         "surviving case was incorrectly retired")
+        output = ROOT / "output"
+        if not output.is_dir():
+            self.skipTest("output/ is absent from this checkout")
+        self.assertTrue((output / "record").is_dir(), "output/record missing")
+        for ident in sorted(retired):
+            for route in ("record", "article"):
+                path = output / route / ("%d.html" % ident)
+                self.assertFalse(
+                    path.exists(),
+                    "retired Global Times source must not be rehosted: %s" % path)
+
     def test_a_corpus_that_has_moved_past_the_pin_still_renders(self):
         """
         The production symptom, asserted directly. A daily build asks for no

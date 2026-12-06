@@ -185,5 +185,42 @@ class AssignmentV2(unittest.TestCase):
             connection.close()
 
 
+class TaxonomyDefinitionPins(unittest.TestCase):
+    """Ported from the retired v1/v2 compatibility audit.
+
+    core/topics.py consumes these files in production; a definition edit is a
+    classification change that needs new human editorial review, so the exact
+    git blob SHA-1 of each file is pinned.
+    """
+    V1_BLOB = "a068839cb0bd9227b3edcc92991e21865119c23a"
+    V2_BLOB = "c3bd2e51661055ce61fd439c582ab5d44604ad0a"
+
+    @staticmethod
+    def blob_sha(path):
+        import hashlib
+        data = path.read_bytes()
+        return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+    def test_taxonomy_definitions_are_pinned_pending_new_human_review(self):
+        for path, pin in ((V1_PATH, self.V1_BLOB), (V2_PATH, self.V2_BLOB)):
+            self.assertEqual(
+                self.blob_sha(path), pin,
+                "%s changed: a taxonomy definition change requires new human "
+                "editorial review before these pins are updated" % path.name)
+
+    def test_no_automatic_promotion_of_v1_labels_into_v2(self):
+        v1 = json.loads(V1_PATH.read_text(encoding="utf-8"))
+        v2 = json.loads(V2_PATH.read_text(encoding="utf-8"))
+        self.assertEqual((len(v1["topics"]), len(v2["topics"])), (19, 20))
+        self.assertEqual(load_taxonomy().taxonomy_version, 1)
+        self.assertEqual(load_taxonomy(version=2).taxonomy_version, 2)
+        # Neither taxonomy carries assignment data: labels never move records.
+        for doc in (v1, v2):
+            for topic in doc["topics"]:
+                for key in topic:
+                    self.assertNotIn("assign", key)
+                    self.assertNotIn("promot", key)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

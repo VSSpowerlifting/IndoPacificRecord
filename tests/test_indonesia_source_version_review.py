@@ -12,7 +12,7 @@ from pathlib import Path
 from scripts.bind_indonesia_review_versions import (
     HELD_ID, PIN, IndonesiaReviewHold, build_manifest, write_private,
 )
-from scripts.prepare_indonesia_reference_review_queue import HELD_PATH
+from scripts.bind_indonesia_review_versions import HELD_PATH
 
 
 def fixture():
