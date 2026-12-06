@@ -615,7 +615,8 @@ class DocumentReaders(unittest.TestCase):
         for f in files:
             if (not f.endswith((".py", ".sh", ".js")) or f.startswith(("output/", "docs/"))
                     # The rule's own list and its synthetic fixtures.
-                    or f in ("scripts/code_qualification.py", "tests/test_code_qualification.py")):
+                    or f in ("scripts/code_qualification.py", "scripts/pr_ci_scope.py",
+                             "tests/test_code_qualification.py")):
                 continue
             lines = (ROOT / f).read_text(encoding="utf-8", errors="replace").splitlines()
             for i, line in enumerate(lines):
@@ -641,6 +642,10 @@ class DocumentReaders(unittest.TestCase):
         unreviewed = {d: sorted(r) for d, r in found.items()
                       if d not in q.DOCS_READ and d not in self.MENTIONS}
         self.assertEqual(unreviewed, {}, "add each to DOCS_READ or review it as a mention")
+        # And no listed document has lost its last reader: a stale entry
+        # would force needless full runs whenever it is edited.
+        self.assertEqual(sorted(q.DOCS_READ - set(found)), [],
+                         "remove each from DOCS_READ in scripts/pr_ci_scope.py")
         # The scan still sees the readers it must: guards against a silent no-op.
         self.assertIn("DECISION_LOG.md", found)
         self.assertIn("docs/SITE_MODES.md", found)
