@@ -114,6 +114,11 @@ version.
   presentation approval, and publication approval are rebound to those
   fingerprints, each citing that reply.
 
+  Released the same day. #1175 merged at `9cb454a09a` after exact-head CI
+  passed. The output-only deploy and the Pages build succeeded, and the live
+  article and its discovery surfaces read back byte-identical to the merged
+  output. See `docs/evidence/brief-no27-review-2026-12-06/RELEASE_RECEIPT.md`.
+
 ## 2026-12-05 — Founder: 5 December directive — approvals, spending, retries and staged activation
 
 **Authority.** The founder's 5 December 2026 directive, answering the
