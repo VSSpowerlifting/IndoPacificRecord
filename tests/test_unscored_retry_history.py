@@ -119,10 +119,19 @@ class UnscoredRetryHistoryContracts(unittest.TestCase):
         original_body = self.snapshot(1)[-1]
         self.assertNotIn(1, self.history())
         self.assertTrue(sdb.resume_paused_article(1))
-        self.assertEqual(self.history()[1], 0)
-        self.assertEqual(self.fail(1).attempts, 1)
-        self.assertEqual(self.snapshot(1)[-1], original_body)
+        # Resume returns the record to the queue but never resets its attempt
+        # history (#1170, 5 December directive): the count is kept, so the next
+        # failure is attempt budget+1 and pauses it again. Extra attempts come
+        # only from a dated grant, not from clearing the count.
+        self.assertEqual(self.history()[1], ps.RETRY_BUDGET)
         self.assertEqual(self.snapshot(1)[0], ps.RETRIABLE)
+        self.assertEqual(self.snapshot(1)[2], ps.RETRY_BUDGET)
+        self.assertIn(1, [r["id"] for r in sdb.get_articles_unscored()])
+        d = self.fail(1)
+        self.assertEqual(d.attempts, ps.RETRY_BUDGET + 1)
+        self.assertEqual(d.state, ps.PAUSED)
+        self.assertEqual(self.snapshot(1)[-1], original_body)
+        self.assertEqual(self.snapshot(1)[0], ps.PAUSED)
 
     def test_pending_lane_retains_existing_retry_semantics(self):
         for i in range(1, ps.RETRY_BUDGET + 1):
