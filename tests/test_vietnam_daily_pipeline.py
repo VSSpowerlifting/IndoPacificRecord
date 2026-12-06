@@ -71,6 +71,11 @@ def grant(family=MPS, **overrides):
     return su.verify_decision(decision(family, **overrides), KEY, family, as_of=AS_OF)
 
 
+def approve(record, title, body, result):
+    """Synthetic second pass that approves; vn-qa-2026-12-05.1 reviews every record."""
+    return {"ok": True, "reason": "Synthetic second-pass approval."}
+
+
 def synthetic_english(body):
     """Clearly synthetic English: one paragraph per source paragraph, keeping
     only the source's numbers. It translates nothing."""
@@ -166,16 +171,30 @@ class VietnamProfiles(unittest.TestCase):
         self.assertEqual(len(seen), 3)
 
     def test_new_attempt_prompt_versions_leave_checks_unchanged(self):
-        # MPS analysis v3 and VPCP document analysis v6 are prompt-only bumps
-        # for new attempts; every QA check, the acronym allow-list and the
+        # MPS analysis v4, MPS relevance v2 and VPCP document analysis v6 are
+        # prompt-only bumps for new attempts; the acronym allow-list and the
         # 90-word cap stay exactly as they were.
-        self.assertTrue(prompts.prompt_version("analysis", MPS).startswith("vn-mps-analysis-v3"))
+        self.assertTrue(prompts.prompt_version("analysis", MPS).startswith("vn-mps-analysis-v4"))
+        self.assertEqual(prompts.prompt_version("relevance", MPS), "vn-mps-relevance-v2")
         mps = prompts.analysis_builder(MPS)("Synthetic title", "Synthetic body")[0]["content"]
         self.assertIn(prompts.MPS_NAME_DISCIPLINE.strip(), mps)
+        self.assertIn(prompts.MPS_CLAIM_DISCIPLINE.strip(), mps)
+        self.assertIn("the headline and the flag reason", mps)
+        rel = prompts.relevance_builder(MPS)("Synthetic title", "Synthetic body")[0]["content"]
+        for text in (prompts.MPS_REASONING_DISCIPLINE, prompts.MPS_CLAIM_DISCIPLINE,
+                     prompts.MPS_NAME_DISCIPLINE):
+            self.assertIn(text.strip(), rel)
+        # The source stays last, after every instruction.
+        self.assertLess(rel.index(prompts.MPS_CLAIM_DISCIPLINE.strip()), rel.rindex("<source_text>"))
         for family in (ENERGY, INDUSTRY):
             self.assertIn("-analysis-v1", prompts.prompt_version("analysis", family))
+            self.assertIn("-relevance-v1", prompts.prompt_version("relevance", family))
             other = prompts.analysis_builder(family)("Synthetic title", "Synthetic body")[0]["content"]
-            self.assertNotIn(prompts.MPS_NAME_DISCIPLINE.strip(), other)
+            other_rel = prompts.relevance_builder(family)("Synthetic title", "Synthetic body")[0]["content"]
+            for text in (prompts.MPS_NAME_DISCIPLINE, prompts.MPS_CLAIM_DISCIPLINE,
+                         prompts.MPS_REASONING_DISCIPLINE):
+                self.assertNotIn(text.strip(), other)
+                self.assertNotIn(text.strip(), other_rel)
         doc_profile = screening.private_document_profile()
         self.assertEqual(doc_profile.analysis_prompt_version, "vn-vpcp-document-analysis-v6")
         vpcp = prompts.document_analysis_messages("Synthetic title", "Synthetic body")[0]["content"]
@@ -512,8 +531,57 @@ class QARubric(unittest.TestCase):
         budget = qa.SecondPassBudget(1)
         self.assertTrue(budget.take())
         self.assertFalse(budget.take())
+        # vn-qa-2026-12-05.1: every record that passed relevance takes the
+        # second pass, whatever its stage; screened-out results do not.
         self.assertTrue(qa.needs_second_pass({"categories": ["financing"]}))
-        self.assertFalse(qa.needs_second_pass({"categories": ["meeting"]}))
+        self.assertTrue(qa.needs_second_pass({"categories": ["meeting"]}))
+        self.assertTrue(qa.needs_second_pass({"categories": ["meeting"], "passed_relevance": True}))
+        self.assertFalse(qa.needs_second_pass({"categories": ["meeting"], "passed_relevance": False}))
+        self.assertFalse(qa.needs_second_pass({}))
+        self.assertFalse(qa.needs_second_pass(None))
+
+    def test_relevance_reasoning_is_a_checked_public_field(self):
+        # vn-qa-2026-12-05.1: the stored relevance reasoning takes the same
+        # deterministic checks as the summary. Synthetic text only.
+        self.assertIn("relevance_reasoning", qa.PUBLIC_FIELDS)
+        self.assertEqual(check(good(relevance_reasoning="The report records a ministerial "
+                                    "meeting with a delegation.", relevance_score=0.9)), {})
+        cases = {
+            "E_ACRONYM": "The NATO delegation met the ministry.",
+            "E_NUMBER_MISMATCH": "The report records 47 joint projects.",
+            "E_INFLATION": "A historic meeting with the delegation.",
+            "E_NAME_DIACRITICS": "Minister Luong Tam Quang received a delegation.",
+        }
+        for code, reasoning in cases.items():
+            with self.subTest(code=code):
+                self.assertIn(code, check(good(relevance_reasoning=reasoning,
+                                               relevance_score=0.9)))
+        # The record's own score is not a source claim; any other number is.
+        for reasoning in ("Scored 0.9: a ministerial meeting.",
+                          "Scored 0.90: a ministerial meeting."):
+            with self.subTest(reasoning=reasoning):
+                self.assertNotIn("E_NUMBER_MISMATCH", check(good(
+                    relevance_reasoning=reasoning, relevance_score=0.9)))
+        self.assertIn("E_NUMBER_MISMATCH", check(good(
+            relevance_reasoning="Scored 0.75: a ministerial meeting.", relevance_score=0.9)))
+        self.assertIn("E_ANALYSIS_INCOMPLETE", check(good(relevance_reasoning=["not text"])))
+
+    def test_second_pass_prompt_reads_every_public_field(self):
+        result = good(relevance_reasoning="Synthetic relevance sentence.",
+                      significance_reasoning="Synthetic flag sentence.")
+        content = qa.second_pass_messages(TITLE, BODY, result)[0]["content"]
+        for field in qa.PUBLIC_FIELDS:
+            with self.subTest(field=field):
+                self.assertIn(str(result[field]), content)
+        for rule in ("links the reported event to another agreement",
+                     "contents, subject, terms or scope",
+                     "strengthens a hedged or conditional statement",
+                     "name the failing field"):
+            self.assertIn(rule, content)
+        # The report is last, after every instruction and field.
+        self.assertGreater(content.rindex("<source_text>"),
+                           content.index("Synthetic relevance sentence."))
+        self.assertEqual(qa.SECOND_PASS_RUBRIC, "vn-qa-second-pass-2026-12-05.1")
 
 
 def summary_numbers_held(body, summary, headline="Minister Lương Tam Quang receives a delegation"):
@@ -665,6 +733,7 @@ class BridgeRuns(unittest.TestCase):
         source_use = source_use or su.standing(family)
         analyzer = analyzer or FakeAnalyzer()
         ledger = ledger or self.tmp / ("%s-ledger.json" % family)
+        kw.setdefault("second_pass", approve)
         report = bridge.run_family(
             conn or self.conn, self.fixture.repos / family, self.shas[family], family,
             api=None, as_of_utc=NOW, source_use=source_use, analyzer=analyzer,
@@ -810,7 +879,8 @@ class BridgeRuns(unittest.TestCase):
     def test_second_pass_due_unavailable_ok_and_rejected(self):
         flagged = dict(flag=True, event_type="agreement",
                        summary="The ministry said the two sides agreed to cooperate.")
-        report, _ = self.run_bridge(source_use=grant(), analyzer=FakeAnalyzer(**flagged))
+        report, _ = self.run_bridge(source_use=grant(), analyzer=FakeAnalyzer(**flagged),
+                                    second_pass=None)
         self.assertEqual(set(self.outcomes(report)), {qa.HELD_RETRYABLE})
         self.assertTrue(all(o["failures"] == ["E_SECOND_PASS_UNAVAILABLE"]
                             for o in report["outcomes"]))
@@ -828,6 +898,26 @@ class BridgeRuns(unittest.TestCase):
         report, _ = self.run_bridge(source_use=grant(), analyzer=FakeAnalyzer(**flagged),
                                     second_pass=second_pass)
         self.assertTrue(all(o == qa.HELD_REVIEW for o in self.outcomes(report)[1:]))
+
+    def test_unflagged_meeting_now_takes_the_second_pass(self):
+        # vn-qa-2026-12-05.1: an unflagged meeting is no longer published
+        # without a claim-level review of its headline and summary.
+        seen = []
+
+        def reject(record, title, body, result):
+            seen.append((result["categories"], result["is_significant"]))
+            return {"ok": False, "reason": "Synthetic rejection of the headline."}
+        report, _ = self.run_bridge(source_use=grant(), analyzer=FakeAnalyzer(),
+                                    second_pass=reject)
+        n = len(report["outcomes"])
+        self.assertEqual(seen, [(["meeting"], False)] * n)
+        self.assertEqual(self.outcomes(report), [qa.HELD_REVIEW] * n)
+        self.assertEqual(self.count(), 0)
+        # Screened out by relevance: no second pass is spent.
+        seen.clear()
+        self.run_bridge(source_use=grant(), analyzer=FakeAnalyzer(passed=False),
+                        second_pass=reject, ledger=self.tmp / "screened.json")
+        self.assertEqual(seen, [])
 
     def test_source_mismatch_missing_body_and_wrong_date(self):
         real = bridge.preserved_versions
@@ -1142,6 +1232,162 @@ class BridgeRuns(unittest.TestCase):
             self.assertEqual([t["calls"] for t in usage["tasks"]], [1])
             self.assertAlmostEqual(usage["cost_usd"], 0.0045)
 
+    # Repaired reprocessing of a withheld recovery (5 December retry authority).
+    def withheld_recovery(self, **pins):
+        """ids[0] as a published, withheld recovery projection pinned for repair."""
+        ids, path = self.held_number_only()
+        with self.manual():
+            self.run_bridge(source_use=grant(), ledger=path, run_id="recovery-run")
+        items = json.loads(path.read_text())["items"]
+        self.assertEqual(items[ids[0]]["outcome"], qa.PUBLISHED)
+        self.assertEqual(items[ids[0]]["recovery_exception"]["run_id"], "recovery-run")
+        repair = {ids[0]: (items[ids[0]]["content_sha256"], "recovery-run")}
+        started = patch.object(mps_recovery, "REPAIR", pins.pop("REPAIR", repair))
+        started.start()
+        self.addCleanup(started.stop)
+        return ids, path, copy.deepcopy(items[ids[0]])
+
+    def fresh(self, name):
+        """A fresh private corpus copy, as the private runner starts from."""
+        conn = clone_schema(self.tmp / ("%s.db" % name))
+        self.addCleanup(conn.close)
+        return conn
+
+    def assert_withheld_intact(self, path, identity, original):
+        """The preserved withheld version and its history, unchanged.
+
+        Re-offering a stored projection has always restamped the item's
+        run_id and updated_utc; every other field must be identical."""
+        item = json.loads(path.read_text())["items"][identity]
+        restamped = ("repair_attempts", "run_id", "updated_utc")
+        self.assertEqual({k: v for k, v in item.items() if k not in restamped},
+                         {k: v for k, v in original.items() if k not in restamped})
+        return item.get("repair_attempts", [])
+
+    def test_repair_is_recorded_privately_and_never_inserted_or_signed(self):
+        ids, path, original = self.withheld_recovery()
+        # A scheduled run re-offers the stored projection; no model call.
+        with patch.dict(os.environ, {"GITHUB_EVENT_NAME": "schedule"}):
+            report, analyzer = self.run_bridge(source_use=grant(), ledger=path,
+                                               conn=self.fresh("scheduled"))
+        self.assertEqual(analyzer.calls, [])
+        self.assertEqual(self.assert_withheld_intact(path, ids[0], original), [])
+        self.assertEqual(self.signed_ids(report, path), set())
+        # The manual repair dispatch: one model call, appended privately.
+        conn = self.fresh("repair")
+        before = json.loads(path.read_text())["items"][ids[0]]
+        with self.manual():
+            report, analyzer = self.run_bridge(source_use=grant(), ledger=path, conn=conn,
+                                               run_id="repair-run")
+        self.assertEqual(len(analyzer.calls), 1)
+        # The repair run itself rewrites nothing in the item: it only appends.
+        after = json.loads(path.read_text())["items"][ids[0]]
+        self.assertEqual({k: v for k, v in after.items() if k != "repair_attempts"}, before)
+        outcome = next(o for o in report["outcomes"] if o["source_identity"] == ids[0])
+        self.assertEqual((outcome["outcome"], outcome["failures"]),
+                         (bridge.SETTLED, ["E_REPAIR_WITHHELD"]))
+        self.assertEqual(outcome["details"], {"repair_outcome": qa.PUBLISHED})
+        attempts = self.assert_withheld_intact(path, ids[0], original)
+        self.assertEqual(len(attempts), 1)
+        self.assertEqual(attempts[0]["decision"], mps_recovery.REPAIR_DECISION)
+        self.assertEqual((attempts[0]["run_id"], attempts[0]["outcome"]),
+                         ("repair-run", qa.PUBLISHED))
+        self.assertEqual(attempts[0]["qa"]["rubric_version"], qa.RUBRIC_VERSION)
+        self.assertEqual(attempts[0]["retained"]["model_id"], "synthetic-test-model")
+        self.assertEqual(set(attempts[0]["article"]), {"row", "provenance"})
+        # Never inserted, never signed, and nothing else in the run changed.
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM vietnam_article_provenance"
+                                      " WHERE source_identity=?", (ids[0],)).fetchone()[0], 0)
+        self.assertEqual(self.signed_ids(report, path), set())
+        self.assertNotIn(ids[0], mps_recovery.RELEASED)
+        # A passing repair stops the attempts: a later dispatch makes no call
+        # and offers only the preserved withheld projection, still unsigned.
+        with self.manual():
+            again, analyzer = self.run_bridge(source_use=grant(), ledger=path,
+                                              conn=self.fresh("after"))
+        self.assertEqual(analyzer.calls, [])
+        self.assertEqual(len(self.assert_withheld_intact(path, ids[0], original)), 1)
+        self.assertEqual(self.signed_ids(again, path), set())
+
+    def test_repair_stops_after_two_attempts(self):
+        ids, path, original = self.withheld_recovery()
+
+        def reject(record, title, body, result):
+            return {"ok": False, "reason": "Synthetic rejection of the headline."}
+        for n in (1, 2, 3):
+            with self.manual():
+                report, analyzer = self.run_bridge(source_use=grant(), ledger=path,
+                                                   conn=self.fresh("try-%d" % n),
+                                                   second_pass=reject, run_id="repair-%d" % n)
+            self.assertEqual(len(analyzer.calls), 1 if n <= mps_recovery.REPAIR_ATTEMPTS else 0)
+            attempts = self.assert_withheld_intact(path, ids[0], original)
+            self.assertEqual(len(attempts), min(n, mps_recovery.REPAIR_ATTEMPTS))
+            self.assertEqual({a["outcome"] for a in attempts}, {qa.HELD_REVIEW})
+            self.assertEqual(self.signed_ids(report, path), set())
+        # A scheduled run re-offers (and restamps) the item; the history and
+        # so the bound survive it, and the next dispatch still makes no call.
+        with patch.dict(os.environ, {"GITHUB_EVENT_NAME": "schedule"}):
+            self.run_bridge(source_use=grant(), ledger=path, conn=self.fresh("scheduled"))
+        with self.manual():
+            report, analyzer = self.run_bridge(source_use=grant(), ledger=path,
+                                               conn=self.fresh("try-4"), second_pass=reject)
+        self.assertEqual(analyzer.calls, [])
+        self.assertEqual(len(self.assert_withheld_intact(path, ids[0], original)),
+                         mps_recovery.REPAIR_ATTEMPTS)
+
+    def test_repair_needs_pin_manual_dispatch_and_the_failed_recovery_run(self):
+        cases = {
+            "unpinned": ({"REPAIR": {}}, {}),
+            "other_recovery_run": ("run", {}),
+            "rerun": ({}, {"GITHUB_RUN_ATTEMPT": "2"}),
+            "public_repository": ({}, {"GITHUB_REPOSITORY": "VSSpowerlifting/pla-watch"}),
+            "released": ("released", {}),
+        }
+        for name, (pins, env) in cases.items():
+            with self.subTest(name):
+                self.setUp()
+                ids, path, original = self.withheld_recovery(
+                    **(pins if isinstance(pins, dict) else {}))
+                if pins == "run":
+                    started = patch.object(mps_recovery, "REPAIR",
+                                           {ids[0]: (original["content_sha256"], "other-run")})
+                    started.start()
+                    self.addCleanup(started.stop)
+                if pins == "released":
+                    started = patch.object(mps_recovery, "RELEASED", frozenset(ids[:1]))
+                    started.start()
+                    self.addCleanup(started.stop)
+                with self.manual(**env):
+                    report, analyzer = self.run_bridge(source_use=grant(), ledger=path,
+                                                       conn=self.fresh(name))
+                self.assertEqual(analyzer.calls, [])
+                self.assertEqual(self.assert_withheld_intact(path, ids[0], original), [])
+
+    def test_repair_is_deferred_without_a_second_pass(self):
+        for name, kw in (("no_budget", {"max_second_pass": 0}),
+                         ("no_reviewer", {"second_pass": None})):
+            with self.subTest(name):
+                self.setUp()
+                ids, path, original = self.withheld_recovery()
+                with self.manual():
+                    report, analyzer = self.run_bridge(source_use=grant(), ledger=path,
+                                                       conn=self.fresh(name), **kw)
+                self.assertEqual(analyzer.calls, [])
+                outcome = next(o for o in report["outcomes"] if o["source_identity"] == ids[0])
+                self.assertEqual((outcome["outcome"], outcome["failures"]),
+                                 (bridge.SETTLED, ["E_REPAIR_DEFERRED"]))
+                self.assertEqual(self.assert_withheld_intact(path, ids[0], original), [])
+
+    def test_repair_pins_only_the_two_withheld_recoveries(self):
+        pinned = ("mps-vi:1791803388", "mps-vi:1791881212")
+        self.assertEqual(tuple(sorted(mps_recovery.REPAIR)), pinned)
+        self.assertEqual(mps_recovery.REPAIR_ATTEMPTS, 2)
+        for identity in pinned:
+            self.assertEqual(mps_recovery.REPAIR[identity],
+                             (mps_recovery.RECORDS[identity][0], "41565761646-1"))
+            self.assertNotIn(identity, mps_recovery.RELEASED)
+        self.assertIn("5-december-directive", mps_recovery.REPAIR_DECISION)
+
 
 class PrivateCustodyDaily(unittest.TestCase):
     """SIMULATED: the Daily bridge on #831's fictional private evidence history.
@@ -1174,7 +1420,7 @@ class PrivateCustodyDaily(unittest.TestCase):
             api=self.pc.public_api, as_of_utc=NOW,
             source_use=source_use or su.standing(family), analyzer=analyzer,
             ledger_path=self.ledger, run_id="simulated-private-run", now=lambda: NOW,
-            desk=PROMOTED, custody=self.custody())
+            desk=PROMOTED, custody=self.custody(), second_pass=approve)
         return report, analyzer
 
     def rows(self):
@@ -1214,7 +1460,8 @@ class PrivateCustodyDaily(unittest.TestCase):
             public = bridge.run_family(
                 self.conn, self.pc.repo, self.pc.legacy, MPS, api=None, as_of_utc=NOW,
                 source_use=grant(), analyzer=FakeAnalyzer(), ledger_path=self.ledger,
-                run_id="simulated-public-run", now=lambda: NOW, desk=PROMOTED)
+                run_id="simulated-public-run", now=lambda: NOW, desk=PROMOTED,
+                second_pass=approve)
         self.assertEqual(public["custody"]["mode"], "public")
         self.assertEqual([o["outcome"] for o in public["outcomes"]], [qa.PUBLISHED])
         legacy_identity = public["outcomes"][0]["source_identity"]
@@ -1281,7 +1528,8 @@ class PrivateCustodyDaily(unittest.TestCase):
             return bridge.run_family(
                 self.conn, ec.repo, ec.tip, ENERGY, api=ec.public_api, as_of_utc=NOW,
                 source_use=use, analyzer=analyzer, ledger_path=self.tmp / "energy.json",
-                run_id="simulated-energy-run", now=lambda: NOW, desk=PROMOTED, custody=custody)
+                run_id="simulated-energy-run", now=lambda: NOW, desk=PROMOTED, custody=custody,
+                second_pass=approve)
         held = run(su.standing(ENERGY), FakeAnalyzer())
         self.assertEqual(held["custody"]["source_ref"], vn.private_ref(ENERGY))
         self.assertEqual(held["custody"]["private_attempts_verified"], 1)

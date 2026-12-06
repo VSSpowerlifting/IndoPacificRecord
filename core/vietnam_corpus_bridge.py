@@ -362,6 +362,7 @@ def _run_family(conn: sqlite3.Connection, state_repo, commit: str, family: str, 
         document_attempted = False
         manual_correction = False
         recovery = False
+        repair = False
         recovery_evidence = {}
 
         def done(outcome, failures=(), article_id=None, details=None, qa_json=None,
@@ -396,6 +397,10 @@ def _run_family(conn: sqlite3.Connection, state_repo, commit: str, family: str, 
                         prior_attempt=prior_item)
                 elif same and prior_item.get("recovery_exception"):
                     ledger["items"][identity]["recovery_exception"] = prior_item["recovery_exception"]
+                if same and prior_item.get("repair_attempts"):
+                    # Repair history survives every later rewrite of the item,
+                    # so the attempt bound can never be reset.
+                    ledger["items"][identity]["repair_attempts"] = prior_item["repair_attempts"]
                 if article is not None:
                     # Only the permitted projection; offered again, never re-analysed.
                     ledger["items"][identity]["article"] = article
@@ -423,6 +428,8 @@ def _run_family(conn: sqlite3.Connection, state_repo, commit: str, family: str, 
         if prior_item.get("content_sha256") == sha:
             from processing.mps_recovery import eligible as recovery_eligible
             recovery = recovery_eligible(family, identity, prior_item)
+            from processing.mps_recovery import repair_eligible
+            repair = repair_eligible(family, identity, prior_item)
         if format_draft is None and not manual_correction and not recovery and prior_item.get("content_sha256") == sha and prior_item.get("outcome") in (
                 qa.SCREENED_OUT, qa.HELD_REVIEW, qa.HELD_ESCALATED):
             # Settled earlier; do not re-spend a model call on the same version.
@@ -446,7 +453,7 @@ def _run_family(conn: sqlite3.Connection, state_repo, commit: str, family: str, 
                 document_policy["external_model_transmission"] and document_policy["public_ipr_analysis"]):
             done(qa.HELD_RIGHTS, ["E_RIGHTS_WITHHELD"])
             continue
-        if (prior_item.get("content_sha256") == sha and prior_item.get("recovery_exception")
+        if (not repair and prior_item.get("content_sha256") == sha and prior_item.get("recovery_exception")
                 and not _stored_projection_usable(prior_item, source_use, identity)):
             # A published recovery whose stored projection no longer matches
             # the current rights decision or permissions: the one attempt is
@@ -455,7 +462,7 @@ def _run_family(conn: sqlite3.Connection, state_repo, commit: str, family: str, 
             done(SETTLED, ["E_RECOVERY_PROJECTION_STALE"])
             continue
         stored = prior_item.get("article") if prior_item.get("content_sha256") == sha else None
-        if stored and _stored_projection_usable(prior_item, source_use, identity):
+        if stored and not repair and _stored_projection_usable(prior_item, source_use, identity):
             # Analysed under the same decision, but this corpus copy lacks it
             # (the private runner works on a fresh copy of public main until
             # the handoff is admitted there): offer the stored projection again.
@@ -528,7 +535,12 @@ def _run_family(conn: sqlite3.Connection, state_repo, commit: str, family: str, 
                         result, document_holds, generation_run_id)
                     continue
         else:
-            if recovery:
+            if repair and (second_pass is None or budget.used >= budget.limit):
+                # No second pass left this run: a repair attempt would be
+                # spent without its claim review, so it is not started.
+                done(SETTLED, ["E_REPAIR_DEFERRED"])
+                continue
+            if recovery or repair:
                 from processing.mps_recovery import snapshot
                 usage_before = snapshot(getattr(analyzer, "usage", None))
             result = analyzer.analyze_record(title, body, profile)  # FatalAPIError aborts the run
@@ -555,6 +567,19 @@ def _run_family(conn: sqlite3.Connection, state_repo, commit: str, family: str, 
             # Private ledger only: the model output, accepted or rejected, and its spend.
             recovery_evidence.update(retained=retain(result), model_usage=usage_delta(
                 usage_before, getattr(analyzer, "usage", None)))
+
+        def record_repair(article=None):
+            # Appended to the private ledger item; the withheld projection,
+            # recovery evidence, outcome and attempt count stay as they were.
+            from processing.mps_recovery import repair_attempt, usage_delta
+            prior_item.setdefault("repair_attempts", []).append(repair_attempt(
+                run_id, now(), verdict.as_json(), result,
+                usage_delta(usage_before, getattr(analyzer, "usage", None)), article))
+            done(SETTLED, ["E_REPAIR_WITHHELD"], details={"repair_outcome": verdict.outcome})
+
+        if verdict.outcome != qa.PUBLISHED and repair:
+            record_repair()
+            continue
         if verdict.outcome != qa.PUBLISHED:
             done(verdict.outcome, verdict.failures, details=verdict.details,
                  qa_json=verdict.as_json())
@@ -611,6 +636,10 @@ def _run_family(conn: sqlite3.Connection, state_repo, commit: str, family: str, 
             "translation_published": 1 if projection["text_english"] else 0,
             "published_by_run": run_id, "processed_utc": processed,
         }
+        if repair:
+            # Kept privately for the applicable release decision; never inserted.
+            record_repair({"row": row, "provenance": provenance})
+            continue
         outcome, article_id, code = _insert(conn, family, record, row, provenance)
         done(outcome, [code] if code else [], article_id, qa_json=verdict.as_json(),
              article={"row": row, "provenance": provenance} if outcome == qa.PUBLISHED else None)

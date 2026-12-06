@@ -982,6 +982,20 @@ table above; the notes below record what changed from 1 to 5 December.
     needs private `COLLECTOR_PATHS` coverage merged first. The private test
     also requires more than 40 files, so shrinking the closure further needs
     that floor lowered privately first; the public test checks it too.
+  - *5 December, repair of the two held recoveries:* both failures came
+    from QA gaps, not only model error. The second pass reviewed only
+    flagged records and advanced stages, so 1791803388 (an unflagged
+    meeting) had no claim-level review. Neither QA layer read the stored
+    relevance reasoning, where 1791881212's unsupported claim sits. Rubric
+    `vn-qa-2026-12-05.1` checks every public field in both layers and sends
+    every relevant record to the second pass. That pass now names inferred
+    links, unstated contents and weakened hedges. MPS prompts move to
+    `vn-mps-relevance-v2+vn-mps-analysis-v4`. `processing/mps_recovery.REPAIR`
+    allows each of the two versions at most two manual reprocessing
+    attempts. Each attempt is appended to the private ledger's
+    `repair_attempts`. The withheld projection and its recovery history are
+    never rewritten, and nothing is inserted or signed. Releasing a passing
+    repair stays a founder decision.
 - **Singapore and the U.S. Indo-Pacific Reference.** MINDEF and USCC run
   under `ipr-claims-v2`, which has no live outcome yet.
   - *5 December:* private MINDEF readings under `sg-analysis-v8` returned
