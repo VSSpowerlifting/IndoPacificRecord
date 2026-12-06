@@ -5,6 +5,7 @@ import json
 from scripts.reconcile_db import read_only
 from core import daily_record_originals
 from core.daily_sources import source_for
+from core.mindef_permissions import MINDEF_SOURCE_SLUG
 from processing.daily_intake import load_policy, policy_binding, validate_output
 
 
@@ -106,6 +107,12 @@ def archive_rows(records):
         if official_title:
             citation = (f'{r["publisher"]}. “{official_title}.” {r["published_date"]}. '
                         f'Indo-Pacific Record, {ipr_url}. Official source {r["url"]}.')
+        if r["source_family"] == MINDEF_SOURCE_SLUG:
+            # MINDEF official URLs are published only as exact link values
+            # (source_url here, the anchor on the Record page), never inside
+            # prose: the release boundary rejects embedded URLs wholesale.
+            citation = ("Indo-Pacific Record machine explanation of MINDEF release "
+                        + r["source_identity"] + ". " + ipr_url)
         yield projection(id="machine:" + r["source_identity"],
             title=official_title or r["source_label"] + " official source — machine explanation",
             original_title=official_title,
