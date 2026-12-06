@@ -36,6 +36,9 @@ HELD_ONLY_STATUS = "HELD_ONLY_SOURCE_BUDGET"
 HELD_ONLY_EXIT = 3
 ITEM_HOLD_STATUS = "ITEM_MODEL_OUTPUT_HOLD_RECORDED"
 ITEM_HOLD_EXIT = 4
+# Owner email and receipt succeeded but the optional private reviewer copy
+# could not be written: visible failure, no re-draft.
+REVIEW_COPY_HOLD_EXIT = 5
 # Per-source backoff after a draft that failed on model output (a fixed
 # KoreaEnglishHold from draft()). Each recorded failure doubles the wait
 # before the same exact source version is tried again: 24h, 48h, 96h, ...
@@ -208,6 +211,39 @@ def pending(ledger=RECEIPT_PATH):
     return selected, receipts
 
 
+def attachment_bytes(review):
+    """Exact bytes of the owner email attachment (and of any private review
+    copy): indented JSON. The ledger hash is of the canonical form instead."""
+    body=(json.dumps(review,ensure_ascii=False,sort_keys=True,indent=2)+"\n").encode("utf-8")
+    need(len(body)<=1_000_000,"korea_owner_draft_too_large")
+    return body
+
+
+def review_outbox(path):
+    """Optional private outbox for founder-designated reviewer delivery.
+
+    Unset means disabled, exactly the previous behaviour. A set path must be
+    an existing owner-only (0700) directory outside this public repository;
+    anything else holds before any model call.
+    """
+    if not path:
+        return None
+    p=Path(path)
+    need(p.is_absolute() and p.is_dir() and not p.is_symlink()
+         and ROOT != p.resolve() and ROOT not in p.resolve().parents
+         and os.stat(p).st_mode & 0o077 == 0,
+         "korea_owner_review_outbox_invalid")
+    return p
+
+
+def _write_review_copy(outbox, row, review):
+    flags=os.O_CREAT|os.O_EXCL|os.O_WRONLY
+    if hasattr(os,"O_NOFOLLOW"): flags|=os.O_NOFOLLOW
+    dest=outbox/(row["source_identity"].split(":")[1]+".json")
+    with os.fdopen(os.open(dest,flags,0o600),"wb") as f:
+        f.write(attachment_bytes(review))
+
+
 def send_owner(row, review, receipt, *, sender, recipient, password,
                send=None):
     message=EmailMessage()
@@ -259,8 +295,7 @@ def send_owner(row, review, receipt, *, sender, recipient, password,
         "use the separate owner-only exact-packet release workflow.\n"
         "No content in this email has been approved for the public site.\n"
     )
-    body=(json.dumps(review,ensure_ascii=False,sort_keys=True,indent=2)+"\n").encode("utf-8")
-    need(len(body)<=1_000_000,"korea_owner_draft_too_large")
+    body=attachment_bytes(review)
     message.add_attachment(body,maintype="application",subtype="json",
                            filename="korea-"+row["source_identity"].split(":")[1]+"-UNREVIEWED.json")
     if send is not None:
@@ -286,12 +321,13 @@ def _write_ledger(ledger, data):
 
 
 def run(*, ledger=RECEIPT_PATH, client, sender, recipient, password, send=None,
-        now=None):
+        now=None, outbox=None):
     need(type(sender) is str and type(recipient) is str
          and sender and recipient,
          "korea_owner_delivery_addresses_invalid")
+    outbox=review_outbox(outbox)
     rows,data,holds,deferred,backoff=plan_run_with_backoff(ledger,now=now)
-    sent,failed=[],[]
+    sent,failed,copied,copy_failed=[],[],[],[]
     for row in rows:
         try:
             draft_packet,receipt=draft(row,client=client)
@@ -332,6 +368,16 @@ def run(*, ledger=RECEIPT_PATH, client, sender, recipient, password, send=None,
         # candidate fails, so retry does not duplicate an earlier email.
         _write_ledger(ledger,data)
         sent.append(entry["source_identity"])
+        if outbox is not None:
+            # The email and its receipt are authoritative and already
+            # committed; a failed private copy is reported (main exits 5),
+            # never retried by re-drafting. The founder deposit tool is the
+            # recovery path from the emailed attachment.
+            try:
+                _write_review_copy(outbox,row,draft_packet)
+                copied.append(entry["source_identity"])
+            except (OSError,KoreaEnglishHold):
+                copy_failed.append(entry["source_identity"])
     # A hold must never look like a healthy quiet run: a run with a recorded
     # model-output failure (main() exits 4) or that delivered nothing but
     # has held sources (main() exits 3) reports a distinct status.
@@ -348,7 +394,9 @@ def run(*, ledger=RECEIPT_PATH, client, sender, recipient, password, send=None,
             "held_source_budget":holds,"held_count":len(holds),
             "deferred_run_budget":deferred,
             "model_output_failed":failed,
-            "model_output_backoff":backoff}
+            "model_output_backoff":backoff,
+            "private_review_copies":copied,
+            "private_review_copy_failed":copy_failed}
 
 
 def safe_hold_reason(error):
@@ -381,12 +429,16 @@ def main(argv=None):
              "korea_owner_draft_smtp_credential_unavailable")
         need(bool(os.environ.get("ANTHROPIC_API_KEY")),
              "korea_owner_draft_anthropic_credential_unavailable")
+        outbox=review_outbox(os.environ.get("IPR_KOREA_DRAFT_REVIEW_OUTBOX",""))
         import anthropic
         result=run(ledger=RECEIPT_PATH,client=anthropic.Anthropic(),sender=sender,
-                   recipient=recipient,password=password)
+                   recipient=recipient,password=password,outbox=outbox)
         print(json.dumps(result,sort_keys=True))
-        return {HELD_ONLY_STATUS:HELD_ONLY_EXIT,
-                ITEM_HOLD_STATUS:ITEM_HOLD_EXIT}.get(result["status"],0)
+        code={HELD_ONLY_STATUS:HELD_ONLY_EXIT,
+              ITEM_HOLD_STATUS:ITEM_HOLD_EXIT}.get(result["status"],0)
+        if code==0 and result["private_review_copy_failed"]:
+            return REVIEW_COPY_HOLD_EXIT
+        return code
     except Exception as exc:
         # Provider and SMTP exceptions may include private Korean source text.
         # Only predefined reason codes can enter the Actions log.

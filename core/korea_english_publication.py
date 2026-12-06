@@ -26,6 +26,13 @@ ROOT = Path(__file__).resolve().parents[1]
 INDEX = ROOT / "research/korea_english_publications.json"
 CONTENT_DIR = ROOT / "research/korea_english_reviewed"
 ALLOWED_REVIEWS = {"VSSpowerlifting"}
+# Founder-named delegated reviewers. Naming one, and whether a delegated
+# review is sufficient for publication, are reserved founder decisions; the
+# committed default is an empty list and ``false`` (founder-only).
+REVIEW_DELEGATION = ROOT / "config/korea_english_review_delegation.json"
+DELEGATION_SCHEMA = "ipr-korea-english-review-delegation/1"
+GITHUB_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\Z")
+MAX_DELEGATED_REVIEWERS = 20
 MAX_PARAGRAPHS = 2000
 MAX_ANALYSIS_CLAIMS = 12
 
@@ -63,7 +70,60 @@ def utc(value):
         raise KoreaEnglishHold("korea_english_review_timestamp_invalid") from None
 
 
-def verify_review(review, source, *, allow_machine=False):
+def load_review_delegation(path=None):
+    """Strictly read the founder's reviewer delegation; fail closed.
+
+    Returns ``(delegated_reviewers, delegated_review_sufficient)``. A missing,
+    symlinked, oversized or malformed file is a hold, never an implicit grant.
+    """
+    path = Path(REVIEW_DELEGATION if path is None else path)
+    need(path.is_file() and not path.is_symlink()
+         and path.stat().st_size <= 8000,
+         "korea_english_review_delegation_config_invalid")
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8", errors="strict"))
+    except (OSError, ValueError, UnicodeError):
+        raise KoreaEnglishHold(
+            "korea_english_review_delegation_config_invalid") from None
+    exact(payload, ("schema", "delegated_reviewers",
+                    "delegated_review_sufficient_for_publication"),
+          "korea_english_review_delegation_config_invalid")
+    reviewers = payload["delegated_reviewers"]
+    need(payload["schema"] == DELEGATION_SCHEMA
+         and type(reviewers) is list
+         and len(reviewers) <= MAX_DELEGATED_REVIEWERS
+         and all(type(r) is str and GITHUB_LOGIN.fullmatch(r) is not None
+                 for r in reviewers)
+         and len({r.lower() for r in reviewers}) == len(reviewers)
+         and not ({r.lower() for r in reviewers}
+                  & {r.lower() for r in ALLOWED_REVIEWS})
+         and type(payload["delegated_review_sufficient_for_publication"]) is bool,
+         "korea_english_review_delegation_config_invalid")
+    return (frozenset(reviewers),
+            payload["delegated_review_sufficient_for_publication"])
+
+
+def reviewer_may_publish(reviewer, *, delegation=None):
+    """Founder stamps pass exactly as before (the delegation file is not read).
+
+    Any other reviewer must be named in the founder's delegation file AND the
+    founder must have decided that a delegated review suffices for
+    publication. Otherwise the stamp holds and the founder reviews and stamps
+    the packet personally. The release dispatch stays owner-only regardless.
+    """
+    if type(reviewer) is str and reviewer in ALLOWED_REVIEWS:
+        return True
+    reviewers, sufficient = (load_review_delegation() if delegation is None
+                             else delegation)
+    # Same reason code as before for any reviewer the founder has not named.
+    need(type(reviewer) is str and reviewer in reviewers,
+         "korea_english_editorial_attestation_missing")
+    need(sufficient is True,
+         "korea_english_delegated_review_requires_founder_review")
+    return True
+
+
+def verify_review(review, source, *, allow_machine=False, delegation=None):
     """Validate reviewed pack against exact *already published* original."""
     exact(review, ("schema", "source_identity", "source_sha256",
                    "model_id", "translations", "analysis",
@@ -128,11 +188,12 @@ def verify_review(review, source, *, allow_machine=False):
              "korea_english_review_status_invalid")
     else:
         need(stamp["status"] == "editor_approved"
-             and stamp["reviewer"] in ALLOWED_REVIEWS
+             and type(stamp["reviewer"]) is str
              and all(stamp[k] is True for k in (
                  "translation_semantics_checked", "analysis_fact_checked",
                  "attribution_checked", "source_limitations_checked")),
              "korea_english_editorial_attestation_missing")
+        reviewer_may_publish(stamp["reviewer"], delegation=delegation)
     utc(stamp["reviewed_at_utc"])
     return {
         "identity": ident, "source_sha256": source["original_text_sha256"],
