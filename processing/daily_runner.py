@@ -18,8 +18,15 @@ from processing.daily_intake import (
 
 
 def private_run(spec, *, public_db, state_path, out_dir, no_analysis=False,
-                source_identity=None, no_release=False):
-    """spec is FAMILY,PRIVATE_GIT_CHECKOUT,IMMUTABLE_COMMIT."""
+                source_identity=None, no_release=False, spend_ledger=None, run_context=None):
+    """spec is FAMILY,PRIVATE_GIT_CHECKOUT,IMMUTABLE_COMMIT.
+
+    ``run_context`` (from processing.spend_aggregates.run_context) turns on the
+    5 December aggregate check: the pipeline CLI always passes it. A run that
+    draws on an aggregate is refused before the queue is read or any Analyzer
+    exists, and is recorded in ``spend_ledger``. Library callers that pass no
+    context (tests, in-process tools) are not accounted.
+    """
     from scripts.reconcile_db import read_only
     from processing.daily_intake import ROOT, digest, git, policy_binding
     family, repo, commit = spec.split(",", 2)
@@ -45,7 +52,21 @@ def private_run(spec, *, public_db, state_path, out_dir, no_analysis=False,
     path = Path(state_path)
     need(ROOT not in path.resolve().parents and ROOT not in Path(out_dir).resolve().parents,
          "private_daily_state_must_remain_outside_public_checkout")
+    p = policy["sources"][family]
+    reservation = None
+    if run_context is not None and p["private_model_processing"] and not no_analysis:
+        # No model call is possible while private processing is held or in a
+        # no-analysis run, so only a run that may call the model is checked. Refusal happens here,
+        # before the queue is read: no attempt is counted and no call is made.
+        from processing import spend_aggregates
+        if spend_ledger is not None:
+            need(ROOT not in Path(spend_ledger).resolve().parents,
+                 "private_daily_state_must_remain_outside_public_checkout")
+        reservation = spend_aggregates.reserve(
+            spend_ledger, family=family, cap=p["max_estimated_cost_usd_per_run"],
+            context=run_context)
     state = json.loads(path.read_text()) if path.exists() else {}
+    before_state = json.loads(json.dumps(state))
     readings = {}
     preservation_holds = []
     processor_commit = git(ROOT, "rev-parse", "HEAD").decode().strip()
@@ -112,6 +133,14 @@ def private_run(spec, *, public_db, state_path, out_dir, no_analysis=False,
     if usage:
         from analysis.usage import write_run_record
         write_run_record(usage, str(path.with_suffix(".usage.json")))
+    if reservation is not None:
+        # After the atomic queue write, before signing: a signing hold must not
+        # leave the paid run unsettled. Grant identities are audit facts only.
+        from processing import spend_aggregates
+        spend_aggregates.settle(spend_ledger, reservation, usage, grant_identities=[
+            k[len(family) + 1:] for k, v in state.items()
+            if k.startswith(family + ":") and type(v) is dict and "attempt_grant" in v
+            and v != before_state.get(k)])
     result = {"source_family": family, "source_commit": commit,
               "verified": len(records), "bound_public_links": len(eligible),
               "usage": usage, "model_calls_enabled": policy["sources"][family]["private_model_processing"]}
