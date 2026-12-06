@@ -185,6 +185,7 @@ class LedgerBoundDraftTests(unittest.TestCase):
     def deposit(self, files, **kw):
         kw.setdefault("remote_url", PRIVATE_REMOTE)
         kw.setdefault("published", [])
+        kw.setdefault("repo_is_private", lambda repo: True)
         return dlg.deposit(files, self.checkout, ledger=self.ledger,
                            originals=[source_row()], **kw)
 
@@ -256,6 +257,8 @@ class LedgerBoundDraftTests(unittest.TestCase):
         for remote in ("https://github.com/VSSpowerlifting/IndoPacificRecord.git",
                        "git@github.com:VSSpowerlifting/indopacificrecord",
                        "https://github.com/VSSpowerlifting/China-Mil-Watch",
+                       "https://github.com/VSSpowerlifting/ipr-source-evidence-private.git",
+                       "git@github.com:VSSpowerlifting/IPR-Source-Evidence-Private",
                        "https://github.com/someone-else/private.git",
                        "https://x-access-token:abc@github.com/VSSpowerlifting/r.git",
                        ""):
@@ -269,6 +272,69 @@ class LedgerBoundDraftTests(unittest.TestCase):
         with self.assertRaisesRegex(KoreaEnglishHold, "review_checkout_invalid"):
             dlg.deposit([f], self.dir, ledger=self.ledger, originals=[source_row()],
                         published=[], remote_url=PRIVATE_REMOTE)
+
+    def test_deposit_requires_the_api_to_confirm_the_repo_is_private(self):
+        f = self.draft_file()
+        seen = []
+        for answer in (False, None, 1, "true"):
+            with self.subTest(answer=answer):
+                with self.assertRaisesRegex(KoreaEnglishHold,
+                                            "repo_not_confirmed_private"):
+                    self.deposit([f], repo_is_private=lambda r, a=answer: seen.append(r) or a)
+        self.assertEqual(set(seen), {"ipr-korea-english-review-private"})
+        self.assertFalse((self.checkout / "korea-english-drafts").exists())
+        self.assertEqual(self.deposit([f], repo_is_private=lambda r: True)[0]["status"],
+                         "DEPOSITED")
+
+    def test_github_privacy_check_fails_closed(self):
+        import urllib.error
+
+        repo = "ipr-korea-english-review-private"
+        full = "VSSpowerlifting/" + repo
+
+        class Resp(io.BytesIO):
+            status = 200
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        def answer(body, status=200):
+            def opener(request, timeout=None):
+                self.assertEqual(request.full_url,
+                                 "https://api.github.com/repos/" + full)
+                self.assertEqual(request.get_header("Authorization"), "Bearer t")
+                resp = Resp(json.dumps(body).encode())
+                resp.status = status
+                return resp
+            return opener
+
+        def boom(exc):
+            def opener(request, timeout=None):
+                raise exc
+            return opener
+
+        self.assertTrue(dlg.github_repo_is_private(
+            repo, token="t", opener=answer({"private": True, "full_name": full})))
+        for opener in (
+                answer({"private": False, "full_name": full}),
+                answer({"private": "true", "full_name": full}),
+                answer({"full_name": full}),
+                answer({"private": True, "full_name": "VSSpowerlifting/IndoPacificRecord"}),
+                answer(["private"]),
+                answer({"private": True, "full_name": full}, status=202),
+                boom(urllib.error.HTTPError("u", 404, "nf", {}, None)),
+                boom(urllib.error.URLError("down")),
+                boom(TimeoutError()),
+                lambda request, timeout=None: Resp(b"not json")):
+            with self.subTest(opener=opener):
+                self.assertFalse(dlg.github_repo_is_private(repo, token="t", opener=opener))
+        no_call = boom(AssertionError("must not call the API without a token"))
+        self.assertFalse(dlg.github_repo_is_private(repo, token="", opener=no_call))
+        with patch.dict(os.environ, {"GH_TOKEN": ""}):
+            self.assertFalse(dlg.github_repo_is_private(repo, opener=no_call))
 
     def test_deposit_refuses_already_published_drafts(self):
         published = [({"source_identity": make_source()["source_identity"]}, {}, {})]
@@ -458,6 +524,7 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn('echo "enabled=false"', prep)
         self.assertIn("indopacificrecord|china-mil-watch", prep)
         self.assertIn("--jq '.private'", prep)
+        self.assertIn("ipr-source-evidence-private", prep)
         self.assertIn('mkdir -m 700 "$outbox"', prep)
         self.assertNotIn("ANTHROPIC_API_KEY", prep)
 
@@ -474,6 +541,12 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertLess(receipt, deliver)
         step = self.wf[deliver:]
         self.assertIn("steps.review_outbox.outputs.enabled == 'true'", step)
+        # Never deliver unless the receipt commit step itself succeeded.
+        self.assertIn("id: receipts", self.wf[receipt:deliver])
+        self.assertIn("steps.receipts.outcome == 'success'", step)
+        # The token for the API privacy check is scoped to this step only.
+        self.assertIn("GH_TOKEN: ${{ secrets.IPR_KOREA_DRAFT_REVIEW_WRITE_TOKEN }}", step)
+        self.assertEqual(self.wf.count("GH_TOKEN: ${{ secrets.IPR_KOREA_DRAFT_REVIEW_WRITE_TOKEN }}"), 1)
         self.assertIn("python -m scripts.korea_english_review_delegation deposit", step)
         self.assertIn('git -C "$review" add -- korea-english-drafts', step)
         self.assertIn("^korea-english-drafts/[0-9]{9}\\.json$", step)

@@ -31,6 +31,8 @@ import os
 import re
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 from core.korea_english_publication import (
@@ -51,6 +53,10 @@ OWNER = "VSSpowerlifting"
 # The public site repository under its current and former names. A review
 # copy must never be deposited into either.
 PUBLIC_REPOSITORIES = {"indopacificrecord", "china-mil-watch"}
+# The private source-evidence repository is not a review repository either:
+# reviewer copies must never be deposited into it.
+FORBIDDEN_REPOSITORIES = PUBLIC_REPOSITORIES | {"ipr-source-evidence-private"}
+GITHUB_API_REPO = "https://api.github.com/repos/%s/%s"
 REMOTE = re.compile(
     r"(?:https://github\.com/|git@github\.com:)" + OWNER
     + r"/([A-Za-z0-9._-]{1,100}?)(?:\.git)?\Z")
@@ -158,8 +164,8 @@ def _inside_public_repo(path):
     return resolved == ROOT or ROOT in resolved.parents
 
 
-def private_checkout(path, *, remote_url=None):
-    """A git checkout of a private review repository, never this one."""
+def _checkout_and_repo(path, remote_url=None):
+    """Validate a review checkout; return (path, repository name)."""
     p = Path(path).expanduser()
     need(p.is_absolute() and p.is_dir() and not p.is_symlink()
          and (p / ".git").exists() and not _inside_public_repo(p),
@@ -174,20 +180,59 @@ def private_checkout(path, *, remote_url=None):
             raise KoreaEnglishHold("korea_english_review_checkout_invalid") from None
     match = REMOTE.fullmatch(remote_url) if type(remote_url) is str else None
     need(match is not None
-         and match.group(1).lower() not in PUBLIC_REPOSITORIES,
+         and match.group(1).lower() not in FORBIDDEN_REPOSITORIES,
          "korea_english_review_remote_not_private_owner_repo")
-    return p
+    return p, match.group(1)
+
+
+def private_checkout(path, *, remote_url=None):
+    """A git checkout of a private review repository, never this one."""
+    return _checkout_and_repo(path, remote_url)[0]
+
+
+def github_repo_is_private(repo, *, token=None, opener=urllib.request.urlopen):
+    """True only if the GitHub API says OWNER/<repo> exists and is private.
+
+    Fails closed: a missing token, an HTTP/network error, a malformed answer, a
+    repository the token cannot see, or a redirect to another repository all
+    return False. The token is read from GH_TOKEN and is never logged.
+    """
+    token = os.environ.get("GH_TOKEN", "") if token is None else token
+    if not token:
+        return False
+    request = urllib.request.Request(
+        GITHUB_API_REPO % (OWNER, repo),
+        headers={"Authorization": "Bearer " + token,
+                 "Accept": "application/vnd.github+json",
+                 "X-GitHub-Api-Version": "2022-11-28",
+                 "User-Agent": "ipr-korea-review-deposit"})
+    try:
+        with opener(request, timeout=30) as response:
+            if getattr(response, "status", 200) != 200:
+                return False
+            body = json.loads(response.read().decode("utf-8"))
+    except (OSError, ValueError, urllib.error.URLError):
+        return False
+    return (type(body) is dict and body.get("private") is True
+            and type(body.get("full_name")) is str
+            and body["full_name"].lower() == (OWNER + "/" + repo).lower())
 
 
 def deposit(files, checkout, *, ledger=RECEIPT_PATH, originals=None,
-            published=None, remote_url=None):
+            published=None, remote_url=None, repo_is_private=None):
     """Copy exact draft bytes to <checkout>/korea-english-drafts/<newsId>.json.
 
     Every file is verified before anything is written. Re-depositing the same
     bytes is a no-op; different bytes for an existing draft are a hold (the
     delivered draft is immutable; reviewed versions belong elsewhere).
+
+    The target repository must also be confirmed private by the GitHub API
+    (``repo_is_private(name) -> bool``; default reads GH_TOKEN). Any doubt
+    holds before a file is read or written.
     """
-    root = private_checkout(checkout, remote_url=remote_url)
+    root, repo = _checkout_and_repo(checkout, remote_url)
+    check = github_repo_is_private if repo_is_private is None else repo_is_private
+    need(check(repo) is True, "korea_english_review_repo_not_confirmed_private")
     published_ids = _published(published)
     planned, seen = [], set()
     for f in files:
