@@ -751,6 +751,8 @@ class EvidenceSupportAndFirstReview(unittest.TestCase):
             message=analyzer._call.call_args.args[0][0]['content']
             self.assertIn(body,message)
             self.assertEqual('by the document header' in message,family==VPCP)
+            # VPCP's cost policy admits only the 300-token route; MPS needs room.
+            self.assertEqual(analyzer._call.call_args.kwargs['max_tokens'],300 if family==VPCP else 800)
     def test_verified_header_supports_bibliographic_numbers_without_weakening_fact_support(self):
         from config import ANALYSIS_MODEL
         source='Synthetic conditional source material about a fictional test and approval.'

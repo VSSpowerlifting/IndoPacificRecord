@@ -249,6 +249,14 @@ def _insert(conn: sqlite3.Connection, family: str, record: dict, row: dict,
 
 # ── Second pass ──────────────────────────────────────────────────────────────
 
+# The VPCP ceiling stays 300: its cost policy reserves each call from this
+# value and admits only that route (processing/vpcp_policy.py). MPS reserves
+# nothing from it; on 6 December four MPS second passes at 300 failed as an
+# invalid model response (truncation or a broken reason string; the run kept
+# only the exception class, so the verdict now keeps the log-safe message).
+VPCP_SECOND_PASS_MAX_TOKENS = 300
+SECOND_PASS_MAX_TOKENS = 800
+
 def model_second_pass(analyzer, family: str) -> Callable[[dict, str, str, dict], dict]:
     """The bounded QA second pass on the shared client, budget and telemetry.
 
@@ -278,7 +286,9 @@ def model_second_pass(analyzer, family: str) -> Callable[[dict, str, str, dict],
                 "chairpersons. Verify the actor and action in each public claim and private fact "
                 "against its cited page. Keep reason in English without source quotations.\n"
                 + json.dumps(result.get("document_facts"),ensure_ascii=False))
-        raw = analyzer._call(messages, max_tokens=300,
+        raw = analyzer._call(messages, max_tokens=(VPCP_SECOND_PASS_MAX_TOKENS
+                             if family == "vn_vpcp_official_documents_vi"
+                             else SECOND_PASS_MAX_TOKENS),
                              temperature=0.0, system=system, task=TASK_SUMMARY)
         data = analyzer._parse_task_json(raw, TASK_SUMMARY, ANALYSIS_MODEL)
         if not isinstance(data, dict) or not isinstance(data.get("ok"), bool):
