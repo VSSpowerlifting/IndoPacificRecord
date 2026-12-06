@@ -509,7 +509,7 @@ class TestBriefsWriters(unittest.TestCase):
     """Stored text must not reach the Sunday/weekly briefs model while held."""
 
     def rows(self, published="2026-10-08"):
-        from tests.test_sunday_source_offer_audit import row
+        from tests.sunday_offer_fixtures import row
         out = []
         for ident, desk, slug in (
                 (1, "china", "pla_daily"), (2, "china", "global_times_mil"),
@@ -522,7 +522,7 @@ class TestBriefsWriters(unittest.TestCase):
 
     def sunday(self, rows, inventory=None):
         from scripts.sunday_briefs_auto_writer import choose_evidence
-        from tests.test_sunday_source_offer_audit import sidecar, SAT
+        from tests.sunday_offer_fixtures import sidecar, SAT
         with mock.patch("scripts.sunday_briefs_auto_writer.read_only"), mock.patch(
                 "scripts.sunday_briefs_auto_writer.get_articles_for_desks",
                 return_value=rows):
@@ -560,7 +560,7 @@ class TestBriefsWriters(unittest.TestCase):
         # model boundary: a row with no ``source_slug`` is not offered to the
         # model, in the legacy path or in complete-discovery mode.
         from scripts.sunday_briefs_auto_writer import choose_evidence
-        from tests.test_sunday_source_offer_audit import sidecar, SAT
+        from tests.sunday_offer_fixtures import sidecar, SAT
         full = self.rows()
         card = sidecar(full)
         bare = self._without_identity(full)

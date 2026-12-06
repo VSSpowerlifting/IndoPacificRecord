@@ -33,7 +33,7 @@ from scripts.validate_editorial_return import _split as split_worksheet
 from scripts.weekend_collection_trigger import CollectionTriggerRefused, verify
 from tests.test_briefs_editorial_evidence import SAT, manuscript, scaffold
 from tests.test_sunday_story_discovery import source
-from tests.test_sunday_source_offer_audit import sidecar
+from tests.sunday_offer_fixtures import sidecar
 from tests.test_sunday_story_discovery import SAT as DISCOVERY_SAT
 from tests.test_weekend_collection_trigger import (
     REPO, SATURDAY, health_failed_jobs, health_failed_parent, step,
