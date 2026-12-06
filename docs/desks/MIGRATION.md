@@ -1069,14 +1069,16 @@ reliability task is the attested Pages writer and parity witness (#1068,
   - #1169 and private #63 enforce the 5 December aggregates before any model call in the shared Daily.
   - Private #63's allocation check piped an empty `printf` into `grep`. That refused every scheduled run, whose allocation is empty. The first failure was the JCG run 47590732537.
   - Private #64 (`e9ea7c24e7`) replaces the check with a bash regex test and executes the check in a test.
-  - No ledger entry was written. `spend/aggregates.json` is created by the first scheduled shared Daily run after #64.
+  - No ledger entry was written before #64. The first entries came from the scheduled DAPA shared Daily 47602629234 (6 December 03:19Z): a $0.35 reservation on the `dapa_lane` monthly allocation, settled at $0.001448 for one relevance call.
+- **DAPA stage 1** (private processing only) ran on schedule: 22 records verified, one queued, none fully analysed yet. Stage 2 (#1167) waits on review of that private output.
 - **Vietnam MPS repair** (directive: up to 2 attempts per version after a material repair). #1168 added the repair path.
   - Attempt 1 (private run 47590586391) cost about $0.037 of the $3.00 Vietnam one-time allocation.
     - `mps-vi:1791803388`: screened out by the repaired relevance check. It stays withheld; the repair is ended.
     - `mps-vi:1791881212`: the second-pass check returned an invalid response.
   - All four MPS second-pass calls in that run failed at a 300-token ceiling. Three new MPS records are held for retry.
   - #1171 raises the MPS second-pass ceiling to 800 tokens and keeps VPCP at 300, which its cost policy requires. It also records the log-safe failure message and ends a repair on any verdict.
-  - Attempt 2: REPAIR2_RESULT
+  - Attempt 2 (private run 47605084674, after #1171 merged as `22f6c41408`) cost $0.039. The second-pass reviewer now returned a valid verdict and held `mps-vi:1791881212` for review (`E_SECOND_PASS`). Both repair attempts are used; it stays withheld and the repair is ended. Repair spend is $0.076 of the $3.00 allocation.
+  - The same run retried the three MPS records held by the 300-token defect. `mps-vi:1796107206` and `mps-vi:1796185596` passed and joined `mps-vi:1791960707` in the signed handoff, which the next public `daily_update` admits. `mps-vi:1796113947` is held for review (`E_SECOND_PASS`).
   - A candidate that passes reconciliation goes to the founder; engineering does not release it.
 - **Attempt history on resume (#1170).**
   - #1170 made `resume_paused_article()` keep the attempt count, which the directive requires.
@@ -1085,3 +1087,4 @@ reliability task is the attested Pages writer and parity witness (#1068,
   - #1172 makes resume refuse any record at its ceiling: the base budget, or a current dated grant's ceiling. A pause below the ceiling still resumes with its count kept. Tests interleave repeated resumes with runs and show no call past 5, or past 7 under a grant.
   - `scripts/merge_when_green.py` is now the autonomous merge path. It refuses until every check on the exact head has completed green, then merges pinned to that head. `main` has no branch protection, because the daily publishers push to it directly with the workflow token.
 - **Korea MND.** The 5 December 23:28Z collection failed with exit status 1. Its private attempt record carries no reason code. The four runs before it succeeded.
+- **Global Times.** The last scheduled collection (5 December 09:03Z) stopped at its private cutover gate with `input_unavailable_or_unsafe`; nothing was collected or published. JCG, MINDEF and USCC collected on their latest schedules.
