@@ -34,7 +34,7 @@ version.
   - the source-handling approach (§2), recorded as the Brief's `policy_ruling`
     against editorial fingerprint `9af7ded3…`;
   - the presentation (§3): the "Introduction" heading, the cover, the No. 25
-    link to the published reader page, the "Research and analysis" credit and
+    link to the published reader page, the "Research and analysis" credit, and
     the LinkedIn companion copy. These are recorded as the presentation
     approval against fingerprint `b009607e…`.
 
@@ -62,17 +62,18 @@ version.
     agreements … among the frameworks …". This matches the readout's quoted
     "frameworks and initiatives such as" (Anadolu) and the "building on"
     wording of DND/PNA.
-  - Adjusted to match that narrowing: the wording of ¶7, ¶8 and ¶9.
+  - Adjusted to match that narrowing: the wording of ¶7, ¶8, and ¶9.
   - Moved: the SOVFA "since 2012" citation, from the unreadable DFAT country
     brief (s8, removed) to PNA (s9), which states the agreement "entered into
     force in 2012".
-  - LinkedIn: no longer claims "access and logistics agreements" in all three
-    relationships.
+  - LinkedIn: no longer claims access and logistics agreements "across all
+    three bilateral relationships"; it now names only the two RAAs the
+    readouts cited and the separate Australia–Philippines agreement.
   - Style: the Oxford comma is applied throughout IPR-authored text,
     including the cover caption; verbatim source titles are unchanged.
 
   The Brief now has 15 references. The founder stated that his policy,
-  presentation, credit and publication approvals remain valid within this
+  presentation, credit, and publication approvals remain valid within this
   scope, so `policy_ruling` and the presentation approval were rebound,
   each with a note recording that basis:
   - editorial fingerprint `7992e0d7…`;
@@ -80,14 +81,14 @@ version.
 
   One [consolidated source-review request](docs/evidence/brief-no27-review-2026-12-06/REVIEW_REQUEST.md)
   replaces the earlier one. It lists the 11 access-limited pages, with each
-  one's citing sentences, points to confirm and links to accessible
+  one's citing sentences, points to confirm, and links to accessible
   corroboration. `editorial_review` remains the sole release blocker, and
   PR #1175 stays open until it is recorded.
 
   Research note: Firecrawl credits ran out during the corroboration pass,
   which then fell back to direct fetches by the identified client. An audit
   of that pass's transcripts found no request to mod.go.jp, mofa.go.jp,
-  minister.defence.gov.au or dfat.gov.au after the recorded refusals.
+  minister.defence.gov.au, or dfat.gov.au after the recorded refusals.
 
 ## 2026-12-05 — Founder: 5 December directive — approvals, spending, retries and staged activation
 

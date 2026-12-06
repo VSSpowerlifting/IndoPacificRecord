@@ -4,10 +4,10 @@ Revised 6 December 2026. **This version replaces the earlier review request.**
 That earlier request is preserved in git history at commit `46da305df6`, and
 its fingerprints `9af7ded3…` and `b009607e…` no longer apply.
 
-The founder's policy, presentation, credit and publication approvals are
+The founder's policy, presentation, credit, and publication approvals are
 already recorded. They are bound to the corrected version below under his
 instruction of 6 December. The open questions in the earlier §4 are
-resolved: each one was corrected, removed or confirmed (see §3).
+resolved: each one was corrected, removed, or confirmed (see §3).
 
 One item remains: a **human editorial/source review**. Ben or Dylan must
 personally read the eleven publisher pages in §1. IPR's identified client
@@ -74,7 +74,7 @@ there to help you, not to replace your reading.
 
 **Confirm:**
 - The page's title and date.
-- It names deterrence, interoperability and a future in-person meeting.
+- It names deterrence, interoperability, and a future in-person meeting.
 - It names the Japan–Australia and Japan–Philippines RAAs, and Maritime Cooperative Activities, as frameworks or initiatives for the cooperation.
 - It describes the three as U.S. allies.
 - It mentions **no** new trilateral agreement.
@@ -131,7 +131,7 @@ there to help you, not to replace your reading.
 - It gives 11 September 2025 as the entry-into-force date.
 
 **Corroboration:**
-- The Philippine Star (12 Aug 2025) and the Daily Tribune (11 Sep 2025) report entry into force on 11 September 2025.
+- [The Philippine Star, 12 Aug 2025](https://www.philstar.com/headlines/2025/08/12/2465018/philippines-japan-military-pact-takes-effect-sept-11) and [Daily Tribune, 11 Sep 2025](https://tribune.net.ph/2025/09/11/philippines-japan-reciprocal-access-agreement-now-in-force) report entry into force on 11 September 2025.
 
 ### s10 · MOFA: Japan–Philippines ACSA entry into force
 **Page:** <https://www.mofa.go.jp/press/release/pressite_000001_02533.html>
@@ -146,7 +146,7 @@ there to help you, not to replace your reading.
 - It gives an August 2026 entry-into-force date. The notes were exchanged in July.
 
 **Corroboration:**
-- The Philippine Star (23 Aug 2026) quotes the DND spokesman on entry into force on 22 August 2026.
+- [The Philippine Star, 23 Aug 2026](https://www.philstar.com/headlines/2026/08/23/2551174/philippines-japan-defense-agreement-takes-effect) quotes the DND spokesman on entry into force on 22 August 2026.
 
 ### s11 · MOD: Japan–Philippines joint press statement, 28 Oct 2026
 **Page:** <https://www.mod.go.jp/en/article/2026/10/be6559883d95cd90fa6b2446b99b206cf7a33dd8.html>
@@ -163,7 +163,7 @@ there to help you, not to replace your reading.
 - Use of the bilateral agreements in exercises. PNA's account also reports the first ACSA use, in October.
 
 **Corroboration:**
-- PNA (29 Oct 2026) reports the joint statement, including Balikatan field training under the RAA and the first ACSA use.
+- [PNA, 29 Oct 2026](https://www.pna.gov.ph/article/ph-japan-defense-chiefs-nix-use-of-force-to-change-status-quo-in-indo-pacific) reports the joint statement, including Balikatan field training under the RAA and the first ACSA use.
 
 ### s12 · MOD: Japan–Australia–New Zealand ministers' meeting, 30 May 2026
 **Page:** <https://www.mod.go.jp/en/article/2026/05/2e70eb25f46a97ed06aaa258fc55eed062a309a1.html>
@@ -178,10 +178,10 @@ there to help you, not to replace your reading.
 **Confirm:**
 - The page's title and date.
 - It describes deepening regional cooperation.
-- It does **not** name specific access agreements, regional deterrence or U.S.-ally status.
+- It does **not** name specific access agreements, regional deterrence, or U.S.-ally status.
 
 **Corroboration:**
-- The Japan Times and TBS/News On Japan report the 30 May meeting on the Shangri-La margins.
+- [The Japan Times](https://www.japantimes.co.jp/news/2026/05/30/japan/politics/japan-australia-new-zealand-defense-ministers-mogami/) and [News On Japan](https://newsonjapan.com/article/149438.php) report the 30 May meeting on the Shangri-La margins.
 
 ### s13 · MOD: Japan–Australia–Indonesia ministers' call, 26 Aug 2026
 **Page:** <https://www.mod.go.jp/en/article/2026/08/501918b5cf80aaca785f019dcd7aaaa3e21793d2.html>
@@ -195,8 +195,8 @@ there to help you, not to replace your reading.
 - The same three points as s12.
 
 **Corroboration:**
-- The Japan Times (26 Aug 2026) quotes the readout on regional peace and stability.
-- Antara reports the call.
+- [The Japan Times, 26 Aug 2026](https://www.japantimes.co.jp/news/2026/08/26/japan/politics/japan-indonesia-australia-defense-ministers/) quotes the readout on regional peace and stability.
+- [Antara](https://en.antaranews.com/news/428549/australian-defense-minister-urges-action-on-jakarta-treaty-2026) reports Marles meeting both counterparts.
 
 ### s15 · Joint statement on the Maritime Cooperative Activity, 6 Apr 2024
 **Page:** <https://www.minister.defence.gov.au/statements/2024-04-06/australia-japan-philippines-united-states-maritime-cooperative-activity>
@@ -211,7 +211,7 @@ there to help you, not to replace your reading.
 - A four-country activity in the Philippine EEZ.
 
 **Corroboration:**
-- [GMA](https://www.gmanetwork.com/news/topstories/nation/902931/ph-australia-japan-us-hold-wps-maritime-cooperative-activity/story) and Rappler report the 6 April statement and the 7 April activity.
+- [GMA](https://www.gmanetwork.com/news/topstories/nation/902931/ph-australia-japan-us-hold-wps-maritime-cooperative-activity/story) and [Rappler](https://www.rappler.com/philippines/united-states-japan-australia-maritime-cooperative-activity-april-7-2024/) report the 6 April statement and the 7 April activity.
 
 ### s16 · Four-country joint statement, published 10 Nov 2026
 **Page:** <https://www.mod.go.jp/en/article/2026/11/e52df2477bcd20e95b37f73f95781be40c3f86aa.html>
@@ -267,23 +267,23 @@ For `manuscript_fidelity`, the standard is the approved manuscript
 | 7 | "…distinct in its emphasis on specific access agreements, regional deterrence, and…" | "…distinct in naming specific access agreements and in its emphasis on regional deterrence and…" | Made consistent with ¶2. |
 | 8 | "…explain the December meeting's emphasis on military access. When the ministers met their New Zealand counterpart in May, Japan and New Zealand's logistics agreement had yet to enter into force; it took effect in August." | "The state of the existing agreements may partly explain why the December readout named them." (the NZ sentence is removed) | The Japan–NZ ACSA date is not independently substantiated (old §4-A). s14 was removed. |
 | 9 | "The December readouts cited…" (s2) | "Japan's readout and the Philippine statement cited…" (s2, s3) | Names both accounts precisely. |
-| — | IPR-authored lists without a serial comma | Oxford comma throughout: cover caption, reference locators and issuer fields, LinkedIn copy | House style. Verbatim source titles are unchanged. |
+| — | IPR-authored lists without a serial comma | Oxford comma throughout: cover caption, reference locators, issuer fields, and LinkedIn copy | House style. Verbatim source titles are unchanged. |
 
 Old §4-C (ACSA "In August") and §4-E (the "first dedicated" dek) needed no
 change, and none was made.
 
-The LinkedIn companion now says the meeting "built on visiting-forces
-agreements already in force across all three bilateral relationships", which
-it names. The earlier phrase "access and logistics agreements" was removed,
-because the Brief does not establish logistics agreements in all three
-relationships.
+The LinkedIn companion now says only what ¶2 and ¶4 establish: Japan's
+readout and the Philippine statement pointed to Japan's two RAAs, and
+Australia and the Philippines have had their own visiting-forces agreement
+since 2012. The earlier claim of "access and logistics agreements already in
+force across all three bilateral relationships" was removed.
 
 ---
 
 ## 4. Reply that completes the gate
 
 > Editorial review: I, ‹Benjamin Yang / Dylan Tanzi›, personally read the
-> pages in §1 (s1, s2, s5, s6, s7, s10, s11, s12, s13, s15, s16 and the
+> pages in §1 (s1, s2, s5, s6, s7, s10, s11, s12, s13, s15, s16, and the
 > minister.defence.gov.au absence check) on ‹date› and reviewed the rendered
 > page. All seven checks hold for editorial fingerprint 7992e0d7…:
 > original_language (s1 Japanese), claim_support, chronology,
@@ -296,5 +296,5 @@ When that reply arrives, I will:
 2. Approve and number the Brief (expected No. 27).
 3. Add the catalogue surface.
 4. Run the production render and validator.
-5. Finish PR #1175 with exact-head CI, merge and deploy.
-6. Read back the live article, Analysis, home, feed and sitemap.
+5. Finish PR #1175 with exact-head CI, merge, and deploy.
+6. Read back the live article, Analysis, home, feed, and sitemap.
