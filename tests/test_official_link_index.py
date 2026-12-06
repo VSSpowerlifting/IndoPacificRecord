@@ -1847,18 +1847,7 @@ class WriterWorkflowTextTests(unittest.TestCase):
                              "us-indopacific-official-links/../index.html"):
                     self.assertFalse(pages.match(path), (name, path))
 
-    def test_us_rehearsals_check_the_bounded_desk_and_the_full_index(self):
-        for name, db in (("uscc_verified_official_links_release.yml", "uscc-rehearsal"),
-                         ("treasury_verified_official_links_release.yml",
-                          "treasury-rehearsal")):
-            flow = self.flow(name)
-            with self.subTest(name):
-                self.assertIn('shown=group_latest("us-indopacific",rows)', flow)
-                self.assertIn("len(rendered)==len(shown)", flow)
-                self.assertNotIn("len(rendered)==len(rows)", flow)
-                self.assertIn('python -m scripts.verify_us_official_link_index \\\n'
-                              '            --db "$RUNNER_TEMP/%s.sqlite" --site-dir output' % db,
-                              flow)
+    def test_us_bis_readback_compares_the_deployed_index(self):
         readback_flow = self.flow("us_bis_deployed_metadata_readback.yml")
         self.assertIn("--main-site-dir output", readback_flow)
         self.assertIn("--pages-site-dir bis-existing-pages", readback_flow)

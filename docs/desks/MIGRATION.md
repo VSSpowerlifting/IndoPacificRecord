@@ -291,7 +291,10 @@ writer jobs, their `push`/`workflow_run`/`schedule` (22:17 and 22:31 UTC)/
 `workflow_dispatch` triggers and the `daily-update` concurrency claim; each
 keeps only its `isolated-render-contract` pull-request rehearsal, which writes
 nothing to main, the database or Pages. `us_metadata_migration_preflight.yml`
-now also runs for Daily edits. Two operational consequences are deliberate:
+now also runs for Daily edits. (6 December 2026: both rehearsals and
+`us_metadata_migration_preflight.yml` were retired as duplicates of
+`offline-checks`, whose full suite runs their test modules on every code
+change; Daily's admission path is unchanged.) Two operational consequences are deliberate:
 admission follows Daily's schedule (nominal 12:23–14:23 UTC crons; GitHub
 scheduling delays actual starts by hours) instead of the evening
 crons, so an observation committed after Daily is admitted on the next run

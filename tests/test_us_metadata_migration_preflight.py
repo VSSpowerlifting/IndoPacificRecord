@@ -23,10 +23,6 @@ from scripts.verify_db_current import classify
 ROOT = Path(__file__).resolve().parents[1]
 TRACKED = ROOT / "pla_watch.db"
 DAILY = ROOT / ".github/workflows/daily_update.yml"
-RETIRED_WRITERS = [
-    ROOT / ".github/workflows/uscc_verified_official_links_release.yml",
-    ROOT / ".github/workflows/treasury_verified_official_links_release.yml",
-]
 
 
 class USMetadataMigrationPreflight(unittest.TestCase):
@@ -46,20 +42,6 @@ class USMetadataMigrationPreflight(unittest.TestCase):
         self.assertIn("IPR_US_TREASURY_SOURCE_CHECKOUT: ${{ runner.temp }}/treasury-preserved-metadata", yaml)
         # Daily's existing commit step carries the database and the rendered site.
         self.assertLess(pipeline_step, yaml.index("git add pla_watch.db output/"))
-
-    def test_the_separate_release_writers_keep_only_their_pr_rehearsal(self):
-        for p in RETIRED_WRITERS:
-            with self.subTest(workflow=p.name):
-                yaml = p.read_text(encoding="utf-8")
-                self.assertIn("isolated-render-contract", yaml)
-                self.assertIn("if: github.event_name == 'pull_request'", yaml)
-                self.assertIn("persist-credentials: false", yaml)
-                for retired in ("production-metadata-page-only", "git push",
-                                "contents: write", "git add -- pla_watch.db",
-                                "\nschedule:", "  schedule:", "  workflow_run:",
-                                "  workflow_dispatch:", "  push:",
-                                "concurrency:"):
-                    self.assertNotIn(retired, yaml)
 
     def test_disposable_preflight_repairs_partial_migration_without_data_loss(self):
         # Reproduce the exact observed production failure mode: one migration

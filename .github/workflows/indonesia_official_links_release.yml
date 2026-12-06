@@ -46,7 +46,7 @@ jobs:
         run: |
           set -euo pipefail
           sha256sum pla_watch.db > "$RUNNER_TEMP/id-db.sha"
-          python -m unittest tests.test_indonesia_official_index tests.test_indonesia_status_one_time_release tests.test_desk_rollout_contract -q
+          python -m unittest tests.test_indonesia_official_index tests.test_desk_rollout_contract -q
           python site/render.py
           python scripts/validate_output.py
           python - <<'PY'
@@ -138,7 +138,6 @@ jobs:
               "tests/test_indonesia_press_links.py",
               ".github/workflows/indonesia_press_links_release.yml",
               ".github/workflows/indonesia_official_links_release.yml",
-              ".github/workflows/indonesia_public_status_release_once.yml",
           }
           changed = set((Path(os.environ["RUNNER_TEMP"]) / "id-merge-files.txt").read_text().splitlines())
           assert "research/indonesia_official_source_links.json" in changed

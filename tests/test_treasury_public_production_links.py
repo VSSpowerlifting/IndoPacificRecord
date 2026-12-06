@@ -25,11 +25,6 @@ class TreasuryPublicContracts(unittest.TestCase):
         self.assertIn("IPR_US_TREASURY_SOURCE_CHECKOUT: ${{ runner.temp }}/treasury-preserved-metadata",daily)
         self.assertIn("git add pla_watch.db output/",daily)
         self.assertNotIn("deploy_output_only",daily)
-        workflow=(ROOT/".github/workflows/treasury_verified_official_links_release.yml").read_text(encoding="utf-8")
-        self.assertIn("shadow/us-treasury-press",workflow)
-        self.assertIn("isolated-render-contract",workflow)
-        self.assertNotIn("production-metadata-page-only",workflow)
-        self.assertNotIn("git push",workflow)
 
 if __name__=="__main__":
     unittest.main()

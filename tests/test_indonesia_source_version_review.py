@@ -175,26 +175,15 @@ class IndonesiaVersionBoundReview(unittest.TestCase):
             self.assertRaises(
                 IndonesiaReviewHold, write_private, packet, folder)
 
-    def test_pinned_git_and_private_workflow_guards(self):
+    def test_binding_reads_pinned_git_and_a_read_only_snapshot(self):
         root = Path(__file__).resolve().parents[1]
         script = (root/"scripts/bind_indonesia_review_versions.py").read_text()
-        workflow = (root/".github/workflows/"
-                    "indonesia_pinned_reference_review_queue.yml").read_text()
         for snippet in (
             "reader._read_snapshot(", "reader.git(",
             "?mode=ro&immutable=1", "PRAGMA integrity_check",
             "count == len(items) == 31",
         ):
             self.assertIn(snippet, script)
-        for snippet in (
-            "scripts.bind_indonesia_review_versions",
-            "original_version_manifest.json",
-            "review_decisions_UNSIGNED.csv",
-        ):
-            self.assertIn(snippet, workflow)
-        self.assertNotIn("contents: write", workflow)
-        self.assertNotIn("pages: write", workflow)
-        self.assertNotIn("git push ", workflow)
 
 
 if __name__ == "__main__":
