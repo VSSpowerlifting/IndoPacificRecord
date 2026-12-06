@@ -839,6 +839,27 @@ def _validate_pla_watch(output_dir: Path, errors: list, warnings: list) -> None:
             warnings.append(f"cadence gap: {prev} → {cur} is {gap} days (expected 7)")
 
 
+def mindef_failure_detail(report: dict) -> str:
+    """Name the failing MINDEF audit counters and routes, never any text.
+
+    The audit already withholds source text from its report; this repeats only
+    its counts and output-relative paths so an operator can find the boundary
+    without re-running it locally.
+    """
+    parts = [f"{key}={report[key]}" for key in (
+        "blocked_family_machine_rows", "rendered_source_body_pages",
+        "unapproved_outbound_link_count", "potential_unapproved_json_url_occurrences")
+        if report[key]]
+    fields = {k: v for k, v in {**report["nonempty_db_fields"],
+                                **report["nonempty_additional_db_fields"]}.items() if v}
+    if fields:
+        parts.append("nonempty_db_fields=" + ",".join(f"{k}:{v}" for k, v in sorted(fields.items())))
+    routes = report["unapproved_link_routes"] + report["json_routes_with_potential_unapproved_urls"]
+    if routes:
+        parts.append("routes=" + ",".join(routes[:10]))
+    return "; ".join(parts) or "no counter named the failure"
+
+
 def _is_real_date(s: str) -> bool:
     try:
         date.fromisoformat(s)
@@ -863,8 +884,10 @@ def main() -> int:
                 "AND name='mindef_public_no_expression_insert'").fetchone()
         if projected:
             from scripts.audit_mindef_public_surfaces import audit
-            if not audit(db_path, output_dir)["release_eligible_from_this_scan"]:
-                errors.append("MINDEF public-distribution rights boundary failed")
+            report = audit(db_path, output_dir)
+            if not report["release_eligible_from_this_scan"]:
+                errors.append("MINDEF public-distribution rights boundary failed: "
+                              + mindef_failure_detail(report))
 
 
     for w in warnings:

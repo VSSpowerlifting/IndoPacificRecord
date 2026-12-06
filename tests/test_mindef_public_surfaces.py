@@ -125,6 +125,16 @@ class PublicMINDEFExposureTests(unittest.TestCase):
         result = audit(self.db, self.output)
         self.assertEqual(result["potential_unapproved_json_url_occurrences"], 0)
 
+    def test_validator_failure_names_counters_and_routes_without_text(self):
+        from scripts.validate_output import mindef_failure_detail
+        detail = mindef_failure_detail(audit(self.db, self.output))
+        self.assertIn("rendered_source_body_pages=1", detail)
+        self.assertIn("unapproved_outbound_link_count=1", detail)
+        self.assertIn("text_original:1", detail)
+        self.assertIn("record/102.html", detail)
+        for private in ("SYNTHETIC SOURCE BODY", "SYNTHETIC TITLE", "SYNTHETIC SUMMARY"):
+            self.assertNotIn(private, detail)
+
     def test_standing_valid_links_and_invalid_lookalikes(self):
         (self.output / "record/102.html").write_text(
             '<a href="https://www.mindef.gov.sg/other/">Valid official page</a>'
