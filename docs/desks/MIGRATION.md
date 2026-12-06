@@ -1081,6 +1081,7 @@ reliability task is the attested Pages writer and parity witness (#1068,
 - **Attempt history on resume (#1170).**
   - #1170 made `resume_paused_article()` keep the attempt count, which the directive requires.
   - It was merged while its `offline-checks` run was still in progress, and that run then failed. One October contract test still asserted the reset to 0, so main's offline suite has failed that test since the merge.
-  - #1172 updates the test to the kept-count contract. A resumed record gets exactly one further attempt before it pauses again; more needs a dated grant in `config/daily_attempt_grants.json`.
-  - No merge goes ahead before every required check completes.
+  - Keeping the count was not enough. A record resumed at its ceiling got one more paid attempt, and each further resume bought another.
+  - #1172 makes resume refuse any record at its ceiling: the base budget, or a current dated grant's ceiling. A pause below the ceiling still resumes with its count kept. Tests interleave repeated resumes with runs and show no call past 5, or past 7 under a grant.
+  - `scripts/merge_when_green.py` is now the autonomous merge path. It refuses until every check on the exact head has completed green, then merges pinned to that head. `main` has no branch protection, because the daily publishers push to it directly with the workflow token.
 - **Korea MND.** The 5 December 23:28Z collection failed with exit status 1. Its private attempt record carries no reason code. The four runs before it succeeded.
