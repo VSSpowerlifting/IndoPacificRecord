@@ -27,6 +27,32 @@ ROOT_DOCS = {
     "AGENTS.md", "CLAUDE.md", "PROJECT_STATE.md", "DECISION_LOG.md",
     "EDITORIAL_QA_CHECKLIST.md", "README.md", "CONTRIBUTING.md",
 }
+# Documentation whose bytes or wording executed code or tests read. These stay
+# full execution inputs. tests/test_code_qualification.py re-derives the
+# quoted-literal references from tracked Python/shell/JavaScript, so a new
+# reader fails CI until its document is listed here (or reviewed as a mention).
+# They are never docs-only in a PR either: changing one runs the full suite.
+DOCS_READ = frozenset({
+    "README.md",
+    "CONTENT_AND_DATA_RIGHTS.md",
+    # scripts/weekly_briefs_saturday_audit.policy_snapshot hashes its bytes.
+    "DECISION_LOG.md",
+    "docs/DEFAULT_RELEVANCE_VALUE_VALIDATION.md",
+    "docs/DESK_STRENGTH_CRITERIA.md",
+    "docs/INDO_PACIFIC_RECORD_EVOLUTION.md",
+    "docs/MODEL_PARSE_ERROR_REDACTION.md",
+    "docs/PERMANENT_DESK_ACCELERATED_ACTIVATION_2026-10-15.md",
+    "docs/REGIONAL_TOPIC_PILOT.md",
+    "docs/RELEVANCE_TOOL_OPTIN.md",
+    "docs/SHADOW_COLLECTION.md",
+    "docs/SITE_MODES.md",
+    "docs/TRANSLATION_TOOL_VALUE_VALIDATION.md",
+    "docs/engineering/KOREA_MND_14_PAGE_KOGL_TYPE1_TEXT_MARK_AUDIT_2026-10-15.md",
+    "docs/engineering/USCC_OFFICIAL_METADATA_COLLECTION_2026-10-15.md",
+    "docs/engineering/VIETNAM_GOVERNMENT_DOCUMENTS_2026-10-23.md",
+    "docs/engineering/VIETNAM_GOVERNMENT_DOCUMENT_TEXT_2026-10-23.md",
+    "docs/engineering/VIETNAM_SOURCE_USE_OWNER_REVIEW_2026-10-21.md",
+})
 TIMELINE_PRESENTATION = {
     "site/preview/timelines.css",
     "site/preview/templates/timeline.html",
@@ -106,6 +132,8 @@ class Scope:
 
 
 def is_doc(path: str) -> bool:
+    if path in DOCS_READ:
+        return False
     return path in ROOT_DOCS or (path.startswith("docs/") and path.endswith(".md"))
 
 

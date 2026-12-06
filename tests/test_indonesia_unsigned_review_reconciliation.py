@@ -200,18 +200,6 @@ class ReviewReconciliationContracts(unittest.TestCase):
             self.assertEqual(main(["--manifest", str(manifest_path),
                                    "--worksheet", str(worksheet_path)]), 2)
 
-    def test_doc_and_workflow_are_not_promotional(self):
-        source = (Path(__file__).resolve().parents[1] / ".github" /
-                  "workflows" / "indonesia_unsigned_review_reconciliation.yml"
-                  ).read_text(encoding="utf-8")
-        self.assertIn("contents: read", source)
-        self.assertNotIn("contents: write", source)
-        self.assertNotIn("pages: write", source)
-        self.assertNotIn("git push ", source)
-        self.assertNotIn("schedule:", source)
-        self.assertIn("tests.test_indonesia_unsigned_review_reconciliation",
-                      source)
-
 
 if __name__ == "__main__":
     unittest.main()

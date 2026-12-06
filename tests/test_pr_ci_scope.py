@@ -1,6 +1,6 @@
 """Conservative, explicit PR CI scope boundaries."""
 import unittest
-from scripts.pr_ci_scope import (Entry, Scope, classify, classify_entries,
+from scripts.pr_ci_scope import (DOCS_READ, Entry, Scope, classify, classify_entries,
                                  parse_raw, require_safe_entries)
 
 Z = "0" * 40
@@ -30,6 +30,17 @@ class TestPrCiScope(unittest.TestCase):
         self.assertEqual(classify(["docs/ROADMAP.md", "CLAUDE.md",
                                    "docs/SHADOW_REVIEW.md"]),
                          Scope("docs", False, False))
+
+    def test_documents_read_by_code_or_tests_are_never_docs_only(self):
+        # A document a test reads is an execution input: editing it alone,
+        # or beside other docs, timeline or editorial files, runs full CI.
+        for path in sorted(DOCS_READ):
+            with self.subTest(path=path):
+                self.assertEqual(classify([path]).mode, "full")
+                self.assertEqual(classify([path, "docs/ROADMAP.md"]).mode, "full")
+                self.assertEqual(classify([path, "site/preview/timelines.css"]).mode, "full")
+                self.assertEqual(classify_entries(
+                    parse_raw(raw(mod(path), mod("briefs/no-27.json")))).mode, "full")
 
     def test_timeline_style_and_template_trigger_relevant_browser_tests(self):
         self.assertEqual(classify(["site/preview/timelines.css",
@@ -173,7 +184,7 @@ class TestEditorialLane(unittest.TestCase):
                 self.assertEqual(self.scope(record), Scope("full", True, False))
 
     def test_safe_documentation_mixes_keep_their_lane(self):
-        self.assertEqual(self.scope(add("docs/NEW.md"), mod("README.md")),
+        self.assertEqual(self.scope(add("docs/NEW.md"), mod("CLAUDE.md")),
                          Scope("docs", False, False))
         self.assertEqual(self.scope(mod("site/preview/timelines.css"), add("docs/NEW.md")),
                          Scope("focused", True, False))

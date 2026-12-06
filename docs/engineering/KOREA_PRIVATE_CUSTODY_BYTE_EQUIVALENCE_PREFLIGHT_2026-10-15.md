@@ -28,6 +28,6 @@ A separately approved engineering PR must eventually ensure **one Korea-only wri
 
 ## Tests and boundaries
 
-The [focused workflow](../../.github/workflows/korea_private_custody_equivalence_contracts.yml) uses synthetic local five-record Git clones. It covers exact-equivalence PASS and corrupt capture, changed Git tip, missing ledger, symlinks, foreign source DB, altered Korean text digest, wrong day-zero, untrusted ancestry and a fabricated successful October 12 schedule. Repository-wide exact-head offline CI is a separate required merge gate. This PR never changes actual collections, archive content, publication, source registry, AI, editor email or site deployment.
+The focused workflow (retired 6 December 2026; its tests run in the full offline suite) uses synthetic local five-record Git clones. It covers exact-equivalence PASS and corrupt capture, changed Git tip, missing ledger, symlinks, foreign source DB, altered Korean text digest, wrong day-zero, untrusted ancestry and a fabricated successful October 12 schedule. Repository-wide exact-head offline CI is a separate required merge gate. This PR never changes actual collections, archive content, publication, source registry, AI, editor email or site deployment.
 
 **Disposition:** read-only migration-preflight capability; private destination creation, data transfer, credential assignment, switch-over and retention decisions all remain separate approved work.
