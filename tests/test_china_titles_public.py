@@ -63,6 +63,8 @@ class ChinaTitlePublicTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp=Path(tempfile.mkdtemp(prefix='ipr-china-title-public-'))
+        # Registered at once so the directory is removed even if setUpClass fails later.
+        cls.addClassCleanup(shutil.rmtree, cls.temp, ignore_errors=True)
         cls.out,cls.ident=build_fixture(cls.temp)
         cls.compact=json.loads((cls.out/'corpus-index.json').read_text())
         cls.index=json.loads((cls.out/'archive-research-index.json').read_text())

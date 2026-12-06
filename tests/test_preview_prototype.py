@@ -323,6 +323,8 @@ class PreviewCase(unittest.TestCase):
         if not TRACKED_DB.exists():
             raise unittest.SkipTest("production database not present")
         cls.tmp = Path(tempfile.mkdtemp(prefix="preview-test-"))
+        # Registered at once so the directory is removed even if setUpClass fails later.
+        cls.addClassCleanup(shutil.rmtree, cls.tmp, ignore_errors=True)
         cls.out = cls.tmp / "build"
         # This prototype snapshot exercises the predecessor issue collection.
         # Native publication has separate fixtures; a real approved Brief must
@@ -7213,6 +7215,8 @@ class TestWeekInvariantsGrowWithTheCorpus(unittest.TestCase):
         from datetime import date, timedelta
 
         cls.tmp = Path(tempfile.mkdtemp(prefix="preview-growth-"))
+        # Registered at once so the directory is removed even if setUpClass fails later.
+        cls.addClassCleanup(shutil.rmtree, cls.tmp, ignore_errors=True)
         cls.db = cls.tmp / "grown.db"
         shutil.copy(TRACKED_DB, cls.db)
 

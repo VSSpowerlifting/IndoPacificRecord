@@ -258,6 +258,8 @@ class WeeklySurfaces(unittest.TestCase):
             raise unittest.SkipTest("weekly renderer unavailable: %s" % exc)
 
         cls.tmp = Path(tempfile.mkdtemp(prefix="pw-ergonomics-"))
+        # Registered at once so the directory is removed even if setUpClass fails later.
+        cls.addClassCleanup(shutil.rmtree, cls.tmp, ignore_errors=True)
         env = make_pw_env()
         post_tmpl = env.get_template("pla-watch-post.html")
         index_tmpl = env.get_template("pla-watch-index.html")
