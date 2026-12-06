@@ -89,6 +89,22 @@ version.
   which then fell back to direct fetches by the identified client. An audit
   of that pass's transcripts found no request to mod.go.jp, mofa.go.jp,
   minister.defence.gov.au, or dfat.gov.au after the recorded refusals.
+- **Founder editorial review and publication approval (6 December).**
+  Benjamin Yang replied to the consolidated request: "I have personally
+  reviewed the source materials and approve the corrected Brief". His reply
+  names editorial fingerprint `7992e0d7…` and presentation fingerprint
+  `790efa3f…`, requests no further corrections and confirms his earlier
+  approvals. His words are recorded as the Brief's `editorial_review`. The
+  Brief is approved as No. 27, and the DVIDS 8326462 cover is admitted to the
+  catalogue card.
+
+  The production render then refused the release with
+  `cited_source_metadata_conflict`. No. 27's s11 and the published No. 22's
+  s1 cite the same MOD joint press statement with a different issuer and a
+  hyphen where No. 22 has an en dash in the title. No other reference
+  overlaps differ. Aligning s11 to the published record changes both
+  fingerprints. The human review is bound to `7992e0d7…`, so it is not
+  rebound without the reviewer's own confirmation of the new values.
 
 ## 2026-12-05 — Founder: 5 December directive — approvals, spending, retries and staged activation
 
