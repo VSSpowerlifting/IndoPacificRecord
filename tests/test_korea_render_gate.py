@@ -537,13 +537,19 @@ class TestExcludedIdentityRefusal(BridgeCase):
         self.run_bridge()
         self.conn.execute("UPDATE korea_corpus_admissions SET processing_state='processed'")
         publishable, _ = bridge.publication_gate(self.conn)
-        excluded = bridge.excluded_identities()
-        # In the real repository three of the four released texts are frozen
-        # or editor-reviewed; the renderer refuses to route those. Only the
-        # release with an unreviewed draft handoff may be machine-published.
         self.assertEqual(len(publishable), 4)
-        self.assertEqual(set(publishable.values()) - set(excluded),
-                         {"korea-policy:156785691"})
+        released = sorted(set(publishable.values()))
+        # Synthetic exclusions, not the live registries: an editor's reviewed
+        # English release must never turn this contract red.
+        with tempfile.TemporaryDirectory() as tmp:
+            english = Path(tmp) / "english.json"
+            english.write_text(json.dumps({"releases": [
+                {"source_identity": released[1]}]}), encoding="utf-8")
+            excluded = bridge.excluded_identities(english_index=english,
+                                                  frozen=[released[0], released[2]])
+        self.assertEqual(set(released) - set(excluded), {released[3]})
+        self.assertEqual(excluded[released[0]], "excluded_frozen_baseline")
+        self.assertEqual(excluded[released[1]], "excluded_reviewed_english")
 
 
 class TestStagedManifest(unittest.TestCase):
