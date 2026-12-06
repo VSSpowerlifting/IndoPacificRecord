@@ -1,4 +1,4 @@
-# IPR campaign checkpoint — 5 Dec 2026 ~23:50 UTC
+# IPR campaign checkpoint — 6 Dec 2026 ~01:15 UTC
 
 This is session continuity, not a status record. Recheck live state before acting.
 
@@ -17,12 +17,22 @@ This is session continuity, not a status record. Recheck live state before actin
 - Korea MND private custody 23:28Z failed ("MND source collection failed"); prior 4 runs succeeded. Evidentiary; do not rerun. Watch the next scheduled run.
 - Vietnam collector cron 18:17 UTC; today's scheduled run had not fired by 23:45 (GitHub delays of up to ~8 h seen). Check before merging Vietnam-path PRs. Watchdog still red (VPCP latest mature 12-04 failed) until collection resumes.
 
+## Batch 3 merged (6 Dec ~01:05 UTC; independent reviews all "merge", none blocking)
+- private #63 ca20c77f04 → public #1169 c6cdb85fc7 (spend aggregates; ledger spend/aggregates.json on state/shared-daily; Vietnam and public daily_update are report-only).
+- #1168 deded2dbb3 (Vietnam QA rubric + MPS prompts + bounded repair path; RELEASED unchanged = {1791960707}). Private pin tests pass against public main 04903b073a (16 OK).
+- #1166 04903b073a (Korea delegation; allowlist empty; merge triggers one paid owner-draft run).
+- Reviewer nonblocking notes: invalid ledger/config would refuse baseline runs too; cancel/timeout loses an uncommitted reservation (≤$0.35/leg); "2 repair attempts" = persisted attempts, so reconcile any failed dispatch before another; stricter VN QA adds ~$0.06/day/family second-pass cost and may hold more VPCP records; Korea deliver step not gated on receipt success; deposit CLI checks privacy by name only.
+- Vietnam $3.00 one-time: no Vietnam dispatches since 5 Dec, so $0 used before the repair dispatch.
+
+## Vietnam
+- 6 Dec 00:12Z scheduled collection SUCCEEDED (first on fixed code): MPS success, VPCP new=2 for 2026-12-05.
+
+## DAPA
+- #1167 (stage 2) draft, head 0e4c0a370a (registry test fixed). Hold until first stage-1 output reviewed.
+
 ## Next
 - **DAPA:** review the first private stage-1 output (next DAPA collector schedule → shared Daily). Stages 2 and 3 go in separate PRs.
-- **Batch 3 workflow (wf_cdd77cef-9f9), three items:**
-  - spend aggregates enforcement;
-  - Vietnam held projections 1791803388/1791881212 (diagnose and repair only; no release);
-  - Korea backlog delegation.
+- **Vietnam repair:** one daily-bridge dispatch (attempt 1); read ledger repair_attempts; second dispatch only for a failed identity after reconciling receipts.
 - **Operational verification:**
   - Singapore v10 first Record;
   - USCC R1 grants;
@@ -38,7 +48,8 @@ This is session continuity, not a status record. Recheck live state before actin
 - CMO body rights;
 - USCC template widening;
 - the two withheld MPS projections;
-- D4 review of the 24 Korea drafts and the reviewer allowlist;
+- D4 review of the 26 Korea drafts; reviewer allowlist and sufficiency (config/korea_english_review_delegation.json sits in an engineering-mergeable path: founder-only by policy); private review repo and token;
+- correcting public relevance reasoning of mps-vi:1791960707 (diacritics) and vpcp-vi:220065 (run id); re-review of 8 MPS projections that never had a second pass;
 - D5(a)–(c) Japan MOD attestation, attesters, MSIP allowlist and spend line;
 - optional zero-data-retention agreement;
 - Global Times cutover in-flight guard narrowing (engineering may decide; noted).
