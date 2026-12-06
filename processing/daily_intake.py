@@ -143,6 +143,9 @@ def load_attempt_grants(path=ATTEMPT_GRANTS_PATH):
     Each grant names one exact queued version and raises its budget from
     processing_state.RETRY_BUDGET to a fixed ceiling, only while the family
     emits the named prompt version. One grant per identity: grants cannot stack.
+    Counts must be real ints: floats, strings and bools (an int subclass) are
+    rejected, as is any extra_attempts below 1; every failure is a closed
+    IntakeHold("daily_attempt_grants_invalid").
     """
     value = json.loads(Path(path).read_text())
     need(type(value) is dict and set(value) == {"schema", "grants"}
@@ -155,9 +158,11 @@ def load_attempt_grants(path=ATTEMPT_GRANTS_PATH):
              and type(g["source_identity"]) is str
              and 0 < len(g["source_identity"]) < SOURCES[g["family"]].identity_max_length
              and type(g["version"]) is str and bool(SHA.fullmatch(g["version"]))
+             and type(g["base_budget"]) is int
              and g["base_budget"] == processing_state.RETRY_BUDGET
              and type(g["extra_attempts"]) is int
              and 1 <= g["extra_attempts"] <= MAX_GRANTED_ATTEMPTS
+             and type(g["ceiling"]) is int
              and g["ceiling"] == g["base_budget"] + g["extra_attempts"]
              and type(g["requires_prompt_version"]) is str and bool(g["requires_prompt_version"])
              and type(g["decided"]) is str and bool(DATE.fullmatch(g["decided"]))
@@ -934,7 +939,11 @@ def _is_ancestor(repo, older, newer):
 
 
 def resume(state, key):
-    """Explicit reversible exception recovery; changed versions require review."""
+    """Explicit reversible exception recovery; changed versions require review.
+
+    The attempt count is preserved, never reset; extra attempts come only from
+    config/daily_attempt_grants.json.
+    """
     need(key in state and state[key].get("status") != "complete", "daily_resume_invalid")
     disposition = processing_state.resume(state[key].get("attempts"))
     state[key].update(status="pending", attempts=disposition.attempts)

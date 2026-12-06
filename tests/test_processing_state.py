@@ -103,11 +103,14 @@ class TestPauseIsReversible(unittest.TestCase):
         self.assertFalse(paused.is_permanent_content_disposition)
         self.assertTrue(paused.leaves_queue and terminal.leaves_queue)
 
-    def test_resume_returns_a_record_to_the_queue_with_a_fresh_budget(self):
-        d = ps.resume()
+    def test_resume_returns_a_record_to_the_queue_and_preserves_attempts(self):
+        d = ps.resume(ps.RETRY_BUDGET)
         self.assertEqual(d.state, ps.RETRIABLE)
-        self.assertEqual(d.attempts, 0)
+        self.assertEqual(d.attempts, ps.RETRY_BUDGET)
         self.assertFalse(d.leaves_queue)
+        self.assertEqual(ps.resume(3).attempts, 3)
+        self.assertEqual(ps.resume().attempts, 0)  # no prior count exists
+        self.assertEqual(ps.resume(None).attempts, 0)
 
 
 class TestOnlyContentReachesTerminal(unittest.TestCase):
@@ -361,7 +364,8 @@ class TestStateLifecycleAgainstTheDatabase(unittest.TestCase):
         self.assertIn(1, self.queue_ids(), "resume did not re-queue the record")
         state, reason, attempts, first = self.state_of(1)
         self.assertEqual(state, "retriable")
-        self.assertEqual(attempts, 0, "the budget was not reset")
+        self.assertEqual(attempts, ps.RETRY_BUDGET,
+                         "attempt history must never be reset by resume")
         self.assertEqual(reason, "retry_budget_exhausted",
                          "the record must still say it was paused once")
         self.assertIsNotNone(first, "the failure history was discarded")

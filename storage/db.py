@@ -747,11 +747,12 @@ def resume_paused_article(article_id: int) -> bool:
     """
     Return one paused record to the automatic analysis queue.
 
-    The recovery path for a spend control. The attempt count is reset — the
-    budget is what paused it, so resuming without clearing it would pause the
-    record again on its next failure — while `processing_reason` and both
-    timestamps are **kept**, so the record still says it was paused once and
-    when.
+    The recovery path for a spend control. Attempt history is never reset:
+    `processing_attempts`, `processing_reason` and both timestamps are
+    **kept**, so the record still says it was paused once and when. A record
+    resumed at its budget pauses again on its next failure; extra attempts
+    beyond the ceiling come only from an owner grant in
+    `config/daily_attempt_grants.json`.
 
     Refuses a record that is not paused, and returns False rather than raising:
     a terminal record is a statement about its content and is not un-made by
@@ -767,8 +768,7 @@ def resume_paused_article(article_id: int) -> bool:
         conn.execute(
             """
             UPDATE articles
-               SET processing_state    = 'retriable',
-                   processing_attempts = 0
+               SET processing_state = 'retriable'
              WHERE id = ?
             """,
             (article_id,),
