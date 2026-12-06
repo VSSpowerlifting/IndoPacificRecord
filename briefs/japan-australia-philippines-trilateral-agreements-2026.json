@@ -600,5 +600,10 @@
     "credit_role": "co-author"
   },
   "editorial_review": null,
-  "policy_ruling": null
+  "policy_ruling": {
+    "reviewed_by": "Benjamin Yang",
+    "reviewed_on": "2026-12-06",
+    "reference": "Benjamin Yang's 2026-12-06 founder approval in the release session of the source-handling approach in the final review request (docs/evidence/brief-no27-review-2026-12-06/REVIEW_REQUEST.md §2): the 13 references whose publishers refused IPR's identified automated client (s1, s2, s5–s8, s10–s16) keep publisher links with recorded refusals, independent corroboration where accessible, and the disclosure of the 5 Dec browser reads. In his words, his approval is not to be represented as independent source inspection that he did not perform. The ruling relies on the human source review recorded in editorial_review and takes effect only together with it.",
+    "fingerprint": "9af7ded30432dc92847ea214bb387790f3972a6bac50b88a6de2c1b8d5efb408"
+  }
 }

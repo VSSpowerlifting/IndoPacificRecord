@@ -2,7 +2,7 @@
   "version": "brief-presentation-v1",
   "article": "japan-australia-philippines-trilateral-agreements-2026",
   "manuscript_fingerprint": "9af7ded30432dc92847ea214bb387790f3972a6bac50b88a6de2c1b8d5efb408",
-  "status": "draft",
+  "status": "approved",
   "sections": [
     {
       "id": "reading-section-1",
@@ -29,5 +29,16 @@
       "heading": "The role of the United States"
     }
   ],
-  "approval": null
+  "approval": {
+    "reviewed_by": "Benjamin Yang",
+    "reviewed_on": "2026-12-06",
+    "reference": "Benjamin Yang's 2026-12-06 founder approval in the release session of the presentation items in the final review request §3: the four section headings including the added 'Introduction', the DVIDS 8326462 context cover with its caption, credit and notice, no pulled excerpts or figures, the IPR Brief No. 25 link to the published reader page, the 'Research and analysis' credit for Peter Nguyen, and the LinkedIn companion copy. Approved on the basis of the review packet and its 1280 px and 375 px screenshots of the private render, not a separate page inspection.",
+    "fingerprint": "b009607efc65a52884f369a9c07feb27690f06e8028c4ee803d98598c0ef17d3",
+    "checks": {
+      "excerpts": true,
+      "headings": true,
+      "media": true,
+      "rendered_page": true
+    }
+  }
 }
