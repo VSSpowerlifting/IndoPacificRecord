@@ -71,6 +71,9 @@ _SOURCE_AUTHORITY_TIER: dict[str, str] = {
     "global_times_mil":   "D",
     "sg_mindef_releases": "A",
     "kr_policy_mnd_releases": "B",
+    # DAPA releases republished on Korea Policy Briefing (stage 2, 2026-12-05);
+    # a manual, tier B source in the same desk manifest.
+    "kr_policy_dapa_releases": "B",
     "vn_mps_foreign_affairs_vi": "A",
     "vn_vpcp_official_documents_vi": "A",
     # Manual production registrations (desks/philippines, desks/indonesia,
