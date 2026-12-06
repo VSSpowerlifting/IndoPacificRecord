@@ -576,12 +576,13 @@ class QARubric(unittest.TestCase):
         for rule in ("links the reported event to another agreement",
                      "contents, subject, terms or scope",
                      "strengthens a hedged or conditional statement",
-                     "name the failing field"):
+                     "name the failing field",
+                     "one short English sentence and do not quote the report"):
             self.assertIn(rule, content)
         # The report is last, after every instruction and field.
         self.assertGreater(content.rindex("<source_text>"),
                            content.index("Synthetic relevance sentence."))
-        self.assertEqual(qa.SECOND_PASS_RUBRIC, "vn-qa-second-pass-2026-12-05.1")
+        self.assertEqual(qa.SECOND_PASS_RUBRIC, "vn-qa-second-pass-2026-12-06.1")
 
 
 def summary_numbers_held(body, summary, headline="Minister Lương Tam Quang receives a delegation"):
@@ -1312,17 +1313,23 @@ class BridgeRuns(unittest.TestCase):
     def test_repair_stops_after_two_attempts(self):
         ids, path, original = self.withheld_recovery()
 
-        def reject(record, title, body, result):
-            return {"ok": False, "reason": "Synthetic rejection of the headline."}
+        class InvalidModelResponse(Exception):
+            pass
+
+        def unavailable(record, title, body, result):
+            raise InvalidModelResponse("Response truncated at the 800-token ceiling")
         for n in (1, 2, 3):
             with self.manual():
                 report, analyzer = self.run_bridge(source_use=grant(), ledger=path,
                                                    conn=self.fresh("try-%d" % n),
-                                                   second_pass=reject, run_id="repair-%d" % n)
+                                                   second_pass=unavailable, run_id="repair-%d" % n)
             self.assertEqual(len(analyzer.calls), 1 if n <= mps_recovery.REPAIR_ATTEMPTS else 0)
             attempts = self.assert_withheld_intact(path, ids[0], original)
             self.assertEqual(len(attempts), min(n, mps_recovery.REPAIR_ATTEMPTS))
-            self.assertEqual({a["outcome"] for a in attempts}, {qa.HELD_REVIEW})
+            self.assertEqual({a["outcome"] for a in attempts}, {qa.HELD_RETRYABLE})
+            # The log-safe analyzer message is kept so the cause is diagnosable.
+            self.assertEqual(attempts[0]["qa"]["second_pass"]["detail"],
+                             "Response truncated at the 800-token ceiling")
             self.assertEqual(self.signed_ids(report, path), set())
         # A scheduled run re-offers (and restamps) the item; the history and
         # so the bound survive it, and the next dispatch still makes no call.
@@ -1330,10 +1337,37 @@ class BridgeRuns(unittest.TestCase):
             self.run_bridge(source_use=grant(), ledger=path, conn=self.fresh("scheduled"))
         with self.manual():
             report, analyzer = self.run_bridge(source_use=grant(), ledger=path,
-                                               conn=self.fresh("try-4"), second_pass=reject)
+                                               conn=self.fresh("try-4"), second_pass=unavailable)
         self.assertEqual(analyzer.calls, [])
         self.assertEqual(len(self.assert_withheld_intact(path, ids[0], original)),
                          mps_recovery.REPAIR_ATTEMPTS)
+
+    def test_a_repaired_verdict_ends_the_repair(self):
+        ids, path, original = self.withheld_recovery()
+
+        def reject(record, title, body, result):
+            return {"ok": False, "reason": "Synthetic rejection of the headline."}
+        with self.manual():
+            self.run_bridge(source_use=grant(), ledger=path, conn=self.fresh("try-1"),
+                            second_pass=reject, run_id="repair-1")
+        attempts = self.assert_withheld_intact(path, ids[0], original)
+        self.assertEqual([a["outcome"] for a in attempts], [qa.HELD_REVIEW])
+        # One attempt remains under the ceiling, but a held_review (like a
+        # screen-out) is the repaired pipeline's verdict: no re-roll.
+        with self.manual():
+            report, analyzer = self.run_bridge(source_use=grant(), ledger=path,
+                                               conn=self.fresh("try-2"), second_pass=reject)
+        self.assertEqual(analyzer.calls, [])
+        self.assertEqual(len(self.assert_withheld_intact(path, ids[0], original)), 1)
+        self.assertEqual(self.signed_ids(report, path), set())
+        for outcome, eligible in ((qa.HELD_RETRYABLE, True), (qa.SCREENED_OUT, False),
+                                  (qa.HELD_SOURCE, False), (qa.PUBLISHED, False)):
+            with self.subTest(outcome=outcome):
+                prior = dict(json.loads(path.read_text())["items"][ids[0]],
+                             repair_attempts=[{"outcome": outcome}])
+                with self.manual():
+                    self.assertEqual(mps_recovery.repair_eligible(
+                        mps_recovery.FAMILY, ids[0], prior), eligible)
 
     def test_repair_needs_pin_manual_dispatch_and_the_failed_recovery_run(self):
         cases = {

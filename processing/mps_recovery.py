@@ -82,7 +82,10 @@ REPAIR = {
 
 
 def repair_eligible(family, identity, prior):
-    """A pinned withheld recovery, manual dispatch, attempts left, none passed yet."""
+    """A pinned withheld recovery, manual dispatch, attempts left, and every
+    earlier repair attempt held only for a retryable reason. A pass, a
+    screen-out or a review/source hold is the repaired pipeline's verdict and
+    ends the repair: another attempt would only re-roll it."""
     pinned = REPAIR.get(identity)
     attempts = prior.get('repair_attempts') or []
     return bool(manual_context() and family == FAMILY and pinned and identity not in RELEASED
@@ -90,7 +93,7 @@ def repair_eligible(family, identity, prior):
         and (prior.get('recovery_exception') or {}).get('run_id') == pinned[1]
         and prior.get('outcome') == 'published' and prior.get('article')
         and isinstance(attempts, list) and len(attempts) < REPAIR_ATTEMPTS
-        and not any(a.get('outcome') == 'published' for a in attempts))
+        and all(a.get('outcome') == 'held_retryable' for a in attempts))
 
 
 def repair_attempt(run_id, utc, verdict, result, usage, article):
