@@ -1416,5 +1416,65 @@
     "built_with": {
       "pillow": "13.0.0"
     }
+  },
+  {
+    "id": "dvids-8326462",
+    "file": "dvids-8326462.jpg",
+    "sha256": "23a8616531c23992be0ab51cb919ed3e171091f5661e5c772044009afa9492c5",
+    "alt": "Four warships sail in a single column across open blue sea, the nearest flying the Philippine flag.",
+    "caption": "Ships from Australia, Japan, the Philippines and the United States sail in formation during a Maritime Cooperative Activity in the South China Sea, April 7, 2024. Context image; it does not depict the December 2026 ministerial meeting.",
+    "creator": "Mass Communication Specialist 1st Class Liz Dunagan, U.S. Navy",
+    "credit": "Mass Communication Specialist 1st Class Liz Dunagan, U.S. Navy · Public domain · via DVIDS",
+    "license": "Public domain",
+    "license_url": "https://www.dvidshub.net/about/copyright",
+    "license_basis": "DVIDS publication marks the image public domain. Used for news/editorial context with credit and the non-endorsement notice. Retained bytes are the openly linked DVIDS preview JPEG.",
+    "source_page": "https://www.dvidshub.net/image/8326462/australia-japan-philippines-and-united-states-conduct-maritime-cooperative-activity",
+    "source_label": "DVIDS",
+    "original_url": "https://d1ldvf68ux039x.cloudfront.net/thumbs/photos/2404/8326462/2000w_q95.jpg",
+    "retrieval": {
+      "url": "https://d1ldvf68ux039x.cloudfront.net/thumbs/photos/2404/8326462/2000w_q95.jpg",
+      "status": 200,
+      "bytes": 624559,
+      "etag": "\"69ebafa09842f75bd80297a6e2e60ded\"",
+      "retrieved_at": "2026-12-06T18:01:36+00:00",
+      "user_agent": "Indo-Pacific-Record/1.0 (manual source review; https://indopacificrecord.org)"
+    },
+    "dod_id": "240407-N-XF387-1038",
+    "date_note": "Photographed April 7, 2024; historical context.",
+    "notice": "The appearance of U.S. Department of War (DoW) visual information does not imply or constitute DoW endorsement.",
+    "depicts": "context",
+    "cover_treatment": "gradient",
+    "derivative_builder": "scripts/build_brief_cover.py",
+    "match": {
+      "briefs": [
+        "japan-australia-philippines-trilateral-agreements-2026"
+      ]
+    },
+    "surfaces": [
+      "article"
+    ],
+    "derivatives": [
+      {
+        "file": "derivatives/dvids-8326462-1600.jpg",
+        "width": 1600,
+        "height": 1067,
+        "sha256": "4f9bf566ca7d7d51f38f72f3ab2582d474acaeb969329db0b40f168967fd239d"
+      },
+      {
+        "file": "derivatives/dvids-8326462-800.webp",
+        "width": 800,
+        "height": 533,
+        "sha256": "069358c26709ebd68a8c4f312be018d200aa498fd2c9af98d9ea28ca65644a76"
+      },
+      {
+        "file": "derivatives/dvids-8326462-1600.webp",
+        "width": 1600,
+        "height": 1067,
+        "sha256": "665415a028f45ab66ae0692b09488af560d6dfe777acb7aea3722ddf10199154"
+      }
+    ],
+    "built_with": {
+      "pillow": "11.3.0"
+    }
   }
 ]

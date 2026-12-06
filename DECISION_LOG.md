@@ -1,5 +1,34 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-06 — Brief "The Agreements Behind a New Indo-Pacific Trilateral": credits, context cover and source access
+
+Benjamin Yang approved the reconciled manuscript (SHA-256
+`57e500545c5e897ef8a7251407f6d290c1e71f01062562cc016a5f71b9083b0c`, recovered
+from the Google Doc review tab) and authorized publication on 6 December 2026,
+subject to the mandatory release requirements. The instruction was given in the
+release session; the Brief's own receipts bind review and ruling to the exact
+version.
+
+- **Credits.** Authors Benjamin Yang and Dylan Tanzi (co-author);
+  Peter Nguyen credited for research and analysis. This supersedes an earlier
+  instruction in the same session.
+- **Cover.** Use DVIDS image 8326462 (VIRIN 240407-N-XF387-1038) with the
+  standard Brief gradient on the article and catalogue. It shows the
+  Australia–Japan–Philippines–United States Maritime Cooperative Activity in
+  the South China Sea on April 7, 2024: a context image that does not depict
+  the December 2026 meeting. The page marks the photograph public domain; the
+  photographer credit and DVIDS non-endorsement notice are preserved.
+  [Cover receipt](docs/evidence/brief-cover-no27-2026-12-06/receipt.json)
+  While the Brief is an unnumbered draft the grant is staged on the article
+  only; the catalogue surface and its admission are added when the Brief is
+  approved and numbered.
+- **Source access.** For publishers that refuse identified automated
+  retrieval (mod.go.jp, mofa.go.jp, minister.defence.gov.au, dfat.gov.au), link
+  to the publisher page, record an honest verification note, and use
+  independently accessible corroboration. Do not rely on improperly retrieved
+  copies or route around the access controls. The disclosure that the original
+  research read some of these pages in a browser on 5 December is preserved.
+
 ## 2026-12-05 — Founder: 5 December directive — approvals, spending, retries and staged activation
 
 **Authority.** The founder's 5 December 2026 directive, answering the

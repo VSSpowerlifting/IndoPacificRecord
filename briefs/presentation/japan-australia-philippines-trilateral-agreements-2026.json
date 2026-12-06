@@ -1,0 +1,33 @@
+{
+  "version": "brief-presentation-v1",
+  "article": "japan-australia-philippines-trilateral-agreements-2026",
+  "manuscript_fingerprint": "9af7ded30432dc92847ea214bb387790f3972a6bac50b88a6de2c1b8d5efb408",
+  "status": "draft",
+  "sections": [
+    {
+      "id": "reading-section-1",
+      "start": 1,
+      "end": 2,
+      "heading": "Introduction"
+    },
+    {
+      "id": "reading-section-2",
+      "start": 3,
+      "end": 6,
+      "heading": "How the agreements work"
+    },
+    {
+      "id": "reading-section-3",
+      "start": 7,
+      "end": 9,
+      "heading": "A third trilateral dialogue"
+    },
+    {
+      "id": "reading-section-4",
+      "start": 10,
+      "end": 11,
+      "heading": "The role of the United States"
+    }
+  ],
+  "approval": null
+}
