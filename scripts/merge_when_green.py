@@ -10,7 +10,8 @@ token, so a required-check rule would block publication. This script holds
 the line for merges instead. On 6 December #1170 was merged while its
 `offline-checks` run was still in progress; that run then failed.
 
-It merges only when all of these hold, then merges pinned to that head:
+It merges only when all of these hold, then squash-merges through the API
+pinned to that head (`sha`; GitHub answers 409 if the head moved):
   * the PR is open, not a draft, targets `main`, and its head is HEAD_SHA;
   * every check run and commit status on HEAD_SHA has completed;
   * none failed, was cancelled, timed out or needs action (the latest run of
@@ -94,9 +95,13 @@ def main(argv=None):
           % (a.pr, a.head_sha[:10], len({r["name"] for r in runs}), required or "none"))
     if a.dry_run:
         return 0
-    subprocess.run(["gh", "pr", "merge", str(a.pr), "--repo", a.repo, "--squash",
-                    "--match-head-commit", a.head_sha], check=True)
-    return 0
+    # The merge API's `sha` pins the head exactly as --match-head-commit does
+    # (409 if it moved), and needs no local checkout.
+    merged = gh_json("-X", "PUT", "repos/%s/pulls/%d/merge" % (a.repo, a.pr),
+                     "-f", "merge_method=squash", "-f", "sha=" + a.head_sha,
+                     "-f", "commit_title=%s (#%d)" % (pr["title"], a.pr))
+    print("MERGED #%d as %s" % (a.pr, merged.get("sha")))
+    return 0 if merged.get("merged") else 1
 
 
 if __name__ == "__main__":
