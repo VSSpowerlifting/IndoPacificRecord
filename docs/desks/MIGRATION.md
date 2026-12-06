@@ -1078,4 +1078,9 @@ reliability task is the attested Pages writer and parity witness (#1068,
   - #1171 raises the MPS second-pass ceiling to 800 tokens and keeps VPCP at 300, which its cost policy requires. It also records the log-safe failure message and ends a repair on any verdict.
   - Attempt 2: REPAIR2_RESULT
   - A candidate that passes reconciliation goes to the founder; engineering does not release it.
+- **Attempt history on resume (#1170).**
+  - #1170 made `resume_paused_article()` keep the attempt count, which the directive requires.
+  - It was merged while its `offline-checks` run was still in progress, and that run then failed. One October contract test still asserted the reset to 0, so main's offline suite has failed that test since the merge.
+  - #1172 updates the test to the kept-count contract. A resumed record gets exactly one further attempt before it pauses again; more needs a dated grant in `config/daily_attempt_grants.json`.
+  - No merge goes ahead before every required check completes.
 - **Korea MND.** The 5 December 23:28Z collection failed with exit status 1. Its private attempt record carries no reason code. The four runs before it succeeded.
