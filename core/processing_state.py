@@ -15,10 +15,10 @@ without a summary. These keep their place in the queue.
 **paused** — the retry budget is spent. This is a *spend control*, not a
 verdict about the document: it stops a record consuming a model call every day
 while nobody is looking at it. A paused record is out of the automatic queue
-and into manual review, and `resume()` puts it straight back with its attempt
-count preserved (history is never reset); extra attempts beyond the ceiling are
-granted only through `config/daily_attempt_grants.json`. Nothing about the
-document has been decided.
+and into manual review. History is never reset, and `resume()` refuses a
+record at its ceiling, so resuming cannot buy attempts; extra attempts beyond
+the ceiling are granted only through `config/daily_attempt_grants.json`.
+Nothing about the document has been decided.
 
 **terminal** — a deterministic condition in the content itself. Two content
 verdicts lead in, and both are statements about what the document *is*:
@@ -167,27 +167,37 @@ def classify(*, attempts_before: Optional[int], has_body: bool,
         return Disposition(RETRIABLE, "transient_failure", attempts)
 
     if attempts >= budget:
-        # Spend control, not a verdict. Reversible via resume().
+        # Spend control, not a verdict. Only a dated owner grant raises it.
         return Disposition(PAUSED, "retry_budget_exhausted", attempts)
 
     reason = "empty_body_unconfirmed" if not has_body else failure
     return Disposition(RETRIABLE, reason, attempts)
 
 
-def resume(attempts_before: Optional[int] = None) -> Disposition:
+RESUME_REFUSED = "retry_budget_exhausted"
+
+
+def resume(attempts_before: Optional[int] = None,
+           budget: int = RETRY_BUDGET) -> Disposition:
     """
-    Return a paused record to the automatic queue.
+    Return a paused record to the automatic queue, only below its ceiling.
 
     Attempt, hold and cost history is never reset: the stored attempt count is
-    returned unchanged (0 only when no prior count exists). A record resumed at
-    its budget therefore pauses again on its next failure; extra attempts
-    beyond the ceiling come only from a dated owner grant in
-    `config/daily_attempt_grants.json`, never from clearing the count. The
-    stored reason and timestamps are likewise preserved by the caller (see
-    `storage.db.resume_paused_article`).
+    returned unchanged (0 only when no prior count exists). A record whose
+    count has already reached `budget` is refused with
+    ValueError(RESUME_REFUSED): resuming it would buy one more paid attempt,
+    and repeating the resume would buy one every time. `budget` is
+    RETRY_BUDGET unless a dated owner grant in
+    `config/daily_attempt_grants.json` raises it for that exact version; it
+    can never be lower. The stored reason and timestamps are likewise
+    preserved by the caller (see `storage.db.resume_paused_article`).
     """
-    return Disposition(RETRIABLE, "analysis_incomplete",
-                       0 if attempts_before is None else attempts_before)
+    if type(budget) is not int or budget < RETRY_BUDGET:
+        raise ValueError("invalid retry budget: %r" % (budget,))
+    attempts = 0 if attempts_before is None else attempts_before
+    if attempts >= budget:
+        raise ValueError(RESUME_REFUSED)
+    return Disposition(RETRIABLE, "analysis_incomplete", attempts)
 
 
 def now_utc() -> str:

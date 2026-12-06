@@ -117,6 +117,42 @@ class GrantLifecycle(unittest.TestCase):
         self.assertEqual(a.analyze_record.call_count, 2)
         self.assertEqual((state[key]["status"], state[key]["attempts"]), ("paused", 7))
 
+    def test_repeated_manual_resume_cannot_exceed_the_granted_ceiling(self):
+        r = rec()
+        key = US + ":" + DEPARTS
+        gs = grants(grant(r))
+        a = failing_model()
+        state = {key: exhausted(r)}
+        for _ in range(2):
+            state = run(state, a, [r], gs)
+        self.assertEqual((state[key]["status"], state[key]["attempts"]), ("paused", 7))
+        spent = json.loads(json.dumps(state))
+        # Interleave manual resumes with runs: no resume buys an eighth call.
+        for _ in range(3):
+            for g in (gs, {}):
+                with mock.patch.object(d, "emitted_prompt_version", return_value=V4), \
+                        self.assertRaisesRegex(d.IntakeHold, "daily_resume_budget_exhausted"):
+                    d.resume(state, key, attempt_grants=g)
+            state = run(state, a, [r], gs)
+        self.assertEqual(a.analyze_record.call_count, 2)
+        self.assertEqual(state, spent)
+
+    def test_without_a_current_grant_resume_stops_at_the_base_budget(self):
+        r = rec()
+        key = US + ":" + DEPARTS
+        for gs, prompt in (({}, V4), (grants(grant(r)), V3)):
+            state = {key: exhausted(r)}
+            with mock.patch.object(d, "emitted_prompt_version", return_value=prompt), \
+                    self.assertRaisesRegex(d.IntakeHold, "daily_resume_budget_exhausted"):
+                d.resume(state, key, attempt_grants=gs)
+            self.assertEqual(state[key], exhausted(r))
+        # Under a current grant an item below its ceiling may be resumed once
+        # more, keeping its count; the raised ceiling still pauses it again.
+        state = {key: exhausted(r)}
+        with mock.patch.object(d, "emitted_prompt_version", return_value=V4):
+            d.resume(state, key, attempt_grants=grants(grant(r)))
+        self.assertEqual((state[key]["status"], state[key]["attempts"]), ("pending", 5))
+
     def test_attempts_are_never_reset_or_rewritten(self):
         r = rec()
         key = US + ":" + DEPARTS
