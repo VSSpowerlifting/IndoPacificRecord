@@ -24,6 +24,7 @@ FAMILY = "sg_mindef_releases"
 V7 = "sg-relevance-v2+sg-analysis-v7"
 V8 = "sg-relevance-v2+sg-analysis-v8"
 V9 = "sg-relevance-v2+sg-analysis-v9"
+V10 = "sg-relevance-v2+sg-analysis-v10"
 EARLIER = tuple("sg-relevance-v2+sg-analysis-v%d" % n for n in range(2, 7))
 TITLE = "Synthetic introductory visit fixture"
 # Lede: host office and name, then a 22-word visiting office plus honorific
@@ -72,9 +73,9 @@ class SingaporeV7Prompt(unittest.TestCase):
         self.assertEqual(prompts.VERSION, V7)
         self.assertEqual(prompts.RELEVANCE_VERSION, "sg-relevance-v2")
         self.assertEqual(prompts.ANALYSIS_VERSION, "sg-analysis-v7")
-        # v8 and v9 (claim-grounded, tests/test_claim_grounding.py) are appended.
-        self.assertEqual(SOURCES[FAMILY].prompt_versions, EARLIER + (V7, V8, V9))
-        self.assertEqual(d.allowed_prompt_versions(FAMILY), EARLIER + (V7, V8, V9))
+        # v8, v9 and v10 (claim-grounded, tests/test_claim_grounding.py) are appended.
+        self.assertEqual(SOURCES[FAMILY].prompt_versions, EARLIER + (V7, V8, V9, V10))
+        self.assertEqual(d.allowed_prompt_versions(FAMILY), EARLIER + (V7, V8, V9, V10))
 
     def test_v7_instructs_the_short_form_fallback_and_keeps_the_v6_rules(self):
         text = prompts.analysis_messages(TITLE, BODY)[0]["content"]
@@ -184,7 +185,7 @@ class UnchangedValidator(unittest.TestCase):
         r = reading(version="sg-relevance-v2+sg-analysis-v6")
         self.assertIsInstance(d.english_official_quality(record(), r), str)
         with self.assertRaises(d.IntakeHold) as caught:
-            d.english_official_quality(record(), reading(version="sg-relevance-v2+sg-analysis-v10"))
+            d.english_official_quality(record(), reading(version="sg-relevance-v2+sg-analysis-v11"))
         self.assertEqual(str(caught.exception), "daily_model_provenance_incomplete")
 
 

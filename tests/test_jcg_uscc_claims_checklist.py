@@ -216,12 +216,14 @@ class PromptBytesArePinned(unittest.TestCase):
     """Changing a prompt's bytes needs a new prompt version.
 
     The Singapore v9 hash was computed on main before this change, so the
-    shared checklist helpers leave Singapore's prompt byte-identical.
+    shared checklist helpers left Singapore's prompt byte-identical. The
+    Singapore pin is now sg-analysis-v10, which composes CHECK_ONE_DATE and
+    CHECK_NUMBERS (tests/test_singapore_claims_v10.py).
     """
     BODY = ("The Coast Guard said Commander Example met officials in Tokyo on "
             "1 December 2026.\n\nIt held a drill.")
     PINNED = {
-        "sg-v9": (sg_prompts, "e6c84e7f07f015d92c4d10cea323426e69ad3dec6cd9968b975f120b46716223"),
+        "sg-v10": (sg_prompts, "b80e01ead266abb4f165ebed782039aeff0b13b1b479dcf91c24ea0c677b5bb3"),
         "jcg-v5": (jcg_prompts, "7441a123eb040a3462a94d3651a01e0e01b5855f09a67553f0205c1cf922d361"),
         "uscc-v4": (uscc_prompts, "e37d6b888e5172b678d0fc173b1b7bdc971e630aaddf4ff5923d5655bd68d4ce"),
     }

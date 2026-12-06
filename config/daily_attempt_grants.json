@@ -1,0 +1,27 @@
+{
+  "schema": "ipr-daily-attempt-grants/1",
+  "grants": [
+    {
+      "family": "us_uscc_press_en",
+      "source_identity": "uscc-press:press-release-us-china-commission-departs-fact-finding-trip-china",
+      "version": "f971a16c28f0ce04d3843228a141603b5e8d48f05233cd4232a0f99bff67d3d5",
+      "base_budget": 5,
+      "extra_attempts": 2,
+      "ceiling": 7,
+      "requires_prompt_version": "us-uscc-relevance-v1+us-uscc-analysis-v4",
+      "decided": "2026-12-05",
+      "owner_decision": "2026-12-05 founder directive D2, ruling R1: exactly two further processing attempts for this queued version after the USCC v4 prompt repair; attempt and spend history are kept, not reset."
+    },
+    {
+      "family": "us_uscc_press_en",
+      "source_identity": "uscc-press:press-release-us-china-commission-returns-fact-finding-trip-china",
+      "version": "446b21c913b042d1155bfa2bcf8e8cb55fc18a9f742e774f091ba6a9b2dcf4c9",
+      "base_budget": 5,
+      "extra_attempts": 2,
+      "ceiling": 7,
+      "requires_prompt_version": "us-uscc-relevance-v1+us-uscc-analysis-v4",
+      "decided": "2026-12-05",
+      "owner_decision": "2026-12-05 founder directive D2, ruling R1: exactly two further processing attempts for this queued version after the USCC v4 prompt repair; attempt and spend history are kept, not reset."
+    }
+  ]
+}

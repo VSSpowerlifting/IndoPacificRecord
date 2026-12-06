@@ -11,6 +11,42 @@ validation, deploy and "Record successful run" steps all succeeded, and only whe
 `.github/state/last_daily_run_date.txt` still equals that run's own New York
 "Scheduling guard" date (never the time the event is delivered). Weekdays and
 guard-skipped green runs end with `mode=none`. Reruns of either workflow are refused.
+A Daily run that is red only because its final, notification-only "Health gate"
+step failed (after commit, deploy and the success marker) still counts, but only
+when its attempt-1 job steps show the Health gate as the sole failure, every other
+step succeeded or was skipped, and `.github/state/last_billing_failure_date.txt`
+does not name the collection day. Any other failure, or unreadable evidence, holds.
+
+Accepting that run never conceals the source deficiency behind it. Before the
+reservation step the draft job runs `scripts.weekend_source_liveness` at the
+pinned corpus commit, as of the collection day, offline and without a model. It
+applies `scripts.check_source_liveness` (the Health gate's own rules) and names
+every deficient source on its desk with a fixed machine reason and its last
+good date (last stored item observed, last successful governed run).
+Deficient means UNHEALTHY[stage], accepted access gap, paused, inert, verified
+quiet, or HEALTHY with a failed latest run. The last case is how a failed
+shared-output fetch appears in the corpus (`fetch_failure`, "no signed envelope
+delivered this run"), so such a family is named although one missed day is
+inside its threshold. The same reasons become per-desk coverage gaps for the
+writer's `omission_rationale`, and are printed verbatim in the packet header,
+the owner-only preview body, the editor's email body and the job summary under
+"COLLECTION AND SOURCE HEALTH". That block keeps three things apart:
+collection and publication (the triggering Daily, green or red at the Health
+gate only), source deficiencies, and research readiness (never established by
+automation).
+
+Liveness that cannot be determined fails closed by disclosure, never by
+silence: a checker error, missing database, or a missing, unreadable, wrong-day
+or tampered record, and a red Health gate with no UNHEALTHY source and no
+failed latest run to explain it, all become "liveness UNKNOWN" for every desk,
+in the writer's coverage and in the packet. Green runs disclose too; an
+all-healthy green run leaves the writer's input unchanged. Only a failure to
+write the record at all, or an inconsistent collection day or Daily outcome,
+holds with `source_liveness_unavailable`, before the reservation or any paid
+call. The handoff refuses a Saturday draft without `--source-liveness` and a
+triggering Daily outcome. A Sunday collection writes no draft; its recheck
+notice states whether the triggering Daily was green or red at the Health gate
+only.
 
 The Saturday draft is attempted **at most once per reporting week** (ported from
 #957). Immediately before the model call the draft job runs a step named
