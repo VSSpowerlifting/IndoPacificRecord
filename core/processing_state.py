@@ -15,7 +15,9 @@ without a summary. These keep their place in the queue.
 **paused** — the retry budget is spent. This is a *spend control*, not a
 verdict about the document: it stops a record consuming a model call every day
 while nobody is looking at it. A paused record is out of the automatic queue
-and into manual review, and `resume()` puts it straight back. Nothing about the
+and into manual review, and `resume()` puts it straight back with its attempt
+count preserved (history is never reset); extra attempts beyond the ceiling are
+granted only through `config/daily_attempt_grants.json`. Nothing about the
 document has been decided.
 
 **terminal** — a deterministic condition in the content itself. Two content
@@ -176,13 +178,16 @@ def resume(attempts_before: Optional[int] = None) -> Disposition:
     """
     Return a paused record to the automatic queue.
 
-    The attempt count is reset, because the budget is what paused it and
-    resuming without clearing it would pause the record again on its next
-    failure. The stored reason and timestamps are the history; the caller
-    preserves them (see `storage.db.resume_paused_article`).
+    Attempt, hold and cost history is never reset: the stored attempt count is
+    returned unchanged (0 only when no prior count exists). A record resumed at
+    its budget therefore pauses again on its next failure; extra attempts
+    beyond the ceiling come only from a dated owner grant in
+    `config/daily_attempt_grants.json`, never from clearing the count. The
+    stored reason and timestamps are likewise preserved by the caller (see
+    `storage.db.resume_paused_article`).
     """
-    del attempts_before
-    return Disposition(RETRIABLE, "analysis_incomplete", 0)
+    return Disposition(RETRIABLE, "analysis_incomplete",
+                       0 if attempts_before is None else attempts_before)
 
 
 def now_utc() -> str:

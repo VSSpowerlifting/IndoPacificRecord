@@ -193,8 +193,8 @@ jobs:
             exit 1
           }
           case "$(printf '%s' "${REVIEW_REPO#*/}" | tr '[:upper:]' '[:lower:]')" in
-            indopacificrecord|china-mil-watch)
-              echo "::error::Reviewer copies may never go to the public site repository"
+            indopacificrecord|china-mil-watch|ipr-source-evidence-private)
+              echo "::error::Reviewer copies may never go to the public site or source-evidence repositories"
               exit 1 ;;
           esac
           visibility="$(GH_TOKEN="$REVIEW_TOKEN" gh api "repos/$REVIEW_REPO" --jq '.private')"
@@ -226,6 +226,7 @@ jobs:
           python -m scripts.send_korea_english_owner_drafts \
             --send-owner-only-unreviewed
       - name: Commit only source SHA-delivery receipts, never model content
+        id: receipts
         # A second draft can HOLD after the first email was delivered. Persist
         # that first delivery receipt even when the draft step failed, or the
         # next scheduled retry would send a duplicate private email.
@@ -298,16 +299,23 @@ jobs:
           echo '::error::Korea private draft HOLD; any successful earlier delivery receipt was preserved'
           exit 1
       - name: Deliver ledger-verified draft copies to the private reviewer repository
-        # Runs after the receipt commit so a failure here can never lose a
-        # receipt or cause a re-draft. Each copy is the exact emailed bytes,
-        # verified against the committed ledger draft_sha256 before writing.
+        # Runs only after the receipt commit step succeeded, so a failure here
+        # can never lose a receipt or cause a re-draft, and no copy is
+        # deposited for a delivery whose receipt did not persist. always() is
+        # required only so a failed draft step (which fails the job below)
+        # still lets earlier-delivered, already-receipted copies through.
+        # Each copy is the exact emailed bytes, verified against the committed
+        # ledger draft_sha256 before writing.
         if: >-
           always() && steps.review_outbox.outputs.enabled == 'true' &&
-          steps.draft.outcome != 'skipped'
+          steps.draft.outcome != 'skipped' &&
+          steps.receipts.outcome == 'success'
         env:
           REVIEW_REPO: ${{ vars.IPR_KOREA_DRAFT_REVIEW_REPO }}
           REVIEW_TOKEN: ${{ secrets.IPR_KOREA_DRAFT_REVIEW_WRITE_TOKEN }}
           OUTBOX: ${{ steps.review_outbox.outputs.path }}
+          # Read by the deposit command's fail-closed GitHub API privacy check.
+          GH_TOKEN: ${{ secrets.IPR_KOREA_DRAFT_REVIEW_WRITE_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail

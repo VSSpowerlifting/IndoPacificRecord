@@ -379,8 +379,10 @@ class SharedDaily(unittest.TestCase):
             state, _ = d.process([record()], state, family="ph_afp_articles", policy=policy(), analyzer_factory=lambda: a)
         self.assertEqual(a.analyze_record.call_count, 5)
         self.assertEqual(state["ph_afp_articles:afp:1"]["status"], "paused")
+        paused_attempts = state["ph_afp_articles:afp:1"]["attempts"]
+        self.assertEqual(paused_attempts, 5)
         d.resume(state, "ph_afp_articles:afp:1")
-        self.assertEqual(state["ph_afp_articles:afp:1"]["attempts"], 0)
+        self.assertEqual(state["ph_afp_articles:afp:1"]["attempts"], paused_attempts)
         self.assertEqual(state["ph_afp_articles:afp:1"]["status"], "pending")
 
     def test_item_failure_does_not_block_next_record_and_cap_is_bounded(self):

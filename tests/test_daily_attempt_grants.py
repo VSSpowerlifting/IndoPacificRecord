@@ -230,6 +230,27 @@ class GrantValidation(unittest.TestCase):
         with self.assertRaises(d.IntakeHold):
             self.load({"schema": "ipr-daily-attempt-grants/2", "grants": [good]})
 
+    def test_non_int_bool_and_sub_one_counts_are_rejected(self):
+        r = rec()
+        bad = [
+            grant(r, extra_attempts=True, ceiling=6),
+            grant(r, extra_attempts=1.0, ceiling=6),
+            grant(r, extra_attempts="2"),
+            grant(r, extra_attempts=None),
+            grant(r, extra_attempts=-1, ceiling=4),
+            grant(r, extra_attempts=0, ceiling=5),
+            grant(r, base_budget=5.0),
+            grant(r, base_budget=True, ceiling=3),
+            grant(r, ceiling=7.0),
+            grant(r, ceiling="7"),
+            grant(r, ceiling=True, extra_attempts=True, base_budget=0),
+        ]
+        for g in bad:
+            with self.subTest(g=g):
+                with self.assertRaises(d.IntakeHold) as ctx:
+                    self.load({"schema": "ipr-daily-attempt-grants/1", "grants": [g]})
+                self.assertEqual(str(ctx.exception), "daily_attempt_grants_invalid")
+
 
 class ClassifyBudget(unittest.TestCase):
     def test_the_standing_budget_is_unchanged_and_cannot_be_lowered(self):
@@ -250,3 +271,4 @@ class ClassifyBudget(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
