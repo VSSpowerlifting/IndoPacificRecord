@@ -378,10 +378,10 @@
       "id": "s11",
       "url": "https://www.mod.go.jp/en/article/2026/10/be6559883d95cd90fa6b2446b99b206cf7a33dd8.html",
       "publisher": "Japan Ministry of Defense",
-      "issuer": "Defense Minister Koizumi Shinjiro and Secretary of National Defense Gilberto C. Teodoro Jr. (joint)",
+      "issuer": "Japan Ministry of Defense",
       "date": "2026-10-28",
       "lang": "en",
-      "original_title": "Japan-Philippines Defense Ministerial Joint Press Statement",
+      "original_title": "Japan–Philippines Defense Ministerial Joint Press Statement",
       "independence": "official",
       "temporal_role": "background",
       "verification": {
@@ -576,8 +576,8 @@
   "editorial_review": {
     "reviewed_by": "Benjamin Yang",
     "reviewed_on": "2026-12-06",
-    "reference": "Benjamin Yang's founder editorial review of 6 December 2026, given in the Brief No. 27 release session in reply to the consolidated source-review request (docs/evidence/brief-no27-review-2026-12-06/REVIEW_REQUEST.md): 'I have personally reviewed the source materials and approve the corrected Brief', naming editorial fingerprint 7992e0d7 and presentation fingerprint 790efa3f, with no further corrections requested. This is his own statement of personal source review; the agent's source comparison and corroboration were preparation only. Authors Benjamin Yang and Dylan Tanzi; research and analysis by Peter Nguyen. Rendered review: the 1280 px and 375 px screenshots in the same evidence folder.",
-    "fingerprint": "7992e0d79f222168c36c5a0bb062c91aedaea39e9b2aed09086d359c2c6bad86",
+    "reference": "Benjamin Yang's founder editorial review of 6 December 2026, given in the Brief No. 27 release session in reply to the consolidated source-review request (docs/evidence/brief-no27-review-2026-12-06/REVIEW_REQUEST.md): 'I have personally reviewed the source materials and approve the corrected Brief', naming editorial fingerprint 7992e0d7 and presentation fingerprint 790efa3f, with no further corrections requested. This is his own statement of personal source review; the agent's source comparison and corroboration were preparation only. Authors Benjamin Yang and Dylan Tanzi; research and analysis by Peter Nguyen. Rendered review: the 1280 px and 375 px screenshots in the same evidence folder. On 2026-12-06 the renderer refused the reviewed version because s11's issuer and title differed from published Brief No. 22's record of the same Ministry of Defense URL; s11 was aligned to 'Japan Ministry of Defense' and 'Japan–Philippines Defense Ministerial Joint Press Statement' (en dash), with prose, citations, and URL unchanged. Asked to confirm that his review applies to that aligned version, editorial fingerprint 33880d3b and presentation fingerprint 01bc57d6, Benjamin Yang replied 'Confirmed' in the same session.",
+    "fingerprint": "33880d3b2549f10563c6264e8568c560a7227a9e8d3ba3c8323bbdcb8c51c16e",
     "checks": {
       "authorship": true,
       "chronology": true,
@@ -591,12 +591,12 @@
   "policy_ruling": {
     "reviewed_by": "Benjamin Yang",
     "reviewed_on": "2026-12-06",
-    "reference": "Benjamin Yang's 2026-12-06 founder approval in the release session of the source-handling approach in the final review request (docs/evidence/brief-no27-review-2026-12-06/REVIEW_REQUEST.md §2): the 11 references whose publishers refused IPR's identified automated client (s1, s2, s5–s7, s10–s13, s15, s16) keep publisher links with recorded refusals, independent corroboration where accessible, and the disclosure of the 5 Dec browser reads. In his words, his approval is not to be represented as independent source inspection that he did not perform. The ruling relies on the human source review recorded in editorial_review and takes effect only together with it. Rebound on 2026-12-06 to this corrected version under Benjamin Yang's second instruction of that day, which states that his policy, presentation, credit, and publication approvals remain valid for the founder-authorized factual corrections (removal of the unsupported consultation remark and the Japan–New Zealand agreement date, narrowing of the readout characterization, the SOVFA citation moved from DFAT to PNA) and Oxford-comma edits.",
-    "fingerprint": "7992e0d79f222168c36c5a0bb062c91aedaea39e9b2aed09086d359c2c6bad86"
+    "reference": "Benjamin Yang's 2026-12-06 founder approval in the release session of the source-handling approach in the final review request (docs/evidence/brief-no27-review-2026-12-06/REVIEW_REQUEST.md §2): the 11 references whose publishers refused IPR's identified automated client (s1, s2, s5–s7, s10–s13, s15, s16) keep publisher links with recorded refusals, independent corroboration where accessible, and the disclosure of the 5 Dec browser reads. In his words, his approval is not to be represented as independent source inspection that he did not perform. The ruling relies on the human source review recorded in editorial_review and takes effect only together with it. Rebound on 2026-12-06 to this corrected version under Benjamin Yang's second instruction of that day, which states that his policy, presentation, credit, and publication approvals remain valid for the founder-authorized factual corrections (removal of the unsupported consultation remark and the Japan–New Zealand agreement date, narrowing of the readout characterization, the SOVFA citation moved from DFAT to PNA) and Oxford-comma edits. Rebound on 2026-12-06 to editorial fingerprint 33880d3b and presentation fingerprint 01bc57d6 after reference s11's issuer and title were aligned with the published No. 22 record of the same Ministry of Defense URL ('Japan Ministry of Defense'; 'Japan–Philippines Defense Ministerial Joint Press Statement', en dash), which the renderer requires for one cited source; prose, citations, and URL are unchanged.",
+    "fingerprint": "33880d3b2549f10563c6264e8568c560a7227a9e8d3ba3c8323bbdcb8c51c16e"
   },
   "approval": {
     "approved_by": "Benjamin Yang",
     "approved_on": "2026-12-06",
-    "reference": "Benjamin Yang's 6 December 2026 publication approval of the corrected Brief (editorial fingerprint 7992e0d7, presentation fingerprint 790efa3f) in the Brief No. 27 release session, completing the gate recorded in PR #1175 (https://github.com/VSSpowerlifting/IndoPacificRecord/pull/1175)."
+    "reference": "Benjamin Yang's 6 December 2026 publication approval of the corrected Brief (editorial fingerprint 7992e0d7, presentation fingerprint 790efa3f; confirmed by him for the s11-aligned editorial fingerprint 33880d3b and presentation fingerprint 01bc57d6) in the Brief No. 27 release session, completing the gate recorded in PR #1175 (https://github.com/VSSpowerlifting/IndoPacificRecord/pull/1175)."
   }
 }
