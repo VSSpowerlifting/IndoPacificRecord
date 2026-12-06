@@ -28,6 +28,27 @@ version.
   independently accessible corroboration. Do not rely on improperly retrieved
   copies or route around the access controls. The disclosure that the original
   research read some of these pages in a browser on 5 December is preserved.
+- **Founder approval of the final review request (6 December).** Benjamin
+  Yang approved every recommendation in
+  [the review request](docs/evidence/brief-no27-review-2026-12-06/REVIEW_REQUEST.md):
+  - the source-handling approach (§2), recorded as the Brief's `policy_ruling`
+    against editorial fingerprint `9af7ded3…`;
+  - the presentation (§3): the "Introduction" heading, the cover, the No. 25
+    link to the published reader page, the "Research and analysis" credit and
+    the LinkedIn companion copy. These are recorded as the presentation
+    approval against fingerprint `b009607e…`.
+
+  His approval rests on the review packet and its 1280 px and 375 px
+  screenshots. In his words, it is not to be represented as independent source
+  inspection that he did not perform. The request's factual items (§4 A–F)
+  all defaulted to no change, so no factual corrections were made.
+
+  The Brief's `editorial_review` is therefore still unrecorded. The release
+  gate requires a named human's own reading of the 13 access-limited pages;
+  the agent's source comparison is preparation only (precedent: 2026-10-25).
+  The Brief stays an unnumbered draft until that review is recorded. If the
+  reviewer finds a sentence unsupported, the founder's instruction is to
+  correct it through permitted evidence or remove it.
 
 ## 2026-12-05 — Founder: 5 December directive — approvals, spending, retries and staged activation
 
