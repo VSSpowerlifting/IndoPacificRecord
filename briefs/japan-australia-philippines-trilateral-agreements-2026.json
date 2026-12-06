@@ -5,14 +5,14 @@
   "body_paragraphs": [
     [
       {
-        "text": "On December 3, Japanese Defense Minister Shinjiro Koizumi met his Australian and Philippine counterparts, Richard Marles and Gilberto Teodoro Jr., by video conference. The ministers had consulted on numerous occasions, "
+        "text": "On December 3, Japanese Defense Minister Shinjiro Koizumi met his Australian and Philippine counterparts, Richard Marles and Gilberto Teodoro Jr., by video conference. It was their first meeting as a trilateral group, "
       },
       {
         "text": "Koizumi told reporters",
         "source": "s1"
       },
       {
-        "text": " the following morning, either bilaterally or alongside the United States. This was their first meeting as a trilateral group. According to "
+        "text": " the following morning. According to "
       },
       {
         "text": "Japan’s Ministry of Defense",
@@ -24,7 +24,11 @@
     ],
     [
       {
-        "text": "Central to the discussion were two agreements Japan had signed with Australia and the Philippines governing military access. The Philippine Department of National Defense, in a "
+        "text": "Japan’s readout",
+        "source": "s2"
+      },
+      {
+        "text": " named two agreements Japan had signed with Australia and the Philippines governing military access among the frameworks the ministers would use to advance trilateral defense cooperation. The Philippine Department of National Defense, in a "
       },
       {
         "text": "statement carried by the Philippine News Agency (PNA)",
@@ -80,7 +84,7 @@
       },
       {
         "text": "Status of Visiting Forces Agreement since 2012",
-        "source": "s8"
+        "source": "s9"
       },
       {
         "text": ". On November 15, 2026, the two countries "
@@ -154,19 +158,12 @@
         "source": "s2"
       },
       {
-        "text": " was distinct in its emphasis on specific access agreements, regional deterrence, and the three participants’ shared status as U.S. allies."
+        "text": " was distinct in naming specific access agreements and in its emphasis on regional deterrence and the three participants’ shared status as U.S. allies."
       }
     ],
     [
       {
-        "text": "The existing agreements may partly explain the December meeting’s emphasis on military access. When the ministers met their New Zealand counterpart in May, Japan and New Zealand’s logistics agreement had yet to enter into force; "
-      },
-      {
-        "text": "it took effect in August",
-        "source": "s14"
-      },
-      {
-        "text": ". By December, Japan’s access agreements with Australia and the Philippines were in force, and Tokyo and Manila had "
+        "text": "The state of the existing agreements may partly explain why the December readout named them. By December, Japan’s access agreements with Australia and the Philippines were in force, and Tokyo and Manila had "
       },
       {
         "text": "documented the use of their bilateral agreements",
@@ -188,8 +185,15 @@
         "text": " in the Philippine exclusive economic zone. "
       },
       {
-        "text": "The December readouts",
+        "text": "Japan’s readout",
         "source": "s2"
+      },
+      {
+        "text": " and the "
+      },
+      {
+        "text": "Philippine statement",
+        "source": "s3"
       },
       {
         "text": " cited maritime cooperative activities, alongside the existing access agreements, as a foundation for further cooperation."
@@ -247,7 +251,7 @@
       "temporal_role": "in-window",
       "verification": {
         "method": "publisher",
-        "locator": "Automated retrieval by IPR's identified client was refused on 6 Dec 2026 (HTTP 403, Cloudflare challenge) and was not retried by any other route. Independent corroboration: Jiji Press (nippon.com/ja/articles/-/58391 and nippon.com/en/articles/-/58392, both read 6 Dec 2026) reports Koizumi's post-cabinet press conference on 4 Dec, the first three-way defense ministers' meeting, and cooperation 'in addition to the four-way cooperation'. Koizumi's remark on earlier consultations has no accessible corroboration. Title, date and the cited passages are verified against the publisher page by the human editorial reviewer named in editorial_review. Disclosure: the original research read this page in a browser on 5 Dec 2026; that copy is not used as evidence."
+        "locator": "Automated retrieval by IPR's identified client was refused on 6 Dec 2026 (HTTP 403, Cloudflare challenge) and was not retried by any other route. Independent corroboration: Jiji Press (nippon.com/ja/articles/-/58391 and nippon.com/en/articles/-/58392, both read 6 Dec 2026) reports Koizumi's post-cabinet press conference on 4 Dec, the first three-way defense ministers' meeting, and cooperation 'in addition to the four-way cooperation'. Title, date, and the cited passages are verified against the publisher page by the human editorial reviewer named in editorial_review. Disclosure: the original research read this page in a browser on 5 Dec 2026; that copy is not used as evidence."
       }
     },
     {
@@ -262,7 +266,7 @@
       "temporal_role": "in-window",
       "verification": {
         "method": "publisher",
-        "locator": "Automated retrieval by IPR's identified client was refused on 6 Dec 2026 (HTTP 403, Cloudflare challenge) and was not retried by any other route. Independent corroboration: Anadolu (aa.com.tr, read 6 Dec 2026) quotes the statement on cooperation among three U.S. allies 'utilizing frameworks and initiatives such as the Japan-Australia and Japan-Philippines RAAs and Maritime Cooperative Activities', deterrence, interoperability and an in-person meeting 'in the near future'; Jiji Press and the DND statement carried by PNA corroborate deterrence and interoperability. Title, date and the cited passages are verified against the publisher page by the human editorial reviewer named in editorial_review. Disclosure: the original research read this page in a browser on 5 Dec 2026; that copy is not used as evidence."
+        "locator": "Automated retrieval by IPR's identified client was refused on 6 Dec 2026 (HTTP 403, Cloudflare challenge) and was not retried by any other route. Independent corroboration: Anadolu (aa.com.tr, read 6 Dec 2026) quotes the statement on cooperation among three U.S. allies 'utilizing frameworks and initiatives such as the Japan-Australia and Japan-Philippines RAAs and Maritime Cooperative Activities', deterrence, interoperability, and an in-person meeting 'in the near future'; Jiji Press and the DND statement carried by PNA corroborate deterrence and interoperability; the DND statement (s3), The Philippine Star and the Daily Tribune describe the cooperation as building on the two RAAs and Maritime Cooperative Activities. No accessible account describes the RAAs as central to the discussion, and the Brief does not. Title, date, and the cited passages are verified against the publisher page by the human editorial reviewer named in editorial_review. Disclosure: the original research read this page in a browser on 5 Dec 2026; that copy is not used as evidence."
       }
     },
     {
@@ -284,7 +288,7 @@
       "id": "s4",
       "url": "https://www.pm.gov.au/media/enhancing-defence-cooperation-and-maritime-security-southeast-asia",
       "publisher": "Prime Minister of Australia",
-      "issuer": "Prime Minister Anthony Albanese, Deputy Prime Minister Richard Marles and Foreign Minister Penny Wong (joint media release)",
+      "issuer": "Prime Minister Anthony Albanese, Deputy Prime Minister Richard Marles, and Foreign Minister Penny Wong (joint media release)",
       "date": "2026-11-15",
       "lang": "en",
       "original_title": "Enhancing defence cooperation and maritime security in Southeast Asia",
@@ -307,7 +311,7 @@
       "temporal_role": "background",
       "verification": {
         "method": "publisher",
-        "locator": "Automated retrieval by IPR's identified client was refused on 6 Dec 2026 (HTTP 403, Akamai) and was not retried by any other route. Independent corroboration: Australian Federal Register notice F2023N00241 (legislation.gov.au, read 6 Dec 2026) records the agreement done at Tokyo and Canberra on 6 January 2022 and entering into force on 13 August 2023. The page's own publication date is not recorded; the dates cited are those of the agreement. Title, date and the cited passages are verified against the publisher page by the human editorial reviewer named in editorial_review. Disclosure: the original research read this page in a browser on 5 Dec 2026; that copy is not used as evidence."
+        "locator": "Automated retrieval by IPR's identified client was refused on 6 Dec 2026 (HTTP 403, Akamai) and was not retried by any other route. Independent corroboration: Australian Federal Register notice F2023N00241 (legislation.gov.au, read 6 Dec 2026) records the agreement done at Tokyo and Canberra on 6 January 2022 and entering into force on 13 August 2023. The page's own publication date is not recorded; the dates cited are those of the agreement. Title, date, and the cited passages are verified against the publisher page by the human editorial reviewer named in editorial_review. Disclosure: the original research read this page in a browser on 5 Dec 2026; that copy is not used as evidence."
       }
     },
     {
@@ -322,7 +326,7 @@
       "temporal_role": "background",
       "verification": {
         "method": "publisher",
-        "locator": "Automated retrieval by IPR's identified client was refused on 6 Dec 2026 (HTTP 403, Akamai) and was not retried by any other route. Independent corroboration: ISEAS Perspective 2024/70 (read 6 Dec 2026) dates the signing to 8 July 2024. Title, date and the cited passages are verified against the publisher page by the human editorial reviewer named in editorial_review. Disclosure: the original research read this page in a browser on 5 Dec 2026; that copy is not used as evidence."
+        "locator": "Automated retrieval by IPR's identified client was refused on 6 Dec 2026 (HTTP 403, Akamai) and was not retried by any other route. Independent corroboration: ISEAS Perspective 2024/70 (read 6 Dec 2026) dates the signing to 8 July 2024. Title, date, and the cited passages are verified against the publisher page by the human editorial reviewer named in editorial_review. Disclosure: the original research read this page in a browser on 5 Dec 2026; that copy is not used as evidence."
       }
     },
     {
@@ -337,22 +341,7 @@
       "temporal_role": "background",
       "verification": {
         "method": "publisher",
-        "locator": "Automated retrieval by IPR's identified client was refused on 6 Dec 2026 (HTTP 403, Akamai) and was not retried by any other route. Independent corroboration: Philstar (12 Aug 2025) reports entry into force on 11 September 2025; Daily Tribune (11 Sep 2025) reports the agreement now in force, citing DND. Title, date and the cited passages are verified against the publisher page by the human editorial reviewer named in editorial_review. Disclosure: the original research read this page in a browser on 5 Dec 2026; that copy is not used as evidence."
-      }
-    },
-    {
-      "id": "s8",
-      "url": "https://www.dfat.gov.au/geo/philippines/philippines-country-brief",
-      "publisher": "Department of Foreign Affairs and Trade (Australia)",
-      "issuer": "Department of Foreign Affairs and Trade (Australia)",
-      "date": null,
-      "lang": "en",
-      "original_title": "Philippines country brief",
-      "independence": "official",
-      "temporal_role": "background",
-      "verification": {
-        "method": "publisher",
-        "locator": "Automated retrieval by IPR's identified client was refused on 6 Dec 2026 (HTTP/2 stream reset) and was not retried by any other route. Undated, continuously updated country brief. Independent corroboration: PNA (s9, read 6 Dec 2026) says the Status of Visiting Forces Agreement was signed in 2007 and entered into force in 2012. Title, date and the cited passages are verified against the publisher page by the human editorial reviewer named in editorial_review. Disclosure: the original research read this page in a browser on 5 Dec 2026; that copy is not used as evidence."
+        "locator": "Automated retrieval by IPR's identified client was refused on 6 Dec 2026 (HTTP 403, Akamai) and was not retried by any other route. Independent corroboration: Philstar (12 Aug 2025) reports entry into force on 11 September 2025; Daily Tribune (11 Sep 2025) reports the agreement now in force, citing DND. Title, date, and the cited passages are verified against the publisher page by the human editorial reviewer named in editorial_review. Disclosure: the original research read this page in a browser on 5 Dec 2026; that copy is not used as evidence."
       }
     },
     {
@@ -382,7 +371,7 @@
       "temporal_role": "background",
       "verification": {
         "method": "publisher",
-        "locator": "Automated retrieval by IPR's identified client was refused on 6 Dec 2026 (HTTP 403, Akamai) and was not retried by any other route. Independent corroboration: Philstar (23 Aug 2026, read 6 Dec 2026) quotes the DND spokesman on entry into force on 22 August 2026 after the July exchange of notes. Title, date and the cited passages are verified against the publisher page by the human editorial reviewer named in editorial_review. Disclosure: the original research read this page in a browser on 5 Dec 2026; that copy is not used as evidence."
+        "locator": "Automated retrieval by IPR's identified client was refused on 6 Dec 2026 (HTTP 403, Akamai) and was not retried by any other route. Independent corroboration: Philstar (23 Aug 2026, read 6 Dec 2026) quotes the DND spokesman on entry into force on 22 August 2026 after the July exchange of notes. Title, date, and the cited passages are verified against the publisher page by the human editorial reviewer named in editorial_review. Disclosure: the original research read this page in a browser on 5 Dec 2026; that copy is not used as evidence."
       }
     },
     {
@@ -397,7 +386,7 @@
       "temporal_role": "background",
       "verification": {
         "method": "publisher",
-        "locator": "Automated retrieval by IPR's identified client was refused on 6 Dec 2026 (HTTP 403, Cloudflare challenge) and was not retried by any other route. Independent corroboration: PNA (29 Oct 2026, read 6 Dec 2026) reports the joint statement from the 28 Oct meeting, including Japanese field training during Balikatan under the RAA and the first use of the ACSA, with the Philippine Air Force supplying the Air Self-Defense Force in October. Title, date and the cited passages are verified against the publisher page by the human editorial reviewer named in editorial_review. Disclosure: the original research read this page in a browser on 5 Dec 2026; that copy is not used as evidence."
+        "locator": "Automated retrieval by IPR's identified client was refused on 6 Dec 2026 (HTTP 403, Cloudflare challenge) and was not retried by any other route. Independent corroboration: PNA (29 Oct 2026, read 6 Dec 2026) reports the joint statement from the 28 Oct meeting, including Japanese field training during Balikatan under the RAA and the first use of the ACSA, with the Philippine Air Force supplying the Air Self-Defense Force in October. Title, date, and the cited passages are verified against the publisher page by the human editorial reviewer named in editorial_review. Disclosure: the original research read this page in a browser on 5 Dec 2026; that copy is not used as evidence."
       }
     },
     {
@@ -412,7 +401,7 @@
       "temporal_role": "background",
       "verification": {
         "method": "publisher",
-        "locator": "Automated retrieval by IPR's identified client was refused on 6 Dec 2026 (HTTP 403, Cloudflare challenge) and was not retried by any other route. Independent corroboration: The Japan Times and TBS/News On Japan report the 30 May 2026 meeting with New Zealand's defense minister on the margins of the Shangri-La Dialogue. Title, date and the cited passages are verified against the publisher page by the human editorial reviewer named in editorial_review. Disclosure: the original research read this page in a browser on 5 Dec 2026; that copy is not used as evidence."
+        "locator": "Automated retrieval by IPR's identified client was refused on 6 Dec 2026 (HTTP 403, Cloudflare challenge) and was not retried by any other route. Independent corroboration: The Japan Times and TBS/News On Japan report the 30 May 2026 meeting with New Zealand's defense minister on the margins of the Shangri-La Dialogue. Title, date, and the cited passages are verified against the publisher page by the human editorial reviewer named in editorial_review. Disclosure: the original research read this page in a browser on 5 Dec 2026; that copy is not used as evidence."
       }
     },
     {
@@ -427,29 +416,14 @@
       "temporal_role": "background",
       "verification": {
         "method": "publisher",
-        "locator": "Automated retrieval by IPR's identified client was refused on 6 Dec 2026 (HTTP 403, Cloudflare challenge) and was not retried by any other route. Independent corroboration: The Japan Times (26 Aug 2026) reports the phone talks and quotes the ministry's readout on contributing to regional peace and stability through trilateral cooperation; Antara reports the trilateral contact. Title, date and the cited passages are verified against the publisher page by the human editorial reviewer named in editorial_review. Disclosure: the original research read this page in a browser on 5 Dec 2026; that copy is not used as evidence."
-      }
-    },
-    {
-      "id": "s14",
-      "url": "https://www.mofa.go.jp/press/release/pressite_000001_02526.html",
-      "publisher": "Ministry of Foreign Affairs of Japan",
-      "issuer": "Ministry of Foreign Affairs of Japan",
-      "date": "2026-07-16",
-      "lang": "en",
-      "original_title": "Exchange of Diplomatic Notes for the Entry into Force of the Japan-New Zealand Acquisition and Cross-Servicing Agreement",
-      "independence": "official",
-      "temporal_role": "background",
-      "verification": {
-        "method": "publisher",
-        "locator": "Automated retrieval by IPR's identified client was refused on 6 Dec 2026 (HTTP 403, Akamai) and was not retried by any other route. No accessible independent record of entry into force was found; the August entry-into-force date rests on this page. Title, date and the cited passages are verified against the publisher page by the human editorial reviewer named in editorial_review. Disclosure: the original research read this page in a browser on 5 Dec 2026; that copy is not used as evidence."
+        "locator": "Automated retrieval by IPR's identified client was refused on 6 Dec 2026 (HTTP 403, Cloudflare challenge) and was not retried by any other route. Independent corroboration: The Japan Times (26 Aug 2026) reports the phone talks and quotes the ministry's readout on contributing to regional peace and stability through trilateral cooperation; Antara reports the trilateral contact. Title, date, and the cited passages are verified against the publisher page by the human editorial reviewer named in editorial_review. Disclosure: the original research read this page in a browser on 5 Dec 2026; that copy is not used as evidence."
       }
     },
     {
       "id": "s15",
       "url": "https://www.minister.defence.gov.au/statements/2024-04-06/australia-japan-philippines-united-states-maritime-cooperative-activity",
       "publisher": "Australian Defence Ministers",
-      "issuer": "Defense ministers of Australia, Japan, the Philippines and the United States (joint)",
+      "issuer": "Defense ministers of Australia, Japan, the Philippines, and the United States (joint)",
       "date": "2024-04-06",
       "lang": "en",
       "original_title": "Joint Statement: Australia-Japan-Philippines-United States Maritime Cooperative Activity",
@@ -457,14 +431,14 @@
       "temporal_role": "background",
       "verification": {
         "method": "publisher",
-        "locator": "Automated retrieval by IPR's identified client was refused on 6 Dec 2026 (HTTP/2 stream reset) and was not retried by any other route. Independent corroboration: Rappler and GMA (read 6 Dec 2026) report the joint statement of 6 April 2024 and the activity in the Philippine exclusive economic zone on 7 April 2024. Title, date and the cited passages are verified against the publisher page by the human editorial reviewer named in editorial_review. Disclosure: the original research read this page in a browser on 5 Dec 2026; that copy is not used as evidence."
+        "locator": "Automated retrieval by IPR's identified client was refused on 6 Dec 2026 (HTTP/2 stream reset) and was not retried by any other route. Independent corroboration: Rappler and GMA (read 6 Dec 2026) report the joint statement of 6 April 2024 and the activity in the Philippine exclusive economic zone on 7 April 2024. Title, date, and the cited passages are verified against the publisher page by the human editorial reviewer named in editorial_review. Disclosure: the original research read this page in a browser on 5 Dec 2026; that copy is not used as evidence."
       }
     },
     {
       "id": "s16",
       "url": "https://www.mod.go.jp/en/article/2026/11/e52df2477bcd20e95b37f73f95781be40c3f86aa.html",
       "publisher": "Japan Ministry of Defense",
-      "issuer": "Governments of Australia, Japan, the Philippines and the United States (joint statement)",
+      "issuer": "Governments of Australia, Japan, the Philippines, and the United States (joint statement)",
       "date": "2026-11-10",
       "lang": "en",
       "original_title": "Joint Statement on the Meeting of Defense Ministers From Australia, Japan, the Philippines, and the United States",
@@ -472,7 +446,7 @@
       "temporal_role": "background",
       "verification": {
         "method": "publisher",
-        "locator": "Automated retrieval by IPR's identified client was refused on 6 Dec 2026 (HTTP 403, Cloudflare challenge) and was not retried by any other route. The same joint statement, as published by the Australian Defence Ministers on 10 Nov 2026, was read at the publisher for IPR Brief No. 25 (its s1): the 28 Oct Cebu meeting and the commitment to establishing a Combined Coordination Center in the Philippines. Title, date and the cited passages are verified against the publisher page by the human editorial reviewer named in editorial_review. Disclosure: the original research read this page in a browser on 5 Dec 2026; that copy is not used as evidence."
+        "locator": "Automated retrieval by IPR's identified client was refused on 6 Dec 2026 (HTTP 403, Cloudflare challenge) and was not retried by any other route. The same joint statement, as published by the Australian Defence Ministers on 10 Nov 2026, was read at the publisher for IPR Brief No. 25 (its s1): the 28 Oct Cebu meeting and the commitment to establishing a Combined Coordination Center in the Philippines. Title, date, and the cited passages are verified against the publisher page by the human editorial reviewer named in editorial_review. Disclosure: the original research read this page in a browser on 5 Dec 2026; that copy is not used as evidence."
       }
     },
     {
@@ -515,6 +489,7 @@
     {
       "kind": "reporting",
       "sources": [
+        "s2",
         "s3",
         "s4"
       ]
@@ -530,9 +505,8 @@
     {
       "kind": "reporting",
       "sources": [
-        "s8",
-        "s4",
-        "s9"
+        "s9",
+        "s4"
       ]
     },
     {
@@ -559,7 +533,6 @@
     {
       "kind": "analysis",
       "sources": [
-        "s14",
         "s11"
       ]
     },
@@ -567,7 +540,8 @@
       "kind": "reporting",
       "sources": [
         "s15",
-        "s2"
+        "s2",
+        "s3"
       ]
     },
     {
@@ -603,7 +577,7 @@
   "policy_ruling": {
     "reviewed_by": "Benjamin Yang",
     "reviewed_on": "2026-12-06",
-    "reference": "Benjamin Yang's 2026-12-06 founder approval in the release session of the source-handling approach in the final review request (docs/evidence/brief-no27-review-2026-12-06/REVIEW_REQUEST.md §2): the 13 references whose publishers refused IPR's identified automated client (s1, s2, s5–s8, s10–s16) keep publisher links with recorded refusals, independent corroboration where accessible, and the disclosure of the 5 Dec browser reads. In his words, his approval is not to be represented as independent source inspection that he did not perform. The ruling relies on the human source review recorded in editorial_review and takes effect only together with it.",
-    "fingerprint": "9af7ded30432dc92847ea214bb387790f3972a6bac50b88a6de2c1b8d5efb408"
+    "reference": "Benjamin Yang's 2026-12-06 founder approval in the release session of the source-handling approach in the final review request (docs/evidence/brief-no27-review-2026-12-06/REVIEW_REQUEST.md §2): the 11 references whose publishers refused IPR's identified automated client (s1, s2, s5–s7, s10–s13, s15, s16) keep publisher links with recorded refusals, independent corroboration where accessible, and the disclosure of the 5 Dec browser reads. In his words, his approval is not to be represented as independent source inspection that he did not perform. The ruling relies on the human source review recorded in editorial_review and takes effect only together with it. Rebound on 2026-12-06 to this corrected version under Benjamin Yang's second instruction of that day, which states that his policy, presentation, credit and publication approvals remain valid for the founder-authorized factual corrections (removal of the unsupported consultation remark and the Japan–New Zealand agreement date, narrowing of the readout characterization, the SOVFA citation moved from DFAT to PNA) and Oxford-comma edits.",
+    "fingerprint": "7992e0d79f222168c36c5a0bb062c91aedaea39e9b2aed09086d359c2c6bad86"
   }
 }
