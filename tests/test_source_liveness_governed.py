@@ -762,10 +762,19 @@ class TheLiveCorpusAgrees(unittest.TestCase):
                     configured.add(value)
 
         tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+        # Calendar components (date(2026, 9, 20)) are fixed dates, not
+        # counts; a source total reaching 9 must not fail Daily (2026-12-06).
+        calendar = {
+            id(arg) for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and getattr(node.func, "id", getattr(node.func, "attr", None))
+            in {"date", "datetime"}
+            for arg in node.args
+        }
         literals = {
             node.value for node in ast.walk(tree)
             if isinstance(node, ast.Constant) and isinstance(node.value, int)
-            and not isinstance(node.value, bool)
+            and not isinstance(node.value, bool) and id(node) not in calendar
         }
         frozen = sorted((literals & totals) - configured)
         self.assertEqual(
