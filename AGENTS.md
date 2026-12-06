@@ -131,7 +131,10 @@ reconciliation:
 Exhaustive review rituals, serial rehearsals and per-record sign-offs are not
 required where they add no evidence. A failed post-merge check is repaired or
 reverted before other work continues. Merges are pinned to the verified head.
-They are never forced past required checks or another session's work.
+They are never forced past required checks or another session's work. An
+autonomous merge goes through `scripts/merge_when_green.py`, which refuses
+until every check on that exact head has completed green, `offline-checks`
+included. `main` has no branch protection: its publishers push directly.
 
 **A check that decides what is published.** A change that lets previously held
 content publish must cite the observed false-hold evidence. It must leave every
