@@ -938,14 +938,25 @@ def _is_ancestor(repo, older, newer):
         return False
 
 
-def resume(state, key):
+def resume(state, key, attempt_grants=None):
     """Explicit reversible exception recovery; changed versions require review.
 
-    The attempt count is preserved, never reset; extra attempts come only from
-    config/daily_attempt_grants.json.
+    The attempt count is preserved, never reset. An item already at its
+    ceiling is refused (`daily_resume_budget_exhausted`): otherwise every
+    resume would buy one more paid attempt. The ceiling is RETRY_BUDGET, or
+    the ceiling of a dated grant in config/daily_attempt_grants.json for this
+    exact version, which process() already applies without a resume.
     """
     need(key in state and state[key].get("status") != "complete", "daily_resume_invalid")
-    disposition = processing_state.resume(state[key].get("attempts"))
+    grants = load_attempt_grants() if attempt_grants is None else attempt_grants
+    family, identity = key.split(":", 1)
+    grant = attempt_grant(grants, family, identity, state[key].get("version"))
+    try:
+        disposition = processing_state.resume(
+            state[key].get("attempts"),
+            budget=grant["ceiling"] if grant is not None else processing_state.RETRY_BUDGET)
+    except ValueError:
+        raise IntakeHold("daily_resume_budget_exhausted") from None
     state[key].update(status="pending", attempts=disposition.attempts)
     state[key].pop("reason", None)
     return state

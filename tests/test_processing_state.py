@@ -103,12 +103,24 @@ class TestPauseIsReversible(unittest.TestCase):
         self.assertFalse(paused.is_permanent_content_disposition)
         self.assertTrue(paused.leaves_queue and terminal.leaves_queue)
 
-    def test_resume_returns_a_record_to_the_queue_and_preserves_attempts(self):
-        d = ps.resume(ps.RETRY_BUDGET)
+    def test_resume_preserves_attempts_and_refuses_at_the_ceiling(self):
+        d = ps.resume(ps.RETRY_BUDGET - 1)
         self.assertEqual(d.state, ps.RETRIABLE)
-        self.assertEqual(d.attempts, ps.RETRY_BUDGET)
+        self.assertEqual(d.attempts, ps.RETRY_BUDGET - 1)
         self.assertFalse(d.leaves_queue)
         self.assertEqual(ps.resume(3).attempts, 3)
+        # At or over the ceiling a resume would buy a paid attempt each time.
+        for n in (ps.RETRY_BUDGET, ps.RETRY_BUDGET + 1):
+            with self.assertRaisesRegex(ValueError, ps.RESUME_REFUSED):
+                ps.resume(n)
+        # A dated grant raises the ceiling for one version, never lowers it.
+        self.assertEqual(ps.resume(ps.RETRY_BUDGET, budget=ps.RETRY_BUDGET + 2).attempts,
+                         ps.RETRY_BUDGET)
+        with self.assertRaisesRegex(ValueError, ps.RESUME_REFUSED):
+            ps.resume(ps.RETRY_BUDGET + 2, budget=ps.RETRY_BUDGET + 2)
+        for bad in (ps.RETRY_BUDGET - 1, "7", 7.0, True):
+            with self.assertRaises(ValueError):
+                ps.resume(0, budget=bad)
         self.assertEqual(ps.resume().attempts, 0)  # no prior count exists
         self.assertEqual(ps.resume(None).attempts, 0)
 
@@ -355,20 +367,39 @@ class TestStateLifecycleAgainstTheDatabase(unittest.TestCase):
 
     # ── proof 2 ──────────────────────────────────────────────────────────────
 
-    def test_a_paused_record_can_be_resumed_and_then_analyzed(self):
+    def test_a_record_paused_at_its_ceiling_cannot_be_resumed(self):
         self.fail_until_paused(1)
-        self.assertEqual(self.state_of(1)[0], "paused")
+        before = self.state_of(1)
+        self.assertEqual(before[0], "paused")
+        self.assertNotIn(1, self.queue_ids())
+        # However often it is called, resume buys no attempt past the ceiling.
+        for _ in range(3):
+            self.assertFalse(self.sdb.resume_paused_article(1))
+        self.assertEqual(self.state_of(1), before,
+                         "a refused resume must change nothing")
         self.assertNotIn(1, self.queue_ids())
 
+    def test_a_record_paused_below_its_ceiling_can_be_resumed_and_analyzed(self):
+        # A pause recorded below today's ceiling (e.g. under a lower earlier
+        # budget) has attempts left; resume re-queues it with history kept.
+        self.sdb.record_processing_failure(
+            1, ps.Disposition(ps.PAUSED, "retry_budget_exhausted", ps.RETRY_BUDGET - 1))
+        self.assertNotIn(1, self.queue_ids())
         self.assertTrue(self.sdb.resume_paused_article(1))
         self.assertIn(1, self.queue_ids(), "resume did not re-queue the record")
         state, reason, attempts, first = self.state_of(1)
         self.assertEqual(state, "retriable")
-        self.assertEqual(attempts, ps.RETRY_BUDGET,
+        self.assertEqual(attempts, ps.RETRY_BUDGET - 1,
                          "attempt history must never be reset by resume")
         self.assertEqual(reason, "retry_budget_exhausted",
                          "the record must still say it was paused once")
         self.assertIsNotNone(first, "the failure history was discarded")
+        # Its next failure reaches the ceiling and pauses it for good.
+        d = ps.classify(attempts_before=attempts, has_body=True,
+                        failure=ps.ANALYSIS_INCOMPLETE)
+        self.assertEqual((d.state, d.attempts), (ps.PAUSED, ps.RETRY_BUDGET))
+        self.sdb.record_processing_failure(1, d)
+        self.assertFalse(self.sdb.resume_paused_article(1))
 
         # …and a successful analysis afterwards clears it completely.
         self.sdb.clear_processing_failure(1)

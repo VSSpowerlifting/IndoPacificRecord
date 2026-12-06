@@ -381,8 +381,20 @@ class SharedDaily(unittest.TestCase):
         self.assertEqual(state["ph_afp_articles:afp:1"]["status"], "paused")
         paused_attempts = state["ph_afp_articles:afp:1"]["attempts"]
         self.assertEqual(paused_attempts, 5)
-        d.resume(state, "ph_afp_articles:afp:1")
-        self.assertEqual(state["ph_afp_articles:afp:1"]["attempts"], paused_attempts)
+        # At its ceiling a resume would buy a paid attempt on every call:
+        # it is refused, however often it is tried, and nothing changes.
+        before = json.loads(json.dumps(state))
+        for _ in range(3):
+            with self.assertRaisesRegex(d.IntakeHold, "daily_resume_budget_exhausted"):
+                d.resume(state, "ph_afp_articles:afp:1", attempt_grants={})
+        self.assertEqual(state, before)
+        for _ in range(3):
+            state, _ = d.process([record()], state, family="ph_afp_articles", policy=policy(), analyzer_factory=lambda: a)
+        self.assertEqual(a.analyze_record.call_count, 5)
+        # Below the ceiling (e.g. a deterministic pause) resume keeps the count.
+        state["ph_afp_articles:afp:1"].update(attempts=2)
+        d.resume(state, "ph_afp_articles:afp:1", attempt_grants={})
+        self.assertEqual(state["ph_afp_articles:afp:1"]["attempts"], 2)
         self.assertEqual(state["ph_afp_articles:afp:1"]["status"], "pending")
 
     def test_item_failure_does_not_block_next_record_and_cap_is_bounded(self):
