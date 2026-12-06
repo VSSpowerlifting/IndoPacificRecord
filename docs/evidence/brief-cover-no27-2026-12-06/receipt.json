@@ -1,0 +1,37 @@
+{
+  "source_page": "https://www.dvidshub.net/image/8326462/australia-japan-philippines-and-united-states-conduct-maritime-cooperative-activity",
+  "license": "Public domain",
+  "license_url": "https://www.dvidshub.net/about/copyright",
+  "license_basis": "DVIDS publication marks the image public domain. Used for news/editorial context with credit and the non-endorsement notice. Retained bytes are the openly linked DVIDS preview JPEG.",
+  "creator": "Mass Communication Specialist 1st Class Liz Dunagan, U.S. Navy",
+  "dvids_image_id": "8326462",
+  "dod_id": "240407-N-XF387-1038",
+  "source_title": "Australia, Japan, the Philippines, and the United States, conduct Maritime Cooperative Activity [Image 3 of 3]",
+  "source_unit": "Commander, Destroyer Squadron 7",
+  "date_taken": "2024-04-07",
+  "date_posted": "2024-04-08",
+  "location": "South China Sea",
+  "source_credit_line": "(U.S. Navy Photo by Mass Communication Specialist 1st Class Liz Dunagan)",
+  "retrieval": {
+    "url": "https://d1ldvf68ux039x.cloudfront.net/thumbs/photos/2404/8326462/2000w_q95.jpg",
+    "status": 200,
+    "bytes": 624559,
+    "etag": "\"69ebafa09842f75bd80297a6e2e60ded\"",
+    "retrieved_at": "2026-12-06T18:01:36+00:00",
+    "user_agent": "Indo-Pacific-Record/1.0 (manual source review; https://indopacificrecord.org)"
+  },
+  "retained_sha256": "23a8616531c23992be0ab51cb919ed3e171091f5661e5c772044009afa9492c5",
+  "dimensions": [
+    1999,
+    1333
+  ],
+  "caption": "Ships from Australia, Japan, the Philippines, and the United States sail in formation during a Maritime Cooperative Activity in the South China Sea, April 7, 2024. Context image; it does not depict the December 2026 ministerial meeting.",
+  "notice": "The appearance of U.S. Department of War (DoW) visual information does not imply or constitute DoW endorsement.",
+  "notice_note": "The DVIDS image page's embed text reads 'DoD'; the notice reproduced is the current wording on https://www.dvidshub.net/about/copyright as recorded in core.source_terms.REQUIRED_NOTICES.",
+  "depicts": "context",
+  "surfaces": [
+    "article",
+    "catalogue"
+  ],
+  "owner_authorization": "Founder instruction in the release session, 6 December 2026: 'Proceed with DVIDS 8326462 as the contextual cover, preserving the verified photographer credit, public-domain designation, event date, VIRIN, source receipt, and required non-endorsement notice.' Recorded in DECISION_LOG 2026-12-06."
+}

@@ -1,5 +1,119 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-06 — Brief "The Agreements Behind a New Indo-Pacific Trilateral": credits, context cover and source access
+
+Benjamin Yang approved the reconciled manuscript (SHA-256
+`57e500545c5e897ef8a7251407f6d290c1e71f01062562cc016a5f71b9083b0c`, recovered
+from the Google Doc review tab) and authorized publication on 6 December 2026,
+subject to the mandatory release requirements. The instruction was given in the
+release session; the Brief's own receipts bind review and ruling to the exact
+version.
+
+- **Credits.** Authors Benjamin Yang and Dylan Tanzi (co-author);
+  Peter Nguyen credited for research and analysis. This supersedes an earlier
+  instruction in the same session.
+- **Cover.** Use DVIDS image 8326462 (VIRIN 240407-N-XF387-1038) with the
+  standard Brief gradient on the article and catalogue. It shows the
+  Australia–Japan–Philippines–United States Maritime Cooperative Activity in
+  the South China Sea on April 7, 2024: a context image that does not depict
+  the December 2026 meeting. The page marks the photograph public domain; the
+  photographer credit and DVIDS non-endorsement notice are preserved.
+  [Cover receipt](docs/evidence/brief-cover-no27-2026-12-06/receipt.json)
+  While the Brief is an unnumbered draft the grant is staged on the article
+  only; the catalogue surface and its admission are added when the Brief is
+  approved and numbered.
+- **Source access.** For publishers that refuse identified automated
+  retrieval (mod.go.jp, mofa.go.jp, minister.defence.gov.au, dfat.gov.au), link
+  to the publisher page, record an honest verification note, and use
+  independently accessible corroboration. Do not rely on improperly retrieved
+  copies or route around the access controls. The disclosure that the original
+  research read some of these pages in a browser on 5 December is preserved.
+- **Founder approval of the final review request (6 December).** Benjamin
+  Yang approved every recommendation in
+  [the review request](docs/evidence/brief-no27-review-2026-12-06/REVIEW_REQUEST.md):
+  - the source-handling approach (§2), recorded as the Brief's `policy_ruling`
+    against editorial fingerprint `9af7ded3…`;
+  - the presentation (§3): the "Introduction" heading, the cover, the No. 25
+    link to the published reader page, the "Research and analysis" credit, and
+    the LinkedIn companion copy. These are recorded as the presentation
+    approval against fingerprint `b009607e…`.
+
+  His approval rests on the review packet and its 1280 px and 375 px
+  screenshots. In his words, it is not to be represented as independent source
+  inspection that he did not perform. The request's factual items (§4 A–F)
+  all defaulted to no change, so no factual corrections were made.
+
+  The Brief's `editorial_review` is therefore still unrecorded. The release
+  gate requires a named human's own reading of the 13 access-limited pages;
+  the agent's source comparison is preparation only (precedent: 2026-10-25).
+  The Brief stays an unnumbered draft until that review is recorded. If the
+  reviewer finds a sentence unsupported, the founder's instruction is to
+  correct it through permitted evidence or remove it.
+- **Founder-authorized factual corrections (6 December, second
+  instruction).** Benjamin Yang directed that the corrections be made before
+  the human review rather than left at "no change". This supersedes the
+  statement above that no factual corrections were made.
+  - Removed: the Japan–New Zealand ACSA date sentence and its MOFA reference
+    (s14). The only accessible support was a reposted MOFA notice and a
+    business-press report, not independent substantiation.
+  - Removed: Koizumi's "consulted on numerous occasions" remark. No
+    accessible account corroborates it.
+  - Narrowed: "Central to the discussion" now reads "Japan's readout named two
+    agreements … among the frameworks …". This matches the readout's quoted
+    "frameworks and initiatives such as" (Anadolu) and the "building on"
+    wording of DND/PNA.
+  - Adjusted to match that narrowing: the wording of ¶7, ¶8, and ¶9.
+  - Moved: the SOVFA "since 2012" citation, from the unreadable DFAT country
+    brief (s8, removed) to PNA (s9), which states the agreement "entered into
+    force in 2012".
+  - LinkedIn: no longer claims access and logistics agreements "across all
+    three bilateral relationships"; it now names only the two RAAs the
+    readouts cited and the separate Australia–Philippines agreement.
+  - Style: the Oxford comma is applied throughout IPR-authored text,
+    including the cover caption; verbatim source titles are unchanged.
+
+  The Brief now has 15 references. The founder stated that his policy,
+  presentation, credit, and publication approvals remain valid within this
+  scope, so `policy_ruling` and the presentation approval were rebound,
+  each with a note recording that basis:
+  - editorial fingerprint `7992e0d7…`;
+  - presentation fingerprint `790efa3f…`.
+
+  One [consolidated source-review request](docs/evidence/brief-no27-review-2026-12-06/REVIEW_REQUEST.md)
+  replaces the earlier one. It lists the 11 access-limited pages, with each
+  one's citing sentences, points to confirm, and links to accessible
+  corroboration. `editorial_review` remains the sole release blocker, and
+  PR #1175 stays open until it is recorded.
+
+  Research note: Firecrawl credits ran out during the corroboration pass,
+  which then fell back to direct fetches by the identified client. An audit
+  of that pass's transcripts found no request to mod.go.jp, mofa.go.jp,
+  minister.defence.gov.au, or dfat.gov.au after the recorded refusals.
+- **Founder editorial review and publication approval (6 December).**
+  Benjamin Yang replied to the consolidated request: "I have personally
+  reviewed the source materials and approve the corrected Brief". His reply
+  names editorial fingerprint `7992e0d7…` and presentation fingerprint
+  `790efa3f…`, requests no further corrections and confirms his earlier
+  approvals. His words are recorded as the Brief's `editorial_review`. The
+  Brief is approved as No. 27, and the DVIDS 8326462 cover is admitted to the
+  catalogue card.
+
+  The production render then refused the release with
+  `cited_source_metadata_conflict`. No. 27's s11 and the published No. 22's
+  s1 cite the same MOD joint press statement with a different issuer and a
+  hyphen where No. 22 has an en dash in the title. No other reference
+  overlaps differ. Aligning s11 to the published record changes both
+  fingerprints. The human review is bound to `7992e0d7…`, so it is not
+  rebound without the reviewer's own confirmation of the new values.
+
+  s11 was aligned to No. 22's values ("Japan Ministry of Defense";
+  "Japan–Philippines Defense Ministerial Joint Press Statement", en dash).
+  Prose, citations, and URL are unchanged. Asked to confirm that his review
+  applies to the aligned version, editorial `33880d3b…` and presentation
+  `01bc57d6…`, the founder replied "Confirmed". The review, policy ruling,
+  presentation approval, and publication approval are rebound to those
+  fingerprints, each citing that reply.
+
 ## 2026-12-05 — Founder: 5 December directive — approvals, spending, retries and staged activation
 
 **Authority.** The founder's 5 December 2026 directive, answering the
