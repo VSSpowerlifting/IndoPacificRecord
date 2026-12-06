@@ -1,5 +1,7 @@
 # Japan Coast Guard September source-gap review — before historic backfill
 
+> **Tooling retired (6 December 2026, #1185).** `scripts/probe_jcg_early_september_fidelity.py` and its tests were removed in the engineering simplification: no workflow or runtime module called it. Commands below are historical; recover the tool from Git history (present at `5a317554d1`) if it is needed again.
+
 **Status: source feasibility only, not a backfill or human approval.**
 
 The first durable JCG shadow run [#37828199188](https://github.com/VSSpowerlifting/China-Mil-Watch/actions/runs/37828199188), state `81558026117067cbcf54bd7a7859a2d9db168a0c`, was healthy: **3 original HTML articles** stored, zero fetch/extraction failures. It used an explicit logical source date **2026-10-08** with a 9-day window beginning September 29.

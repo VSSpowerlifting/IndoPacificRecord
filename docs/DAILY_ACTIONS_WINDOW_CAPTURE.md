@@ -1,5 +1,7 @@
 # Bounded multi-day Daily Actions metadata capture
 
+> **Tooling retired (6 December 2026, #1185).** `scripts/capture_daily_actions_window.py` and its tests were removed in the engineering simplification: no workflow or runtime module called it. Commands below are historical; recover the tool from Git history (present at `5a317554d1`) if it is needed again.
+
 The archive’s Daily workflow has five scheduled retry slots each day, and the Operations Center sometimes needs to compare multiple historical days of guard skips, cancellations or reported collection execution. The original metadata importer `scripts/capture_daily_actions_receipts.py` captures exactly **one UTC run-creation day**. This follow-up combines **one to seven** such days into a single canonical, raw, operator-supplied Daily evidence file without changing the importer or the classifier.
 
 ## Example — one conservative historical report

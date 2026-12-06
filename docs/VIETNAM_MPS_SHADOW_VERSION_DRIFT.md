@@ -1,5 +1,7 @@
 # Vietnam MPS — October 10 historic/current shadow-source continuity
 
+> **Tooling retired (6 December 2026, #1185).** `scripts/vietnam_mps_source_version_drift.py` and its tests were removed in the engineering simplification: no workflow or runtime module called it. Commands below are historical; recover the tool from Git history (present at `5a317554d1`) if it is needed again.
+
 This private comparison answers a narrow evidence question: **Are the three
 Vietnam Ministry of Public Security source rows originally selected for
 October 10 still represented with the same archived source versions in the

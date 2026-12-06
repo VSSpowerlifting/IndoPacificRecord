@@ -17,7 +17,8 @@ FORBIDDEN = {
     ("scripts/regional_sunday_theme_preview.py",): ("smtplib", "send_packet("),
     ("core/regional_theme_selector.py",): (
         "smtplib", "send_email("),
-    ("core/regional_typed_human_review_prep.py",): (
+    ("core/regional_typed_human_review_prep.py",
+     "scripts/regional_typed_human_review_prep.py"): (
         "ANTHROPIC_API_KEY", "smtplib", "send_packet("),
     ("core/regional_typed_research_holds.py",
      "scripts/regional_typed_research_holds.py"): (

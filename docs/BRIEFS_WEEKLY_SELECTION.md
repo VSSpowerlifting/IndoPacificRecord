@@ -1,5 +1,7 @@
 # Sunday discovery and provisional story selection
 
+> **Tooling retired (6 December 2026, #1185).** `scripts/audit_sunday_story_discovery.py` and its tests were removed in the engineering simplification: no workflow or runtime module called it. Commands below are historical; recover the tool from Git history (present at `5a317554d1`) if it is needed again.
+
 This extends PR #805 within the existing Sunday handoff. The October 24
 editorial assessment is held outside this public repository for private owner review.
 The separate owner-signed thematic preview retains its existing contract.

@@ -1,5 +1,7 @@
 # Regional Editorial Intelligence — internal slate (Phase 1)
 
+> **Tooling retired (6 December 2026, #1185).** `scripts/regional_weekly_inventory.py` and its tests were removed in the engineering simplification: no workflow or runtime module called it. Commands below are historical; recover the tool from Git history (present at `5a317554d1`) if it is needed again.
+
 **Status:** internal contract only. No scheduled workflow, model invocation, editor email,
 public page, source admission, production archive mutation, or approval path uses this
 contract yet. Roadmap: [#251](https://github.com/VSSpowerlifting/China-Mil-Watch/issues/251).

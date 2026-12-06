@@ -1,5 +1,7 @@
 # Regional Sunday operator readiness (no model, no editor delivery)
 
+> **Tooling retired (6 December 2026, #1185).** `scripts/regional_sunday_operator_readiness.py` and its tests were removed in the engineering simplification: no workflow or runtime module called it. Commands below are historical; recover the tool from Git history (present at `5a317554d1`) if it is needed again.
+
 This is a **read-only, source-text-free status receipt** for Indo-Pacific
 Record's cross-desk weekly review. Its purpose is to make the next operator
 decision obvious without encouraging premature manuscript generation.

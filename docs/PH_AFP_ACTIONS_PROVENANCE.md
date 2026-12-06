@@ -1,5 +1,7 @@
 # AFP shadow — independent GitHub Actions run reconciliation
 
+> **Tooling retired (6 December 2026, #1185).** `scripts/audit_ph_afp_actions_provenance.py` and its tests were removed in the engineering simplification: no workflow or runtime module called it. Commands below are historical; recover the tool from Git history (present at `5a317554d1`) if it is needed again.
+
 **Purpose:** Give the AFP seven-day collection audit (#183) a separate, inspectable check of actual GitHub Actions positive schedule-run outcomes. This gate neither replaces original-source human review (#178/#185) nor declares the Philippines Desk qualified. It does not collect Philippine pages or modify a database, shadow branch, production manifest, output or AI-writer input.
 
 ## Historical positive runs independently inspected October 8, 2026

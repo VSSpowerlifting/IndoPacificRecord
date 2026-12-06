@@ -1,5 +1,7 @@
 # Two-snapshot stored queue change audit
 
+> **Tooling retired (6 December 2026, #1185).** `scripts/audit_stored_queue_transitions.py` and its tests were removed in the engineering simplification: no workflow or runtime module called it. Commands below are historical; recover the tool from Git history (present at `5a317554d1`) if it is needed again.
+
 **Purpose:** Convert Issue #268's backlog-throughput question into reproducible
 evidence *without* approving an LLM budget increase or mistaking a lower
 backlog count for successful model work. This is independent of #283, #286

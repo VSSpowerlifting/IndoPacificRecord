@@ -1,5 +1,7 @@
 # Japan Coast Guard — shadow qualification evidence status
 
+> **Tooling retired (6 December 2026, #1185).** `scripts/jcg_shadow_qualification_status.py` and its tests were removed in the engineering simplification: no workflow or runtime module called it. Commands below are historical; recover the tool from Git history (present at `5a317554d1`) if it is needed again.
+
 **Purpose:** a repeatable, read-only progress report showing which UTC days were actually collected, which collection attempts failed, and whether Day +7 / +14 / +30 checkpoints are **due**. It never decides whether Japan can become a production or weekly AI-writer desk.
 
 ## Evidence, not elapsed-time promotion

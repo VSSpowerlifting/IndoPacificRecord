@@ -1,5 +1,7 @@
 # Philippine AFP admission preflight — provenance first, no automatic promotion
 
+> **Tooling retired (6 December 2026, #1185).** `scripts/assess_ph_afp_activation.py` and its tests were removed in the engineering simplification: no workflow or runtime module called it. Commands below are historical; recover the tool from Git history (present at `5a317554d1`) if it is needed again.
+
 This is the next step after the October 7–8 AFP shadow collection successes and merged review/reliability infrastructure (#178, #183, #185). It joins the separate **seven-successive-schedule-day evidence** and **original API response human-review** contracts into one **read-only operator report**. It is not a new collector, weekly AI-writer feeder, unpublished-source export or desk activation mechanism.
 
 ## Current evidence and calendar
