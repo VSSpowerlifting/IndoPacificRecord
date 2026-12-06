@@ -20,7 +20,9 @@ The source-linked paraphrases remain editorial notes, not signed agreements, ope
 
 ## Workflow
 
-`.github/workflows/japan_sunday_source_attestation.yml` runs on PR and later manually on main (no schedule). It checks out production files with read-only GitHub access and independently clones the isolated `shadow/jp-mod` branch, verifies the exact artifact is an ancestor of that branch, then runs a **pinned immutable Git-object audit**. Only a metadata JSON report is uploaded. No original Japanese bodies, PDF bytes, database files, or unpublished manuscript are uploaded or logged. No Anthropic call, source collection, email, production-desks mutation or public Brief update.
+> **Workflow retired (6 December 2026, #1178).** The PR/manual wrapper `.github/workflows/japan_sunday_source_attestation.yml` was removed in the CI simplification; its contract tests run in the PR offline checks and `scripts/attest_japan_sunday_research.py` can be run locally with the same inputs. The description below records what the wrapper did.
+
+The workflow ran on PR and manually on main (no schedule). It checks out production files with read-only GitHub access and independently clones the isolated `shadow/jp-mod` branch, verifies the exact artifact is an ancestor of that branch, then runs a **pinned immutable Git-object audit**. Only a metadata JSON report is uploaded. No original Japanese bodies, PDF bytes, database files, or unpublished manuscript are uploaded or logged. No Anthropic call, source collection, email, production-desks mutation or public Brief update.
 
 The source audit provides objective evidence to Dylan and the editor, but it does **not** block a normal production-only Sunday draft for other weeks. It explicitly reports no Japan packet for later reporting Saturdays and cannot reuse the October 10 roster indefinitely.
 

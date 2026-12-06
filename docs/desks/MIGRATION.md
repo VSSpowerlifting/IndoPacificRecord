@@ -336,8 +336,8 @@ summary wording); those pins now name each desk's current status-panel lane,
 the research section by its heading id, Japan's admitted-links lane, and the
 desks summary markup (8 declared, 4 collecting), all checked against a fresh
 `site/render.py` build of this branch. The Japan Coast Guard live adapter probe
-(`japan_jcg_adapter_proof.yml`) fails on every branch since 1 November 2026
-for a publisher-side reason unrelated to this branch. Generated
+(`japan_jcg_adapter_proof.yml`, retired 2026-12-06 in #1178) failed on every
+branch from 1 November 2026 for a publisher-side reason unrelated to this branch. Generated
 `output/` and the tracked `pla_watch.db` are deliberately not committed:
 Daily's migration step inserts the desk/institution/source rows and its render
 republishes.

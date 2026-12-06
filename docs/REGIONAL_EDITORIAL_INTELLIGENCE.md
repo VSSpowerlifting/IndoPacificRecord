@@ -89,4 +89,59 @@ Do not place private packets in public Action logs or artifacts.
 **Merge gate for Phase 1:** focused offline tests + full exact-head CI and
 database/output preservation. **Operational activation requires a separate
 explicitly reviewed phase**. No live Sunday or editor email behavior changes.
-\n## Phase 2 — read-only weekly evidence inventory (stacked PR)\n\nThe new `core/regional_weekly_inventory.py` reads **all** stored week-dated\nrecords for each **live production-backed** desk from a scratch-copy SQLite\nconnection; it does not apply Sunday's ten-source excerpt cap. The current\nregistered desk roster is authoritative for coverage. Every declared non-live\ndesk also appears, but cannot contribute a numeric production source ID.\n\nThe versioned `ipr-regional-weekly-evidence/1` report includes:\n\n- Every source pointer with numeric ID, institution, publisher URL, date,\n  source language, screening disposition and a SHA-256 digest of the *stored*\n  body representation (English translation or original). This is **not** a\n  checksum attestation against the live publisher. No article prose appears.\n- Record-by-record holds for screened out items, short/incomplete bodies,\n  missing original headlines/languages, URLs needing review, and sources not\n  declared in their owning desk's manifest. Duplicate IDs/URLs or out-of-week\n  records refuse the entire inventory rather than double-count.\n- Country desk coverage statuses, explicit source gaps and the existing\n  independent `sunday_corpus_readiness` result, including partial-week,\n  missing-success-marker and minimum-live-desk gates. `reviewable` means\n  archived source text may be *inspected*, not that publication rights,\n  publisher versions or current collection completeness are verified.\n- A mechanically valid **empty** editorial slate: zero generated themes and\n  no provisional lead. The model has not yet exercised editorial judgment.\n- Optionally, a strictly schema-validated Japan/Vietnam weekly source packet\n  can be represented by **typed IDs and public URLs only** in\n  `pending_private_research`. Nothing from this section becomes eligible\n  slate evidence until the independent exact-state/version/source-use\n  attestation is completed in a separately authorized phase.\n\nUse a local, private, newly created file **outside the repository**:\n\n```bash\npython scripts/regional_weekly_inventory.py \\\n  --week-ending 2026-10-10 --as-of 2026-10-08 \\\n  --review-local-day 2026-10-08 \\\n  --out /tmp/ipr-weekly-inventory-private.json\n```\n\nThis example intentionally yields an incomplete-week hold; the October 11\nSunday success marker must be recorded before the existing real Sunday writer\nmay attempt its normal gated handoff. The optional\n`--private-evidence-directory` is a *research metadata hold* only and must\nnot be mistaken for a publisher-rights grant.\n\nFocused PR CI executes synthetic coverage/hold tests and one real archived\nread-only partial-week rehearsal, with database/output preservation. It never\nuploads the inventory JSON as a public Actions artifact or sends email.\n\n**Still out of scope:** normalized event/entity assertions, validated v2 topic\nassignments, fresh-source re-fetch, shadow publisher attestation, cross-desk\ncausal judgments, theme ranking, model calls, Briefs publication, Dylan\ndelivery or Sunday workflow edits. The next *independent* phase will consume\nthis inventory only after source review and select a provisional thematic slate.\n
+
+## Phase 2 — read-only weekly evidence inventory (stacked PR)
+
+The new `core/regional_weekly_inventory.py` reads **all** stored week-dated
+records for each **live production-backed** desk from a scratch-copy SQLite
+connection; it does not apply Sunday's ten-source excerpt cap. The current
+registered desk roster is authoritative for coverage. Every declared non-live
+desk also appears, but cannot contribute a numeric production source ID.
+
+The versioned `ipr-regional-weekly-evidence/1` report includes:
+
+- Every source pointer with numeric ID, institution, publisher URL, date,
+  source language, screening disposition and a SHA-256 digest of the *stored*
+  body representation (English translation or original). This is **not** a
+  checksum attestation against the live publisher. No article prose appears.
+- Record-by-record holds for screened out items, short/incomplete bodies,
+  missing original headlines/languages, URLs needing review, and sources not
+  declared in their owning desk's manifest. Duplicate IDs/URLs or out-of-week
+  records refuse the entire inventory rather than double-count.
+- Country desk coverage statuses, explicit source gaps and the existing
+  independent `sunday_corpus_readiness` result, including partial-week,
+  missing-success-marker and minimum-live-desk gates. `reviewable` means
+  archived source text may be *inspected*, not that publication rights,
+  publisher versions or current collection completeness are verified.
+- A mechanically valid **empty** editorial slate: zero generated themes and
+  no provisional lead. The model has not yet exercised editorial judgment.
+- Optionally, a strictly schema-validated Japan/Vietnam weekly source packet
+  can be represented by **typed IDs and public URLs only** in
+  `pending_private_research`. Nothing from this section becomes eligible
+  slate evidence until the independent exact-state/version/source-use
+  attestation is completed in a separately authorized phase.
+
+Use a local, private, newly created file **outside the repository**:
+
+```bash
+python scripts/regional_weekly_inventory.py \
+  --week-ending 2026-10-10 --as-of 2026-10-08 \
+  --review-local-day 2026-10-08 \
+  --out /tmp/ipr-weekly-inventory-private.json
+```
+
+This example intentionally yields an incomplete-week hold; the October 11
+Sunday success marker must be recorded before the existing real Sunday writer
+may attempt its normal gated handoff. The optional
+`--private-evidence-directory` is a *research metadata hold* only and must
+not be mistaken for a publisher-rights grant.
+
+Focused PR CI executes synthetic coverage/hold tests and one real archived
+read-only partial-week rehearsal, with database/output preservation. It never
+uploads the inventory JSON as a public Actions artifact or sends email.
+
+**Still out of scope:** normalized event/entity assertions, validated v2 topic
+assignments, fresh-source re-fetch, shadow publisher attestation, cross-desk
+causal judgments, theme ranking, model calls, Briefs publication, Dylan
+delivery or Sunday workflow edits. The next *independent* phase will consume
+this inventory only after source review and select a provisional thematic slate.
