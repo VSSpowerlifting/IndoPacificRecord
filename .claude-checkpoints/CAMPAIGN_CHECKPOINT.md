@@ -1,4 +1,4 @@
-# IPR campaign checkpoint — 6 Dec 2026 ~01:15 UTC
+# IPR campaign checkpoint — 6 Dec 2026 ~01:10 UTC
 
 This is session continuity, not a status record. Recheck live state before acting.
 
@@ -26,6 +26,12 @@ This is session continuity, not a status record. Recheck live state before actin
 
 ## Vietnam
 - 6 Dec 00:12Z scheduled collection SUCCEEDED (first on fixed code): MPS success, VPCP new=2 for 2026-12-05.
+- 6 Dec 00:58Z repair dispatch = private run 47590586391 (`action=daily-bridge`, attempt 1). Do not merge Vietnam-path PRs while it runs. Read outcome codes/hashes only; reconcile cost vs $3.00 before any second dispatch.
+
+## Since batch 3
+- #1166 owner-draft push run 47590373251 succeeded: 2 drafts sent to owner, rest deferred by per-run budget; receipt commit 737be06c9d on main.
+- JCG private collector 00:58Z succeeded (recurrence); its shared Daily 47590732537 running.
+- Batch 4 delegated to an implementer (branch claude/batch4-hardening, one draft PR): resume() preserves attempts; grants config int validation; Korea reviewer-copy step gated on receipts; deposit CLI API privacy check + evidence-repo denylist; mindef_backlog operator-note wording. Retiring dated workflows deferred.
 
 ## DAPA
 - #1167 (stage 2) draft, head 0e4c0a370a (registry test fixed). Hold until first stage-1 output reviewed.
