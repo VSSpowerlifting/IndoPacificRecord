@@ -229,7 +229,7 @@ jobs:
       # The assertion below is what makes that a fact rather than a claim.
       - name: Run offline test suite
         if: ${{ steps.scope.outputs.mode == 'full' }}
-        run: python -m scripts.parallel_unittest -s tests -t . -v
+        run: python -m scripts.parallel_unittest -s tests -t . -v -j 8
 
       # Editorial-only PRs (governed Brief content and admitted presentation
       # assets, as plain regular files) run every test module that reads those
