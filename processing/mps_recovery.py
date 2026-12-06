@@ -56,6 +56,47 @@ def withheld(identity, item):
     return bool(item.get('recovery_exception')) and identity not in RELEASED
 
 
+# Repaired reprocessing (5 December retry authority). Two recovery projections
+# failed the 5 December source-to-claim reconciliation and stay withheld. The
+# material repair is vn-qa-2026-12-05.1 (both QA layers read every public
+# field, and the second pass runs on every record) with MPS analysis v4 and
+# relevance v2. Each version may take at most REPAIR_ATTEMPTS further manual
+# attempts, stopping at the first that passes QA. Every attempt is appended to
+# the item's private `repair_attempts`; the withheld projection (`article`),
+# `recovery_exception`, outcome and attempt count are never rewritten, so
+# withheld() stays True and the signed handoff never carries a repair. A
+# passing repair waits privately for the applicable release decision; nothing
+# here releases it.
+REPAIR_DECISION = ('DECISION_LOG.md#2026-12-05--founder-5-december-directive--'
+                   'approvals-spending-retries-and-staged-activation')
+REPAIR_ATTEMPTS = 2
+# identity -> (content_sha256, recovery run whose projection failed reconciliation)
+REPAIR = {
+    'mps-vi:1791803388': (RECORDS['mps-vi:1791803388'][0], '41565761646-1'),
+    'mps-vi:1791881212': (RECORDS['mps-vi:1791881212'][0], '41565761646-1'),
+}
+
+
+def repair_eligible(family, identity, prior):
+    """A pinned withheld recovery, manual dispatch, attempts left, none passed yet."""
+    pinned = REPAIR.get(identity)
+    attempts = prior.get('repair_attempts') or []
+    return bool(manual_context() and family == FAMILY and pinned and identity not in RELEASED
+        and prior.get('content_sha256') == pinned[0]
+        and (prior.get('recovery_exception') or {}).get('run_id') == pinned[1]
+        and prior.get('outcome') == 'published' and prior.get('article')
+        and isinstance(attempts, list) and len(attempts) < REPAIR_ATTEMPTS
+        and not any(a.get('outcome') == 'published' for a in attempts))
+
+
+def repair_attempt(run_id, utc, verdict, result, usage, article):
+    """One appended private record of a repaired attempt; never a release."""
+    return {'decision': REPAIR_DECISION, 'run_id': run_id, 'utc': utc,
+            'outcome': verdict['outcome'], 'failures': list(verdict['failures']),
+            'qa': verdict, 'retained': retain(result), 'model_usage': usage,
+            'article': article}
+
+
 def retain(result):
     return {k: (result or {}).get(k) for k in RETAINED}
 

@@ -311,12 +311,16 @@ class SharedBridge(unittest.TestCase):
                     correction_args=dict(args,analyzer=correction_model,second_pass=rejected_review,ledger_path=correction_path)
                     corrected=bridge.run_family(correction_conn,'unused','b'*40,VPCP,source_use=approved,**correction_args)
                     self.assertEqual(corrected['counts'],{qa.HELD_REVIEW:1})
+                    # vn-qa-2026-12-05.1 reads the stored relevance reasoning too.
+                    # The spent correction writes its generation run id there,
+                    # a number the source lacks, so it now holds before review.
+                    self.assertIn('E_NUMBER_MISMATCH',corrected['outcomes'][0]['failures'])
                     saved_correction=bridge.load_ledger(correction_path,VPCP)['items'][record['source_identity']]
                     self.assertEqual(saved_correction['manual_correction']['prior_rejection'],old_rejection)
                     self.assertEqual(saved_correction['private_document_review']['reading']['document_facts'],reading['document_facts'])
                     terminal=bridge.run_family(correction_conn,'unused','b'*40,VPCP,source_use=approved,**correction_args)
                     self.assertEqual(terminal['counts'],{bridge.SETTLED:1})
-                correction_model._desk_analysis_fields.assert_called_once();rejected_review.assert_called_once()
+                correction_model._desk_analysis_fields.assert_called_once();rejected_review.assert_not_called()
                 correction_model.analyze_record.assert_not_called()
                 self.assertEqual(correction_conn.execute('select count(*) from articles').fetchone()[0],0)
                 correction_conn.close();guard.reset_mock()
