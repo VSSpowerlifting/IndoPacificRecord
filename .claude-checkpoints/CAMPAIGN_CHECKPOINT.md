@@ -33,6 +33,21 @@ This is session continuity, not a status record. Recheck live state before actin
 - JCG private collector 00:58Z succeeded (recurrence); its shared Daily 47590732537 running.
 - Batch 4 delegated to an implementer (branch claude/batch4-hardening, one draft PR): resume() preserves attempts; grants config int validation; Korea reviewer-copy step gated on receipts; deposit CLI API privacy check + evidence-repo denylist; mindef_backlog operator-note wording. Retiring dated workflows deferred.
 
+## Since batch 4 (6 Dec ~01:30Z)
+- #1170 merged a13f69fafd.
+- **Vietnam repair attempt 1** (private run 47590586391), about $0.037 of $3.00:
+  - 1791803388 screened_out: repair ended, stays withheld.
+  - 1791881212 held_retryable (InvalidModelResponse at second pass).
+  - All four MPS second passes failed at 300 tokens; three new MPS records held at attempts=1.
+  - The handoff carried only 1791960707.
+- **#1171** (MPS second-pass 800 tokens; VPCP stays 300; log-safe detail; a verdict ends the repair): head 76d4468c8c, marked ready, CI running. Local: 551 Vietnam tests and 66 private tests OK.
+  - After merge: one daily-bridge dispatch for 1791881212's last attempt.
+- **REGRESSION:** private #63's allocation check (`printf '' | grep`) refused every scheduled shared Daily (JCG run 47590732537: spend_allocation_invalid).
+  - Fix in private #64 (bash `[[ =~ ]]` plus an executed test; 285 private tests OK). Merge when CI is green.
+  - JCG item waits for the next schedule. No ledger entry was ever written.
+- Korea MND 23:28Z collect failed (exit 1, no reason code in the attempt artifact). Previous four runs succeeded; watch the next schedule.
+- Founder packet draft: scratchpad founder_packet_residual.md. The Vietnam line is filled; post after #1171 and #64 merge.
+
 ## DAPA
 - #1167 (stage 2) draft, head 0e4c0a370a (registry test fixed). Hold until first stage-1 output reviewed.
 
