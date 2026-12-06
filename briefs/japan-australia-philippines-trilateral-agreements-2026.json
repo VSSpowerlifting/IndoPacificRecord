@@ -471,8 +471,8 @@
   "collection": "Indo-Pacific Record Briefs",
   "brief_schema": 1,
   "evidence_type": "source-linked-editorial-v1",
-  "editorial_status": "draft",
-  "issue_number": null,
+  "editorial_status": "approved",
+  "issue_number": 27,
   "week_start": "2026-11-29",
   "week_ending": "2026-12-05",
   "desks": [],
@@ -573,11 +573,30 @@
     "email": "dt822@georgetown.edu",
     "credit_role": "co-author"
   },
-  "editorial_review": null,
+  "editorial_review": {
+    "reviewed_by": "Benjamin Yang",
+    "reviewed_on": "2026-12-06",
+    "reference": "Benjamin Yang's founder editorial review of 6 December 2026, given in the Brief No. 27 release session in reply to the consolidated source-review request (docs/evidence/brief-no27-review-2026-12-06/REVIEW_REQUEST.md): 'I have personally reviewed the source materials and approve the corrected Brief', naming editorial fingerprint 7992e0d7 and presentation fingerprint 790efa3f, with no further corrections requested. This is his own statement of personal source review; the agent's source comparison and corroboration were preparation only. Authors Benjamin Yang and Dylan Tanzi; research and analysis by Peter Nguyen. Rendered review: the 1280 px and 375 px screenshots in the same evidence folder.",
+    "fingerprint": "7992e0d79f222168c36c5a0bb062c91aedaea39e9b2aed09086d359c2c6bad86",
+    "checks": {
+      "authorship": true,
+      "chronology": true,
+      "claim_support": true,
+      "limited_source_use": true,
+      "manuscript_fidelity": true,
+      "original_language": true,
+      "rendered_review": true
+    }
+  },
   "policy_ruling": {
     "reviewed_by": "Benjamin Yang",
     "reviewed_on": "2026-12-06",
     "reference": "Benjamin Yang's 2026-12-06 founder approval in the release session of the source-handling approach in the final review request (docs/evidence/brief-no27-review-2026-12-06/REVIEW_REQUEST.md §2): the 11 references whose publishers refused IPR's identified automated client (s1, s2, s5–s7, s10–s13, s15, s16) keep publisher links with recorded refusals, independent corroboration where accessible, and the disclosure of the 5 Dec browser reads. In his words, his approval is not to be represented as independent source inspection that he did not perform. The ruling relies on the human source review recorded in editorial_review and takes effect only together with it. Rebound on 2026-12-06 to this corrected version under Benjamin Yang's second instruction of that day, which states that his policy, presentation, credit, and publication approvals remain valid for the founder-authorized factual corrections (removal of the unsupported consultation remark and the Japan–New Zealand agreement date, narrowing of the readout characterization, the SOVFA citation moved from DFAT to PNA) and Oxford-comma edits.",
     "fingerprint": "7992e0d79f222168c36c5a0bb062c91aedaea39e9b2aed09086d359c2c6bad86"
+  },
+  "approval": {
+    "approved_by": "Benjamin Yang",
+    "approved_on": "2026-12-06",
+    "reference": "Benjamin Yang's 6 December 2026 publication approval of the corrected Brief (editorial fingerprint 7992e0d7, presentation fingerprint 790efa3f) in the Brief No. 27 release session, completing the gate recorded in PR #1175 (https://github.com/VSSpowerlifting/IndoPacificRecord/pull/1175)."
   }
 }
