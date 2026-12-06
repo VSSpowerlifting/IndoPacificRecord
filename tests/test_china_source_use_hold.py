@@ -660,7 +660,6 @@ class TestWorkflowWiring(unittest.TestCase):
     WORKFLOWS = (
         "daily_update.yml",
         "sunday_briefs_editorial_handoff.yml",
-        "weekly_briefs_editorial_handoff.yml",
     )
 
     def test_every_model_spending_china_route_maps_the_switch(self):

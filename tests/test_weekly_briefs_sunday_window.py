@@ -173,8 +173,6 @@ class SundayHandoffTests(unittest.TestCase):
         project = Path(__file__).resolve().parents[1]
         yaml = (project / ".github" / "workflows" /
                 "sunday_briefs_editorial_handoff.yml").read_text(encoding="utf-8")
-        friday = (project / ".github" / "workflows" /
-                  "weekly_briefs_editorial_handoff.yml").read_text(encoding="utf-8")
         self.assertIn("workflow_dispatch:", yaml)
         self.assertIn("IPR_SUNDAY_EDITOR_DELIVERY_ENABLED", yaml)
         self.assertIn("last_daily_run_date.txt", yaml)
@@ -184,7 +182,6 @@ class SundayHandoffTests(unittest.TestCase):
         self.assertIn("--full-week", yaml)
         self.assertIn("permissions:\n  contents: read", yaml)
         self.assertNotIn("contents: write", yaml)
-        self.assertNotIn("IPR_SUNDAY_EDITOR_DELIVERY_ENABLED", friday)
         self.assertLess(yaml.index("Verify reporting Saturday"),
                         yaml.index("Create read-only full Saturday-ending"))
         self.assertLess(yaml.index("Create read-only full Saturday-ending"),

@@ -324,8 +324,8 @@ the registered state (Japan's manifest lists `jp_mod_news_ja` only and no
 Coast Guard source, Indonesia's lists `id_kemhan_news` only, the US desk's
 two sources are manual and none is Pacific Command, and the
 country-research loop records Vietnam as live with records), while Korea's
-deliberately refusing guard in `korea_pages_file_only_release.yml` is
-untouched. The push-only `release` job of
+deliberately refusing guard in `korea_pages_file_only_release.yml` was
+untouched (that workflow retired on 6 December 2026). The push-only `release` job of
 `country_research_render_only_release.yml` last ran on `main` on 23 October
 2026 and failed at the editorial-research gate; commit `13e658653b`, merged
 later that day, repaired the Vietnam page for that gate, and the job has not
@@ -908,9 +908,13 @@ with the standing engineering authority in `AGENTS.md`. Under it:
   - 1,688 records have been added since October.
 - Four PR-path workflows for completed October China operations were retired:
   batch 01 editorial packet, curation review ledger, full retirement
-  preflight and active retirement planner. Their scripts and unit tests
-  remain. `china_retirement_release.yml` remains, and its 4,300–4,500 gate
-  correctly refuses to re-plan the executed selection.
+  preflight and active retirement planner. (6 December 2026:
+  `china_retirement_release.yml`, its Pages retry and the one-time cutover
+  scripts — planner, atomic stager, release preparer, render, backup-lineage
+  and cross-desk verifiers — were retired with their tests. The tombstone
+  invariant stays enforced by `core.retired_article_urls` in Daily's
+  `verify_db_current`/`reconcile_db` and by
+  `china_retirement_postdaily_audit.yml`.)
 - Record 2180, cited by the batch 01 packet, was retired with a tombstone on
   16 October. It is not missing, so nothing was regenerated.
 - `vietnam_sunday_roster_attestation.yml` was also retired. It re-checked the

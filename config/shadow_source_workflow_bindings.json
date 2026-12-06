@@ -14,9 +14,9 @@
       "manifest": "shadow/jp_jcg/manifest.json",
       "source_slug": "jp_jcg_press_en",
       "state_branch": "shadow/japan-jcg",
-      "workflow": ".github/workflows/jcg_guarded_daily_shadow.yml",
-      "cron": "13 19 * * *",
-      "trigger": "scheduled"
+      "workflow": null,
+      "cron": null,
+      "trigger": "retired_public_collector"
     },
     {
       "manifest": "shadow/jp_mod/manifest.json",

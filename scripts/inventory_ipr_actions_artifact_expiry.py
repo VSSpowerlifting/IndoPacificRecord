@@ -23,8 +23,6 @@ SCOPED_WORKFLOWS = frozenset((
     ".github/workflows/vietnam_ministry_shadow.yml",
     ".github/workflows/singapore_shadow.yml",
     ".github/workflows/japan_shadow.yml",
-    ".github/workflows/jcg_guarded_daily_shadow.yml",
-    ".github/workflows/japan_jcg_shadow_manual.yml",
     ".github/workflows/us_shadow.yml",
 ))
 MAX_DAYS = 35

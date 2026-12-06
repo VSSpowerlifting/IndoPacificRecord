@@ -187,9 +187,15 @@ class BindingContracts(unittest.TestCase):
         self.report()
         revived = self.root / ".github/workflows/us_shadow.yml"
         revived.write_text("on:\n  workflow_dispatch:\n")
-        with self.assertRaisesRegex(audit.BindingError, "retired US shadow workflow is present"):
+        with self.assertRaisesRegex(audit.BindingError, "retired shadow workflow is present"):
             self.report()
         revived.unlink()
+        for name in ("jcg_guarded_daily_shadow.yml", "japan_jcg_shadow_manual.yml"):
+            revived = self.root / ".github/workflows" / name
+            revived.write_text("on:\n  workflow_dispatch:\n")
+            with self.assertRaisesRegex(audit.BindingError, "retired shadow workflow is present"):
+                self.report()
+            revived.unlink()
         other = next(s for s in self.config["sources"]
                      if s["source_slug"] == "sg_mindef_releases")
         other.update(trigger="retired_public_collector", workflow=None, cron=None)

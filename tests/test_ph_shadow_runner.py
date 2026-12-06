@@ -193,24 +193,6 @@ class TestIsolation(StateCase):
             with self.subTest(file=path.name):
                 text = path.read_text(encoding="utf-8")
                 self.assertNotIn("scripts/shadow_collect_ph.py", text)
-                if path.name in (
-                    "ph_afp_first23_originals_review.yml",
-                    "afp_kemhan_regional_release_contracts.yml",
-                ):
-                    # Explicit bounded reviewer/intake exceptions; no direct
-                    # AFP shadow collection or public-release permissions.
-                    self.assertIn("permissions:\n  contents: read", text)
-                    self.assertIn("persist-credentials: false", text)
-                    self.assertNotRegex(
-                        text, r"(?m)^\s*(?:schedule|push|pull_request_target):")
-                    for forbidden in (
-                        "contents: write", "actions: write", "pages: write",
-                        "id-token: write", "scripts.shadow_collect_ph",
-                        "scripts/shadow_collect_ph", "git push", "curl ",
-                        "wget ", "GITHUB_TOKEN", "secrets.",
-                    ):
-                        self.assertNotIn(forbidden, text)
-                    continue
                 if path.name == "ph_afp_verified_official_link_production.yml":
                     # The one metadata-only release lane: it reads the
                     # preserved shadow/ph-afp history and admits validated

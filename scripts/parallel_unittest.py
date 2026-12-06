@@ -49,7 +49,6 @@ import unittest
 MEASURED_SECONDS = {
     "tests.test_corpus_growth_canary": 330,
     "tests.test_preview_prototype": 291,
-    "tests.test_homepage_intro": 144,
     "tests.test_pla_watch_veil_contrast": 141,
     "tests.test_vietnam_daily_pipeline": 136,
     "tests.test_shadow_review_evidence_chain": 53,
