@@ -1215,9 +1215,9 @@ def run(
         run for ever — article 2678 was retried 28 times.
 
         Three outcomes, and the difference between the last two matters:
-        `retriable` keeps its place; `paused` is a spend control a human can
-        undo with `db.resume_paused_article()`; `terminal` is a statement about
-        the document's content and is reached ONLY through an adapter's
+        `retriable` keeps its place; `paused` is a spend control at the retry
+        ceiling, which `db.resume_paused_article()` will not lift; `terminal`
+        is a statement about the document's content and is reached ONLY through an adapter's
         deterministic verdict, never by an attempt counter. Five bad days for
         the model API must not permanently dispose of a good document.
 
@@ -1242,9 +1242,9 @@ def run(
         elif disposition.is_paused:
             logger.warning(
                 "  article %d paused for manual review after %d attempts: %s "
-                "— resume with db.resume_paused_article(%d)",
+                "— at its retry ceiling; a further attempt needs an owner "
+                "decision",
                 article_id, disposition.attempts, disposition.reason,
-                article_id,
             )
 
     # ── Stages 9–12: LLM analysis ────────────────────────────────────────────
