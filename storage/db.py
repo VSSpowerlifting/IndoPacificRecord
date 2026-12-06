@@ -583,7 +583,7 @@ def get_articles_pending_analysis() -> list[sqlite3.Row]:
     are excluded. The two are not the same thing and must not be read as such:
     `terminal` is a statement about the document (its adapter found media and
     no prose), while `paused` only means the retry budget is spent and a human
-    should look — `resume_paused_article()` puts it straight back. Neither is
+    should look; only an owner grant buys a further attempt. Neither is
     deleted; the row keeps its reason, attempt count and both timestamps, so
     "why did this stop" always has an answer.
     """
@@ -745,25 +745,33 @@ def get_paused_articles() -> list:
 
 def resume_paused_article(article_id: int) -> bool:
     """
-    Return one paused record to the automatic analysis queue.
+    Return one paused record below its retry ceiling to the analysis queue.
 
-    The recovery path for a spend control. Attempt history is never reset:
-    `processing_attempts`, `processing_reason` and both timestamps are
-    **kept**, so the record still says it was paused once and when. A record
-    resumed at its budget pauses again on its next failure; extra attempts
-    beyond the ceiling come only from an owner grant in
-    `config/daily_attempt_grants.json`.
+    Attempt history is never reset: `processing_attempts`,
+    `processing_reason` and both timestamps are **kept**, so the record still
+    says it was paused once and when.
 
-    Refuses a record that is not paused, and returns False rather than raising:
-    a terminal record is a statement about its content and is not un-made by
-    calling this, and a never-failed record has nothing to resume.
+    Refuses, returning False rather than raising: a record that is not paused
+    (a terminal record is a statement about its content and is not un-made by
+    calling this; a never-failed record has nothing to resume), and a record
+    whose count has reached RETRY_BUDGET. Resuming that one would buy a paid
+    attempt beyond the ceiling every time it was called. This queue has no
+    owner-grant path, so a further attempt needs an owner decision implemented
+    in code.
     """
+    from core.processing_state import resume
+
     with get_conn() as conn:
         row = conn.execute(
-            "SELECT processing_state FROM articles WHERE id = ?",
+            "SELECT processing_state, processing_attempts FROM articles"
+            " WHERE id = ?",
             (article_id,),
         ).fetchone()
         if row is None or row["processing_state"] != "paused":
+            return False
+        try:
+            resume(row["processing_attempts"])
+        except ValueError:
             return False
         conn.execute(
             """
