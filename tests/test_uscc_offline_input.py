@@ -11,6 +11,7 @@ import json
 import os
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from core import uscc_offline_input as Q
 from core.uscc_offline_input import USCCInputHold, qualify
@@ -164,8 +165,9 @@ class IndividualHoldTests(unittest.TestCase):
             # narrative resumes after a quotation: selection is ambiguous
             (page(body=f'<p>{NARRATIVE}</p><p>{QUOTE}</p><p>More facts.</p><p>{BOILER}</p>{SOCIAL}'),
              'unrecognized_release_structure'),
-            # no recognised social-labels paragraph
-            (page(body=f'<p>{NARRATIVE}</p><p>{QUOTE}</p><p>{BOILER}</p>'),
+            # a last paragraph whose link is not a social label (R2 keeps this hold)
+            (page(body=f'<p>{NARRATIVE}</p><p>{QUOTE}</p><p>{BOILER}</p>'
+                       '<p><a href="https://example.test/i">Example</a></p>'),
              'unrecognized_release_structure'),
             # quotations only
             (page(body=f'<p>{QUOTE}</p><p>{BOILER}</p>{SOCIAL}'), 'no_official_narrative'),
@@ -177,6 +179,190 @@ class IndividualHoldTests(unittest.TestCase):
         ]:
             with self.subTest(code=code):
                 self.hold(code, raw=raw, acc=access(raw))
+
+
+def manifest_sha(manifest):
+    return hashlib.sha256(Q._canon_json(manifest)).hexdigest()
+
+
+def hold_code(raw):
+    try:
+        run(raw=raw, acc=access(raw))
+    except USCCInputHold as exc:
+        return str(exc)
+    return None
+
+
+# SYNTHETIC pages in the shapes of the two July releases: a span/em subtitle,
+# unquoted narrative, two whole-paragraph quotations, one boilerplate paragraph
+# and a social-labels paragraph with em, br and four social hosts. The July 25
+# shape also ends its social paragraph with '###' inside it, as the authentic
+# capture does. Pinned values were computed with the qualifier at e1177896cd,
+# before the 2026-12-05 rulings; they must never move.
+SOCIAL_FULL = ('<p><em>Follow the invented commission on </em><a href="https://www.linkedin.com/company/i/">'
+               'LinkedIn</a><br><a href="https://x.com/I">X</a><br><a href="https://www.instagram.com/I">'
+               'Instagram</a><br><a href="https://www.youtube.com/@I">YouTube</a></p>')
+DEPARTS_SHAPE = ('<p><span class="text-big"><em>Invented delegation subtitle.</em></span></p>'
+                 '<p>Invented narrative one.</p><p>Invented narrative two.</p><p>Invented narrative three.</p>'
+                 f'<p>{QUOTE}</p><p>“Second invented quotation.”</p><p>{BOILER}</p>' + SOCIAL_FULL)
+RETURNS_SHAPE = ('<p>Invented return narrative one.</p><p>Invented return narrative two.</p>'
+                 f'<p>{QUOTE}</p><p>“Second invented quotation.”</p><p>{BOILER}</p>' + SOCIAL_FULL)
+RETURNS_MARKED = RETURNS_SHAPE.replace('YouTube</a></p>', 'YouTube</a><br>###</p>')
+PINNED = {  # shape: (potential_input_sha256, manifest sha256, included) at e1177896cd
+    'departs': (DEPARTS_SHAPE, 'd3335a7c2344add845e0845174f6a56db72dd70ed6d03316cc3e185e7a0a190e',
+                '04339d4d7dec7a7b41c22ebe88f04608b776ca5b54c1b6feafdbf797e5986ed6', [0, 1, 2, 3]),
+    'returns': (RETURNS_SHAPE, '57bdac3a4b155fd59fe1be4af810b6dbd83f0df59f4d38b89194f73adf02608c',
+                'd72263054d72d481192a687555c490454497614af7ff8ce6eb4a9e334e6f2971', [0, 1]),
+    'returns_social_marker': (RETURNS_MARKED,
+                              '57bdac3a4b155fd59fe1be4af810b6dbd83f0df59f4d38b89194f73adf02608c',
+                              '6a971ee24c59551363548112ebaa61ea5073ddf6975556bff18939699b250350', [0, 1]),
+}
+
+
+class PinnedJulyShapeRegressionTests(unittest.TestCase):
+    """SYNTHETIC regression: the 5 December rulings leave the July shapes byte-identical."""
+
+    def test_input_and_manifest_hashes_are_unchanged(self):
+        for name, (body, input_sha, manifest_hash, included) in PINNED.items():
+            with self.subTest(shape=name):
+                m = run(raw=page(body=body), acc=access(page(body=body)))['manifest']
+                self.assertEqual(m['potential_input_sha256'], input_sha)
+                self.assertEqual(manifest_sha(m), manifest_hash)
+                self.assertEqual([p['index'] for p in m['included_paragraphs']], included)
+                self.assertNotIn('structure_rulings', m)
+                self.assertNotIn('linked_works_excluded', m)
+                self.assertEqual(m['policy'], 'uscc-standing-family/1')
+                self.assertEqual(m['schema'], 'ipr-uscc-family-potential-input/3')
+
+
+class TrailingMarkerAndSocialLabelRulingTests(unittest.TestCase):
+    """SYNTHETIC: 2026-12-05 ruling R2 (check 3 template recognition)."""
+
+    def test_exact_trailing_marker_is_excluded_institutional_boilerplate(self):
+        for marker in ('<p>###</p>', '<p class="text-align-center"><em>###</em></p>'):
+            with self.subTest(marker=marker):
+                body = f'<p>{NARRATIVE}</p><p>{QUOTE}</p><p>{BOILER}</p>{SOCIAL}{marker}'
+                out = run(raw=page(body=body), acc=access(page(body=body)))
+                m = out['manifest']
+                self.assertEqual([p['index'] for p in m['included_paragraphs']], [0])
+                self.assertEqual({p['index']: p['reason'] for p in m['excluded_paragraphs']},
+                                 {1: 'quotation',
+                                  2: 'institutional_boilerplate_and_social_labels',
+                                  3: 'institutional_boilerplate_and_social_labels',
+                                  4: 'institutional_boilerplate_and_social_labels'})
+                self.assertEqual(m['structure_rulings'],
+                                 {'decision_reference': Q.RULINGS,
+                                  'applied': ['trailing_end_marker_excluded']})
+                self.assertEqual(out['potential_input']['narrative'], NARRATIVE)
+                self.assertNotIn('###', out['potential_input']['narrative'])
+
+    def test_release_without_social_labels_is_recognised(self):
+        for tail, applied in (('', ['social_labels_absent']),
+                              ('<p>###</p>', ['trailing_end_marker_excluded', 'social_labels_absent'])):
+            with self.subTest(applied=applied):
+                body = f'<p>{NARRATIVE}</p><p>{QUOTE}</p><p>{BOILER}</p>{tail}'
+                out = run(raw=page(body=body), acc=access(page(body=body)))
+                m = out['manifest']
+                self.assertEqual(out['potential_input']['narrative'], NARRATIVE)
+                self.assertEqual(m['structure_rulings']['applied'], applied)
+                reasons = {p['index']: p['reason'] for p in m['excluded_paragraphs']}
+                self.assertEqual(reasons[1], 'quotation')
+                self.assertEqual(reasons[2], 'institutional_boilerplate_and_social_labels')
+                self.assertNotIn(BOILER, out['potential_input']['narrative'])
+
+    def test_near_misses_still_hold(self):
+        for body in (
+                # a marker that is not the last paragraph
+                f'<p>{NARRATIVE}</p><p>###</p><p>{BOILER}</p>{SOCIAL}',
+                # a marker before the social labels rather than after them
+                f'<p>{NARRATIVE}</p><p>{BOILER}</p><p>###</p>{SOCIAL}',
+                # not exactly the marker
+                f'<p>{NARRATIVE}</p><p>{BOILER}</p>{SOCIAL}<p>###.</p>',
+                f'<p>{NARRATIVE}</p><p>{BOILER}</p><p>### End</p>',
+                # boilerplate position quoted or linked, with or without social labels
+                f'<p>{NARRATIVE}</p><p>{QUOTE}</p>',
+                f'<p>{NARRATIVE}</p><p>{QUOTE}</p><p>###</p>',
+                # nothing before the boilerplate
+                f'<p>{BOILER}</p>{SOCIAL}<p>###</p>',
+                f'<p>{BOILER}</p>'):
+            with self.subTest(body=body):
+                self.assertEqual(hold_code(page(body=body)), 'unrecognized_release_structure')
+
+    def test_marker_does_not_reopen_other_holds(self):
+        quotes_only = f'<p>{QUOTE}</p><p>{BOILER}</p><p>###</p>'
+        self.assertEqual(hold_code(page(body=quotes_only)), 'no_official_narrative')
+        external = (f'<p>{NARRATIVE} <a href="https://example.test/r">x</a></p>'
+                    f'<p>{BOILER}</p><p>###</p>')
+        self.assertEqual(hold_code(page(body=external)), 'linked_work_present')
+
+
+REPORT = 'https://www.uscc.gov/research/invented-report'
+LINKED = f'<p>See the <a href="{REPORT}">invented report</a>, published today.</p>'
+
+
+class ReportAnchorRulingTests(unittest.TestCase):
+    """SYNTHETIC: 2026-12-05 ruling R3 (component projection of narrative links)."""
+
+    def test_anchor_is_removed_and_visible_text_kept(self):
+        body = f'<p>{NARRATIVE}</p>{LINKED}<p>{QUOTE}</p><p>{BOILER}</p>{SOCIAL}'
+        out = run(raw=page(body=body), acc=access(page(body=body)))
+        text, m = out['potential_input']['narrative'], out['manifest']
+        self.assertEqual(text, NARRATIVE + '\n\nSee the invented report, published today.')
+        for leaked in (REPORT, 'href', 'uscc.gov', '<a'):
+            self.assertNotIn(leaked, text)
+        self.assertEqual(m['linked_works_excluded'],
+                         [{'paragraph_index': 1,
+                           'href_sha256': hashlib.sha256(REPORT.encode()).hexdigest(),
+                           'reason': 'linked_work_not_fetched'}])
+        self.assertEqual(m['structure_rulings']['applied'], ['report_anchors_removed'])
+        self.assertEqual([p['index'] for p in m['included_paragraphs']], [0, 1])
+        self.assertEqual(m['paragraph_text_sha256'][1],
+                         hashlib.sha256(b'See the invented report, published today.').hexdigest())
+        # Hash-only: the URL itself never appears in the manifest.
+        self.assertNotIn(REPORT, json.dumps(m))
+        self.assertNotIn('invented report', json.dumps(m))
+
+    def test_annual_report_page_is_a_report_anchor(self):
+        url = 'https://uscc.gov/annual-report/invented-annual-report'
+        body = f'<p>{NARRATIVE} See the <a href="{url}">annual report</a>.</p><p>{BOILER}</p>{SOCIAL}'
+        m = run(raw=page(body=body), acc=access(page(body=body)))['manifest']
+        self.assertEqual(m['linked_works_excluded'][0]['href_sha256'],
+                         hashlib.sha256(url.encode()).hexdigest())
+
+    def test_no_report_or_other_url_is_fetched(self):
+        import socket
+        import urllib.request
+        body = f'<p>{NARRATIVE}</p>{LINKED}<p>{BOILER}</p>{SOCIAL}'
+        raw = page(body=body)
+
+        def refuse(*args, **kwargs):
+            raise AssertionError('qualification attempted network access')
+        with patch.object(socket.socket, 'connect', refuse), \
+                patch.object(socket, 'create_connection', refuse), \
+                patch.object(socket, 'getaddrinfo', refuse), \
+                patch.object(urllib.request, 'urlopen', refuse):
+            out = run(raw=raw, acc=access(raw))
+        self.assertIn('linked_works_excluded', out['manifest'])
+
+    def test_every_other_link_still_holds_as_a_linked_work(self):
+        for href in ('https://example.test/research/invented',     # another host
+                     'http://www.uscc.gov/research/invented',      # not https
+                     '/research/invented',                         # relative
+                     'https://www.uscc.gov/research/invented.pdf',  # attachment
+                     'https://www.uscc.gov/sites/default/files/2026-01/Invented.pdf',
+                     'https://www.uscc.gov/hearings/invented',     # not a report page
+                     'https://www.uscc.gov/research/invented?download=1'):
+            with self.subTest(href=href):
+                body = f'<p>{NARRATIVE} <a href="{href}">x</a></p><p>{BOILER}</p>{SOCIAL}'
+                self.assertEqual(hold_code(page(body=body)), 'linked_work_present')
+
+    def test_report_links_outside_narrative_paragraphs_still_hold(self):
+        quoted = f'<p>“Invented quotation citing the <a href="{REPORT}">report</a>.”</p>'
+        self.assertEqual(hold_code(page(body=f'<p>{NARRATIVE}</p>{quoted}<p>{BOILER}</p>{SOCIAL}')),
+                         'linked_work_present')
+        boiler = f'<p>The report is <a href="{REPORT}">available here</a>.</p>'
+        self.assertEqual(hold_code(page(body=f'<p>{NARRATIVE}</p>{boiler}{SOCIAL}<p>###</p>')),
+                         'unrecognized_release_structure')
 
 
 class ReleaseTextTests(unittest.TestCase):
@@ -203,7 +389,10 @@ class ReleaseTextTests(unittest.TestCase):
 
 FIXTURE = json.loads((Path(__file__).resolve().parent / 'fixtures'
                       / 'uscc_accepted_regression_versions.json').read_text())
+D2 = json.loads((Path(__file__).resolve().parent / 'fixtures'
+                 / 'uscc_d2_regression_hashes.json').read_text())
 EVIDENCE = os.environ.get('IPR_USCC_PRIVATE_EVIDENCE')
+CUSTODY = os.environ.get('IPR_USCC_PRIVATE_CUSTODY')
 
 
 class AcceptedRegressionFixtureTests(unittest.TestCase):
@@ -265,8 +454,59 @@ class AuthenticPrivateReplayTests(unittest.TestCase):
             self.assertEqual([p['index'] for p in m['included_paragraphs']], s['included'])
             self.assertEqual({str(p['index']): p['reason'] for p in m['excluded_paragraphs']},
                              s['excluded'])
+            # 2026-12-05 rulings R2/R3: the whole manifest is byte-identical too.
+            self.assertEqual(manifest_sha(m), D2['evidence_1103'][key]['manifest_sha256'])
+            self.assertEqual(m['potential_input_sha256'],
+                             D2['evidence_1103'][key]['potential_input_sha256'])
         self.assertEqual(seen['uscc-press:press-release-plain-english-guide-ai-tech-stack'],
                          'source_specific_hold')
+
+
+@unittest.skipUnless(CUSTODY, 'AUTHENTIC custody replay needs IPR_USCC_PRIVATE_CUSTODY '
+                              '(a private archive/uscc-press checkout)')
+class AuthenticCustodyReplayTests(unittest.TestCase):
+    """AUTHENTIC: the July 18 and 25 versions keep their input, manifest and queue
+    version under the 2026-12-05 rulings, so their queue entries (and any R1
+    attempt grant bound to those versions) still apply. Hashes only."""
+
+    def test_queued_versions_and_holds_are_unchanged(self):
+        import sqlite3
+        import subprocess
+        from core.uscc_press_links import qualify_row
+        from processing import daily_intake
+        root = Path(CUSTODY)
+        state = root / 'state'
+        conn = sqlite3.connect(state / 'shadow.db')
+        conn.row_factory = sqlite3.Row
+        seen = {}
+        for row in map(dict, conn.execute('SELECT * FROM shadow_records')):
+            raw = (state / 'captures' / (row['capture_sha256'] + '.bin')).read_bytes()
+            acc = json.loads(row['metadata_json'])['access']
+            robots = (state / 'captures' / (acc['robots_sha256'] + '.bin')).read_bytes()
+            hold, pot = qualify_row(row, raw, robots)
+            if hold:
+                seen[row['source_identity']] = hold
+                continue
+            m = qualify(raw, source_identity=row['source_identity'], canonical_url=row['url'],
+                        publication_date=row['published_date'], access=acc,
+                        robots_txt=robots)['manifest']
+            seen[row['source_identity']] = {
+                'capture_sha256': row['capture_sha256'],
+                'potential_input_sha256': pot['potential_input_sha256'],
+                'manifest_sha256': manifest_sha(m)}
+        conn.close()
+        head = subprocess.run(['git', '-C', str(root), 'rev-parse', 'HEAD'], check=True,
+                              capture_output=True, text=True).stdout.strip()
+        for r in daily_intake.verified_source(root, head, 'us_uscc_press_en'):
+            if isinstance(seen.get(r['source_identity']), dict):
+                seen[r['source_identity']].update(
+                    metadata_version_sha256=r['metadata_version_sha256'],
+                    queue_version=daily_intake.digest({k: r[k] for k in (
+                        'metadata_version_sha256', 'content_sha256', 'capture_sha256')}))
+        for key, expected in D2['custody'].items():
+            self.assertEqual(seen[key], expected, key)
+        for key, code in D2['custody_holds'].items():
+            self.assertEqual(seen[key], code, key)
 
 
 if __name__ == '__main__':

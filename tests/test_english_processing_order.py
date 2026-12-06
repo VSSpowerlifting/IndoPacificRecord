@@ -9,7 +9,7 @@ from unittest import mock
 from processing import claim_grounding as cg
 from processing import daily_intake as d
 from tests.test_claim_grounding import (
-    SG, SG_BODY, SG_TITLE, SG_V9, US, US_V3, agreed, claim, hosted, reading, span)
+    SG, SG_BODY, SG_TITLE, SG_V10, US, US_V3, agreed, claim, hosted, reading, span)
 from tests.test_llm_usage_telemetry import FakeClient, RELEVANCE_JSON, analyzer_for, text_response
 
 US_BODY = ("The U.S.-China Economic and Security Review Commission delegation visited "
@@ -46,10 +46,13 @@ def failing():
     return reading([bad, bad])
 
 
-def run(state, a, family=SG, records=None):
+def run(state, a, family=SG, records=None, cap=None):
+    p = policy(family)
+    if cap is not None:  # one slot, to show which record takes it
+        p["sources"][family]["max_records_per_run"] = cap
     with mock.patch("analysis.usage.build_run_record", return_value={}):
         result, _ = d.process(records or [record(family)], state, family=family,
-                              policy=policy(family), analyzer_factory=lambda: a)
+                              policy=p, analyzer_factory=lambda: a)
     return result
 
 
@@ -61,7 +64,7 @@ class ClaimsLane(unittest.TestCase):
         self.assertEqual(entry["status"], "complete")
         out = entry["output"]
         self.assertEqual(out["summary"], hosted()["sentence"] + " " + agreed()["sentence"])
-        self.assertEqual(out["prompt_version"], SG_V9)
+        self.assertEqual(out["prompt_version"], SG_V10)
         self.assertIs(out["model_flagged"], False)
         selected = cg.select(record(), rd)
         self.assertEqual(out["quality_sha256"], cg.claims_quality(record(), selected))
@@ -78,13 +81,13 @@ class ClaimsLane(unittest.TestCase):
         state = run(state, a)
         self.assertEqual((state[key]["status"], state[key]["attempts"]), ("paused", 2))
         self.assertEqual(state[key]["reason"], "deterministic_failure_repeated")
-        self.assertEqual(state[key]["pause"], {"kind": "deterministic", "prompt_version": SG_V9,
+        self.assertEqual(state[key]["pause"], {"kind": "deterministic", "prompt_version": SG_V10,
                                                "quality_version": "ipr-claims-v2"})
         state = run(state, a)  # same prompt and verifier: no model call
         self.assertEqual(a.analyze_record.call_count, 2)
         self.assertEqual((state[key]["status"], state[key]["attempts"]), ("paused", 2))
         with mock.patch.object(d, "emitted_prompt_version",
-                               return_value="sg-relevance-v2+sg-analysis-v10"):
+                               return_value="sg-relevance-v2+sg-analysis-v11"):
             state = run(state, a)  # a new prompt version resumes; attempts kept
         self.assertEqual(a.analyze_record.call_count, 3)
         self.assertEqual((state[key]["status"], state[key]["attempts"]), ("retriable", 3))
@@ -125,7 +128,7 @@ class QueueOrder(unittest.TestCase):
         state = {SG + ":newest": {"version": version, "attempts": 1, "status": "retriable",
                                   "reason": "analysis_or_quality_failed"}}
         a = model(reading([hosted(), agreed()]))
-        state = run(state, a, records=[first, second])
+        state = run(state, a, records=[first, second], cap=1)
         self.assertEqual(state[SG + ":older"]["status"], "complete")
         self.assertEqual(state[SG + ":newest"]["attempts"], 1)
 
@@ -180,7 +183,7 @@ class AnalyzerCallBound(unittest.TestCase):
         d.bound_private_calls(a, policy(SG)["sources"][SG])
         result = a.analyze_record(SG_TITLE, SG_BODY, profile_for_source(SG))
         self.assertEqual([k["max_tokens"] for k in c.create_kwargs], [500, 2200])
-        self.assertEqual(result["prompt_version"], SG_V9)
+        self.assertEqual(result["prompt_version"], SG_V10)
         self.assertIsNone(result["summary_english"])
         self.assertIs(result["is_significant"], False)
         self.assertEqual([x["claim_id"] for x in result["claims"]], ["C1", "C2"])

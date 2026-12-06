@@ -957,7 +957,12 @@ table above; the notes below record what changed from 1 to 5 December.
   duplicates are dequeued without deleting rows (#1137).
 - **Japan.** JCG English uses claim grounding (#1139). MOD stays
   links-only. A human-attested terms capture, an MSIP label allowlist and
-  first activation are founder decisions.
+  first activation are founder decisions (D5, deferred 5 December; #1158).
+  - The inert policy-evidence slot (`core/japan_mod_policy_attestation.py`)
+    and the hold-only MSIP check (`core/japan_mod_msip_screen.py`) are built
+    and unwired.
+  - What the founder would attest is listed in
+    `docs/engineering/JAPAN_MOD_ATTESTATION_REQUEST_2026-12.md`.
 - **Vietnam.** VPCP's pending-phrasing allow-list (#1133) follows the
   held-content clause. *Corrected 5 December:* from 2 to 5 December both
   MPS and VPCP were stopped at collection, not processing. Public #1122 added

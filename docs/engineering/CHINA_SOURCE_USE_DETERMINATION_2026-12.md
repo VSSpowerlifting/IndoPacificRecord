@@ -170,28 +170,35 @@ Legend:
 | Independent machine explanation (labelled IPR output, not a translation of the body) | Continue | Continue | Continue | Continue | Permitted |
 | Model input (body sent to the model provider) | Status quo | Status quo | Status quo | Status quo | Permitted |
 | Retention of the body by IPR | Status quo — see note | Status quo — see note | Status quo — see note | Status quo | Permitted (private custody) |
-| Full body on the public site | **Restricted**, new records from the cutover | **Restricted**, new records from the cutover | **Restricted**, new records from the cutover | Status quo (founder decision) | Permitted |
+| Full body on the public site | **Restricted**, every stored record (§6.1, decided 5 Dec) | **Restricted**, every stored record (§6.1, decided 5 Dec) | **Restricted**, every stored record (§6.1, decided 5 Dec) | Status quo (founder decision) | Permitted |
 | Full body in the git-tracked public `pla_watch.db` | **Restricted** — not yet enforced (§5) | **Restricted** — not yet enforced (§5) | **Restricted** — not yet enforced (§5) | Status quo | Permitted |
 
 Note on retention: retention by IPR is not private today. The body is stored
 in `pla_watch.db`, which is tracked in a public Git repository. That makes it
 a public distribution surface, so it is listed as its own row.
 
-Existing rows are unchanged by default. Extending the site projection to
-rows stored before the cutover is a founder decision (§6.1).
+From 2 December the projection covered only rows first stored at or after
+the cutover. The founder's 5 December 2026 directive (D7) decided §6.1: it
+now covers the rows stored before the cutover as well (§4).
 
 ## 4. What is implemented
 
-`core/china_public_projection.py` has one constant and one function:
+`core/china_public_projection.py` has one table and one function:
 
-- `BODY_WITHHELD_FROM_UTC = "2026-12-02 00:00:00"`. This is later than every
-  row stored when the change was written, so today's site renders exactly as
-  before.
 - `RESTRICTED_FAMILIES`: `mod_china`, `pla_daily`, `xinhua_mil`, each with a
   one-sentence English description of its notice.
-- `body_withheld_notice(slug, scraped_at)` returns the notice when the
-  family is restricted and the row was first stored at or after the cutover.
-  It fails closed: an unreadable `scraped_at` counts as in scope.
+- `body_withheld_notice(slug, scraped_at=None)` returns the notice for every
+  row of a restricted family, whenever it was stored.
+
+History: as first merged (#1135, 2 December) the rule applied only to rows
+first stored at or after `2026-12-02 00:00:00` UTC (now kept as the
+historical marker `NEW_ROWS_WITHHELD_FROM_UTC`). The 5 December extension
+(founder directive D7, decision §6.1) removed that condition. A full render
+of the real database at the extension changed exactly the 2,007 Record pages
+of pre-cutover restricted rows with a non-blank stored body and no other
+generated file; 0 of 95 sampled body sentences (including every row cited by
+a Timeline or Dossier) appeared anywhere in the rendered tree, against 99
+hits before the change.
 
 The rule is applied in one place, `site/preview/generate_preview.py`
 `load_corpus()`. This is the same seam that the MINDEF projection uses. For
@@ -224,16 +231,20 @@ excerpts and hashes under their own scoped grants. They are unchanged.
 
 `tests/test_china_public_projection.py` builds the site from a scratch copy
 of the tracked database. In that copy, sentinel bodies are planted in
-post-cutover `mod_china`, `pla_daily` and `xinhua_mil` rows. The test checks
-that:
+`mod_china`, `pla_daily` and `xinhua_mil` rows first stored both before and
+after the 2 December cutover. The test checks that:
 
 - no withheld sentinel appears in any generated file;
 - each withheld record page exists with the notice and official link;
 - stored ids, URLs and `content_hash` values are untouched;
-- post-cutover Global Times and China Military Online rows still render
-  their sentinel body, and so does a pre-cutover `pla_daily` row;
-- on the real database, the loader withholds exactly the restricted rows
-  stored from the cutover and no others, however the database grows.
+- Global Times and China Military Online rows stored before and after the
+  cutover still render their sentinel body;
+- a blank restricted capture stays a disclosed, counted empty capture;
+- on the real database, the loader withholds every restricted row with a
+  non-blank stored body and no others, however the database grows.
+
+The rest of this subsection records the 1 December verification of the
+original new-rows-only rule.
 
 On 1 December 2026, two full renders of the real database (one with this
 change, one without) were byte-identical, because no stored row is yet in
@@ -251,10 +262,10 @@ A third render set the cutover to 2000-01-01, the decision 6.1 setting. It:
 
 - **Render-time only.** Collectors still write the full body into the
   tracked public `pla_watch.db`, and Git history keeps every earlier body.
-- **The ledger hash changes if the cutover moves.** Moving the cutover
-  earlier changes the corpus `logical_sha256` the next time it is derived,
-  because `text_original` is a logical field read through the same loader.
-  The stored rows and `content_hash` do not change.
+- **The derived ledger hash changes.** The 5 December extension changes
+  the corpus `logical_sha256` the next time it is derived, because
+  `text_original` is a logical field read through the same loader. The
+  stored rows and `content_hash` do not change.
 - **No other behaviour changes.** No collector, model, spend, hold or
   workflow is touched. The `IPR_CHINA_SOURCE_USE_HOLD` switch from #980 is
   unchanged (§6.6).
@@ -298,10 +309,11 @@ This is a founder decision (§6.5) because it changes collection and custody.
 
 ## 6. Founder decisions
 
-1. **Extend the site projection to existing rows.** This covers 2,024 stored
-   rows across the three families. *Recommended: yes.* It is render-time,
-   reversible by moving one constant, and deletes nothing. It changes the
-   derived `logical_sha256` on the next ledger derivation.
+1. **Extend the site projection to existing rows.** *Decided yes by the
+   founder on 5 December 2026 (directive D7) and implemented (§4).* It is
+   render-time and deletes nothing; stored rows, ids, URLs and
+   `content_hash` are unchanged. It changes the derived `logical_sha256` on
+   the next ledger derivation.
 2. **China Military Online in English.** Its site shows only a general
    rights reservation, from the same PLA News Media Center that publishes
    81.cn. *Recommended:* add `china_mil_online` to `RESTRICTED_FAMILIES` as a

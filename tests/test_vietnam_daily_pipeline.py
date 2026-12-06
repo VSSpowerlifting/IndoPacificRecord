@@ -1094,6 +1094,29 @@ class BridgeRuns(unittest.TestCase):
         with patch.object(mps_recovery, "RELEASED", frozenset(ids[:1])):
             self.assertEqual(self.signed_ids(again, path), set(ids[:1]))
 
+    def test_owner_release_names_exactly_the_reconciled_recovery(self):
+        # The real pins, not the fixture's: withheld() is the seam handoff.sign uses.
+        released = {"mps-vi:1791960707"}
+        self.assertEqual(mps_recovery.RELEASED, released)
+        self.assertLessEqual(mps_recovery.RELEASED, set(mps_recovery.RECORDS))
+        batch = {i: n for n, ids in enumerate(mps_recovery.BATCHES) for i in ids}
+        self.assertTrue(all(batch[i] <= mps_recovery.OPEN_BATCH for i in mps_recovery.RELEASED))
+        self.assertEqual(mps_recovery.OPEN_BATCH, 1)
+        recovered = {"recovery_exception": {"decision": mps_recovery.DECISION}}
+        for identity in mps_recovery.RECORDS:
+            with self.subTest(identity=identity):
+                self.assertIs(mps_recovery.withheld(identity, recovered),
+                              identity not in released)
+        # Withheld after the 5 December reconciliation; never released (owner,
+        # 3 November); batch 2 stays unopened and withheld.
+        for identity in ("mps-vi:1791803388", "mps-vi:1791881212", "mps-vi:1792026540"):
+            self.assertTrue(mps_recovery.withheld(identity, recovered))
+        for identity in mps_recovery.BATCHES[2]:
+            self.assertTrue(mps_recovery.withheld(identity, recovered))
+        # Releasing relaxes no check: a real day substitution still holds.
+        self.assertTrue(summary_numbers_held("Ngày 12/10/2026, Bộ trưởng tiếp đoàn.",
+                                             "On 13 October 2026, the ministry said a delegation met."))
+
     def test_published_recovery_with_stale_projection_settles_without_analysis(self):
         ids, path = self.held_number_only()
         with self.manual():

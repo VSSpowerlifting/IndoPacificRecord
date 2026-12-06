@@ -130,18 +130,22 @@ class Disposition(NamedTuple):
 
 
 def classify(*, attempts_before: Optional[int], has_body: bool,
-             failure: str, content_verdict: Optional[str] = None
-             ) -> Disposition:
+             failure: str, content_verdict: Optional[str] = None,
+             budget: int = RETRY_BUDGET) -> Disposition:
     """
     Decide what this failure means, given how many came before it.
 
     `attempts_before` is the count already stored, or None for a record never
     observed failing. `failure` is one of FAILURES. `content_verdict` is the
     adapter's deterministic statement about the document, or None — and it is
-    the **only** route to a terminal state.
+    the **only** route to a terminal state. `budget` is RETRY_BUDGET except for
+    a record a dated owner attempt grant raises (processing.daily_intake); it
+    can never be lower, and the stored count is never reset to make room.
     """
     if failure not in FAILURES:
         raise ValueError("unknown failure kind: %r" % (failure,))
+    if type(budget) is not int or budget < RETRY_BUDGET:
+        raise ValueError("invalid retry budget: %r" % (budget,))
     if content_verdict is not None and content_verdict not in CONTENT_VERDICTS:
         raise ValueError("unknown content verdict: %r" % (content_verdict,))
 
@@ -160,7 +164,7 @@ def classify(*, attempts_before: Optional[int], has_body: bool,
     if failure == TRANSIENT:
         return Disposition(RETRIABLE, "transient_failure", attempts)
 
-    if attempts >= RETRY_BUDGET:
+    if attempts >= budget:
         # Spend control, not a verdict. Reversible via resume().
         return Disposition(PAUSED, "retry_budget_exhausted", attempts)
 

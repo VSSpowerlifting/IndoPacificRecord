@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import html
 import json
 import os
 import smtplib
@@ -96,7 +97,8 @@ def article_accounting_lines(manuscript):
 
 def render_packet(sidecar, *, manuscript=None, as_of=None,
                   vietnam_candidates=(), research_evidence=(),
-                  saturday_provisional=False):
+                  saturday_provisional=False, source_liveness=None,
+                  daily_outcome=None):
     if sidecar.get("editorial_status") != "draft" or sidecar.get("issue_number") is not None:
         raise ValueError("only unnumbered, unapproved draft scaffolds may be emailed")
     week_end = date.fromisoformat(sidecar["week_ending"])
@@ -106,6 +108,16 @@ def render_packet(sidecar, *, manuscript=None, as_of=None,
     trail = sidecar["source_trail"]
     if saturday_provisional and as_of != sidecar["week_ending"]:
         raise ValueError("Saturday provisional packet requires the Saturday cut-off")
+    if (source_liveness is None) != (daily_outcome is None):
+        raise ValueError("source liveness and the triggering Daily outcome travel together")
+    # main() requires both for every Saturday provisional draft.
+    health_lines = []
+    if source_liveness is not None:
+        # The same fixed reasons the writer received as coverage gaps.
+        from scripts.weekend_source_liveness import disclosure_lines
+        if not as_of or source_liveness.get("as_of") != as_of:
+            raise ValueError("source liveness must be for exactly the reporting cutoff")
+        health_lines = disclosure_lines(source_liveness, daily_outcome=daily_outcome) + [""]
     if (vietnam_candidates or research_evidence) and not as_of:
         raise ValueError("research evidence requires an explicit reporting cutoff")
     if research_evidence and vietnam_candidates:
@@ -162,6 +174,7 @@ def render_packet(sidecar, *, manuscript=None, as_of=None,
           "Vietnam: no separately offered shadow-source candidates.")),
         "Ben retains final editorial, approval, numbering and publication authority.",
         "",
+        *health_lines,
         "=== EDITABLE MANUSCRIPT ===",
     ]
     if manuscript is None:
@@ -373,6 +386,16 @@ def quality_hold(packet_text):
     return "\n## ARTICLE\n" in packet_text
 
 
+def health_disclosure(packet_text):
+    """The header's collection and source-health block, verbatim, or ''."""
+    from scripts.weekend_source_liveness import DISCLOSURE_HEADING
+    head = packet_text.split("\n=== EDITABLE MANUSCRIPT ===\n", 1)[0]
+    block = head.split("\n" + DISCLOSURE_HEADING + "\n", 1)
+    if len(block) != 2:
+        return ""
+    return DISCLOSURE_HEADING + "\n" + block[1].split("\n\n", 1)[0].strip("\n")
+
+
 def is_saturday_provisional(packet_text):
     """True only for a packet whose own header carries the Saturday mark."""
     head = packet_text.split("\n\n", 1)[0]
@@ -455,7 +478,9 @@ def send_packet(path, week_ending, *, provisional=False, full_week=False,
              "(see docs/IPR_SUNDAY_EDITORIAL_HANDOFF.md).\n\n" if held else "")
             + docx_note
             + "Private owner-only preview of the unapproved Sunday IPR Brief.\n\n"
-            "This attachment was NOT delivered to Dylan. Inspect the generated "
+            + ((health_disclosure(original_attachment.decode("utf-8")) + "\n\n")
+               if health_disclosure(original_attachment.decode("utf-8")) else "")
+            + "This attachment was NOT delivered to Dylan. Inspect the generated "
             "single-theme manuscript, all numeric production record citations, "
             "typed official-source research references, their source-language "
             "meaning and any unsupported claims. You must separately authorize "
@@ -480,8 +505,21 @@ def send_packet(path, week_ending, *, provisional=False, full_week=False,
             "IPR Briefs | week ending {} | Saturday provisional draft for language edits"
             if saturday_provisional else
             "IPR Briefs | week ending {} | Sunday draft for language edits").format(week_ending)
-        message.set_content(prose_only_text(original_text))
-        message.add_alternative(prose_only_html(original_text), subtype="html")
+        # The editor sees the same source-health disclosure as the owner,
+        # above the prose; a packet without one is mailed unchanged.
+        health = health_disclosure(original_text)
+        message.set_content((health + "\n\n" if health else "")
+                            + prose_only_text(original_text))
+        body_html = prose_only_html(original_text)
+        if health:
+            marker = '<body style="margin:0;padding:0;background:#ffffff;">'
+            if body_html.count(marker) != 1:
+                raise ValueError("editor HTML body lacks its single body marker")
+            body_html = body_html.replace(marker, marker + (
+                '<pre style="white-space:pre-wrap;font:13px Arial,sans-serif;'
+                'max-width:680px;margin:20px auto;padding:0 20px;">'
+                + html.escape(health, quote=True) + "</pre>"))
+        message.add_alternative(body_html, subtype="html")
     else:
         message["Subject"] = "IPR Briefs | week ending {} | provisional editor draft".format(week_ending)
         message.set_content(
@@ -532,6 +570,12 @@ def main(argv=None):
                         help="privately synthesize bounded source-linked official research notes")
     parser.add_argument("--research-packet", type=Path,
                         help="optional exact-week temporary private JSON from a separately validated shadow exporter")
+    parser.add_argument("--source-liveness", type=Path,
+                        help="scripts.weekend_source_liveness record for exactly --as-of; "
+                             "its deficient sources (or unknown liveness) become writer "
+                             "coverage gaps and are disclosed in the packet")
+    parser.add_argument("--daily-outcome", choices=("green", "health_gate_only", "none"),
+                        help="the triggering Daily's outcome, disclosed with source liveness")
     args = parser.parse_args(argv)
     if args.send and args.preview_to_owner:
         parser.error("owner-only preview and Dylan delivery are mutually exclusive")
@@ -553,6 +597,22 @@ def main(argv=None):
         parser.error("--include-research is private Sunday automatic drafting only")
     if args.research_packet and not args.include_research:
         parser.error("--research-packet requires private --include-research")
+    if (args.source_liveness is None) != (args.daily_outcome is None):
+        parser.error("--source-liveness and --daily-outcome travel together")
+    if args.saturday_provisional and (args.source_liveness is None
+                                      or args.daily_outcome == "none"):
+        parser.error("--saturday-provisional requires --source-liveness and the "
+                     "triggering Daily's outcome")
+    if args.source_liveness is not None and not (args.full_week and args.write_automatic):
+        parser.error("--source-liveness is private automatic full-week drafting only")
+    source_liveness, source_coverage = None, []
+    if args.source_liveness is not None:
+        # Fail closed by disclosure, BEFORE research loading or the model call:
+        # a missing, unreadable, wrong-day or tampered record loads as
+        # "liveness unknown" for every desk, never as a complete week.
+        from scripts.weekend_source_liveness import coverage_entries, load as load_liveness
+        source_liveness = load_liveness(args.source_liveness, as_of=args.as_of)
+        source_coverage = coverage_entries(source_liveness, daily_outcome=args.daily_outcome)
     research = []
     if args.include_research:
         from core.brief_editorial_evidence import load_editorial_evidence
@@ -576,13 +636,18 @@ def main(argv=None):
         # An explicit abstention saves its private decision evidence only.
         from core.brief_story_discovery import NoQualifyingStory
         try:
+            # Empty when every source is healthy: the writer's input is unchanged.
+            liveness = ({"source_coverage": source_coverage}
+                        if source_coverage else {})
             manuscript = (compose(sidecar, args.as_of, supplemental=research,
                                   automatic_story_selection=args.full_week,
-                                  saturday_provisional=args.saturday_provisional)
+                                  saturday_provisional=args.saturday_provisional,
+                                  **liveness)
                           if research else compose(
                               sidecar, args.as_of,
                               automatic_story_selection=args.full_week,
-                              saturday_provisional=args.saturday_provisional))
+                              saturday_provisional=args.saturday_provisional,
+                              **liveness))
         except NoQualifyingStory as exc:
             receipt_path = args.out.with_suffix(".selection.json")
             with os.fdopen(os.open(str(receipt_path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600),
@@ -604,7 +669,9 @@ def main(argv=None):
     text = render_packet(sidecar, manuscript=manuscript, as_of=args.as_of,
                          vietnam_candidates=vietnam_candidates,
                          research_evidence=research,
-                         saturday_provisional=args.saturday_provisional)
+                         saturday_provisional=args.saturday_provisional,
+                         source_liveness=source_liveness,
+                         daily_outcome=args.daily_outcome)
     args.out.write_text(text, encoding="utf-8")
     if quality_summary(text):
         print(quality_summary(text))

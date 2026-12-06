@@ -609,11 +609,13 @@ SOURCES: Dict[str, DailySource] = {s.family: s for s in (
                          # v8: candidate claims verified by
                          # processing.claim_grounding.
                          "sg-relevance-v2+sg-analysis-v8",
-                         # v9 is what the processor now emits: the same
-                         # claim contract with 3-4 candidates and a rule
-                         # checklist. v2-v8 stay admissible for outputs
-                         # signed before.
-                         "sg-relevance-v2+sg-analysis-v9"),
+                         # v9: the same claim contract with 3-4 candidates
+                         # and a rule checklist.
+                         "sg-relevance-v2+sg-analysis-v9",
+                         # v10 is what the processor now emits: v9 plus the
+                         # date-range, number/ordinal and copy-count rules.
+                         # v2-v9 stay admissible for outputs signed before.
+                         "sg-relevance-v2+sg-analysis-v10"),
         identity_max_length=64,
         links="core.daily_sources:_sg_links",
         # Claim-grounded readings get ipr-claims-v2; a legacy-shaped reading

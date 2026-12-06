@@ -499,7 +499,9 @@ class Custody(unittest.TestCase):
         self.assertRegex(record["potential_input_sha256"], r"^[0-9a-f]{64}$")
 
     def test_held_releases_carry_a_code_and_no_prose(self):
-        linked = ("<p>" + N1 + ' See the <a href="https://www.uscc.gov/research/x">report</a>.</p>'
+        # A link to anything but a uscc.gov report page still holds the release
+        # (the 2026-12-05 ruling R3 strips only report-page anchors; see below).
+        linked = ("<p>" + N1 + ' See the <a href="https://example.test/research/x">report</a>.</p>'
                   "<p>" + BOILER + "</p>" + SOCIAL)
         quote_only = "<p>" + QUOTE + "</p><p>" + BOILER + "</p>" + SOCIAL
         dalai = "press-release-dalai-lamas-succession-geopolitical-implications-and-policy"
@@ -531,6 +533,22 @@ class Custody(unittest.TestCase):
         blob = json.dumps(envelope)
         for prose in (TITLE, N1, N2, QUOTE, BOILER):
             self.assertNotIn(prose, blob)
+
+    def test_report_anchor_is_stripped_and_never_fetched(self):
+        """2026-12-05 ruling R3: a narrative link to a uscc.gov report page is
+        dropped, its visible words kept, and the linked work is never read."""
+        report = "https://www.uscc.gov/research/invented-report"
+        body = ("<p>" + N1 + ' See the <a href="' + report + '">invented report</a>.</p>'
+                "<p>" + N2 + "</p><p>" + QUOTE + "</p><p>" + BOILER + "</p>" + SOCIAL)
+        head = commit_custody(self.repo, [(SLUG_A, DAY_A, release_page(SLUG_A, DAY_A,
+                                                                         body_html=body))])
+        with patch("urllib.request.urlopen", side_effect=AssertionError("fetched")), \
+                patch("socket.create_connection", side_effect=AssertionError("fetched")):
+            (record,) = d.verified_source(self.repo, head, FAMILY)
+        self.assertIsNone(record["uscc_hold"])
+        self.assertEqual(record["body"], N1 + " See the invented report.\n\n" + N2)
+        for gone in (report, "uscc.gov/research", "href", QUOTE, BOILER):
+            self.assertNotIn(gone, record["body"])
 
     def test_changed_or_unreproduced_evidence_holds_at_the_pin(self):
         raw = release_page(SLUG_A, DAY_A)

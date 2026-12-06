@@ -129,7 +129,8 @@ class SingaporeDefinition(unittest.TestCase):
                                              "sg-relevance-v2+sg-analysis-v6",
                                              "sg-relevance-v2+sg-analysis-v7",
                                              "sg-relevance-v2+sg-analysis-v8",
-                                             "sg-relevance-v2+sg-analysis-v9"))
+                                             "sg-relevance-v2+sg-analysis-v9",
+                                             "sg-relevance-v2+sg-analysis-v10"))
         p = d.load_policy()["sources"][FAMILY]
         # Founder approval of 22 November: recurring release. The switches are on
         # and the attended-pilot gate is empty, so scheduled runs handle the
@@ -173,7 +174,8 @@ class SingaporeDefinition(unittest.TestCase):
                                                             "sg-relevance-v2+sg-analysis-v6",
                                                             "sg-relevance-v2+sg-analysis-v7",
                                                             "sg-relevance-v2+sg-analysis-v8",
-                                             "sg-relevance-v2+sg-analysis-v9"))
+                                             "sg-relevance-v2+sg-analysis-v9",
+                                             "sg-relevance-v2+sg-analysis-v10"))
 
     def test_output_check_requires_mindef_attribution_and_no_flag(self):
         self.assertIsNone(_sg_output_check({"model_flagged": False, "summary": "MINDEF says x."}))
@@ -928,11 +930,11 @@ class SingaporeAdmission(unittest.TestCase):
         self.assertEqual(state[FAMILY + ":" + IDENT]["reason"], "model_rights_held")
         factory.assert_not_called()
 
-    def test_committed_singapore_policy_is_one_record_and_capped_at_035(self):
+    def test_committed_singapore_policy_is_three_records_and_capped_at_035(self):
         import json
         committed = json.loads(Path("config/philippines_daily_policy.json").read_text())
         sg = committed["sources"][FAMILY]
-        self.assertEqual((sg["max_records_per_run"], sg["max_estimated_cost_usd_per_run"]), (1, 0.35))
+        self.assertEqual((sg["max_records_per_run"], sg["max_estimated_cost_usd_per_run"]), (3, 0.35))
         self.assertEqual(sorted(sg["excluded_source_identities"]), sorted(links.HELD_IDENTITIES))
         self.assertEqual((sg["private_model_processing"], sg["public_machine_explanation"],
                           sg["unattended_release"]), (True, True, True))

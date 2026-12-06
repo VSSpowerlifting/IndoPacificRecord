@@ -34,8 +34,12 @@ BATCHES = (
 # The one batch a manual dispatch may attempt; advanced only after review.
 # Batch 0 ran once in 41565761646-1; both outputs were inspected and accepted.
 OPEN_BATCH = 1
-# Accepted recoveries the owner has released to the public handoff.
-RELEASED = frozenset()
+# Accepted recoveries the owner has released to the public handoff (5 December
+# direction, after a claim-by-claim reconciliation against the preserved
+# original). mps-vi:1791803388 and mps-vi:1791881212 stay withheld: the
+# reconciliation found claims the original does not support. mps-vi:1792026540
+# is never released (owner, 3 November).
+RELEASED = frozenset({'mps-vi:1791960707'})
 # Private model output kept for inspection, accepted or rejected.
 RETAINED = ('passed_relevance', 'relevance_score', 'relevance_reasoning', 'title_english',
             'summary_english', 'categories', 'is_significant', 'significance_reasoning',
