@@ -81,15 +81,12 @@ class TestRegistration(unittest.TestCase):
 
     def test_every_governed_family_is_a_manual_production_source(self):
         registered = {f for f, s in SOURCES.items() if s.desk_registered}
-        # DAPA remains unregistered until its separate activation; Singapore's
-        # manual route is registered, but its model/release policy is still disabled.
-        # USCC is registered by the founder's 2026-11-22 first activation.
-        unregistered = {"kr_policy_dapa_releases"}
-        self.assertEqual(set(SOURCES) - registered, unregistered)
-        for family in unregistered:
-            self.assertNotIn(family, pipeline._governed_admissions())
+        # DAPA is registered by the founder's 2026-12-05 stage 2 directive; every
+        # family is now desk-registered. Singapore's manual route is registered,
+        # but its model/release policy is still disabled.
+        self.assertEqual(set(SOURCES) - registered, set())
         self.assertEqual(registered | {jp.FAMILY} | set(pipeline._US_METADATA_FAMILIES),
-                         set(MANUAL_FAMILIES) | {"sg_mindef_releases"})
+                         set(MANUAL_FAMILIES) | {"sg_mindef_releases", "kr_policy_dapa_releases"})
         registry = load_registry()
         for slug, desk in MANUAL_FAMILIES.items():
             with self.subTest(source=slug):

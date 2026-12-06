@@ -22,7 +22,7 @@ actions is the 5 December directive (`DECISION_LOG.md`).
 | MPS (Vietnam) | Activated; 6 articles, newest dated 8 Nov | Collection failed 2–5 Dec: #1122 widened the private collector's import closure past its pin guard; 9 QA holds | D1 release of 3 projections (#1130) after reconciliation; #1152; first fixed run due 6 Dec |
 | VPCP (Vietnam) | Activated; 55 document versions (newest observed 5 Dec), 1 analysed article | Signed handoff not refreshed since 1 Dec (same failure) | Read back the 6 Dec scheduled run |
 | MND (Korea) | Activated; originals admitted 1 Dec with HTTP 200 readback; 5 Dec all duplicates | English Records need human approval | D4: founder reviews 6 private drafts; #1154 |
-| DAPA (Korea) | Implemented and merged, inert (#1134, private #59) | Provider-terms check, key provisioning, stage-1 private review | D3 staged activation |
+| DAPA (Korea) | Implemented and merged (#1134, private #59); stage 1 private processing enabled (#1161); stage 2 (desk registration, public machine explanation flag) in a draft PR, not merged and not active | Review of the first private stage-1 output; stage 3 (unattended release plus `KR_DAPA_EXPLANATIONS_ENABLED`) is a separate PR | D3 staged activation |
 | PLA Daily | Live legacy pipeline; articles to 5 Dec; bodies of rows from 2 Dec withheld | Catch-up reads listing page 1 only; model-input rights open | D6 pagination probe; D7 withholding of older rows |
 | MOD China | Live; articles to 5 Dec; body withholding from 2 Dec | Model-input rights open | D7 |
 | Xinhua Military | Live; articles to 4 Dec, 5 Dec run ok | Model-input rights open | D7 |

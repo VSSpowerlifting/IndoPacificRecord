@@ -8,8 +8,10 @@
     "the portal. The private collector (ipr-source-evidence-private) keeps",
     "captures, HWPX and photographs; records reach `articles` only through the",
     "source-pinned bridge (core/korea_corpus_bridge.py) for identities in the",
-    "public KOGL release index. DAPA stays metadata-only and is not a source",
-    "here. Tier B reflects republication; cadence thresholds remain unset."
+    "public KOGL release index. DAPA (kr_policy_dapa_releases) is registered as a second manual",
+    "source under the founder's 2026-12-05 stage 2 directive: signed official links and short",
+    "machine explanations only, through the shared Daily lane; public Daily never fetches korea.kr.",
+    "Tier B reflects republication; cadence thresholds remain unset."
   ],
   "desk": {
     "desk_id": "korea",
@@ -37,6 +39,13 @@
       "name_original": "국방부",
       "institution_type": "defense_ministry",
       "notes": "Original issuer of the releases this desk carries."
+    },
+    {
+      "institution_id": "kr_dapa",
+      "display_name": "Defense Acquisition Program Administration",
+      "name_original": "방위사업청",
+      "institution_type": "other",
+      "notes": "Original issuer of the DAPA releases republished on Korea Policy Briefing (B00008)."
     }
   ],
   "sources": [
@@ -52,6 +61,19 @@
       "originality": "syndicated",
       "enabled": true,
       "notes": "Manual in this repository: collected once daily by the private, robots-compliant collector; admitted to the corpus only through the source-pinned bridge for KOGL Type 1 releases in research/korea_published_original_texts. The frozen October baseline, the editor-reviewed English releases and the research hold are never bridged. Portal posting date is preserved; dates inside the document stay original text. Not direct MND-site retrieval, not a complete MND wire, not independent corroboration."
+    },
+    {
+      "slug": "kr_policy_dapa_releases",
+      "institution_id": "kr_dapa",
+      "display_name": "Policy Briefing - DAPA-labeled republished releases",
+      "base_url": "https://www.korea.kr",
+      "language_tag": "ko",
+      "access_method": "manual",
+      "authority_tier": "B",
+      "source_type": "government_republished_release",
+      "originality": "syndicated",
+      "enabled": true,
+      "notes": "Manual in this repository: collected once daily by the private, robots-compliant collector; the shared Daily lane admits signed official-link parents and short machine explanations of eligible exact versions under the 2026-11-07 and 2026-12-05 founder decisions (config/philippines_daily_policy.json owner_decision). HWPX/PDF files, media and excluded identities never enter model input or the public corpus. Not direct dapa.go.kr retrieval, not independent corroboration. Unattended release is not enabled (stage 3)."
     }
   ]
 }

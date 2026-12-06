@@ -142,11 +142,29 @@ class DapaAdapters(unittest.TestCase):
         self.assertEqual((missing["dapa_status"], missing["dapa_reasons"]),
                          ("HOLD", ["document_capture_missing"]))
 
-    def test_family_is_not_desk_registered_until_activation(self):
-        self.assertFalse(SOURCES[FAMILY].desk_registered)
+    def test_family_is_desk_registered_at_stage_two(self):
+        self.assertTrue(SOURCES[FAMILY].desk_registered)
         self.assertTrue(all(s.desk_registered for f, s in SOURCES.items()
-                            if f not in (FAMILY, "sg_mindef_releases", "jp_jcg_press_en",
+                            if f not in ("sg_mindef_releases", "jp_jcg_press_en",
                                          "us_uscc_press_en")))
+
+    def test_korea_manifest_declares_dapa_as_a_manual_source(self):
+        from core.desk_registry import load_registry
+        entry = load_registry().get("korea")
+        src = {s.slug: s for s in entry.sources}[FAMILY]
+        self.assertEqual(src.access_method, "manual")
+        self.assertTrue(src.enabled)
+
+    def test_stage_two_policy_enables_public_explanations_but_not_unattended_release(self):
+        import json
+        from pathlib import Path
+        policy = json.loads((Path(__file__).resolve().parents[1] / "config"
+                             / "philippines_daily_policy.json").read_text(encoding="utf-8"))
+        entry = policy["sources"][FAMILY]
+        self.assertIs(entry["private_model_processing"], True)
+        self.assertIs(entry["public_machine_explanation"], True)
+        self.assertIs(entry["unattended_release"], False)
+        self.assertIn("stage 2", entry["owner_decision"])
 
 
 class DapaSwitchCadenceAndWorkflow(unittest.TestCase):
@@ -168,17 +186,18 @@ class DapaSwitchCadenceAndWorkflow(unittest.TestCase):
         import os
         import pipeline
         committed = d.load_policy()["sources"][FAMILY]
-        # Stage 1 (2026-12-05 founder directive): private model processing
-        # only. Public explanation and unattended release stay off, and the
-        # per-run bounds are the approved ones.
+        # Stage 2 (2026-12-05 founder directive): private processing and
+        # public machine explanation on; unattended release stays off until
+        # stage 3, and the per-run bounds are the approved ones.
         self.assertIs(committed["private_model_processing"], True)
-        for flag in ("public_machine_explanation", "unattended_release"):
-            self.assertIs(committed[flag], False)
+        self.assertIs(committed["public_machine_explanation"], True)
+        self.assertIs(committed["unattended_release"], False)
         self.assertEqual((committed["max_records_per_run"], committed["max_input_characters"],
                           committed["max_estimated_cost_usd_per_run"]), (1, 16000, 0.35))
         self.assertEqual(committed["excluded_source_identities"],
                          ["korea-dapa-policy:156787071"])
         self.assertIn("2026-12-05 founder directive: DAPA stage 1", committed["owner_decision"])
+        self.assertIn("2026-12-05 founder directive, stage 2", committed["owner_decision"])
         with patch.dict(os.environ, {"IPR_PRIVATE_DAILY_ENABLED": "true",
                                      "KR_DAPA_EXPLANATIONS_ENABLED": "true"}):
             self.assertEqual(pipeline._daily_admission(FAMILY).inactive_reason(),
