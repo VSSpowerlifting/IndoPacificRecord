@@ -1062,3 +1062,20 @@ reliability task is the attested Pages writer and parity witness (#1068,
     work.
   - Wave-2 PRs address each of these.
 
+
+### 6 December: aggregate spend, a regression, and the Vietnam repair
+
+- **Spend enforcement.**
+  - #1169 and private #63 enforce the 5 December aggregates before any model call in the shared Daily.
+  - Private #63's allocation check piped an empty `printf` into `grep`. That refused every scheduled run, whose allocation is empty. The first failure was the JCG run 47590732537.
+  - Private #64 (`e9ea7c24e7`) replaces the check with a bash regex test and executes the check in a test.
+  - No ledger entry was written. `spend/aggregates.json` is created by the first scheduled shared Daily run after #64.
+- **Vietnam MPS repair** (directive: up to 2 attempts per version after a material repair). #1168 added the repair path.
+  - Attempt 1 (private run 47590586391) cost about $0.037 of the $3.00 Vietnam one-time allocation.
+    - `mps-vi:1791803388`: screened out by the repaired relevance check. It stays withheld; the repair is ended.
+    - `mps-vi:1791881212`: the second-pass check returned an invalid response.
+  - All four MPS second-pass calls in that run failed at a 300-token ceiling. Three new MPS records are held for retry.
+  - #1171 raises the MPS second-pass ceiling to 800 tokens and keeps VPCP at 300, which its cost policy requires. It also records the log-safe failure message and ends a repair on any verdict.
+  - Attempt 2: REPAIR2_RESULT
+  - A candidate that passes reconciliation goes to the founder; engineering does not release it.
+- **Korea MND.** The 5 December 23:28Z collection failed with exit status 1. Its private attempt record carries no reason code. The four runs before it succeeded.
