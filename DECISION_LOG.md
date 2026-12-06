@@ -49,6 +49,45 @@ version.
   The Brief stays an unnumbered draft until that review is recorded. If the
   reviewer finds a sentence unsupported, the founder's instruction is to
   correct it through permitted evidence or remove it.
+- **Founder-authorized factual corrections (6 December, second
+  instruction).** Benjamin Yang directed that the corrections be made before
+  the human review rather than left at "no change". This supersedes the
+  statement above that no factual corrections were made.
+  - Removed: the Japan–New Zealand ACSA date sentence and its MOFA reference
+    (s14). The only accessible support was a reposted MOFA notice and a
+    business-press report, not independent substantiation.
+  - Removed: Koizumi's "consulted on numerous occasions" remark. No
+    accessible account corroborates it.
+  - Narrowed: "Central to the discussion" now reads "Japan's readout named two
+    agreements … among the frameworks …". This matches the readout's quoted
+    "frameworks and initiatives such as" (Anadolu) and the "building on"
+    wording of DND/PNA.
+  - Adjusted to match that narrowing: the wording of ¶7, ¶8 and ¶9.
+  - Moved: the SOVFA "since 2012" citation, from the unreadable DFAT country
+    brief (s8, removed) to PNA (s9), which states the agreement "entered into
+    force in 2012".
+  - LinkedIn: no longer claims "access and logistics agreements" in all three
+    relationships.
+  - Style: the Oxford comma is applied throughout IPR-authored text,
+    including the cover caption; verbatim source titles are unchanged.
+
+  The Brief now has 15 references. The founder stated that his policy,
+  presentation, credit and publication approvals remain valid within this
+  scope, so `policy_ruling` and the presentation approval were rebound,
+  each with a note recording that basis:
+  - editorial fingerprint `7992e0d7…`;
+  - presentation fingerprint `790efa3f…`.
+
+  One [consolidated source-review request](docs/evidence/brief-no27-review-2026-12-06/REVIEW_REQUEST.md)
+  replaces the earlier one. It lists the 11 access-limited pages, with each
+  one's citing sentences, points to confirm and links to accessible
+  corroboration. `editorial_review` remains the sole release blocker, and
+  PR #1175 stays open until it is recorded.
+
+  Research note: Firecrawl credits ran out during the corroboration pass,
+  which then fell back to direct fetches by the identified client. An audit
+  of that pass's transcripts found no request to mod.go.jp, mofa.go.jp,
+  minister.defence.gov.au or dfat.gov.au after the recorded refusals.
 
 ## 2026-12-05 — Founder: 5 December directive — approvals, spending, retries and staged activation
 

@@ -1,152 +1,300 @@
-# Final review request: "The Agreements Behind a New Indo-Pacific Trilateral"
+# Source-review request: "The Agreements Behind a New Indo-Pacific Trilateral"
 
-Prepared 6 December 2026. This is the only remaining review round. The
-manuscript and publication direction are already approved and are not
-reopened here. The repository's release gate still requires three receipts
-bound to the exact candidate, plus any factual decisions listed in §4.
+Revised 6 December 2026. **This version replaces the earlier review request.**
+That earlier request is preserved in git history at commit `46da305df6`, and
+its fingerprints `9af7ded3…` and `b009607e…` no longer apply.
+
+The founder's policy, presentation, credit and publication approvals are
+already recorded. They are bound to the corrected version below under his
+instruction of 6 December. The open questions in the earlier §4 are
+resolved: each one was corrected, removed or confirmed (see §3).
+
+One item remains: a **human editorial/source review**. Ben or Dylan must
+personally read the eleven publisher pages in §1. IPR's identified client
+was refused at every one of them, and IPR did not route around those
+refusals. Founder approval is not source inspection, and this request does
+not treat it as such.
 
 ## Exact candidate
 
 | Item | Value |
 |---|---|
-| Approved manuscript (SHA-256) | `57e500545c5e897ef8a7251407f6d290c1e71f01062562cc016a5f71b9083b0c` |
-| Brief file | `briefs/japan-australia-philippines-trilateral-agreements-2026.json` (draft, unnumbered; 11 paragraphs, 17 publisher references) |
-| **Editorial fingerprint** | `9af7ded30432dc92847ea214bb387790f3972a6bac50b88a6de2c1b8d5efb408` |
+| Brief file | `briefs/japan-australia-philippines-trilateral-agreements-2026.json` (draft, unnumbered; 11 paragraphs, 15 publisher references) |
+| **Editorial fingerprint** | `7992e0d79f222168c36c5a0bb062c91aedaea39e9b2aed09086d359c2c6bad86` |
 | Reading-structure file | `briefs/presentation/japan-australia-philippines-trilateral-agreements-2026.json` |
-| **Presentation fingerprint** | `b009607efc65a52884f369a9c07feb27690f06e8028c4ee803d98598c0ef17d3` |
-| Private review render | [review-1280.png](review-1280.png), [review-375.png](review-375.png) (HTML SHA-256 `d6f713fa…51fd`) |
-| Cover | DVIDS 8326462 · [receipt](../brief-cover-no27-2026-12-06/receipt.json) · DECISION_LOG 2026-12-06 |
+| **Presentation fingerprint** | `790efa3f857f7cfed9efcea230b6c5c8b4999e74b0b8dce7f14ae6d8ee2bcb1c` |
+| Approved manuscript (SHA-256) | `57e500545c5e897ef8a7251407f6d290c1e71f01062562cc016a5f71b9083b0c`, plus the founder-authorized corrections in §3 |
+| Private review render | [review-1280.png](review-1280.png), [review-375.png](review-375.png) (HTML SHA-256 `896ccb8bd603a7fb6b40ca79cb79644aae115cf024f2062aafd6076b416ed83e`) |
+| Cover | DVIDS 8326462 · [receipt](../brief-cover-no27-2026-12-06/receipt.json) |
 
-Machine checks: `author_brief.py ready` now fails only on the two receipts
-below. The rendered page matches the Brief file and the reading-structure
-file exactly. Cover derivatives match their recorded digests, 122 related
-tests pass, and neither width has horizontal overflow.
-The prose, anchor text and credits come byte for byte from the approved
-manuscript. The one exception is the link target in §3.
-
----
-
-## 1. Editorial review receipt (Ben or Dylan, personally)
-
-The reviewer must personally do what each of the seven checks names, against
-fingerprint `9af7ded3…`. "Manuscript approved" already counts as approval, not
-as review. The reviewer has to read the access-limited pages in their
-own browser, because IPR's identified client was refused on every one of them
-(MOD: Cloudflare 403; MOFA: Akamai 403; minister.defence.gov.au and
-dfat.gov.au: connection reset). IPR did not route around those refusals.
-
-Read these pages and confirm each point:
-
-| Ref | Page | Confirm |
-|---|---|---|
-| s1 | MOD press conference, 4 Dec (`kisha/2026/1204a`) | Title and date. Koizumi said the three had consulted many times, bilaterally or with the U.S. Check whether the subject is Koizumi or all three ministers, and whether "numerous occasions" fairly renders the Japanese. 初めて ("first") as a trilateral group. The dialogue is "an addition to" the four-country format. |
-| s2 | MOD readout, 3 Dec | Title and date. Deterrence, interoperability and the in-person meeting. **No** new trilateral agreement. **No** mention of the Australia–Philippines arrangement. The RAAs and Maritime Cooperative Activities named as foundations (see §4-B). |
-| s5 | MOFA Japan–Australia RAA entry into force | Title. Signed January 2022; in force August 2023. |
-| s6 | MOFA Japan–Philippines RAA signing | Title "Signing of the Japan-Philippines Reciprocal Access Agreement"; July 2024 (8 July). |
-| s7 | MOFA Japan–Philippines RAA entry into force | Title and date (12 Aug 2025). Entry into force on 11 September 2025. |
-| s8 | DFAT Philippines country brief | Mentions the SOVFA, in force since 2012 (see §4-D). |
-| s10 | MOFA Japan–Philippines ACSA | Title and date (23 Jul 2026). See §4-C. |
-| s11 | MOD Japan–Philippines joint press statement, 28 Oct | Title "Joint Press Statement". Japanese forces' field training during Balikatan under the RAA. First ACSA use in October, with the Philippine Air Force supplying the ASDF. |
-| s12 | MOD Japan–Australia–New Zealand readout, 30 May | Title and date. Describes deepening regional cooperation. Does **not** name access agreements, deterrence or U.S.-ally status. |
-| s13 | MOD Japan–Australia–Indonesia call, 26 Aug | Same three points as s12. |
-| s14 | MOFA Japan–NZ ACSA | Title and date (16 Jul 2026). See §4-A. |
-| s15 | Australian joint statement, 6 Apr 2024 | Title and date. Maritime Cooperative Activity in the Philippine EEZ. |
-| s16 | MOD four-country joint statement, 10 Nov | Title and date. The 28 Oct Cebu meeting and the combined coordination center commitment. No. 25 already read the Australian copy at its publisher. |
-| — | minister.defence.gov.au, 3–6 Dec | No Australian ministerial account of the 3 Dec meeting. This supports "Neither account" (paragraph 2). |
-
-If any title or date above differs from the page, tell me the correct one. I
-will correct it in the reference metadata; the prose stays unchanged.
-
-The receipt certifies seven checks: `original_language` (s1 Japanese),
-`claim_support`, `chronology`, `limited_source_use`, `authorship` (Benjamin
-Yang and Dylan Tanzi as authors, Peter Nguyen for research and analysis),
-`manuscript_fidelity`, and `rendered_review` (the two screenshots above).
-
-## 2. Policy ruling (Ben)
-
-Accept this evidence policy for this exact version:
-- Use "publisher" verification for the 13 access-limited references (s1, s2,
-  s5–s8, s10–s16), with
-  the recorded refusal, any independent corroboration, and the human
-  reviewer's own reading.
-- s14 (Japan–NZ ACSA) and s1's earlier-consultations remark have **no**
-  accessible independent corroboration and rest on the reviewer's reading.
-- Keep the disclosure that the original research read some of these pages in
-  a browser on 5 December. Those copies are not used as evidence.
-
-## 3. Presentation approval (Ben)
-
-- Section headings come from the manuscript. One addition: paragraphs 1–2
-  have no manuscript heading, so the draft labels them **"Introduction"**.
-  Approve that or give a replacement.
-- Media: the DVIDS context cover, with this caption, credit and
-  non-endorsement notice: "Ships from Australia, Japan, the Philippines and the United States sail in formation during a Maritime Cooperative Activity in the South China Sea, April 7, 2024. Context image; it does not depict the December 2026 ministerial meeting."
-- No pulled excerpts or figures.
-- **Link substitution:** the manuscript links "IPR Brief No. 25" to a
-  GitHub JSON file. The candidate links the published reader page instead
-  (`indopacificrecord.org/briefs/four-country-coordination-center-philippines-2026.html`).
-  The anchor text is unchanged. Approve that or require the GitHub link.
-- **Credit label.** You named Peter Nguyen "Research Contributor". The
-  repository's credit schema allows only "Editing" or "Research and
-  analysis", so the page reads "Research and analysis by Peter Nguyen"
-  (the label he carries on No. 23). Approve that, or I record a
-  schema change as a separate engineering item.
-- **LinkedIn companion** (`briefs/japan-australia-philippines-trilateral-agreements-2026-linkedin.txt`):
-  every sentence is drawn from the manuscript. It is marked "not posted",
-  and IPR will not post it. Approve the text as the companion copy.
-
-## 4. Factual decisions the reviewer may need to make
-
-The independent source-to-claim pass checked 45 claims: 24 corroborated,
-11 supported, 6 partial and 4 that need a human reading. None was
-contradicted. The items below are the only places where a sentence could
-fail. The default is **no change**. Reply only where your reading says
-otherwise.
-
-- **A. Japan–NZ ACSA "took effect in August" (paragraph 8).** The cited MOFA
-  release (s14) is dated 16 July and may only *announce* a future
-  entry-into-force date. Confirm the page gives an August date. If it
-  doesn't, the sentence needs a correction you choose.
-- **B. "Central to the discussion were two agreements…" (paragraph 2).**
-  Anadolu's quotation of the readout lists the RAAs and Maritime
-  Cooperative Activities as "frameworks and initiatives *such as*". Confirm
-  that "central to the discussion" fairly reflects the readout, or choose
-  a correction.
-- **C. "In August, Japan and the Philippines brought into force a logistics
-  agreement" (paragraph 5).** This is correct: DND told Philstar it entered
-  into force on 22 August. For your awareness: PNA's account of the 28 Oct
-  statement says "July", meaning the exchange of notes. No change is
-  proposed.
-- **D. SOVFA "since 2012" (paragraph 4) links to the DFAT country brief
-  (s8).** If that page doesn't mention it, the accessible support is PNA
-  (s9). Then choose to keep s8, or move the link to s9. The text is
-  unchanged either way.
-- **E. Dek "first dedicated trilateral defense ministerial meeting."**
-  Supported: Jiji has "first three-way", and DND/PNA have "first-ever
-  virtual". No change proposed.
-- **F. "The ministers had consulted on numerous occasions" (paragraph 1).**
-  This is the s1 subject-and-rendering point in §1.
+Machine state: `author_brief.py check` passes. `author_brief.py ready` fails
+only on "release requires exact-version human editorial/source/rights
+review". The presentation validates against the editorial fingerprint.
+Neither screenshot width overflows.
 
 ---
 
-## Reply that completes the gate
+## 1. Pages to read, with the exact sentences that cite them
 
-One message covering everything. For example:
+How to use this section: open each link in your own browser. Compare it with
+the **bold** anchor and its sentence, then tick the "Confirm" points. The
+corroboration column lists the independent sources IPR could read. They are
+there to help you, not to replace your reading.
 
-> Editorial review: I, ‹name›, personally read the pages in §1 on ‹date› and
-> reviewed the rendered page; all seven checks hold for fingerprint 9af7ded3…;
-> §4: no changes [or: ‹decisions›]; title/date corrections: none [or: ‹list›].
-> Policy ruling (Ben): accepted as stated in §2.
-> Presentation (Ben): approved, including "Introduction" and the No. 25 link.
+### s1 · Koizumi press conference, 4 Dec 2026 (Japanese)
+**Page:** <https://www.mod.go.jp/j/press/kisha/2026/1204a.html>
+"防衛大臣記者会見"
 
-On receipt I will:
-1. Record the three attestations.
+| ¶ | Sentence in the Brief |
+|---|---|
+| 1 | It was their first meeting as a trilateral group, **Koizumi told reporters** the following morning. |
+| 10 | Koizumi **described the new trilateral dialogue** as an addition to the existing four-country format with Washington. |
+
+**Confirm:**
+- The page's title and date.
+- Koizumi calls it the first (初めて) meeting of the three as a trilateral group.
+- He presents it as being in addition to the four-country (Japan–U.S.–Australia–Philippines) cooperation.
+
+**Corroboration:**
+- Jiji Press via nippon.com: [Japanese](https://www.nippon.com/ja/articles/-/58391) and [English](https://www.nippon.com/en/articles/-/58392). Both report "first three-way" and cooperation "in addition to the four-way cooperation".
+
+### s2 · MOD readout of the video teleconference, 3 Dec 2026
+**Page:** <https://www.mod.go.jp/en/article/2026/12/58f6d0b8a0b22b489a28873ce6a6a3b4543ef9e3.html>
+"Japan-Australia-Philippines Trilateral Defense Ministers' Video Teleconference"
+
+| ¶ | Sentence in the Brief |
+|---|---|
+| 1 | According to **Japan's Ministry of Defense**, they agreed to strengthen regional deterrence, improve their armed forces' ability to operate together, and meet again in person. |
+| 2 | **Japan's readout** named two agreements Japan had signed with Australia and the Philippines governing military access among the frameworks the ministers would use to advance trilateral defense cooperation. |
+| 2 | Neither account mentioned the Defence Cooperation Arrangement Australia and the Philippines had signed less than three weeks earlier. *(The "accounts" are s2 and s3.)* |
+| 6 | **Japan's readout** identified no new trilateral agreement. |
+| 7 | **The December readout** was distinct in naming specific access agreements and in its emphasis on regional deterrence and the three participants' shared status as U.S. allies. |
+| 9 | **Japan's readout** and the Philippine statement cited maritime cooperative activities, alongside the existing access agreements, as a foundation for further cooperation. |
+| 11 | The ministers have **agreed to meet in person**, with the details of future trilateral cooperation yet to be announced in the published accounts. |
+
+**Confirm:**
+- The page's title and date.
+- It names deterrence, interoperability and a future in-person meeting.
+- It names the Japan–Australia and Japan–Philippines RAAs, and Maritime Cooperative Activities, as frameworks or initiatives for the cooperation.
+- It describes the three as U.S. allies.
+- It mentions **no** new trilateral agreement.
+- It does **not** mention the Australia–Philippines arrangement.
+
+**Corroboration:**
+- [Anadolu](https://aa.com.tr/en/asia-pacific/japanese-australian-and-philippine-defense-chiefs-discuss-security-environment-in-indo-pacific-/4147660) quotes the statement: "utilizing frameworks and initiatives such as the Japan-Australia and Japan-Philippines RAAs and Maritime Cooperative Activities".
+- [PNA/DND](https://www.pna.gov.ph/article/ph-japan-australia-hold-1st-virtual-talks-on-indo-pacific-security) (s3).
+- [The Philippine Star](https://www.philstar.com/headlines/2026/12/05/2574688/philippines-japan-australia-boost-trilateral-defense-cooperation).
+- [Daily Tribune](https://tribune.net.ph/2026/12/03/philippines-australia-japan-vow-to-strengthen-collective-deterrence).
+
+### s5 · MOFA: Japan–Australia RAA entry into force
+**Page:** <https://www.mofa.go.jp/press/release/press1e_000453.html>
+"Exchange of Diplomatic Notes for the Entry into Force of the Japan-Australia Reciprocal Access Agreement"
+
+| ¶ | Sentence in the Brief |
+|---|---|
+| 3 | Japan and Australia have a **Reciprocal Access Agreement (RAA)** that establishes the legal framework for their armed forces to visit one another for agreed activities, including military exercises. |
+| 3 | Signed in January 2022, the agreement **entered into force in August 2023**. |
+
+**Confirm:**
+- The page's title.
+- It supports the RAA's purpose as described.
+- Signed January 2022; in force August 2023.
+
+**Corroboration:**
+- Australian Federal Register notice [F2023N00241](https://www.legislation.gov.au/F2023N00241/asmade/2023-08-15/text/original/word): done 6 January 2022; in force 13 August 2023.
+
+### s6 · MOFA: Japan–Philippines RAA signing
+**Page:** <https://www.mofa.go.jp/s_sa/sea2/ph/pageite_000001_00432.html>
+"Signing of the Japan-Philippines Reciprocal Access Agreement" (8 Jul 2024)
+
+| ¶ | Sentence in the Brief |
+|---|---|
+| 3 | Japan **signed a similar agreement with the Philippines in July 2024**, which took effect on September 11, 2025. |
+
+**Confirm:**
+- The page's title.
+- The signing date is 8 July 2024.
+
+**Corroboration:**
+- [ISEAS Perspective 2024/70](https://www.iseas.edu.sg/wp-content/uploads/2024/08/ISEAS_Perspective_2024_70.pdf): signed 8 July 2024.
+
+### s7 · MOFA: Japan–Philippines RAA entry into force
+**Page:** <https://www.mofa.go.jp/press/release/pressite_000001_01536.html>
+"Exchange of Diplomatic Notes for Entry into Force of the Japan-Philippines Reciprocal Access Agreement" (12 Aug 2025)
+
+| ¶ | Sentence in the Brief |
+|---|---|
+| 3 | …which **took effect on September 11, 2025**. |
+
+**Confirm:**
+- The page's title and date.
+- It gives 11 September 2025 as the entry-into-force date.
+
+**Corroboration:**
+- The Philippine Star (12 Aug 2025) and the Daily Tribune (11 Sep 2025) report entry into force on 11 September 2025.
+
+### s10 · MOFA: Japan–Philippines ACSA entry into force
+**Page:** <https://www.mofa.go.jp/press/release/pressite_000001_02533.html>
+"Exchange of Diplomatic Notes for the Entry into Force of the Japan-Philippines Acquisition and Cross-Servicing Agreement" (23 Jul 2026)
+
+| ¶ | Sentence in the Brief |
+|---|---|
+| 5 | In August, Japan and the Philippines **brought into force a logistics agreement** governing the exchange of supplies and services between their armed forces. |
+
+**Confirm:**
+- The page's title and date.
+- It gives an August 2026 entry-into-force date. The notes were exchanged in July.
+
+**Corroboration:**
+- The Philippine Star (23 Aug 2026) quotes the DND spokesman on entry into force on 22 August 2026.
+
+### s11 · MOD: Japan–Philippines joint press statement, 28 Oct 2026
+**Page:** <https://www.mod.go.jp/en/article/2026/10/be6559883d95cd90fa6b2446b99b206cf7a33dd8.html>
+"Japan-Philippines Defense Ministerial Joint Press Statement"
+
+| ¶ | Sentence in the Brief |
+|---|---|
+| 5 | In their **October 28 joint press statement**, the two defense ministers reported that Japanese forces had participated in field training during May's Balikatan exercise under the access agreement. |
+| 8 | By December, Japan's access agreements with Australia and the Philippines were in force, and Tokyo and Manila had **documented the use of their bilateral agreements** in military exercises. |
+
+**Confirm:**
+- The page's title and date.
+- Japanese field training during Balikatan under the RAA.
+- Use of the bilateral agreements in exercises. PNA's account also reports the first ACSA use, in October.
+
+**Corroboration:**
+- PNA (29 Oct 2026) reports the joint statement, including Balikatan field training under the RAA and the first ACSA use.
+
+### s12 · MOD: Japan–Australia–New Zealand ministers' meeting, 30 May 2026
+**Page:** <https://www.mod.go.jp/en/article/2026/05/2e70eb25f46a97ed06aaa258fc55eed062a309a1.html>
+"Japan-Australia-New Zealand Trilateral Defense Ministers' Meeting"
+
+| ¶ | Sentence in the Brief |
+|---|---|
+| 7 | **In May**, they met New Zealand's defense minister at the Shangri-La Dialogue in Singapore; |
+| 7 | Japanese accounts of both meetings described efforts to deepen regional cooperation. *(s12 and s13)* |
+| 7 | The December readout was distinct in naming specific access agreements and in its emphasis on regional deterrence and the three participants' shared status as U.S. allies. *(the comparison)* |
+
+**Confirm:**
+- The page's title and date.
+- It describes deepening regional cooperation.
+- It does **not** name specific access agreements, regional deterrence or U.S.-ally status.
+
+**Corroboration:**
+- The Japan Times and TBS/News On Japan report the 30 May meeting on the Shangri-La margins.
+
+### s13 · MOD: Japan–Australia–Indonesia ministers' call, 26 Aug 2026
+**Page:** <https://www.mod.go.jp/en/article/2026/08/501918b5cf80aaca785f019dcd7aaaa3e21793d2.html>
+"Japan-Australia-Indonesia Trilateral Defense Ministers' Telephone Call"
+
+| ¶ | Sentence in the Brief |
+|---|---|
+| 7 | **in August**, they held a call with Indonesia's defense minister. |
+
+**Confirm:**
+- The same three points as s12.
+
+**Corroboration:**
+- The Japan Times (26 Aug 2026) quotes the readout on regional peace and stability.
+- Antara reports the call.
+
+### s15 · Joint statement on the Maritime Cooperative Activity, 6 Apr 2024
+**Page:** <https://www.minister.defence.gov.au/statements/2024-04-06/australia-japan-philippines-united-states-maritime-cooperative-activity>
+"Joint Statement: Australia-Japan-Philippines-United States Maritime Cooperative Activity"
+
+| ¶ | Sentence in the Brief |
+|---|---|
+| 9 | In April 2024, Australia, Japan, the Philippines, and the United States **announced a joint maritime activity** in the Philippine exclusive economic zone. |
+
+**Confirm:**
+- The page's title and date.
+- A four-country activity in the Philippine EEZ.
+
+**Corroboration:**
+- [GMA](https://www.gmanetwork.com/news/topstories/nation/902931/ph-australia-japan-us-hold-wps-maritime-cooperative-activity/story) and Rappler report the 6 April statement and the 7 April activity.
+
+### s16 · Four-country joint statement, published 10 Nov 2026
+**Page:** <https://www.mod.go.jp/en/article/2026/11/e52df2477bcd20e95b37f73f95781be40c3f86aa.html>
+"Joint Statement on the Meeting of Defense Ministers From Australia, Japan, the Philippines, and the United States"
+
+| ¶ | Sentence in the Brief |
+|---|---|
+| 10 | At their **October 28 meeting in Cebu**, the defense ministers of all four countries committed to establishing a combined coordination center in the Philippines, a pledge examined in IPR Brief No. 25. |
+
+**Confirm:**
+- The page's title and date.
+- The 28 October Cebu meeting.
+- The commitment to a combined coordination center in the Philippines.
+
+**Corroboration:**
+- IPR Brief No. 25 read the Australian copy of this statement at its publisher ([No. 25](https://indopacificrecord.org/briefs/four-country-coordination-center-philippines-2026.html)).
+
+### Absence check · Australian ministerial account of 3 Dec
+**Page:** <https://www.minister.defence.gov.au/statements> (and media releases, 3–6 Dec 2026)
+
+**Confirm:**
+- No Australian ministerial account of the 3 December meeting exists. This matters because paragraph 2 says "Neither account" (meaning s2 and s3), and an Australian account of the meeting would change that sentence.
+
+### Already read at the publisher by IPR (no browser reading needed)
+- s3 [PNA/DND statement](https://www.pna.gov.ph/article/ph-japan-australia-hold-1st-virtual-talks-on-indo-pacific-security)
+- s4 [Prime Minister's media release, 15 Nov](https://www.pm.gov.au/media/enhancing-defence-cooperation-and-maritime-security-southeast-asia)
+- s9 [PNA, 15 Nov](https://www.pna.gov.ph/article/ph-australia-ink-updated-defense-pact): this is now the source for "Status of Visiting Forces Agreement since 2012" ("signed in 2007 and entered into force in 2012")
+- s17 [IPR Brief No. 25](https://indopacificrecord.org/briefs/four-country-coordination-center-philippines-2026.html)
+
+You may spot-check these, but the review does not depend on them.
+
+---
+
+## 2. What happens if a page disagrees
+
+- **A title or date differs from the page.** Tell me the correct value and I
+  will fix the reference metadata. Both fingerprints change, so I will send
+  the new values back for a one-line re-confirmation.
+- **A sentence is not supported.** Tell me which sentence. Under the
+  founder's standing instruction, I will narrow it to what the page says or
+  remove it. That also needs a one-line re-confirmation.
+
+## 3. Changes from the approved manuscript (founder-authorized, 6 Dec)
+
+For `manuscript_fidelity`, the standard is the approved manuscript
+(`57e50054…`) **plus exactly these corrections**. No other prose differs.
+
+| ¶ | Approved manuscript | Candidate | Reason |
+|---|---|---|---|
+| 1 | "The ministers had consulted on numerous occasions, Koizumi told reporters the following morning, either bilaterally or alongside the United States. This was their first meeting as a trilateral group." | "It was their first meeting as a trilateral group, Koizumi told reporters the following morning." | The consultations remark has no accessible corroboration (old §4-F). It was removed, and the attribution now rests on the corroborated "first" statement. |
+| 2 | "Central to the discussion were two agreements Japan had signed…" | "Japan's readout named two agreements Japan had signed… governing military access among the frameworks the ministers would use to advance trilateral defense cooperation." | The readout lists them as frameworks "such as" (old §4-B). The sentence is narrowed to that wording. |
+| 4 | "since 2012" linked to the DFAT Philippines country brief (s8) | The same text, now linked to PNA (s9) | DFAT could not be read. PNA states "entered into force in 2012" (old §4-D). s8 was removed. |
+| 7 | "…distinct in its emphasis on specific access agreements, regional deterrence, and…" | "…distinct in naming specific access agreements and in its emphasis on regional deterrence and…" | Made consistent with ¶2. |
+| 8 | "…explain the December meeting's emphasis on military access. When the ministers met their New Zealand counterpart in May, Japan and New Zealand's logistics agreement had yet to enter into force; it took effect in August." | "The state of the existing agreements may partly explain why the December readout named them." (the NZ sentence is removed) | The Japan–NZ ACSA date is not independently substantiated (old §4-A). s14 was removed. |
+| 9 | "The December readouts cited…" (s2) | "Japan's readout and the Philippine statement cited…" (s2, s3) | Names both accounts precisely. |
+| — | IPR-authored lists without a serial comma | Oxford comma throughout: cover caption, reference locators and issuer fields, LinkedIn copy | House style. Verbatim source titles are unchanged. |
+
+Old §4-C (ACSA "In August") and §4-E (the "first dedicated" dek) needed no
+change, and none was made.
+
+The LinkedIn companion now says the meeting "built on visiting-forces
+agreements already in force across all three bilateral relationships", which
+it names. The earlier phrase "access and logistics agreements" was removed,
+because the Brief does not establish logistics agreements in all three
+relationships.
+
+---
+
+## 4. Reply that completes the gate
+
+> Editorial review: I, ‹Benjamin Yang / Dylan Tanzi›, personally read the
+> pages in §1 (s1, s2, s5, s6, s7, s10, s11, s12, s13, s15, s16 and the
+> minister.defence.gov.au absence check) on ‹date› and reviewed the rendered
+> page. All seven checks hold for editorial fingerprint 7992e0d7…:
+> original_language (s1 Japanese), claim_support, chronology,
+> limited_source_use, authorship (Benjamin Yang and Dylan Tanzi; research and
+> analysis, Peter Nguyen), manuscript_fidelity (approved manuscript plus §3),
+> and rendered_review. Title/date corrections: none [or: ‹list›].
+
+When that reply arrives, I will:
+1. Record the attestation.
 2. Approve and number the Brief (expected No. 27).
-3. Add the catalogue surface and its admission.
-4. Run the production render and validator, and open the PR with
-   exact-head CI, then merge and deploy.
-5. Read back the live article, Analysis, home, feed and sitemap.
-
-A title, date or link correction under §1 or §4-D changes both the
-editorial and the presentation fingerprint. In that case I will send the
-new values for a one-line re-confirmation before approving.
+3. Add the catalogue surface.
+4. Run the production render and validator.
+5. Finish PR #1175 with exact-head CI, merge and deploy.
+6. Read back the live article, Analysis, home, feed and sitemap.
