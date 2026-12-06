@@ -20,6 +20,7 @@ if str(ROOT) not in sys.path:
 
 from core.desk_registry import load_registry
 from scripts import operations_center as ops
+from scripts.audit_shadow_workflow_bindings import RETIRED_PUBLIC_COLLECTORS
 from scripts.source_health_report import build_report
 
 BINDING_SCHEMA = "ipr-shadow-source-workflow-bindings/1"
@@ -152,11 +153,12 @@ def _check_bindings(report, expected):
             require(branch is None and row.get("workflow") is None and
                     row.get("cron") is None, "research-only source has collector binding")
         elif trigger == "retired_public_collector":
-            require(identity == ("shadow/us_indopacom/manifest.json", "us_dvids_indopacom")
-                    and branch == "shadow/us-indopacom"
+            retired = RETIRED_PUBLIC_COLLECTORS.get(source)
+            require(retired is not None
+                    and (manifest, branch) == retired[:2]
                     and row.get("workflow") is None and row.get("cron") is None
                     and row.get("evidence") == "public_collector_retired_state_branch_kept",
-                    "retired collector must be the exact US DVIDS source with no workflow")
+                    "retired collector must be an exact declared source with no workflow")
         elif trigger == "private_scheduled":
             allowed = {
                 ("shadow/kr_dapa_policy_briefing/manifest.json", "kr_policy_dapa_releases"): (

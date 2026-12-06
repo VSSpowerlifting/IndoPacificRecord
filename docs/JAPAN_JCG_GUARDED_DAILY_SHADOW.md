@@ -1,6 +1,8 @@
 # Japan Coast Guard — guarded daily shadow qualification
 
-**Status: candidate only, default OFF.** This is a plan for consecutive original-source evidence collection after the confirmed initial October 8, 2026 shadow Day 0. Merging the schedule workflow alone does **not** activate any automatic collection.
+**Retired 6 December 2026.** `jcg_guarded_daily_shadow.yml` never ran (its enabling variable was never set) and `japan_jcg_shadow_manual.yml` last ran on 8 October. JCG has been collected through the shared private-custody Daily lane since 13 November 2026; the `shadow/japan-jcg` branch is kept as custody. The text below is the historical plan.
+
+**Former status: candidate only, default OFF.** This is a plan for consecutive original-source evidence collection after the confirmed initial October 8, 2026 shadow Day 0. Merging the schedule workflow alone does **not** activate any automatic collection.
 
 ## Verified prerequisite
 

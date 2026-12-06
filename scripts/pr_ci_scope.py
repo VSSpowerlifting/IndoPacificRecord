@@ -87,7 +87,6 @@ EDITORIAL_TEST_PATTERNS = (
     "tests.test_archive_integration",
     "tests.test_article_media",
     "tests.test_catalogue_media",
-    "tests.test_china_active_retirement",
     "tests.test_cited_source_records",
     "tests.test_coastal_palette",
     "tests.test_dossier_mindef_restoration",

@@ -1992,7 +1992,6 @@ class WriterWorkflowTextTests(unittest.TestCase):
                  "test -f korea-existing-original-pages/korea-official-links.html"),
                 ("korea_reviewed_english_release.yml",
                  "test -f korea-english-existing-pages/korea-official-links.html"),
-                ("korea_pages_file_only_release.yml", "test -f korea-official-links.html"),
                 ("korea_standing_original_text_production.yml",
                  "test -f korea-standing-existing-pages/korea-official-links.html")):
             with self.subTest(name):
@@ -2006,9 +2005,6 @@ class WriterWorkflowTextTests(unittest.TestCase):
             flow = self.flow(name)
             main_guard = flow.index("git cat-file -e HEAD:output/korea-official-links.html")
             self.assertLess(main_guard, flow.index("git add -A -- research/"))
-        flow = self.flow("korea_pages_file_only_release.yml")
-        self.assertLess(flow.index("test -f korea-official-links.html"),
-                        flow.index("cp ../output/korea.html korea.html"))
 
     def test_writers_publish_and_read_back_the_full_index(self):
         for name, desk in (("indonesia_verified_official_link_production.yml", "indonesia"),
@@ -2046,8 +2042,7 @@ class WriterWorkflowTextTests(unittest.TestCase):
                 self.assertIn("--site-dir output --https; then exit 0; fi", flow)
 
     def test_release_checks_count_the_bounded_desk(self):
-        for name in ("korea_public_bibliography_release.yml",
-                     "korea_pages_file_only_release.yml"):
+        for name in ("korea_public_bibliography_release.yml",):
             flow = self.flow(name)
             with self.subTest(name):
                 self.assertIn('shown = link_index.latest("korea", auto)', flow)
@@ -2059,14 +2054,6 @@ class WriterWorkflowTextTests(unittest.TestCase):
         self.assertIn('verify_link_index("pla_watch.db", "output", rows=auto)', contract)
         self.assertLess(contract.index('verify_link_index("pla_watch.db", "output", rows=auto)'),
                         contract.index("print(\"Korea routes:"))
-        for name in ("indonesia_official_links_release.yml",
-                     "indonesia_press_links_release.yml"):
-            flow = self.flow(name)
-            with self.subTest(name):
-                self.assertIn('link_index.latest("indonesia", admitted)', flow)
-                self.assertIn("assert indexed == [row[\"source_identity\"] for row in admitted]",
-                              flow)
-                self.assertIn("assert not hub.exists()", flow)
 
     def test_daily_archive_includes_the_indonesia_index(self):
         flow = self.flow("daily_update.yml")
