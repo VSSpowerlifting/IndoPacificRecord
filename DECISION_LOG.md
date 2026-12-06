@@ -106,6 +106,14 @@ version.
   fingerprints. The human review is bound to `7992e0d7…`, so it is not
   rebound without the reviewer's own confirmation of the new values.
 
+  s11 was aligned to No. 22's values ("Japan Ministry of Defense";
+  "Japan–Philippines Defense Ministerial Joint Press Statement", en dash).
+  Prose, citations, and URL are unchanged. Asked to confirm that his review
+  applies to the aligned version, editorial `33880d3b…` and presentation
+  `01bc57d6…`, the founder replied "Confirmed". The review, policy ruling,
+  presentation approval, and publication approval are rebound to those
+  fingerprints, each citing that reply.
+
 ## 2026-12-05 — Founder: 5 December directive — approvals, spending, retries and staged activation
 
 **Authority.** The founder's 5 December 2026 directive, answering the
