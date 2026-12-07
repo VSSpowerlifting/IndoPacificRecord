@@ -13,7 +13,7 @@ import textwrap
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 
 from core.korea_published_originals import SCHEMA, read_release_index
 from core.standing_source_rights import StandingLicenseHold, POLICIES
@@ -324,17 +324,27 @@ class KoreaStandingAutoTextsTests(unittest.TestCase):
         receipt = {"schema": sut.RECEIPT, "status": sut.CAPACITY_HOLD,
                    "new_original_texts": 0, "index_capacity_waiting": 2,
                    "production_db_changed": False}
-        for returned, code in ((receipt, sut.CAPACITY_EXIT),
-                               ({**receipt, "status": "NO_NEW_FUTURE_KOREA_ORIGINALS"}, 0)):
+        partial = {**receipt, "status": "STANDING_LICENSE_TEXT_READY_FOR_KOREA_PUBLIC_RELEASE",
+                   "new_original_texts": 1}
+        for returned, code, notice in (
+                (receipt, sut.CAPACITY_EXIT, "::error::"),
+                (partial, 0, "::warning::"),
+                ({**receipt, "status": "NO_NEW_FUTURE_KOREA_ORIGINALS",
+                  "index_capacity_waiting": 0}, 0, "")):
             with self.subTest(status=returned["status"]), \
                     patch.object(sut, "validate_standing_context", return_value=self.context), \
                     patch.object(sut, "admit_eligible", return_value=returned):
-                output = io.StringIO()
-                with redirect_stdout(output):
+                output, errors = io.StringIO(), io.StringIO()
+                with redirect_stdout(output), redirect_stderr(errors):
                     result = sut.main(["--source-checkout", str(self.root),
                                        "--standing-owner-approval-original-text-only"])
                 self.assertEqual(result, code)
                 self.assertEqual(json.loads(output.getvalue())["status"], returned["status"])
+                if notice:
+                    self.assertEqual(errors.getvalue(),
+                                     notice + sut.CAPACITY_NOTICE + "\n")
+                else:
+                    self.assertEqual(errors.getvalue(), "")
         self.assertNotEqual(sut.CAPACITY_EXIT, 0)
         self.assertNotEqual(sut.CAPACITY_EXIT, 2)
 

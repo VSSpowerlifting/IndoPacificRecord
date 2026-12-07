@@ -18,18 +18,21 @@ is in the same PR as this entry.
   checks (the article-local KOGL Type 1 text-only mark, current-terms replay
   and the exception screen), and every publication safeguard. Per-item holds
   are unchanged.
-- **Index and page-size limits are not a new corpus ceiling.** The
+- **Index and page-size limits must not become another permanent corpus
+  ceiling;** when growth requires it, the existing Archive and pagination
+  mechanisms are used, and no unnecessary redesign is undertaken now.
+  *Implementation (this PR):* the
   registry-format bounds that `core/korea_published_originals.read_release_index`
   already enforces (250,000 bytes, 1,000 records) are now checked before any
   write. If the next admission would breach them, the run admits nothing
-  more, writes nothing beyond what fits, and returns
-  `KOREA_ORIGINAL_INDEX_CAPACITY_HOLD`. When nothing fits, the script exits
-  non-zero so the scheduled run fails visibly. That status means "use the
+  more and writes nothing beyond what fits; the receipt reports
+  `index_capacity_waiting` and the run log carries a warning annotation. When
+  nothing fits, the status is `KOREA_ORIGINAL_INDEX_CAPACITY_HOLD` and the
+  script exits non-zero so the scheduled run fails visibly. That status means "use the
   existing Archive and pagination mechanisms". It does not mean the corpus is
   full. The 160 KB desk-page gate is also unchanged. No desk-page or index
-  redesign was undertaken now. Building pagination is the next step only when
-  growth requires it. That is expected soon: `korea.html` lists every
-  published original, and on 7 December it measured 136,896 of its 160,000
+  redesign was undertaken. Pagination is expected to be needed soon:
+  `korea.html` lists every published original, and on 7 December it measured 136,896 of its 160,000
   HTML+CSS bytes with 50 originals (about 590 bytes each), so the page gate
   will hold the publication run after roughly 39 more originals.
 
@@ -56,10 +59,12 @@ extension of the existing MND original-text program.**
 - **Recovery.** The three identified PDF-only releases (newsId 156792298,
   156791981 and 156791788) are to be recovered through the existing
   authorized collection mechanism, the private collector dispatched with an
-  explicit `target_date`. That PR must confirm the dates are still inside the
-  documented explicit-date recovery window (publication date plus six days;
-  `docs/engineering/KOREA_DESK_OPERATION.md`, MND attachment size hold). This
-  entry does not claim the recovery is possible.
+  explicit `target_date`.
+  *Engineering note (not part of the ruling):* the documented explicit-date
+  recovery window is publication date plus six days
+  (`docs/engineering/KOREA_DESK_OPERATION.md`, MND attachment size hold), so
+  the implementation PR should confirm the three dates are still recoverable.
+  This entry does not claim that they are.
 - **Reuse.** Extraction reuses the shared PDF infrastructure
   (`processing/pdf_text.py`, pypdf). No new extractor.
 - **Status.** Recorded here only. The implementation follows in a separate

@@ -16,6 +16,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -38,6 +39,8 @@ MAX_NEW_PER_RUN = 4
 # before any write; reaching it is a signal to archive or paginate.
 CAPACITY_HOLD = "KOREA_ORIGINAL_INDEX_CAPACITY_HOLD"
 CAPACITY_EXIT = 3
+CAPACITY_NOTICE = ("Korea original-text registry is at its file-format bound; "
+                   "archive or paginate the originals (not a corpus ceiling)")
 HASH = re.compile(r"[0-9a-f]{64}\Z")
 SAFE_RUN = re.compile(r"[0-9]{3,24}\Z")
 FROZEN = "0595f0fd29b769cbab5dd57c2ef57af174237a67"
@@ -308,9 +311,16 @@ def main(argv=None):
         ctx = validate_standing_context(os.environ)
         result = admit_eligible(args.source_checkout, context=ctx)
         print(json.dumps(result, sort_keys=True))
-        # Nothing fits the registry file: fail the scheduled run loudly. The
-        # remedy is the existing Archive/pagination mechanism, not a ceiling.
-        return CAPACITY_EXIT if result.get("status") == CAPACITY_HOLD else 0
+        # Registry-format capacity is a signal to use the existing Archive /
+        # pagination mechanism, not a corpus ceiling. Fixed text only.
+        if result.get("status") == CAPACITY_HOLD:
+            print("::error::" + CAPACITY_NOTICE, file=sys.stderr)
+            return CAPACITY_EXIT
+        if result.get("index_capacity_waiting"):
+            # Rows that fit were admitted and must still be committed, so the
+            # step stays green; the next run would exit CAPACITY_EXIT.
+            print("::warning::" + CAPACITY_NOTICE, file=sys.stderr)
+        return 0
     except (AutoTextHold, MarkHold, PolicyHold, PublishedKoreaHold,
             ExceptionHold, StandingLicenseHold, stage.IntakeHold,
             UnicodeError, ValueError, OSError, subprocess.TimeoutExpired) as exc:

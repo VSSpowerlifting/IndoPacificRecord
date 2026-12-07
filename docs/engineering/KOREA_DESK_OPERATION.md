@@ -598,7 +598,8 @@ What a hold records and does not do:
   registry file format that `read_release_index` accepts (250,000 bytes,
   1,000 records), and it is checked before any write. An admission that would
   breach it stops the run in date order. The receipt then reports
-  `index_capacity_waiting`. If nothing fits, the status is
+  `index_capacity_waiting` and the log carries a `::warning::` annotation
+  (the rows that fit are still committed). If nothing fits, the status is
   `KOREA_ORIGINAL_INDEX_CAPACITY_HOLD` and the step exits 3, which is the
   signal to use the existing Archive and pagination mechanisms. In practice
   the desk page binds first. `korea.html` lists every published original, at
