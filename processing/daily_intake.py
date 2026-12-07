@@ -137,6 +137,22 @@ GRANT_FIELDS = {"family", "source_identity", "version", "base_budget", "extra_at
                 "ceiling", "requires_prompt_version", "decided", "owner_decision"}
 
 
+def valid_repoint(g):
+    """Optional history of re-pointing a grant to a repaired prompt version.
+
+    Only requires_prompt_version moves; the budget, ceiling, decision and
+    version stay as the founder set them. Each entry records the date, the
+    previous prompt version and the authority, in order; the last entry's
+    previous version must differ from the current one.
+    """
+    r = g["repointed"]
+    return (type(r) is list and bool(r)
+            and all(type(e) is dict and set(e) == {"date", "previous_prompt_version", "authority"}
+                    and all(type(v) is str and v for v in e.values())
+                    and bool(DATE.fullmatch(e["date"])) for e in r)
+            and r[-1]["previous_prompt_version"] != g["requires_prompt_version"])
+
+
 def load_attempt_grants(path=ATTEMPT_GRANTS_PATH):
     """Owner attempt grants, keyed by (family, source_identity).
 
@@ -153,7 +169,8 @@ def load_attempt_grants(path=ATTEMPT_GRANTS_PATH):
          and type(value["grants"]) is list, "daily_attempt_grants_invalid")
     grants = {}
     for g in value["grants"]:
-        need(type(g) is dict and set(g) == GRANT_FIELDS
+        need(type(g) is dict and GRANT_FIELDS <= set(g) <= GRANT_FIELDS | {"repointed"}
+             and ("repointed" not in g or valid_repoint(g))
              and g["family"] in SOURCES
              and type(g["source_identity"]) is str
              and 0 < len(g["source_identity"]) < SOURCES[g["family"]].identity_max_length

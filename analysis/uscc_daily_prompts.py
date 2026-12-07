@@ -146,9 +146,20 @@ def analysis_messages(title, body):
 # candidates and restates the verifier's rules as a checklist. VERSION and
 # analysis_messages above stay the v2 builder, kept for rollback; v1-v3
 # outputs stay admissible.
-CLAIMS_VERSION = "us-uscc-relevance-v1+us-uscc-analysis-v4"
+#
+# us-uscc-analysis-v5 (the version the processor now emits) keeps every v4
+# rule and check. The only v4 reading for the "returns" release gave two
+# claims (v4 asks for 3 or 4): C2 passed, C1 copied a 24-word run that was
+# mostly the delegation's member names and offices
+# (daily_original_excerpt_prohibited), so the record held with
+# daily_insufficient_passing_claims. v5 asks for exactly four candidates, one
+# at least per narrative passage on different action spans, forbids listing
+# participants (at most two people per sentence, otherwise "the USCC
+# delegation") and asks for short paraphrased sentences. The 12-word copy limit
+# and the verifier are unchanged; v1-v4 stay admissible.
+CLAIMS_VERSION = "us-uscc-relevance-v1+us-uscc-analysis-v5"
 CLAIMS_ANALYSIS_VERSION = CLAIMS_VERSION.split("+")[1]
-CLAIMS_COUNT = "3 or 4"
+CLAIMS_COUNT = "exactly 4"
 
 
 def claims_checklist():
@@ -174,7 +185,13 @@ def claims_checklist():
         "passages, counting every word of a name, title or office; "
         "U.S.-China Economic and Security Review Commission alone is 8 words. "
         "Write USCC instead of that name, and never reproduce a whole passage "
-        "sentence.",
+        "sentence. Paraphrase rather than copy runs of source wording, and keep "
+        "each sentence to 25 words or fewer.",
+        "Candidates: spread the four candidates across different narrative "
+        "passages where the release has more than one, each on a different "
+        "action span; never give more than four. Never reproduce a list of participants "
+        "or delegation members: name at most two people, with their titles, in "
+        "any sentence, and otherwise refer to the group as the USCC delegation.",
         "Names: every capitalized word of the sentence other than USCC and the "
         "opener appears with the same spelling in the primary passage. Begin "
         "with the exact opener, never with During, On, In or a name. Do not "
