@@ -140,6 +140,13 @@ class KoreaPolicyAdapter(ListingShadowAdapter):
     # whole batch. Denials, TLS errors, redirects and invalid bodies never retry.
     # Parent transport still checks robots and enforces delay on every request.
     ROBOTS_TIMEOUT = 45
+    # MND HWPX attachments only (binary requests). Five ordinary 200
+    # application/x-download HWPX responses were refused at the shared
+    # 2,000,000-byte cap, declaring 3,290,935-3,924,648 bytes (largest:
+    # newsId 156791068). 5,000,000 is about 27% above the largest observed;
+    # hwpx_text() still bounds the expanded archive at 10,000,000 bytes and
+    # 200 entries. HTML pages, robots and every other desk keep 2,000,000.
+    ATTACHMENT_MAX_BYTES = 5_000_000
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

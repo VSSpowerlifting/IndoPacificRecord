@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urljoin, urlsplit
 from bs4 import BeautifulSoup
 
 from core.collection.contract import ExtractedDocument
-from scraper.sources.desk_shadow_http import Page, ListingShadowAdapter
+from scraper.sources.desk_shadow_http import MAX_BYTES, Page, ListingShadowAdapter
 from scraper.sources.id_kemhan import one
 from scraper.sources.iso39 import date_py39
 from scraper.sources.kr_policy_briefing import (
@@ -39,6 +39,8 @@ class KoreaDapaPolicyAdapter(KoreaPolicyAdapter):
 
     # MND has its own authorized timeout retry. DAPA does not inherit it.
     ROBOTS_TIMEOUT = 30
+    # The MND-only attachment cap is not inherited: DAPA keeps the shared cap.
+    ATTACHMENT_MAX_BYTES = MAX_BYTES
 
     def _request(self, url, form=None, robots=False, binary=False):
         return ListingShadowAdapter._request(

@@ -1,5 +1,30 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-07 — Engineering: Korea MND HWPX attachment cap raised to 5,000,000 bytes
+
+Internal technical limit, under the standing engineering authority in
+`AGENTS.md` (1 and 5 December). It supersedes "Not decided or done: any change
+to the cap" in the 16 November entry, for the cap only.
+
+- **Change.** MND HWPX attachment requests only
+  (`KoreaPolicyAdapter.ATTACHMENT_MAX_BYTES = 5_000_000`, used when
+  `binary=True`). Robots, listing and release-page HTML, and the DAPA,
+  Indonesia and JCG adapters, keep the shared 2,000,000-byte `MAX_BYTES`.
+  DAPA sets its own value explicitly so it does not inherit the MND cap.
+- **Why this value.** Every size refusal observed on the MND desk was an
+  ordinary HTTP 200 `application/x-download` HWPX response: newsId 156788921
+  (3,907,779 bytes), 156789190 (3,480,632), 156791068 (3,924,648), 156790641
+  (3,290,935) and 156791795 (3,464,124). 5,000,000 is about 27% above the
+  largest. The stored MND HWPX captures expand at most about 1.15x above
+  1 MB, so the unchanged 10,000,000-byte expanded limit in `hwpx_text()`
+  still applies with margin. That expansion figure is measured on stored
+  captures, not on the refused files.
+- **Unchanged.** The per-release hold rule, its scope and the rule that a run
+  with holds and nothing new to store is recorded as failed. No ledger entry,
+  attempt or clock is reset; refused releases already outside the scheduled
+  six-day window are collected only by a separately authorized dispatch with
+  a target date.
+
 ## 2026-12-06 — Brief "The Agreements Behind a New Indo-Pacific Trilateral": credits, context cover and source access
 
 Benjamin Yang approved the reconciled manuscript (SHA-256
