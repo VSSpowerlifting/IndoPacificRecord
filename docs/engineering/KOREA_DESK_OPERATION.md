@@ -539,10 +539,20 @@ Manual source recovery does not rewrite historical scheduled failures.
 ### MND attachment size hold
 
 One refusal does not fail the whole MND batch. When the collector's own
-2,000,000-byte cap refuses a release's single HWPX attachment, the runner holds
+attachment cap refuses a release's single HWPX attachment, the runner holds
 that one release out of custody and stores the complete releases of the same
 run. The 12–15 November 2026 scheduled runs each lost every complete release to
 one or two such attachments (`DECISION_LOG.md`, 16 November 2026 entry).
+
+Attachment cap (7 December 2026, `DECISION_LOG.md`): MND HWPX attachment
+requests (`binary=True`) are capped at 5,000,000 bytes
+(`KoreaPolicyAdapter.ATTACHMENT_MAX_BYTES`). Robots (512,000), listing and
+release-page HTML stay at the shared 2,000,000 (`MAX_BYTES`), and so do the
+DAPA, Indonesia and JCG adapters (DAPA overrides the inherited value
+explicitly). The five refusals observed from 12 November to 6 December
+declared 3,290,935 to 3,924,648 bytes. `hwpx_text()` still refuses an archive
+of more than 200 entries or more than 10,000,000 declared expanded bytes; such
+an archive becomes an extraction failure, which fails the batch.
 
 Scope:
 

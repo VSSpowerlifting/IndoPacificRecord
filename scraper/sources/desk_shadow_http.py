@@ -110,6 +110,10 @@ class Page:
 class ListingShadowAdapter(SourceAdapter):
     # Subclasses may allow one longer initial robots request; no retries.
     ROBOTS_TIMEOUT = 30
+    # Byte cap for binary attachment requests only (binary=True). Robots,
+    # listing and release-page HTML always keep their own caps. A subclass
+    # may raise this for its own attachments; the default is unchanged.
+    ATTACHMENT_MAX_BYTES = MAX_BYTES
 
     def __init__(self, source, session=None, sleeper=time.sleep):
         super().__init__(source)
@@ -143,7 +147,8 @@ class ListingShadowAdapter(SourceAdapter):
             if headers.get("content-encoding", "identity").lower() != "identity":
                 raise Refused(st.UNEXPECTED_CONTENT_TYPE, "encoded response refused")
             payload = bytearray()
-            limit = 512_000 if robots else MAX_BYTES
+            limit = 512_000 if robots else (
+                self.ATTACHMENT_MAX_BYTES if binary else MAX_BYTES)
             for chunk in response.iter_content(65536):
                 payload.extend(chunk)
                 if len(payload) > limit:
