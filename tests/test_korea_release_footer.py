@@ -265,7 +265,9 @@ class RealCorpusTests(unittest.TestCase):
             def fake(client, *, system, prompt, max_tokens=6500):
                 prompts.append(prompt)
                 if len(prompts) == 1:
-                    return {"translations": translations}
+                    return {"translations": [
+                        {"index": t["index"], "text_en": t["text_en"]}
+                        for t in translations]}
                 raise RuntimeError("stop before analysis is admitted")
             with self.subTest(source=row["source_identity"]), \
                     patch.object(draft, "response_json", side_effect=fake):
@@ -285,7 +287,7 @@ def fake_model(row, *, translations=None, analysis=None):
                                          indices=[i for i, _ in kept])
     ids = sorted(catalog)
     if translations is None:
-        translations = [{"index": i, "original_sha256": sha(s),
+        translations = [{"index": i,
                          "text_en": "English line %d." % i} for i, s in kept]
     if analysis is None:
         first, second = catalog[ids[0]], catalog[ids[-1]]
@@ -345,9 +347,9 @@ class DraftStructureTests(unittest.TestCase):
     def test_model_returning_footer_index_is_rejected(self):
         row = self.rows["156785987"]
         _, kept, removed, _ = draft.model_input(row)
-        good = [{"index": i, "original_sha256": sha(s), "text_en": "t"}
+        good = [{"index": i, "text_en": "t"}
                 for i, s in kept]
-        footer = {"index": removed[0][0], "original_sha256": sha(removed[0][1]),
+        footer = {"index": removed[0][0],
                   "text_en": "contact"}
         for bad, code in ((good + [footer], "count_invalid"),
                           (good[:-1] + [footer], "alignment_invalid")):
@@ -398,7 +400,7 @@ def chunked_model(row, *, mutate=None):
         calls.append(prompt)
         if prompt.startswith("Translate these exact"):
             sent = json.loads(prompt.split("\n", 1)[1])["paragraphs"]
-            out = [{"index": p["index"], "original_sha256": p["original_sha256"],
+            out = [{"index": p["index"],
                     "text_en": "English line %d." % p["index"]} for p in sent]
             if mutate is not None:
                 out = mutate(len(calls), out)
@@ -484,7 +486,7 @@ class ChunkedDraftTests(unittest.TestCase):
         index = min(copies)
 
         def extra(call, out):
-            return out + [{"index": index, "original_sha256": sha(ko[index - 1]),
+            return out + [{"index": index,
                            "text_en": "model text"}]
         fake, calls = chunked_model(row, mutate=extra)
         with patch.object(draft, "response_json", side_effect=fake):

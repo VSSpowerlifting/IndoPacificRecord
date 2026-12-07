@@ -68,6 +68,12 @@ def make_review():
     }
 
 
+def model_translations(translations):
+    """Simulate the model reply: only index and text_en, never a hash."""
+    return {"translations": [{"index": t["index"], "text_en": t["text_en"]}
+                             for t in translations]}
+
+
 def model_source_ids(analysis):
     """Simulate model ID selections, not model-written Korean quotation text."""
     shape = json.loads(json.dumps(analysis, ensure_ascii=False))
@@ -293,7 +299,7 @@ class ReviewTests(unittest.TestCase):
         calls = []
         def fake(client, *, system, prompt, max_tokens=6500):
             calls.append((system, prompt))
-            return ({"translations": review["translations"]}
+            return (model_translations(review["translations"])
                     if len(calls) == 1
                     else model_source_ids(review["analysis"]))
         with patch.object(draft, "response_json", side_effect=fake):
@@ -319,7 +325,7 @@ class ReviewTests(unittest.TestCase):
         calls = []
         def fake(client, *, system, prompt, max_tokens=6500):
             calls.append(True)
-            return ({"translations": shape["translations"]}
+            return (model_translations(shape["translations"])
                     if len(calls) == 1 else invalid)
         with patch.object(draft, "response_json", side_effect=fake):
             with self.assertRaisesRegex(
@@ -334,7 +340,7 @@ class ReviewTests(unittest.TestCase):
         calls = []
         def fake(client, *, system, prompt, max_tokens=6500):
             calls.append(True)
-            return ({"translations": shape["translations"]}
+            return (model_translations(shape["translations"])
                     if len(calls) == 1 else invalid)
         with patch.object(draft, "response_json", side_effect=fake):
             with self.assertRaisesRegex(
@@ -434,7 +440,7 @@ class ReviewTests(unittest.TestCase):
         def fake(client, *, system, prompt, max_tokens=6500):
             calls.append(prompt)
             if len(calls) == 1:
-                return {"translations": translations}
+                return model_translations(translations)
             return ambiguous if len(calls) == 2 else second(good, ambiguous)
         return source, calls, fake
 
@@ -472,7 +478,7 @@ class ReviewTests(unittest.TestCase):
         def fake(client, *, system, prompt, max_tokens=6500):
             calls.append((system, prompt))
             if len(calls) == 1:
-                return {"translations": shape["translations"]}
+                return model_translations(shape["translations"])
             return invalid if len(calls) == 2 else model_source_ids(shape["analysis"])
         with patch.object(draft, "response_json", side_effect=fake):
             candidate, receipt = draft.draft(make_source(), client=object())
@@ -490,7 +496,7 @@ class ReviewTests(unittest.TestCase):
         calls = []
         def fake(client, *, system, prompt, max_tokens=6500):
             calls.append(True)
-            return ({"translations": shape["translations"]}
+            return (model_translations(shape["translations"])
                     if len(calls) == 1 else invalid)
         with patch.object(draft, "response_json", side_effect=fake):
             with self.assertRaisesRegex(
@@ -505,7 +511,7 @@ class ReviewTests(unittest.TestCase):
         calls = []
         def fake(client, *, system, prompt, max_tokens=6500):
             calls.append(True)
-            return ({"translations": shape["translations"]}
+            return (model_translations(shape["translations"])
                     if len(calls) == 1 else invalid)
         with patch.object(draft, "response_json", side_effect=fake):
             with self.assertRaisesRegex(
@@ -515,15 +521,60 @@ class ReviewTests(unittest.TestCase):
 
     def test_model_draft_bogus_alignment_does_not_reach_analyst_call(self):
         r=make_review()
-        r["translations"][0]["original_sha256"]="a"*64
+        r["translations"][0]["index"]=2
         calls=[]
         def fake(client,*,system,prompt,max_tokens=6500):
             calls.append(True)
-            return {"translations":r["translations"]}
+            return model_translations(r["translations"])
         with patch.object(draft,"response_json",side_effect=fake):
             with self.assertRaisesRegex(KoreaEnglishHold,"machine_translation_alignment_invalid"):
                 draft.draft(make_source(),client=object())
         self.assertEqual(len(calls),1)
+
+    def test_model_omits_sha_and_python_attaches_the_expected_hashes(self):
+        r=make_review()
+        calls=[]
+        def fake(client,*,system,prompt,max_tokens=6500):
+            calls.append((system,prompt))
+            if len(calls)==1:
+                return model_translations(r["translations"])
+            return model_source_ids(r["analysis"])
+        with patch.object(draft,"response_json",side_effect=fake):
+            machine,_=draft.draft(make_source(),client=object())
+        self.assertNotIn("original_sha256",calls[0][0])
+        ko=original_paragraphs(TEXT)
+        self.assertEqual(
+            [(t["index"],t["original_sha256"]) for t in machine["translations"]],
+            [(i,hashlib.sha256(s.encode()).hexdigest()) for i,s in enumerate(ko,1)])
+        # The unchanged core validator still verifies the assembled packet.
+        verify_review(machine,make_source(),allow_machine=True)
+
+    def test_model_echoed_hash_is_rejected_as_unexpected_field(self):
+        r=make_review()
+        def fake(client,*,system,prompt,max_tokens=6500):
+            return {"translations":r["translations"]}
+        with patch.object(draft,"response_json",side_effect=fake):
+            with self.assertRaisesRegex(KoreaEnglishHold,"translation_fields_invalid"):
+                draft.draft(make_source(),client=object())
+
+    def test_wrong_count_or_bad_index_sequence_holds_before_analysis(self):
+        r=make_review()
+        one=model_translations(r["translations"])["translations"]
+        for label,bad,code in (
+                ("short",one[:1],"translation_count_invalid"),
+                ("extra",one+[dict(one[0])],"translation_count_invalid"),
+                ("swapped",[one[1],one[0]],"translation_alignment_invalid"),
+                ("duplicate",[one[0],dict(one[0])],"translation_alignment_invalid"),
+                ("bool_index",[dict(one[0],index=True),one[1]],"translation_alignment_invalid")):
+            calls=[]
+            def fake(client,*,system,prompt,max_tokens=6500):
+                calls.append(True)
+                return {"translations":bad}
+            with self.subTest(label=label), \
+                    patch.object(draft,"response_json",side_effect=fake):
+                with self.assertRaisesRegex(KoreaEnglishHold,code):
+                    draft.draft(make_source(),client=object())
+            self.assertEqual(len(calls),1)
 
 
 if __name__=="__main__":
