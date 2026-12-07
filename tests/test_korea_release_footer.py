@@ -385,7 +385,7 @@ class DraftStructureTests(unittest.TestCase):
             with self.assertRaisesRegex(
                     KoreaEnglishHold, "^korea_machine_quote_selection_invalid$"):
                 draft.draft(row, client=object())
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 3)
 
 
 def chunked_model(row, *, mutate=None):
