@@ -589,11 +589,30 @@ What a hold records and does not do:
   non-exception row under the existing approval and has no numeric cap.
   `korea_standing_original_text_production.yml` (21:17 UTC,
   `scripts/admit_korea_standing_original_texts.py`) publishes eligible
-  KOGL Type 1 verbatim original text, at most four new per run and fifty in
-  total (once the fifty are published, its receipt reads
-  `KOREA_ORIGINAL_ROSTER_CAP_REACHED` with `roster_cap_waiting`, the number of
-  eligible candidates the ceiling leaves unexamined; raising the ceiling is
-  the owner's decision, not engineering's); it reads `archive/korea-policy-briefing` directly and does not
+  KOGL Type 1 verbatim original text, at most four new per run. There is no
+  cumulative ceiling: the founder's 7 December 2026 decision
+  (`DECISION_LOG.md`) removed the 50-original rollout limit. An earlier line
+  here, added by #1188, said raising that ceiling was the owner's decision and
+  not engineering's. That overstated its basis, because the ceiling was a
+  rollout restriction, not a rights limit. The only total bound is the
+  registry file format that `read_release_index` accepts (250,000 bytes,
+  1,000 records), and it is checked before any write through the shared
+  `index_fits`. The owner-dispatched release path
+  (`admit_korea_original_text.py`, `verify_korea_original_publication.py`)
+  and the no-op parity witness (`verify_korea_standing_noop_parity.py`) had
+  their own copies of the 50 limit; they now use the same shared bound. In the
+  standing writer, an admission that would
+  breach it stops the run in date order. The receipt then reports
+  `index_capacity_waiting` and the log carries a `::warning::` annotation
+  (the rows that fit are still committed). If nothing fits, the status is
+  `KOREA_ORIGINAL_INDEX_CAPACITY_HOLD` and the step exits 3, which is the
+  signal to use the existing Archive and pagination mechanisms. In practice
+  the desk page binds first. `korea.html` lists every published original, at
+  about 590 bytes each. On 7 December, with 50 originals, it measured 136,896
+  of the 160,000 HTML+CSS bytes that the unchanged delivery gate allows, so
+  that gate will hold the publication run after roughly 39 more originals.
+  That is the trigger for paginating the original list. The writer
+  reads `archive/korea-policy-briefing` directly and does not
   consult the run ledger or its health. The held release is absent from both,
   with no public marker.
 
@@ -629,6 +648,24 @@ The standing original-text publisher checks identity, HWPX parity, text licence
 and exceptions before releasing eligible future MND text. The private English
 handoff selects published originals without delivered/reviewed English; human
 review controls release. Preserve the three existing reviewed pairs.
+
+MND PDF originals (approved 7 December 2026, `DECISION_LOG.md`; not yet
+implemented): a release with no HWPX is held per item today (#1117). The
+founder approved a narrow extension of this program covering two things.
+First, private-custody retention of that release's single official MND
+release PDF (`[국방부 보도자료]`). Second, accurately extracted PDF text
+satisfying the original-text evidence requirement where no HWPX exists. The
+item-level KOGL Type 1 mark check, the current-terms replay, exact
+source-version binding, extraction integrity, attribution, and the
+third-party and privacy exclusions all still apply. Incomplete or unreliable
+extraction is held. PDF binaries, images and other excluded components are
+never published. The approval adds no model processing or English-publication
+authority, so the English handoff must not take PDF-derived originals unless
+the unchanged rules already would. The implementation, which reuses
+`processing/pdf_text.py`, and the recovery of the PDF-only releases 156792298,
+156791981 and 156791788 by the private collector with an explicit
+`target_date` follow in a separate PR. Until then the writer still requires
+HWPX.
 
 DAPA recurring access and link permission do not authorize original text,
 translation, analysis, media or paid models. Its private evidence must receive

@@ -13,8 +13,9 @@ import textwrap
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 
+from core import korea_published_originals as registry
 from core.korea_published_originals import SCHEMA, read_release_index
 from core.standing_source_rights import StandingLicenseHold, POLICIES
 from scripts import admit_korea_standing_original_texts as sut
@@ -221,26 +222,132 @@ class KoreaStandingAutoTextsTests(unittest.TestCase):
         self.assertEqual(result["new_original_texts"], 1)
         self.assertEqual(len(self.read()), 2)
 
-    def test_roster_cap_reports_waiting_candidates_not_a_false_zero(self):
+    def seed_published(self, count):
+        """Grow the registry to `count` already-published originals."""
+        rows = [entry(OLD_ID, date="2026-10-06")]
+        for i in range(count - 1):
+            ident = "korea-policy:%d" % (156800000 + i)
+            (self.texts / (ident.split(":")[1] + ".txt")).write_bytes(RAW)
+            rows.append(entry(ident))
+        self.index.write_bytes(registry.index_payload(rows))
+        self.assertEqual(len(self.read()), count)
+
+    def add_many(self, count, start=156990100):
+        idents = ["korea-policy:%d" % (start + i) for i in range(count)]
+        for ident in idents:
+            self.add(ident)
+        return idents
+
+    def snapshot(self):
+        return self.index.read_bytes(), sorted(p.name for p in self.texts.iterdir())
+
+    def test_no_cumulative_ceiling_candidates_past_fifty_admit(self):
+        self.assertFalse(hasattr(sut, "MAX_PUBLISHED"))
+        self.seed_published(50)
+        self.add_many(2)
+        result = self.run_admit()
+        self.assertEqual(result["status"],
+                         "STANDING_LICENSE_TEXT_READY_FOR_KOREA_PUBLIC_RELEASE")
+        self.assertEqual(result["new_original_texts"], 2)
+        self.assertEqual(result["index_capacity_waiting"], 0)
+        self.assertNotIn("roster_cap_waiting", result)
+        self.assertEqual(len(self.read()), 52)
+
+    def test_per_run_cap_of_four_still_holds_past_fifty(self):
+        self.seed_published(50)
+        idents = self.add_many(6)
+        result = self.run_admit()
+        self.assertEqual(result["new_original_texts"], 4)
+        self.assertEqual(result["index_capacity_waiting"], 0)
+        self.assertEqual(result["source_identities"], idents[:4])
+        self.assertEqual(len(self.read()), 54)
+        again = self.run_admit()
+        self.assertEqual(again["new_original_texts"], 2)
+        self.assertEqual(len(self.read()), 56)
+
+    def test_per_item_holds_still_hold_past_fifty(self):
+        self.seed_published(50)
+        self.add(SECOND, hold=True)
+        self.add(HELD)
         self.add(NEW)
-        self.add(SECOND)
-        with patch.object(sut, "MAX_PUBLISHED", 1):
+        result = self.run_admit()
+        self.assertEqual(result["new_original_texts"], 1)
+        self.assertEqual(result["held_candidates"], 2)
+        self.assertEqual(result["source_identities"], [NEW])
+        self.assertFalse((self.texts / "156990002.txt").exists())
+        self.assertFalse((self.texts / "156990003.txt").exists())
+
+    def test_text_outside_registry_bounds_is_an_item_hold(self):
+        self.add(NEW)
+        with patch.object(sut, "TEXT_MAX_BYTES", len(RAW) - 1):
             result = self.run_admit()
-        self.assertEqual(result["status"], "KOREA_ORIGINAL_ROSTER_CAP_REACHED")
-        self.assertEqual(result["new_original_texts"], 0)
-        self.assertEqual(result["roster_cap_waiting"], 2)
-        self.assertEqual(result["roster_cap"], 1)
-        self.assertEqual(len(self.read()), 1)
+        self.assertEqual(result["status"], "FUTURE_KOREA_CANDIDATES_HELD")
+        self.assertEqual(result["held_candidates"], 1)
         self.assertFalse((self.texts / "156990001.txt").exists())
 
-    def test_roster_cap_mid_batch_counts_the_remainder(self):
-        self.add(NEW)
-        self.add(SECOND)
-        with patch.object(sut, "MAX_PUBLISHED", 2):
+    def test_index_record_bound_holds_and_writes_nothing(self):
+        self.seed_published(50)
+        self.add_many(3)
+        before = self.snapshot()
+        with patch.object(registry, "INDEX_MAX_RECORDS", 50):
             result = self.run_admit()
+        self.assertEqual(result["status"], sut.CAPACITY_HOLD)
+        self.assertEqual(result["new_original_texts"], 0)
+        self.assertEqual(result["index_capacity_waiting"], 3)
+        self.assertEqual(self.snapshot(), before)
+        self.assertFalse((self.texts / ".." / "published.json.auto-new").exists())
+
+    def test_index_byte_bound_holds_and_writes_nothing(self):
+        self.seed_published(50)
+        self.add_many(2)
+        before = self.snapshot()
+        current = [{k: r[k] for k in sorted(sut.FIELDS)} for r in self.read()]
+        with patch.object(registry, "INDEX_MAX_BYTES", len(registry.index_payload(current)) + 10):
+            result = self.run_admit()
+        self.assertEqual(result["status"], sut.CAPACITY_HOLD)
+        self.assertEqual(result["index_capacity_waiting"], 2)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_index_bound_mid_batch_writes_only_what_fits(self):
+        self.seed_published(50)
+        idents = self.add_many(3)
+        with patch.object(registry, "INDEX_MAX_RECORDS", 51):
+            result = self.run_admit()
+        self.assertEqual(result["status"],
+                         "STANDING_LICENSE_TEXT_READY_FOR_KOREA_PUBLIC_RELEASE")
         self.assertEqual(result["new_original_texts"], 1)
-        self.assertEqual(result["roster_cap_waiting"], 1)
-        self.assertEqual(len(self.read()), 2)
+        self.assertEqual(result["index_capacity_waiting"], 2)
+        self.assertEqual(result["source_identities"], idents[:1])
+        self.assertEqual(len(self.read()), 51)
+        self.assertFalse((self.texts / (idents[1].split(":")[1] + ".txt")).exists())
+
+    def test_cli_capacity_hold_exits_nonzero_with_receipt(self):
+        receipt = {"schema": sut.RECEIPT, "status": sut.CAPACITY_HOLD,
+                   "new_original_texts": 0, "index_capacity_waiting": 2,
+                   "production_db_changed": False}
+        partial = {**receipt, "status": "STANDING_LICENSE_TEXT_READY_FOR_KOREA_PUBLIC_RELEASE",
+                   "new_original_texts": 1}
+        for returned, code, notice in (
+                (receipt, sut.CAPACITY_EXIT, "::error::"),
+                (partial, 0, "::warning::"),
+                ({**receipt, "status": "NO_NEW_FUTURE_KOREA_ORIGINALS",
+                  "index_capacity_waiting": 0}, 0, "")):
+            with self.subTest(status=returned["status"]), \
+                    patch.object(sut, "validate_standing_context", return_value=self.context), \
+                    patch.object(sut, "admit_eligible", return_value=returned):
+                output, errors = io.StringIO(), io.StringIO()
+                with redirect_stdout(output), redirect_stderr(errors):
+                    result = sut.main(["--source-checkout", str(self.root),
+                                       "--standing-owner-approval-original-text-only"])
+                self.assertEqual(result, code)
+                self.assertEqual(json.loads(output.getvalue())["status"], returned["status"])
+                if notice:
+                    self.assertEqual(errors.getvalue(),
+                                     notice + sut.CAPACITY_NOTICE + "\n")
+                else:
+                    self.assertEqual(errors.getvalue(), "")
+        self.assertNotEqual(sut.CAPACITY_EXIT, 0)
+        self.assertNotEqual(sut.CAPACITY_EXIT, 2)
 
     def test_untrusted_context_not_authorized(self):
         env = {"GITHUB_REPOSITORY": "VSSpowerlifting/IndoPacificRecord",

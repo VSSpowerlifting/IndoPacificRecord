@@ -16,12 +16,16 @@ import json
 import os
 import re
 import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 from core.korea_archived_kogl_replay import KoreaArchivedMarkAdapter, MarkHold
 from core.korea_current_policy_replay import CurrentKoreaPolicyReplay, PolicyHold
-from core.korea_published_originals import INDEX, ORIGINAL_DIR, SCHEMA, PublishedKoreaHold, read_release_index
+from core import korea_published_originals as registry
+from core.korea_published_originals import (
+    FIELDS, INDEX, ORIGINAL_DIR, TEXT_MAX_BYTES, TEXT_MIN_BYTES,
+    PublishedKoreaHold, index_fits, index_payload, read_release_index)
 from core.korea_public_bibliography import load_public_korea_links
 from core.korea_additional_public_links import load_additional_korea_official_links
 from core.korea_text_only_exception_replay import KoreaTextOnlyExceptionReplay, ExceptionHold
@@ -31,7 +35,13 @@ from scripts import stage_korea_production_candidates as stage
 RECEIPT = "ipr-korea-standing-verbatim-original-text-auto-admission/1"
 SCOPE = "future_kr_mnd_kogl1_verbatim_text_only_2026_10_15"
 MAX_NEW_PER_RUN = 4
-MAX_PUBLISHED = 50
+# There is no cumulative publication ceiling (founder's 7 December 2026
+# decision). The only total bound is the registry file format itself, checked
+# before any write; reaching it is a signal to archive or paginate.
+CAPACITY_HOLD = "KOREA_ORIGINAL_INDEX_CAPACITY_HOLD"
+CAPACITY_EXIT = 3
+CAPACITY_NOTICE = ("Korea original-text registry is at its file-format bound; "
+                   "archive or paginate the originals (not a corpus ceiling)")
 HASH = re.compile(r"[0-9a-f]{64}\Z")
 SAFE_RUN = re.compile(r"[0-9]{3,24}\Z")
 FROZEN = "0595f0fd29b769cbab5dd57c2ef57af174237a67"
@@ -122,7 +132,7 @@ def admit_eligible(checkout, *, index=INDEX, original_dir=ORIGINAL_DIR, context,
     require(type(historical) is set and len(historical) == 14,
             "historical_korea_original_frontier_drift")
     current = read_release_index(index, original_dir)
-    require(len(current) <= MAX_PUBLISHED, "published_original_roster_exceeds_budget")
+    existing = [{k: r[k] for k in sorted(FIELDS)} for r in current]
     lookup = {r["source_identity"]: r for r in current}
 
     # Abort on source inventory/ancestor faults before writing ANY text.
@@ -174,13 +184,8 @@ def admit_eligible(checkout, *, index=INDEX, original_dir=ORIGINAL_DIR, context,
         return verified_policy
 
     added, held = [], []
-    roster_cap_waiting = 0
+    capacity_waiting = 0
     for position, item in enumerate(candidates):
-        if len(current) + len(added) >= MAX_PUBLISHED:
-            # The total roster ceiling, not a per-item hold: report how many
-            # candidates it leaves unexamined instead of a false zero.
-            roster_cap_waiting = len(candidates) - position
-            break
         if len(added) >= max_new:
             break
         identity = item["source_identity"]
@@ -194,6 +199,10 @@ def admit_eligible(checkout, *, index=INDEX, original_dir=ORIGINAL_DIR, context,
             text_sha = digest(raw)
             require(text_sha == item["original_text_sha256"],
                     "candidate_original_text_mismatch")
+            # The registry reader refuses texts outside these bounds; hold the
+            # item instead of writing a file the roundtrip would reject.
+            require(TEXT_MIN_BYTES <= len(raw) <= TEXT_MAX_BYTES,
+                    "candidate_original_text_outside_registry_bounds")
             rights_checker = exception_type(adapter)
             proof = qualify_standing_text(
                 src, kind="original_text", proposed_sha256=text_sha,
@@ -228,12 +237,18 @@ def admit_eligible(checkout, *, index=INDEX, original_dir=ORIGINAL_DIR, context,
             "release_decision_sha256": decision,
             "released_at_utc": now,
         }
+        # Fail-safe pre-write guard: an admission the registry reader would
+        # refuse stops the run here, in date order, before anything is written.
+        if not index_fits(existing + [r for r, _ in added] + [record]):
+            capacity_waiting = len(candidates) - position
+            break
         added.append((record, raw))
-    if not added and roster_cap_waiting:
-        return {"schema": RECEIPT, "status": "KOREA_ORIGINAL_ROSTER_CAP_REACHED",
+    if not added and capacity_waiting:
+        return {"schema": RECEIPT, "status": CAPACITY_HOLD,
                 "new_original_texts": 0, "held_candidates": len(held),
-                "roster_cap_waiting": roster_cap_waiting,
-                "roster_cap": MAX_PUBLISHED,
+                "index_capacity_waiting": capacity_waiting,
+                "index_max_bytes": registry.INDEX_MAX_BYTES,
+                "index_max_records": registry.INDEX_MAX_RECORDS,
                 "historical_baseline_excluded": len(historical),
                 "production_db_changed": False}
     if not added:
@@ -247,6 +262,9 @@ def admit_eligible(checkout, *, index=INDEX, original_dir=ORIGINAL_DIR, context,
     require(index.is_file() and not index.is_symlink() and
             original_dir.parent.is_dir() and not original_dir.is_symlink(),
             "automatic_korea_original_destination_invalid")
+    proposed = existing + [r for r, _ in added]
+    require(index_fits(proposed), "automatic_korea_index_limit_exceeded")
+    payload = index_payload(proposed)
     original_dir.mkdir(parents=True, exist_ok=True)
     flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
     if hasattr(os, "O_NOFOLLOW"):
@@ -257,13 +275,6 @@ def admit_eligible(checkout, *, index=INDEX, original_dir=ORIGINAL_DIR, context,
                 "new_korea_original_path_collision")
         with os.fdopen(os.open(dest, flags, 0o644), "wb") as f:
             f.write(raw)
-    proposed = [{k: r[k] for k in (
-        "source_identity", "official_url", "publisher_posted_date", "source_git_commit",
-        "original_text_sha256", "source_html_sha256", "policy_sha256",
-        "release_decision_sha256", "released_at_utc"
-    )} for r in current] + [r for r, _ in added]
-    payload = canonical({"schema": SCHEMA, "records": proposed}) + b"\n"
-    require(len(payload) <= 250000, "automatic_korea_index_limit_exceeded")
     temporary = index.with_name(index.name + ".auto-new")
     with os.fdopen(os.open(temporary, flags, 0o644), "wb") as f:
         f.write(payload)
@@ -273,7 +284,7 @@ def admit_eligible(checkout, *, index=INDEX, original_dir=ORIGINAL_DIR, context,
             "automatic_korea_original_registry_roundtrip_failed")
     return {"schema": RECEIPT, "status": "STANDING_LICENSE_TEXT_READY_FOR_KOREA_PUBLIC_RELEASE",
             "new_original_texts": len(added), "held_candidates": len(held),
-            "roster_cap_waiting": roster_cap_waiting,
+            "index_capacity_waiting": capacity_waiting,
             "historical_baseline_excluded": len(historical),
             "production_db_changed": False,
             "source_identities": [r["source_identity"] for r, _ in added]}
@@ -288,8 +299,17 @@ def main(argv=None):
         require(args.standing_owner_approval_original_text_only,
                 "automatic_korea_text_scope_not_authorized")
         ctx = validate_standing_context(os.environ)
-        print(json.dumps(admit_eligible(args.source_checkout, context=ctx),
-                         sort_keys=True))
+        result = admit_eligible(args.source_checkout, context=ctx)
+        print(json.dumps(result, sort_keys=True))
+        # Registry-format capacity is a signal to use the existing Archive /
+        # pagination mechanism, not a corpus ceiling. Fixed text only.
+        if result.get("status") == CAPACITY_HOLD:
+            print("::error::" + CAPACITY_NOTICE, file=sys.stderr)
+            return CAPACITY_EXIT
+        if result.get("index_capacity_waiting"):
+            # Rows that fit were admitted and must still be committed, so the
+            # step stays green; the next run would exit CAPACITY_EXIT.
+            print("::warning::" + CAPACITY_NOTICE, file=sys.stderr)
         return 0
     except (AutoTextHold, MarkHold, PolicyHold, PublishedKoreaHold,
             ExceptionHold, StandingLicenseHold, stage.IntakeHold,

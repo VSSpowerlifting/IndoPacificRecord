@@ -1,5 +1,100 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-07 — Founder: Korea original-text ceiling removed; MND PDF originals approved; USCC grant transfer confirmed
+
+The founder's 7 December decision, given in chat on 7 December 2026, states
+three rulings. They are recorded here as given; the implementation of ruling 1
+is in the same PR as this entry.
+
+**1. Korea original-text publication ceiling: removed.**
+
+- The cumulative 50-original ceiling (`MAX_PUBLISHED` in
+  `scripts/admit_korea_standing_original_texts.py`) was a historical rollout
+  restriction. It was not a substantive research or source-rights
+  requirement, and it is removed. The `KOREA_ORIGINAL_ROSTER_CAP_REACHED`
+  receipt and its `roster_cap_waiting` field (#1188) go with it.
+- **Retained unchanged:** the four-per-run limit (`MAX_NEW_PER_RUN = 4`),
+  source eligibility checks, exact-version verification, item-specific rights
+  checks (the article-local KOGL Type 1 text-only mark, current-terms replay
+  and the exception screen), and every publication safeguard. Per-item holds
+  are unchanged.
+- **Index and page-size limits must not become another permanent corpus
+  ceiling;** when growth requires it, the existing Archive and pagination
+  mechanisms are used, and no unnecessary redesign is undertaken now.
+  *Implementation (this PR):* the same historical 50 also capped the
+  owner-dispatched release path (`scripts/admit_korea_original_text.py`,
+  `korea_public_original_roster_full`, and
+  `scripts/verify_korea_original_publication.py`, `MAX_LIVE_ORIGINALS = 50`)
+  and the standing workflow's no-op parity witness
+  (`scripts/verify_korea_standing_noop_parity.py`, `MAX_ROWS = 50`); all
+  three are removed too. Every writer and the owner-release verifier now share
+  one bound, `core/korea_published_originals.index_fits`: the
+  registry-format limits that `read_release_index` already enforces
+  (250,000 bytes, 1,000 records), checked before any write. If the next
+  standing admission would breach them, the run admits nothing
+  more and writes nothing beyond what fits; the receipt reports
+  `index_capacity_waiting` and the run log carries a warning annotation. When
+  nothing fits, the status is `KOREA_ORIGINAL_INDEX_CAPACITY_HOLD` and the
+  script exits non-zero so the scheduled run fails visibly. That status means "use the
+  existing Archive and pagination mechanisms". It does not mean the corpus is
+  full. The 160 KB desk-page gate is also unchanged. No desk-page or index
+  redesign was undertaken. Pagination is expected to be needed soon:
+  `korea.html` lists every published original, and on 7 December it measured 136,896 of its 160,000
+  HTML+CSS bytes with 50 originals (about 590 bytes each), so the page gate
+  will hold the publication run after roughly 39 more originals.
+
+**2. Korea MND PDF acquisition and extraction: approved as a narrow
+extension of the existing MND original-text program.**
+
+- **(A)** When a release has no HWPX, its single official MND release PDF
+  (the `[국방부 보도자료]` attachment) may be retained in private custody.
+- **(B)** Where an HWPX original is unavailable, accurately extracted PDF text
+  may satisfy the original-text evidence requirement (condition 2 of
+  `docs/engineering/KOREA_STANDING_ORIGINAL_TEXT_PRODUCTION_2026-10-15.md`).
+- **Conditions.** The applicable legal basis and publisher terms must be
+  verified, which means the existing item-level KOGL Type 1 mark check and
+  current-terms replay still run for every item. Item-level KOGL
+  qualification, exact source-version binding, extraction integrity,
+  attribution, third-party and privacy exclusions, and all existing factual
+  safeguards are preserved. Incomplete or unreliable extraction is held.
+- **Not approved.** No public redistribution of PDF binaries, images, ZIPs or
+  other excluded components. The approval does not expand external-model
+  processing or English-publication authority. The Korea English handoff must
+  not start consuming PDF-derived originals unless it already would under the
+  unchanged rules; where that is uncertain, PDF-derived rows are excluded
+  from it.
+- **Recovery.** The three identified PDF-only releases (newsId 156792298,
+  156791981 and 156791788) are to be recovered through the existing
+  authorized collection mechanism, the private collector dispatched with an
+  explicit `target_date`.
+  *Engineering note (not part of the ruling):* the documented explicit-date
+  recovery window is publication date plus six days
+  (`docs/engineering/KOREA_DESK_OPERATION.md`, MND attachment size hold), so
+  the implementation PR should confirm the three dates are still recoverable.
+  This entry does not claim that they are.
+- **Reuse.** Extraction reuses the shared PDF infrastructure
+  (`processing/pdf_text.py`, pypdf). No new extractor.
+- **Status.** Recorded here only. The implementation follows in a separate
+  engineering PR. Until that PR merges, the standing writer still requires
+  HWPX.
+
+**3. USCC: v4-to-v5 grant transfer confirmed.**
+
+- The founder confirms that the two 5 December (D2/R1) attempt grants in
+  `config/daily_attempt_grants.json` were transferred from
+  `us-uscc-relevance-v1+us-uscc-analysis-v4` to `...-analysis-v5`. #1193 made
+  that change under standing engineering authority and recorded it in the
+  grants' `repointed` entries. The config is not edited again.
+- **Unchanged:** the seven-attempt ceiling, the existing cumulative attempt
+  counts, the expenditure history, and the 12-word excerpt restriction
+  (`processing/daily_intake.check_no_excerpt`, `daily_original_excerpt_prohibited`).
+
+**Correction.** #1188 added a line to `docs/engineering/KOREA_DESK_OPERATION.md`
+saying that raising the 50-original ceiling was "the owner's decision, not
+engineering's". That overstated its basis: the ceiling was a rollout
+restriction, not an owner-reserved rights limit. The line is corrected in the
+same PR as this entry.
+
 ## 2026-12-07 — Engineering: Korea MND HWPX attachment cap raised to 5,000,000 bytes
 
 Internal technical limit, under the standing engineering authority in
