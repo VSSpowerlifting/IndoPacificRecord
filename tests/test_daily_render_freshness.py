@@ -544,6 +544,19 @@ class TestTheWorkflowHandsTheGuardsDateToTheRender(WorkflowCase):
             "PLA_WATCH_DAILY_RUN_DATE: ${{ steps.timecheck.outputs.today_ny }}",
             commit)
 
+    def test_a_metadata_only_run_never_claims_a_full_update(self):
+        """
+        A vpcp_metadata_only dispatch renders without the run date, so the
+        page keeps the persisted marker. The commit step's re-render must do
+        the same, or the deployed site claims a full update that never ran.
+        """
+        for name in ("Run pipeline", "Commit updated database and site output"):
+            with self.subTest(step=name):
+                body = self.step(name)
+                self.assertIn("VPCP_METADATA_ONLY: ${{ inputs.vpcp_metadata_only }}", body)
+                unset = body.index("unset PLA_WATCH_DAILY_RUN_DATE")
+                self.assertLess(unset, body.index("python site/render.py"))
+
     def test_the_environment_name_matches_the_one_the_code_reads(self):
         self.assertEqual(DAILY_RUN_DATE_ENV, "PLA_WATCH_DAILY_RUN_DATE")
         self.assertIn(DAILY_RUN_DATE_ENV, self.step("Run pipeline"))
