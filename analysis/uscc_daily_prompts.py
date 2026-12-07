@@ -187,8 +187,9 @@ def claims_checklist():
         "Write USCC instead of that name, and never reproduce a whole passage "
         "sentence. Paraphrase rather than copy runs of source wording, and keep "
         "each sentence to 25 words or fewer.",
-        "Candidates: give at least one candidate for each narrative passage, "
-        "each on a different action span. Never reproduce a list of participants "
+        "Candidates: spread the four candidates across different narrative "
+        "passages where the release has more than one, each on a different "
+        "action span; never give more than four. Never reproduce a list of participants "
         "or delegation members: name at most two people, with their titles, in "
         "any sentence, and otherwise refer to the group as the USCC delegation.",
         "Names: every capitalized word of the sentence other than USCC and the "

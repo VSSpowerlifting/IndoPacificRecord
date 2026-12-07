@@ -197,7 +197,8 @@ class PromptText(unittest.TestCase):
     def test_uscc_v5_asks_for_four_and_keeps_the_uscc_rules(self):
         text = uscc_prompts.claims_analysis_messages("Synthetic", USCC_BODY)[0]["content"]
         self.assertIn("Propose exactly 4 candidate claims, best first.", text)
-        for rule in ("at least one candidate for each narrative passage",
+        for rule in ("spread the four candidates across different narrative",
+                     "never give more than four",
                      "different action span",
                      "Never reproduce a list of participants",
                      "at most two people, with their titles",
@@ -235,7 +236,7 @@ class PromptBytesArePinned(unittest.TestCase):
     PINNED = {
         "sg-v10": (sg_prompts, "b80e01ead266abb4f165ebed782039aeff0b13b1b479dcf91c24ea0c677b5bb3"),
         "jcg-v5": (jcg_prompts, "7441a123eb040a3462a94d3651a01e0e01b5855f09a67553f0205c1cf922d361"),
-        "uscc-v5": (uscc_prompts, "514a5013148b245a551c196e0e33f1850185a4e6b2468982a74e328f4dd079d9"),
+        "uscc-v5": (uscc_prompts, "cfbcd58e49e69c9a2de7bdc6b74cea445bd6b36444b91b9ee5ab2758213a87d3"),
     }
     DEFAULT = "03d138104fd13489363a8b91c850b165fa2fed17cf65a11baa85febc003b7043"
 
