@@ -41,6 +41,8 @@ class KoreaDapaPolicyAdapter(KoreaPolicyAdapter):
     ROBOTS_TIMEOUT = 30
     # The MND-only attachment cap is not inherited: DAPA keeps the shared cap.
     ATTACHMENT_MAX_BYTES = MAX_BYTES
+    # Founder decision 2 covers MND only: DAPA never takes the PDF lane.
+    PDF_ORIGINALS = False
 
     def _request(self, url, form=None, robots=False, binary=False):
         return ListingShadowAdapter._request(

@@ -17,8 +17,19 @@
   <p lang="en">Publisher posted: {{ original.publisher_posted_date }} · <a href="{{ original.official_url }}" rel="noopener noreferrer">Original official release</a></p>
   <p lang="en">Text reproduced with attribution under the article-specific
      <a href="https://www.korea.kr/guide/copyRight.do">KOGL Type 1 text-use notice and publisher terms</a>.
+{# Founder decision 2: an MND release published only as a PDF. Its text is
+   machine-extracted from the PDF's text layer, so the page says so; HWPX
+   originals keep their established wording byte for byte. #}
+{% if original.original_document_format == "pdf" %}
+     The Korean text was machine-extracted from the text layer of the official
+     MND press-release PDF published on Korea Policy Briefing. Its line breaks
+     are kept and its spacing and Unicode form are normalised; it is otherwise
+     presented without editorial changes. The PDF itself, English translations,
+     photographs and other media are not included.</p>
+{% else %}
      English translations, photographs, HWPX attachments and other media are not included.
      The Korean text is presented without editorial changes.</p>
+{% endif %}
   <p lang="en">Source version SHA-256: <code>{{ original.original_text_sha256 }}</code></p>
   <pre lang="ko" style="white-space:pre-wrap;overflow-wrap:anywhere;">{{ original.text_original }}</pre>
 </article>

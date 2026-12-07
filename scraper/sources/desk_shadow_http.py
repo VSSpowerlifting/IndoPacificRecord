@@ -128,6 +128,15 @@ class ListingShadowAdapter(SourceAdapter):
         self.evidence = []
         self.references = {}
 
+    def accepted_document_types(self):
+        """Content types a binary attachment response may carry.
+
+        The shared default is unchanged for every desk. A subclass may widen
+        it only for a narrowly scoped request of its own (Korea MND PDF-only
+        releases) and must then verify the payload signature itself.
+        """
+        return DOCUMENT_TYPES
+
     def _request(self, url, form=None, robots=False, binary=False):
         parts = urlsplit(url)
         if parts.scheme != "https" or parts.netloc != self.host or parts.fragment:
@@ -187,7 +196,7 @@ class ListingShadowAdapter(SourceAdapter):
                 raise Refused(st.FETCH_FAILURE, "HTTP %d" % response.status_code)
             ctype = headers.get("content-type", "").lower()
             if binary:
-                if not ctype.startswith(DOCUMENT_TYPES):
+                if not ctype.startswith(self.accepted_document_types()):
                     raise Refused(st.UNEXPECTED_CONTENT_TYPE, "unexpected document type")
                 return payload
             if not ctype.startswith("text/plain" if robots else "text/html"):

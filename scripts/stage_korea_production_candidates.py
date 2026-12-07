@@ -20,6 +20,7 @@ from pathlib import Path
 from scripts.verify_korea_private_custody_equivalence import (
     FROZEN_14, CustodyHold, inventory,
 )
+from processing.pdf_text import KOREAN_PDF_TEXT_RULE
 from scripts.audit_korea_source_fidelity import source_compare
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,6 +28,7 @@ SOURCE_MANIFEST = ROOT / "shadow/kr_policy_briefing/manifest.json"
 SCHEMA = "ipr-korea-versioned-production-candidates/1"
 RECEIPT = "ipr-korea-production-intake-read-only-receipt/1"
 SOURCE = "kr_policy_mnd_releases"
+PDF_SCOPE = "published_pdf_text"
 URL = "https://www.korea.kr/briefing/pressReleaseView.do?newsId="
 ARTICLE = re.compile(r"korea-policy:([0-9]{9})\Z")
 HASH = re.compile(r"[0-9a-f]{64}\Z")
@@ -120,19 +122,34 @@ def _normalized(record):
          and m.get("issuer") == "국방부"
          and m.get("publisher") == "대한민국 정책브리핑"
          and m.get("publication_kind") == "syndicated_press_release"
-         and m.get("body_scope") == "published_hwpx_text"
+         and m.get("body_scope") in ("published_hwpx_text", PDF_SCOPE)
          and m.get("attachments_collected") is True,
          "wrong_korea_publisher_or_content_scope")
+    pdf = m.get("body_scope") == PDF_SCOPE
+    if pdf:
+        # Founder decision 2: MND PDF-only releases. Their archived PDF is
+        # never presented as an HWPX; the version binds the PDF hash, format
+        # and extraction rule instead, and HWPX rows are unchanged.
+        need(m.get("pdf_text_rule") == KOREAN_PDF_TEXT_RULE,
+             "korea_pdf_text_rule_mismatch")
     first_seen = record.get("first_seen_run")
     need(type(first_seen) is str and RUN.fullmatch(first_seen),
          "invalid_first_seen_run")
     day = _date(record.get("published_date"))
-    version = digest(canonical({
-        "source_identity": ident, "source_url": URL + sid,
-        "published_date": day, "original_text_sha256": text_hash,
-        "publisher_html_sha256": page, "original_hwpx_sha256": hwpx,
-    }))
-    return {
+    if pdf:
+        version = digest(canonical({
+            "source_identity": ident, "source_url": URL + sid,
+            "published_date": day, "original_text_sha256": text_hash,
+            "publisher_html_sha256": page, "original_document_format": "pdf",
+            "original_pdf_sha256": hwpx, "pdf_text_rule": KOREAN_PDF_TEXT_RULE,
+        }))
+    else:
+        version = digest(canonical({
+            "source_identity": ident, "source_url": URL + sid,
+            "published_date": day, "original_text_sha256": text_hash,
+            "publisher_html_sha256": page, "original_hwpx_sha256": hwpx,
+        }))
+    row = {
         "candidate_version_sha256": version,
         "desk_id": "korea",
         "source_identity": ident,
@@ -159,6 +176,11 @@ def _normalized(record):
         "approved_for_publication": False,
         "approved_for_model_or_email": False,
     }
+    if pdf:
+        del row["original_hwpx_sha256"]
+        row.update(original_document_format="pdf", original_pdf_sha256=hwpx,
+                   pdf_text_rule=KOREAN_PDF_TEXT_RULE)
+    return row
 
 
 def _rows(state):
@@ -200,13 +222,21 @@ def build(source_checkout, *, frozen=FROZEN_14):
         # An SHA-named document is insufficient on its own: reparse the
         # preserved original HWPX and compare every Korean text paragraph
         # against the database's full source text before staging a candidate.
+        #
+        # A PDF row whose replay differs still fails the WHOLE packet: the
+        # packet's count invariants (inventory == source_original_count ==
+        # len(records)) admit no per-row hold, and a dropped row must never be
+        # staged. Only the reason code names the PDF lane for the operator.
+        failed = "korea_original_hwpx_replay_failed"
         try:
             raw = dict(row, metadata=json.loads(row["metadata_json"]))
+            if type(raw["metadata"]) is dict and \
+                    raw["metadata"].get("body_scope") == PDF_SCOPE:
+                failed = "korea_original_pdf_replay_failed"
             proof = source_compare(raw, path / "state")
         except (ValueError, OSError, UnicodeError):
-            raise IntakeHold("korea_original_hwpx_replay_failed") from None
-        need(proof["machine_fidelity"] == "PASS",
-             "korea_original_hwpx_replay_failed")
+            raise IntakeHold(failed) from None
+        need(proof["machine_fidelity"] == "PASS", failed)
         normalized.append(_normalized(row))
     need(len(normalized) == before["original_count"],
          "shadow_inventory_count_mismatch")

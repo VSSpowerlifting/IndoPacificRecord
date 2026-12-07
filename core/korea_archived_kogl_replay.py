@@ -159,6 +159,9 @@ class KoreaArchivedMarkAdapter:
         self._identity = identity
         self._version = row["candidate_version_sha256"]
         self._commit = packet["source_git_commit"]
+        # "pdf" only for an MND PDF-only release (founder decision 2); kept
+        # off the strict source dict, which standing_source_rights validates.
+        self.original_document_format = row.get("original_document_format", "hwpx")
         self.source = {
             "desk": "korea", "source_family": "kr_policy_mnd_releases",
             "source_identity": identity,

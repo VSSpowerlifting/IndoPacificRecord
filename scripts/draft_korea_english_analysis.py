@@ -20,7 +20,7 @@ from core.korea_release_footer import split_contact_block
 from core.korea_english_publication import (
     SCHEMA, KoreaEnglishHold, digest, public_registry, verify_review,
 )
-from core.korea_published_originals import read_release_index
+from core.korea_published_originals import is_pdf_derived, read_release_index
 
 ROOT = Path(__file__).resolve().parents[1]
 MODEL = "claude-sonnet-4-6"
@@ -415,6 +415,9 @@ def resolve_quote_selections(notes, catalog):
 
 
 def draft(source, *, client):
+    # Founder decision 2: an original extracted from an MND PDF-only release
+    # is published as text only and is never sent to an external model.
+    need(not is_pdf_derived(source), "korea_pdf_derived_original_excluded_from_model")
     original, body, footer, _ = model_input(source)
     numbered = [{
         "index": i, "original_sha256": digest(s.encode("utf-8")), "text_ko": s
@@ -587,6 +590,8 @@ def main(argv=None):
         records = [r for r in read_release_index()
                    if r["source_identity"] == args.source_identity]
         need(len(records) == 1, "korea_model_source_must_already_be_published")
+        need(not is_pdf_derived(records[0]),
+             "korea_pdf_derived_original_excluded_from_model")
         need(bool(os.environ.get("ANTHROPIC_API_KEY")),
              "korea_model_api_key_unavailable")
         import anthropic

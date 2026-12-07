@@ -77,6 +77,36 @@ def read_policy(path=POLICY):
     return value
 
 
+PDF_TEXT_RULE = "ipr-korean-pdf-text/1"
+
+
+def _authenticate_pdf_candidate(candidate, ident, date_string):
+    """Exactly authenticate an MND PDF-only candidate before skipping it.
+
+    Mirrors stage_korea_production_candidates._normalized for PDF rows: the
+    version binds the archived PDF hash, its format and extraction rule.
+    """
+    need(candidate.get("original_document_format") == "pdf"
+         and candidate.get("pdf_text_rule") == PDF_TEXT_RULE,
+         "original_capture_provenance_missing")
+    pins = ("candidate_version_sha256", "original_title_sha256",
+            "original_text_sha256", "publisher_html_sha256",
+            "original_pdf_sha256")
+    need(all(type(candidate.get(k)) is str and SHA.fullmatch(candidate[k])
+             for k in pins), "original_capture_provenance_missing")
+    v = hashlib.sha256(canon({
+        "source_identity": ident, "source_url": PREFIX + ident[13:],
+        "published_date": date_string,
+        "original_text_sha256": candidate["original_text_sha256"],
+        "publisher_html_sha256": candidate["publisher_html_sha256"],
+        "original_document_format": "pdf",
+        "original_pdf_sha256": candidate["original_pdf_sha256"],
+        "pdf_text_rule": PDF_TEXT_RULE,
+    })).hexdigest()
+    need(candidate["candidate_version_sha256"] == v,
+         "candidate_version_cannot_be_authenticated")
+
+
 def validate(packet, policy):
     need(type(packet) is dict and type(policy) is dict,
          "invalid_verified_packet")
@@ -139,6 +169,15 @@ def validate(packet, policy):
              and candidate.get("original_title_included") is False
              and candidate.get("original_media_included") is False,
              "korea_source_or_rights_scope_changed")
+        if "original_hwpx_sha256" not in candidate:
+            # Founder decision 2: an MND PDF-only release. Its version is
+            # authenticated exactly, then it is left out of this official-link
+            # table (whose column is an HWPX pin); it is not a held exception.
+            _authenticate_pdf_candidate(candidate, ident, date_string)
+            need((candidate.get("editorial_exception") is not None)
+                 == (ident in policy["documented_exception_holds"]),
+                 "editorial_exception_scope_changed")
+            continue
         pins = ("candidate_version_sha256", "original_title_sha256",
                 "original_text_sha256", "publisher_html_sha256",
                 "original_hwpx_sha256")
@@ -180,6 +219,11 @@ def admit(conn: sqlite3.Connection, packet, policy, *, as_of_utc):
          and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", as_of_utc),
          "untrusted_admission_clock")
     rows = validate(packet, policy)
+    # A PDF-only row with an editorial exception is an exception hold first;
+    # only the remaining PDF-only rows are "authenticated but not linked".
+    pdf_only = sum("original_hwpx_sha256" not in r
+                   and r.get("editorial_exception") is None
+                   for r in packet["records"])
     columns = {r[1] for r in conn.execute("PRAGMA table_info(%s)" % TABLE)}
     need("candidate_version_sha256" in columns
          and "public_scope" in columns
@@ -225,7 +269,11 @@ def admit(conn: sqlite3.Connection, packet, policy, *, as_of_utc):
         "source_git_commit": packet["source_git_commit"],
         "new_official_links_admitted": added,
         "unchanged_official_links": unchanged,
-        "explicit_exception_held": len(packet["records"]) - len(rows),
+        # MND PDF-only originals (founder decision 2) are authenticated but
+        # not official-link rows; they are counted apart from exceptions, and
+        # explicit + pdf_only + admitted rows always equal the packet size.
+        "explicit_exception_held": len(packet["records"]) - len(rows) - pdf_only,
+        "pdf_only_originals_not_linked": pdf_only,
         "source_bodies_copied": False, "titles_or_media_copied": False,
         "analysis_or_model_performed": False,
     }

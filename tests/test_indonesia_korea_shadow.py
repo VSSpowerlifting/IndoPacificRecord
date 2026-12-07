@@ -26,6 +26,7 @@ from scraper.sources.id_kemhan import KemhanAdapter, LISTING as ID_LISTING, arti
 from scraper.sources.kr_policy_briefing import KoreaPolicyAdapter, LISTING as KR_LISTING, article_url as kr_url, hwpx_text
 from scraper.sources.kr_policy_briefing import MULTIPLE_HWPX_ATTACHMENTS, MultipleHwpxAttachments
 from scraper.sources.kr_policy_briefing import NO_HWPX_ATTACHMENT, NoHwpxAttachment
+from scraper.sources.kr_policy_briefing import PDF_ORIGINAL_TEXT_HELD
 from scripts import shadow_collect_desk as runner
 from scripts import review_desk_shadow as reviewer
 from scripts import watch_korea_shadow_slots as watch
@@ -1360,7 +1361,8 @@ class Runner(Case):
         self.assertEqual(entry["attachment_hold_items"][0]["source_identity"], "korea-policy:1")
         self.assertEqual(entry["error_detail"], "only held releases remained; no corpus write")
         self.assertEqual(runner.ATTACHMENT_HOLD_REASONS,
-                         frozenset((MULTIPLE_HWPX_ATTACHMENTS, NO_HWPX_ATTACHMENT)))
+                         frozenset((MULTIPLE_HWPX_ATTACHMENTS, NO_HWPX_ATTACHMENT,
+                                    PDF_ORIGINAL_TEXT_HELD)))
 
     # --- No published HWPX attachment (observed: newsId=156791056, 156791221) ---
 
