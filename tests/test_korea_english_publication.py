@@ -82,6 +82,7 @@ def model_source_ids(analysis):
             "P%02dQ001" % n for n in claim["source_indices"]
         ]
         del claim["source_quotes_ko"]
+        del claim["source_indices"]
     return shape
 
 
@@ -331,22 +332,75 @@ class ReviewTests(unittest.TestCase):
             with self.assertRaisesRegex(
                     KoreaEnglishHold, "^korea_machine_quote_selection_invalid$"):
                 draft.draft(make_source(), client=object())
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 3)
 
-    def test_cross_paragraph_quote_id_stops_without_repair(self):
+    def test_unknown_quote_id_holds_after_one_fixed_retry(self):
         shape = make_review()
         invalid = model_source_ids(shape["analysis"])
-        invalid["claims"][0]["source_quote_ids"] = ["P02Q001"]
+        invalid["claims"][0]["source_quote_ids"] = ["P09Q009"]
         calls = []
         def fake(client, *, system, prompt, max_tokens=6500):
-            calls.append(True)
+            calls.append(prompt)
             return (model_translations(shape["translations"])
                     if len(calls) == 1 else invalid)
         with patch.object(draft, "response_json", side_effect=fake):
             with self.assertRaisesRegex(
                     KoreaEnglishHold, "^korea_machine_quote_selection_invalid$"):
                 draft.draft(make_source(), client=object())
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(calls[2], draft.ANALYSIS_RETRY_HOLDS[
+            "korea_machine_quote_selection_invalid"] + calls[1])
+        self.assertLessEqual(len(calls) - 1, draft.ANALYSIS_ATTEMPTS)
+
+    def test_echoed_source_indices_are_ignored_even_when_mismatched(self):
+        shape = model_source_ids(make_review()["analysis"])
+        shape["claims"][0]["source_indices"] = [2]  # disagrees with P01Q001
+        shape["claims"][1]["source_indices"] = "garbage"
+        catalog = draft.source_quote_catalog(original_paragraphs(TEXT))
+        converted = draft.resolve_quote_selections(shape, catalog)
+        self.assertEqual(converted["claims"][0]["source_indices"], [1])
+        self.assertEqual(converted["claims"][1]["source_indices"], [2])
+
+    def test_index_is_derived_from_the_chosen_id(self):
+        shape = model_source_ids(make_review()["analysis"])
+        shape["claims"][0]["source_quote_ids"] = ["P02Q001"]
+        catalog = draft.source_quote_catalog(original_paragraphs(TEXT))
+        claim = draft.resolve_quote_selections(shape, catalog)["claims"][0]
+        self.assertEqual(claim["source_indices"], [2])
+        self.assertEqual(claim["source_quotes_ko"],
+                         [catalog["P02Q001"]["text_ko"]])
+
+    def heading_replies(self, bad_count):
+        shape = make_review()
+        good = model_source_ids(shape["analysis"])
+        bad = json.loads(json.dumps(good))
+        bad["heading_en"] = "x" * 181
+        calls = []
+        def fake(client, *, system, prompt, max_tokens=6500):
+            calls.append(prompt)
+            if len(calls) == 1:
+                return model_translations(shape["translations"])
+            return bad if len(calls) - 1 <= bad_count else good
+        return calls, fake
+
+    def test_long_heading_gets_one_fixed_retry(self):
+        calls, fake = self.heading_replies(1)
+        with patch.object(draft, "response_json", side_effect=fake):
+            _, receipt = draft.draft(make_source(), client=object())
+        self.assertTrue(receipt["machine_only"])
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(calls[2], draft.ANALYSIS_RETRY_HOLDS[
+            "korea_english_analysis_heading_invalid"] + calls[1])
+        self.assertIn("at most 180 characters", calls[2])
+
+    def test_long_heading_twice_holds_within_attempt_bound(self):
+        calls, fake = self.heading_replies(5)
+        with patch.object(draft, "response_json", side_effect=fake):
+            with self.assertRaisesRegex(
+                    KoreaEnglishHold, "^korea_english_analysis_heading_invalid$"):
+                draft.draft(make_source(), client=object())
+        self.assertEqual(len(calls), 3)
+        self.assertLessEqual(len(calls) - 1, draft.ANALYSIS_ATTEMPTS)
 
     def test_model_cannot_inject_korean_quote_body_or_extra_fields(self):
         shape = model_source_ids(make_review()["analysis"])
@@ -381,7 +435,6 @@ class ReviewTests(unittest.TestCase):
 
     def test_reordered_selection_is_sorted_with_each_quote_kept_on_its_index(self):
         shape = model_source_ids(make_review()["analysis"])
-        shape["claims"][0]["source_indices"] = [2, 1]
         shape["claims"][0]["source_quote_ids"] = ["P02Q001", "P01Q001"]
         catalog = draft.source_quote_catalog(original_paragraphs(TEXT))
         converted = draft.resolve_quote_selections(shape, catalog)
@@ -397,7 +450,6 @@ class ReviewTests(unittest.TestCase):
 
     def test_exact_repeated_citation_pair_is_dropped_not_its_text(self):
         shape = model_source_ids(make_review()["analysis"])
-        shape["claims"][0]["source_indices"] = [1, 1]
         shape["claims"][0]["source_quote_ids"] = ["P01Q001", "P01Q001"]
         catalog = draft.source_quote_catalog(original_paragraphs(TEXT))
         claim = draft.resolve_quote_selections(shape, catalog)["claims"][0]
@@ -417,7 +469,6 @@ class ReviewTests(unittest.TestCase):
     def test_one_index_with_two_different_quotes_is_ambiguous_hold(self):
         _, catalog = self.long_text_catalog()
         shape = model_source_ids(make_review()["analysis"])
-        shape["claims"][0]["source_indices"] = [1, 1]
         shape["claims"][0]["source_quote_ids"] = ["P01Q001", "P01Q002"]
         with self.assertRaisesRegex(
                 KoreaEnglishHold, "^korea_machine_claim_indices_ambiguous$"):
@@ -434,7 +485,6 @@ class ReviewTests(unittest.TestCase):
             for i, s in enumerate(ko, 1)]
         good = model_source_ids(make_review()["analysis"])
         ambiguous = json.loads(json.dumps(good))
-        ambiguous["claims"][0]["source_indices"] = [1, 1]
         ambiguous["claims"][0]["source_quote_ids"] = ["P01Q001", "P01Q002"]
         calls = []
         def fake(client, *, system, prompt, max_tokens=6500):
