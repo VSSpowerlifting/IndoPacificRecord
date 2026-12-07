@@ -1,5 +1,20 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-07 — Owner direction: simplify the Brief editorial workflow
+
+The founder directed removal of LinkedIn-specific editorial deliverables and
+simplification of redundant procedure. Research, drafting, editorial handoff,
+source-to-claim reconciliation, rights-checked presentation, exact-version human
+approval, publication and independent live readback remain the core workflow.
+Social distribution is optional and outside editorial completion; do not produce
+or require LinkedIn captions, companion files, caption review, or corresponding
+validator warnings. Remove tracked caption deliverables; Git history retains
+prior versions. Historical approval evidence, contributor identity/profile links,
+general article-sharing metadata, source records and required receipts remain
+unchanged. Record release status in the existing issue/PR rather than a parallel
+status diary. Keep the current source and approval safeguards. The expected
+validator baseline is seven warnings instead of ten, subject to actual CI.
+
 ## 2026-12-07 — Engineering: Korea MND HWPX attachment cap raised to 5,000,000 bytes
 
 Internal technical limit, under the standing engineering authority in

@@ -263,7 +263,7 @@ Stop at the assigned phase; no implicit production authorization.
   robots restrictions. Private custody does not itself grant model/public reuse.
 - Never hand-edit generated `output/` or canonical edition sidecars. The
   production renderer is `site/render.py`; deployment validator is
-  `scripts/validate_output.py`, with 10 governed warnings at this baseline.
+  `scripts/validate_output.py`, with the governed warning baseline documented in `docs/ARCHITECTURE_AND_PUBLISHING.md`.
 - The standing engineering authority above states what an agent may merge,
   release, spend and activate. Do not infer anything beyond it. Reuse authority
   already given; do not ask again.

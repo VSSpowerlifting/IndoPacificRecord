@@ -247,12 +247,11 @@ filenames = week_ending; 6-day week span (pilot exempt); issue numbers
 unique + chronological; counts consistent; body text sufficient to
 re-render; trail entries carry title/url/source; index + archive + terms
 link every edition; feed well-formed. Warnings (do not "fix" by invention —
-see PRODUCT_AND_EDITORIAL_DOCTRINE §4): missing LinkedIn files (eds. 1–3),
-undated early trail entries, cadence notes. Baseline: **passes with 10
-governed warnings** (verified 2026-09-02) — three no-date source-trail
-warnings, two `n_significant` warnings with no marked trail entry, one pilot
-week-span warning, three missing LinkedIn files for editions 1–3, and one
-cadence gap (2026-07-18 → 2026-08-01). Any new warning must be investigated and recorded in the actual issue/PR and governed validation evidence, and none is ever cleared by invention.
+see PRODUCT_AND_EDITORIAL_DOCTRINE §4): undated early trail entries,
+cadence notes and other governed historical gaps. Expected baseline after the
+2026-12-07 editorial simplification: **7 governed warnings** — three no-date
+source-trail warnings, two `n_significant` warnings with no marked trail entry,
+one pilot week-span warning, and one cadence gap (2026-07-18 → 2026-08-01). Any new warning must be investigated and recorded in the actual issue/PR and governed validation evidence, and none is ever cleared by invention.
 
 ## 7. Editorial production flow
 
@@ -319,7 +318,7 @@ It does not amend canonical manuscript approvals or the native Sunday anatomy.
    The validator refuses draft/stale native routes, missing approved pages,
    mismatched title/number, missing canonical, catalog/feed/sitemap entries,
    and a native feed without approved sources. Its historical baseline remains
-   10 governed warnings.
+   7 governed warnings (expected; verify on the actual render).
 7. Prepare source/docs/generated-output commits separately (§5), then use the
    existing PR checks and deployment path (§4) within recorded authorization.
    A PR or successful workflow is not evidence of publication. Fetch the actual

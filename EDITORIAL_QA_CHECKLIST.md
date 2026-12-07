@@ -39,8 +39,8 @@ prose remain human-controlled.
       chronological, n_significant ≤ n_articles, trail ≤ n_articles, trail
       entries carry title/url/source, body text present, index + archive
       link the edition, no unrendered Jinja.
-- [ ] Review new **warnings**, not just errors: missing LinkedIn file,
-      undated trail entries, trail dates outside the week, cadence gap,
+- [ ] Review new **warnings**, not just errors: undated trail entries,
+      trail dates outside the week, cadence gap,
       n_significant with no significant trail entry.
 - [ ] `scripts/author_brief.py check <brief.json>` exits 0: collection
       recorded; two or more live desks, or an approved single-desk exception;
@@ -95,11 +95,11 @@ prose remain human-controlled.
       catalogue card, with the correct credit and event/context caption.
       This applies to every Brief, including historical issues. A text-led or
       Editorial-plate fallback is an unresolved cover gap, not completion.
-- [ ] LinkedIn .txt written, ends with the standing corrections invitation,
-      and its source URLs match the edition's trail (no extras, no inventions).
 - [ ] Local preview of post + index + archive at desktop and ~375px.
 
 ## After publish
 
-- [ ] Update PROJECT_STATE.md (edition count, any new gap or irregularity —
-      recorded, not explained away).
+- [ ] Verify the live article, cover, catalogue and source links independently.
+      Record the release result and any remaining gaps in the existing issue/PR.
+      The editorial workflow ends here; optional communications are separate.
+      Keep required review receipts; do not duplicate them in a status diary.

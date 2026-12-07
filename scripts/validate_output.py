@@ -17,7 +17,7 @@ Checks (each failure is fatal unless noted):
      matching HTML (and vice versa), consistent dates/issue numbers/source
      counts, body text sufficient to re-render, and a source trail whose
      entries carry title/url/source/date. Index and archive must link every
-     edition. Missing LinkedIn .txt and cadence gaps are warnings.
+     edition. Cadence gaps are warnings.
   8. Every analyzed article in pla_watch.db has a rendered page (orphaned
      pages are a warning). Only runs against the repo's own output/ when the
      DB is present, so validating a copied tree still works.
@@ -819,14 +819,6 @@ def _validate_pla_watch(output_dir: Path, errors: list, warnings: list) -> None:
                 errors.append(
                     f"the-pla-watch/terms.html: no entry for edition "
                     f"{sc.get('date')}")
-
-    # LinkedIn companion files (repo-side, non-fatal: historical gaps exist)
-    linkedin_dir = output_dir.parent / "the-pla-watch" / "linkedin"
-    if linkedin_dir.is_dir():
-        for sc in sidecars:
-            d = sc.get("date", "")
-            if d and not (linkedin_dir / f"{d}.txt").is_file():
-                warnings.append(f"LinkedIn file missing for edition {d}")
 
     # Cadence: weekly editions should be 7 days apart (report, don't block)
     dates = sorted(d for d, _ in numbered if d)
