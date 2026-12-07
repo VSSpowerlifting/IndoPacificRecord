@@ -25,6 +25,7 @@ USCC = "us_uscc_press_en"
 JCG_V5 = "jp-jcg-relevance-v1+jp-jcg-analysis-v5"
 JCG_V4 = "jp-jcg-relevance-v1+jp-jcg-analysis-v4"
 USCC_V4 = "us-uscc-relevance-v1+us-uscc-analysis-v4"
+USCC_V5 = "us-uscc-relevance-v1+us-uscc-analysis-v5"
 USCC_V3 = "us-uscc-relevance-v1+us-uscc-analysis-v3"
 
 # A JCG-shaped release: an exercise dated by a weekday range across two
@@ -142,13 +143,13 @@ class NewVersionsAreEmitted(unittest.TestCase):
         self.assertEqual(SOURCES[JCG].prompt_versions, admissible)
         self.assertEqual(d.allowed_prompt_versions(JCG), admissible)
 
-    def test_uscc_v4_is_emitted_and_v1_to_v3_stay_admissible(self):
-        self.assertEqual(uscc_prompts.CLAIMS_VERSION, USCC_V4)
-        self.assertEqual(uscc_prompts.CLAIMS_ANALYSIS_VERSION, "us-uscc-analysis-v4")
+    def test_uscc_v5_is_emitted_and_v1_to_v4_stay_admissible(self):
+        self.assertEqual(uscc_prompts.CLAIMS_VERSION, USCC_V5)
+        self.assertEqual(uscc_prompts.CLAIMS_ANALYSIS_VERSION, "us-uscc-analysis-v5")
         self.assertIs(profile_for_source(USCC).build_analysis_messages,
                       uscc_prompts.claims_analysis_messages)
-        self.assertEqual(d.emitted_prompt_version(USCC), USCC_V4)
-        admissible = tuple("us-uscc-relevance-v1+us-uscc-analysis-v%d" % n for n in (4, 3, 2, 1))
+        self.assertEqual(d.emitted_prompt_version(USCC), USCC_V5)
+        admissible = tuple("us-uscc-relevance-v1+us-uscc-analysis-v%d" % n for n in (5, 4, 3, 2, 1))
         self.assertEqual(SOURCES[USCC].prompt_versions, admissible)
         self.assertEqual(d.allowed_prompt_versions(USCC), admissible)
 
@@ -164,8 +165,8 @@ class NewVersionsAreEmitted(unittest.TestCase):
 
     def test_requested_count_stays_within_what_parse_claims_accepts(self):
         for module in (jcg_prompts, uscc_prompts):
-            low, high = (int(n) for n in module.CLAIMS_COUNT.split(" or "))
-            self.assertTrue(2 <= low < high <= cg.MAX_CANDIDATES)
+            nums = [int(n) for n in module.CLAIMS_COUNT.replace("exactly ", "").split(" or ")]
+            self.assertTrue(2 <= min(nums) <= max(nums) <= cg.MAX_CANDIDATES)
 
 
 class PromptText(unittest.TestCase):
@@ -193,9 +194,18 @@ class PromptText(unittest.TestCase):
         self.assertNotIn("MINDEF", text)
         self.assertTrue(text.endswith("}"))
 
-    def test_uscc_v4_asks_for_three_or_four_and_keeps_the_uscc_rules(self):
+    def test_uscc_v5_asks_for_four_and_keeps_the_uscc_rules(self):
         text = uscc_prompts.claims_analysis_messages("Synthetic", USCC_BODY)[0]["content"]
-        self.assertIn("Propose 3 or 4 candidate claims, best first.", text)
+        self.assertIn("Propose exactly 4 candidate claims, best first.", text)
+        for rule in ("at least one candidate for each narrative passage",
+                     "different action span",
+                     "Never reproduce a list of participants",
+                     "at most two people, with their titles",
+                     "the USCC delegation",
+                     "25 words or fewer",
+                     "Paraphrase rather than copy",
+                     "Write USCC instead of that name"):
+            self.assertIn(rule, text)
         self.assertNotIn("between 2 and", text)
         for rule in self.SHARED + (
                 "exact abbreviation USCC", "Never write a possessive",
@@ -225,7 +235,7 @@ class PromptBytesArePinned(unittest.TestCase):
     PINNED = {
         "sg-v10": (sg_prompts, "b80e01ead266abb4f165ebed782039aeff0b13b1b479dcf91c24ea0c677b5bb3"),
         "jcg-v5": (jcg_prompts, "7441a123eb040a3462a94d3651a01e0e01b5855f09a67553f0205c1cf922d361"),
-        "uscc-v4": (uscc_prompts, "e37d6b888e5172b678d0fc173b1b7bdc971e630aaddf4ff5923d5655bd68d4ce"),
+        "uscc-v5": (uscc_prompts, "514a5013148b245a551c196e0e33f1850185a4e6b2468982a74e328f4dd079d9"),
     }
     DEFAULT = "03d138104fd13489363a8b91c850b165fa2fed17cf65a11baa85febc003b7043"
 
@@ -297,12 +307,49 @@ class UsccVerifierUnchanged(unittest.TestCase):
         copied = meet("The USCC said the delegation will meet fixture officials and business "
                       "leaders in Sample City and Example Town.")
         rd = cg.select(rec, reading([departs(), copied, meet(), traveling()], family=USCC,
-                                    version=USCC_V4, categories=("commission_activity",)))
+                                    version=USCC_V5, categories=("commission_activity",)))
         self.assertEqual([f["sentence"] for f in rd["facts"]],
                          [meet()["sentence"], traveling()["sentence"]])
         self.assertRegex(cg.claims_quality(rec, rd), r"^[0-9a-f]{64}$")
         out = {"summary": rd["summary_english"], "model_flagged": False, "flag_reason": None}
         self.assertIsNone(d.source_for(USCC).output_hold(out))
+
+
+class UsccV4ReturnsShapeStillHolds(unittest.TestCase):
+    """The stored v4 C1 shape: a copied run that is mostly delegation members."""
+    BODY = ("Members of the synthetic fixture delegation include Alpha Example, Chair, "
+            "Beta Sample, Vice Chair, Gamma Fixture, Commissioner, and Delta Sample, "
+            "Commissioner, who returned from Sample City.\n\n"
+            "The delegation met fixture officials in Sample City.")
+
+    def rec(self):
+        return {"source_family": USCC, "source_identity": "synthetic-uscc-v4-returns",
+                "title": "Synthetic", "body": self.BODY, "content_sha256": "6" * 64,
+                "publisher_posted_date": "2026-11-03"}
+
+    def copied(self):
+        p = pid("Members of the synthetic", self.BODY)
+        run = ("include Alpha Example, Chair, Beta Sample, Vice Chair, Gamma Fixture, "
+               "Commissioner, and Delta Sample, Commissioner, who returned")
+        return claim("The USCC said members of the delegation " + run + " from Sample City.",
+                     "completed", "Members of the synthetic fixture delegation", "returned", p,
+                     place=[span("Sample City", p)])
+
+    def good(self):
+        p = pid("The delegation met", self.BODY)
+        return claim("The USCC said the delegation met several fixture officials while in Sample City.",
+                     "completed", "The delegation", "met fixture officials", p,
+                     place=[span("Sample City", p)])
+
+    def test_the_copied_member_list_still_holds_the_same_code(self):
+        self.assertEqual(hold_code(self.copied(), self.rec()), "daily_original_excerpt_prohibited")
+        self.assertIsNone(hold_code(self.good(), self.rec()))
+
+    def test_two_claims_with_one_failing_is_still_insufficient(self):
+        with self.assertRaises(d.IntakeHold) as ctx:
+            cg.select(self.rec(), reading([self.copied(), self.good()], family=USCC,
+                                          version=USCC_V5, categories=("commission_activity",)))
+        self.assertEqual(str(ctx.exception), "daily_insufficient_passing_claims")
 
 
 class PausedRecordsUnderTheAttemptPolicy(unittest.TestCase):

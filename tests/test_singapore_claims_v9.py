@@ -125,9 +125,10 @@ class SharedContractUnchanged(unittest.TestCase):
     # Singapore v9 prompt's) are pinned in tests/test_jcg_uscc_claims_checklist.py.
 
     def test_jcg_and_uscc_now_ask_for_three_or_four(self):
-        for module in (japan_jcg_prompts, uscc_daily_prompts):
+        # USCC moved on to exactly four in us-uscc-analysis-v5.
+        for module, count in ((japan_jcg_prompts, "3 or 4"), (uscc_daily_prompts, "exactly 4")):
             text = module.claims_analysis_messages("Synthetic", "It held a drill.")[0]["content"]
-            self.assertIn("Propose 3 or 4 candidate claims, best first.", text)
+            self.assertIn("Propose %s candidate claims, best first." % count, text)
 
     def test_default_count_is_the_original_range(self):
         text = cg.claims_instructions("X", "'X said'", ("military_diplomacy",))

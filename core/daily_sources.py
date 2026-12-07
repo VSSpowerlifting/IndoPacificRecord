@@ -683,12 +683,15 @@ SOURCES: Dict[str, DailySource] = {s.family: s for s in (
         language="en", label="USCC",
         publisher="U.S.-China Economic and Security Review Commission",
         public_issuer="U.S.-China Economic and Security Review Commission",
-        # v4 is what the processor now emits: the v3 claim contract
+        # v5 is what the processor now emits (v4 plus a four-candidate,
+        # no-participant-list, paraphrase prompt; same verifier).
+        # v4 was the version emitted before it: the v3 claim contract
         # (candidate claims verified by processing.claim_grounding, no flag
         # field) with 3-4 candidates and a rule checklist. v3, v2 (sentence
         # openers, no possessives) and v1 stay admissible for any output
         # signed before each switch (none passed factual QA).
-        prompt_versions=("us-uscc-relevance-v1+us-uscc-analysis-v4",
+        prompt_versions=("us-uscc-relevance-v1+us-uscc-analysis-v5",
+                         "us-uscc-relevance-v1+us-uscc-analysis-v4",
                          "us-uscc-relevance-v1+us-uscc-analysis-v3",
                          "us-uscc-relevance-v1+us-uscc-analysis-v2",
                          "us-uscc-relevance-v1+us-uscc-analysis-v1"),
