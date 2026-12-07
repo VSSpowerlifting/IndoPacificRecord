@@ -13,10 +13,13 @@ import json
 import re
 import subprocess
 
+from core import korea_published_originals as published
+
 REGISTER = "ipr-korea-public-original-text-index/1"
 ID = re.compile(r"korea-policy:([0-9]{9})\Z")
 HASH = re.compile(r"[0-9a-f]{64}\Z")
-MAX_ROWS = 50
+# No cumulative original-text ceiling (founder's 7 December 2026 decision):
+# the roster is bounded only by the shared registry file format.
 
 
 class NoopHold(ValueError):
@@ -95,7 +98,7 @@ def verify_parity():
         raise NoopHold("korea_noop_registry_invalid") from None
     need(type(registry) is dict and set(registry) == {"schema", "records"}
          and registry["schema"] == REGISTER and type(registry["records"]) is list
-         and 1 <= len(registry["records"]) <= MAX_ROWS,
+         and 1 <= len(registry["records"]) <= published.INDEX_MAX_RECORDS,
          "korea_noop_registry_invalid")
     ids = set()
     expected_main = set()

@@ -22,9 +22,10 @@ from pathlib import Path
 
 from core.korea_archived_kogl_replay import KoreaArchivedMarkAdapter, MarkHold
 from core.korea_current_policy_replay import CurrentKoreaPolicyReplay, PolicyHold
+from core import korea_published_originals as registry
 from core.korea_published_originals import (
-    FIELDS, INDEX, INDEX_MAX_BYTES, INDEX_MAX_RECORDS, ORIGINAL_DIR, SCHEMA,
-    TEXT_MAX_BYTES, TEXT_MIN_BYTES, PublishedKoreaHold, read_release_index)
+    FIELDS, INDEX, ORIGINAL_DIR, TEXT_MAX_BYTES, TEXT_MIN_BYTES,
+    PublishedKoreaHold, index_fits, index_payload, read_release_index)
 from core.korea_public_bibliography import load_public_korea_links
 from core.korea_additional_public_links import load_additional_korea_official_links
 from core.korea_text_only_exception_replay import KoreaTextOnlyExceptionReplay, ExceptionHold
@@ -62,17 +63,6 @@ def digest(value):
 def canonical(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True,
                       separators=(",", ":"), allow_nan=False).encode("utf-8")
-
-
-def index_payload(rows):
-    """Exact bytes the registry would hold for these rows."""
-    return canonical({"schema": SCHEMA, "records": rows}) + b"\n"
-
-
-def index_fits(rows):
-    """True when read_release_index() would accept an index of these rows."""
-    return (len(rows) <= INDEX_MAX_RECORDS
-            and len(index_payload(rows)) <= INDEX_MAX_BYTES)
 
 
 def baseline():
@@ -257,8 +247,8 @@ def admit_eligible(checkout, *, index=INDEX, original_dir=ORIGINAL_DIR, context,
         return {"schema": RECEIPT, "status": CAPACITY_HOLD,
                 "new_original_texts": 0, "held_candidates": len(held),
                 "index_capacity_waiting": capacity_waiting,
-                "index_max_bytes": INDEX_MAX_BYTES,
-                "index_max_records": INDEX_MAX_RECORDS,
+                "index_max_bytes": registry.INDEX_MAX_BYTES,
+                "index_max_records": registry.INDEX_MAX_RECORDS,
                 "historical_baseline_excluded": len(historical),
                 "production_db_changed": False}
     if not added:

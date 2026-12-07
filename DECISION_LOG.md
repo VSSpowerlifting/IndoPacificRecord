@@ -21,10 +21,17 @@ is in the same PR as this entry.
 - **Index and page-size limits must not become another permanent corpus
   ceiling;** when growth requires it, the existing Archive and pagination
   mechanisms are used, and no unnecessary redesign is undertaken now.
-  *Implementation (this PR):* the
-  registry-format bounds that `core/korea_published_originals.read_release_index`
-  already enforces (250,000 bytes, 1,000 records) are now checked before any
-  write. If the next admission would breach them, the run admits nothing
+  *Implementation (this PR):* the same historical 50 also capped the
+  owner-dispatched release path (`scripts/admit_korea_original_text.py`,
+  `korea_public_original_roster_full`, and
+  `scripts/verify_korea_original_publication.py`, `MAX_LIVE_ORIGINALS = 50`)
+  and the standing workflow's no-op parity witness
+  (`scripts/verify_korea_standing_noop_parity.py`, `MAX_ROWS = 50`); all
+  three are removed too. Every writer and the owner-release verifier now share
+  one bound, `core/korea_published_originals.index_fits`: the
+  registry-format limits that `read_release_index` already enforces
+  (250,000 bytes, 1,000 records), checked before any write. If the next
+  standing admission would breach them, the run admits nothing
   more and writes nothing beyond what fits; the receipt reports
   `index_capacity_waiting` and the run log carries a warning annotation. When
   nothing fits, the status is `KOREA_ORIGINAL_INDEX_CAPACITY_HOLD` and the

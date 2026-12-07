@@ -24,9 +24,12 @@ URL_PREFIX = "https://www.korea.kr/briefing/pressReleaseView.do?newsId="
 ARTICLE = re.compile(r"korea-policy:([0-9]{9})\Z")
 HEX = re.compile(r"[0-9a-f]{64}\Z")
 GIT = re.compile(r"[0-9a-f]{40}\Z")
-# Reader-side registry bounds. The standing writer checks a proposed index
-# against these same values before it writes anything, so they are file-format
-# safety bounds, not a publication ceiling.
+# Reader-side registry bounds. Both writers (the standing writer and the
+# owner-dispatched release) use these same values through index_fits() before
+# anything is written, and the owner-release verifier and no-op parity witness
+# bound the registered count by INDEX_MAX_RECORDS, so they are
+# file-format safety bounds, not a publication ceiling (founder's 7 December
+# 2026 decision).
 INDEX_MAX_BYTES = 250_000
 INDEX_MAX_RECORDS = 1000
 TEXT_MIN_BYTES = 80
@@ -36,6 +39,23 @@ FIELDS = frozenset((
     "source_git_commit", "original_text_sha256", "policy_sha256",
     "source_html_sha256", "release_decision_sha256", "released_at_utc",
 ))
+
+
+def index_payload(rows):
+    """Exact canonical bytes the registry file would hold for these rows."""
+    return json.dumps({"schema": SCHEMA, "records": rows}, ensure_ascii=False,
+                      sort_keys=True, separators=(",", ":"),
+                      allow_nan=False).encode("utf-8") + b"\n"
+
+
+def index_fits(rows):
+    """True when read_release_index() would accept an index of these rows.
+
+    The bounds are read at call time, so every writer, the owner-release
+    verifier and the reader share one definition of registry capacity.
+    """
+    return (len(rows) <= INDEX_MAX_RECORDS
+            and len(index_payload(rows)) <= INDEX_MAX_BYTES)
 
 
 class PublishedKoreaHold(ValueError):

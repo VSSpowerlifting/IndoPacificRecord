@@ -596,7 +596,12 @@ What a hold records and does not do:
   not engineering's. That overstated its basis, because the ceiling was a
   rollout restriction, not a rights limit. The only total bound is the
   registry file format that `read_release_index` accepts (250,000 bytes,
-  1,000 records), and it is checked before any write. An admission that would
+  1,000 records), and it is checked before any write through the shared
+  `index_fits`. The owner-dispatched release path
+  (`admit_korea_original_text.py`, `verify_korea_original_publication.py`)
+  and the no-op parity witness (`verify_korea_standing_noop_parity.py`) had
+  their own copies of the 50 limit; they now use the same shared bound. In the
+  standing writer, an admission that would
   breach it stops the run in date order. The receipt then reports
   `index_capacity_waiting` and the log carries a `::warning::` annotation
   (the rows that fit are still committed). If nothing fits, the status is

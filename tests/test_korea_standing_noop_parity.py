@@ -12,10 +12,10 @@ MAIN = "origin/main"
 PAGES = "origin/gh-pages"
 
 
-def fixtures():
+def fixtures(ids=IDS):
     registry = {"schema": sut.REGISTER, "records": [
         {"source_identity": "korea-policy:" + i,
-         "original_text_sha256": "a" * 64} for i in IDS
+         "original_text_sha256": "a" * 64} for i in ids
     ]}
     blobs = {
         (MAIN, "research/korea_published_original_texts.json"):
@@ -24,7 +24,7 @@ def fixtures():
         (PAGES, "korea.html"): b"<html>current desk</html>",
     }
     trees = {MAIN: set(), PAGES: set()}
-    for i in IDS:
+    for i in ids:
         route = "korea-originals/" + i + ".html"
         blobs[(MAIN, "output/" + route)] = ("official-" + i).encode()
         blobs[(PAGES, route)] = ("official-" + i).encode()
@@ -84,6 +84,18 @@ class KoreaStandingNoopParityTests(unittest.TestCase):
         self.trees[MAIN].add("output/korea-originals/777777777.html")
         with self.assertRaisesRegex(sut.NoopHold, "original_roster_not_converged"):
             self.check()
+
+    def test_no_cumulative_ceiling_converged_roster_past_fifty(self):
+        # Founder's 7 December 2026 decision: no 50-original roster limit.
+        self.assertFalse(hasattr(sut, "MAX_ROWS"))
+        ids = tuple(str(156800000 + i) for i in range(60))
+        self.blobs, self.trees = fixtures(ids)
+        result = self.check()
+        self.assertEqual(result["published_originals_verified"], 60)
+        self.assertEqual(result["routes_byte_identical"], 61)
+        with patch.object(sut.published, "INDEX_MAX_RECORDS", 59):
+            with self.assertRaisesRegex(sut.NoopHold, "registry_invalid"):
+                self.check()
 
     def test_invalid_registry_and_duplicates_are_rejected(self):
         key = MAIN, "research/korea_published_original_texts.json"

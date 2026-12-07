@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest.mock import patch
 from contextlib import redirect_stderr, redirect_stdout
 
+from core import korea_published_originals as registry
 from core.korea_published_originals import SCHEMA, read_release_index
 from core.standing_source_rights import StandingLicenseHold, POLICIES
 from scripts import admit_korea_standing_original_texts as sut
@@ -228,7 +229,7 @@ class KoreaStandingAutoTextsTests(unittest.TestCase):
             ident = "korea-policy:%d" % (156800000 + i)
             (self.texts / (ident.split(":")[1] + ".txt")).write_bytes(RAW)
             rows.append(entry(ident))
-        self.index.write_text(json.dumps({"schema": SCHEMA, "records": rows}))
+        self.index.write_bytes(registry.index_payload(rows))
         self.assertEqual(len(self.read()), count)
 
     def add_many(self, count, start=156990100):
@@ -288,7 +289,7 @@ class KoreaStandingAutoTextsTests(unittest.TestCase):
         self.seed_published(50)
         self.add_many(3)
         before = self.snapshot()
-        with patch.object(sut, "INDEX_MAX_RECORDS", 50):
+        with patch.object(registry, "INDEX_MAX_RECORDS", 50):
             result = self.run_admit()
         self.assertEqual(result["status"], sut.CAPACITY_HOLD)
         self.assertEqual(result["new_original_texts"], 0)
@@ -301,7 +302,7 @@ class KoreaStandingAutoTextsTests(unittest.TestCase):
         self.add_many(2)
         before = self.snapshot()
         current = [{k: r[k] for k in sorted(sut.FIELDS)} for r in self.read()]
-        with patch.object(sut, "INDEX_MAX_BYTES", len(sut.index_payload(current)) + 10):
+        with patch.object(registry, "INDEX_MAX_BYTES", len(registry.index_payload(current)) + 10):
             result = self.run_admit()
         self.assertEqual(result["status"], sut.CAPACITY_HOLD)
         self.assertEqual(result["index_capacity_waiting"], 2)
@@ -310,7 +311,7 @@ class KoreaStandingAutoTextsTests(unittest.TestCase):
     def test_index_bound_mid_batch_writes_only_what_fits(self):
         self.seed_published(50)
         idents = self.add_many(3)
-        with patch.object(sut, "INDEX_MAX_RECORDS", 51):
+        with patch.object(registry, "INDEX_MAX_RECORDS", 51):
             result = self.run_admit()
         self.assertEqual(result["status"],
                          "STANDING_LICENSE_TEXT_READY_FOR_KOREA_PUBLIC_RELEASE")
