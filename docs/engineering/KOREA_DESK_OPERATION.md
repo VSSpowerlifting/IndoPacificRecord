@@ -580,7 +580,10 @@ What a hold records and does not do:
   `korea_standing_original_text_production.yml` (21:17 UTC,
   `scripts/admit_korea_standing_original_texts.py`) publishes eligible
   KOGL Type 1 verbatim original text, at most four new per run and fifty in
-  total; it reads `archive/korea-policy-briefing` directly and does not
+  total (once the fifty are published, its receipt reads
+  `KOREA_ORIGINAL_ROSTER_CAP_REACHED` with `roster_cap_waiting`, the number of
+  eligible candidates the ceiling leaves unexamined; raising the ceiling is
+  the owner's decision, not engineering's); it reads `archive/korea-policy-briefing` directly and does not
   consult the run ledger or its health. The held release is absent from both,
   with no public marker.
 
