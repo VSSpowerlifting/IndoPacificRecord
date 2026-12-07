@@ -709,7 +709,13 @@ jobs:
           # update" as the pipeline render. Without the run date it reads the
           # marker, which still names the previous run until the success step.
           PLA_WATCH_DAILY_RUN_DATE: ${{ steps.timecheck.outputs.today_ny }}
+          # A metadata-only dispatch is not a full update: like its render in
+          # "Run pipeline", the re-render must read the persisted marker.
+          VPCP_METADATA_ONLY: ${{ inputs.vpcp_metadata_only }}
         run: |
+          if [ "${VPCP_METADATA_ONLY:-}" = "true" ]; then
+            unset PLA_WATCH_DAILY_RUN_DATE
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add pla_watch.db output/
