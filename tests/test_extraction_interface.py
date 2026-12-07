@@ -12,6 +12,7 @@ No network. No database. No writes.
 from __future__ import annotations
 
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -59,6 +60,43 @@ class TestThisEnablesNothing(unittest.TestCase):
     # writes neither public originals nor production Records. It is not an
     # additional collector or permission to import PDF bodies into Daily.
     PDF_OFFLINE_REPLAY_ALLOWED = {"core/japan_mod_original_replay.py"}
+    #: Founder decision 2 of 7 December 2026 (DECISION_LOG): an eligible MND
+    #: press release published only as a PDF may be kept in private custody and
+    #: its accurately extracted text may stand as the original text. That is one
+    #: source family on one lane, so the allowance is these exact paths, each
+    #: for a stated reason, never a directory or a relaxed assertion.
+    KOREA_MND_PDF_PATHS = {
+        # The private, robots-compliant MND collector: extracts the single
+        # '[국방부 보도자료]' PDF of a release that has no HWPX, into private
+        # custody only. DAPA keeps the PDF path switched off.
+        "scraper/sources/kr_policy_briefing.py",
+        # Re-extracts the SHA-pinned archived PDF and compares it byte for
+        # byte with the custody text before anything is staged.
+        "scripts/audit_korea_source_fidelity.py",
+        # Imports the rule identifier only, to bind staged rows to it.
+        "scripts/stage_korea_production_candidates.py",
+        # Imports the rule identifier only, to check private-reader rows.
+        "scripts/private_country_desk_reader.py",
+    }
+    #: What "reaching the extractor" means: importing the module. A field
+    #: called ``pdf_text_rule`` or a function called ``pdf_text_hold`` carries
+    #: no PDF body, so the guard matches imports, not the bare substring.
+    PDF_IMPORT = re.compile(
+        r"processing\.pdf_text|from\s+processing\s+import\s+[^\n]*\bpdf_text\b"
+        r"|import_module\([^)]*pdf_text")
+
+    def imports_pdf_text(self, text):
+        return bool(self.PDF_IMPORT.search(text))
+
+    def test_the_import_matcher_sees_every_import_form(self):
+        for text in ("from processing.pdf_text import extract_korean_pdf_text",
+                     "import processing.pdf_text as p",
+                     "from processing import pdf_text",
+                     "from processing import io, pdf_text",
+                     "importlib.import_module('processing.pdf_text')"):
+            with self.subTest(text=text):
+                self.assertTrue(self.imports_pdf_text(text))
+        self.assertFalse(self.imports_pdf_text('row.get("pdf_text_rule")'))
 
     def test_the_pdf_extractor_reaches_no_unexpected_caller(self):
         for path in self.source_files():
@@ -66,11 +104,55 @@ class TestThisEnablesNothing(unittest.TestCase):
                 continue
             if path.name in self.PDF_CALLERS_ALLOWED:
                 continue
-            if path.relative_to(REPO_ROOT).as_posix() in self.PDF_OFFLINE_REPLAY_ALLOWED:
+            rel = path.relative_to(REPO_ROOT).as_posix()
+            if rel in self.PDF_OFFLINE_REPLAY_ALLOWED | self.KOREA_MND_PDF_PATHS:
+                continue
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(file=rel):
+                self.assertFalse(self.imports_pdf_text(text))
+
+    def test_every_korea_mnd_pdf_path_exists_and_is_used(self):
+        """A stale allowance would quietly cover whatever later takes the path."""
+        for rel in self.KOREA_MND_PDF_PATHS:
+            path = REPO_ROOT / rel
+            with self.subTest(file=rel):
+                self.assertTrue(path.is_file())
+                self.assertTrue(self.imports_pdf_text(
+                    path.read_text(encoding="utf-8")))
+
+    def test_the_korea_pdf_lane_stays_off_daily_and_model_paths(self):
+        """
+        The MND PDF lane ends in private custody and the source-pinned original
+        text release. Neither the shared Daily nor any path that sends Korean
+        text to a model or builds English may load it.
+        """
+        modules = [Path(rel).stem for rel in self.KOREA_MND_PDF_PATHS]
+        guarded = [REPO_ROOT / "pipeline.py",
+                   REPO_ROOT / "processing" / "daily_intake.py",
+                   REPO_ROOT / ".github" / "workflows" / "daily_update.yml",
+                   REPO_ROOT / "scripts" / "draft_korea_english_analysis.py",
+                   REPO_ROOT / "scripts" / "send_korea_english_owner_drafts.py",
+                   REPO_ROOT / "core" / "korea_corpus_bridge.py",
+                   REPO_ROOT / "core" / "korea_english_publication.py"]
+        guarded += list((REPO_ROOT / "adapters").rglob("*.py"))
+        for path in guarded:
+            if not path.exists():
                 continue
             text = path.read_text(encoding="utf-8")
             with self.subTest(file=str(path.relative_to(REPO_ROOT))):
-                self.assertNotIn("pdf_text", text)
+                self.assertFalse(self.imports_pdf_text(text))
+                for module in modules:
+                    self.assertNotIn(module, text)
+
+    def test_the_korea_pdf_lane_is_mnd_only(self):
+        """DAPA shares the collector code; its PDF path must stay off."""
+        dapa = (REPO_ROOT / "scraper" / "sources" /
+                "kr_dapa_policy_briefing.py").read_text(encoding="utf-8")
+        self.assertFalse(self.imports_pdf_text(dapa))
+        from scraper.sources import kr_dapa_policy_briefing as dapa_module
+        from scraper.sources import kr_policy_briefing as mnd_module
+        self.assertIs(mnd_module.KoreaPolicyAdapter.PDF_ORIGINALS, True)
+        self.assertIs(dapa_module.KoreaDapaPolicyAdapter.PDF_ORIGINALS, False)
 
     def test_the_offline_original_replay_is_not_a_production_entrypoint(self):
         module = REPO_ROOT / "core" / "japan_mod_original_replay.py"
@@ -101,13 +183,15 @@ class TestThisEnablesNothing(unittest.TestCase):
                       REPO_ROOT / ".github" / "workflows" / "daily_update.yml"]
         production += list((REPO_ROOT / "adapters").rglob("*.py"))
         production += [p for p in (REPO_ROOT / "scraper").rglob("*.py")
-                       if p.name not in self.PDF_CALLERS_ALLOWED]
+                       if p.name not in self.PDF_CALLERS_ALLOWED
+                       and p.relative_to(REPO_ROOT).as_posix()
+                       not in self.KOREA_MND_PDF_PATHS]
         for path in production:
             if not path.exists():
                 continue
             text = path.read_text(encoding="utf-8")
             with self.subTest(file=str(path.relative_to(REPO_ROOT))):
-                self.assertNotIn("pdf_text", text)
+                self.assertFalse(self.imports_pdf_text(text))
 
     def test_the_only_allowed_pdf_caller_is_a_shadow_adapter(self):
         """The allowance must not silently come to cover a production file."""
