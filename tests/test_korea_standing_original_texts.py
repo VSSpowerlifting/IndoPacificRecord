@@ -221,6 +221,27 @@ class KoreaStandingAutoTextsTests(unittest.TestCase):
         self.assertEqual(result["new_original_texts"], 1)
         self.assertEqual(len(self.read()), 2)
 
+    def test_roster_cap_reports_waiting_candidates_not_a_false_zero(self):
+        self.add(NEW)
+        self.add(SECOND)
+        with patch.object(sut, "MAX_PUBLISHED", 1):
+            result = self.run_admit()
+        self.assertEqual(result["status"], "KOREA_ORIGINAL_ROSTER_CAP_REACHED")
+        self.assertEqual(result["new_original_texts"], 0)
+        self.assertEqual(result["roster_cap_waiting"], 2)
+        self.assertEqual(result["roster_cap"], 1)
+        self.assertEqual(len(self.read()), 1)
+        self.assertFalse((self.texts / "156990001.txt").exists())
+
+    def test_roster_cap_mid_batch_counts_the_remainder(self):
+        self.add(NEW)
+        self.add(SECOND)
+        with patch.object(sut, "MAX_PUBLISHED", 2):
+            result = self.run_admit()
+        self.assertEqual(result["new_original_texts"], 1)
+        self.assertEqual(result["roster_cap_waiting"], 1)
+        self.assertEqual(len(self.read()), 2)
+
     def test_untrusted_context_not_authorized(self):
         env = {"GITHUB_REPOSITORY": "VSSpowerlifting/IndoPacificRecord",
                "GITHUB_REF": "refs/heads/main",

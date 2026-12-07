@@ -174,8 +174,14 @@ def admit_eligible(checkout, *, index=INDEX, original_dir=ORIGINAL_DIR, context,
         return verified_policy
 
     added, held = [], []
-    for item in candidates:
-        if len(added) >= max_new or len(current) + len(added) >= MAX_PUBLISHED:
+    roster_cap_waiting = 0
+    for position, item in enumerate(candidates):
+        if len(current) + len(added) >= MAX_PUBLISHED:
+            # The total roster ceiling, not a per-item hold: report how many
+            # candidates it leaves unexamined instead of a false zero.
+            roster_cap_waiting = len(candidates) - position
+            break
+        if len(added) >= max_new:
             break
         identity = item["source_identity"]
         if item.get("editorial_exception") is not None:
@@ -223,6 +229,13 @@ def admit_eligible(checkout, *, index=INDEX, original_dir=ORIGINAL_DIR, context,
             "released_at_utc": now,
         }
         added.append((record, raw))
+    if not added and roster_cap_waiting:
+        return {"schema": RECEIPT, "status": "KOREA_ORIGINAL_ROSTER_CAP_REACHED",
+                "new_original_texts": 0, "held_candidates": len(held),
+                "roster_cap_waiting": roster_cap_waiting,
+                "roster_cap": MAX_PUBLISHED,
+                "historical_baseline_excluded": len(historical),
+                "production_db_changed": False}
     if not added:
         return {"schema": RECEIPT, "status": "FUTURE_KOREA_CANDIDATES_HELD",
                 "new_original_texts": 0, "held_candidates": len(held),
@@ -260,6 +273,7 @@ def admit_eligible(checkout, *, index=INDEX, original_dir=ORIGINAL_DIR, context,
             "automatic_korea_original_registry_roundtrip_failed")
     return {"schema": RECEIPT, "status": "STANDING_LICENSE_TEXT_READY_FOR_KOREA_PUBLIC_RELEASE",
             "new_original_texts": len(added), "held_candidates": len(held),
+            "roster_cap_waiting": roster_cap_waiting,
             "historical_baseline_excluded": len(historical),
             "production_db_changed": False,
             "source_identities": [r["source_identity"] for r, _ in added]}
