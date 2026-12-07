@@ -166,9 +166,9 @@ site; it is retained as the rollback path and is not the production build. See
 `docs/SITE_MODES.md`.
 
 Validate before trusting any output change — this is the same gate CI applies
-before it deploys. It passes today with a governed baseline of **10 warnings**,
-each a recorded historical gap; a new warning must be explained, never fixed by
-invention:
+before it deploys. The governed warning baseline is documented in
+`docs/ARCHITECTURE_AND_PUBLISHING.md`; a new warning must be explained, never
+fixed by invention:
 
 ```bash
 python scripts/validate_output.py

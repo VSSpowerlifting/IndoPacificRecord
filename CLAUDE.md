@@ -58,8 +58,8 @@ The IPR site is rendered through `site/render.py`.
 `site/generator.py` is the legacy rollback path, not the production
 build. Local preview server `pla-watch-site` serves `output/` on port
 8765. For material UI changes, verify 1280px and 375px Playwright views.
-At the documented baseline, the deployment validator has **10 governed
-warnings**; investigate any new warnings and never fix by invention.
+Use the governed warning baseline in `docs/ARCHITECTURE_AND_PUBLISHING.md`;
+investigate any new warnings and never fix by invention.
 
 ## Visual, model and operating conventions
 
