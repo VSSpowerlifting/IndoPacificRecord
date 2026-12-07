@@ -180,9 +180,9 @@ class AnalyzerCallBound(unittest.TestCase):
         c = FakeClient(creates=[text_response(RELEVANCE_JSON), text_response(self.claims_json())])
         a = analyzer_for(c)
         a._client.with_options = lambda **kwargs: a._client
-        d.bound_private_calls(a, policy(SG)["sources"][SG])
+        d.bound_private_calls(a, policy(SG)["sources"][SG], d.summary_tokens(SG))
         result = a.analyze_record(SG_TITLE, SG_BODY, profile_for_source(SG))
-        self.assertEqual([k["max_tokens"] for k in c.create_kwargs], [500, 2200])
+        self.assertEqual([k["max_tokens"] for k in c.create_kwargs], [500, 3500])
         self.assertEqual(result["prompt_version"], SG_V10)
         self.assertIsNone(result["summary_english"])
         self.assertIs(result["is_significant"], False)
@@ -197,7 +197,7 @@ class AnalyzerCallBound(unittest.TestCase):
                                 text_response(self.claims_json())])
         a = analyzer_for(c)
         a._client.with_options = lambda **kwargs: a._client
-        d.bound_private_calls(a, policy(SG)["sources"][SG])
+        d.bound_private_calls(a, policy(SG)["sources"][SG], d.summary_tokens(SG))
         with mock.patch("analysis.analyzer.FALLBACK_MODEL", "claude-haiku-5-5"):
             with self.assertRaisesRegex(d.IntakeHold, "daily_private_call_bound"):
                 a.analyze_record(SG_TITLE, SG_BODY, profile_for_source(SG))

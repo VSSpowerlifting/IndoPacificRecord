@@ -200,12 +200,25 @@ class ReservationUnderTheRealGuard(unittest.TestCase):
             state, _ = d.process(records, {}, family=FAMILY, policy=policy(FAMILY))
         return [state["%s:r%d" % (FAMILY, i)] for i in range(n)], client
 
-    def test_three_typical_releases_fit_one_run(self):
-        # About 5,000 characters, the size of most backlog releases.
+    def test_two_typical_releases_fit_one_run_and_the_third_waits(self):
+        # About 5,000 characters, the size of most backlog releases. At the
+        # 3,500-token claims ceiling (2 of 3 readings truncated at 2,200 on
+        # 6 Dec) the $0.35 reservation holds two; the third waits for the
+        # next run without using an attempt.
         entries, client = self.process(5000)
-        self.assertEqual([e["status"] for e in entries], ["complete"] * 3,
+        self.assertEqual([e["status"] for e in entries], ["complete", "complete", "pending"],
                          [e.get("quality_hold") for e in entries])
-        self.assertEqual(len(client.create_kwargs), 6)
+        self.assertNotIn("attempts", {k for k, v in entries[2].items() if v})
+        self.assertEqual(len(client.create_kwargs), 4)
+        self.assertEqual([k["max_tokens"] for k in client.create_kwargs], [500, 3500] * 2)
+
+    def test_only_claim_grounded_families_get_the_larger_ceiling(self):
+        from analysis.analyzer import CLAIMS_MAX_TOKENS
+        self.assertEqual(CLAIMS_MAX_TOKENS, 3500)
+        for family in ("sg_mindef_releases", "jp_jcg_press_en", "us_uscc_press_en"):
+            self.assertEqual(d.summary_tokens(family), CLAIMS_MAX_TOKENS, family)
+        for family in ("ph_afp_articles", "id_kemhan_news"):
+            self.assertEqual(d.summary_tokens(family), 2200, family)
 
     def test_larger_releases_fail_closed_to_the_next_run_without_an_attempt(self):
         # About 12,000 characters each: the ceiling cannot hold three.

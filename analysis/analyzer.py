@@ -61,6 +61,11 @@ from config import (
 logger = logging.getLogger(__name__)
 
 
+
+# Output ceiling for the claim-grounded reading (processing.claim_grounding).
+# processing.daily_intake reserves cost with the same value.
+CLAIMS_MAX_TOKENS = 3500
+
 class AnalysisError(Exception):
     """Raised when an API call fails or returns unparseable output."""
 
@@ -1183,7 +1188,9 @@ class Analyzer:
     def _desk_claims(self, title: str, body: str, profile) -> tuple:
         """Candidate claims (processing.claim_grounding) in the one summary call.
 
-        Same model, token cap and temperature as _desk_summary_and_flag. Only
+        Same model and temperature as _desk_summary_and_flag; the token cap is
+        CLAIMS_MAX_TOKENS because three or four candidates with exact spans
+        were truncated at 2200 (MINDEF, 6 Dec). Only
         the reply's structure is checked here; every span and sentence is
         verified deterministically before any output exists.
         """
@@ -1191,7 +1198,7 @@ class Analyzer:
         system = [{"type": "text", "text": profile.analysis_system_prompt,
                    "cache_control": {"type": "ephemeral"}}]
         raw = self._call(profile.build_analysis_messages(title, body),
-                         max_tokens=2200, temperature=0.3, system=system,
+                         max_tokens=CLAIMS_MAX_TOKENS, temperature=0.3, system=system,
                          task=TASK_SUMMARY, model=self.task_model(TASK_SUMMARY))
         data = self._parse_task_json(raw, TASK_SUMMARY, self.task_model(TASK_SUMMARY))
         try:
