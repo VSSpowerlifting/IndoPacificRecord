@@ -21,6 +21,21 @@ Each successful scheduled shadow collection triggers a new attempt. An independe
 7. Commit scopes contain **only** `research/korea_published_original_texts.json`, registered Korean `.txt` files, `output/korea.html` and `output/korea-originals/*.html`. The separate Pages branch admits only `korea.html` and registered `korea-originals/*.html`. The production SQLite and every other desk's output remain untouched.
 8. Source/main/Pages optimistic Git guards and public HTTPS exact-byte readback succeed. Any failure is a hold requiring an inspected retry, never a force push or broad-site upload.
 
+> **Amendment, 7 December 2026 (founder decision; `DECISION_LOG.md`).** The
+> text above is kept as written on 15 October. The "publisher/HWPX source
+> validation" in the owner scope and condition 2 are extended for MND releases
+> that publish no HWPX. Accurately extracted text from the release's single
+> official MND release PDF (`[국방부 보도자료]`), retained in private custody and
+> SHA-pinned, may satisfy condition 2 in that case. Every other condition still
+> applies to each item unchanged, including the article-local KOGL Type 1 mark
+> (3), current terms (4) and the exception screen (5). Incomplete or unreliable
+> extraction is held. PDF binaries, images, ZIPs and other excluded components
+> are never published. The amendment does not expand model processing or
+> English-publication authority. It takes effect when the separate
+> implementation PR merges; until then the writer requires HWPX. The same
+> decision removed the 50-original cumulative ceiling. The four-per-run limit
+> remains.
+
 A bounded textual flag scan cannot definitively establish authorship of every expression. Explicit rights changes, broken source capture, previously published text drift and unavailable terms hold release. Any translation or IPR analytical publication must use **separate factual, bilingual and editorial review**.
 
 At rollout, the verified real-source baseline still contained 14 originals, **one** separately approved published text and **zero** new post-frontier candidates. A green no-change run is a wiring/retry success; the desk is not yet proven to have published a subsequent future original unattended.

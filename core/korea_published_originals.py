@@ -24,6 +24,13 @@ URL_PREFIX = "https://www.korea.kr/briefing/pressReleaseView.do?newsId="
 ARTICLE = re.compile(r"korea-policy:([0-9]{9})\Z")
 HEX = re.compile(r"[0-9a-f]{64}\Z")
 GIT = re.compile(r"[0-9a-f]{40}\Z")
+# Reader-side registry bounds. The standing writer checks a proposed index
+# against these same values before it writes anything, so they are file-format
+# safety bounds, not a publication ceiling.
+INDEX_MAX_BYTES = 250_000
+INDEX_MAX_RECORDS = 1000
+TEXT_MIN_BYTES = 80
+TEXT_MAX_BYTES = 200_000
 FIELDS = frozenset((
     "source_identity", "official_url", "publisher_posted_date",
     "source_git_commit", "original_text_sha256", "policy_sha256",
@@ -45,7 +52,7 @@ def read_release_index(index=INDEX, original_dir=ORIGINAL_DIR):
     index = Path(index)
     original_dir = Path(original_dir)
     require(index.is_file() and not index.is_symlink()
-            and index.stat().st_size <= 250_000,
+            and index.stat().st_size <= INDEX_MAX_BYTES,
             "korea_public_original_registry_unavailable")
     try:
         payload = json.loads(index.read_text(encoding="utf-8"))
@@ -53,7 +60,7 @@ def read_release_index(index=INDEX, original_dir=ORIGINAL_DIR):
         raise PublishedKoreaHold("korea_public_original_registry_invalid") from None
     require(type(payload) is dict and set(payload) == {"schema", "records"}
             and payload["schema"] == SCHEMA and type(payload["records"]) is list
-            and len(payload["records"]) <= 1000,
+            and len(payload["records"]) <= INDEX_MAX_RECORDS,
             "korea_public_original_registry_invalid")
     results, known = [], set()
     for rec in payload["records"]:
@@ -83,7 +90,7 @@ def read_release_index(index=INDEX, original_dir=ORIGINAL_DIR):
                 "korea_public_original_date_invalid")
         path = original_dir / (rid + ".txt")
         require(path.is_file() and not path.is_symlink()
-                and 80 <= path.stat().st_size <= 200000,
+                and TEXT_MIN_BYTES <= path.stat().st_size <= TEXT_MAX_BYTES,
                 "korea_public_original_text_missing_or_oversize")
         raw = path.read_bytes()
         require(hashlib.sha256(raw).hexdigest() == rec["original_text_sha256"],

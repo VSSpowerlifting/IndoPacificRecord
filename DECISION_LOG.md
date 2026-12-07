@@ -1,5 +1,87 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-07 — Founder: Korea original-text ceiling removed; MND PDF originals approved; USCC grant transfer confirmed
+
+The founder's 7 December decision, given in chat on 7 December 2026, states
+three rulings. The founder asked for them to be recorded here and implemented
+through reviewed engineering PRs. The direction is to prioritize sustainable
+source delivery over arbitrary historical limits, without relaxing
+substantive rights or research-integrity requirements.
+
+**1. Korea original-text publication ceiling: removed.**
+
+- The cumulative 50-original ceiling (`MAX_PUBLISHED` in
+  `scripts/admit_korea_standing_original_texts.py`) was a historical rollout
+  restriction. It was not a substantive research or source-rights
+  requirement, and it is removed. The `KOREA_ORIGINAL_ROSTER_CAP_REACHED`
+  receipt and its `roster_cap_waiting` field (#1188) go with it.
+- **Retained unchanged:** the four-per-run limit (`MAX_NEW_PER_RUN = 4`),
+  source eligibility checks, exact-version verification, item-specific rights
+  checks (the article-local KOGL Type 1 text-only mark, current-terms replay
+  and the exception screen), and every publication safeguard. Per-item holds
+  are unchanged.
+- **Index and page-size limits are not a new corpus ceiling.** The
+  registry-format bounds that `core/korea_published_originals.read_release_index`
+  already enforces (250,000 bytes, 1,000 records) are now checked before any
+  write. If the next admission would breach them, the run admits nothing
+  more, writes nothing beyond what fits, and returns
+  `KOREA_ORIGINAL_INDEX_CAPACITY_HOLD`. When nothing fits, the script exits
+  non-zero so the scheduled run fails visibly. That status means "use the
+  existing Archive and pagination mechanisms". It does not mean the corpus is
+  full. The 160 KB desk-page gate is also unchanged. No desk-page or index
+  redesign was undertaken now. Building pagination is the next step only when
+  growth requires it.
+
+**2. Korea MND PDF acquisition and extraction: approved as a narrow
+extension of the existing MND original-text program.**
+
+- **(A)** When a release has no HWPX, its single official MND release PDF
+  (the `[국방부 보도자료]` attachment) may be retained in private custody.
+- **(B)** Where an HWPX original is unavailable, accurately extracted PDF text
+  may satisfy the original-text evidence requirement (condition 2 of
+  `docs/engineering/KOREA_STANDING_ORIGINAL_TEXT_PRODUCTION_2026-10-15.md`).
+- **Conditions.** The applicable legal basis and publisher terms must be
+  verified, which means the existing item-level KOGL Type 1 mark check and
+  current-terms replay still run for every item. Item-level KOGL
+  qualification, exact source-version binding, extraction integrity,
+  attribution, third-party and privacy exclusions, and all existing factual
+  safeguards are preserved. Incomplete or unreliable extraction is held.
+- **Not approved.** No public redistribution of PDF binaries, images, ZIPs or
+  other excluded components. The approval does not expand external-model
+  processing or English-publication authority. The Korea English handoff must
+  not start consuming PDF-derived originals unless it already would under the
+  unchanged rules; where that is uncertain, PDF-derived rows are excluded
+  from it.
+- **Recovery.** The three identified PDF-only releases (newsId 156792298,
+  156791981 and 156791788) are to be recovered through the existing
+  authorized collection mechanism, the private collector dispatched with an
+  explicit `target_date`. That PR must confirm the dates are still inside the
+  documented explicit-date recovery window (publication date plus six days;
+  `docs/engineering/KOREA_DESK_OPERATION.md`, MND attachment size hold). This
+  entry does not claim the recovery is possible.
+- **Reuse.** Extraction reuses the shared PDF infrastructure
+  (`processing/pdf_text.py`, pypdf). No new extractor.
+- **Status.** Recorded here only. The implementation follows in a separate
+  engineering PR. Until that PR merges, the standing writer still requires
+  HWPX.
+
+**3. USCC: v4-to-v5 grant transfer confirmed.**
+
+- The founder confirms that the two 5 December (D2/R1) attempt grants in
+  `config/daily_attempt_grants.json` were transferred from
+  `us-uscc-relevance-v1+us-uscc-analysis-v4` to `...-analysis-v5`. #1193 made
+  that change under standing engineering authority and recorded it in the
+  grants' `repointed` entries. The config is not edited again.
+- **Unchanged:** the seven-attempt ceiling, the existing cumulative attempt
+  counts, the expenditure history, and the 12-word excerpt restriction
+  (`processing/daily_intake.check_no_excerpt`, `daily_original_excerpt_prohibited`).
+
+**Correction.** #1188 added a line to `docs/engineering/KOREA_DESK_OPERATION.md`
+saying that raising the 50-original ceiling was "the owner's decision, not
+engineering's". That overstated its basis: the ceiling was a rollout
+restriction, not an owner-reserved rights limit. The line is corrected in the
+same PR as this entry.
+
 ## 2026-12-07 — Engineering: Korea MND HWPX attachment cap raised to 5,000,000 bytes
 
 Internal technical limit, under the standing engineering authority in
