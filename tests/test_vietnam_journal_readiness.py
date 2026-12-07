@@ -113,6 +113,37 @@ class JournalReadinessHoldTests(unittest.TestCase):
         with self.assertRaisesRegex(ReadinessRefused, "hold was weakened"):
             validate_research_hold(manifest, ledger)
 
+    # Ported from the retired production-boundary validator: the real
+    # repository scan that keeps the rights-unapproved journal out of any
+    # workflow or production desk manifest.
+    JOURNAL_TOKENS = ("vn_national_defence_journal_en", "vn_journal_",
+                      "vn_defence_journal", "vietnam_journal", "tapchiqptd.vn")
+
+    def test_no_workflow_or_production_manifest_references_the_journal(self):
+        files = sorted(
+            [p for pattern in (".github/workflows/*.yml",
+                               ".github/workflows/*.yaml")
+             for p in ROOT.glob(pattern)]
+            + list(ROOT.glob("desks/*/manifest.json")))
+        workflows = [p for p in files if p.parent.name == "workflows"]
+        manifests = [p for p in files if p.name == "manifest.json"]
+        self.assertGreaterEqual(len(workflows), 10)
+        self.assertGreaterEqual(len(manifests), 2)
+        for path in files:
+            text = path.read_text(encoding="utf-8").lower()
+            for token in self.JOURNAL_TOKENS:
+                with self.subTest(path=path.name, token=token):
+                    self.assertNotIn(token, text,
+                                     "journal has no rights clearance: " + str(path))
+        registry = json.loads((ROOT / "desks" / "registry.json").read_text(encoding="utf-8"))
+        vietnam = [d for d in registry["desks"] if d["slug"] == "vietnam"]
+        self.assertEqual(len(vietnam), 1)
+        self.assertNotIn("vietnam_journal", str(vietnam[0].get("manifest")))
+        manifest, _ledger = inputs()
+        self.assertTrue(manifest["sources"])
+        for source in manifest["sources"]:
+            self.assertIs(source["enabled"], False)
+
     def test_no_network_db_or_site_code_is_needed(self):
         import inspect
         from scripts import validate_vietnam_journal_readiness

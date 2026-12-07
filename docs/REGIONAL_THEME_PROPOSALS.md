@@ -1,5 +1,7 @@
 # Regional thematic proposals — private model-assisted editorial slate
 
+> **Tooling retired (6 December 2026, #1185).** `scripts/regional_theme_proposals.py` and its tests were removed in the engineering simplification: no workflow or runtime module called it. Commands below are historical; recover the tool from Git history (present at `5a317554d1`) if it is needed again.
+
 **Stage 3B of #256.** Experimental, opt-in and owner-only. This is a
 private *alternative-theme research suggestion* product, not a published IPR
 Brief, an all-desk model report, a replacement for Sunday's writer, or a new

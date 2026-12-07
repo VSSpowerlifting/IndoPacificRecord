@@ -308,4 +308,33 @@ class OccurrenceContracts(unittest.TestCase):
         self.assertIn('Observed replay',render(read_batches(self.ledger)))
         self.assertEqual(file_digest(ROOT/'pla_watch.db'),pin)
         self.assertFalse(Path(str(ROOT/'pla_watch.db')+'-wal').exists())
+        self.assertFalse(Path(str(ROOT/'pla_watch.db')+'-shm').exists())
         self.assertTrue(all(n in {r['id'] for r in rows} for o in b.observations for n in o.native_ids))
+
+    def test_http_reader_is_metadata_only_with_strict_csp(self):
+        """Non-browser port of the retired Chromium gate: the live HTTP reader
+        sends a strict CSP, emits no active/external elements and never leaks
+        source title, body, summary or extra text."""
+        import re
+        import threading
+        import urllib.request
+        from scripts.source_occurrences_view import make_server
+        docs=[document(),document(url='https://example.test/b',text='Fictional different body',date='2026-10-11'),
+              document(url='https://example.test/c',title='',text=None,date=None)]
+        rows=[native_row(i+1,d) for i,d in enumerate(docs)]
+        for mode in ['archive_inventory','observed_replay']:
+            commit_batch(self.ledger,build_batch(mode,'fictional-http-'+mode,self.pin,rows,[],docs))
+        server=make_server(self.ledger)
+        thread=threading.Thread(target=server.serve_forever,daemon=True); thread.start()
+        def stop():
+            server.shutdown(); server.server_close(); thread.join(5)
+        self.addCleanup(stop)
+        self.assertEqual(server.server_address[0],'127.0.0.1')
+        with urllib.request.urlopen('http://127.0.0.1:%d/'%server.server_port,timeout=10) as response:
+            self.assertEqual(response.status,200)
+            self.assertIn("default-src 'none'",response.headers['Content-Security-Policy'])
+            html=response.read().decode('utf-8')
+        self.assertIn('Deduplication provenance workbench',html)
+        self.assertIn('Archive inventory',html); self.assertIn('Observed replay',html)
+        self.assertIsNone(re.search(r'<\s*(script|iframe|img)\b',html,re.I))
+        for secret in [TITLE,BODY,SUMMARY,EXTRA]: self.assertNotIn(secret,html)

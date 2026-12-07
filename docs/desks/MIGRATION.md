@@ -918,8 +918,8 @@ with the standing engineering authority in `AGENTS.md`. Under it:
 - Record 2180, cited by the batch 01 packet, was retired with a tombstone on
   16 October. It is not missing, so nothing was regenerated.
 - `vietnam_sunday_roster_attestation.yml` was also retired. It re-checked the
-  completed 10 October packet against live MPS state. The synthetic tests
-  still run in the regional workflows.
+  completed 10 October packet against live MPS state. Its script and
+  synthetic tests were later removed as unused (6 December 2026, #1185).
 - The stored LLM capacity audit now accepts several run receipts on one date.
 - The unaltered No. 17 photograph is no longer carried into `output/`, per the
   12 October owner decision.

@@ -1,5 +1,7 @@
 # IPR Operations Center — optional Phase 2 evidence overlay
 
+> **Tooling retired (6 December 2026, #1185).** `scripts/reconcile_shadow_slot_candidates.py` and its tests were removed in the engineering simplification: no workflow or runtime module called it. Commands below are historical; recover the tool from Git history (present at `5a317554d1`) if it is needed again.
+
 **Private/offline evidence only.** This is an integration layer for the *separately reviewed* Phase 1 Operations Center [PR #249](https://github.com/VSSpowerlifting/China-Mil-Watch/pull/249), shadow source map [#257](https://github.com/VSSpowerlifting/China-Mil-Watch/pull/257), and slot candidate report [#259](https://github.com/VSSpowerlifting/China-Mil-Watch/pull/259). It is not a GitHub Actions API client or production health authority.
 
 ## Produce the two kinds of input

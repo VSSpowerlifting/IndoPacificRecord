@@ -20,7 +20,7 @@ The source-linked paraphrases remain editorial notes, not signed agreements, ope
 
 ## Workflow
 
-> **Workflow retired (6 December 2026, #1178).** The PR/manual wrapper `.github/workflows/japan_sunday_source_attestation.yml` was removed in the CI simplification; its contract tests run in the PR offline checks and `scripts/attest_japan_sunday_research.py` can be run locally with the same inputs. The description below records what the wrapper did.
+> **Workflow retired (6 December 2026, #1178).** The PR/manual wrapper `.github/workflows/japan_sunday_source_attestation.yml` was removed in the CI simplification; `scripts/attest_japan_sunday_research.py` and its tests were then removed as unused (#1185); recover them from Git history (present at `5a317554d1`) if the attestation is needed again. The description below records what the wrapper did.
 
 The workflow ran on PR and manually on main (no schedule). It checks out production files with read-only GitHub access and independently clones the isolated `shadow/jp-mod` branch, verifies the exact artifact is an ancestor of that branch, then runs a **pinned immutable Git-object audit**. Only a metadata JSON report is uploaded. No original Japanese bodies, PDF bytes, database files, or unpublished manuscript are uploaded or logged. No Anthropic call, source collection, email, production-desks mutation or public Brief update.
 

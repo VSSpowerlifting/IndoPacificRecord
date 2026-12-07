@@ -20,7 +20,7 @@ from scripts.sunday_briefs_auto_writer import (
     ARTICLE_PROSE_FIELDS, AUDIT_TEXT_FIELDS, choose_evidence, compose,
 )
 from scripts.sunday_editorial_handoff import main
-from tests.test_sunday_source_offer_audit import row, sidecar
+from tests.sunday_offer_fixtures import row, sidecar
 
 SAT = '2026-10-10'
 

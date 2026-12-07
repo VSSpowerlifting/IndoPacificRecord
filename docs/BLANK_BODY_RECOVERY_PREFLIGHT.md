@@ -1,5 +1,7 @@
 # Historical blank-body recovery preflight (no retrieval)
 
+> **Tooling retired (6 December 2026, #1185).** `scripts/audit_blank_body_recovery.py` and its tests were removed in the engineering simplification: no workflow or runtime module called it. Commands below are historical; recover the tool from Git history (present at `5a317554d1`) if it is needed again.
+
 This private, read-only inventory is for human investigation of the blank
 stored bodies identified in Issue #268, after the merged #280 queue audit and
 the source-level #286 failure diagnosis. Its sole purpose is to separate
