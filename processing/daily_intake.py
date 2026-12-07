@@ -232,8 +232,9 @@ def verified_source(repo, commit, family):
 class PrivateCallBudget:
     """One run's reservation: two fixed calls per record, one cost ceiling."""
 
-    def __init__(self, remaining, max_records):
+    def __init__(self, remaining, max_records, summary_tokens=2200):
         self.remaining, self.max_records = remaining, max_records
+        self.summary_tokens = summary_tokens
         self.records, self.calls = 0, 0
 
     def fits(self, input_bytes):
@@ -242,7 +243,7 @@ class PrivateCallBudget:
         from analysis.pricing import estimate_usage_cost_usd
         size = input_bytes + CALL_FRAMING_BYTES
         costs = [estimate_usage_cost_usd(RELEVANCE_MODEL, 0, 500, size, 0),
-                 estimate_usage_cost_usd(ANALYSIS_MODEL, 0, 2200, size, 0)]
+                 estimate_usage_cost_usd(ANALYSIS_MODEL, 0, self.summary_tokens, size, 0)]
         return (self.records < self.max_records and None not in costs
                 and sum(costs) <= self.remaining)
 
@@ -252,7 +253,15 @@ class PrivateCallBudget:
         self.calls = 0
 
 
-def bound_private_calls(analyzer, policy):
+def summary_tokens(family):
+    """The reading call's output ceiling: larger for the claim-grounded contract."""
+    if getattr(profile_for_source(family), "claims_contract", False):
+        from analysis.analyzer import CLAIMS_MAX_TOKENS
+        return CLAIMS_MAX_TOKENS
+    return 2200
+
+
+def bound_private_calls(analyzer, policy, summary_tokens=2200):
     """Reserve cost before the shared relevance and private reading calls.
 
     Each record gets at most the relevance call then the reading call. Every
@@ -264,8 +273,9 @@ def bound_private_calls(analyzer, policy):
     need(not RELEVANCE_TOOL_OUTPUT_ENABLED, "daily_private_tool_route_not_authorized")
     call = analyzer._call
     budget = PrivateCallBudget(policy["max_estimated_cost_usd_per_run"],
-                               policy.get("max_records_per_run", 1))
-    expected = (("relevance", RELEVANCE_MODEL, 500), ("summary", ANALYSIS_MODEL, 2200))
+                               policy.get("max_records_per_run", 1), summary_tokens)
+    expected = (("relevance", RELEVANCE_MODEL, 500),
+                ("summary", ANALYSIS_MODEL, summary_tokens))
 
     def guarded(messages, *, model=None, max_tokens=1000, task=None, **kwargs):
         used_model = model or (analyzer.task_model(task) if callable(getattr(type(analyzer), "task_model", None)) else ANALYSIS_MODEL)
@@ -612,7 +622,7 @@ def process(records, state, *, family, policy, analyzer_factory=None, reading_ob
             analyzer = (analyzer_factory or Analyzer)()
             if analyzer_factory is None:
                 # Queue attempts, not hidden SDK retries, govern private spend.
-                budget = bound_private_calls(analyzer, p)
+                budget = bound_private_calls(analyzer, p, summary_tokens(family))
         if budget is not None:
             # A later record that no longer fits the run's reservation waits
             # for the next run. The first record keeps the in-call spend hold.

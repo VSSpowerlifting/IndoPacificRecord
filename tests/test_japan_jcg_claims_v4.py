@@ -327,9 +327,9 @@ class AnalyzerCallBound(unittest.TestCase):
         c = FakeClient(creates=[text_response(RELEVANCE_JSON), text_response(reply)])
         a = analyzer_for(c)
         a._client.with_options = lambda **kwargs: a._client
-        d.bound_private_calls(a, policy(FAMILY)["sources"][FAMILY])
+        d.bound_private_calls(a, policy(FAMILY)["sources"][FAMILY], d.summary_tokens(FAMILY))
         result = a.analyze_record(TITLE, BODY, profile_for_source(FAMILY))
-        self.assertEqual([k["max_tokens"] for k in c.create_kwargs], [500, 2200])
+        self.assertEqual([k["max_tokens"] for k in c.create_kwargs], [500, 3500])
         # The analyzer stamps the emitted version (v5 since the checklist).
         self.assertEqual(result["prompt_version"], V5)
         self.assertIsNone(result["summary_english"])
