@@ -3,10 +3,8 @@
 ## 2026-12-07 — Founder: Korea original-text ceiling removed; MND PDF originals approved; USCC grant transfer confirmed
 
 The founder's 7 December decision, given in chat on 7 December 2026, states
-three rulings. The founder asked for them to be recorded here and implemented
-through reviewed engineering PRs. The direction is to prioritize sustainable
-source delivery over arbitrary historical limits, without relaxing
-substantive rights or research-integrity requirements.
+three rulings. They are recorded here as given; the implementation of ruling 1
+is in the same PR as this entry.
 
 **1. Korea original-text publication ceiling: removed.**
 
@@ -30,7 +28,10 @@ substantive rights or research-integrity requirements.
   existing Archive and pagination mechanisms". It does not mean the corpus is
   full. The 160 KB desk-page gate is also unchanged. No desk-page or index
   redesign was undertaken now. Building pagination is the next step only when
-  growth requires it.
+  growth requires it. That is expected soon: `korea.html` lists every
+  published original, and on 7 December it measured 136,896 of its 160,000
+  HTML+CSS bytes with 50 originals (about 590 bytes each), so the page gate
+  will hold the publication run after roughly 39 more originals.
 
 **2. Korea MND PDF acquisition and extraction: approved as a narrow
 extension of the existing MND original-text program.**

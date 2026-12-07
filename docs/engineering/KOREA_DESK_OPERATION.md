@@ -602,9 +602,10 @@ What a hold records and does not do:
   `KOREA_ORIGINAL_INDEX_CAPACITY_HOLD` and the step exits 3, which is the
   signal to use the existing Archive and pagination mechanisms. In practice
   the desk page binds first. `korea.html` lists every published original, at
-  about 594 bytes each, and the unchanged 160 KB delivery gate on that page
-  will hold the run after roughly 120 more originals. That is the trigger for
-  paginating the original list. The writer
+  about 590 bytes each. On 7 December, with 50 originals, it measured 136,896
+  of the 160,000 HTML+CSS bytes that the unchanged delivery gate allows, so
+  that gate will hold the publication run after roughly 39 more originals.
+  That is the trigger for paginating the original list. The writer
   reads `archive/korea-policy-briefing` directly and does not
   consult the run ledger or its health. The held release is absent from both,
   with no public marker.
