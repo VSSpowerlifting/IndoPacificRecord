@@ -18,7 +18,7 @@ from email.message import EmailMessage
 from pathlib import Path
 
 from core.korea_english_publication import public_registry, KoreaEnglishHold
-from core.korea_published_originals import read_release_index
+from core.korea_published_originals import is_pdf_derived, read_release_index
 from scripts.draft_korea_english_analysis import (
     RUN_CALL_CEILING, RUN_OUTPUT_TOKEN_CEILING, RUN_SOURCES,
     copy_disclosure, draft, footer_disclosure, source_paragraphs,
@@ -169,6 +169,9 @@ def plan_run_with_backoff(ledger=RECEIPT_PATH, *, now=None):
                                                r["source_identity"])):
         key=(row["source_identity"],row["original_text_sha256"])
         if key in known or row["source_identity"] in reviewed:
+            continue
+        # Founder decision 2: PDF-derived originals never reach a model.
+        if is_pdf_derived(row):
             continue
         if key in failures and now < backoff_until(failures[key]):
             backoff.append({

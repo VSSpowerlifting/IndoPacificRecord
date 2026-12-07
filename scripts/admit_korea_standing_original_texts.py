@@ -24,8 +24,9 @@ from core.korea_archived_kogl_replay import KoreaArchivedMarkAdapter, MarkHold
 from core.korea_current_policy_replay import CurrentKoreaPolicyReplay, PolicyHold
 from core import korea_published_originals as registry
 from core.korea_published_originals import (
-    FIELDS, INDEX, ORIGINAL_DIR, TEXT_MAX_BYTES, TEXT_MIN_BYTES,
-    PublishedKoreaHold, index_fits, index_payload, read_release_index)
+    DOCUMENT_FORMAT, INDEX, ORIGINAL_DIR, PDF_FORMAT, TEXT_MAX_BYTES,
+    TEXT_MIN_BYTES, PublishedKoreaHold, index_fits, index_payload, index_row,
+    read_release_index)
 from core.korea_public_bibliography import load_public_korea_links
 from core.korea_additional_public_links import load_additional_korea_official_links
 from core.korea_text_only_exception_replay import KoreaTextOnlyExceptionReplay, ExceptionHold
@@ -132,7 +133,7 @@ def admit_eligible(checkout, *, index=INDEX, original_dir=ORIGINAL_DIR, context,
     require(type(historical) is set and len(historical) == 14,
             "historical_korea_original_frontier_drift")
     current = read_release_index(index, original_dir)
-    existing = [{k: r[k] for k in sorted(FIELDS)} for r in current]
+    existing = [index_row(r) for r in current]
     lookup = {r["source_identity"]: r for r in current}
 
     # Abort on source inventory/ancestor faults before writing ANY text.
@@ -237,8 +238,16 @@ def admit_eligible(checkout, *, index=INDEX, original_dir=ORIGINAL_DIR, context,
             "release_decision_sha256": decision,
             "released_at_utc": now,
         }
+        pdf_item = item.get("original_document_format") == PDF_FORMAT
+        require(pdf_item == (getattr(adapter, "original_document_format", "hwpx")
+                             == PDF_FORMAT), "candidate_original_format_mismatch")
+        if pdf_item:
+            # Founder decision 2: an MND PDF-only original. The marker keeps
+            # it out of the English draft lane and all model processing.
+            record[DOCUMENT_FORMAT] = PDF_FORMAT
         # Fail-safe pre-write guard: an admission the registry reader would
         # refuse stops the run here, in date order, before anything is written.
+        # The marker is set first so the estimate matches the written bytes.
         if not index_fits(existing + [r for r, _ in added] + [record]):
             capacity_waiting = len(candidates) - position
             break

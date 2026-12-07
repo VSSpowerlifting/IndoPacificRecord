@@ -17,7 +17,11 @@ from bs4 import BeautifulSoup
 
 from core.collection import status as st
 from core.collection.contract import ExtractedDocument
-from scraper.sources.desk_shadow_http import ListingShadowAdapter, Page, Refused
+from processing.pdf_text import (KOREAN_PDF_TEXT_RULE, MAGIC as PDF_MAGIC,
+                                  MALFORMED as PDF_MALFORMED, PdfExtraction,
+                                  extract_korean_pdf_text, pypdf_version)
+from scraper.sources.desk_shadow_http import (DOCUMENT_TYPES, ListingShadowAdapter, Page,
+                                              Refused)
 from scraper.sources.id_kemhan import one
 from scraper.sources.iso39 import date_py39
 
@@ -26,6 +30,29 @@ LISTING = "https://" + HOST + "/briefing/pressReleaseList.do"
 ISSUER = "국방부"
 MULTIPLE_HWPX_ATTACHMENTS = "multiple_hwpx_attachments"
 NO_HWPX_ATTACHMENT = "no_hwpx_attachment"
+# Founder decision 2 (7 December 2026): an MND release that publishes no HWPX
+# and exactly one PDF labelled as the MND press release may be collected from
+# that PDF. A PDF fetched on this lane whose text fails extraction is held.
+MND_PDF_LABEL_MARK = "[국방부 보도자료]"
+PDF_ORIGINAL_TEXT_HELD = "pdf_original_text_held"
+PDF_BODY_SCOPE = "published_pdf_text"
+PDF_DOCUMENT_TYPES = DOCUMENT_TYPES + ("application/pdf",)
+
+
+def mnd_pdf_original(links):
+    """The single MND press-release PDF among a release's links, or None.
+
+    ``links`` are (url, label) pairs of a release that published no HWPX.
+    Exactly one link must name a PDF whose label carries the MND press-release
+    mark; photo ZIPs and any other file are never selected. Zero or several
+    matches return None, so the release keeps its existing no-HWPX hold.
+    """
+    matches = [(url, label) for url, label in links
+               if label_format(label) == "pdf" and MND_PDF_LABEL_MARK in label]
+    if len(matches) != 1:
+        return None
+    url = document_link(matches[0][0])
+    return url, matches[0][1]
 
 
 class MultipleHwpxAttachments(ValueError):
@@ -147,10 +174,15 @@ class KoreaPolicyAdapter(ListingShadowAdapter):
     # hwpx_text() still bounds the expanded archive at 10,000,000 bytes and
     # 200 entries. HTML pages, robots and every other desk keep 2,000,000.
     ATTACHMENT_MAX_BYTES = 5_000_000
+    # The PDF lane is for MND (kr_policy_mnd_releases) only. Subclasses for
+    # other issuers must keep it off.
+    PDF_ORIGINALS = True
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.documents = {}
+        self.pdf_documents = {}
+        self._pdf_request = False
         self.attachment_refusals = {}
         self.attachment_ambiguities = {}
         self.robots_timeout_retries = 0
@@ -198,6 +230,7 @@ class KoreaPolicyAdapter(ListingShadowAdapter):
     def first_request(self, window):
         from datetime import timedelta
         self.documents = {}
+        self.pdf_documents = {}
         return self.listing, {"repCode": "A00005", "pageIndex": "1",
                               "startDate": (window.target_date - timedelta(days=window.lookback_days)).isoformat(),
                               "endDate": window.target_date.isoformat()}
@@ -320,6 +353,12 @@ class KoreaPolicyAdapter(ListingShadowAdapter):
                     if (not self.titles_match(hint["title"], missing.title) or
                             missing.published != hint["date"]):
                         raise ValueError("release metadata disagrees with listing")
+                    chosen = (mnd_pdf_original(missing.links)
+                              if self.PDF_ORIGINALS else None)
+                    if chosen is not None:
+                        # Founder decision 2: the one MND press-release PDF.
+                        self._fetch_pdf_original(reference.url, missing, chosen)
+                        return capture
                     self.attachment_ambiguities[reference.url] = {
                         "reason": NO_HWPX_ATTACHMENT, "detail": str(missing),
                         "observed_download_urls": [link for link, _ in missing.links],
@@ -344,7 +383,82 @@ class KoreaPolicyAdapter(ListingShadowAdapter):
                 capture.error_detail = str(exc)
         return capture
 
+    def accepted_document_types(self):
+        # application/pdf is accepted only while the MND PDF lane's own
+        # request is in flight; every HWPX request keeps the shared set.
+        if getattr(self, "_pdf_request", False):
+            return PDF_DOCUMENT_TYPES
+        return super().accepted_document_types()
+
+    def _fetch_pdf_original(self, release_url, missing, chosen):
+        """Fetch, verify and extract the single MND press-release PDF.
+
+        Any refusal or unreliable extraction leaves the release out of
+        custody. A refused request is recorded like an HWPX refusal; text that
+        fails extraction is a typed hold carrying the archived PDF hash.
+        """
+        pdf_url, label = chosen
+        self._pdf_request = True
+        try:
+            payload = self._request(pdf_url, binary=True)
+        except Refused as exc:
+            self.attachment_refusals[release_url] = dict(
+                getattr(exc, "response_facts", {}), status=exc.status,
+                component="pdf_attachment")
+            raise
+        finally:
+            self._pdf_request = False
+        evidence = dict(self.evidence[-1])
+        # A document-typed response without the %PDF- signature is never
+        # parsed: the extractor refuses it first as "malformed", which holds
+        # the release below with the response's hash and no text.
+        if payload.startswith(PDF_MAGIC):
+            result = extract_korean_pdf_text(payload, title=missing.title)
+        else:
+            result = PdfExtraction(PDF_MALFORMED,
+                                   detail="response lacks the %PDF- signature")
+        if not result.ok:
+            detail = ("MND PDF original held: %s; no partial text accepted"
+                      % result.status)
+            self.attachment_ambiguities[release_url] = {
+                "reason": PDF_ORIGINAL_TEXT_HELD, "detail": detail,
+                "extraction_status": result.status,
+                "extraction_detail": result.detail[:300],
+                "extraction_rule": KOREAN_PDF_TEXT_RULE,
+                "document_url": pdf_url, "document_label": label,
+                "document_capture_sha256": evidence["capture_sha256"],
+                "observed_download_urls": [link for link, _ in missing.links],
+                "observed_download_labels": [text for _, text in missing.links]}
+            raise ValueError(detail)
+        self.pdf_documents[release_url] = (payload, evidence, pdf_url, result)
+
+    def parse_pdf_article(self, text, url):
+        try:
+            self.metadata(text, url)
+        except NoHwpxAttachment as missing:
+            chosen = mnd_pdf_original(missing.links)
+            title, published = missing.title, missing.published
+        else:
+            raise ValueError("release now publishes an HWPX attachment")
+        payload, evidence, pdf_url, result = self.pdf_documents[url]
+        if chosen is None or chosen[0] != pdf_url:
+            raise ValueError("MND PDF selection changed between fetch and parse")
+        return ExtractedDocument(url, self.slug, title, result.text, published, "ko", {
+            "source_identity": "korea-policy:" + parse_qs(urlsplit(url).query)["newsId"][0],
+            "publisher": "대한민국 정책브리핑", "issuer": ISSUER,
+            "publication_kind": "syndicated_press_release", "body_scope": PDF_BODY_SCOPE,
+            "attachments_collected": True, "document_url": pdf_url,
+            "document_label": chosen[1],
+            "document_capture_sha256": evidence["capture_sha256"],
+            "document_retrieved_at": evidence["retrieved_at"],
+            "pdf_text_rule": KOREAN_PDF_TEXT_RULE,
+            "pdf_library": "pypdf " + pypdf_version(),
+            "pdf_page_count": result.page_count,
+        })
+
     def parse_article(self, text, url):
+        if url in self.pdf_documents:
+            return self.parse_pdf_article(text, url)
         title, published, document_url = self.metadata(text, url)
         if url not in self.documents:
             raise ValueError("release attachment not retrieved; iframe is not body text")

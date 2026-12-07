@@ -56,6 +56,7 @@ import contextlib
 import io
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass
 
 # ── outcomes ─────────────────────────────────────────────────────────────────
@@ -274,3 +275,182 @@ def extract_pdf_text(data: bytes, *, max_bytes: int = MAX_BYTES,
     return PdfExtraction(OK, text=text, page_count=len(pages),
                          pages_with_text=with_text, pages_failed=failed,
                          detail="", pages=tuple(numbered))
+
+
+# ── Korean original-text variant (Korea MND PDF-only releases) ───────────────
+#
+# `extract_pdf_text` above is unchanged: the Japan MOD replay pins hashes of
+# its whitespace-collapsed output. Korean government releases need a different
+# rule. Their layout lines (□/ㅇ/- bullets, headings, the 배포 block) are the
+# structure the Korea renderer relies on, so collapsing every newline into one
+# space would destroy it. Joining wrapped Korean lines would be a guess about
+# where sentences continue, so this rule does not reflow either.
+#
+# The rule is deliberately all-or-nothing. A document is accepted only when
+# EVERY page parsed and carried text, and the whole text passes the integrity
+# screens below. Anything else is a typed refusal carrying no text at all;
+# partial or doubtful text is never returned.
+
+#: Bumped whenever any rule below changes. Stored with every PDF-derived Korea
+#: record and compared exactly by every independent replay.
+KOREAN_PDF_TEXT_RULE = "ipr-korean-pdf-text/1"
+
+INCOMPLETE_PAGES = "incomplete_pages"
+"""At least one page raised during extraction or carried no text."""
+
+UNRELIABLE_TEXT = "unreliable_text"
+"""Text came back but fails an integrity screen (replacement or private-use
+characters, controls, undecomposed jamo, character-spaced output, too little
+Hangul, or the release title is not recoverable from it)."""
+
+#: A Korea MND press release is a few pages; more is not a press release.
+KOREAN_MAX_PAGES = 40
+#: Calibrated on the 70 archived MND HWPX originals (2026-12-07): the fewest
+#: Hangul syllables was 218, the lowest Hangul share of non-space characters
+#: 0.63, the highest share of syllables in letter-spaced runs 0.028, and the
+#: lowest title-bigram coverage 0.857. The limits below sit outside those.
+KOREAN_MIN_SYLLABLES = 100
+KOREAN_MIN_HANGUL_SHARE = 0.40
+KOREAN_MAX_SPACED_SHARE = 0.10
+KOREAN_MIN_TITLE_COVERAGE = 0.75
+
+_HANGUL = re.compile("[가-힣]")
+_SPACED_RUN = re.compile(
+    "(?<![가-힣])(?:[가-힣] ){2,}[가-힣](?![가-힣])")
+_HSPACE = re.compile("[ \t\u00a0\u3000]+")
+
+
+def _forbidden_character(text):
+    """Name the first character class that marks unreliable extraction."""
+    for ch in text:
+        code = ord(ch)
+        if ch == "\n":
+            continue
+        if ch == "\ufffd":
+            return "replacement character"
+        if (0xE000 <= code <= 0xF8FF or 0xF0000 <= code <= 0xFFFFD
+                or 0x100000 <= code <= 0x10FFFD):
+            return "private-use character"
+        if (0x1100 <= code <= 0x11FF or 0xA960 <= code <= 0xA97F
+                or 0xD7B0 <= code <= 0xD7FF):
+            return "conjoining jamo left after NFC"
+        if unicodedata.category(ch) in ("Cc", "Cs", "Co", "Cn"):
+            return "control, surrogate or unassigned character"
+    return None
+
+
+def korean_lines(raw):
+    """NFC, per-line whitespace tidy, blank lines dropped; never reflowed."""
+    text = unicodedata.normalize("NFC", raw.replace("\r\n", "\n")
+                                 .replace("\r", "\n").replace("\u00ad", ""))
+    lines = (_HSPACE.sub(" ", line).strip() for line in text.split("\n"))
+    return [line for line in lines if line]
+
+
+def _bigrams(text):
+    syllables = _HANGUL.findall(text)
+    return {a + b for a, b in zip(syllables, syllables[1:])}
+
+
+def screen_korean_text(text, title):
+    """Return None if extracted Korean text passes every screen, else why not."""
+    problem = _forbidden_character(text)
+    if problem:
+        return problem
+    syllables = len(_HANGUL.findall(text))
+    if syllables < KOREAN_MIN_SYLLABLES:
+        return ("%d Hangul syllables; below the %d floor"
+                % (syllables, KOREAN_MIN_SYLLABLES))
+    visible = len(re.sub(r"\s", "", text))
+    if syllables / visible < KOREAN_MIN_HANGUL_SHARE:
+        return ("Hangul share %.3f below %.2f"
+                % (syllables / visible, KOREAN_MIN_HANGUL_SHARE))
+    spaced = sum(len(_HANGUL.findall(run)) for run in _SPACED_RUN.findall(text))
+    if spaced / syllables > KOREAN_MAX_SPACED_SHARE:
+        return ("character-spaced extraction (%.3f of syllables)"
+                % (spaced / syllables))
+    wanted = _bigrams(unicodedata.normalize("NFC", title))
+    if not wanted:
+        return "captured title carries no Hangul to anchor"
+    coverage = len(wanted & _bigrams(text)) / len(wanted)
+    if coverage < KOREAN_MIN_TITLE_COVERAGE:
+        return "release title not recoverable from text (coverage %.3f)" % coverage
+    return None
+
+
+def extract_korean_pdf_text(data, *, title, max_bytes=MAX_BYTES,
+                            max_pages=KOREAN_MAX_PAGES):
+    """Whole-document, line-preserving Korean text from PDF bytes, or a hold.
+
+    ``title`` is the release title captured independently from the portal
+    page. Its Hangul bigrams must be recoverable from the extracted text; this
+    anchors the result to the release it claims to be without requiring the
+    document heading and portal title to match character for character.
+    """
+    if not isinstance(data, (bytes, bytearray)):
+        raise TypeError("extract_korean_pdf_text expects bytes, got %s"
+                        % type(data).__name__)
+    if not isinstance(title, str) or not title.strip():
+        raise TypeError("extract_korean_pdf_text requires the captured title")
+    if len(data) > max_bytes:
+        return PdfExtraction(TOO_LARGE, detail="%d bytes exceeds the %d-byte "
+                             "ceiling" % (len(data), max_bytes))
+    if not bytes(data).startswith(MAGIC):
+        return PdfExtraction(MALFORMED, detail="does not begin with %PDF-")
+    try:
+        from pypdf import PdfReader
+    except ImportError as exc:                              # pragma: no cover
+        raise RuntimeError("pypdf is required for PDF extraction") from exc
+    try:
+        with _quiet_pypdf():
+            reader = PdfReader(io.BytesIO(bytes(data)))
+            # Unlike the general extractor, no empty-password decryption is
+            # attempted: an encrypted government original is held for review.
+            if getattr(reader, "is_encrypted", False):
+                return PdfExtraction(ENCRYPTED, detail="encrypted PDF held")
+            pages = list(reader.pages)
+    except Exception as exc:
+        return PdfExtraction(MALFORMED, detail="unreadable PDF: %s"
+                             % type(exc).__name__)
+    if not pages:
+        return PdfExtraction(MALFORMED, detail="PDF has no pages")
+    if len(pages) > max_pages:
+        return PdfExtraction(TOO_MANY_PAGES, page_count=len(pages),
+                             detail="%d pages exceeds the %d-page ceiling"
+                                    % (len(pages), max_pages))
+    numbered, failed, empty = [], 0, 0
+    for number, page in enumerate(pages, 1):
+        try:
+            with _quiet_pypdf():
+                piece = page.extract_text() or ""
+        except Exception:
+            failed += 1
+            continue
+        lines = korean_lines(piece)
+        if not lines:
+            empty += 1
+            continue
+        numbered.append((number, "\n".join(lines)))
+    if failed or empty:
+        return PdfExtraction(
+            INCOMPLETE_PAGES, page_count=len(pages),
+            pages_with_text=len(numbered), pages_failed=failed,
+            detail="%d page(s) failed and %d page(s) carried no text of %d; "
+                   "no partial text is accepted" % (failed, empty, len(pages)))
+    text = "\n".join(part for _, part in numbered)
+    problem = screen_korean_text(text, title)
+    if problem:
+        return PdfExtraction(UNRELIABLE_TEXT, page_count=len(pages),
+                             pages_with_text=len(numbered), detail=problem)
+    return PdfExtraction(OK, text=text, page_count=len(pages),
+                         pages_with_text=len(numbered), pages_failed=0,
+                         pages=tuple(numbered))
+
+
+def pypdf_version():
+    """Installed pypdf version string, recorded for diagnosis only."""
+    try:
+        import pypdf
+    except ImportError:                                     # pragma: no cover
+        return "unavailable"
+    return getattr(pypdf, "__version__", "unknown")

@@ -39,6 +39,30 @@ FIELDS = frozenset((
     "source_git_commit", "original_text_sha256", "policy_sha256",
     "source_html_sha256", "release_decision_sha256", "released_at_utc",
 ))
+#: Optional marker, present only on originals extracted from an MND PDF-only
+#: release (founder decision 2), always with the value "pdf". Such originals
+#: may be published as KOGL Type 1 text but are never handed to the English
+#: draft lane, the corpus bridge or any other external-model processing.
+DOCUMENT_FORMAT = "original_document_format"
+PDF_FORMAT = "pdf"
+
+
+def is_pdf_derived(rec):
+    """True for a release-index row whose original text came from a PDF."""
+    return rec.get(DOCUMENT_FORMAT) == PDF_FORMAT
+
+
+def index_row(rec):
+    """The exact stored registry row for a read or proposed record.
+
+    Every writer rebuilds prior rows through this one function so the
+    optional PDF marker survives each rewrite and index_fits() measures the
+    bytes that will actually be written.
+    """
+    row = {k: rec[k] for k in sorted(FIELDS)}
+    if is_pdf_derived(rec):
+        row[DOCUMENT_FORMAT] = PDF_FORMAT
+    return row
 
 
 def index_payload(rows):
@@ -84,7 +108,9 @@ def read_release_index(index=INDEX, original_dir=ORIGINAL_DIR):
             "korea_public_original_registry_invalid")
     results, known = [], set()
     for rec in payload["records"]:
-        require(type(rec) is dict and set(rec) == FIELDS,
+        require(type(rec) is dict and (
+                    set(rec) == FIELDS or (set(rec) == FIELDS | {DOCUMENT_FORMAT}
+                                           and rec[DOCUMENT_FORMAT] == PDF_FORMAT)),
                 "korea_public_original_row_unrecognized")
         ident = rec["source_identity"]
         matched = ARTICLE.fullmatch(ident) if type(ident) is str else None

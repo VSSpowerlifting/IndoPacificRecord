@@ -48,7 +48,7 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 
 from core.korea_published_originals import (
-    INDEX, ORIGINAL_DIR, read_release_index,
+    INDEX, ORIGINAL_DIR, is_pdf_derived, read_release_index,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -276,6 +276,12 @@ def plan(conn: sqlite3.Connection, *, index=INDEX, original_dir=ORIGINAL_DIR,
         if ident in excluded:
             decisions.append({"source_identity": ident, "action": "excluded",
                               "reason": excluded[ident]})
+            continue
+        if is_pdf_derived(rec):
+            # Founder decision 2: bridged rows feed the shared model queue;
+            # an original extracted from an MND PDF never does.
+            decisions.append({"source_identity": ident, "action": "excluded",
+                              "reason": "excluded_pdf_derived_original"})
             continue
         if not _IDENTITY.fullmatch(ident):
             decisions.append({"source_identity": ident, "action": "excluded",

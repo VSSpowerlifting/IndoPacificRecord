@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from core.korea_full_content_rehearsal import original_paragraphs
-from core.korea_published_originals import read_release_index, PUBLIC_ORIGIN
+from core.korea_published_originals import is_pdf_derived, read_release_index, PUBLIC_ORIGIN
 
 SCHEMA = "ipr-korea-reviewed-english-and-analysis/1"
 REGISTER = "ipr-korea-editorial-english-publications/1"
@@ -237,6 +237,9 @@ def public_registry(index=INDEX, directory=CONTENT_DIR, *,
         match = SOURCE_RE.fullmatch(identity) if type(identity) is str else None
         need(match is not None and identity not in ids and identity in known,
              "korea_english_publication_source_not_published")
+        # Founder decision 2: no English edition of a PDF-derived original.
+        need(not is_pdf_derived(known[identity]),
+             "korea_english_publication_pdf_derived_original_excluded")
         ids.add(identity)
         need(type(row["source_sha256"]) is str and HASH.fullmatch(row["source_sha256"])
              and type(row["review_sha256"]) is str and HASH.fullmatch(row["review_sha256"])

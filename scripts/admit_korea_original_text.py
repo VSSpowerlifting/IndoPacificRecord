@@ -18,8 +18,8 @@ from pathlib import Path
 from core.korea_archived_kogl_replay import KoreaArchivedMarkAdapter, MarkHold
 from core.korea_current_policy_replay import CurrentKoreaPolicyReplay, PolicyHold
 from core.korea_published_originals import (
-    INDEX, ORIGINAL_DIR, PublishedKoreaHold, index_fits, index_payload,
-    read_release_index,
+    DOCUMENT_FORMAT, INDEX, ORIGINAL_DIR, PDF_FORMAT, PublishedKoreaHold,
+    index_fits, index_payload, index_row, read_release_index,
 )
 from core.korea_text_only_exception_replay import (
     ExceptionHold, KoreaTextOnlyExceptionReplay,
@@ -160,7 +160,12 @@ def admit(source_checkout, identity, exact_sha, *, owner_event,
         "release_decision_sha256": decision,
         "released_at_utc": now,
     }
-    next_rows = [{k: row[k] for k in record} for row in prior] + [record]
+    if getattr(adapter, "original_document_format", "hwpx") == PDF_FORMAT:
+        # Founder decision 2: keep a PDF-derived original out of the English
+        # draft lane and all model processing.
+        record[DOCUMENT_FORMAT] = PDF_FORMAT
+    # Prior rows keep their own optional PDF marker on every rewrite.
+    next_rows = [index_row(row) for row in prior] + [record]
     need(index_fits(next_rows), "public_original_registry_budget_exceeded")
     proposed = index_payload(next_rows)
 

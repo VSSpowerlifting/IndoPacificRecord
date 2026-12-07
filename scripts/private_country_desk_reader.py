@@ -22,6 +22,8 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from processing.pdf_text import KOREAN_PDF_TEXT_RULE
+
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = "ipr-private-shadow-desk-reader/1"
 SHA = re.compile(r"[0-9a-f]{40}\Z")
@@ -120,9 +122,14 @@ def _row(rec, slug, commit):
                 metadata.get("issuer") == "국방부" and
                 metadata.get("publisher") == "대한민국 정책브리핑" and
                 metadata.get("publication_kind") == "syndicated_press_release" and
-                metadata.get("body_scope") == "published_hwpx_text" and
+                metadata.get("body_scope") in ("published_hwpx_text", "published_pdf_text") and
                 metadata.get("attachments_collected") is True,
                 "Korean republication issuer, publisher, or document scope is unverified")
+        # Founder decision 2: an MND PDF-only release must name the Korean
+        # PDF extraction rule its text was taken under (replayed at staging).
+        require(metadata["body_scope"] != "published_pdf_text" or
+                metadata.get("pdf_text_rule") == KOREAN_PDF_TEXT_RULE,
+                "Korean PDF original extraction rule unverified")
         document_url = metadata.get("document_url")
         document_match = re.fullmatch(
             r"https://www\.korea\.kr/common/download\.do\?fileId=[0-9]+&tblKey=GMN",

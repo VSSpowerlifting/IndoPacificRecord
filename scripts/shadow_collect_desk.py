@@ -24,8 +24,9 @@ from core.shadow_schedule import resolve_target_date, ScheduleError, SOURCE_EXPL
 from scraper.sources.desk_shadow_http import DOCUMENT_TYPES, USER_AGENT
 from scraper.sources.id_kemhan import KemhanAdapter
 from scraper.sources.kr_policy_briefing import (KoreaPolicyAdapter, MULTIPLE_HWPX_ATTACHMENTS,
-                                                NO_HWPX_ATTACHMENT, RECOGNISED_NON_HWPX_FORMATS,
-                                                label_format)
+                                                NO_HWPX_ATTACHMENT, PDF_DOCUMENT_TYPES,
+                                                PDF_ORIGINAL_TEXT_HELD,
+                                                RECOGNISED_NON_HWPX_FORMATS, label_format)
 from scraper.sources.kr_dapa_policy_briefing import KoreaDapaPolicyAdapter
 from scraper.sources.jp_jcg_en import JCGEnglishAdapter
 
@@ -43,11 +44,17 @@ JCG_OUTAGE_STATUSES = frozenset((st.FETCH_FAILURE, st.TIMEOUT, st.AUTH_FAILURE,
 # itself. Which variant is the body is an owner decision, so nothing is
 # selected or downloaded; (3) the release publishing valid download links but
 # no HWPX attachment at all (observed: PDF/ZIP only), recorded by the adapter
-# itself. Other formats are unmeasured, so nothing is requested or read.
+# itself. Other formats are unmeasured, so nothing is requested or read,
+# EXCEPT (founder decision 2, 7 December 2026) a release with no HWPX and
+# exactly one PDF labelled [국방부 보도자료]: that PDF is requested and kept
+# privately; (4) when its text fails the whole-document Korean extraction
+# rule, the release is held with the archived PDF hash and no body stored.
+# A refused (oversized) PDF is held under class (1) as a pdf_attachment.
 # Every other failure still fails the whole batch.
 ATTACHMENT_HOLD_DESKS = frozenset(("korea",))
 ATTACHMENT_HOLD_STATUSES = frozenset((st.OVERSIZED_RESPONSE,))
-ATTACHMENT_HOLD_REASONS = frozenset((MULTIPLE_HWPX_ATTACHMENTS, NO_HWPX_ATTACHMENT))
+ATTACHMENT_HOLD_REASONS = frozenset((MULTIPLE_HWPX_ATTACHMENTS, NO_HWPX_ATTACHMENT,
+                                     PDF_ORIGINAL_TEXT_HELD))
 
 DESKS = {
     "indonesia": ("id_kemhan", KemhanAdapter, "shadow/indonesia-kemhan"),
@@ -143,14 +150,17 @@ def attachment_hold(desk, adapter, db_path, ref, capture, run_id=None):
     if capture.status not in ATTACHMENT_HOLD_STATUSES:
         return None
     refusal = getattr(adapter, "attachment_refusals", {}).get(ref.url)
+    component = (refusal or {}).get("component", "hwpx_attachment")
+    types = PDF_DOCUMENT_TYPES if component == "pdf_attachment" else DOCUMENT_TYPES
     if (not refusal or refusal.get("status") != capture.status
+            or component not in ("hwpx_attachment", "pdf_attachment")
             # Only an ordinary document response that was simply too large. An
             # oversized error, redirect or non-document body is not this case.
             or refusal.get("http_status") != 200
-            or not (refusal.get("content_type") or "").lower().startswith(DOCUMENT_TYPES)
+            or not (refusal.get("content_type") or "").lower().startswith(types)
             or not capture.payload_sha256 or in_custody(db_path, ref.url)):
         return None
-    return {"url": ref.url, "component": "hwpx_attachment",
+    return {"url": ref.url, "component": component,
             "status": capture.status, "detail": capture.error_detail,
             "published_date": ref.hint_published_date,
             "article_capture_sha256": capture.payload_sha256,
@@ -175,6 +185,8 @@ def ambiguity_hold(adapter, db_path, ref, capture, run_id=None):
         return None
     if record["reason"] == NO_HWPX_ATTACHMENT:
         return no_hwpx_hold(record, db_path, ref, capture, run_id)
+    if record["reason"] == PDF_ORIGINAL_TEXT_HELD:
+        return pdf_text_hold(record, db_path, ref, capture, run_id)
     if (len(record.get("attachment_urls") or ()) < 2
             or len(record["attachment_urls"]) != len(set(record["attachment_urls"]))
             or len(record.get("attachment_labels") or ()) != len(record["attachment_urls"])
@@ -228,6 +240,39 @@ def no_hwpx_hold(record, db_path, ref, capture, run_id):
             "observed_download_labels": list(labels),
             "observed_download_formats": list(formats),
             "attachments_requested": False, "body_stored": False}
+
+
+def pdf_text_hold(record, db_path, ref, capture, run_id):
+    """Hold an MND PDF-only release whose PDF text failed extraction.
+
+    The PDF was requested and its bytes are kept privately under their
+    SHA-256 like any capture; no text, partial or whole, is stored.
+    """
+    sha = record.get("document_capture_sha256")
+    if (type(sha) is not str or not re.fullmatch(r"[0-9a-f]{64}", sha)
+            or type(record.get("extraction_status")) is not str
+            or type(record.get("document_url")) is not str
+            or not capture.payload_sha256 or in_custody(db_path, ref.url)):
+        return None
+    news_ids = re.findall(r"[?&]newsId=([0-9]+)\Z", ref.url)
+    if len(news_ids) != 1:
+        return None
+    return {"url": ref.url, "component": "pdf_attachment",
+            "status": capture.status, "hold_reason": record["reason"],
+            "detail": capture.error_detail,
+            "source_identity": "korea-policy:" + news_ids[0],
+            "published_date": ref.hint_published_date,
+            "article_capture_sha256": capture.payload_sha256,
+            "run_id": run_id,
+            "document_url": record["document_url"],
+            "document_label": record.get("document_label"),
+            "document_capture_sha256": sha,
+            "extraction_status": record["extraction_status"],
+            "extraction_detail": record.get("extraction_detail"),
+            "extraction_rule": record.get("extraction_rule"),
+            "observed_download_urls": list(record.get("observed_download_urls") or ()),
+            "observed_download_labels": list(record.get("observed_download_labels") or ()),
+            "attachments_requested": True, "body_stored": False}
 
 
 def finish(entry, state_dir):
