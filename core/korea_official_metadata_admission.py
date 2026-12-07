@@ -219,7 +219,11 @@ def admit(conn: sqlite3.Connection, packet, policy, *, as_of_utc):
          and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", as_of_utc),
          "untrusted_admission_clock")
     rows = validate(packet, policy)
-    pdf_only = sum("original_hwpx_sha256" not in r for r in packet["records"])
+    # A PDF-only row with an editorial exception is an exception hold first;
+    # only the remaining PDF-only rows are "authenticated but not linked".
+    pdf_only = sum("original_hwpx_sha256" not in r
+                   and r.get("editorial_exception") is None
+                   for r in packet["records"])
     columns = {r[1] for r in conn.execute("PRAGMA table_info(%s)" % TABLE)}
     need("candidate_version_sha256" in columns
          and "public_scope" in columns
@@ -266,7 +270,8 @@ def admit(conn: sqlite3.Connection, packet, policy, *, as_of_utc):
         "new_official_links_admitted": added,
         "unchanged_official_links": unchanged,
         # MND PDF-only originals (founder decision 2) are authenticated but
-        # not official-link rows; they are counted apart from exceptions.
+        # not official-link rows; they are counted apart from exceptions, and
+        # explicit + pdf_only + admitted rows always equal the packet size.
         "explicit_exception_held": len(packet["records"]) - len(rows) - pdf_only,
         "pdf_only_originals_not_linked": pdf_only,
         "source_bodies_copied": False, "titles_or_media_copied": False,

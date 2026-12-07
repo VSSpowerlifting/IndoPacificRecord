@@ -24,9 +24,9 @@ from core.korea_archived_kogl_replay import KoreaArchivedMarkAdapter, MarkHold
 from core.korea_current_policy_replay import CurrentKoreaPolicyReplay, PolicyHold
 from core import korea_published_originals as registry
 from core.korea_published_originals import (
-    DOCUMENT_FORMAT, INDEX, ORIGINAL_DIR, PDF_FORMAT, TEXT_MAX_BYTES,
+    DOCUMENT_FORMAT, FIELDS, INDEX, ORIGINAL_DIR, PDF_FORMAT, TEXT_MAX_BYTES,
     TEXT_MIN_BYTES, PublishedKoreaHold, index_fits, index_payload, index_row,
-    read_release_index)
+    is_pdf_derived, read_release_index)
 from core.korea_public_bibliography import load_public_korea_links
 from core.korea_additional_public_links import load_additional_korea_official_links
 from core.korea_text_only_exception_replay import KoreaTextOnlyExceptionReplay, ExceptionHold
@@ -156,7 +156,10 @@ def admit_eligible(checkout, *, index=INDEX, original_dir=ORIGINAL_DIR, context,
                 and src["publisher_posted_date"] == row["publisher_posted_date"]
                 and proof["entire_clean_original_text_sha256"] == row["original_text_sha256"]
                 and digest(adapter.read_original_text_private()) ==
-                row["original_text_sha256"],
+                row["original_text_sha256"]
+                # A published row never moves between the HWPX and PDF lanes.
+                and is_pdf_derived(row) == (getattr(
+                    adapter, "original_document_format", "hwpx") == PDF_FORMAT),
                 "previously_published_korea_original_changed")
 
     candidates = sorted(

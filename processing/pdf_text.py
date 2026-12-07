@@ -299,9 +299,9 @@ INCOMPLETE_PAGES = "incomplete_pages"
 """At least one page raised during extraction or carried no text."""
 
 UNRELIABLE_TEXT = "unreliable_text"
-"""Text came back but fails an integrity screen (replacement or private-use
-characters, controls, undecomposed jamo, character-spaced output, too little
-Hangul, or the release title is not recoverable from it)."""
+"""Text came back but fails an integrity screen (replacement, private-use or
+noncharacter code points, controls, undecomposed jamo, character-spaced
+output, too little Hangul, or the release title is not recoverable from it)."""
 
 #: A Korea MND press release is a few pages; more is not a press release.
 KOREAN_MAX_PAGES = 40
@@ -334,8 +334,14 @@ def _forbidden_character(text):
         if (0x1100 <= code <= 0x11FF or 0xA960 <= code <= 0xA97F
                 or 0xD7B0 <= code <= 0xD7FF):
             return "conjoining jamo left after NFC"
-        if unicodedata.category(ch) in ("Cc", "Cs", "Co", "Cn"):
-            return "control, surrogate or unassigned character"
+        if 0xFDD0 <= code <= 0xFDEF or (code & 0xFFFE) == 0xFFFE:
+            return "noncharacter"
+        # Cc, Cs and Co are fixed ranges in every Unicode version. "Cn"
+        # (unassigned) is deliberately not screened: it depends on the
+        # interpreter's Unicode database, so the 3.9 collector and the 3.13
+        # production replay could disagree about the same bytes.
+        if unicodedata.category(ch) in ("Cc", "Cs", "Co"):
+            return "control or surrogate character"
     return None
 
 

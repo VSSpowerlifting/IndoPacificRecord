@@ -222,13 +222,21 @@ def build(source_checkout, *, frozen=FROZEN_14):
         # An SHA-named document is insufficient on its own: reparse the
         # preserved original HWPX and compare every Korean text paragraph
         # against the database's full source text before staging a candidate.
+        #
+        # A PDF row whose replay differs still fails the WHOLE packet: the
+        # packet's count invariants (inventory == source_original_count ==
+        # len(records)) admit no per-row hold, and a dropped row must never be
+        # staged. Only the reason code names the PDF lane for the operator.
+        failed = "korea_original_hwpx_replay_failed"
         try:
             raw = dict(row, metadata=json.loads(row["metadata_json"]))
+            if type(raw["metadata"]) is dict and \
+                    raw["metadata"].get("body_scope") == PDF_SCOPE:
+                failed = "korea_original_pdf_replay_failed"
             proof = source_compare(raw, path / "state")
         except (ValueError, OSError, UnicodeError):
-            raise IntakeHold("korea_original_hwpx_replay_failed") from None
-        need(proof["machine_fidelity"] == "PASS",
-             "korea_original_hwpx_replay_failed")
+            raise IntakeHold(failed) from None
+        need(proof["machine_fidelity"] == "PASS", failed)
         normalized.append(_normalized(row))
     need(len(normalized) == before["original_count"],
          "shadow_inventory_count_mismatch")

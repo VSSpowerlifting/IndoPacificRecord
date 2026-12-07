@@ -235,7 +235,7 @@ def make_packet(state, review, records, ledgers, as_of, commit, tree):
                   else "FAIL")
     checks = []
     for row in checked:
-        checks.append({
+        check = {
             "source_identity": row["source_identity"],
             "original_text_sha256": row["original_text_sha256"],
             "hwpx_sha256": row["hwpx_sha256"],
@@ -251,7 +251,14 @@ def make_packet(state, review, records, ledgers, as_of, commit, tree):
             "editorial_summary": None,
             "review_notes": None,
             "source_specific_approved": False,
-        })
+        }
+        if row.get("document_format") == "pdf":
+            # An MND PDF-only release: the reviewer compares the archived PDF,
+            # never an HWPX, so the assignment names the PDF and its digest.
+            del check["original_hwpx_visually_compared"]
+            check.update(document_format="pdf", pdf_sha256=row["pdf_sha256"],
+                         original_pdf_visually_compared=None)
+        checks.append(check)
     report = {
         "schema": "ipr-korea-source-fidelity/1",
         "desk": "korea",
