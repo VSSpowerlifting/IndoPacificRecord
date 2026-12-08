@@ -8,7 +8,7 @@
       "base_budget": 5,
       "extra_attempts": 2,
       "ceiling": 7,
-      "requires_prompt_version": "us-uscc-relevance-v1+us-uscc-analysis-v5",
+      "requires_prompt_version": "us-uscc-relevance-v1+us-uscc-analysis-v6",
       "decided": "2026-12-05",
       "owner_decision": "2026-12-05 founder directive D2, ruling R1: exactly two further processing attempts for this queued version after the USCC v4 prompt repair; attempt and spend history are kept, not reset.",
       "repointed": [
@@ -16,6 +16,11 @@
           "date": "2026-12-07",
           "previous_prompt_version": "us-uscc-relevance-v1+us-uscc-analysis-v4",
           "authority": "engineering standing authority for a material repair (AGENTS.md): prompt re-pointed to the repaired USCC v5; ceiling 7, extra attempts 2, the 2026-12-05 decision and the stored attempt count are unchanged."
+        },
+        {
+          "date": "2026-12-08",
+          "previous_prompt_version": "us-uscc-relevance-v1+us-uscc-analysis-v5",
+          "authority": "2026-12-08 founder approval (chat): the USCC v6 prompt and this re-point before attempt 6; ceiling 7, extra attempts 2, the 2026-12-05 decision and the stored attempt count are unchanged."
         }
       ]
     },
@@ -26,7 +31,7 @@
       "base_budget": 5,
       "extra_attempts": 2,
       "ceiling": 7,
-      "requires_prompt_version": "us-uscc-relevance-v1+us-uscc-analysis-v5",
+      "requires_prompt_version": "us-uscc-relevance-v1+us-uscc-analysis-v6",
       "decided": "2026-12-05",
       "owner_decision": "2026-12-05 founder directive D2, ruling R1: exactly two further processing attempts for this queued version after the USCC v4 prompt repair; attempt and spend history are kept, not reset.",
       "repointed": [
@@ -34,6 +39,11 @@
           "date": "2026-12-07",
           "previous_prompt_version": "us-uscc-relevance-v1+us-uscc-analysis-v4",
           "authority": "engineering standing authority for a material repair (AGENTS.md): prompt re-pointed to the repaired USCC v5; ceiling 7, extra attempts 2, the 2026-12-05 decision and the stored attempt count are unchanged."
+        },
+        {
+          "date": "2026-12-08",
+          "previous_prompt_version": "us-uscc-relevance-v1+us-uscc-analysis-v5",
+          "authority": "2026-12-08 founder approval (chat): the USCC v6 prompt and this re-point before attempt 6; ceiling 7, extra attempts 2, the 2026-12-05 decision and the stored attempt count are unchanged."
         }
       ]
     }

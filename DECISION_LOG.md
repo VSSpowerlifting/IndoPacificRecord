@@ -1,5 +1,35 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-08 — Founder: USCC `us-uscc-analysis-v6` prompt and grant re-point approved
+
+The founder approved this in chat on 8 December 2026, answering "Do you
+approve the USCC v6 prompt and the grant re-point before `departs` spends
+attempt 6?" with "Yes".
+
+- **Prompt.** The USCC claims prompt moves to
+  `us-uscc-relevance-v1+us-uscc-analysis-v6`. It keeps every v5 rule,
+  including exactly four candidates, and adds three:
+  - the sentence repeats at least one action-span word exactly;
+  - the model never invents short names or abbreviations;
+  - every span, short_names included, appears verbatim in the cited passage.
+- **Why.** The only v5 reading for the "returns" release (run 47956640174)
+  gave two claims. Both listed "USCC delegation" as a short_names span, which
+  the passage never writes (`daily_slot_span_unverified`). With that span
+  removed, C2 passes and C1 copies too many source words
+  (`daily_original_excerpt_prohibited`). These outcomes come from replaying
+  the unchanged verifier on the stored reading.
+- **Grants.** The two 5 December (D2/R1) attempt grants in
+  `config/daily_attempt_grants.json` are re-pointed from `...-analysis-v5`
+  to `...-analysis-v6`. A second `repointed` history entry is appended and
+  the 7 December entry is kept.
+- **Unchanged:** the ceiling (7), the extra attempts (2), the 2026-12-05
+  decision, the stored attempt counts (`departs` 5, `returns` paused at 7),
+  the spend history, the verifier (`processing/claim_grounding.py`,
+  `ipr-claims-v2`) and the 12-word excerpt rule. Versions v1 to v5 stay
+  admissible.
+- **Effect.** `departs` keeps two remaining attempts, which now run on v6.
+  `returns` stays paused at its ceiling. This approval resets no attempts.
+
 ## 2026-12-07 — Founder: Korea original-text ceiling removed; MND PDF originals approved; USCC grant transfer confirmed
 
 The founder's 7 December decision, given in chat on 7 December 2026, states

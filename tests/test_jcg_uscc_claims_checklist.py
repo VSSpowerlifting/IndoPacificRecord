@@ -26,6 +26,7 @@ JCG_V5 = "jp-jcg-relevance-v1+jp-jcg-analysis-v5"
 JCG_V4 = "jp-jcg-relevance-v1+jp-jcg-analysis-v4"
 USCC_V4 = "us-uscc-relevance-v1+us-uscc-analysis-v4"
 USCC_V5 = "us-uscc-relevance-v1+us-uscc-analysis-v5"
+USCC_V6 = "us-uscc-relevance-v1+us-uscc-analysis-v6"
 USCC_V3 = "us-uscc-relevance-v1+us-uscc-analysis-v3"
 
 # A JCG-shaped release: an exercise dated by a weekday range across two
@@ -143,13 +144,13 @@ class NewVersionsAreEmitted(unittest.TestCase):
         self.assertEqual(SOURCES[JCG].prompt_versions, admissible)
         self.assertEqual(d.allowed_prompt_versions(JCG), admissible)
 
-    def test_uscc_v5_is_emitted_and_v1_to_v4_stay_admissible(self):
-        self.assertEqual(uscc_prompts.CLAIMS_VERSION, USCC_V5)
-        self.assertEqual(uscc_prompts.CLAIMS_ANALYSIS_VERSION, "us-uscc-analysis-v5")
+    def test_uscc_v6_is_emitted_and_v1_to_v5_stay_admissible(self):
+        self.assertEqual(uscc_prompts.CLAIMS_VERSION, USCC_V6)
+        self.assertEqual(uscc_prompts.CLAIMS_ANALYSIS_VERSION, "us-uscc-analysis-v6")
         self.assertIs(profile_for_source(USCC).build_analysis_messages,
                       uscc_prompts.claims_analysis_messages)
-        self.assertEqual(d.emitted_prompt_version(USCC), USCC_V5)
-        admissible = tuple("us-uscc-relevance-v1+us-uscc-analysis-v%d" % n for n in (5, 4, 3, 2, 1))
+        self.assertEqual(d.emitted_prompt_version(USCC), USCC_V6)
+        admissible = tuple("us-uscc-relevance-v1+us-uscc-analysis-v%d" % n for n in (6, 5, 4, 3, 2, 1))
         self.assertEqual(SOURCES[USCC].prompt_versions, admissible)
         self.assertEqual(d.allowed_prompt_versions(USCC), admissible)
 
@@ -194,7 +195,7 @@ class PromptText(unittest.TestCase):
         self.assertNotIn("MINDEF", text)
         self.assertTrue(text.endswith("}"))
 
-    def test_uscc_v5_asks_for_four_and_keeps_the_uscc_rules(self):
+    def test_uscc_v6_asks_for_four_and_keeps_the_uscc_rules(self):
         text = uscc_prompts.claims_analysis_messages("Synthetic", USCC_BODY)[0]["content"]
         self.assertIn("Propose exactly 4 candidate claims, best first.", text)
         for rule in ("spread the four candidates across different narrative",
@@ -205,7 +206,16 @@ class PromptText(unittest.TestCase):
                      "the USCC delegation",
                      "25 words or fewer",
                      "Paraphrase rather than copy",
-                     "Write USCC instead of that name"):
+                     "Write USCC instead of that name",
+                     # v6: exact-span short names and a repeated action word.
+                     "the USCC delegation in the sentence only",
+                     "Never invent a short name or abbreviation",
+                     "a short_names span must appear exactly in that passage",
+                     "is never a short_names span",
+                     "leave short_names empty",
+                     "repeats at least one word of three or more letters from the action span exactly",
+                     "does not support visited",
+                     "rephrase and reorder what follows it"):
             self.assertIn(rule, text)
         self.assertNotIn("between 2 and", text)
         for rule in self.SHARED + (
@@ -236,7 +246,7 @@ class PromptBytesArePinned(unittest.TestCase):
     PINNED = {
         "sg-v10": (sg_prompts, "b80e01ead266abb4f165ebed782039aeff0b13b1b479dcf91c24ea0c677b5bb3"),
         "jcg-v5": (jcg_prompts, "7441a123eb040a3462a94d3651a01e0e01b5855f09a67553f0205c1cf922d361"),
-        "uscc-v5": (uscc_prompts, "cfbcd58e49e69c9a2de7bdc6b74cea445bd6b36444b91b9ee5ab2758213a87d3"),
+        "uscc-v6": (uscc_prompts, "aaf5b25bfb6784007096c10f9d4420476d20c02715995fd41d9d67b59fbd86f2"),
     }
     DEFAULT = "03d138104fd13489363a8b91c850b165fa2fed17cf65a11baa85febc003b7043"
 
@@ -308,7 +318,7 @@ class UsccVerifierUnchanged(unittest.TestCase):
         copied = meet("The USCC said the delegation will meet fixture officials and business "
                       "leaders in Sample City and Example Town.")
         rd = cg.select(rec, reading([departs(), copied, meet(), traveling()], family=USCC,
-                                    version=USCC_V5, categories=("commission_activity",)))
+                                    version=USCC_V6, categories=("commission_activity",)))
         self.assertEqual([f["sentence"] for f in rd["facts"]],
                          [meet()["sentence"], traveling()["sentence"]])
         self.assertRegex(cg.claims_quality(rec, rd), r"^[0-9a-f]{64}$")
@@ -349,7 +359,7 @@ class UsccV4ReturnsShapeStillHolds(unittest.TestCase):
     def test_two_claims_with_one_failing_is_still_insufficient(self):
         with self.assertRaises(d.IntakeHold) as ctx:
             cg.select(self.rec(), reading([self.copied(), self.good()], family=USCC,
-                                          version=USCC_V5, categories=("commission_activity",)))
+                                          version=USCC_V6, categories=("commission_activity",)))
         self.assertEqual(str(ctx.exception), "daily_insufficient_passing_claims")
 
 

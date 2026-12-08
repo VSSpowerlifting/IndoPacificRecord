@@ -157,7 +157,21 @@ def analysis_messages(title, body):
 # participants (at most two people per sentence, otherwise "the USCC
 # delegation") and asks for short paraphrased sentences. The 12-word copy limit
 # and the verifier are unchanged; v1-v4 stay admissible.
-CLAIMS_VERSION = "us-uscc-relevance-v1+us-uscc-analysis-v5"
+#
+# us-uscc-analysis-v6 (the version the processor now emits; founder approval,
+# 8 December 2026) keeps every v5 rule and check. The v5 reading for the
+# "returns" release again gave two claims, and both held: each listed
+# "USCC delegation" as a short_names span, words the passage never writes
+# (v5 itself told the model to call the group the USCC delegation), so the
+# span failed verification (daily_slot_span_unverified); C1 also copied 12
+# or more source words. v6 says the USCC delegation is sentence wording
+# only, never a span, and that every span, short_names included, is copied
+# exactly from the cited passage; it restates the verifier's existing rule
+# that the sentence repeats one action-span word in the same form (took the
+# opportunity to visit does not support visited), and asks the model to
+# rephrase what follows that word. Still exactly four candidates. The 12-word
+# copy limit and the verifier are unchanged; v1-v5 stay admissible.
+CLAIMS_VERSION = "us-uscc-relevance-v1+us-uscc-analysis-v6"
 CLAIMS_ANALYSIS_VERSION = CLAIMS_VERSION.split("+")[1]
 CLAIMS_COUNT = "exactly 4"
 
@@ -181,6 +195,12 @@ def claims_checklist():
         "recommended. Do not write completed, delivered, signed, acquired, "
         "agreed or deployed in the sentence unless the action span contains "
         "that word.",
+        "Action word: the sentence repeats at least one word of three or more "
+        "letters from the action span exactly, in the same form and spelling, "
+        "never a synonym or another form of it (an action span of took the "
+        "opportunity to visit does not support visited; write visit or "
+        "choose another span). Repeat that word, then rephrase and reorder "
+        "what follows it instead of copying the passage on.",
         "No copied run: never 12 or more consecutive words of the title or the "
         "passages, counting every word of a name, title or office; "
         "U.S.-China Economic and Security Review Commission alone is 8 words. "
@@ -191,7 +211,15 @@ def claims_checklist():
         "passages where the release has more than one, each on a different "
         "action span; never give more than four. Never reproduce a list of participants "
         "or delegation members: name at most two people, with their titles, in "
-        "any sentence, and otherwise refer to the group as the USCC delegation.",
+        "any sentence, and otherwise refer to the group as the USCC delegation "
+        "in the sentence only.",
+        "Spans: actor, action, object, date, place, participants, quantities "
+        "and short_names are each copied word for word from the one passage "
+        "the claim cites. Never invent a short name or abbreviation: a "
+        "short_names span must appear exactly in that passage, so the USCC "
+        "delegation, the USCC or any shortening of your own is never a "
+        "short_names span. If the passage writes no shorter form, leave "
+        "short_names empty.",
         "Names: every capitalized word of the sentence other than USCC and the "
         "opener appears with the same spelling in the primary passage. Begin "
         "with the exact opener, never with During, On, In or a name. Do not "

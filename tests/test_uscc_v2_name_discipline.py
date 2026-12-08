@@ -21,6 +21,7 @@ from processing import daily_intake as d
 FAMILY = "us_uscc_press_en"
 V4 = "us-uscc-relevance-v1+us-uscc-analysis-v4"
 V5 = "us-uscc-relevance-v1+us-uscc-analysis-v5"
+V6 = "us-uscc-relevance-v1+us-uscc-analysis-v6"
 V3 = "us-uscc-relevance-v1+us-uscc-analysis-v3"
 V2 = "us-uscc-relevance-v1+us-uscc-analysis-v2"
 V1 = "us-uscc-relevance-v1+us-uscc-analysis-v1"
@@ -58,9 +59,9 @@ class UsccV2Prompt(unittest.TestCase):
         self.assertEqual(prompts.VERSION, V2)
         self.assertEqual(prompts.RELEVANCE_VERSION, "us-uscc-relevance-v1")
         self.assertEqual(prompts.ANALYSIS_VERSION, "us-uscc-analysis-v2")
-        # The claim-grounded contract (v3, now v5) is emitted first.
-        self.assertEqual(SOURCES[FAMILY].prompt_versions, (V5, V4, V3, V2, V1))
-        self.assertEqual(d.allowed_prompt_versions(FAMILY), (V5, V4, V3, V2, V1))
+        # The claim-grounded contract (v3, now v6) is emitted first.
+        self.assertEqual(SOURCES[FAMILY].prompt_versions, (V6, V5, V4, V3, V2, V1))
+        self.assertEqual(d.allowed_prompt_versions(FAMILY), (V6, V5, V4, V3, V2, V1))
         self.assertEqual(SOURCES[FAMILY].released_prompt_versions, ())
 
     def test_v2_instructs_openers_no_possessives_and_single_passage_names(self):
@@ -118,7 +119,7 @@ class UnchangedValidator(unittest.TestCase):
         self.assertIsInstance(d.english_official_quality(record(), reading(version=V1)), str)
         with self.assertRaises(d.IntakeHold) as caught:
             d.english_official_quality(
-                record(), reading(version="us-uscc-relevance-v1+us-uscc-analysis-v6"))
+                record(), reading(version="us-uscc-relevance-v1+us-uscc-analysis-v7"))
         self.assertEqual(str(caught.exception), "daily_model_provenance_incomplete")
 
 
