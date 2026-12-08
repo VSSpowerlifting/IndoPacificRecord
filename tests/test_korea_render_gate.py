@@ -553,13 +553,16 @@ class TestExcludedIdentityRefusal(BridgeCase):
 
 
 class TestStagedManifest(unittest.TestCase):
-    def test_staged_manifest_is_valid_manual_and_mnd_only(self):
+    def test_staged_manifest_is_valid_manual_mnd_and_dapa_only(self):
+        # DAPA joined as a second manual source under the 2026-12-05 founder
+        # directive (stage 2); no source declares an adapter.
         cfg = load_manifest(STAGED_MANIFEST)
         self.assertEqual(cfg.desk.desk_id, "korea")
         self.assertEqual([(s.slug, s.access_method, s.adapter) for s in cfg.sources],
-                         [(bridge.SOURCE_SLUG, "manual", None)])
+                         [(bridge.SOURCE_SLUG, "manual", None),
+                          ("kr_policy_dapa_releases", "manual", None)])
         self.assertEqual({i.institution_id for i in cfg.institutions},
-                         {"kr_policy_briefing", "kr_mnd"})
+                         {"kr_policy_briefing", "kr_mnd", "kr_dapa"})
 
     def test_manifest_is_discoverable_only_once_activated(self):
         from core.manifests import load_all_desks

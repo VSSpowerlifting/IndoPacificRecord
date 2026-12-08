@@ -593,7 +593,9 @@ SOURCES: Dict[str, DailySource] = {s.family: s for s in (
         # private korea_dapa_private_first_collector.yml: cron '17 22 * * *';
         # every attempt writes state/private_attempts/<run_id>.json.
         collection_cron_utc="22:17", collection_receipt_dirs=("state/private_attempts",),
-        desk_registered=False),
+        # A manifest-registered manual source (2026-12-05 founder directive, stage 2):
+        # public Daily admits signed links and outputs, never fetches korea.kr.
+        desk_registered=True),
     DailySource(
         family="sg_mindef_releases", desk_id="singapore",
         custody_ref="archive/singapore-mindef-daily", language="en", label="MINDEF",

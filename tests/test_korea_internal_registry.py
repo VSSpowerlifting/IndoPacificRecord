@@ -10,9 +10,11 @@ from core.brief_contract import eligible_desks
 
 
 class KoreaInternalRegistry(unittest.TestCase):
-    def test_the_live_desk_collects_through_one_manual_source_only(self):
+    def test_the_live_desk_collects_through_its_two_manual_sources_only(self):
         # The public bibliography is still not a collector: the activated desk
-        # has exactly one manual source, admitted only through the bridge.
+        # has exactly two manual sources. MND is admitted only through the
+        # bridge; DAPA (founder directive 2026-12-05, stage 2) is registered
+        # but must not release unattended until the separate stage 3.
         reg = load_registry()
         k = reg.get("korea")
         self.assertIsNotNone(k)
@@ -22,10 +24,15 @@ class KoreaInternalRegistry(unittest.TestCase):
         self.assertTrue(k.is_collecting)
         self.assertTrue(k.has_production_records)
         self.assertEqual(k.manifest_path, "desks/korea/manifest.json")
-        self.assertEqual(k.configured_source_count, 1)
-        self.assertEqual(k.enabled_source_count, 1)
+        self.assertEqual(k.configured_source_count, 2)
+        self.assertEqual(k.enabled_source_count, 2)
         self.assertEqual([(s.slug, s.access_method) for s in k.sources],
-                         [("kr_policy_mnd_releases", "manual")])
+                         [("kr_policy_mnd_releases", "manual"),
+                          ("kr_policy_dapa_releases", "manual")])
+        import json
+        policy = json.loads((Path(__file__).resolve().parents[1] / "config" /
+                             "philippines_daily_policy.json").read_text(encoding="utf-8"))
+        self.assertIs(policy["sources"]["kr_policy_dapa_releases"]["unattended_release"], False)
         self.assertIn("korea", [x.slug for x in reg.public_entries])
         self.assertIn("korea", eligible_desks(reg))
         self.assertEqual(load_public_desk_references("korea"), [])
