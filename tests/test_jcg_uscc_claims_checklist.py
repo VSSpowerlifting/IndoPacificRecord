@@ -211,9 +211,10 @@ class PromptText(unittest.TestCase):
                      "the USCC delegation in the sentence only",
                      "Never invent a short name or abbreviation",
                      "a short_names span must appear exactly in that passage",
-                     "is never a short_names span",
+                     "is never a short_names span unless the passage writes it",
                      "leave short_names empty",
-                     "repeats at least one word of three or more letters from the action span exactly",
+                     "repeats at least one content word of three or more letters from the action span exactly",
+                     "so a planned sentence repeats the verb after will as well",
                      "does not support visited",
                      "rephrase and reorder what follows it"):
             self.assertIn(rule, text)
@@ -233,6 +234,14 @@ class PromptText(unittest.TestCase):
         self.assertEqual(len(words), 8)
 
 
+class UsccV6ActionWordMatchesVerifier(unittest.TestCase):
+    def test_every_verifier_function_word_is_named_as_not_counting(self):
+        import re
+        text = uscc_prompts.claims_checklist()
+        named = text[text.index("Will, would"):text.index("never count")]
+        self.assertEqual(cg._FUNCTION_WORDS - set(re.findall(r"\w+", named.lower())), set())
+
+
 class PromptBytesArePinned(unittest.TestCase):
     """Changing a prompt's bytes needs a new prompt version.
 
@@ -246,7 +255,7 @@ class PromptBytesArePinned(unittest.TestCase):
     PINNED = {
         "sg-v10": (sg_prompts, "b80e01ead266abb4f165ebed782039aeff0b13b1b479dcf91c24ea0c677b5bb3"),
         "jcg-v5": (jcg_prompts, "7441a123eb040a3462a94d3651a01e0e01b5855f09a67553f0205c1cf922d361"),
-        "uscc-v6": (uscc_prompts, "aaf5b25bfb6784007096c10f9d4420476d20c02715995fd41d9d67b59fbd86f2"),
+        "uscc-v6": (uscc_prompts, "574aab65ea5f209754f8a99f657eb5cd62aca28f34524fa09889006f80fb79f0"),
     }
     DEFAULT = "03d138104fd13489363a8b91c850b165fa2fed17cf65a11baa85febc003b7043"
 

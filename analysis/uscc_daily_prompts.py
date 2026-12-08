@@ -147,7 +147,7 @@ def analysis_messages(title, body):
 # analysis_messages above stay the v2 builder, kept for rollback; v1-v3
 # outputs stay admissible.
 #
-# us-uscc-analysis-v5 (the version the processor now emits) keeps every v4
+# us-uscc-analysis-v5 (emitted before v6) keeps every v4
 # rule and check. The only v4 reading for the "returns" release gave two
 # claims (v4 asks for 3 or 4): C2 passed, C1 copied a 24-word run that was
 # mostly the delegation's member names and offices
@@ -195,9 +195,12 @@ def claims_checklist():
         "recommended. Do not write completed, delivered, signed, acquired, "
         "agreed or deployed in the sentence unless the action span contains "
         "that word.",
-        "Action word: the sentence repeats at least one word of three or more "
-        "letters from the action span exactly, in the same form and spelling, "
-        "never a synonym or another form of it (an action span of took the "
+        "Action word: the sentence repeats at least one content word of three "
+        "or more letters from the action span exactly, in the same form and "
+        "spelling, never a synonym or another form of it. Will, would, has, "
+        "have, had, is, was, were, are, been, the, and, for, with, from, that, "
+        "this, its, also, into, onto and about never count, so a planned "
+        "sentence repeats the verb after will as well (an action span of took the "
         "opportunity to visit does not support visited; write visit or "
         "choose another span). Repeat that word, then rephrase and reorder "
         "what follows it instead of copying the passage on.",
@@ -217,8 +220,8 @@ def claims_checklist():
         "and short_names are each copied word for word from the one passage "
         "the claim cites. Never invent a short name or abbreviation: a "
         "short_names span must appear exactly in that passage, so the USCC "
-        "delegation, the USCC or any shortening of your own is never a "
-        "short_names span. If the passage writes no shorter form, leave "
+        "delegation or any other shortening of your own is never a "
+        "short_names span unless the passage writes it. If the passage writes no shorter form, leave "
         "short_names empty.",
         "Names: every capitalized word of the sentence other than USCC and the "
         "opener appears with the same spelling in the primary passage. Begin "
