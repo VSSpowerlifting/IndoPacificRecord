@@ -1,5 +1,52 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-08 — Founder: candidate counts not enforced; claim-grounding change assessed and rejected; USCC v6 retained
+
+The founder's bounded operational-completion brief of 8 December 2026 decided three things.
+
+- **Candidate counts are not enforced.** Prompts may keep asking for extra
+  candidates, but a reading with fewer candidates is accepted when its claims
+  meet the substantive contract. The target is two genuinely supported,
+  complementary claims. `select()` / `parse_claims` already accept 2–5 claims,
+  so nothing changes in code.
+- **Claim-grounding improvement was authorized, bounded, and is not adopted.**
+  - **Hypothesis.** The action-word rule in `processing/claim_grounding.py`
+    (`verify_claim`, the exact action-word match after the negation check)
+    falsely rejects inflected paraphrases. The case was MINDEF `6dec26-nr` C2:
+    the action is "took the opportunity to visit" and the sentence says
+    "visited".
+  - **Expected improvement.** Supported claims would be admitted and Records
+    released, with no new unsupported acceptance.
+  - **Falsifying evidence, obtained.** The rule was removed entirely, which
+    is an upper bound on any normalization, and all 10 stored claims were
+    replayed from runs 47950096270 (MINDEF, 3 readings) and 47956640174
+    (USCC, 1 reading). Exactly one claim changed: `6dec26-nr` C2. It then
+    failed `daily_original_excerpt_prohibited`, because the sentence copies
+    "Peace Carvin II Detachment at Luke Air Force Base, Arizona on 4 December"
+    (13 consecutive source words). The excerpt check runs last, so the
+    stored hold never recorded it. No stored reading would be admitted, and
+    no Record released, under any relaxation of this rule.
+  - **Delivery impact.** The current MINDEF queue holds come chiefly from
+    copied excerpts, then unsupported quantities or dates, names, slot spans
+    and cross-passage relations. The action-word rule accounts for one claim,
+    and that claim is masked.
+  - **Decision.** Keep the baseline. Morphological normalization, a prompt-only
+    MINDEF revision and any looser alternative were not implemented. With zero
+    authentic payoff, relaxing a guard (the rule also keeps an infinitive
+    "to visit" from licensing a past-tense "visited") is not justified.
+  - **Evidence not generated.** The independent adversarial evaluation (Agent
+    B) and the implementation (Agent A) were not run, because the candidate
+    failed its delivery precondition on authentic replay.
+  - **Reopen** if a future stored reading fails *only* at this rule, with
+    every other check passing.
+- **USCC `us-uscc-analysis-v6` is retained** (#1199, #1200). No further USCC
+  prompt revision before `departs` attempt 6 is read. The v6 prompt already
+  tells the model to repeat an action-span word exactly, which is the
+  prompt-only correction for this failure class.
+
+Attempt ceilings, cumulative history, rights limits, the excerpt rule and
+spending controls are unchanged. Nothing was spent.
+
 ## 2026-12-08 — Founder: USCC `us-uscc-analysis-v6` prompt and grant re-point approved
 
 The founder approved this in chat on 8 December 2026, answering "Do you

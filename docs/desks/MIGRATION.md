@@ -31,7 +31,7 @@ actions is the 5 December directive and the 7 December founder decisions
 | Global Times | Collecting again: 126 articles (7 new on 7 Dec), 125 analysed | GT 1375209 stays withheld | None; watch the next runs |
 | Japan MOD | Links only | Terms page 403s automation; no MSIP allowlist | D5 deferred |
 | JCG | Activated 13 Nov; 2 released | 1 signed hold (9703); 9681 paused as deterministic | Material repair before any extra attempt |
-| MINDEF | Recurring; 1 released (20nov26-nr2, `sg-analysis-v10`) | 3 records claim-held in run 47950096270 (model output; one strict-check case) | Founder or engineering choice below |
+| MINDEF | Recurring; 1 released (20nov26-nr2, `sg-analysis-v10`) | 3 records claim-held in run 47950096270 (model output; the one strict-check case is also a genuine excerpt) | Scheduled retries under existing ceilings; no verifier or prompt change (8 Dec assessment) |
 | USCC | Activated 22 Nov; 0 released; grants carried v4→v5 (#1193) and, with founder approval on 8 Dec, v5→v6 (#1199) | `returns` paused at 7/7 (model invented a short name); `departs` pending at 5/7 is the only remaining path | `departs` attempts 6–7 run at `us-uscc-analysis-v6` on schedule |
 
 PACOM is a frozen 9-link reference list with no originals and does not
@@ -1152,5 +1152,21 @@ page), *reproduced* (re-run independently), *inferred*, *missing*.
   1. Read back the next standing-writer run (156791981, 156792298).
   2. Read back the next scheduled MND collection (unattended PDF path).
   3. Read the receipt of `departs` attempt 6 (first v6 reading; expected after the 9 December 11:35Z USCC collection).
-  4. Founder decides whether to enforce candidate counts (USCC v6 is done, #1199).
+  4. Candidate counts: decided 8 December, not enforced (see the claim-grounding assessment below and DECISION_LOG).
   5. Paginate Korea when the 90% page-size advisory fires.
+
+### 8 December, evening: claim-grounding assessment and operations check
+
+- **Verifier change rejected; baseline kept** (*independently reproduced* by lead replay).
+  - Removing the action-word rule flips one of the 10 stored claims (MINDEF `6dec26-nr` C2).
+  - That claim then fails on a genuine 13-word excerpt, so no Record would be released.
+  - Full reasoning, the falsifying evidence and the reopen condition are in DECISION_LOG (8 December).
+- **MINDEF reliability** (*inspected*, `state/shared-daily` 7f1690d).
+  - Queue: 1 complete, 13 retriable (attempts 1–4), 3 pending at 0 attempts (15, 18 and 19 November), 1 held `original_input_bound`, 2 not selected.
+  - The leading hold is copied excerpts, then unsupported quantities or dates, names, slot spans and cross-passage relations. These are model-output failures, not verifier false rejections.
+  - `sg-analysis-v10` already forbids copied runs of 12 or more words. Another revision is not justified on current evidence; scheduled retries continue under the existing ceilings.
+- **Operations** (*inspected*, 20:25Z).
+  - Scheduled Daily runs on 8 December succeeded. Pages deployments and Korea deployed readbacks succeeded. No failed run appeared among the last 40 public runs.
+  - Korea `korea.html` is 91,828 B, so the 88.2% budget figure stands and the pagination trigger has not fired; no change was made.
+  - The first unattended MND PDF collection is still awaiting the next scheduled run.
+- **USCC.** `departs` is pending at 5/7 and `returns` is paused at 7/7. Attempt 6 runs at v6 after the 9 December 11:35Z collection, with the verifier unchanged. v6 compliance is *missing* until that reading is read.
