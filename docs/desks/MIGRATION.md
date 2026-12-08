@@ -32,7 +32,7 @@ actions is the 5 December directive and the 7 December founder decisions
 | Japan MOD | Links only | Terms page 403s automation; no MSIP allowlist | D5 deferred |
 | JCG | Activated 13 Nov; 2 released | 1 signed hold (9703); 9681 paused as deterministic | Material repair before any extra attempt |
 | MINDEF | Recurring; 1 released (20nov26-nr2, `sg-analysis-v10`) | 3 records claim-held in run 47950096270 (model output; one strict-check case) | Founder or engineering choice below |
-| USCC | Activated 22 Nov; 0 released; v4 grants carried to v5 (#1193) | `returns` paused at 7/7 (model invented a short name); `departs` pending at 5/7 is the only remaining path | `departs` attempt 6 runs at v5 on schedule; v6 needs a founder grant re-point |
+| USCC | Activated 22 Nov; 0 released; grants carried v4→v5 (#1193) and, with founder approval on 8 Dec, v5→v6 (#1199) | `returns` paused at 7/7 (model invented a short name); `departs` pending at 5/7 is the only remaining path | `departs` attempts 6–7 run at `us-uscc-analysis-v6` on schedule |
 
 PACOM is a frozen 9-link reference list with no originals and does not
 qualify, so the U.S. desk has no qualifying family until USCC releases an
@@ -1135,6 +1135,13 @@ page), *reproduced* (re-run independently), *inferred*, *missing*.
     2. Enforcing each family's requested candidate count.
   - For USCC, any new prompt version needs the founder to re-point the grants again, as #1193 did. Without that, `departs` falls back to the base ceiling 5 and stops.
   - Until a decision is made, `departs` (pending, 5/7) runs attempt 6 at v5 on its next schedule. The evidenced risks for it are the same model-output ones: invented short names and readings of only two claims.
+  - **8 December, later: USCC v6 merged** (#1199, `14a7129a4d`). The founder approved option 1 for USCC together with the grant re-point.
+    - `us-uscc-analysis-v6` keeps exactly four candidates.
+    - It adds three rules: every span, short_names included, is copied verbatim from the cited passage; the USCC delegation is sentence wording only, never a span; the sentence repeats one action-span content word in the same form, and the prompt lists the verifier's non-counting function words.
+    - Both grants require v6. Ceiling 7, `repointed` history kept (7 and 8 December), no attempt reset; `departs` stays at 5/7 (*inspected* `state/shared-daily` `7f1690d`).
+    - Verifier and 12-word rule unchanged.
+    - Replay on the stored `returns` reading: hand-written v6-shaped claims pass and the invented short name still holds (*reproduced*). Whether the model follows v6 is *missing* until `departs` attempt 6 runs.
+    - Candidate-count enforcement and the MINDEF strict-status case remain undecided.
 - **Spend.**
   - Ledger-enforced aggregates (`state/shared-daily` `ec5ce03`, *inspected*):
     - One-time: $0.00 ledgered, plus $0.076 of Vietnam MPS repair, which is reported rather than ledgered.
@@ -1144,6 +1151,6 @@ page), *reproduced* (re-run independently), *inferred*, *missing*.
 - **Resume here:**
   1. Read back the next standing-writer run (156791981, 156792298).
   2. Read back the next scheduled MND collection (unattended PDF path).
-  3. Read the receipt of `departs` attempt 6.
-  4. Founder decides on a USCC v6 prompt and grant re-point, and on whether to enforce candidate counts.
+  3. Read the receipt of `departs` attempt 6 (first v6 reading; expected after the 9 December 11:35Z USCC collection).
+  4. Founder decides whether to enforce candidate counts (USCC v6 is done, #1199).
   5. Paginate Korea when the 90% page-size advisory fires.
