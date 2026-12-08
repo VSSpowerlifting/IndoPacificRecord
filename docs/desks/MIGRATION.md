@@ -31,7 +31,7 @@ actions is the 5 December directive and the 7 December founder decisions
 | Global Times | Collecting again: 126 articles (7 new on 7 Dec), 125 analysed | GT 1375209 stays withheld | None; watch the next runs |
 | Japan MOD | Links only | Terms page 403s automation; no MSIP allowlist | D5 deferred |
 | JCG | Activated 13 Nov; 2 released | 1 signed hold (9703); 9681 paused as deterministic | Material repair before any extra attempt |
-| MINDEF | Recurring; 0 released at `sg-analysis-v10` | 3 records claim-held in run 47950096270 (model output; one strict-check case) | Founder or engineering choice below |
+| MINDEF | Recurring; 1 released (20nov26-nr2, `sg-analysis-v10`) | 3 records claim-held in run 47950096270 (model output; one strict-check case) | Founder or engineering choice below |
 | USCC | Activated 22 Nov; 0 released; v4 grants carried to v5 (#1193) | `returns` paused at 7/7 (model invented a short name); `departs` pending at 5/7 is the only remaining path | `departs` attempt 6 runs at v5 on schedule; v6 needs a founder grant re-point |
 
 PACOM is a frozen 9-link reference list with no originals and does not
@@ -1134,7 +1134,7 @@ page), *reproduced* (re-run independently), *inferred*, *missing*.
     1. A prompt version telling the model to repeat an action-span word exactly and not to invent short names.
     2. Enforcing each family's requested candidate count.
   - For USCC, any new prompt version needs the founder to re-point the grants again, as #1193 did. Without that, `departs` falls back to the base ceiling 5 and stops.
-  - Until a decision is made, `departs` (pending, 5/7) runs attempt 6 at v5 on its next schedule. The same model-output risks apply to it: its status-bearing passage also names "People’s Republic of China".
+  - Until a decision is made, `departs` (pending, 5/7) runs attempt 6 at v5 on its next schedule. The evidenced risks for it are the same model-output ones: invented short names and readings of only two claims.
 - **Spend.**
   - Ledger-enforced aggregates (`state/shared-daily` `ec5ce03`, *inspected*):
     - One-time: $0.00 ledgered, plus $0.076 of Vietnam MPS repair, which is reported rather than ledgered.
