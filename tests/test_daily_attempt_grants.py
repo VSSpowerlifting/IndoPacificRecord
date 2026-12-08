@@ -20,6 +20,7 @@ US = "us_uscc_press_en"
 V3 = "us-uscc-relevance-v1+us-uscc-analysis-v3"
 V4 = "us-uscc-relevance-v1+us-uscc-analysis-v4"
 V5 = "us-uscc-relevance-v1+us-uscc-analysis-v5"
+V6 = "us-uscc-relevance-v1+us-uscc-analysis-v6"
 DEPARTS = "uscc-press:press-release-us-china-commission-departs-fact-finding-trip-china"
 RETURNS = "uscc-press:press-release-us-china-commission-returns-fact-finding-trip-china"
 OTHER = "uscc-press:press-release-synthetic-other"
@@ -37,7 +38,7 @@ def version(r):
 def grant(r, **change):
     g = {"family": US, "source_identity": r["source_identity"], "version": version(r),
          "base_budget": 5, "extra_attempts": 2, "ceiling": 7,
-         "requires_prompt_version": V5, "decided": "2026-12-05",
+         "requires_prompt_version": V6, "decided": "2026-12-05",
          "owner_decision": "2026-12-05 synthetic owner grant for this test only."}
     g.update(change)
     return g
@@ -61,7 +62,7 @@ def failing_model():
     return a
 
 
-def run(state, a, records, gs, prompt=V5):
+def run(state, a, records, gs, prompt=V6):
     with mock.patch("analysis.usage.build_run_record", return_value={}), \
             mock.patch.object(d, "emitted_prompt_version", return_value=prompt):
         result, _ = d.process(records, state, family=US, policy=policy(US),
@@ -80,8 +81,8 @@ class CommittedGrants(unittest.TestCase):
         for g in gs.values():
             self.assertEqual((g["base_budget"], g["extra_attempts"], g["ceiling"]), (5, 2, 7))
             self.assertEqual(g["decided"], "2026-12-05")
-            # Active only once the repaired USCC v5 prompt is the one emitted.
-            self.assertEqual(g["requires_prompt_version"], V5)
+            # Active only once the repaired USCC v6 prompt is the one emitted.
+            self.assertEqual(g["requires_prompt_version"], V6)
             self.assertIn("directive D2", g["owner_decision"])
 
     def test_the_grant_is_inactive_under_any_other_prompt_version(self):
@@ -96,23 +97,26 @@ class CommittedGrants(unittest.TestCase):
         self.assertEqual(state[key], exhausted(r))
 
 
-class RepointedToV5(unittest.TestCase):
-    def test_committed_grants_resolve_for_v5_at_the_unchanged_ceiling(self):
+class RepointedToV6(unittest.TestCase):
+    def test_committed_grants_resolve_for_v6_at_the_unchanged_ceiling(self):
         gs = d.load_attempt_grants()
         for ident in (DEPARTS, RETURNS):
             g = gs[(US, ident)]
             self.assertEqual((g["base_budget"], g["extra_attempts"], g["ceiling"]), (5, 2, 7))
             self.assertEqual(d.MAX_GRANTED_ATTEMPTS, 2)
-            with mock.patch.object(d, "emitted_prompt_version", return_value=V5):
+            with mock.patch.object(d, "emitted_prompt_version", return_value=V6):
                 self.assertIs(d.attempt_grant(gs, US, ident, g["version"]), g)
-            with mock.patch.object(d, "emitted_prompt_version", return_value=V4):
-                self.assertIsNone(d.attempt_grant(gs, US, ident, g["version"]))
+            for older in (V5, V4):
+                with mock.patch.object(d, "emitted_prompt_version", return_value=older):
+                    self.assertIsNone(d.attempt_grant(gs, US, ident, g["version"]))
             self.assertIn("directive D2", g["owner_decision"])
             self.assertEqual(g["decided"], "2026-12-05")
-            self.assertEqual(g["repointed"], [{
-                "date": "2026-12-07", "previous_prompt_version": V4,
-                "authority": g["repointed"][0]["authority"]}])
+            # History is kept: the 7 December v4-to-v5 entry, then this one.
+            self.assertEqual([(e["date"], e["previous_prompt_version"]) for e in g["repointed"]],
+                             [("2026-12-07", V4), ("2026-12-08", V5)])
             self.assertIn("standing authority", g["repointed"][0]["authority"])
+            self.assertIn("2026-12-08 founder approval", g["repointed"][1]["authority"])
+            self.assertIn("ceiling 7", g["repointed"][1]["authority"])
 
     def test_the_loader_accepts_a_valid_repoint_and_rejects_malformed_ones(self):
         r = rec()
@@ -120,7 +124,7 @@ class RepointedToV5(unittest.TestCase):
                                     "authority": "synthetic engineering repair"}])
         bad = [None, [], [{"date": "2026-12-07"}],
                [{"date": "7 Dec", "previous_prompt_version": V4, "authority": "x"}],
-               [{"date": "2026-12-07", "previous_prompt_version": V5, "authority": "x"}],
+               [{"date": "2026-12-07", "previous_prompt_version": V6, "authority": "x"}],
                [{"date": "2026-12-07", "previous_prompt_version": V4, "authority": "x",
                  "extra": 1}]]
         for value in [base["repointed"]] + bad:
@@ -176,7 +180,7 @@ class GrantLifecycle(unittest.TestCase):
         # Interleave manual resumes with runs: no resume buys an eighth call.
         for _ in range(3):
             for g in (gs, {}):
-                with mock.patch.object(d, "emitted_prompt_version", return_value=V5), \
+                with mock.patch.object(d, "emitted_prompt_version", return_value=V6), \
                         self.assertRaisesRegex(d.IntakeHold, "daily_resume_budget_exhausted"):
                     d.resume(state, key, attempt_grants=g)
             state = run(state, a, [r], gs)
@@ -186,7 +190,7 @@ class GrantLifecycle(unittest.TestCase):
     def test_without_a_current_grant_resume_stops_at_the_base_budget(self):
         r = rec()
         key = US + ":" + DEPARTS
-        for gs, prompt in (({}, V5), (grants(grant(r)), V3)):
+        for gs, prompt in (({}, V6), (grants(grant(r)), V3)):
             state = {key: exhausted(r)}
             with mock.patch.object(d, "emitted_prompt_version", return_value=prompt), \
                     self.assertRaisesRegex(d.IntakeHold, "daily_resume_budget_exhausted"):
@@ -195,7 +199,7 @@ class GrantLifecycle(unittest.TestCase):
         # Under a current grant an item below its ceiling may be resumed once
         # more, keeping its count; the raised ceiling still pauses it again.
         state = {key: exhausted(r)}
-        with mock.patch.object(d, "emitted_prompt_version", return_value=V5):
+        with mock.patch.object(d, "emitted_prompt_version", return_value=V6):
             d.resume(state, key, attempt_grants=grants(grant(r)))
         self.assertEqual((state[key]["status"], state[key]["attempts"]), ("pending", 5))
 
@@ -220,7 +224,7 @@ class GrantLifecycle(unittest.TestCase):
         p["sources"][US]["max_records_per_run"] = 1
         a = failing_model()
         with mock.patch("analysis.usage.build_run_record", return_value={}), \
-                mock.patch.object(d, "emitted_prompt_version", return_value=V5):
+                mock.patch.object(d, "emitted_prompt_version", return_value=V6):
             state, _ = d.process([other, r], {key: exhausted(r)}, family=US, policy=p,
                                  analyzer_factory=lambda: a, attempt_grants=gs)
         self.assertEqual((state[key]["status"], state[key]["attempts"]), ("pending", 5))
@@ -268,7 +272,7 @@ class GrantBoundaries(unittest.TestCase):
         r = rec()
         key = US + ":" + DEPARTS
         gs = grants(grant(r))
-        deterministic = exhausted(r, pause={"kind": "deterministic", "prompt_version": V5,
+        deterministic = exhausted(r, pause={"kind": "deterministic", "prompt_version": V6,
                                             "quality_version": "ipr-claims-v2"})
         deterministic["reason"] = "deterministic_failure_repeated"
         for prior in (deterministic, dict(exhausted(r), status="held", reason="x"),
