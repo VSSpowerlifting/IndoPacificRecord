@@ -41,6 +41,8 @@ class DeskCase(unittest.TestCase):
         if not TRACKED_DB.exists():
             raise unittest.SkipTest("production database not present")
         cls.tmp = Path(tempfile.mkdtemp(prefix="desk-rollout-"))
+        # Registered at once so the directory is removed even if setUpClass fails later.
+        cls.addClassCleanup(shutil.rmtree, cls.tmp, ignore_errors=True)
         cls.out = cls.tmp / "build"
         gp.build(cls.out, "Test Title", TRACKED_DB,
                  snapshot=gp.snapshot_from_corpus(TRACKED_DB))

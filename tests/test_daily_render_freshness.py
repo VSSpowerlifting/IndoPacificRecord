@@ -191,6 +191,8 @@ class RenderHarness(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = Path(tempfile.mkdtemp(prefix="daily-fresh-"))
+        # Registered at once so the directory is removed even if setUpClass fails later.
+        cls.addClassCleanup(shutil.rmtree, cls.tmp, ignore_errors=True)
         cls.marker = cls.tmp / "last_daily_run_date.txt"
         # The marker as it actually stands when the render runs: the previous
         # successful run's date, because this run has not reached its success
