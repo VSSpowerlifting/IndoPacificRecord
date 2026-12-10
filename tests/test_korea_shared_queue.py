@@ -712,6 +712,76 @@ class TestStageAccounting(LaneCase):
                          ("processed", "retryable", 2))
         self.assertTranslationOnly()
 
+    def test_analysis_failure_keeps_an_existing_summary_count(self):
+        # The non-fatal twin: a failed summary call during a full record
+        # counts on top of the summary attempts already on the ledger.
+        self.admit(only={self.IDENT})
+        self.tamper_stored(
+            "UPDATE korea_corpus_admissions SET summary_attempts = 2 "
+            "WHERE source_identity = ?", (self.IDENT,))
+        a = self.failing_summary(AnalysisError("bad json"))
+        report = self.run_lane(a)
+        self.assertIsNone(report.blocked)
+        self.assertEqual(a._call_tool.call_count, 1)
+        self.assertEqual(report.translation_only,
+                         [(self.IDENT, "retryable", "analysis_incomplete")])
+        row = self.ledger()[self.IDENT]
+        self.assertEqual((row["processing_state"], row["processing_attempts"],
+                          row["summary_state"], row["summary_attempts"]),
+                         ("processed", 1, "retryable", 3))
+        self.assertTranslationOnly()
+
+    def test_summary_only_retry_failing_qa_holds_the_summary(self):
+        # A summary-only retry whose summary fails QA writes no summary,
+        # claims no analysis, holds the summary and counts the attempt.
+        self.admit(only={self.IDENT})
+        self.run_lane(self.failing_summary())
+        before = self.ledger()[self.IDENT]
+        self.assertEqual((before["summary_state"], before["summary_attempts"]),
+                         ("retryable", 1))
+        a = fake_analyzer(summary=SUMMARY_DEFECTS["qa_summary_unattributed"])
+        report = self.run_lane(a)
+        a._call_tool.assert_not_called()
+        a.score_relevance.assert_not_called()
+        self.assertEqual(a._desk_summary_and_flag.call_count, 1)
+        self.assertNotIn(self.IDENT, report.processed)
+        self.assertEqual(len(report.translation_only), 1)
+        ident, state, reason = report.translation_only[0]
+        self.assertEqual((ident, state), (self.IDENT, "qa_held"))
+        self.assertIn("qa_summary_unattributed", reason.split(","))
+        row = self.ledger()[self.IDENT]
+        self.assertEqual((row["processing_state"], row["processing_attempts"],
+                          row["summary_state"], row["summary_attempts"]),
+                         ("processed", 1, "qa_held", 2))
+        self.assertIn("qa_summary_unattributed", row["summary_reason"].split(","))
+        self.assertTranslationOnly()   # summary_english and analyzed_at NULL
+
+    def test_missing_or_invalid_tracked_ceiling_dispatches_nothing(self):
+        # run() without a test override reads the tracked file; a missing or
+        # invalid file is no ceiling at all, so nothing is called.
+        self.admit(only={PASS[0]})
+        tmp = Path(self.tmp.name)
+        (tmp / "invalid.json").write_text(
+            json.dumps({"schema": lane.SPEND_SCHEMA, "max_cost_usd_per_run": 0}),
+            encoding="utf-8")
+        for label, path in (("missing", tmp / "missing.json"),
+                            ("invalid", tmp / "invalid.json")):
+            with self.subTest(config=label):
+                a = fake_analyzer()
+                a.analyze_record = Mock(wraps=a.analyze_record)
+                with mock.patch.object(lane, "SPEND_CONFIG", path):
+                    report = lane.run(a, cap=4, db=self.sdb,
+                                      fatal_error=FatalAPIError)
+                self.assertEqual(report.selected, 0)
+                self.assertGreaterEqual(report.spend_capped, 1)
+                a.analyze_record.assert_not_called()
+                a.score_relevance.assert_not_called()
+                a._call_tool.assert_not_called()
+                a._desk_summary_and_flag.assert_not_called()
+                row = self.ledger()[PASS[0]]
+                self.assertEqual((row["processing_state"],
+                                  row["processing_attempts"]), ("pending", 0))
+
     def test_summary_write_on_changed_translation_holds(self):
         # The stored English changes between the read and the guarded write:
         # the attempt counts, the summary holds and nothing is reported done.
