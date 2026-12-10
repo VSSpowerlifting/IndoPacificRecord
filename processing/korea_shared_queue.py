@@ -375,7 +375,8 @@ def run(analyzer, *, cap: int, db, profile=None,
             kept = getattr(exc, "korea_translation", None)
             if kept is not None:
                 _translation_outcome(db, row, kept, report,
-                                     summary=(RETRYABLE, "summary_not_run", 0))
+                                     summary=(RETRYABLE, "summary_not_run",
+                                              row.get("summary_attempts") or 0))
             break
         except Exception as exc:  # noqa: BLE001 — isolate one record
             logger.error("Korea lane: %s raised %s", ident, type(exc).__name__)
@@ -610,8 +611,17 @@ def _retry_summary(analyzer, row: dict, profile, db, report: LaneReport,
              result.get("significance_reasoning"),
              _combined_model(row.get("model_id"), result.get("model_id")),
              aid, text))
-        if cur.rowcount == 1:
-            _set_summary(conn, ident, PROCESSED, reason=None, attempts=attempts)
+        if cur.rowcount != 1:
+            # The stored translation changed under the call: count the
+            # attempt and hold, never report an unwritten summary as done.
+            _set_summary(conn, ident, QA_HELD,
+                         reason="summary_translation_changed", attempts=attempts)
+    if cur.rowcount != 1:
+        report.translation_only.append(
+            (ident, QA_HELD, "summary_translation_changed"))
+        return False
+    with db.get_conn() as conn:
+        _set_summary(conn, ident, PROCESSED, reason=None, attempts=attempts)
     db.clear_processing_failure(aid)
     report.processed.append(ident)
     report.flagged += bool(result["is_significant"])

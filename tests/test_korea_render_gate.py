@@ -334,18 +334,15 @@ class TestRenderedKoreaRecords(unittest.TestCase):
         self.assertNotIn('id="record-summary"', html)
         self.assertNotIn("Synthetic summary", html)
         self.assertNotIn("Machine summary", html)
-        # Machine label, change notice, KOGL attribution, source binding.
+        # Machine label, change notice, KOGL attribution. No source-version
+        # line: like a full processed record, the gate does not re-prove the
+        # ledger pin against the released original for this state.
         self.assertIn("Full text in English", html)
         self.assertIn("Synthetic machine translation line", html)
         self.assertIn("data-korea-change-notice", html)
         self.assertIn("This machine English may contain errors", flat)
         self.assertIn("https://www.korea.kr/guide/copyRight.do", html)
-        conn = sqlite3.connect(str(self.translation_only_db))
-        digest = conn.execute(
-            "SELECT original_text_sha256 FROM korea_corpus_admissions "
-            "WHERE source_identity = ?", (self.processed,)).fetchone()[0]
-        conn.close()
-        self.assertIn("Source version SHA-256: <code>%s</code>" % digest, html)
+        self.assertNotIn("Source version SHA-256", html)
         self.assertNotIn("record-english-status", html)
 
     def test_korea_summary_note_names_the_translation_source(self):

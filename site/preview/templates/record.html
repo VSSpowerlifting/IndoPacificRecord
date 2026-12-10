@@ -190,7 +190,7 @@
     <div class="layer-head"><span class="evidence evidence--record">Source record</span>
       <h2 id="record-text">Korean original</h2></div>
     <p class="record-lead"><a href="../korea-originals/{{ record.korea_news_id }}.html">Read the verbatim Korean original — release {{ record.korea_news_id }}</a></p>
-    {% if record.korea_english_status or (record.text_english and record.korea_original_sha256) %}
+    {% if record.korea_english_status %}
     <p class="meta">Source version SHA-256: <code>{{ record.korea_original_sha256 }}</code></p>
     {% endif %}
     <p class="meta"><strong>Official Korean government source text</strong> — not an IPR fact-check or independent endorsement of the claims.
