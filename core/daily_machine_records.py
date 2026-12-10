@@ -80,7 +80,7 @@ def load(db_path):
                 continue
             if source.release_hold():
                 continue
-            path = "record/source-" + hashlib.sha256((family + ":" + r["source_identity"]).encode()).hexdigest()[:24] + ".html"
+            path = record_path(family, r["source_identity"])
             original = None
             if has_originals and family == daily_record_originals.AFP:
                 component = daily_record_originals.stored_component(conn, family, r["source_identity"])
@@ -98,11 +98,111 @@ def load(db_path):
     return sorted(result, key=lambda r: (r["published_date"], r["source_identity"]), reverse=True)
 
 
+# Founder decision D3 (10 December 2026): verified, permitted official-link
+# metadata publishes without waiting for a machine explanation, and a later
+# explanation enriches the same Record at the same URL. Only these families'
+# link-only parents carry a Record page of their own; every other family keeps
+# its existing desk or link-index surface.
+METADATA_FAMILIES = ("sg_mindef_releases", "jp_jcg_press_en")
+_PARENT_TABLES = {"sg_mindef_releases": "singapore_mindef_source_records",
+                  "jp_jcg_press_en": "japan_jcg_source_records"}
+
+
+def record_path(family, identity):
+    return ("record/source-" + hashlib.sha256((family + ":" + identity).encode()).hexdigest()[:24]
+            + ".html")
+
+
+def metadata_label(family, identity):
+    """Neutral IPR heading, never the publisher's headline (parents hold only its hash)."""
+    if family == MINDEF_SOURCE_SLUG:
+        from core.mindef_permissions import mindef_metadata_label
+        return mindef_metadata_label(identity)
+    return "Source metadata — Japan Coast Guard record %s" % identity.split(":", 1)[-1]
+
+
+def load_metadata(db_path, explained=()):
+    """One metadata-only Record per admitted link-only parent with no released explanation.
+
+    A parent appears only when its family's own ``parent_link`` returns it
+    (public_scope ``official_link_only``), its identity is not excluded by the
+    Daily policy or MINDEF's held list, and no source-wide release hold is set.
+    Nothing but the canonical URL, the publisher-stated date and source labels
+    leaves the database: no title, text, summary or category.
+    """
+    from core.mindef_public_boundary import HELD_IDENTITIES
+    from core.mindef_permissions import source_link_approved
+    policy = load_policy()
+    explained = set(explained)
+    result = []
+    with read_only(str(db_path)) as conn:
+        for family in METADATA_FAMILIES:
+            table = _PARENT_TABLES[family]
+            source = source_for(family)
+            if source is None or source.release_hold() or not source.parent:
+                continue
+            if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                                (table,)).fetchone():
+                continue
+            excluded = set(policy["sources"][family]["excluded_source_identities"])
+            for (identity,) in conn.execute("SELECT source_identity FROM " + table
+                                            + " ORDER BY source_identity"):
+                if identity in excluded or (family, identity) in explained:
+                    continue
+                if family == MINDEF_SOURCE_SLUG and identity in HELD_IDENTITIES:
+                    continue
+                parent = source.parent_link(conn, identity)
+                if not parent:
+                    continue
+                url = parent["canonical_official_url"]
+                if not source_link_approved(family, url):
+                    continue
+                result.append({
+                    "source_family": family, "source_identity": identity,
+                    "record_path": record_path(family, identity),
+                    "source_label": source.label, "url": url,
+                    "published_date": parent["publisher_posted_date"],
+                    "publisher": source.publisher, "issuer": source.public_issuer,
+                    "desk_id": source.desk_id,
+                    "metadata_label": metadata_label(family, identity),
+                    "metadata_version_sha256": parent["metadata_version_sha256"],
+                    "metadata_only": True, "machine_only": False})
+    return sorted(result, key=lambda r: (r["published_date"], r["source_identity"]), reverse=True)
+
+
+def load_all(db_path):
+    """Every Daily Record page: released explanations, then metadata-only parents.
+
+    Exactly one entry per Record path. An identity whose explanation is held,
+    withdrawn or stale falls back to its metadata page at the same URL.
+    """
+    machine = load(db_path)
+    metadata = load_metadata(db_path, {(r["source_family"], r["source_identity"]) for r in machine})
+    records = machine + metadata
+    paths = [r["record_path"] for r in records]
+    if len(paths) != len(set(paths)):
+        raise ValueError("daily_record_path_collision")
+    return sorted(records, key=lambda r: (r["published_date"], r["source_identity"]), reverse=True)
+
+
 def archive_rows(records):
     from core.archive_research import projection, ORIGIN
     for r in records:
-        official_title = r.get("original_title")
         ipr_url = ORIGIN + "/" + r["record_path"]
+        if r.get("metadata_only"):
+            # Link metadata only: no summary or text may cross this boundary, and
+            # a MINDEF official URL never appears inside prose.
+            citation = ("Indo-Pacific Record source metadata for " + r["source_identity"]
+                        + " (source published " + r["published_date"] + "). " + ipr_url)
+            yield projection(id="metadata:" + r["source_family"] + ":" + r["source_identity"],
+                title=r["metadata_label"], original_title=None, summary=None,
+                date=r["published_date"], date_kind="source-stated publication",
+                desks=[r["desk_id"]], source=r["source_label"], issuer=r["publisher"],
+                record_type="official_link",
+                processing="Official-link metadata only; no source text or machine explanation yet. Not independent verification.",
+                ipr_url=ipr_url, source_url=r["url"], citation=citation)
+            continue
+        official_title = r.get("original_title")
         citation = ("Indo-Pacific Record machine explanation of " + r["source_identity"] + ". " + r["url"])
         if official_title:
             citation = (f'{r["publisher"]}. “{official_title}.” {r["published_date"]}. '
