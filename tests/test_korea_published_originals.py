@@ -1,6 +1,7 @@
 """Synthetic exact-source Korea original page projection; zero authorizations."""
 import hashlib
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -151,6 +152,69 @@ class KoreaPublishedOriginals(unittest.TestCase):
         self.original.rename(real)
         self.original.symlink_to(real)
         self.rejects("korea_public_original_text_missing_or_oversize")
+
+
+REPO = Path(__file__).resolve().parents[1]
+BACKLINK = re.compile(
+    r'class="korea-record-backlink" href="[.][.]/(record/[0-9]+[.]html)"')
+
+
+def committed_original_page_drift(rows, pages_dir):
+    """Committed released-original pages that differ from the renderer.
+
+    Moved from the retired korea_original_text_renderer_contracts.yml. A page
+    not yet rendered is skipped; a page rendered around a Record carries one
+    backlink and is compared against that exact render. The former single-page
+    pre-shell allowance (156784297) is gone: every committed page now matches.
+    """
+    problems = []
+    for row in rows:
+        ident = row["news_id"]
+        expected = render_original_page(row)
+        if (row["original_text_sha256"] not in expected
+                or 'class="masthead' not in expected
+                or 'href="#main"' not in expected
+                or "<script" in expected or ".hwpx" in expected):
+            problems.append((ident, "render_contract"))
+            continue
+        page = Path(pages_dir) / (ident + ".html")
+        if not page.is_file():
+            continue
+        current = page.read_bytes()
+        routes = BACKLINK.findall(current.decode("utf-8"))
+        if len(routes) > 1:
+            problems.append((ident, "multiple_backlinks"))
+            continue
+        if routes:
+            expected = render_original_page(row, record_route=routes[0])
+        if current != expected.encode("utf-8"):
+            problems.append((ident, "byte_drift"))
+    return problems
+
+
+class CommittedKoreaOriginalPages(unittest.TestCase):
+    def setUp(self):
+        self.rows = read_release_index()
+        self.pages = REPO / "output" / "korea-originals"
+
+    def test_registry_and_texts_agree(self):
+        texts = list((REPO / "research/korea_published_original_texts").glob("*.txt"))
+        self.assertEqual(len(self.rows), len(texts))
+
+    def test_committed_pages_match_renderer_exactly(self):
+        self.assertEqual(committed_original_page_drift(self.rows, self.pages), [])
+
+    def test_one_changed_byte_is_detected(self):
+        present = [r for r in self.rows
+                   if (self.pages / (r["news_id"] + ".html")).is_file()]
+        if not present:
+            self.skipTest("no committed Korea original pages")
+        row = present[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = (self.pages / (row["news_id"] + ".html")).read_bytes()
+            (Path(tmp) / (row["news_id"] + ".html")).write_bytes(raw + b" ")
+            self.assertEqual(committed_original_page_drift([row], tmp),
+                             [(row["news_id"], "byte_drift")])
 
 
 if __name__ == "__main__":
