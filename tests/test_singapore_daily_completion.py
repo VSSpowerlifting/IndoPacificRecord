@@ -452,15 +452,13 @@ class SingaporeAttendedPilotGate(unittest.TestCase):
         self.assertEqual(errors, [])
         intake.assert_called_once()
 
-    def test_workflow_threads_the_gate_only_from_the_dispatch_input(self):
+    def test_workflow_no_longer_offers_a_pilot_identity(self):
+        # Retired with the dispatch input: no family is attended-only, so the
+        # gate is closed to every run and no workflow may open it (production
+        # emptiness of ATTENDED_PILOT_ENV is asserted in test_fetch_daily_machine_outputs).
         wf = (ROOT / ".github/workflows/daily_update.yml").read_text()
-        self.assertIn("singapore_attended_pilot_identity:", wf)
-        block = wf.split("singapore_attended_pilot_identity:", 1)[1].split("\n\n", 1)[0]
-        self.assertIn('default: ""', block)
-        line = ("IPR_SG_MINDEF_ATTENDED_PILOT_IDENTITY: ${{ github.event_name == "
-                "'workflow_dispatch' && inputs.singapore_attended_pilot_identity || '' }}")
-        self.assertEqual(wf.count(line), 2)  # shared-Daily fetch step and pipeline step
-
+        self.assertNotIn("singapore_attended_pilot_identity", wf)
+        self.assertNotIn("IPR_SG_MINDEF_ATTENDED_PILOT_IDENTITY", wf)
 
 class SingaporeRecurringDispatch(unittest.TestCase):
     """With no attended-only family, scheduled and ordinary runs reach intake."""
