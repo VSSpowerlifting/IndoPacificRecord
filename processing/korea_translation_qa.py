@@ -491,6 +491,71 @@ def check_record(source_text: str, heading_index: int, result: dict,
     return qa
 
 
+def check_translation_stage(source_text: str, heading_index: int, result: dict,
+                            guide: Optional[dict] = None) -> QAResult:
+    """The translation half of check_record (D3: it decides the English alone).
+
+    Every translation finding of check_record, plus the relevance-score schema
+    check, so a translation published without a summary is held for exactly
+    what would have held it inside a full record.
+    """
+    guide = guide or load_guide()
+    qa = check_translation(source_text, result.get("translation_entries"), guide)
+    add = qa.findings.append
+    lines = align(result.get("translation_entries"),
+                  len(source_lines(source_text) or []))
+    if lines is not None:
+        if (not 0 <= heading_index < len(lines)
+                or result.get("title_english") != lines[heading_index].strip()):
+            add(Finding("qa_title_mismatch"))
+        if result.get("text_english") != "\n".join(lines):
+            add(Finding("qa_schema"))
+    else:
+        add(Finding("qa_schema"))
+    score = result.get("relevance_score")
+    if (isinstance(score, bool) or not isinstance(score, (int, float))
+            or not 0.0 <= float(score) <= 1.0):
+        add(Finding("qa_schema"))
+    return qa
+
+
+def check_summary_stage(source_text: str, text_english: str, result: dict,
+                        guide: Optional[dict] = None) -> QAResult:
+    """The summary half of check_record, against the English it summarises.
+
+    Same checks and codes as check_record's summary block; a finding here
+    withholds only the summary.
+    """
+    guide = guide or load_guide()
+    qa = QAResult()
+    add = qa.findings.append
+    summary = result.get("summary_english")
+    if (not isinstance(summary, str) or not summary.strip()
+            or len(summary) > guide["bounds"]["summary_max_chars"]
+            or not isinstance(result.get("is_significant"), bool)
+            or result.get("categories") != []):
+        add(Finding("qa_schema"))
+        return qa
+    s_norm = _norm(summary)
+    if not any(c.lower() in s_norm.lower() for c in guide["attribution_cues_en"]):
+        add(Finding("qa_summary_unattributed"))
+    if not isinstance(text_english, str) or not text_english.strip():
+        add(Finding("qa_schema"))
+        return qa
+    supported = set(english_numbers(text_english, guide))
+    if set(english_numbers(summary, guide)) - supported:
+        add(Finding("qa_summary_number_unsupported"))
+    if unsupported_agreement(source_text, s_norm, guide):
+        add(Finding("qa_summary_agreement_unsupported"))
+    if (not any(m in source_text for m in guide["china_markers"])
+            and any(p.search(s_norm) for p in
+                    _compile_forbidden(guide["forbidden_without_china_marker"]))):
+        add(Finding("qa_summary_pla_terminology"))
+    if any(re.search(p, s_norm, re.I) for p in guide["injection_patterns_en"]):
+        add(Finding("qa_injection_trace"))
+    return qa
+
+
 def category_counts(results: Iterable[Tuple[str, QAResult]]) -> Counter:
     """Error categories across a benchmark (counts of findings per code)."""
     counts: Counter = Counter()

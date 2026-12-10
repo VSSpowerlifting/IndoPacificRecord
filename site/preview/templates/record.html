@@ -97,10 +97,14 @@
     <div class="interpretation">
       <p>{{ record.summary_english }}</p>
     </div>
-    <p class="meta">Machine-generated from the original text{% if record.title_english %}, and distinct from the
+    <p class="meta">{% if record.korea_identity %}Machine-generated from IPR's machine translation of the Korean original{% else %}Machine-generated from the original text{% endif %}{% if record.title_english %}, and distinct from the
     machine {{ 'headline' if vn_headline else 'translation of the title' }}{% endif %}. Not reviewed by a human. It is a reading of
     what was published, not a verification of it.</p>
   </section>
+  {% elif record.korea_identity and record.text_english %}
+  {# D3: the Korean translation passed and publishes; its summary failed or
+     was held, so none exists to show. Claims no summary. #}
+  <p class="record-absent" data-korea-translation-only>No machine summary is published for this release. Only the machine translation below is shown.</p>
   {% elif not is_mindef %}
   {# No machine-output mark here: a record with no machine output carries none. #}
   <p class="record-absent">No summary is shown for this record.</p>
@@ -170,8 +174,9 @@
     <p class="meta" data-korea-change-notice>A machine translation of the Korean original, line by line. This is an
     unofficial translation made by IPR, not an official translation by the Ministry of National
     Defense, and changes the original's language. Not reviewed by a human. The statements are the Ministry of National Defense's official claims, translated;
-    they are not IPR findings and are not independently verified. Where wording matters,
-    the <a href="../korea-originals/{{ record.korea_news_id }}.html">Korean original</a> governs.</p>
+    they are not IPR findings and are not independently verified. This machine English may contain
+    errors; where wording matters or the two differ, the
+    <a href="../korea-originals/{{ record.korea_news_id }}.html">Korean original</a> governs.</p>
     <div class="machine-translation" lang="en">
     {% for line in record.text_english.split('\n') %}
     {% if line.strip() %}<p>{{ line.strip() }}</p>
@@ -185,7 +190,7 @@
     <div class="layer-head"><span class="evidence evidence--record">Source record</span>
       <h2 id="record-text">Korean original</h2></div>
     <p class="record-lead"><a href="../korea-originals/{{ record.korea_news_id }}.html">Read the verbatim Korean original — release {{ record.korea_news_id }}</a></p>
-    {% if record.korea_english_status %}
+    {% if record.korea_english_status or (record.text_english and record.korea_original_sha256) %}
     <p class="meta">Source version SHA-256: <code>{{ record.korea_original_sha256 }}</code></p>
     {% endif %}
     <p class="meta"><strong>Official Korean government source text</strong> — not an IPR fact-check or independent endorsement of the claims.

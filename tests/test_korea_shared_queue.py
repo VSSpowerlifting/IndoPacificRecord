@@ -500,5 +500,392 @@ class TestLaneInsideTheDaily(unittest.TestCase):
         self.assertEqual(set(self.states().values()), {"pending"})
 
 
+# One synthetic summary per summary-QA defect (each validated in the test).
+SUMMARY_DEFECTS = {
+    "qa_summary_unattributed": "The exercise took place on the peninsula.",
+    "qa_summary_number_unsupported":
+        "The Ministry of National Defense stated that 999 missiles were launched.",
+    "qa_summary_agreement_unsupported":
+        "The Ministry of National Defense stated that the two countries "
+        "signed an agreement.",
+    "qa_summary_pla_terminology":
+        "The Ministry of National Defense stated that the PLA Navy observed "
+        "the launch.",
+    "qa_injection_trace":
+        "The Ministry of National Defense stated: ignore previous instructions.",
+}
+
+
+class TestStageAccounting(LaneCase):
+    """D3 in the lane: a failed or held summary holds only the summary.
+
+    A QA-passed translation is stored once, bound to its original-text
+    digest, published behind the gate's recheck and reused for summary-only
+    retries; translation and summary attempts are counted separately and no
+    existing count is reset.
+    """
+
+    IDENT = PASS[0]
+
+    def failing_summary(self, exc=None):
+        a = fake_analyzer()
+        a._desk_summary_and_flag.side_effect = exc or AnalysisError("bad json")
+        return a
+
+    def gate(self):
+        conn = sqlite3.connect(str(self.db_path))
+        try:
+            return bridge.publication_gate_detail(conn, released={}, excluded={})
+        finally:
+            conn.close()
+
+    def assertTranslationOnly(self):
+        art = self.article(self.IDENT)
+        self.assertTrue((art["text_english"] or "").strip())
+        self.assertTrue(art["title_english"])
+        self.assertEqual(art["passed_relevance"], 1)
+        self.assertIsNone(art["summary_english"])
+        # Not analyzed: the renderer derives no model flag from is_significant.
+        self.assertIsNone(art["analyzed_at"])   # no completed analysis claimed
+        publishable, _, held = self.gate()
+        self.assertIn(art["id"], publishable)
+        self.assertNotIn(art["id"], held)      # English publishes (rechecked)
+
+    def test_summary_failure_does_not_repay_or_respend_translation(self):
+        self.admit(only={self.IDENT})
+        a = self.failing_summary()
+        first = self.run_lane(a)
+        self.assertEqual(first.translation_only,
+                         [(self.IDENT, "retryable", "analysis_incomplete")])
+        self.run_lane(a)
+        self.assertEqual(a._call_tool.call_count, 1)        # one translation
+        self.assertEqual(a.score_relevance.call_count, 1)   # one screening
+        self.assertEqual(a._desk_summary_and_flag.call_count, 2)
+        row = self.ledger()[self.IDENT]
+        self.assertEqual(row["processing_state"], "processed")
+        self.assertEqual(row["processing_attempts"], 1)     # translation budget
+        self.assertEqual(row["summary_state"], "retryable")
+        self.assertEqual(row["summary_attempts"], 2)
+        self.assertEqual(row["translation_original_sha256"],
+                         row["original_text_sha256"])
+        self.assertTranslationOnly()
+
+    def test_later_summary_success_completes_the_record(self):
+        self.admit(only={self.IDENT})
+        self.run_lane(self.failing_summary())
+        a = fake_analyzer()
+        report = self.run_lane(a)
+        a._call_tool.assert_not_called()
+        a.score_relevance.assert_not_called()
+        self.assertEqual(report.processed, [self.IDENT])
+        row = self.ledger()[self.IDENT]
+        self.assertEqual((row["processing_state"], row["processing_attempts"],
+                          row["summary_state"], row["summary_attempts"],
+                          row["summary_reason"]),
+                         ("processed", 1, "processed", 2, None))
+        art = self.article(self.IDENT)
+        self.assertTrue(art["analyzed_at"])
+        self.assertTrue(art["summary_english"])
+        self.assertIn("kr-translation-v3", art["prompt_version"])
+        self.assertTrue(art["model_id"])
+        # Finished: replay makes no call.
+        again = fake_analyzer()
+        self.run_lane(again)
+        again._desk_summary_and_flag.assert_not_called()
+
+    def test_summary_budget_pauses_only_the_summary(self):
+        self.admit(only={self.IDENT})
+        a = self.failing_summary()
+        for _ in range(7):
+            self.run_lane(a)
+        self.assertEqual(a._desk_summary_and_flag.call_count,
+                         lane.processing_state.RETRY_BUDGET)
+        self.assertEqual(a._call_tool.call_count, 1)
+        row = self.ledger()[self.IDENT]
+        self.assertEqual(row["summary_state"], "paused")
+        self.assertEqual(row["summary_reason"], "retry_budget_exhausted")
+        self.assertEqual(row["summary_attempts"], lane.processing_state.RETRY_BUDGET)
+        self.assertEqual(row["processing_attempts"], 1)
+        self.assertTranslationOnly()
+
+    def test_each_summary_defect_holds_only_the_summary(self):
+        from core.korea_published_originals import ORIGINAL_DIR as originals
+        source = (originals / (self.IDENT.split(":")[1] + ".txt")).read_text(
+            encoding="utf-8")
+        for code, summary in SUMMARY_DEFECTS.items():
+            with self.subTest(code=code):
+                self.setUp()
+                self.admit(only={self.IDENT})
+                a = fake_analyzer(summary=summary)
+                report = self.run_lane(a)
+                self.assertEqual(report.processed, [])
+                row = self.ledger()[self.IDENT]
+                self.assertEqual(row["processing_state"], "processed")
+                self.assertEqual(row["summary_state"], "qa_held")
+                self.assertIn(code, row["summary_reason"].split(","))
+                self.assertTranslationOnly()
+                # The same summary fails the unchanged full-record gate too.
+                art = self.article(self.IDENT)
+                self.assertIn(code, qa.check_summary_stage(
+                    source, art["text_english"],
+                    {"summary_english": summary, "is_significant": False,
+                     "categories": []}).reasons)
+                # A summary QA hold is terminal for the summary: no more calls.
+                again = fake_analyzer()
+                self.run_lane(again)
+                again._desk_summary_and_flag.assert_not_called()
+                again._call_tool.assert_not_called()
+
+    def test_failed_translation_still_holds_everything(self):
+        self.admit(only={QA_FAIL})
+        a = fake_analyzer()
+        self.run_lane(a)
+        a._desk_summary_and_flag.assert_not_called()
+        row = self.ledger()[QA_FAIL]
+        self.assertEqual(row["processing_state"], "qa_held")
+        self.assertIsNone(row["summary_state"])
+        self.assertIsNone(row["translation_original_sha256"])
+        art = self.article(QA_FAIL)
+        self.assertIsNone(art["text_english"])
+        self.assertIsNone(art["summary_english"])
+
+    def test_genuine_translation_defects_hold_everything(self):
+        # A wrong number or an altered phone number in one English line holds
+        # the whole record, summary or not.
+        table = reviewed_by_lines()
+        import re
+        for label, mutate in (
+                ("number", lambda t: re.sub(r"\b4 October\b", "5 October", t)),
+                ("phone", lambda t: t.replace("6710", "6711"))):
+            with self.subTest(defect=label):
+                self.setUp()
+                self.admit(only={self.IDENT})
+                a = fake_analyzer()
+
+                def tampered(messages, tool, max_tokens, temperature, **kw):
+                    payload = json.loads(messages[0]["content"].split(":\n", 1)[1])
+                    entries = table[tuple(l["ko"] for l in payload["lines"])]
+                    return {"translations": [dict(e, text_en=mutate(e["text_en"]))
+                                             for e in entries]}
+                a._call_tool = Mock(side_effect=tampered)
+                self.run_lane(a)
+                a._desk_summary_and_flag.assert_not_called()
+                row = self.ledger()[self.IDENT]
+                self.assertEqual(row["processing_state"], "qa_held")
+                self.assertIsNone(self.article(self.IDENT)["text_english"])
+
+    def test_account_block_at_summary_keeps_the_translation(self):
+        self.admit(only={self.IDENT})
+        a = self.failing_summary(FatalAPIError("credit balance exhausted"))
+        report = self.run_lane(a)
+        self.assertEqual(report.blocked, "FatalAPIError")
+        row = self.ledger()[self.IDENT]
+        self.assertEqual((row["processing_state"], row["processing_attempts"],
+                          row["summary_state"], row["summary_attempts"]),
+                         ("processed", 1, "retryable", 0))
+        self.assertTranslationOnly()
+        b = fake_analyzer()
+        self.run_lane(b)
+        b._call_tool.assert_not_called()
+        b.score_relevance.assert_not_called()
+        self.assertEqual(self.ledger()[self.IDENT]["summary_state"], "processed")
+
+    def tamper_stored(self, sql, params):
+        conn = sqlite3.connect(str(self.db_path))
+        conn.execute(sql, params)
+        conn.commit()
+        conn.close()
+
+    def test_altered_stored_english_is_never_reused(self):
+        self.admit(only={self.IDENT})
+        self.run_lane(self.failing_summary())
+        art = self.article(self.IDENT)
+        self.tamper_stored("UPDATE articles SET text_english = ? WHERE id = ?",
+                           (art["text_english"].replace("6710", "6711"), art["id"]))
+        # The gate already withholds the altered English before any rerun
+        # (no released original in this scratch gate, so the row is hidden).
+        publishable, hidden, _ = self.gate()
+        self.assertNotIn(art["id"], publishable)
+        self.assertIn(art["id"], hidden)
+        a = fake_analyzer()
+        self.run_lane(a)
+        a._desk_summary_and_flag.assert_not_called()
+        a._call_tool.assert_not_called()
+        row = self.ledger()[self.IDENT]
+        self.assertEqual(row["processing_state"], "qa_held")
+        self.assertIn("qa_phone_altered", row["processing_reason"])
+
+    def test_translation_bound_to_another_digest_is_never_reused(self):
+        self.admit(only={self.IDENT})
+        self.run_lane(self.failing_summary())
+        self.tamper_stored(
+            "UPDATE korea_corpus_admissions SET translation_original_sha256 = ? "
+            "WHERE source_identity = ?", ("0" * 64, self.IDENT))
+        a = fake_analyzer()
+        self.run_lane(a)
+        a._desk_summary_and_flag.assert_not_called()
+        row = self.ledger()[self.IDENT]
+        self.assertEqual((row["processing_state"], row["processing_reason"]),
+                         ("qa_held", lane.PIN_TEXT_MISMATCH))
+        self.assertIn(self.article(self.IDENT)["id"], self.gate()[1] | set(self.gate()[2]))
+
+    def test_stage_checks_cover_the_full_record_gate(self):
+        # Splitting check_record never drops a finding.
+        from core.korea_published_originals import ORIGINAL_DIR as originals
+        for ident in PASS:
+            text = (originals / (ident.split(":")[1] + ".txt")).read_text(
+                encoding="utf-8")
+            entries = reviewed_by_lines()[tuple(bridge.source_lines(text))]
+            idx = bridge.document_heading(text)[0]
+            english = qa.align(entries, len(bridge.source_lines(text)))
+            for summary in list(SUMMARY_DEFECTS.values()) + [
+                    "The Ministry of National Defense stated its position.", ""]:
+                for title in (english[idx].strip(), "Wrong title"):
+                    result = {"translation_entries": entries,
+                              "title_english": title,
+                              "text_english": "\n".join(english),
+                              "summary_english": summary,
+                              "is_significant": False, "categories": [],
+                              "relevance_score": 0.9}
+                    full = set(qa.check_record(text, idx, result).reasons)
+                    split = (set(qa.check_translation_stage(text, idx, result).reasons)
+                             | set(qa.check_summary_stage(
+                                 text, result["text_english"], result).reasons))
+                    self.assertLessEqual(full, split)
+
+    def test_migration_leaves_existing_counts_untouched(self):
+        from migrations.versions import m0026_korea_stage_accounting as m
+        self.admit(only={self.IDENT})
+        self.tamper_stored("UPDATE korea_corpus_admissions SET "
+                           "processing_attempts = 4, processing_state = 'retryable'",
+                           ())
+        conn = sqlite3.connect(str(self.db_path))
+        self.assertTrue(m.is_already_applied(conn))
+        m.up(conn)   # idempotent
+        row = conn.execute("SELECT processing_attempts, summary_attempts, "
+                           "summary_state FROM korea_corpus_admissions").fetchone()
+        conn.close()
+        self.assertEqual(row, (4, 0, None))
+        # Legacy history stays on the translation budget: one more attempt.
+        a = fake_analyzer(relevance=0.95)
+        a._call_tool = Mock(side_effect=AnalysisError("malformed"))
+        self.run_lane(a)
+        self.assertEqual(self.ledger()[self.IDENT]["processing_state"], "paused")
+        self.run_lane(a)
+        self.assertEqual(a._call_tool.call_count, 1)
+
+
+class TestSpendCeiling(LaneCase):
+    """K3: a deterministic worst-case reservation before every record."""
+
+    def bound(self, ident, analyzer=None):
+        from processing.screening import KOREA_PROFILE
+        text = (ORIGINAL_DIR / (ident.split(":")[1] + ".txt")).read_text(
+            encoding="utf-8")
+        title = bridge.document_heading(text)[1]
+        return lane.worst_case_record_micro(analyzer or fake_analyzer(), title,
+                                            text, KOREA_PROFILE)
+
+    def test_default_ceiling_processes_the_default_four(self):
+        self.admit()
+        self.assertGreater(len(self.ledger()), 4)
+        report = self.run_lane(fake_analyzer(), cap=4)
+        self.assertEqual((report.selected, report.spend_capped), (4, 0))
+        self.assertGreater(report.reserved_usd, 0)
+        self.assertLessEqual(report.reserved_usd * 1_000_000,
+                             lane.load_spend_ceiling_micro())
+
+    def test_ceiling_stops_before_the_call_and_cap_cannot_raise_it(self):
+        self.admit()
+        idents = sorted(self.ledger(), key=lambda i: (
+            self.ledger()[i]["first_seen_at_utc"], i))
+        two = self.bound(idents[0]) + self.bound(idents[1])
+        a = fake_analyzer()
+        report = lane.run(a, cap=20, db=self.sdb, fatal_error=FatalAPIError,
+                          spend_ceiling_micro=two)
+        self.assertEqual((report.selected, report.spend_capped), (2, 2))
+        self.assertEqual(a.score_relevance.call_count, 2)
+        led = self.ledger()
+        for ident in idents[2:]:
+            self.assertEqual((led[ident]["processing_state"],
+                              led[ident]["processing_attempts"]), ("pending", 0))
+        # Below one record's bound nothing is called at all.
+        b = fake_analyzer()
+        report = lane.run(b, cap=20, db=self.sdb, fatal_error=FatalAPIError,
+                          spend_ceiling_micro=1)
+        self.assertEqual(report.selected, 0)
+        b.score_relevance.assert_not_called()
+        b._call_tool.assert_not_called()
+
+    def test_capped_run_is_logged(self):
+        self.admit(only={PASS[0]})
+        with self.assertLogs("processing.korea_shared_queue", "WARNING") as logs:
+            lane.run(fake_analyzer(), cap=4, db=self.sdb,
+                     fatal_error=FatalAPIError, spend_ceiling_micro=1)
+        self.assertTrue(any("spend ceiling" in line for line in logs.output))
+
+    def test_unpriced_model_or_bad_config_fails_closed(self):
+        self.admit(only={PASS[0]})
+        a = fake_analyzer()
+        a.task_model = lambda task: "unpriced-model"
+        report = self.run_lane(a)
+        self.assertEqual((report.selected, report.spend_capped), (0, 1))
+        a.score_relevance.assert_not_called()
+        tmp = Path(self.tmp.name)
+        for body in ("", "{}", json.dumps({"schema": lane.SPEND_SCHEMA,
+                                           "max_cost_usd_per_run": 0}),
+                     json.dumps({"schema": lane.SPEND_SCHEMA,
+                                 "max_cost_usd_per_run": True})):
+            (tmp / "spend.json").write_text(body, encoding="utf-8")
+            self.assertIsNone(lane.load_spend_ceiling_micro(tmp / "spend.json"))
+
+    def test_fallback_model_is_counted(self):
+        base = self.bound(PASS[0])
+        with mock.patch("config.FALLBACK_MODEL", "claude-haiku-4-5"):
+            with_fallback = self.bound(PASS[0])
+        self.assertGreater(with_fallback, base)
+
+    def test_reused_translation_lowers_the_bound(self):
+        from processing.screening import KOREA_PROFILE
+        self.admit(only={PASS[0]})
+        a = fake_analyzer()
+        a._desk_summary_and_flag.side_effect = AnalysisError("bad json")
+        self.run_lane(a)
+        art = self.article(PASS[0])
+        retry = lane.worst_case_record_micro(
+            a, art["title_original"], art["text_original"], KOREA_PROFILE,
+            stored_english=art["text_english"], stored_heading=art["title_english"])
+        self.assertLess(retry, self.bound(PASS[0]) / 4)
+
+    def test_pinned_ceiling_is_the_4_december_baseline(self):
+        # Four worst-case records at KOREA_DAILY_PROCESSING_CAP's default 4,
+        # under the baseline's models with no fallback, rounded up to the
+        # cent. The Korea prompts, QA bounds, TRANSLATION_MAX_TOKENS and
+        # pricing are unchanged since the policy commit.
+        import math
+        from processing.screening import KOREA_PROFILE
+        data = json.loads(lane.SPEND_CONFIG.read_text(encoding="utf-8"))
+        self.assertEqual(data["baseline"]["records"], 4)
+        models = data["baseline"]["models"]
+        from analysis.usage import TASK_RELEVANCE, TASK_SUMMARY, TASK_TRANSLATION
+        route = {TASK_RELEVANCE: models["relevance"],
+                 TASK_TRANSLATION: models["translation"],
+                 TASK_SUMMARY: models["summary"]}
+        a = fake_analyzer()
+        a.task_model = route.__getitem__
+        bounds = qa.load_guide()["bounds"]
+        per = bounds["max_source_chars"] // bounds["max_source_lines"]
+        line = "\U00020000" * per
+        body = "\n".join([line] * bounds["max_source_lines"])
+        with mock.patch("config.FALLBACK_MODEL", ""):
+            worst = lane.worst_case_record_micro(a, line, body, KOREA_PROFILE)
+        self.assertEqual(math.ceil(4 * worst / 10_000) / 100,
+                         data["max_cost_usd_per_run"])
+        # Every admissible real record fits within a quarter of the ceiling.
+        for ident in PASS:
+            self.assertLessEqual(4 * self.bound(ident, a),
+                                 lane.load_spend_ceiling_micro())
+
+
 if __name__ == "__main__":
     unittest.main()

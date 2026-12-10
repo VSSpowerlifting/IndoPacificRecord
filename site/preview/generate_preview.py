@@ -680,14 +680,16 @@ def load_corpus(db_path: Path) -> dict:
                 % ",".join(str(int(i)) for i in sorted(korea_publishable)))}
         # The gate already proved this digest equals the released, re-hashed
         # original's digest; the record shows it beside the exhibit link.
+        # A translation published without a summary (D3) shows the same
+        # source-version binding as an original-only record.
         korea_original_digests = {}
-        if korea_english_held:
+        if korea_publishable:
             korea_original_digests = {
                 r["source_identity"]: r["original_text_sha256"]
                 for r in con.execute(
                     "SELECT source_identity, original_text_sha256 "
                     "FROM korea_corpus_admissions WHERE article_id IN (%s)"
-                    % ",".join(str(int(i)) for i in sorted(korea_english_held)))}
+                    % ",".join(str(int(i)) for i in sorted(korea_publishable)))}
         # Every English machine field of an original-only row is withheld
         # before anything below can read it (titles, summaries, receipts).
         for rec in corpus:
@@ -730,6 +732,10 @@ def load_corpus(db_path: Path) -> dict:
         if rec["korea_identity"]:
             rec["korea_news_id"] = rec["korea_identity"].split(":", 1)[1]
             rec["text_english"] = korea_english.get(rec["id"])
+            if (rec["text_english"] and not rec.get("summary_english")
+                    and rec["id"] not in korea_english_held):
+                rec["korea_original_sha256"] = korea_original_digests.get(
+                    rec["korea_identity"])
         rec["title_kind"] = title_kind(rec)
 
     for s in sources:

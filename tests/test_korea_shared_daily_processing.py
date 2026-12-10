@@ -106,13 +106,18 @@ class KoreaDailyProcessingTests(unittest.TestCase):
         self.assertIsNone(analyze(a, "제목", "본문", KOREA_PROFILE))
         self.assertIsNone(analyze(a, "제목", "배포\r\n본문", KOREA_PROFILE))
 
-    def test_incomplete_summary_never_returns_public_english(self):
+    def test_incomplete_summary_returns_translation_without_summary(self):
+        # D3: a failed summary holds only the summary. The QA-passed
+        # translation comes back, marked, with no summary field at all.
         text, entries = released()
         a = analyzer(entries)
         a._desk_summary_and_flag = Mock(side_effect=AnalysisError("invalid summary"))
         result = analyze(a, "제목", text, KOREA_PROFILE)
         self.assertTrue(result["passed_relevance"])
-        self.assertNotIn("text_english", result)
+        self.assertEqual(result["summary_failed"], "analysis_incomplete")
+        self.assertTrue(result["text_english"].strip())
+        for key in ("summary_english", "is_significant", "significance_reasoning"):
+            self.assertNotIn(key, result)
 
     def test_unrelated_article_never_triggers_paid_translation(self):
         text, _ = released()
