@@ -30,6 +30,10 @@ ROOT_FIELDS = frozenset(("schema", "as_of_utc", "runs"))
 RUN_FIELDS = frozenset(("run_id", "attempt", "workflow", "event", "status",
                         "conclusion", "created_at", "updated_at", "guard",
                         "steps", "analysis"))
+# Conclusion of the Daily's separate "Source health alert (site published)"
+# job. Optional: receipts of runs before that job existed (or that did not
+# list it) omit it, and then a failed "Health gate" step is the alert.
+ALERT_FIELD = "source_health_alert"
 GUARD_FIELDS = frozenset(("step_result", "should_run"))
 ANALYSIS_FIELDS = frozenset((
     "new_articles_stored", "queue_total", "queue_new", "queue_backlog",
@@ -92,7 +96,8 @@ def interpret(receipt):
     seen = set()
     attempts = []
     for item in raw:
-        require(type(item) is dict and set(item) == RUN_FIELDS,
+        require(type(item) is dict and
+                set(item) in (RUN_FIELDS, RUN_FIELDS | {ALERT_FIELD}),
                 "missing/extra run receipt fields")
         run_id = item["run_id"]
         require(type(run_id) is int and run_id > 0 and
@@ -126,6 +131,17 @@ def interpret(receipt):
         if guard["should_run"] is False:
             require(all(x != "success" for x in steps.values()),
                     "guard-only skip conflicts with an executed pipeline or deploy")
+        alert = item.get(ALERT_FIELD)
+        require(alert is None or alert in STEP_RESULTS,
+                "malformed source-health alert job evidence")
+        # The alert job's only step exits 1: it never succeeds, it fails only
+        # in a failed run, and it cannot run when the guard skipped the day.
+        require(alert != "success" and
+                (alert != "failure" or item["conclusion"] == "failure"),
+                "source-health alert job conflicts with the run conclusion")
+        if guard["should_run"] is False:
+            require(alert in (None, "skipped", "unknown"),
+                    "guard-only skip conflicts with a source-health alert")
         analysis = parse_analysis(item["analysis"])
         if analysis is not None:
             require(steps["Run pipeline"] in ("success", "failure"),
@@ -147,7 +163,11 @@ def interpret(receipt):
             if steps["Run pipeline"] == "failure":
                 status = "pipeline_failed_attempt"
             elif (steps["Deploy to GitHub Pages"] == "success" and
-                  steps["Health gate"] == "failure"):
+                  (steps["Health gate"] == "failure" or
+                   (alert == "failure" and steps["Health gate"] == "success"))):
+                # Historical shape (the gate step failed) or current shape
+                # (the gate recorded problems; the alert job failed). Either
+                # way the deploy happened: a notification, not a publish failure.
                 status = "post_deploy_health_gate_failed"
             else:
                 status = "failed_workflow_execution_requires_review"
@@ -169,6 +189,7 @@ def interpret(receipt):
             "created_new_york_date": created.astimezone(NY).date().isoformat(),
             "status": status,
             "guard_decision_supplied": guard["should_run"],
+            "source_health_alert_supplied": alert,
             "analysis_log_metrics_supplied": analysis,
             "collection_executed_authenticated": False,
             "deployment_authenticated": False,

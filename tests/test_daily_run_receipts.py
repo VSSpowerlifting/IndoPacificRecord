@@ -138,6 +138,54 @@ class DailyReceipts(unittest.TestCase):
         self.assertEqual(self.classify([row])["attempts"][0]["status"],
                          "post_deploy_health_gate_failed")
 
+    def test_postdeploy_source_health_alert_job_does_not_erase_deploy(self):
+        # Current shape: the gate step succeeded and the alert job failed.
+        row = complete()
+        row["conclusion"] = "failure"
+        row[audit.ALERT_FIELD] = "failure"
+        attempt = self.classify([row])["attempts"][0]
+        self.assertEqual(attempt["status"], "post_deploy_health_gate_failed")
+        self.assertEqual(attempt["source_health_alert_supplied"], "failure")
+
+    def test_alert_field_is_optional_and_historical_receipts_still_classify(self):
+        historical = complete()
+        self.assertNotIn(audit.ALERT_FIELD, historical)
+        attempt = self.classify([historical])["attempts"][0]
+        self.assertEqual(attempt["status"], "collection_validation_deploy_candidate")
+        self.assertIsNone(attempt["source_health_alert_supplied"])
+        green = complete(run_id=37827949548)
+        green[audit.ALERT_FIELD] = "skipped"
+        self.assertEqual(self.classify([green])["attempts"][0]["status"],
+                         "collection_validation_deploy_candidate")
+
+    def test_alert_failure_without_a_deploy_still_needs_review(self):
+        row = complete()
+        row["conclusion"] = "failure"
+        row[audit.ALERT_FIELD] = "failure"
+        row["steps"]["Deploy to GitHub Pages"] = "failure"
+        row["steps"]["Record successful run"] = "skipped"
+        row["steps"]["Health gate"] = "skipped"
+        self.assertEqual(self.classify([row])["attempts"][0]["status"],
+                         "failed_workflow_execution_requires_review")
+
+    def test_inconsistent_alert_evidence_is_refused(self):
+        cases = []
+        for value in ("success", "bogus", 1):
+            row = complete()
+            row[audit.ALERT_FIELD] = value
+            cases.append(row)
+        green_with_alert = complete()
+        green_with_alert[audit.ALERT_FIELD] = "failure"
+        cases.append(green_with_alert)
+        skipped_day = guard_only()
+        skipped_day[audit.ALERT_FIELD] = "failure"
+        skipped_day["conclusion"] = "failure"
+        cases.append(skipped_day)
+        for row in cases:
+            with self.subTest(alert=row[audit.ALERT_FIELD]), \
+                    self.assertRaises(audit.ReceiptError):
+                self.classify([row])
+
     def test_unverified_successful_wrapper_not_called_collection(self):
         row = complete()
         row["guard"]["should_run"] = None

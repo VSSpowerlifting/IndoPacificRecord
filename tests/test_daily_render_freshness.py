@@ -812,7 +812,12 @@ class TestSurroundingSemanticsAreIntact(WorkflowCase):
                       self.step("Validate rendered output"))
 
     def test_the_health_gate_is_still_last(self):
-        self.assertEqual(self.order[-1], "Health gate")
+        # Last in the publishing job; only the separate source-health alert
+        # job (which never touches the site) follows it in the file.
+        update = self.text.split("\n  source-health:\n", 1)[0]
+        self.assertEqual([name for name, _ in steps_of(update)][-1], "Health gate")
+        self.assertEqual(self.order[self.order.index("Health gate") + 1:],
+                         ["Source health alert"])
 
 
 if __name__ == "__main__":

@@ -28,6 +28,7 @@ REPO = "VSSpowerlifting/China-Mil-Watch"
 BASE = "https://api.github.com/repos/" + REPO
 WORKFLOW_PATH = ".github/workflows/daily_update.yml"
 WORKFLOW_RUNS = "/actions/workflows/daily_update.yml/runs"
+ALERT_JOB = "Source health alert (site published)"
 MAX_RUNS = 200
 PAGE_SIZE = 100
 MAX_PAGES = 2
@@ -157,15 +158,30 @@ def convert_run(run, fetch, day):
     updated = audit.parse_utc(run.get("updated_at"))
     require(created <= updated,
             "Actions API run timestamps out of order")
+    # The publishing "update" job and, since December 2026, the separate
+    # source-health alert job (listed even when skipped). Nothing else.
     jobs = collect_paginated(
         fetch, "/actions/runs/%d/jobs" % identity,
-        array_name="jobs", max_rows=1, max_pages=1,
+        array_name="jobs", max_rows=2, max_pages=1,
     )
-    require(len(jobs) <= 1, "Daily workflow job cardinality changed; review manually")
+    names = [job.get("name") if type(job) is dict else None for job in jobs]
+    require(len(jobs) <= 2 and names.count("update") <= 1 and
+            names.count(ALERT_JOB) <= 1 and
+            all(name in ("update", ALERT_JOB) for name in names) and
+            (not jobs or "update" in names),
+            "Daily workflow job cardinality changed; review manually")
     steps = {name: "unknown" for name in audit.STEP_NAMES}
     guard_result = "unknown"
-    if jobs:
-        job = jobs[0]
+    alert_result = None
+    if ALERT_JOB in names:
+        alert = jobs[names.index(ALERT_JOB)]
+        require(alert.get("run_id") == identity and
+                type(alert.get("id")) is int and alert["id"] > 0 and
+                alert.get("status") == "completed",
+                "invalid or unexpected Daily job data")
+        alert_result = conclusion(alert.get("conclusion"))
+    if "update" in names:
+        job = jobs[names.index("update")]
         require(type(job) is dict and
                 job.get("run_id") == identity and
                 type(job.get("id")) is int and
@@ -187,7 +203,7 @@ def convert_run(run, fetch, day):
                     guard_result = value
                 else:
                     steps[name] = value
-    return {
+    receipt = {
         "run_id": identity,
         "attempt": run["run_attempt"],
         "workflow": audit.WORKFLOW,
@@ -202,6 +218,9 @@ def convert_run(run, fetch, day):
         # API job metadata does NOT contain stored/queued/backlog log totals.
         "analysis": None,
     }
+    if alert_result is not None:
+        receipt[audit.ALERT_FIELD] = alert_result
+    return receipt
 
 
 def capture(day_utc, fetch=transport, *, as_of_utc=None):
