@@ -336,15 +336,19 @@ COMPLETION_WORDS = ("completed", "delivered", "signed", "acquired", "agreed", "d
 MODALITY = r"\b(will|plans?|planned|intends?|proposed|not|never|denied)\b"
 
 
-def check_summary_and_facts(reading):
-    """Relevance, 5-90 word summary, 2-3 facts that exactly compose it."""
+def check_summary_and_facts(reading, min_facts=2):
+    """Relevance, 5-90 word summary, min_facts-3 facts that exactly compose it.
+
+    The legacy ph-quality-v1 verifier keeps two; claim-grounded readings
+    (ipr-claims-v3) pass min_facts=1 under founder decision D2.
+    """
     need(type(reading) is dict and reading.get("passed_relevance") is True
          and reading.get("requires_translation") is False, "daily_analysis_incomplete")
     summary = reading.get("summary_english")
     need(type(summary) is str and 5 <= len(summary.split()) <= 90,
          "daily_summary_invalid")
     facts = reading.get("facts")
-    need(type(facts) is list and 2 <= len(facts) <= 3, "daily_evidence_incomplete")
+    need(type(facts) is list and min_facts <= len(facts) <= 3, "daily_evidence_incomplete")
     need(all(type(f) is dict and type(f.get("sentence")) is str for f in facts),
          "daily_evidence_invalid")
     need(" ".join(f["sentence"] for f in facts) == summary,

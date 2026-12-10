@@ -618,10 +618,10 @@ SOURCES: Dict[str, DailySource] = {s.family: s for s in (
                          "sg-relevance-v2+sg-analysis-v10"),
         identity_max_length=64,
         links="core.daily_sources:_sg_links",
-        # Claim-grounded readings get ipr-claims-v2; a legacy-shaped reading
+        # Claim-grounded readings get ipr-claims-v3; a legacy-shaped reading
         # (earlier prompt versions) gets the unchanged english_official_quality.
         quality="processing.claim_grounding:claims_quality",
-        quality_version="ipr-claims-v2",
+        quality_version="ipr-claims-v3",
         first_attempts_first=True,  # order only (see the field)
         known_hold="core.daily_sources:_sg_known_hold",
         output_check="core.daily_sources:_sg_output_check",
@@ -654,10 +654,10 @@ SOURCES: Dict[str, DailySource] = {s.family: s for s in (
         # private japan_jcg_private_first_collector.yml: cron '13 19 * * *'
         collection_cron_utc="19:13",
         links="core.daily_sources:_jcg_links",
-        # Claim-grounded readings get ipr-claims-v2; a legacy-shaped reading
+        # Claim-grounded readings get ipr-claims-v3; a legacy-shaped reading
         # (v1-v3) gets the unchanged english_official_quality.
         quality="processing.claim_grounding:claims_quality",
-        quality_version="ipr-claims-v2",
+        quality_version="ipr-claims-v3",
         # The public attribution check, applied before signing as for USCC.
         output_check_before_signing=True,
         known_hold="core.daily_sources:_jcg_known_hold",
@@ -701,7 +701,7 @@ SOURCES: Dict[str, DailySource] = {s.family: s for s in (
         links="core.daily_sources:_uscc_links",
         approved_input="core.daily_sources:_uscc_approved_input",
         quality="processing.claim_grounding:claims_quality",
-        quality_version="ipr-claims-v2",
+        quality_version="ipr-claims-v3",
         # The public attribution check, applied before signing as for MINDEF.
         output_check_before_signing=True,
         known_hold="core.daily_sources:_uscc_known_hold",

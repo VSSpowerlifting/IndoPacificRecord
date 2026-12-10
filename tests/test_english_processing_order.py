@@ -82,7 +82,7 @@ class ClaimsLane(unittest.TestCase):
         self.assertEqual((state[key]["status"], state[key]["attempts"]), ("paused", 2))
         self.assertEqual(state[key]["reason"], "deterministic_failure_repeated")
         self.assertEqual(state[key]["pause"], {"kind": "deterministic", "prompt_version": SG_V10,
-                                               "quality_version": "ipr-claims-v2"})
+                                               "quality_version": "ipr-claims-v3"})
         state = run(state, a)  # same prompt and verifier: no model call
         self.assertEqual(a.analyze_record.call_count, 2)
         self.assertEqual((state[key]["status"], state[key]["attempts"]), ("paused", 2))
@@ -92,6 +92,27 @@ class ClaimsLane(unittest.TestCase):
         self.assertEqual(a.analyze_record.call_count, 3)
         self.assertEqual((state[key]["status"], state[key]["attempts"]), ("retriable", 3))
 
+    def test_a_v2_pause_with_one_passing_claim_resumes_and_publishes_one_fact(self):
+        # D2 (10 Dec 2026): the 6dec26-nr shape (C1 passed, C2 failed) was
+        # paused under ipr-claims-v2; the verifier bump to v3 resumes it, it
+        # spends one more attempt (never reset) and publishes only C1.
+        key = SG + ":synthetic-1"
+        version = d.digest({k: record()[k] for k in ("metadata_version_sha256",
+                                                     "content_sha256", "capture_sha256")})
+        prior = {key: {"version": version, "attempts": 2, "status": "paused",
+                       "reason": "deterministic_failure_repeated",
+                       "quality_hold": "daily_insufficient_passing_claims",
+                       "claim_holds": [{"claim_id": "C2", "code": "daily_attribution_missing"}],
+                       "pause": {"kind": "deterministic", "prompt_version": SG_V10,
+                                 "quality_version": "ipr-claims-v2"}}}
+        bad = agreed("The two ministers agreed to deepen cooperation between their armed forces.")
+        a = model(reading([hosted(), bad]))
+        state = run(prior, a)
+        self.assertEqual(a.analyze_record.call_count, 1)
+        self.assertEqual(state[key]["status"], "complete", state[key].get("quality_hold"))
+        self.assertGreaterEqual(state[key]["attempts"], 2)
+        self.assertNotIn(bad["sentence"], state[key]["output"]["summary"])
+
     def test_the_attempt_ceiling_still_pauses_and_is_never_reset(self):
         key = SG + ":synthetic-1"
         version = d.digest({k: record()[k] for k in ("metadata_version_sha256",
@@ -99,7 +120,7 @@ class ClaimsLane(unittest.TestCase):
         prior = {key: {"version": version, "attempts": 4, "status": "paused",
                        "reason": "deterministic_failure_repeated",
                        "pause": {"kind": "deterministic", "prompt_version": "old",
-                                 "quality_version": "ipr-claims-v2"}}}
+                                 "quality_version": "ipr-claims-v3"}}}
         state = run(prior, model(failing()))
         self.assertEqual((state[key]["status"], state[key]["attempts"]), ("paused", 5))
         self.assertEqual(state[key]["reason"], "analysis_or_quality_failed")
@@ -114,7 +135,10 @@ class ClaimsLane(unittest.TestCase):
 
     def test_a_different_failure_signature_does_not_pause(self):
         key = SG + ":synthetic-1"
-        other = reading([hosted(hosted()["sentence"].replace("Sample", "Other")), hosted()])
+        # Both candidates fail, with codes other than failing()'s attribution
+        # hold (D2: one passing candidate would now publish).
+        swapped = hosted(hosted()["sentence"].replace("Sample", "Other"))
+        other = reading([swapped, swapped])
         a = model(failing(), other)
         state = run(run({}, a), a)
         self.assertEqual((state[key]["status"], state[key]["attempts"]), ("retriable", 2))
@@ -159,6 +183,24 @@ class UsccOutputCheckBeforeSigning(unittest.TestCase):
         self.assertEqual(entry["status"], "retriable")
         self.assertEqual(entry["quality_hold"], "daily_us_uscc_flag_or_attribution_held")
         self.assertNotIn("output", entry)
+
+    def test_one_full_name_claim_still_holds_on_the_attribution_check(self):
+        # D2: a one-claim reading must still name the issuer by its label.
+        for one in (self.claims("The U.S.-China Economic and Security Review Commission")[:1],
+                    self.claims("The U.S.-China Economic and Security Review Commission")[1:]):
+            rd = reading(one, version=US_V3, categories=("commission_activity",))
+            state = run({}, model(rd), family=US, records=[record(US, body=US_BODY)])
+            entry = state[US + ":synthetic-1"]
+            self.assertEqual(entry["status"], "retriable")
+            self.assertEqual(entry["quality_hold"], "daily_us_uscc_flag_or_attribution_held")
+            self.assertNotIn("output", entry)
+
+    def test_one_labelled_claim_completes(self):
+        rd = reading(self.claims("The USCC")[:1], version=US_V3, categories=("commission_activity",))
+        state = run({}, model(rd), family=US, records=[record(US, body=US_BODY)])
+        entry = state[US + ":synthetic-1"]
+        self.assertEqual(entry["status"], "complete", entry.get("quality_hold"))
+        self.assertEqual(entry["output"]["prompt_version"], US_V3)
 
     def test_usccs_label_completes(self):
         rd = reading(self.claims("The USCC"), version=US_V3, categories=("commission_activity",))
