@@ -3001,9 +3001,10 @@ def build(out_dir: Path, title: str, db_path: Path,
     # An approved Brief's official publisher references become Records: an
     # existing corpus or machine page when the exact URL is already held, a
     # link-metadata page otherwise. See core/cited_source_records.py.
-    from core.daily_machine_records import load as load_daily_machine_records
+    from core.daily_machine_records import load_all as load_daily_record_pages
     from core.cited_source_records import resolve as resolve_cited
-    machine_records = load_daily_machine_records(db_path)
+    # Released explanations plus D3 metadata-only Records, one per page path.
+    machine_records = load_daily_record_pages(db_path)
     cited_records, cited_links, _cited_omitted, cited_moved = resolve_cited(
         public_archive_collection,
         corpus_by_url={rec["url"]: rec for rec in data["corpus"]},
@@ -3320,7 +3321,8 @@ def build(out_dir: Path, title: str, db_path: Path,
                             if target == "desks.html" else {})
         if target == "desks.html":
             from core.regional_official_link_render import load_admitted_links as ph_links
-            ph_records = [r for r in machine_records if r["desk_id"] == "philippines"]
+            ph_records = [r for r in machine_records
+                          if r["desk_id"] == "philippines" and not r.get("metadata_only")]
             desk_index_lanes["ph_official_link_count"] = len(ph_links(db_path, "philippines"))
             desk_index_lanes["ph_machine_explanation_count"] = len(ph_records)
             desk_index_lanes["ph_original_count"] = sum(bool(r["original_text"]) for r in ph_records)
@@ -3589,6 +3591,9 @@ def build(out_dir: Path, title: str, db_path: Path,
                                   if r["desk_id"] == desk.slug]
                                  if desk.slug in ("philippines", "indonesia", "singapore", "japan",
                                                   "us-indopacific") else [])
+        # D3: admitted link-only parents still awaiting an explanation.
+        daily_metadata_records = [r for r in machine_records
+                                  if r.get("metadata_only") and r["desk_id"] == desk.slug]
         # Reuse the admitted corpus and its ordinary record rows. Private
         # captures and bibliographic references cannot enter this list.
         vietnam_records = (vietnam_published_rows(data["corpus"])
@@ -3673,6 +3678,7 @@ def build(out_dir: Path, title: str, db_path: Path,
                              regional_official_links=desk_regional_links,
                              official_link_index=official_link_index,
                              daily_machine_records=daily_machine_records,
+                             daily_metadata_records=daily_metadata_records,
                              vietnam_records=vietnam_records,
                              vietnam_explained=vietnam_explained,
                              us_pacom_official_links=us_pacom_links,
@@ -3862,7 +3868,7 @@ def build(out_dir: Path, title: str, db_path: Path,
     (out_dir / "archive-research-index.json").write_bytes(archive_encoded(research_index))
     written.append("archive-research-index.json")
     ctx["archive_research_digest"] = archive_digest(archive_encoded(research_index))
-    ctx["has_machine_explanations"] = bool(machine_records)
+    ctx["has_machine_explanations"] = any(not r.get("metadata_only") for r in machine_records)
     ctx["archive_public_sources"] = sorted({r["source"] for r in research_index["records"]
         if r["record_type"] != "archive_record" and r["source"]})
     ctx["archive_issuers"] = sorted({r["issuer"] for r in research_index["records"] if r["issuer"]})

@@ -1,0 +1,41 @@
+{# Founder decision D3: an admitted, link-only official source published before
+   any machine explanation exists. It carries the canonical link, the date the
+   publisher states and IPR's own neutral heading; never the publisher's
+   headline, text, media or a summary. A later explanation replaces this page
+   at the same URL. #}
+{% from "_atlas.html" import breadcrumb %}
+{% set desk = record.desk_id %}
+{% set desk_name = {'singapore': 'Singapore', 'japan': 'Japan'}.get(desk, desk) ~ ' Desk' %}
+<article class="record-page" data-record-scope="official-link-metadata">
+  <header class="page-head record-head record-head--metadata">
+    {{ breadcrumb([('Records', '../archive.html'), (desk_name, '../' ~ desk ~ '.html'), ('Source metadata', none)]) }}
+    <p class="record-mark record-mark--original"><span class="evidence evidence--record">Source metadata</span> <span>Official link and date only</span></p>
+    <h1>{{ display_title }}</h1>
+    <p class="meta record-title-note">This heading is an IPR description of the record, not the {{ record.publisher }} headline.</p>
+    <p class="record-source-line">Publisher: <b>{{ record.publisher }}</b> · Date stated by the source: <time datetime="{{ record.published_date }}">{{ record.published_date }}</time></p>
+    <div class="record-actions"><a class="btn btn--primary" href="{{ record.url }}" rel="noopener nofollow">Read the official publication</a><a href="#record-citation">Cite this page</a></div>
+  </header>
+  <section class="record-section" aria-labelledby="page-holds"><div class="layer-head"><span class="evidence evidence--record">Source record</span><h2 id="page-holds">What this page holds</h2></div>
+    <p class="record-lead">This page publishes only the official link, the publication date the source gives and IPR's own neutral heading. It contains no source title, text, media or machine explanation, and it is not independent verification of the source's account. If IPR later publishes a machine explanation of this source, it will appear on this page at the same address.</p>
+    <p class="meta">Publication dates describe when the source published, not necessarily when an event happened.</p>
+  </section>
+  {% if record.cited_in %}<aside class="record-rail" aria-label="Where IPR analysis cites this source"><div class="rail-block trail-panel">
+    <h2 id="cited-in"><span class="evidence evidence--analysis">Human-controlled analysis</span> Cited in</h2>
+    <ul>
+    {% for ref in record.cited_in %}
+      <li><a href="../{{ ref.url }}#{{ ref.anchor }}">{{ ref.title }}</a> <span class="meta">{{ ref.series_name }} No. {{ ref.issue }} · week ending {{ ref.date }} · publisher reference</span></li>
+    {% endfor %}
+    </ul>
+    <p class="meta">The Brief identifies which of its claims rest on this source.</p>
+  </div></aside>{% endif %}
+  <section class="record-section" id="record-citation"><div class="layer-head"><h2>Cite this record</h2></div><p class="cite-text">Indo-Pacific Record. Source metadata for {{ record.source_identity }} (source published {{ record.published_date }}). <a href="{{ record.url }}">Official source</a>.</p></section>
+  <details class="record-provenance">
+    <summary><span class="record-provenance-title">Where this came from</span>
+      <span class="layer-note">The admitted official link this page is bound to</span></summary>
+    <dl class="provenance">
+      <dt>Source identity</dt><dd>{{ record.source_identity }}</dd>
+      <dt>Publisher</dt><dd>{{ record.publisher }}</dd>
+      <dt>Link metadata version SHA-256</dt><dd>{{ record.metadata_version_sha256 }}</dd>
+    </dl>
+  </details>
+</article>

@@ -148,6 +148,26 @@
 </section>
 {% endif -%}
 
+{# Founder decision D3: admitted link-only official sources awaiting a
+   machine explanation. Newest five, each with its own Record page; the
+   Records search lists every one. #}
+{% if desk.slug in ('singapore', 'japan') and daily_metadata_records | default([]) %}
+<section class="desk-section" aria-labelledby="daily-metadata-heading" data-official-metadata-records>
+  <p class="eyebrow">Official links · source metadata only</p>
+  <h2 id="daily-metadata-heading">Official releases awaiting a machine explanation</h2>
+  <p>Admitted official links and the dates their publisher gives. Each Record page carries no source title, text or summary yet; an explanation, when published, appears on the same page.</p>
+  <ol class="desk-reference-list" aria-label="Official-link metadata Records">
+    {% for rec in daily_metadata_records[:5] %}
+    <li data-metadata-source="{{ rec.source_identity }}">
+      <p><time datetime="{{ rec.published_date }}">{{ rec.published_date }}</time> · {{ rec.source_label }}</p>
+      <p class="meta"><a href="{{ rec.record_path }}">{{ rec.metadata_label }}</a> · <a href="{{ rec.url }}" target="_blank" rel="noopener noreferrer">Official source</a></p>
+    </li>
+    {% endfor %}
+  </ol>
+  <p><a href="archive.html?desk={{ desk.slug }}">Browse all {{ daily_metadata_records | length }} metadata Records in the archive</a></p>
+</section>
+{% endif -%}
+
 {% if desk.slug == 'vietnam' and vietnam_records | default([]) %}
 <section aria-labelledby="vn-published-title" data-vietnam-published-records>
   <p class="eyebrow">Published records · machine explanations</p>
