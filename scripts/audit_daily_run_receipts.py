@@ -163,11 +163,12 @@ def interpret(receipt):
             if steps["Run pipeline"] == "failure":
                 status = "pipeline_failed_attempt"
             elif (steps["Deploy to GitHub Pages"] == "success" and
-                  (steps["Health gate"] == "failure" or
+                  ((steps["Health gate"] == "failure" and alert is None) or
                    (alert == "failure" and steps["Health gate"] == "success"))):
-                # Historical shape (the gate step failed) or current shape
-                # (the gate recorded problems; the alert job failed). Either
-                # way the deploy happened: a notification, not a publish failure.
+                # Historical shape (the gate step failed; no alert job existed)
+                # or current shape (the gate recorded problems; the alert job
+                # failed). Either way the deploy happened: a notification, not
+                # a publish failure. Any other combination needs review.
                 status = "post_deploy_health_gate_failed"
             else:
                 status = "failed_workflow_execution_requires_review"

@@ -168,6 +168,18 @@ class DailyReceipts(unittest.TestCase):
         self.assertEqual(self.classify([row])["attempts"][0]["status"],
                          "failed_workflow_execution_requires_review")
 
+    def test_gate_failure_with_recorded_alert_needs_review(self):
+        # Neither shape: the gate step failed yet the alert job is on record.
+        for alert_value in ("skipped", "failure", "unknown"):
+            row = complete()
+            row["conclusion"] = "failure"
+            row["steps"]["Health gate"] = "failure"
+            row[audit.ALERT_FIELD] = alert_value
+            with self.subTest(alert=alert_value):
+                self.assertEqual(
+                    self.classify([row])["attempts"][0]["status"],
+                    "failed_workflow_execution_requires_review")
+
     def test_inconsistent_alert_evidence_is_refused(self):
         cases = []
         for value in ("success", "bogus", 1):

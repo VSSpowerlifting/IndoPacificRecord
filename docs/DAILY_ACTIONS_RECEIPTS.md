@@ -29,6 +29,8 @@ Each run must identify `run_id` (positive integer), `attempt` (positive integer)
 
 `steps` has **exactly** six keys, each valued success/failure/skipped/cancelled/unknown, matching the current Daily workflow's step names: `Run pipeline`, `Validate rendered output`, `Commit updated database and site output`, `Deploy to GitHub Pages`, `Record successful run`, `Health gate`. Use `unknown` rather than inventing a status if metadata is missing.
 
+`source_health_alert` is optional (failure/skipped/cancelled/unknown; `success` is refused): the conclusion of the separate "Source health alert (site published)" job. In the current Daily shape the Health gate step records problems and succeeds, the `update` job stays green when the site was published, and that alert job fails to send the notification. Omit the field for historical runs, which had no alert job and were red at the Health gate step itself.
+
 `analysis` may be null; where separately verified pipeline log lines supply all seven fields, it may have nonnegative integer `new_articles_stored`, `queue_total`, `queue_new`, `queue_backlog`, `daily_analysis_cap`, `backlog_after_cap`, and `deferred_new`. The tool refuses inconsistent queue totals, impossible post-cap sizes and metrics attached to an unexecuted pipeline. It **does not** claim to authenticate these log excerpts.
 
 ## How to interpret results
@@ -37,7 +39,7 @@ Each run must identify `run_id` (positive integer), `attempt` (positive integer)
 - `green_scheduling_guard_skip_candidate`: successful guard with explicit `should_run=false`, and all six execution/publish steps skipped. **Never count as another collection**.
 - `cancelled_pipeline_step_skipped_candidate`: a *supplied job* reported guard `should_run=true` but skipped the pipeline and all six inspected production/deployment stages before cancellation (the October 7 Playwright stall illustrates this). This is still **not authenticated** proof about all possible jobs or collections.
 - `cancelled_execution_extent_unknown` or `timed_out_execution_extent_unknown`: there is insufficient supplied step evidence to know whether the pipeline executed, why the run stopped or whether another job/attempt existed.
-- `pipeline_failed_attempt`, `post_deploy_health_gate_failed`, `failed_workflow_execution_requires_review`: distinguish a failed pipeline from a health notification after an actual deployment.
+- `pipeline_failed_attempt`, `post_deploy_health_gate_failed`, `failed_workflow_execution_requires_review`: distinguish a failed pipeline from a health notification after an actual deployment. `post_deploy_health_gate_failed` requires a successful deploy and either the current shape (Health gate success, `source_health_alert` failure) or the historical one (Health gate failure, no `source_health_alert`); any other combination needs review.
 - `green_workflow_work_not_established`: success is not enough to establish that every required collection/publish step ran.
 
 Outputs include a separate count of provided statuses for runs grouped by **Actions creation date in New York**, with UTC date also retained on individual runs. This is **not** the nominal expected workflow slot date, and no attempt is made to infer dates missing from an incomplete export. Backlog snapshots are historical, operator-supplied measurements; **none** establishes the current queue size.
