@@ -150,11 +150,12 @@
 
 {# Founder decision D3: admitted link-only official sources awaiting a
    machine explanation. Newest five, each with its own Record page; the
-   Records search lists every one. Japan is held from this desk section
-   only: scripts/guard_japan_official_reference_release.py admits a JCG link
-   on japan.html solely through its reconciled sections, so the JCG metadata
-   Records publish on their own Record pages and in the archive instead. #}
-{% if desk.slug == 'singapore' and daily_metadata_records | default([]) %}
+   Records search lists every one. On Japan,
+   scripts/guard_japan_official_reference_release.py reconciles each entry
+   against an admitted, unexplained JCG parent in pla_watch.db, and the page
+   keeps no desk-filtered archive link (the guard forbids one), so the
+   "Browse all" line is omitted there. #}
+{% if desk.slug in ('singapore', 'japan') and daily_metadata_records | default([]) %}
 <section class="desk-section" aria-labelledby="daily-metadata-heading" data-official-metadata-records>
   <p class="eyebrow">Official links · source metadata only</p>
   <h2 id="daily-metadata-heading">Official releases awaiting a machine explanation</h2>
@@ -167,7 +168,9 @@
     </li>
     {% endfor %}
   </ol>
+  {% if desk.slug != 'japan' %}
   <p><a href="archive.html?desk={{ desk.slug }}">Browse all {{ daily_metadata_records | length }} metadata Records in the archive</a></p>
+  {% endif %}
 </section>
 {% endif -%}
 

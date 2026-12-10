@@ -144,32 +144,38 @@ class MetadataFirstRecordTests(unittest.TestCase):
             self.assertIn('href="%s"' % r["url"], html)
 
 
-class JapanDeskSectionHeld(unittest.TestCase):
-    """The Japan guard admits JCG links on japan.html only through its own
-    reconciled sections, so D3 holds the metadata desk section there alone;
-    the JCG metadata Records still publish on their own Record pages."""
+class JapanDeskMetadataSection(unittest.TestCase):
+    """D3 on japan.html: a metadata desk section, reconciled by
+    scripts/guard_japan_official_reference_release.py against admitted,
+    unexplained JCG parents, with no desk-filtered archive link; every JCG
+    metadata Record also publishes on its own Record page."""
 
     OUT = Path(__file__).resolve().parents[1] / "output"
 
-    def test_japan_desk_has_no_metadata_section_but_records_exist(self):
+    def test_japan_metadata_entries_are_jcg_metadata_records(self):
         # Committed output only: the committed page/database pair is reconciled
         # by tests/test_guard_japan_official_reference_release.py, and the
         # corpus-growth canary grows the tracked database under this module.
+        # Committed output rendered before this section existed carries none.
         import json
+        import re
         from urllib.parse import urlsplit
         japan = (self.OUT / "japan.html").read_text(encoding="utf-8")
-        self.assertNotIn("data-official-metadata-records", japan)
         self.assertNotIn('href="archive.html?desk=japan"', japan)
         self.assertIn("data-official-metadata-records",
                       (self.OUT / "singapore.html").read_text(encoding="utf-8"))
         index = json.loads((self.OUT / "archive-research-index.json").read_text("utf-8"))
-        jcg = [r for r in index["records"]
-               if str(r["id"]).startswith("metadata:jp_jcg_press_en:")]
+        jcg = {str(r["id"]).split(":", 2)[2]: r for r in index["records"]
+               if str(r["id"]).startswith("metadata:jp_jcg_press_en:")}
         self.assertTrue(jcg)
-        for r in jcg:
+        for r in jcg.values():
             page = self.OUT / urlsplit(r["ipr_url"]).path.lstrip("/")
             self.assertTrue(page.is_file(), r["ipr_url"])
-            self.assertNotIn('href="%s"' % r["source_url"], japan)
+        shown = re.findall(r'data-metadata-source="([^"]+)"', japan)
+        self.assertLessEqual(len(shown), 5)
+        for ident in shown:
+            self.assertIn(ident, jcg)
+            self.assertEqual(japan.count('href="%s"' % jcg[ident]["source_url"]), 1)
 
 if __name__ == "__main__":
     unittest.main()

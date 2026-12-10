@@ -162,10 +162,20 @@ class CountryPublisherNavigationTests(DeskCase):
             [url for url, _, where in parser.targets if where == machine_list],
             admitted,
         )
+        # D3: admitted link-only parents still awaiting an explanation, newest
+        # five, also derived (never pinned) and reconciled by the Japan guard.
+        from core.daily_machine_records import load_all as load_record_pages
+        metadata_list = "Official-link metadata Records"
+        awaiting = [r["url"] for r in load_record_pages(TRACKED_DB)
+                    if r["desk_id"] == "japan" and r.get("metadata_only")][:5]
+        self.assertEqual(
+            [url for url, _, where in parser.targets if where == metadata_list],
+            awaiting,
+        )
         # No JCG article link appears anywhere else on the page.
         self.assertEqual(
             [url for url, _, where in parser.targets
-             if where not in (fixed_list, machine_list)],
+             if where not in (fixed_list, machine_list, metadata_list)],
             [],
         )
         self.assertTrue(all("noopener" in rel and "noreferrer" in rel
