@@ -23,9 +23,11 @@ PR:
   in the ledger, not 10. Kemhan, DAPA and VPCP `fact_only` two-fact checks and
   Korea English (at least 2 claims) still require two; they need new prompt
   versions.
-- D3, metadata first: MINDEF and JCG parents have verified metadata with no
-  reader surface; Daily-hosted metadata (Treasury, USCC, MINDEF, JCG) is held
-  whenever the Daily test step fails. Both are being changed.
+- D3, metadata first: MINDEF and JCG metadata Records publish (#1207);
+  `singapore.html` lists MINDEF's and `japan.html` lists up to five JCG
+  parents, each reconciled by `scripts/guard_japan_official_reference_release.py`
+  against admitted DB parents. Daily-hosted metadata is still held whenever
+  the Daily test step fails.
 - D4, Korea MND machine English unattended after source-grounded QA: the owner
   email handoff is being retired; PDF-derived originals, DAPA and attachments
   stay out of English.
