@@ -2,7 +2,8 @@
 
 A Daily can collect, commit and deploy successfully while one of its sources
 has gone quiet or failed; the weekend trigger accepts such a run when its only
-failed step is the Health gate. Three things stay distinct:
+failure is the source-health alert (the Daily's separate alert job, or in
+historical runs the Health gate step). Three things stay distinct:
 
   * collection and publication succeeded (the triggering Daily's outcome);
   * a specific source is deficient (this module's findings);
@@ -24,7 +25,7 @@ though one missed day is still inside its silence threshold.
 
 Fail closed means never implying completeness. When liveness cannot be
 determined (checker error, missing database, unreadable or invalid record, or
-a red Health gate this offline check cannot explain) the record says
+a source-health alert this offline check cannot explain) the record says
 ``unknown`` and every desk receives a fixed "liveness UNKNOWN" coverage gap and
 packet disclosure. Offline: a scratch read of the checked-out database plus
 tracked configuration; no network, no model, no email. Only a failure to write
@@ -46,10 +47,11 @@ UNASSIGNED = "unassigned"
 NOT_EVIDENCE = "absence of items is not evidence of a quiet week"
 
 DAILY_OUTCOMES = {
-    "green": "TRIGGERING DAILY: green (every step succeeded, including the Health gate)",
+    "green": ("TRIGGERING DAILY: green (every step succeeded; the Health gate found no "
+              "source-health problem)"),
     "health_gate_only": (
-        "TRIGGERING DAILY: red at the Health gate only (collection, commit and "
-        "deploy succeeded; the source-health check failed)"),
+        "TRIGGERING DAILY: source-health alert only (collection, commit and deploy "
+        "succeeded; the Health gate found a source-health problem)"),
     "none": "TRIGGERING DAILY: none (scheduled or manual Sunday run; no Daily trigger verified)",
 }
 
@@ -65,7 +67,7 @@ UNKNOWN_CODES = {
     "payload_unreadable": "the liveness record was missing or unreadable at drafting",
     "payload_invalid": "the liveness record failed validation at drafting",
     "health_gate_unexplained": (
-        "the triggering Daily's Health gate failed for a cause this offline check "
+        "the triggering Daily's source-health alert has a cause this offline check "
         "does not reconstruct"),
 }
 

@@ -29,6 +29,11 @@ jobs:
   update:
     # Pinned runner image; ubuntu-latest moves without notice.
     runs-on: ubuntu-24.04
+    # The Health gate's findings, for the source-health alert job below. Empty
+    # when the gate did not run (guard skip, or an earlier step failed).
+    outputs:
+      health_problems: ${{ steps.health.outputs.problems }}
+      health_summary: ${{ steps.health.outputs.summary }}
 
     steps:
       # ── 1. Checkout ────────────────────────────────────────────────────────
@@ -939,9 +944,13 @@ jobs:
       # every day for four weeks).
       #
       # This step runs LAST, after publish and after the success marker, so it
-      # never blocks a deploy that was otherwise fine. Its only job is to turn
-      # the run red so GitHub's failure notification actually reaches a human.
+      # never blocks a deploy that was otherwise fine. It records the problems
+      # (annotations, step summary, and the job outputs above) and succeeds:
+      # a published run is not a failed deploy. The separate source-health job
+      # below turns the run red so GitHub's failure notification still reaches
+      # a human, under a name that says the site was published.
       - name: Health gate
+        id: health
         if: steps.timecheck.outputs.should_run == 'true'
         env:
           TODAY_NY: ${{ steps.timecheck.outputs.today_ny }}
@@ -949,12 +958,14 @@ jobs:
         run: |
           set -uo pipefail
           PROBLEMS=0
+          SUMMARY=""
+          note() { SUMMARY="${SUMMARY:+$SUMMARY; }$1"; PROBLEMS=$((PROBLEMS + 1)); }
 
           # Isolate source handoff failures during delivery, then notify here.
           # Do not suppress the last-good DB/site or misreport a fetch as quiet.
           if [ "${SHARED_DAILY_FETCH_FAILURES:-0}" != '0' ]; then
             echo "::error title=Shared Daily handoff failed::${SHARED_DAILY_FETCH_FAILURES} source output fetch(es) failed; see the fetch step summary. Existing records were preserved."
-            PROBLEMS=$((PROBLEMS + 1))
+            note "shared Daily handoff failed"
           fi
 
           # ── Billing: did pipeline.py record an account block today? ────────
@@ -967,18 +978,55 @@ jobs:
               echo "Collection succeeded; analysis is incomplete for ${TODAY_NY}."
               echo "Unanalyzed articles stay pending and drain via the backlog reserve."
             } >> "$GITHUB_STEP_SUMMARY"
-            PROBLEMS=$((PROBLEMS + 1))
+            note "API account blocked"
           fi
 
           # Source liveness checks both observation and governed-run freshness.
           # The checker writes the individual findings and the step summary.
           if ! python scripts/check_source_liveness.py; then
             echo "::error title=Source liveness::Check the source liveness findings for observation freshness, governed-run failures, or checker errors."
-            PROBLEMS=$((PROBLEMS + 1))
+            note "source liveness"
           fi
 
+          # Fixed labels only, one line: consumed by the source-health job.
+          {
+            echo "problems=${PROBLEMS}"
+            echo "summary=${SUMMARY}"
+          } >> "$GITHUB_OUTPUT"
           if [ "$PROBLEMS" -gt 0 ]; then
-            echo "Health gate: ${PROBLEMS} problem(s). Today's output was published; this failure is a notification, not a publish failure."
-            exit 1
+            echo "Health gate: ${PROBLEMS} problem(s) (${SUMMARY}). Today's output was published; the 'Source health alert (site published)' job carries the notification. This is not a publish failure."
+            exit 0
           fi
           echo "Health gate: clean."
+
+  # ── Source-health alert — visible and notified, never a deploy failure ────
+  # Runs only when the Health gate ran in a successful `update` job and found a
+  # problem (implicit success(): an `update` failure is reported once, by
+  # `update` itself, and its skipped gate leaves the output empty). This job
+  # failing is what turns the run red and sends GitHub's failure email; its
+  # name says the site was published, so the alert is never read as a failed
+  # deploy. It checks out nothing, holds no token scope and writes nothing.
+  source-health:
+    name: Source health alert (site published)
+    needs: update
+    if: needs.update.outputs.health_problems != '' && needs.update.outputs.health_problems != '0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Source health alert
+        env:
+          HEALTH_PROBLEMS: ${{ needs.update.outputs.health_problems }}
+          HEALTH_SUMMARY: ${{ needs.update.outputs.health_summary }}
+        run: |
+          set -u
+          echo "::error title=Source health alert (site published)::${HEALTH_PROBLEMS} source-health problem(s): ${HEALTH_SUMMARY}. Today's Daily collected, committed and deployed; see the update job's Health gate step for the findings."
+          {
+            echo "### Source health alert (site published)"
+            echo
+            echo "Today's Daily collected, committed and deployed. This is not a deploy failure."
+            echo
+            echo "${HEALTH_PROBLEMS} source-health problem(s): ${HEALTH_SUMMARY}."
+            echo "Findings: the update job's Health gate step."
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 1

@@ -4,6 +4,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 import json
 import os
+import re
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -311,6 +312,8 @@ class FetchOutputs(unittest.TestCase):
         workflow = (Path(__file__).resolve().parents[1] /
                     '.github/workflows/daily_update.yml').read_text()
         health = workflow.split('      - name: Health gate\n', 1)[1]
+        # The step ends at the next job (the source-health alert).
+        health = re.split(r'\n  [A-Za-z_][\w-]*:\n', health, maxsplit=1)[0]
         shell = textwrap.dedent(health.split('        run: |\n', 1)[1])
         root = Path(self.tmp.name)
         (root / 'scripts').mkdir()
@@ -320,13 +323,22 @@ class FetchOutputs(unittest.TestCase):
         (root / 'bin').mkdir()
         (root / 'bin/python').symlink_to(sys.executable)
         for count in ('1', '0', ''):
+            outputs = root / ('github_output_' + (count or 'blank'))
             env = dict(os.environ, SHARED_DAILY_FETCH_FAILURES=count, TODAY_NY='2026-11-03',
+                       GITHUB_OUTPUT=str(outputs), GITHUB_STEP_SUMMARY=str(root / 'summary'),
                        PATH=str(root / 'bin') + os.pathsep + os.environ['PATH'])
             result = subprocess.run(['bash', '-c', shell], cwd=root, env=env,
                                     capture_output=True, text=True)
-            self.assertEqual(result.returncode, 1 if count == '1' else 0, result.stderr)
+            # A published run never fails here: the problem count goes to the
+            # source-health alert job, which carries the notification.
+            self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual('::error title=Shared Daily handoff failed::' in result.stdout,
                              count == '1')
+            written = outputs.read_text().splitlines()
+            if count == '1':
+                self.assertEqual(written, ['problems=1', 'summary=shared Daily handoff failed'])
+            else:
+                self.assertEqual(written, ['problems=0', 'summary='])
 
 
 if __name__ == '__main__':

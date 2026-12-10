@@ -37,6 +37,16 @@ def step_names(text: str):
     return re.findall(r"^      - name:\s*(.+?)\s*$", text, re.M)
 
 
+def job_text(text: str, job: str) -> str:
+    """One top-level job's block: from its header to the next job header."""
+    match = re.search(r"^  %s:\n" % re.escape(job), text, re.M)
+    if match is None:
+        raise AssertionError("no job %r in the workflow" % job)
+    rest = text[match.end():]
+    following = re.search(r"^  [A-Za-z_][\w-]*:\s*$", rest, re.M)
+    return text[match.start():match.end() + (following.start() if following else len(rest))]
+
+
 def index_of(names, fragment: str) -> int:
     for i, name in enumerate(names):
         if fragment.lower() in name.lower():
@@ -266,7 +276,8 @@ class TestPreservedSemantics(unittest.TestCase):
         self.assertIn("always() &&", self.text)
 
     def test_health_gate_is_still_last(self):
-        self.assertEqual(index_of(self.names, "Health gate"), len(self.names) - 1)
+        names = step_names(job_text(self.text, "update"))
+        self.assertEqual(index_of(names, "Health gate"), len(names) - 1)
 
     def test_health_gate_still_follows_deploy_and_success_marker(self):
         gate = index_of(self.names, "Health gate")
@@ -318,6 +329,53 @@ class TestVietnamHandoffStep(unittest.TestCase):
         self.assertIn("python -m core.vietnam_daily_handoff --database pla_watch.db",
                       self.body)
         self.assertNotRegex(self.body, r"git (add|commit|push)")
+
+
+class TestSourceHealthAlertIsNotADeployFailure(unittest.TestCase):
+    """A published Daily with source-health problems stays visible and notified,
+    but the job that collected, committed and deployed concludes success."""
+
+    def setUp(self):
+        self.text = workflow_text()
+        self.update = job_text(self.text, "update")
+        self.alert = job_text(self.text, "source-health")
+        self.gate = dict(step_blocks(self.update))["Health gate"]
+
+    def test_gate_records_and_exports_problems_then_succeeds(self):
+        self.assertIn("id: health", self.update.split("- name: Health gate", 1)[1][:80])
+        self.assertIn("health_problems: ${{ steps.health.outputs.problems }}", self.update)
+        self.assertIn("health_summary: ${{ steps.health.outputs.summary }}", self.update)
+        self.assertIn('echo "problems=${PROBLEMS}"', self.gate)
+        self.assertIn('>> "$GITHUB_OUTPUT"', self.gate)
+        self.assertNotIn("exit 1", self.gate)
+        # The problems stay annotated where they were found.
+        for title in ("Shared Daily handoff failed", "API account blocked", "Source liveness"):
+            self.assertIn("::error title=" + title, self.gate)
+
+    def test_alert_job_runs_only_after_a_successful_update_that_found_problems(self):
+        self.assertIn("name: Source health alert (site published)", self.alert)
+        self.assertIn("needs: update", self.alert)
+        condition = re.search(r"^    if: (.+)$", self.alert, re.M).group(1)
+        self.assertEqual(condition, "needs.update.outputs.health_problems != '' && "
+                                    "needs.update.outputs.health_problems != '0'")
+        # No status function: GitHub's implicit success() keeps an `update`
+        # failure from being duplicated or masked by this alert.
+        self.assertNotRegex(condition, r"\b(?:always|failure|cancelled|success)\s*\(")
+
+    def test_alert_job_fails_loudly_and_holds_no_write_scope(self):
+        self.assertIn("permissions: {}", self.alert)
+        self.assertNotIn("uses:", self.alert)
+        self.assertNotIn("secrets.", self.alert)
+        self.assertIn("::error title=Source health alert (site published)::", self.alert)
+        self.assertIn("This is not a deploy failure.", self.alert)
+        self.assertIn("exit 1", self.alert)
+        # Outputs reach the shell through env, never interpolated into run:.
+        run = self.alert.split("run: |", 1)[1]
+        self.assertNotIn("${{", run)
+
+    def test_only_two_jobs(self):
+        jobs = re.findall(r"^  ([A-Za-z_][\w-]*):\s*$", self.text.split("\njobs:\n", 1)[1], re.M)
+        self.assertEqual(jobs, ["update", "source-health"])
 
 
 if __name__ == "__main__":

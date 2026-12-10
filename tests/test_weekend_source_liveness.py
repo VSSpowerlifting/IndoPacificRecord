@@ -36,7 +36,7 @@ from tests.test_sunday_story_discovery import source
 from tests.sunday_offer_fixtures import sidecar
 from tests.test_sunday_story_discovery import SAT as DISCOVERY_SAT
 from tests.test_weekend_collection_trigger import (
-    REPO, SATURDAY, health_failed_jobs, health_failed_parent, step,
+    REPO, SATURDAY, alert_failed_jobs, health_failed_jobs, health_failed_parent, step,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -323,8 +323,8 @@ class OwnerAndEditorPacket(unittest.TestCase):
         live = liveness([HEALTHY, STALE, GAP, FETCH_FAILED])
         text = packet(live, outcome)
         header, _manuscript, _appendix = split_worksheet(text)
-        self.assertIn("COLLECTION AND PUBLICATION: TRIGGERING DAILY: red at the Health "
-                      "gate only", header)
+        self.assertIn("COLLECTION AND PUBLICATION: TRIGGERING DAILY: source-health "
+                      "alert only (collection, commit and deploy succeeded", header)
         self.assertIn("- vietnam: " + STALE_REASON, header)
         self.assertIn("- philippines: " + FETCH_REASON, header)
         self.assertIn("(offline at the corpus commit; 3 source(s) deficient)", header)
@@ -339,6 +339,19 @@ class OwnerAndEditorPacket(unittest.TestCase):
         editor = simulated_mail(text, preview_to_owner=False)
         self.assertIn(block, editor.get_body(("plain",)).get_content())
         self.assertIn("UNHEALTHY (stage publication)", editor.get_body(("html",)).get_content())
+
+    def test_current_alert_job_shape_discloses_exactly_like_the_historical_one(self):
+        # The source-health alert now fails its own job while `update` succeeds;
+        # liveness information and its disclosure are unchanged.
+        outcome = verify(health_failed_parent(), alert_failed_jobs(), repo=REPO,
+                         marker="2026-10-24", now=SATURDAY,
+                         billing_marker="2026-11-11")["daily_outcome"]
+        self.assertEqual(outcome, "health_gate_only")
+        live = liveness([HEALTHY, STALE, GAP, FETCH_FAILED])
+        self.assertEqual(health_disclosure(packet(live, outcome)).splitlines(),
+                         wsl.disclosure_lines(live, daily_outcome="health_gate_only"))
+        self.assertEqual(wsl.unknown_code(liveness([HEALTHY]), outcome),
+                         "health_gate_unexplained")
 
     def test_non_health_failure_still_holds_at_the_trigger(self):
         for name in ("Run pipeline", "Deploy to GitHub Pages",
@@ -361,7 +374,8 @@ class OwnerAndEditorPacket(unittest.TestCase):
 
     def test_unexplained_red_health_gate_is_unknown(self):
         block = health_disclosure(packet(liveness([HEALTHY]), "health_gate_only"))
-        self.assertIn("- liveness UNKNOWN: the triggering Daily's Health gate failed", block)
+        self.assertIn("- liveness UNKNOWN: the triggering Daily's source-health alert has "
+                      "a cause", block)
         self.assertIn("read the Daily run log before approval", block)
         self.assertIn("RESEARCH READINESS: NOT established", block)
 
@@ -488,7 +502,8 @@ class WorkflowContract(unittest.TestCase):
                      src.index("  sunday-editor-handoff:")]
         self.assertIn("DAILY_OUTCOME: ${{ needs.weekend-collection.outputs.daily_outcome }}",
                       notice)
-        self.assertIn("red at the Health gate only", notice)
+        self.assertIn("source-health alert only (site published)", notice)
+        self.assertNotIn("red at the Health gate", notice)
 
 
 if __name__ == "__main__":
