@@ -1,16 +1,13 @@
 # Roadmap — Indo-Pacific Record
 
-**11 November 2026 execution order (founder):** First retire the
-obsolete seven-/thirty-day gates, overlapping procedures and unsupported
-universal processing caps *as decisions*, preserving source-specific binding
-limits and actual runtime holds. Review and test any capacity changes under
-the existing model spend/retry budgets as separate source-focused engineering.
-Second, perform a read-only, original-to-reader evidence review against the
-single-family-per-desk initial milestone in the
-[eight-desk plan](desks/EIGHT_DESK_OPERATIONAL_COMPLETION_PLAN.md).
-Third, repair only the measured family blockers and extend to the retained
-sixteen-family full-coverage objective. No parallel infrastructure overhaul,
-unapproved activation or source-rights shortcut.
+**10 December 2026 founder decisions (D1–D7, `DECISION_LOG.md`).** No desk
+certification, milestone gate or launch clock. Deliver in this order:
+record the decisions; one verified fact per Record and metadata-first
+publication; the processing bottleneck; unattended Korea MND machine English
+after source-grounded QA; then retire obsolete machinery by reviewed change.
+The sixteen designated families are a nonbinding coverage roadmap, prioritized
+by reader value, feasibility, lawful use and maintenance burden. The
+11 November execution order and its single-family milestone are historical.
 
 **Active strategic priorities, approved 30 October 2026.** This is a short
 forward plan—not a second architecture standard, release checklist, or

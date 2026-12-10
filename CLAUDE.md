@@ -13,8 +13,13 @@ safeguards.
 **What no longer needs the founder** (AGENTS.md, standing engineering
 authority): engineering merges and releases; spending inside the 5 December
 $25 one-time and $25-a-month aggregates under per-run caps; up to two extra
-attempts per version after a material repair, with history kept; and staged
-activation of the sixteen designated families. Rights determinations,
+attempts per version after a material repair, with history kept; staged
+activation of the sixteen designated families; and (10 December, D6–D7)
+retiring or simplifying obsolete workflows, scripts, tests, documents and
+internal restrictions by ordinary reviewed change. There is no desk
+certification or launch milestone (D1, D5); one verified claim suffices for a
+Record (D2); permitted metadata publishes first (D3); eligible Korea machine
+English publishes unattended (D4). Rights determinations,
 spending beyond the aggregates, contracts, human editorial publication,
 withheld content and destructive evidence operations still do.
 

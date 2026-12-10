@@ -95,7 +95,7 @@ class V9StaysAdmissible(unittest.TestCase):
         self.assertIn(V9, SOURCES[FAMILY].prompt_versions)
         self.assertIn(V9, d.allowed_prompt_versions(FAMILY))
         self.assertNotEqual(d.emitted_prompt_version(FAMILY), V9)
-        self.assertEqual(d.source_for(FAMILY).quality_version, "ipr-claims-v2")
+        self.assertEqual(d.source_for(FAMILY).quality_version, "ipr-claims-v3")
 
     def test_v9_prompt_asks_for_three_or_four_candidates_and_states_the_checks(self):
         text = prompts.claims_analysis_messages(TITLE, BODY)[0]["content"]

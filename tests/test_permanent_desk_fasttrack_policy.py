@@ -14,10 +14,11 @@ class PermanentDeskExceptionPolicy(unittest.TestCase):
         cls.registry = {d["slug"]: d for d in
                         json.loads((ROOT / "desks/registry.json").read_text())["desks"]}
 
-    def test_current_operational_milestones_have_no_obsolete_waiting_clock(self):
+    def test_delivery_reporting_has_no_clock_or_certification(self):
         section = self.criteria.split(
-            "### C13 — Minimum source-to-reader acceptance without launch clocks", 1
+            "### C13 — Accurate delivery reporting without certification or launch clocks", 1
         )[1].split("\n---", 1)[0]
+        section = " ".join(section.split())
         for phrase in (
             "no mandatory seven-day or thirty-day",
             "authentic permitted original",
@@ -26,14 +27,12 @@ class PermanentDeskExceptionPolicy(unittest.TestCase):
             "shared processing/admission",
             "independent HTTPS readback",
             "genuine unattended cycle",
-            "Full-scope milestone",
-            "sixteen-family",
+            "nonbinding coverage roadmap",
+            "never described as original-backed",
         ):
-            # The final item names the full milestone concept, not a fixed day count.
-            if phrase == "sixteen-family":
-                self.assertIn("sixteen-family original roster", section)
-            else:
-                self.assertIn(phrase.lower(), section.lower())
+            self.assertIn(phrase.lower(), section.lower())
+        for retired in ("Full-scope milestone", "Initial milestone", "certify a substantive"):
+            self.assertNotIn(retired, section)
         self.assertNotIn("Thirty consecutive genuine collecting days", section)
         self.assertNotIn("all three human reviews completed", section)
         self.assertIn("RETIRED AS AN OPERATING LAUNCH RULE", self.record)
