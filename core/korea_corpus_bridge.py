@@ -505,6 +505,11 @@ def english_recheck_failures(rows, article_ids) -> set:
     """
     if not article_ids:
         return set()
+    # A schema with no stored English columns can carry no English to show,
+    # so there is nothing for this gate to hold.
+    cols = {r[1] for r in rows("PRAGMA table_info(articles)")}
+    if not {"text_original", "text_english"} <= cols:
+        return set()
     from processing import korea_translation_qa as qa
     failed = set(article_ids)
     for aid, original, english in rows(
