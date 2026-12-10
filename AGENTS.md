@@ -26,17 +26,28 @@ independent factual explanations; recurring processing has run since
 22 November (`DECISION_LOG.md`). Third-party media and original-text
 republication stay excluded.
 
-## Operational milestones (11 November 2026)
+## Desk status and Record scope (founder decisions D1–D5, 10 December 2026)
 
-One genuinely operational source family per desk first, then all sixteen
-families; [the eight-desk plan](docs/desks/EIGHT_DESK_OPERATIONAL_COMPLETION_PLAN.md)
-defines both and the six gates a family must pass. A metadata-only link is not
-an original-backed Record. No fixed day-count clock, review ceremony, workflow
-freeze or per-record founder signature applies. Record counts, input sizes,
-queue design and scheduling are engineering parameters; intact originals,
-fact-to-passage citation, source-specific rights and word limits, attempt
-history and safe holds are not. Per-run spending ceilings are revisable only
-within the 5 December aggregates.
+Desks are described by actual coverage, public components, source health,
+freshness and disclosed limitations. There is no desk certification, readiness
+matrix, qualification exercise, minimum-family milestone or launch clock, and
+none is to be invented. The sixteen designated families are a nonbinding
+coverage roadmap; prioritize by reader value, feasibility, lawful use and
+maintenance burden. `docs/desks/EIGHT_DESK_OPERATIONAL_COMPLETION_PLAN.md` is
+historical.
+
+One accurate, independently verified substantive claim is enough for an
+original-backed Record. Verified, permitted metadata and official links
+publish without waiting for AI processing; a later verified component enriches
+the same logical Record and URL, and a failed stage holds only its component.
+A metadata or official-link Record is labeled as such and is never described
+as original-backed or full-text.
+Eligible Korea MND machine English publishes unattended after source-grounded
+QA. Record counts, input sizes, queue design and scheduling are engineering
+parameters. Intact originals, fact-to-passage citation, every per-claim factual
+check, source-specific rights and word limits, attempt history and safe holds
+are not. Per-run spending ceilings are revisable only within the 5 December
+aggregates.
 
 ## Standing owner decision — 30 October 2026
 
@@ -68,10 +79,13 @@ These requirements replace older architectural *preferences* and artificial
 system. The standard documents the narrow owner-decided architecture exception;
 normal implementation within the shared design needs no extra approval.
 
-### Standing engineering authority (founder directives of 1 and 5 December 2026)
+### Standing engineering authority (founder directives of 1, 5 and 10 December 2026)
 
 The 1 December directive replaced the earlier merge delegations; the
-5 December directive adds operating authority. Both stand until withdrawn.
+5 December directive adds operating authority. The 10 December directive (D6,
+D7) adds blanket authority to revise, consolidate, replace or retire internal
+engineering restrictions and obsolete assets by ordinary reviewed change,
+without routine approval. All stand until withdrawn.
 
 **Delegated: internal engineering and its governance.** Without a per-PR founder
 decision, the engineering agent may choose the next desk or blocker, and open,
@@ -157,7 +171,7 @@ and editorial obligations, not internal engineering restrictions:
 - activation of anything outside the sixteen designated families;
 - external contact, accounts and contractual commitments;
 - human editorial approval of Briefs and editorial publication;
-- a required human attestation, such as the Japan MOD attestation (D5);
+- a required human attestation, such as the Japan MOD attestation (5 December D5);
 - material strategic changes;
 - reversing expressly withheld content, such as `mps-vi:1792026540` and
   Vietnam batch 2;
@@ -169,14 +183,11 @@ any authority. Removing or narrowing a binding constraint, or widening this
 authority's own scope, remains a founder decision.
 
 **Decisions and reporting.** When a reserved decision is needed, the agent
-advances other desks first and then brings the outstanding decisions together.
-Routine detail stays in PRs. The founder is told of substantive breakthroughs,
-reserved decisions and verified operational completion. No desk is reported
-operational without:
-
-- authentic source-to-reader delivery;
-- independent readback;
-- a genuine unattended cycle.
+advances other work first and then brings the outstanding decisions together.
+Routine detail stays in PRs. The founder is told of substantive breakthroughs
+and reserved decisions. Claims about delivery stay truthful: unattended
+recurrence is not claimed without an authentic unattended cycle, and live
+delivery is not claimed without independent HTTPS readback.
 
 ## Authority, work admission and completion — owner decision, 30 October 2026
 
@@ -271,8 +282,8 @@ Stop at the assigned phase; no implicit production authorization.
   verified are different states. This policy change does not migrate runtime.
 - Keep continuity in code, commits, PRs and the current migration map. Report the
   exact result, verification and next action; use a fresh session for a substantial
-  next phase. No serial rehearsal programs, readiness percentages or new launch
-  prerequisites after authentic authorized acceptance.
+  next phase. No serial rehearsal programs, readiness percentages, certification gates or
+  launch prerequisites (10 December D1).
 
 The public identity is **Indo-Pacific Record**. Predecessor names are historical
 provenance only. Human Briefs and historical issues retain their genuine bylines,

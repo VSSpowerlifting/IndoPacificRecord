@@ -1,12 +1,12 @@
 # Shared desk system — mandatory architecture
 
-**Founder scope: initial one-family operational milestone (11 November 2026), full sixteen-family coverage retained from 2 November:**
-Read [`EIGHT_DESK_OPERATIONAL_COMPLETION_PLAN.md`](EIGHT_DESK_OPERATIONAL_COMPLETION_PLAN.md)
-for the two milestone scopes and their unchanged genuine original-to-reader
-certification standard before consequential desk planning or coding. The present file remains
-the binding *engineering architecture*; the scope plan does not grant source
-rights, activate lanes, merge code or prove live service. Current source/CI/
-release evidence remains in its existing authoritative locations.
+**Founder decisions D1–D5 of 10 December 2026** (`DECISION_LOG.md`): there is
+no desk certification, gate sequence, minimum-family milestone or launch
+clock. A desk is described by its actual coverage, public components, source
+health, freshness and disclosed limitations. The sixteen designated families
+are a nonbinding roadmap. One verified substantive claim suffices for an
+original-backed Record, and permitted metadata publishes ahead of AI
+processing. `EIGHT_DESK_OPERATIONAL_COMPLETION_PLAN.md` is historical.
 
 **Owner decision: 30 October 2026. Applies to every current and future desk:**
 China, Singapore, Korea, Philippines, Indonesia, Vietnam, Japan and the US
@@ -24,8 +24,9 @@ recognizes use-specific legal bases, including applicable exceptions, without
 a universal publisher-letter prerequisite. It does not itself activate any
 source or waive legitimate third-party, access, model-spending or public
 component controls. MINDEF's 9 November standing source-use decision runs
-through the shared Daily (`sg_mindef_releases`, recurring since 22 November);
-raw-original/media exclusions and human-controlled publication remain.
+through the shared Daily (`sg_mindef_releases`); its machine explanations
+recur unattended since 22 November. Raw-original, media and third-party
+exclusions and the two excluded speech releases remain.
 
 **Adoption is not migration.** This documentation change does not consolidate
 the running code, qualify a revision, grant source rights, activate a collector,
@@ -74,6 +75,8 @@ A record may have an official link, original title/text, translation, machine
 explanation or reviewed analysis. Each component is optional and independently
 governed. An English explanation does not require a public original. A link-only
 record is a valid limited product and must not masquerade as a full-text record.
+Permitted metadata publishes first; a later verified component enriches the
+same logical record and URL, and a failed component holds only itself.
 Private evidence stays in its authorized custody. A public record contains only
 permitted fields and safe provenance, never a convenience copy of restricted
 input. Public DB/download/export/search/feed/HTML surfaces share that boundary.
