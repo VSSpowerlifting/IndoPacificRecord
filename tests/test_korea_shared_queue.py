@@ -24,6 +24,7 @@ import importlib.util
 _real_spec = importlib.util.spec_from_file_location
 
 from analysis.analyzer import Analyzer, AnalysisError, FatalAPIError
+from processing import korea_translation_qa as qa
 from analysis.usage import UsageLedger
 from core import korea_corpus_bridge as bridge
 from core.korea_published_originals import INDEX, ORIGINAL_DIR
@@ -143,7 +144,7 @@ class TestKoreaLane(LaneCase):
         for ident in PASS:
             row = led[ident]
             self.assertEqual(row["processing_state"], "processed")
-            self.assertEqual(row["qa_version"], "kr-qa-v3")
+            self.assertEqual(row["qa_version"], qa.QA_VERSION)
             self.assertEqual(row["glossary_version"], "kr-glossary-v2")
             self.assertIn("kr-translation-v3/kr-glossary-v2", row["prompt_version"])
             art = self.article(ident)
@@ -275,7 +276,7 @@ class TestKoreaLane(LaneCase):
                     self.assertEqual([i for i, _ in report.qa_held], [QA_FAIL])
                     row = self.ledger()[QA_FAIL]
                     self.assertEqual(row["processing_state"], "qa_held")
-                    self.assertEqual(row["qa_version"], "kr-qa-v3")
+                    self.assertEqual(row["qa_version"], qa.QA_VERSION)
                     self.assertEqual(row["processing_attempts"], held_at + 1)
                     again = fake_analyzer()
                     self.run_lane(again)

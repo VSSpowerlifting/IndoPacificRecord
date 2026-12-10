@@ -3,13 +3,12 @@ name: Korea — Private English translation and analysis owner handoff
 # Privately draft newly published original Korean government texts, never
 # publish machine analysis and never send the drafts to editorial staff.
 on:
-  # Rehearse the first owner-only handoff immediately upon activation.
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/korea_english_owner_draft_handoff.yml
-      - scripts/send_korea_english_owner_drafts.py
-      - scripts/draft_korea_english_analysis.py
+  # Retired as an automatic lane (10 December decision D4): eligible Korea
+  # MND machine English now publishes unattended through the shared Daily
+  # lane (processing/korea_shared_queue.py, kr-qa-v4 and the stored-English
+  # publish gate). The schedule, push and workflow_run triggers that drafted
+  # the same releases a second time are removed; manual dispatch and the PR
+  # contracts remain, and the delivery receipts ledger is kept unchanged.
   pull_request:
     paths:
       - core/korea_release_footer.py
@@ -25,17 +24,6 @@ on:
       - scripts/verify_korea_original_deployed_readback.py
       - research/korea_english_draft_handoff_receipts.json
       - .github/workflows/korea_english_owner_draft_handoff.yml
-  # An owner-approved source release can commit exact originals and Pages,
-  # then fail only its terminal HTTPS cache/readback step. GitHub marks that
-  # workflow red and previously skipped the owner draft handoff altogether.
-  # A failed upstream run is NOT publication proof: a new independent
-  # main -> gh-pages -> HTTPS readback below must pass before ANY model call.
-  workflow_run:
-    workflows:
-      - Korea — Standing-Licensed Original Text to Live Pages
-    types: [completed]
-  schedule:
-    - cron: '43 14 * * *'
   workflow_dispatch:
 
 permissions:
