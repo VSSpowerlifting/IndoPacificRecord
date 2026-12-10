@@ -273,7 +273,7 @@ class GrantBoundaries(unittest.TestCase):
         key = US + ":" + DEPARTS
         gs = grants(grant(r))
         deterministic = exhausted(r, pause={"kind": "deterministic", "prompt_version": V6,
-                                            "quality_version": "ipr-claims-v2"})
+                                            "quality_version": "ipr-claims-v3"})
         deterministic["reason"] = "deterministic_failure_repeated"
         for prior in (deterministic, dict(exhausted(r), status="held", reason="x"),
                       dict(exhausted(r), status="terminal"), exhausted(r, attempts=4)):

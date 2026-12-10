@@ -157,7 +157,7 @@ class NewVersionsAreEmitted(unittest.TestCase):
     def test_verifier_record_count_and_call_bound_are_not_changed(self):
         policy = d.load_policy()["sources"]
         for family in (JCG, USCC):
-            self.assertEqual(d.source_for(family).quality_version, "ipr-claims-v2")
+            self.assertEqual(d.source_for(family).quality_version, "ipr-claims-v3")
             self.assertEqual(d.source_for(family).quality,
                              "processing.claim_grounding:claims_quality")
             self.assertEqual(policy[family]["max_records_per_run"], 1)
@@ -365,11 +365,16 @@ class UsccV4ReturnsShapeStillHolds(unittest.TestCase):
         self.assertEqual(hold_code(self.copied(), self.rec()), "daily_original_excerpt_prohibited")
         self.assertIsNone(hold_code(self.good(), self.rec()))
 
-    def test_two_claims_with_one_failing_is_still_insufficient(self):
+    def test_the_copied_claim_never_reaches_the_facts(self):
+        # D2 (10 Dec 2026): the copied claim alone still holds; beside a
+        # verified claim it is dropped and only the verified fact publishes.
+        kw = dict(family=USCC, version=USCC_V6, categories=("commission_activity",))
         with self.assertRaises(d.IntakeHold) as ctx:
-            cg.select(self.rec(), reading([self.copied(), self.good()], family=USCC,
-                                          version=USCC_V6, categories=("commission_activity",)))
+            cg.select(self.rec(), reading([self.copied()], **kw))
         self.assertEqual(str(ctx.exception), "daily_insufficient_passing_claims")
+        rd = cg.select(self.rec(), reading([self.copied(), self.good()], **kw))
+        self.assertEqual([f["sentence"] for f in rd["facts"]], [self.good()["sentence"]])
+        self.assertRegex(cg.claims_quality(self.rec(), rd), r"^[0-9a-f]{64}$")
 
 
 class PausedRecordsUnderTheAttemptPolicy(unittest.TestCase):
@@ -390,7 +395,7 @@ class PausedRecordsUnderTheAttemptPolicy(unittest.TestCase):
                                          "code": "daily_quantity_or_date_unsupported"},
                                         {"claim_id": "C2", "code": cg.CROSS_PASSAGE}],
                            pause={"kind": "deterministic", "prompt_version": JCG_V4,
-                                  "quality_version": "ipr-claims-v2"})
+                                  "quality_version": "ipr-claims-v3"})
         a = model(reading([exercise(), seminars()], family=JCG, version=JCG_V5,
                           categories=("coast_guard",)))
         state = run(state, a, family=JCG, records=[rec])
@@ -404,7 +409,7 @@ class PausedRecordsUnderTheAttemptPolicy(unittest.TestCase):
         key = JCG + ":" + rec["source_identity"]
         state = self.prior(JCG, rec, attempts=4, reason="deterministic_failure_repeated",
                            pause={"kind": "deterministic", "prompt_version": JCG_V4,
-                                  "quality_version": "ipr-claims-v2"})
+                                  "quality_version": "ipr-claims-v3"})
         bad = seminars(quantity="3")
         a = model(reading([bad, bad], family=JCG, version=JCG_V5, categories=("coast_guard",)))
         state = run(state, a, family=JCG, records=[rec])

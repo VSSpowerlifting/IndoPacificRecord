@@ -78,7 +78,7 @@ class V10IsEmitted(unittest.TestCase):
         for n in range(2, 11):
             self.assertIn("sg-relevance-v2+sg-analysis-v%d" % n, allowed)
         self.assertEqual(SOURCES[FAMILY].prompt_versions[-1], V10)
-        self.assertEqual(d.source_for(FAMILY).quality_version, "ipr-claims-v2")
+        self.assertEqual(d.source_for(FAMILY).quality_version, "ipr-claims-v3")
 
     def test_prompt_keeps_the_v9_rules_and_adds_the_shared_date_number_and_copy_rules(self):
         text = prompts.claims_analysis_messages(TITLE, BODY)[0]["content"]

@@ -1,4 +1,4 @@
-"""JCG jp-jcg-analysis-v4: claim-grounded verification (ipr-claims-v2).
+"""JCG jp-jcg-analysis-v4: claim-grounded verification (ipr-claims-v3; v2 before D2).
 
 Synthetic offline contracts; no JCG custody text or private reading is used.
 The fixture mirrors the shapes of genuine JCG English releases: an unexpanded
@@ -108,10 +108,10 @@ class Registration(unittest.TestCase):
         self.assertEqual(d.emitted_prompt_version(FAMILY), V5)
         self.assertIn(d.emitted_prompt_version(FAMILY), d.source_for(FAMILY).prompt_versions)
 
-    def test_the_family_opts_in_to_ipr_claims_v2(self):
+    def test_the_family_opts_in_to_ipr_claims_v3(self):
         source = d.source_for(FAMILY)
         self.assertEqual(source.quality, "processing.claim_grounding:claims_quality")
-        self.assertEqual(source.quality_version, "ipr-claims-v2")
+        self.assertEqual(source.quality_version, "ipr-claims-v3")
         self.assertTrue(source.output_check_before_signing)
         self.assertTrue(source.first_attempts_first)
 
@@ -235,10 +235,16 @@ class RealSubstitutionsStillHold(unittest.TestCase):
         rec = jcg_record()
         bad = drills(drills()["sentence"].replace("3 boarding", "4 boarding"))
         with self.assertRaises(d.ClaimHold) as caught:
-            cg.select(rec, v4_reading([dispatched(), bad]))
+            cg.select(rec, v4_reading([bad]))
         self.assertEqual(str(caught.exception), "daily_insufficient_passing_claims")
         self.assertEqual(caught.exception.claim_holds,
-                         [{"claim_id": "C2", "code": "daily_quantity_or_date_unsupported"}])
+                         [{"claim_id": "C1", "code": "daily_quantity_or_date_unsupported"}])
+        # D2 (10 Dec 2026): beside a passing claim the substitution is dropped,
+        # never published; only the verified fact reaches the digest.
+        rd = cg.select(rec, v4_reading([dispatched(), bad]))
+        self.assertEqual([f["sentence"] for f in rd["facts"]], [dispatched()["sentence"]])
+        self.assertNotIn("4 boarding", rd["summary_english"])
+        self.assertRegex(cg.claims_quality(rec, rd), r"^[0-9a-f]{64}$")
 
 
 class KnownFailClosedShapes(unittest.TestCase):

@@ -1,13 +1,14 @@
-"""Claim-grounded English verification for the shared Daily lane (ipr-claims-v2).
+"""Claim-grounded English verification for the shared Daily lane (ipr-claims-v3).
 
-A family opts in through its DailySource (quality_version "ipr-claims-v2" and
+A family opts in through its DailySource (quality_version "ipr-claims-v3" and
 quality "processing.claim_grounding:claims_quality"); every other family keeps
 english_official_quality ("ph-quality-v1") unchanged.
 
 The single bound analysis call proposes several typed candidate claims, each
 anchored to exact spans of numbered, sentence-bounded passages. Deterministic
-code here verifies every span and sentence and selects the two best passing
-claims. No model output is accepted as proof, and nothing here calls a model.
+code here verifies every span and sentence and selects the lede passing
+claim plus, when one exists, a complementary second (ipr-claims-v3, founder
+decision D2 of 10 December 2026: one verified fact is enough; v2 required two). No model output is accepted as proof, and nothing here calls a model.
 
 Every sentence check that english_official_quality applies is CALLED here, not
 reimplemented: evidence span, attribution, number tokens, name tokens,
@@ -19,7 +20,7 @@ original sentence ban (processing.daily_intake). The only differences are:
   abbreviated month next to a number written in full. The excerpt and
   whole-sentence bans always read the raw text;
 - no relative-date resolution. Relative-date resolution is not part of
-  ipr-claims-v2: it is deferred until a structural parser or a
+  the claims verifier: it is deferred until a structural parser or a
   human-reviewed path exists. A date span carrying a relative word
   ("today", "yesterday", ...) always holds (daily_relative_date_unresolved),
   and the dateline D never dates a claim (daily_cross_passage_relation).
@@ -68,7 +69,7 @@ import re
 
 from analysis.philippines_prompts import _NOT_AN_END, _SENTENCE_END
 
-QUALITY_VERSION = "ipr-claims-v2"
+QUALITY_VERSION = "ipr-claims-v3"
 PASSAGE_LIMIT = 480
 MAX_CANDIDATES = 5
 MAX_SPAN_WORDS = 12
@@ -445,7 +446,7 @@ def parse_claims(data, categories):
     ok = (ok and type(cats) is list and bool(cats) and len(set(map(repr, cats))) == len(cats)
           and all(type(c) is str and c in categories for c in cats))
     claims = data.get("claims") if ok else None
-    ok = (ok and type(claims) is list and 2 <= len(claims) <= MAX_CANDIDATES
+    ok = (ok and type(claims) is list and 1 <= len(claims) <= MAX_CANDIDATES
           and all(valid_claim(c) and "claim_id" not in c for c in claims))
     if not ok:
         raise ValueError("invalid claim-grounded contract")
@@ -456,7 +457,7 @@ def parse_claims(data, categories):
 
 def _slot_date(span):
     from processing.daily_intake import need
-    # Relative-date resolution is not part of ipr-claims-v2 (see the module
+    # Relative-date resolution is not part of the claims verifier (see the module
     # docstring): a date span carrying a relative word always holds.
     need(_RELATIVE_IN_OUTPUT.search(normalize(span)) is None, RELATIVE_DATE)
     match = next(_DATE_EXPRESSION.finditer(normalize(span)), None)
@@ -695,10 +696,13 @@ def _action_key(claim):
 
 
 def select(record, reading):
-    """Verify every candidate; return the reading with the two selected facts.
+    """Verify every candidate; return the reading with one or two selected facts.
 
-    Raises ClaimHold (an IntakeHold) with fixed per-claim codes and no text
-    when fewer than two complementary candidates pass.
+    The lede is the first passing candidate; a second passing candidate is
+    added when it is complementary (a different action and sentence). One
+    verified fact is enough (founder decision D2, 10 December 2026). Raises
+    ClaimHold (an IntakeHold) with fixed per-claim codes and no text when no
+    candidate passes.
     """
     from processing.daily_intake import ClaimHold, IntakeHold, need, source_for
     need(type(reading) is dict and reading.get("passed_relevance") is True
@@ -721,7 +725,7 @@ def select(record, reading):
             chosen.append(i)
             break
     holds = [{"claim_id": "C%d" % (i + 1), "code": v} for i, v in enumerate(verdicts) if v]
-    if len(chosen) < 2:
+    if not chosen:
         raise ClaimHold(INSUFFICIENT, holds, reading.get("prompt_version"))
     passages = {p["id"]: p["text"] for p in pack["passages"]}
     selected = [claims[i] for i in chosen]
@@ -736,7 +740,7 @@ def claims_quality(record, reading):
     """Quality adapter for an opted-in family.
 
     A claim-grounded reading is re-verified claim by claim and digested as
-    ipr-claims-v2. A legacy-shaped reading (an earlier released prompt
+    ipr-claims-v3. A legacy-shaped reading (an earlier released prompt
     version) gets the unchanged ph-quality-v1 verifier.
     """
     from processing.daily_intake import (
@@ -746,19 +750,22 @@ def claims_quality(record, reading):
     if type(reading) is not dict or "selected_claims" not in reading:
         return english_official_quality(record, reading)
     daily = source_for(record["source_family"])
-    summary, facts = check_summary_and_facts(reading)
+    summary, facts = check_summary_and_facts(reading, min_facts=1)
     need(reading.get("is_significant") is False
          and reading.get("significance_reasoning") is None, "daily_analysis_incomplete")
     check_explanation_word_limit(summary, "")
     claims = reading["selected_claims"]
-    need(type(claims) is list and len(claims) == len(facts) == 2, "daily_evidence_invalid")
+    need(type(claims) is list and len(claims) == len(facts) and len(claims) in (1, 2),
+         "daily_evidence_invalid")
     pack = build_pack(record["body"])
     passages = {p["id"]: p["text"] for p in pack["passages"]}
     for fact, claim in zip(facts, claims):
         verify_claim(claim, pack, record, daily)
         need(fact == {"sentence": claim["sentence"],
                       "evidence": passages[claim["primary_passage_id"]]}, "daily_evidence_invalid")
-    need(_action_key(claims[0]) != _action_key(claims[1]), "daily_evidence_invalid")
+    need(len(claims) == 1 or (_action_key(claims[0]) != _action_key(claims[1])
+                              and claims[0]["sentence"] != claims[1]["sentence"]),
+         "daily_evidence_invalid")
     check_categories_and_provenance(reading, daily, profile_for_source(daily.family),
                                     record["title"] + "\n" + record["body"])
     return digest({"source": record["content_sha256"], "facts": facts,
