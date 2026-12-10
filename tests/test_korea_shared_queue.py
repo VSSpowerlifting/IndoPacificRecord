@@ -696,6 +696,52 @@ class TestStageAccounting(LaneCase):
         conn.commit()
         conn.close()
 
+    def test_account_block_keeps_an_existing_summary_count(self):
+        # An account-level block during a full record must not overwrite a
+        # summary attempt count already on the ledger with 0.
+        self.admit(only={self.IDENT})
+        self.tamper_stored(
+            "UPDATE korea_corpus_admissions SET summary_attempts = 2 "
+            "WHERE source_identity = ?", (self.IDENT,))
+        a = self.failing_summary(FatalAPIError("credit balance exhausted"))
+        report = self.run_lane(a)
+        self.assertEqual(report.blocked, "FatalAPIError")
+        row = self.ledger()[self.IDENT]
+        self.assertEqual((row["processing_state"], row["summary_state"],
+                          row["summary_attempts"]),
+                         ("processed", "retryable", 2))
+        self.assertTranslationOnly()
+
+    def test_summary_write_on_changed_translation_holds(self):
+        # The stored English changes between the read and the guarded write:
+        # the attempt counts, the summary holds and nothing is reported done.
+        self.admit(only={self.IDENT})
+        self.run_lane(self.failing_summary())
+        self.assertEqual(self.ledger()[self.IDENT]["summary_attempts"], 1)
+        aid = self.article(self.IDENT)["id"]
+        a = fake_analyzer()
+
+        def change_then_summarize(*args, **kwargs):
+            self.tamper_stored(
+                "UPDATE articles SET text_english = text_english || ' ' "
+                "WHERE id = ?", (aid,))
+            return ("The Ministry of National Defense stated its position.",
+                    False, None)
+        a._desk_summary_and_flag.side_effect = change_then_summarize
+        report = self.run_lane(a)
+        a._call_tool.assert_not_called()
+        self.assertEqual(a._desk_summary_and_flag.call_count, 1)
+        self.assertNotIn(self.IDENT, report.processed)
+        self.assertIn((self.IDENT, "qa_held", "summary_translation_changed"),
+                      report.translation_only)
+        row = self.ledger()[self.IDENT]
+        self.assertEqual((row["summary_state"], row["summary_reason"],
+                          row["summary_attempts"]),
+                         ("qa_held", "summary_translation_changed", 2))
+        art = self.article(self.IDENT)
+        self.assertIsNone(art["summary_english"])
+        self.assertIsNone(art["analyzed_at"])
+
     def test_altered_stored_english_is_never_reused(self):
         self.admit(only={self.IDENT})
         self.run_lane(self.failing_summary())
