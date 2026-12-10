@@ -300,5 +300,152 @@ class JapanMachineSectionReconciliationTests(unittest.TestCase):
         self.assertFalse((REPO / "pla_watch.db-wal").exists())
 
 
+def add_parents(path, idents, day="2026-12-01"):
+    """Admitted link-only JCG parents with no machine explanation (D3 metadata)."""
+    conn = sqlite3.connect(str(path))
+    for n, ident in enumerate(idents):
+        url = "https://www.kaiho.mlit.go.jp/e/topics_archive/article" + ident[7:] + ".html"
+        conn.execute("INSERT INTO japan_jcg_source_records VALUES (?,?,?,?,?,?,?,?)",
+                     (ident, url, day[:-2] + "%02d" % (int(day[-2:]) + n), H, H, H,
+                      "jp_coast_guard", "official_link_only"))
+    conn.commit()
+    conn.close()
+
+
+def metadata_section(entries, *, record=None):
+    from scripts.guard_japan_official_reference_release import metadata_record_path
+    items = "".join(
+        '<li data-metadata-source="' + ident + '"><p class="meta"><a href="'
+        + (record or metadata_record_path(ident)) + '">Source metadata</a> · <a href="' + href
+        + '" target="_blank" rel="noopener noreferrer">Official source</a></p></li>'
+        for ident, href in entries)
+    return ('<section class="desk-section" data-official-metadata-records>'
+            '<ol class="desk-reference-list">' + items + '</ol></section>')
+
+
+def jcg(n):
+    return ("jcg-en:%d" % n, "https://www.kaiho.mlit.go.jp/e/topics_archive/article%d.html" % n)
+
+
+class JapanMetadataSectionReconciliationTests(unittest.TestCase):
+    """D3 metadata-only entries: strict on what is shown, tolerant of omission."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = Path(self.tmp.name) / "fixture.db"
+        make_db(self.db, [(JCG_ID, "released", "official_link_only", "2026-10-15")])
+        add_parents(self.db, ["jcg-en:9701", "jcg-en:9702", "jcg-en:9703"])
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def errors(self, section, extra=""):
+        return validate_japan_release_html(
+            example_html(machine=True) + machine_section([(JCG_ID, JCG_URL)]) + section + extra,
+            self.db)
+
+    def test_admitted_parents_in_renderer_order_pass(self):
+        self.assertEqual(self.errors(metadata_section([jcg(9703), jcg(9702), jcg(9701)])), [])
+
+    def test_omission_is_allowed(self):
+        self.assertEqual(self.errors(metadata_section([jcg(9703)])), [])
+        self.assertEqual(self.errors(""), [])
+
+    def test_section_without_database_fails_closed(self):
+        html = example_html() + metadata_section([jcg(9703)])
+        self.assertTrue(any("metadata section requires SQLite reconciliation" in e
+                            for e in validate_japan_release_html(html)))
+
+    def test_unadmitted_or_explained_identity_blocks(self):
+        for entry in (jcg(9999), (JCG_ID, JCG_URL)):
+            with self.subTest(entry=entry[0]):
+                self.assertTrue(any("Unadmitted, explained or excluded" in e
+                                    for e in self.errors(metadata_section([entry]))))
+
+    def test_held_parent_blocks(self):
+        conn = sqlite3.connect(str(self.db))
+        conn.execute("UPDATE japan_jcg_source_records SET public_scope='held'"
+                     " WHERE source_identity='jcg-en:9703'")
+        conn.commit()
+        conn.close()
+        self.assertTrue(any("Unadmitted, explained or excluded" in e
+                            for e in self.errors(metadata_section([jcg(9703)]))))
+
+    def test_policy_excluded_identity_is_not_eligible(self):
+        import json
+        from scripts.guard_japan_official_reference_release import (
+            DAILY_POLICY, jcg_metadata_parents)
+        policy = json.loads(DAILY_POLICY.read_text(encoding="utf-8"))
+        policy["sources"]["jp_jcg_press_en"]["excluded_source_identities"] = ["jcg-en:9703"]
+        path = Path(self.tmp.name) / "policy.json"
+        path.write_text(json.dumps(policy), encoding="utf-8")
+        ids = [r["source_identity"] for r in jcg_metadata_parents(self.db, path)]
+        self.assertEqual(ids, ["jcg-en:9702", "jcg-en:9701"])
+        self.assertEqual([r["source_identity"] for r in jcg_metadata_parents(self.db)],
+                         ["jcg-en:9703", "jcg-en:9702", "jcg-en:9701"])
+
+    def test_href_differing_from_canonical_blocks(self):
+        ident, url = jcg(9703)
+        for href in (url + "#top", url.replace("https:", "http:"), jcg(9702)[1]):
+            with self.subTest(href=href):
+                self.assertTrue(any("differs from admitted canonical" in e for e in
+                                    self.errors(metadata_section([(ident, href)]))))
+
+    def test_wrong_record_link_blocks(self):
+        self.assertTrue(any("Record link is not" in e for e in self.errors(
+            metadata_section([jcg(9703)], record="record/source-000000000000000000000000.html"))))
+
+    def test_missing_rel_and_wrong_text_block(self):
+        section = metadata_section([jcg(9703)])
+        self.assertTrue(any("Missing external-link protection" in e for e in self.errors(
+            section.replace('rel="noopener noreferrer"', 'rel="noopener"'))))
+        self.assertTrue(any("official link text" in e for e in self.errors(
+            section.replace(">Official source<", ">Read the release<"))))
+
+    def test_duplicate_wrong_order_and_overflow_block(self):
+        self.assertTrue(any("Duplicate Japan metadata entry" in e for e in
+                            self.errors(metadata_section([jcg(9703), jcg(9703)]))))
+        self.assertTrue(any("renderer order" in e for e in
+                            self.errors(metadata_section([jcg(9701), jcg(9703)]))))
+        add_parents(self.db, ["jcg-en:9711", "jcg-en:9712", "jcg-en:9713"], day="2026-12-10")
+        six = [jcg(n) for n in (9713, 9712, 9711, 9703, 9702, 9701)]
+        self.assertTrue(any("at most 5" in e for e in self.errors(metadata_section(six))))
+        self.assertEqual(self.errors(metadata_section(six[:5])), [])
+
+    def test_extra_official_link_and_loose_link_block(self):
+        section = metadata_section([jcg(9703)])
+        extra = section.replace("</p></li>", ' <a href="' + MOD_LINKS[0]
+                                + '" rel="noopener noreferrer">PDF</a></p></li>')
+        self.assertTrue(any("expected exactly one official link" in e
+                            for e in self.errors(extra)))
+        loose = section.replace("</ol>", '</ol><a href="' + jcg(9702)[1] + '">Loose</a>')
+        self.assertTrue(any("outside a metadata entry" in e for e in self.errors(loose)))
+
+    def test_entry_cannot_also_be_a_machine_explanation(self):
+        html = (example_html(machine=True)
+                + machine_section([(JCG_ID, JCG_URL), jcg(9703)]) + metadata_section([jcg(9703)]))
+        self.assertTrue(any("also listed as a machine explanation" in e
+                            for e in validate_japan_release_html(html, self.db)))
+
+    def test_metadata_links_do_not_satisfy_reviewed_links(self):
+        # A reviewed link moved into the metadata section is still missing.
+        reviewed = JCG_LINKS[0]
+        html = (example_html(machine=True).replace(
+                    '<a href="' + reviewed + '" rel="noopener noreferrer">Official document</a>', "")
+                + machine_section([(JCG_ID, JCG_URL)])
+                + metadata_section([("jcg-en:" + reviewed.rsplit("article", 1)[1][:-5], reviewed)]))
+        self.assertIn("Expected exactly one link for " + reviewed + "; found 0",
+                      validate_japan_release_html(html, self.db))
+
+    def test_nested_sections_block(self):
+        nested = metadata_section([jcg(9703)]).replace(
+            "<ol", machine_section([]).replace("</section>", "") + "<ol", 1)
+        self.assertTrue(any("nested inside" in e for e in self.errors(nested)))
+
+    def test_archive_desk_link_stays_forbidden(self):
+        self.assertTrue(any("boundary violated" in e for e in self.errors(
+            metadata_section([jcg(9703)]), '<a href="archive.html?desk=japan">All</a>')))
+
+
 if __name__ == "__main__":
     unittest.main()
