@@ -723,34 +723,47 @@ jobs:
             echo "Nothing to commit — no new articles today."
           else
             git commit -m "Daily update: $(date -u +%Y-%m-%d)"
-            git pull --rebase --autostash origin main
+            # main can advance while the Daily runs (an engineering merge that
+            # also regenerated output/). Rebase, resolving conflicts that are
+            # confined to generated output (scripts/rebase_daily_commit.py),
+            # then re-render from the final DB and code and push; if main moves
+            # again during the re-render, repeat, at most three times.
+            PUSHED=""
+            for ATTEMPT in 1 2 3; do
+              python scripts/rebase_daily_commit.py
 
-            # Post-rebase verification, same contract as the persist path: the
-            # reconciler's output should already be current, so this is normally
-            # a no-op. This path commits pla_watch.db, so repair is permitted
-            # and must be proven to be inside the pushed commit.
-            python scripts/verify_db_current.py --repair
-            if ! git diff --quiet -- pla_watch.db; then
-              echo "::warning title=DB repaired::Post-rebase migration repaired pla_watch.db; amending the unpushed commit so the repair is pushed with it."
-              git add pla_watch.db
-              git commit --amend --no-edit
-            fi
-            git diff --quiet HEAD -- pla_watch.db
-            python scripts/verify_db_current.py
+              # Post-rebase verification, same contract as the persist path: the
+              # reconciler's output should already be current, so this is normally
+              # a no-op. This path commits pla_watch.db, so repair is permitted
+              # and must be proven to be inside the pushed commit.
+              python scripts/verify_db_current.py --repair
+              if ! git diff --quiet -- pla_watch.db; then
+                echo "::warning title=DB repaired::Post-rebase migration repaired pla_watch.db; amending the unpushed commit so the repair is pushed with it."
+                git add pla_watch.db
+                git commit --amend --no-edit
+              fi
+              git diff --quiet HEAD -- pla_watch.db
+              python scripts/verify_db_current.py
 
-            # The reconciler preserves immutable Japan metadata. Render from
-            # the final DB; never deploy pre-rebase HTML against a different DB.
-            if [ "${JAPAN_MOD_OFFICIAL_LINKS_ENABLED:-}" = 'true' ]; then
+              # Render from the final DB and code; never deploy pre-rebase HTML
+              # against a different DB or renderer.
               python site/render.py
               python scripts/validate_output.py
               python scripts/verify_frontend_delivery.py --root output \
                 --receipt "${RUNNER_TEMP}/frontend-delivery-rerender.json"
-              python -m scripts.verify_japan_mod_official_links
+              if [ "${JAPAN_MOD_OFFICIAL_LINKS_ENABLED:-}" = 'true' ]; then
+                python -m scripts.verify_japan_mod_official_links
+              fi
               git add pla_watch.db output/
               if ! git diff --cached --quiet; then git commit --amend --no-edit; fi
-            fi
 
-            git push
+              if git push origin HEAD:main; then PUSHED=1; break; fi
+              echo "::warning title=main advanced::push rejected on attempt ${ATTEMPT}; rebasing and re-rendering again."
+            done
+            if [ -z "$PUSHED" ]; then
+              echo "::error title=Push failed::main kept advancing; the Daily commit was not pushed."
+              exit 1
+            fi
           fi
 
       # ── 7. Deploy output/ to gh-pages ─────────────────────────────────────

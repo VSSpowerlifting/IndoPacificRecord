@@ -790,10 +790,14 @@ class TestSurroundingSemanticsAreIntact(WorkflowCase):
     def test_every_rebase_is_still_an_autostash_rebase_onto_main(self):
         rebases = [line.strip() for line in self.text.splitlines()
                    if line.strip().startswith("git pull")]
-        # Five: persist, billing marker, data commit, success marker, and the
-        # LLM usage telemetry step (DECISION_LOG 2026-10-01). The count exists
+        # Four: persist, billing marker, success marker, and the LLM usage
+        # telemetry step (DECISION_LOG 2026-10-01). The data commit rebases
+        # through scripts/rebase_daily_commit.py, which runs the same
+        # autostash pull (tests/test_rebase_daily_commit.py). The count exists
         # to make a new rebase a deliberate act, so it moves with a ruling.
-        self.assertEqual(len(rebases), 5, "a rebase step appeared or vanished")
+        self.assertEqual(len(rebases), 4, "a rebase step appeared or vanished")
+        self.assertIn('"pull", "--rebase", "--autostash", remote, branch',
+                      (REPO_ROOT / "scripts/rebase_daily_commit.py").read_text())
         for line in rebases:
             with self.subTest(line=line):
                 self.assertEqual(line,
