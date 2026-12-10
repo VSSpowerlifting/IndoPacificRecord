@@ -134,12 +134,13 @@ class KoreaAdditionalPublicLinkReleaseTests(unittest.TestCase):
     def test_owner_release_is_narrow_and_pages_is_guarded(self):
         workflow = (ROOT / ".github/workflows/korea_public_bibliography_release.yml").read_text()
         self.assertIn('"research/korea_additional_public_official_links_2026-10-15.json"', workflow)
-        self.assertIn("assert len(additional) == 9", workflow)
+        self.assertIn("assert len(rows) == 5 and len(additional) == 9", workflow)
         self.assertIn("html.count('data-korea-additional-link=') == 9", workflow)
-        self.assertIn("scripts.guard_korea_public_output_scope", workflow)
-        self.assertIn("git add -A -- output/korea.html output/desk-references.css", workflow)
-        self.assertIn("publish_required == 'true'", workflow)
         self.assertIn("sha256sum -c", workflow)
+        # The contract renders and checks; Daily alone deploys the site.
+        for publisher in ("  push:", "contents: write", "git push",
+                          "actions-gh-pages", "secrets."):
+            self.assertNotIn(publisher, workflow)
         registry = json.loads((ROOT / "desks/registry.json").read_text())
         korea = next(x for x in registry["desks"] if x["slug"] == "korea")
         self.assertEqual(korea["status"], "live")

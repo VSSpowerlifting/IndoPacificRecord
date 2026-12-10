@@ -102,7 +102,6 @@ EDITORIAL_TEST_PATTERNS = (
     "tests.test_homepage_veil_contract",
     "tests.test_indo_pacific_identity",
     "tests.test_japan_jcg_daily",
-    "tests.test_korea_output_release_scope",
     "tests.test_pla_watch_authoring_identity",
     "tests.test_pla_watch_reading_ergonomics",
     "tests.test_pla_watch_veil_contrast",

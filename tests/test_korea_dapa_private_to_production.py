@@ -565,5 +565,39 @@ class DAPASyntheticVaultRoundTrip(unittest.TestCase):
                 b.export_from_private_checkout(root, run)
 
 
+PRODUCTION_WORKFLOW = (Path(__file__).resolve().parents[1] /
+                       ".github/workflows/korea_verified_official_link_production.yml")
+# Every DAPA admission in the production publisher needs the operator-set
+# activation variable, the private signing key and a signed dispatch packet.
+# Moved here from the retired korea_dapa_metadata_bridge_contracts.yml so the
+# full offline suite enforces it on every change to the publisher.
+DAPA_DISPATCH_BOUNDARY = (
+    "DAPA_METADATA_BRIDGE_ENABLED",
+    "secrets.DAPA_BRIDGE_KEY",
+    "dapa_packet_b64",
+    "dapa_mac",
+    "scripts.korea_dapa_signed_metadata_bridge admit-public",
+    "DAPA_PACKET_B64:",
+    "DAPA_PACKET_MAC:",
+)
+
+
+def missing_dapa_dispatch_boundary(text):
+    return [token for token in DAPA_DISPATCH_BOUNDARY if token not in text]
+
+
+class DAPAProductionDispatchBoundary(unittest.TestCase):
+    def test_publisher_admits_dapa_only_by_signed_dispatch_and_activation(self):
+        text = PRODUCTION_WORKFLOW.read_text(encoding="utf-8")
+        self.assertEqual(missing_dapa_dispatch_boundary(text), [])
+
+    def test_removing_any_boundary_token_is_detected(self):
+        text = PRODUCTION_WORKFLOW.read_text(encoding="utf-8")
+        for token in DAPA_DISPATCH_BOUNDARY:
+            with self.subTest(token=token):
+                self.assertIn(token, missing_dapa_dispatch_boundary(
+                    text.replace(token, "REMOVED")))
+
+
 if __name__ == "__main__":
     unittest.main()
