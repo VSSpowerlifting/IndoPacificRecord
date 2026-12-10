@@ -497,6 +497,33 @@ def released_original_digests() -> Dict[str, str]:
         return {}
 
 
+def english_recheck_failures(rows, article_ids) -> set:
+    """Article ids whose stored English no longer passes the translation QA.
+
+    ``rows`` is publication_gate_detail's positional query helper. Missing or
+    misaligned English fails closed.
+    """
+    if not article_ids:
+        return set()
+    # A schema with no stored English columns can carry no English to show,
+    # so there is nothing for this gate to hold.
+    cols = {r[1] for r in rows("PRAGMA table_info(articles)")}
+    if not {"text_original", "text_english"} <= cols:
+        return set()
+    from processing import korea_translation_qa as qa
+    failed = set(article_ids)
+    for aid, original, english in rows(
+            "SELECT id, text_original, text_english FROM articles "
+            "WHERE id IN (%s)" % ",".join(str(int(i)) for i in article_ids)):
+        if not (original or "").strip() or not (english or "").strip():
+            continue
+        entries = [{"index": i, "text_en": line}
+                   for i, line in enumerate(english.split("\n"), 1)]
+        if qa.check_translation(original, entries).passed:
+            failed.discard(aid)
+    return failed
+
+
 def publication_gate_detail(conn: sqlite3.Connection, released=None,
                             excluded=None):
     """``(publishable, hidden, english_held)`` for the Korea desk.
@@ -537,6 +564,14 @@ def publication_gate_detail(conn: sqlite3.Connection, released=None,
             + digest_col + " FROM korea_corpus_admissions "
             "WHERE state = 'admitted' AND article_id IS NOT NULL")
             if r[0] in korea]
+        # Publish gate on the stored English itself (D4): a "processed" row
+        # publishes only while its stored line-aligned translation still passes
+        # the current QA gate. Anything else (a crash-repaired row, a row
+        # written outside the lane, a stricter gate) is held as qa_held.
+        recheck = english_recheck_failures(
+            rows, [r[0] for r in admitted if r[2] == "processed"])
+        admitted = [(aid, ident, "qa_held" if aid in recheck else proc, digest)
+                    for aid, ident, proc, digest in admitted]
         unfinished = any(r[2] not in PUBLISHABLE_PROCESSING for r in admitted)
         if released is None and unfinished:
             released = released_original_digests()
