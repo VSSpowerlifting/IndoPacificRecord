@@ -152,18 +152,24 @@ class JapanDeskSectionHeld(unittest.TestCase):
     OUT = Path(__file__).resolve().parents[1] / "output"
 
     def test_japan_desk_has_no_metadata_section_but_records_exist(self):
-        from scripts.guard_japan_official_reference_release import validate_japan_release_html
-        db = Path(__file__).resolve().parents[1] / "pla_watch.db"
+        # Committed output only: the committed page/database pair is reconciled
+        # by tests/test_guard_japan_official_reference_release.py, and the
+        # corpus-growth canary grows the tracked database under this module.
+        import json
+        from urllib.parse import urlsplit
         japan = (self.OUT / "japan.html").read_text(encoding="utf-8")
         self.assertNotIn("data-official-metadata-records", japan)
-        self.assertEqual(validate_japan_release_html(japan, db), [])
+        self.assertNotIn('href="archive.html?desk=japan"', japan)
         self.assertIn("data-official-metadata-records",
                       (self.OUT / "singapore.html").read_text(encoding="utf-8"))
-        jcg = [r for r in dmr.load_metadata(db) if r["source_family"] == "jp_jcg_press_en"]
+        index = json.loads((self.OUT / "archive-research-index.json").read_text("utf-8"))
+        jcg = [r for r in index["records"]
+               if str(r["id"]).startswith("metadata:jp_jcg_press_en:")]
         self.assertTrue(jcg)
         for r in jcg:
-            self.assertTrue((self.OUT / r["record_path"]).is_file(), r["record_path"])
-
+            page = self.OUT / urlsplit(r["ipr_url"]).path.lstrip("/")
+            self.assertTrue(page.is_file(), r["ipr_url"])
+            self.assertNotIn('href="%s"' % r["source_url"], japan)
 
 if __name__ == "__main__":
     unittest.main()
