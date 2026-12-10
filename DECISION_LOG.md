@@ -1,5 +1,34 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-10 — Founder: campaign close-out (artifact custody, make-up runs, deferred retries)
+
+The founder made four decisions in chat on 10 December 2026, at the close of
+the D1–D7 campaign.
+
+1. **Public Indonesia artifacts deleted after preservation.** The founder
+   authorized deleting exactly the 57 Indonesia Actions artifacts held in the
+   public repository, provided their IDs and the integrity of their private
+   copies were verified first.
+   - **Private copies:** all 57 are in `ipr-source-evidence-private`, branch
+     `archive/indonesia-actions-zips-20261210`, commit `523b67a9b7`, with
+     manifests and `SHA256SUMS`. That branch also holds the 30 Kemhan and
+     Indonesia artifacts from the private repository.
+   - **Checks before deletion:** a fresh clone matched all 57 checksums, and
+     the IDs, names and sizes matched the archived manifest.
+   - **Deletion:** after those checks the 57 artifacts were deleted. Each now
+     returns 404, and no Indonesia or Kemhan artifact remains in the public
+     repository.
+   - **Not deleted:** workflow runs and their logs, private copies, manifests
+     and checksums.
+2. **Make-up Daily runs.** A manual Daily counts toward the baseline when it
+   demonstrably replaces a missed scheduled run without duplicating that run's
+   allowance. Any other manual run counts against incremental spending
+   (`extra_unscheduled_runs`).
+3. **Paid retries deferred.** Additional paid retries for Kemhan and USCC are
+   deferred. The standing operating authority is unchanged.
+4. **Future scheduled verification is routine.** It is left to ordinary
+   operations, including the first full Daily on the campaign's code.
+
 ## 2026-12-10 — Founder: radical simplification and operational delivery (decisions D1–D7)
 
 The founder approved seven decisions individually on 10 December 2026, in the

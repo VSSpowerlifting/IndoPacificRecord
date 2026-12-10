@@ -54,15 +54,22 @@ PR:
   run date, so the first full Daily on this code is the scheduled New York
   11 December run: it alone can demonstrate collection, the Korea stage
   split, `ipr-claims-v3` releases and conflict recovery.
-- Spend, 5–10 December: private ledger $0.05 monthly (DAPA lane), $0
-  one-time; baseline 23 runs, $0.72; VPCP $0.35 of $10. Dispatched public
-  Dailies cost $7.85, none ledger-enforced: 47551096529 $1.40, 47707428613
-  $0.01, 47966321813 $2.34, 48493844343 $2.06 (no usage record; from the run
-  log), 48504423751 $2.04. Counting every dispatch against
-  `extra_unscheduled_runs` ($7.00) exceeds it by $0.85, inside the $25
-  monthly aggregate; counting dispatches that replaced a date's spendless
-  scheduled run as baseline leaves $2.07 extra. Which reading applies is an
-  open founder question; nothing was reallocated.
+- Spend, 5–10 December:
+  - Private ledger: $0.05 monthly (DAPA lane), $0 one-time.
+  - Baseline: 23 runs, $0.72.
+  - VPCP: $0.35 of $10.
+  - Dispatched public Dailies cost $7.85, none ledger-enforced:
+
+    | Run | Cost | Classification (2026-12-10 close-out decision 2) |
+    |---|---|---|
+    | 47551096529 | $1.40 | Baseline: replaced 5 December, which had no scheduled spend in `llm_usage.jsonl` |
+    | 47966321813 | $2.34 | Baseline: replaced 7 December, which had no scheduled spend in `llm_usage.jsonl` |
+    | 48504423751 | $2.04 | Baseline: the 10 December run that recorded the date; the scheduled slots failed before any model call |
+    | 47707428613 | $0.01 | Incremental: 6 December's scheduled runs had already spent |
+    | 48493844343 | $2.06 | Incremental: the failed first 10 December attempt; no usage record, cost from the run log |
+
+  - Incremental total: $2.07 of the $7.00 `extra_unscheduled_runs`, inside the
+    $25 monthly aggregate. Nothing was reallocated.
 
 ## Source-family state — 8 December 2026
 
