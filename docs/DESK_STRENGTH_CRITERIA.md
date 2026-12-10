@@ -37,7 +37,7 @@ its own evidence:
 | 4 | **Storage** | Is the result stored identifiably and once? | corpus counts, duplicate rate, state hash chain |
 | 5 | **Analysis** | Does the record survive the processing pipeline? | analysis completion, terminal-state counts |
 | 6 | **Public rendering** | Does a reader see it, described honestly? | renderer output, validator |
-| 7 | **Promotion readiness** | Should any of this become public coverage? | checkpoint reviews + owner sign-off |
+| 7 | **Public coverage** | Is it described honestly as coverage? | the six stages above; no certification or sign-off (D1, C13) |
 
 **A verdict at one stage never implies the next.** The rule this encodes:
 
@@ -53,7 +53,7 @@ phrases are fixed:
   share; a 6 % yield is not "collecting";
 * *collecting* — stages 1–4 pass on the desk's declared scope;
 * *functional* — stages 1–5 pass;
-* *public* — stage 6, and only after stage 7.
+* *public* — stage 6 passes and the source-version evidence of C12 holds.
 
 ---
 

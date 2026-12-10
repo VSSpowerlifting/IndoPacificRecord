@@ -15,24 +15,39 @@ gates and the minimum-family milestones are abolished (D1, D5); the sixteen
 families are a nonbinding roadmap. Runtime follow-through, each by reviewed
 PR:
 
-- D2, one verified fact suffices: the claim-grounded verifier moves to
-  `ipr-claims-v3` (MINDEF, USCC, JCG). Observed false holds: MINDEF
-  `18nov26-nr` and `6dec26-nr` and USCC `departs` attempt 6, each held only
-  by `daily_insufficient_passing_claims` with one fully passing claim. The
-  stored-claim count recorded on 8 December (below) fits 8 claims and 7 codes
-  in the ledger, not 10. Kemhan, DAPA and VPCP `fact_only` two-fact checks and
-  Korea English (at least 2 claims) still require two; they need new prompt
-  versions.
+- D2, one verified fact suffices: MINDEF, USCC and JCG verify under
+  `ipr-claims-v3` (#1203). Observed false holds: MINDEF `18nov26-nr` and
+  `6dec26-nr` and USCC `departs` attempt 6, each held only by
+  `daily_insufficient_passing_claims` with one fully passing claim; none is
+  released yet (USCC `departs` has no attempt left; no grant is inferred).
+  Still requiring two facts or claims, each needing a new prompt or verifier
+  version that keeps every per-claim check: AFP and NSC
+  (`processing/daily_intake.py` `min_facts=2`), Kemhan
+  (`processing/indonesia_quality.py`), DAPA (`processing/korea_dapa_quality.py`),
+  `fact_only` (`analysis/analyzer.py`), VPCP (`processing/vpcp_document.py`)
+  and Korea English analysis (`core/korea_english_publication.py`).
 - D3, metadata first: MINDEF and JCG metadata Records publish (#1207);
-  `singapore.html` lists MINDEF's and `japan.html` lists up to five JCG
-  parents, each reconciled by `scripts/guard_japan_official_reference_release.py`
-  against admitted DB parents. Daily-hosted metadata is still held whenever
-  the Daily test step fails.
-- D4, Korea MND machine English unattended after source-grounded QA: the owner
-  email handoff is being retired; PDF-derived originals, DAPA and attachments
-  stay out of English.
-- D6: obsolete readiness and qualification workflows and scripts are being
-  retired by reviewed change, history kept.
+  `singapore.html` lists MINDEF's and `japan.html` lists JCG parents (#1209),
+  each reconciled against admitted DB parents. Korea translation and summary
+  are separate stages (#1214, migration 0026): a QA-passed translation whose
+  summary fails publishes alone. Rows held before 0026, such as
+  `korea-policy:156786296` (`qa_summary_agreement_unsupported`, 2 attempts),
+  are not reselected by the new stage and stay held. Daily-hosted metadata is
+  still held whenever the Daily test or commit step fails; #1208 recovers
+  generated-output rebase conflicts.
+- D4, Korea MND machine English unattended after source-grounded QA (#1206):
+  the owner email handoff is manual dispatch only (#1212); PDF-derived
+  originals, DAPA and attachments stay out of English. Per-run spend is capped
+  at $4.17, the 4 December four-record worst case (`config/korea_daily_spend.json`).
+- D6: retired by reviewed change, history kept: readiness and launch
+  machinery (#1205), dead Korea contract workflows and the bibliography job
+  (#1210), the Singapore pilot input (#1211), dead owner-draft guards (#1212).
+- Daily health: source-liveness problems found after publishing are reported
+  by the separate `Source health alert (site published)` job (#1213); the
+  `update` job stays green when it published. First observed in run
+  48655536029 (10 December, metadata-only): `update` succeeded and deployed
+  `44c7811069`; the alert named NSC `access_challenged` and the VPCP governed
+  handoff (last healthy 1 December).
 
 ## Source-family state — 8 December 2026
 
