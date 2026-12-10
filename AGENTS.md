@@ -40,6 +40,8 @@ One accurate, independently verified substantive claim is enough for an
 original-backed Record. Verified, permitted metadata and official links
 publish without waiting for AI processing; a later verified component enriches
 the same logical Record and URL, and a failed stage holds only its component.
+A metadata or official-link Record is labeled as such and is never described
+as original-backed or full-text.
 Eligible Korea MND machine English publishes unattended after source-grounded
 QA. Record counts, input sizes, queue design and scheduling are engineering
 parameters. Intact originals, fact-to-passage citation, every per-claim factual
