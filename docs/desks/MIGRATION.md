@@ -48,6 +48,21 @@ PR:
   48655536029 (10 December, metadata-only): `update` succeeded and deployed
   `44c7811069`; the alert named NSC `access_challenged` and the VPCP governed
   handoff (last healthy 1 December).
+- Campaign close, 10 December: main `3eee96a512`, Pages `44c7811069`, DB at
+  migration 0026 (committed by `ef7142edef`; `verify_db_current` clean; Korea
+  attempts unchanged at 76). Run 48655536029 collected nothing and recorded no
+  run date, so the first full Daily on this code is the scheduled New York
+  11 December run: it alone can demonstrate collection, the Korea stage
+  split, `ipr-claims-v3` releases and conflict recovery.
+- Spend, 5–10 December: private ledger $0.05 monthly (DAPA lane), $0
+  one-time; baseline 23 runs, $0.72; VPCP $0.35 of $10. Dispatched public
+  Dailies cost $7.85, none ledger-enforced: 47551096529 $1.40, 47707428613
+  $0.01, 47966321813 $2.34, 48493844343 $2.06 (no usage record; from the run
+  log), 48504423751 $2.04. Counting every dispatch against
+  `extra_unscheduled_runs` ($7.00) exceeds it by $0.85, inside the $25
+  monthly aggregate; counting dispatches that replaced a date's spendless
+  scheduled run as baseline leaves $2.07 extra. Which reading applies is an
+  open founder question; nothing was reallocated.
 
 ## Source-family state — 8 December 2026
 
