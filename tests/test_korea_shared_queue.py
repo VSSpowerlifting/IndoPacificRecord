@@ -857,6 +857,52 @@ class TestSpendCeiling(LaneCase):
             stored_english=art["text_english"], stored_heading=art["title_english"])
         self.assertLess(retry, self.bound(PASS[0]) / 4)
 
+    def test_bound_covers_every_request_the_real_methods_send(self):
+        """The real relevance, translation and summary methods, routed to a
+        fallback, each priced at its captured size plus max_tokens, stay
+        within the reserved bound."""
+        import math
+        from analysis import korea_daily
+        from analysis.pricing import estimate_usage_cost_usd
+        from processing.screening import KOREA_PROFILE
+        text = (ORIGINAL_DIR / (PASS[0].split(":")[1] + ".txt")).read_text(
+            encoding="utf-8")
+        title = bridge.document_heading(text)[1]
+        english = "The Ministry of National Defense stated its position. " * 400
+        sent = []
+
+        def capture(*args, **kw):
+            names = ("messages", "tool", "max_tokens") if len(args) > 1 else ("messages",)
+            kw.update(zip(names, args))
+            sent.append(kw)
+            raise AnalysisError("captured")
+
+        for tool_output in (False, True):
+            with mock.patch("config.FALLBACK_MODEL", "claude-haiku-4-5"), \
+                    mock.patch("analysis.analyzer.FALLBACK_MODEL", "claude-haiku-4-5"), \
+                    mock.patch("analysis.analyzer.RELEVANCE_TOOL_OUTPUT_ENABLED",
+                               tool_output):
+                a = object.__new__(Analyzer)
+                a._usage = Mock(spec=UsageLedger)
+                a._call = Mock(side_effect=capture)
+                a._call_tool = Mock(side_effect=capture)
+                sent.clear()
+                for call in (lambda: a.score_relevance(title, text, profile=KOREA_PROFILE),
+                             lambda: korea_daily._translate(a, text),
+                             lambda: a._desk_summary_and_flag("Heading", english,
+                                                              KOREA_PROFILE)):
+                    with self.assertRaises(AnalysisError):
+                        call()
+                actual = 0
+                for req in sent:
+                    body = {k: req.get(k) for k in ("messages", "system", "tool")}
+                    size = len(json.dumps(body, ensure_ascii=False).encode("utf-8"))
+                    actual += math.ceil(1_000_000 * estimate_usage_cost_usd(
+                        req["model"], 0, req["max_tokens"], size, 0))
+                self.assertGreaterEqual(len(sent), 5)
+                bound = lane.worst_case_record_micro(a, title, text, KOREA_PROFILE)
+                self.assertGreaterEqual(bound, actual)
+
     def test_pinned_ceiling_is_the_4_december_baseline(self):
         # Four worst-case records at KOREA_DAILY_PROCESSING_CAP's default 4,
         # under the baseline's models with no fallback, rounded up to the
