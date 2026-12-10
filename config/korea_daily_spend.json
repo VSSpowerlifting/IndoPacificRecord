@@ -1,0 +1,18 @@
+{
+  "schema": "ipr-korea-daily-spend/1",
+  "decision": "DECISION_LOG.md#2026-12-05--founder-5-december-directive--approvals-spending-retries-and-staged-activation",
+  "note": "Per-run monetary ceiling of the Korea MND lane (processing/korea_shared_queue.py). Each record's worst case is reserved before its first call; a record that would take the run over this ceiling is left, uncalled, for a later run. No environment override: raising KOREA_DAILY_PROCESSING_CAP cannot raise spend.",
+  "baseline": {
+    "as_of": "2026-12-04",
+    "policy_commit": "3d6d3f40501c4c55ce67d69a481526b63f9877ef",
+    "records": 4,
+    "record_bound": "worst_case_record_micro() of a synthetic admissible maximum: max_source_lines lines totalling max_source_chars four-byte characters",
+    "models": {
+      "relevance": "claude-haiku-4-5-20251001",
+      "translation": "claude-sonnet-4-6",
+      "summary": "claude-sonnet-4-6"
+    },
+    "fallback_model": null
+  },
+  "max_cost_usd_per_run": 4.17
+}

@@ -570,6 +570,14 @@ def publication_gate_detail(conn: sqlite3.Connection, released=None,
         # written outside the lane, a stricter gate) is held as qa_held.
         recheck = english_recheck_failures(
             rows, [r[0] for r in admitted if r[2] == "processed"])
+        # A stored translation bound (m0026) to a different original-text
+        # digest than the row's pin is never shown, whatever its QA says.
+        if {"translation_original_sha256", "original_text_sha256"} <= cols:
+            recheck |= {r[0] for r in rows(
+                "SELECT article_id FROM korea_corpus_admissions "
+                "WHERE translation_original_sha256 IS NOT NULL "
+                "AND translation_original_sha256 != original_text_sha256 "
+                "AND article_id IS NOT NULL")}
         admitted = [(aid, ident, "qa_held" if aid in recheck else proc, digest)
                     for aid, ident, proc, digest in admitted]
         unfinished = any(r[2] not in PUBLISHABLE_PROCESSING for r in admitted)

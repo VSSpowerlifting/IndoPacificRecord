@@ -54,7 +54,10 @@ def analyze(analyzer, title, body, profile):
     A missing stage never returns a completed English record. A translation
     that fails the deterministic QA gate stops before the summary call and is
     returned with `translation_qa` for the caller to hold; the gate does not
-    establish semantic accuracy.
+    establish semantic accuracy. A translation that passes but whose summary
+    call fails is returned without summary fields and with `summary_failed`
+    (D3): the caller publishes the translation alone and retries only the
+    summary.
     """
     from analysis.analyzer import AnalysisError, FatalAPIError
     found = document_heading(body)
@@ -94,22 +97,52 @@ def analyze(analyzer, title, body, profile):
     english = qa.align(entries, len(source_lines(body)))
     heading = english[heading_index].strip()
     text = "\n".join(english)
-    try:
-        summary, flagged, flag_reason = analyzer._desk_summary_and_flag(
-            heading, text, profile)
-    except FatalAPIError:
-        raise
-    except AnalysisError as exc:
-        logger.error("Korea English processing hold: %s", exc)
-        return partial
-    return {
+    translated = {
         **partial,
         "title_english": heading,
         "text_english": text,
+        "translation_entries": entries,  # QA input only; never stored.
+        "heading_index": heading_index,
+    }
+    try:
+        summary = summarize(analyzer, heading, text, profile)
+    except FatalAPIError as exc:
+        # D3: the QA-passed translation survives an account-level stop. The
+        # lane persists it (gated) before it stops, so the next run never
+        # pays for this translation again.
+        exc.korea_translation = {**translated, "model_id": _dispatched_models(
+            analyzer, translated["model_id"]), "summary_failed": "fatal"}
+        raise
+    except AnalysisError as exc:
+        logger.error("Korea summary hold: %s", exc)
+        return {**translated, "summary_failed": "analysis_incomplete"}
+    return {**translated, **summary}
+
+
+def summarize(analyzer, heading, text, profile):
+    """The summary stage alone, over an already QA-passed translation.
+
+    Used inside analyze() and, for a summary-only retry, on the stored
+    translation (no relevance or translation call).
+    """
+    summary, flagged, flag_reason = analyzer._desk_summary_and_flag(
+        heading, text, profile)
+    return {
         "summary_english": summary,
         "categories": [],  # No use of China-specific PLA categories.
         "is_significant": flagged,
         "significance_reasoning": flag_reason,
-        "translation_entries": entries,  # QA input only; never stored.
-        "heading_index": heading_index,
     }
+
+
+def _dispatched_models(analyzer, default):
+    """The analysis models record_models has seen so far in this record."""
+    from analysis.analyzer import _RECORD_MODELS
+    from analysis.usage import TASK_RELEVANCE
+    used = _RECORD_MODELS.get()
+    models = {(t, m) for t, m in (used or ()) if t != TASK_RELEVANCE}
+    if not models:
+        return default
+    names = {m for _, m in models}
+    return (next(iter(names)) if len(names) == 1 else
+            ";".join(t + "=" + m for t, m in sorted(models)))
