@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from core.korea_english_publication import KoreaEnglishHold, verify_review
 from core.korea_full_content_rehearsal import original_paragraphs
-from core.korea_published_originals import read_release_index
+from core.korea_published_originals import is_pdf_derived, read_release_index
 from core.korea_release_footer import RULE_ID, split_contact_block
 from scripts import draft_korea_english_analysis as draft
 from scripts import send_korea_english_owner_drafts as sender
@@ -230,6 +230,11 @@ class RealCorpusTests(unittest.TestCase):
     def test_within_bound_originals_send_byte_identical_model_payloads(self):
         checked = 0
         for row in self.rows.values():
+            # PDF-derived originals are held from the model by design
+            # (korea_pdf_derived_original_excluded_from_model, 7 Dec ruling 2);
+            # this payload-parity check covers only model-eligible originals.
+            if is_pdf_derived(row):
+                continue
             ko = original_paragraphs(row["text_original"])
             if len(ko) > draft.MAX_PARA:
                 continue
