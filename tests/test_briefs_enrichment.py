@@ -60,10 +60,10 @@ class CompleteDelivery(unittest.TestCase):
         # failed commits pla_watch.db alone), so it bounds the committed set
         # instead of defining it: a committed machine page whose record is not
         # released in the DB still fails.
-        from core.daily_machine_records import load as load_machine_records
+        from core.daily_machine_records import load_all as load_machine_records
         archive = json.loads((root / 'archive-research-index.json').read_text('utf-8'))
         machine = {Path(urlsplit(r['ipr_url']).path).name for r in archive['records']
-                   if str(r['id']).startswith('machine:')}
+                   if str(r['id']).startswith(('machine:', 'metadata:'))}
         self.assertLessEqual(machine, {Path(r['record_path']).name for r in
                                        load_machine_records(ROOT / 'pla_watch.db')})
         from core.brief_collection import load_collection

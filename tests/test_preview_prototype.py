@@ -7119,7 +7119,8 @@ class TestStop4RoutesAreIntact(PreviewCase):
         from core.korea_english_publication import public_registry
         registered_korean_originals = len(read_release_index())
         reviewed_english_pages = 2 * len(public_registry())
-        from core.daily_machine_records import load as load_machine_records
+        # D3: released explanations plus metadata-only official-link parents.
+        from core.daily_machine_records import load_all as load_machine_records
         machine_paths = {r["record_path"] for r in load_machine_records(TRACKED_DB)}
         self.assertEqual(
             {"record/" + p.name for p in (self.out / "record").glob("source-*.html")},

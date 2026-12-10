@@ -144,5 +144,26 @@ class MetadataFirstRecordTests(unittest.TestCase):
             self.assertIn('href="%s"' % r["url"], html)
 
 
+class JapanDeskSectionHeld(unittest.TestCase):
+    """The Japan guard admits JCG links on japan.html only through its own
+    reconciled sections, so D3 holds the metadata desk section there alone;
+    the JCG metadata Records still publish on their own Record pages."""
+
+    OUT = Path(__file__).resolve().parents[1] / "output"
+
+    def test_japan_desk_has_no_metadata_section_but_records_exist(self):
+        from scripts.guard_japan_official_reference_release import validate_japan_release_html
+        db = Path(__file__).resolve().parents[1] / "pla_watch.db"
+        japan = (self.OUT / "japan.html").read_text(encoding="utf-8")
+        self.assertNotIn("data-official-metadata-records", japan)
+        self.assertEqual(validate_japan_release_html(japan, db), [])
+        self.assertIn("data-official-metadata-records",
+                      (self.OUT / "singapore.html").read_text(encoding="utf-8"))
+        jcg = [r for r in dmr.load_metadata(db) if r["source_family"] == "jp_jcg_press_en"]
+        self.assertTrue(jcg)
+        for r in jcg:
+            self.assertTrue((self.OUT / r["record_path"]).is_file(), r["record_path"])
+
+
 if __name__ == "__main__":
     unittest.main()
