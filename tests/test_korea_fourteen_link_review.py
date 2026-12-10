@@ -116,20 +116,16 @@ class KoreaFourteenLinkReviewTests(unittest.TestCase):
         from core.korea_public_bibliography import load_public_korea_links
         self.assertEqual(len(load_public_korea_links()), 5)
         workflow = (root / ".github/workflows/korea_public_bibliography_release.yml").read_text()
-        self.assertIn("assert len(load_public_korea_links()) == 5", workflow)
-        self.assertIn('k["status"] == "live"', workflow)
-        # A changed held-review manifest must re-run PR checks, but must
-        # NOT independently trigger the live Pages push release.
-        pull_trigger, push_and_jobs = workflow.split("  push:", 1)
-        push_trigger = push_and_jobs.split("permissions:", 1)[0]
+        self.assertIn("assert len(rows) == 5 and len(additional) == 9", workflow)
+        self.assertIn('korea["status"] == "live"', workflow)
+        # A changed held-review manifest re-runs the PR render contract; the
+        # workflow itself never publishes (its Pages release was retired, D6).
         self.assertIn(
             '"research/korea/MND_14_PUBLIC_LINK_REVIEW_CANDIDATES_2026-10-15.json"',
-            pull_trigger)
-        self.assertNotIn("MND_14_PUBLIC_LINK_REVIEW_CANDIDATES",
-                         push_trigger)
-        self.assertIn(
-            '"research/korea_additional_public_official_links_2026-10-15.json"',
-            push_trigger)
+            workflow)
+        for publisher in ("  push:", "contents: write", "git push",
+                          "actions-gh-pages", "secrets."):
+            self.assertNotIn(publisher, workflow)
         source = (root / "scripts/preview_korea_fourteen_official_links.py").read_text()
         for forbidden in ("git push", "smtplib", "anthropic", "urllib.request",
                           "requests.get", "site.render", "pla_watch.db"):
