@@ -57,12 +57,8 @@ jobs:
           tests.test_korea_english_review_delegation
 
   send-unreviewed-korea-drafts-to-owner:
-    if: >-
-      github.event_name != 'pull_request' &&
-      (github.event_name != 'workflow_run' ||
-       (github.event.workflow_run.head_branch == 'main' &&
-        (github.event.workflow_run.conclusion == 'success' ||
-         github.event.workflow_run.conclusion == 'failure')))
+    # Manual dispatch only (D4 retired the automatic triggers).
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     permissions:

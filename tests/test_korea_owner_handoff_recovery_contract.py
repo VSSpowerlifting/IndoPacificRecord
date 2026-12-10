@@ -25,16 +25,14 @@ class KoreaPrivateDraftRecoveryContracts(unittest.TestCase):
         self.assertLess(a, b)
         return self.workflow[a:b]
 
-    def test_failed_source_workflow_can_reach_guard_but_not_untrusted_branches(self):
+    def test_only_manual_dispatch_can_reach_the_owner_email(self):
         expression = self.section(
             "  send-unreviewed-korea-drafts-to-owner:\n",
             "    runs-on: ubuntu-24.04\n",
         )
-        self.assertIn("github.event_name != 'pull_request'", expression)
-        self.assertIn("github.event.workflow_run.head_branch == 'main'", expression)
-        self.assertIn("github.event.workflow_run.conclusion == 'success'", expression)
-        self.assertIn("github.event.workflow_run.conclusion == 'failure'", expression)
-        self.assertNotIn("conclusion == 'cancelled'", expression)
+        # Only a deliberate manual dispatch can reach the owner email.
+        self.assertIn("if: github.event_name == 'workflow_dispatch'", expression)
+        self.assertNotIn("workflow_run", expression)
         # D4: the automatic triggers are retired; only manual dispatch and
         # the PR contracts can start this workflow.
         triggers = self.workflow[self.workflow.index("on:\n"):
