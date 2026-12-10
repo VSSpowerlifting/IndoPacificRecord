@@ -1,5 +1,12 @@
 # Indo-Pacific Record — Eight-Desk Operational Completion Plan
 
+> **Historical — superseded 10 December 2026.** Founder decisions D1 and D5
+> (`DECISION_LOG.md`, 2026-12-10) abolished the six-gate certification, the
+> minimum-family milestone and sixteen-family completion as engineering
+> milestones. This document is kept for provenance only and is not an active
+> instruction. Substantive source-use, factual and production obligations are
+> stated in `AGENTS.md`, `docs/desks/README.md` and `CONTENT_AND_DATA_RIGHTS.md`.
+
 **Version:** 1.2 — minimum operational milestone and process cleanup, 11 November 2026
 **Founder scope decisions:** 2 November 2026; revised first milestone 11 November 2026  
 **Owner:** Founder & Executive Director, Indo-Pacific Record  

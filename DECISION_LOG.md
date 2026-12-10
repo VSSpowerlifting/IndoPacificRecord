@@ -1,5 +1,78 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-10 — Founder: radical simplification and operational delivery (decisions D1–D7)
+
+The founder approved seven decisions individually on 10 December 2026, in the
+directive "Radical Simplification and Operational Delivery". Within their
+stated scope they supersede earlier internal requirements that conflict.
+They change internal engineering and editorial-process requirements. They do
+not create source rights, raise spending authority, or relax a factual check.
+
+- **D1 — Desk certification abolished.** The six-gate certification, the
+  qualification exercises, readiness matrices, historical launch requirements
+  and the minimum-family operational program no longer apply. A desk is
+  described by its actual coverage, public components, source health,
+  freshness and disclosed limitations. The substantive obligations those gates
+  restated (authentic collection, provenance, source use, factual accuracy,
+  production integrity, reliability) still bind, but not as a separate
+  certification exercise. No replacement certification, readiness score or
+  launch clock is to be created.
+- **D2 — One verified fact is enough.** One accurate, useful, independently
+  verified substantive claim is sufficient for an original-backed Record. The
+  two-distinct-passing-claims requirement and fixed structural-completeness or
+  minimum-output conditions are removed. Every per-claim check (numbers,
+  dates, names, attribution, negation, action status, slot spans, the excerpt
+  rule and source-version binding) stays at least as strict. Unsupported
+  claims stay prohibited. The 8 December entry's "target is two" is superseded;
+  its rejection of relaxing the action-word rule stands.
+- **D3 — Metadata first.** Verified, permitted source metadata and official
+  links publish without waiting for successful AI processing. A later verified
+  component enriches the same logical Record, keeping its identity and URL. A
+  failed processing stage ordinarily holds only that component. Metadata-only,
+  machine-generated and human-controlled material stay distinguishable, and no
+  prohibited field is exposed. The earlier rule "a metadata-only link is not an
+  original-backed Record" remains true as a description; it is no longer a
+  reason to withhold permitted metadata.
+- **D4 — Korea machine English publishes unattended.** Eligible machine English
+  translations and factual explanations of Korea MND originals may publish
+  unattended after source-grounded QA. The routine founder or editor review
+  imposed only because the output is English is removed. Previously generated
+  outputs may be reused where rights, provenance and verification permit.
+  Machine output is labelled as such; genuinely human-reviewed output keeps its
+  attribution. Item-level KOGL conditions, source-version binding, extraction
+  integrity, provider terms and withheld material are unchanged. D4 grants no
+  new rights for PDF-derived inputs, DAPA components or attachments.
+- **D5 — The sixteen families are a nonbinding roadmap.** Neither sixteen-family
+  completion nor one substantive family per desk is an engineering completion
+  milestone. The eight public desk identities and existing coverage stay.
+  Further source work is prioritized by reader value, feasibility, lawful use
+  and maintenance burden; a restricted or low-value source may remain a
+  disclosed limitation. Activation outside the designated families still
+  needs separate authorization.
+- **D6 — Aggressive retirement.** Obsolete or redundant engineering assets may
+  be retired through ordinary reviewed Git changes: workflows, watchdogs, pilot
+  and rollout machinery, unused scripts, superseded paths, tests that enforce
+  obsolete internal requirements, redundant registries and documents,
+  artificial technical ceilings and unnecessary approval mechanisms. Source
+  evidence, custody, attempt and spending history, canonical editorial
+  artifacts, publication history and stable citations are preserved. No
+  history rewrite, force-push or evidence deletion.
+- **D7 — Blanket internal simplification authority.** The engineering agent may
+  revise, consolidate, replace or retire internal engineering restrictions
+  (architecture, implementation, internal limits, scheduling, queues,
+  workflows, CI contracts, validation implementations, engineering governance)
+  without further routine approval. The 1 and 5 December delegations remain in
+  force where compatible. Still reserved: new source rights, spending beyond
+  the 5 December aggregates, bypassing access controls, removing substantive
+  factual protection, reversing withheld content, changing human editorial
+  publication authority, destructive evidence operations and external
+  commitments.
+
+**Governance reconciled in the same change:** `AGENTS.md`, `CLAUDE.md`,
+`docs/desks/README.md` and `docs/desks/EIGHT_DESK_OPERATIONAL_COMPLETION_PLAN.md`
+(now marked historical), with the private repository's instructions in its
+companion PR. Implementation lands in separate PRs, each recorded there.
+
 ## 2026-12-08 — Founder: candidate counts not enforced; claim-grounding change assessed and rejected; USCC v6 retained
 
 The founder's bounded operational-completion brief of 8 December 2026 decided three things.

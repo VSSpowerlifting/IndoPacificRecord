@@ -1,19 +1,45 @@
 # Desk system migration map
 
 The [mandatory standard](README.md) applies to all eight desks now as an owner
-instruction. This map records **code boundaries, not live-service certification**.
+instruction. This map records **code boundaries and source-family state**; desks are
+described by coverage, public components, source health, freshness and
+limitations, never certified (founder decision D1, 10 December 2026).
 Baseline inspected: public `e0c0920cc4628a594df3954556739b6f73915691`,
 30 October 2026; runtime migrations 1–4 are recorded in the phase receipts below. Recheck
 current main, PRs and actual source decisions before implementation.
 
-## Sixteen-family state — 8 December 2026
+## 10 December 2026 founder decisions (D1–D7)
+
+`DECISION_LOG.md` (2026-12-10) records them. Desk certification, the six
+gates and the minimum-family milestones are abolished (D1, D5); the sixteen
+families are a nonbinding roadmap. Runtime follow-through, each by reviewed
+PR:
+
+- D2, one verified fact suffices: the claim-grounded verifier moves to
+  `ipr-claims-v3` (MINDEF, USCC, JCG). Observed false holds: MINDEF
+  `18nov26-nr` and `6dec26-nr` and USCC `departs` attempt 6, each held only
+  by `daily_insufficient_passing_claims` with one fully passing claim. The
+  stored-claim count recorded on 8 December (below) fits 8 claims and 7 codes
+  in the ledger, not 10. Kemhan, DAPA and VPCP `fact_only` two-fact checks and
+  Korea English (at least 2 claims) still require two; they need new prompt
+  versions.
+- D3, metadata first: MINDEF and JCG parents have verified metadata with no
+  reader surface; Daily-hosted metadata (Treasury, USCC, MINDEF, JCG) is held
+  whenever the Daily test step fails. Both are being changed.
+- D4, Korea MND machine English unattended after source-grounded QA: the owner
+  email handoff is being retired; PDF-derived originals, DAPA and attachments
+  stay out of English.
+- D6: obsolete readiness and qualification workflows and scripts are being
+  retired by reviewed change, history kept.
+
+## Source-family state — 8 December 2026
 
 Evidence: tracked `pla_watch.db` at `03caa62a2f` (the 7 December Daily),
 the private queue `state/shared-daily` at `ec5ce03`, the run receipts named
 in "7–8 December" below, and HTTPS readback by `curl`. "Released" counts
-admitted machine explanations. No desk is certified. Authority for the next
-actions is the 5 December directive and the 7 December founder decisions
-(`DECISION_LOG.md`).
+admitted machine explanations. Authority for the next actions was then the
+5 December directive and the 7 December founder decisions; the 10 December
+decisions above supersede its milestone framing (`DECISION_LOG.md`).
 
 | Family | Stage reached | Blocker | Next action |
 |---|---|---|---|
@@ -22,7 +48,7 @@ actions is the 5 December directive and the 7 December founder decisions
 | NSC | Activated; 1 released | Publisher `access_challenged`, last healthy 17 Nov; the only failing check in the 7 Dec Health gate; not bypassed | None in engineering |
 | MPS (Vietnam) | Activated; 9 articles; second-pass processing repaired (#1168, #1171) | 2 records held after both repair attempts (`E_SECOND_PASS`) | Founder reconciliation of passing candidates |
 | VPCP (Vietnam) | Activated; metadata refreshes daily | Handoff run 47731777626 admitted 0 | Read back the next scheduled handoff |
-| MND (Korea) | **54 Korean originals live** (beyond the removed 50 ceiling, #1195); PDF-only releases recovered (#1196) | English Records need human review: 43 drafts delivered privately, 40 unreviewed | Standing writer admits 4 a run. Inferred, not shown: 156791981 and 156792298 come next (the 8 Dec run held one candidate it does not name). First unattended PDF collection is the next scheduled MND run. Pagination trigger below |
+| MND (Korea) | **54 Korean originals live** (beyond the removed 50 ceiling, #1195); PDF-only releases recovered (#1196) | (8 Dec) English Records needed human review: 43 drafts delivered privately, 40 unreviewed; 44 and 41 by 10 Dec. D4 removes routine review | Standing writer admits 4 a run. Inferred, not shown: 156791981 and 156792298 come next (the 8 Dec run held one candidate it does not name). First unattended PDF collection is the next scheduled MND run. Pagination trigger below |
 | DAPA (Korea) | Stage 1 private processing on schedule | Stage-1 private review | #1167 after that review |
 | PLA Daily | Live legacy pipeline; 1,522 articles | Catch-up reads listing page 1 only; model-input rights open | D6 pagination probe; D7 |
 | MOD China | Live; 306 articles | Model-input rights open | D7 |
@@ -34,9 +60,9 @@ actions is the 5 December directive and the 7 December founder decisions
 | MINDEF | Recurring; 1 released (20nov26-nr2, `sg-analysis-v10`) | 3 records claim-held in run 47950096270 (model output; the one strict-check case is also a genuine excerpt) | Scheduled retries under existing ceilings; no verifier or prompt change (8 Dec assessment) |
 | USCC | Activated 22 Nov; 0 released; grants carried v4→v5 (#1193) and, with founder approval on 8 Dec, v5→v6 (#1199) | `returns` paused at 7/7 (model invented a short name); `departs` pending at 5/7 is the only remaining path | `departs` attempts 6–7 run at `us-uscc-analysis-v6` on schedule |
 
-PACOM is a frozen 9-link reference list with no originals and does not
-qualify, so the U.S. desk has no qualifying family until USCC releases an
-explanation.
+PACOM is a frozen 9-link reference list with no originals. U.S. desk coverage
+is Treasury and BIS official-link metadata, USCC listing metadata and PACOM
+links; it has no machine explanation until USCC releases one.
 
 ## Research-first governance reconciliation — 4 November 2026
 
