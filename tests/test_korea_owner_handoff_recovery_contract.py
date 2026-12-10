@@ -35,7 +35,13 @@ class KoreaPrivateDraftRecoveryContracts(unittest.TestCase):
         self.assertIn("github.event.workflow_run.conclusion == 'success'", expression)
         self.assertIn("github.event.workflow_run.conclusion == 'failure'", expression)
         self.assertNotIn("conclusion == 'cancelled'", expression)
-        self.assertIn("types: [completed]", self.workflow)
+        # D4: the automatic triggers are retired; only manual dispatch and
+        # the PR contracts can start this workflow.
+        triggers = self.workflow[self.workflow.index("on:\n"):
+                                 self.workflow.index("permissions:")]
+        self.assertIn("  workflow_dispatch:", triggers)
+        for retired in ("  schedule:", "  workflow_run:", "  push:"):
+            self.assertNotIn(retired, triggers)
 
     def test_independent_public_readback_is_before_every_draft_and_email(self):
         pending = self.workflow.index("- name: Select published originals")
