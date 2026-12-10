@@ -8,7 +8,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from scripts.weekend_collection_trigger import (
-    ATTEMPT_STEP, CollectionTriggerRefused, NoNewCollection, REQUIRED_STEPS,
+    ALERT_JOB, ATTEMPT_STEP, CollectionTriggerRefused, NoNewCollection, REQUIRED_STEPS,
     already_attempted, main, reservation_name, verify,
 )
 
@@ -133,6 +133,35 @@ def health_failed_jobs(started=SATURDAY_GUARD):
 
 def step(entry, name):
     return next(x for x in entry["jobs"][0]["steps"] if x["name"] == name)
+
+
+def alert_job(conclusion="failure"):
+    """The Daily's separate source-health alert job (current workflow)."""
+    steps = [{"name": "Set up job", "conclusion": "success"},
+             {"name": "Source health alert",
+              "conclusion": "failure" if conclusion == "failure" else conclusion},
+             {"name": "Complete job", "conclusion": "success"}]
+    return {"name": ALERT_JOB, "conclusion": conclusion, "run_id": 98765,
+            "run_attempt": 1, "steps": [] if conclusion == "skipped" else steps}
+
+
+def alert_failed_jobs(started=SATURDAY_GUARD):
+    """Current shape: update succeeded (Health gate recorded and succeeded) and
+    only the source-health alert job failed."""
+    entry = health_failed_jobs(started)
+    update = entry["jobs"][0]
+    update["conclusion"] = "success"
+    step(entry, "Health gate")["conclusion"] = "success"
+    entry["jobs"].append(alert_job("failure"))
+    entry["total_count"] = 2
+    return entry
+
+
+def green_with_skipped_alert(started=SATURDAY_GUARD):
+    entry = jobs(started)
+    entry["jobs"].append(alert_job("skipped"))
+    entry["total_count"] = 2
+    return entry
 
 
 class WeekendCollectionTrigger(unittest.TestCase):
@@ -418,6 +447,13 @@ class HealthGateOnlyFailure(unittest.TestCase):
                        marker="2026-10-23", now=datetime(2026, 10, 23, 12, tzinfo=NY),
                        billing=None)
 
+    def test_cli_accepts_current_alert_shape_as_health_gate_only(self):
+        code, output = self.run_cli(jobs_reader=lambda **_: alert_failed_jobs())
+        self.assertEqual(code, 0)
+        self.assertTrue(output.endswith("daily_outcome=health_gate_only\n"), output)
+        self.assertEqual(self.run_cli(jobs_reader=lambda **_: alert_failed_jobs(),
+                                      billing="2026-10-24\n"), (2, ""))
+
     def run_cli(self, *, jobs_reader, billing="2026-11-11\n", event=None,
                 billing_flag=False):
         import json
@@ -594,6 +630,116 @@ class OnceOnlyReservation(unittest.TestCase):
         for bad in (("draft", "2026-10-24"), ("saturday", "2026-10-24/x")):
             with self.subTest(bad=bad), self.assertRaises(CollectionTriggerRefused):
                 reservation_name(*bad)
+
+
+class SourceHealthAlertJob(unittest.TestCase):
+    """Current Daily shape: the update job succeeds and a separate alert job
+    fails. It is the same notification-only case, never a failed deploy."""
+
+    def check(self, event=None, entry=None, *, marker="2026-10-24", now=SATURDAY,
+              billing="2026-11-11"):
+        return verify(event or health_failed_parent(), entry or alert_failed_jobs(),
+                      repo=REPO, marker=marker, now=now, billing_marker=billing)
+
+    def test_alert_only_red_run_is_health_gate_only(self):
+        self.assertEqual(self.check(), {"mode": "saturday", "week_ending": "2026-10-24",
+                                        "collection_day": "2026-10-24",
+                                        "upstream_id": 98765,
+                                        "daily_outcome": "health_gate_only"})
+        sunday = self.check(health_failed_parent(SUNDAY_GUARD),
+                            alert_failed_jobs(SUNDAY_GUARD), marker="2026-10-25",
+                            now=SUNDAY)
+        self.assertEqual((sunday["mode"], sunday["daily_outcome"]),
+                         ("sunday", "health_gate_only"))
+
+    def test_job_order_does_not_matter(self):
+        entry = alert_failed_jobs()
+        entry["jobs"].reverse()
+        self.assertEqual(self.check(entry=entry)["daily_outcome"], "health_gate_only")
+
+    def test_green_run_with_skipped_or_unlisted_alert_is_green(self):
+        for entry in (green_with_skipped_alert(), jobs()):
+            with self.subTest(jobs=len(entry["jobs"])):
+                result = verify(parent(), entry, repo=REPO, marker="2026-10-24",
+                                now=SATURDAY)
+                self.assertEqual(result["daily_outcome"], "green")
+
+    def test_alert_still_requires_billing_evidence(self):
+        for billing in ("2026-10-24", None):
+            with self.subTest(billing=billing), \
+                    self.assertRaisesRegex(CollectionTriggerRefused, "billing"):
+                self.check(billing=billing)
+
+    def test_refuses_any_publication_step_failure_beside_the_alert(self):
+        for name in ("Commit updated database and site output", "Deploy to GitHub Pages",
+                     "Record successful run", "Run pipeline", "Validate rendered output",
+                     "Health gate", "Admit Vietnam Daily handoff"):
+            for conclusion in ("failure", "cancelled", None):
+                entry = alert_failed_jobs()
+                step(entry, name)["conclusion"] = conclusion
+                with self.subTest(name=name, conclusion=conclusion), \
+                        self.assertRaises(CollectionTriggerRefused):
+                    self.check(entry=entry)
+
+    def test_refuses_failed_update_even_with_the_alert(self):
+        entry = alert_failed_jobs()
+        entry["jobs"][0]["conclusion"] = "failure"
+        with self.assertRaises(CollectionTriggerRefused):
+            self.check(entry=entry)
+
+    def test_refuses_gate_malfunction_in_current_shape(self):
+        # The current Health gate never fails by design; a red gate next to a
+        # listed (skipped) alert job is not a recorded source-health alert.
+        entry = health_failed_jobs()
+        entry["jobs"].append(alert_job("skipped"))
+        entry["total_count"] = 2
+        with self.assertRaises(CollectionTriggerRefused):
+            self.check(entry=entry)
+
+    def test_refuses_inconsistent_alert_and_run_conclusions(self):
+        cases = []
+        for conclusion in ("success", "cancelled", "timed_out", None):
+            entry = alert_failed_jobs()
+            entry["jobs"][1]["conclusion"] = conclusion
+            cases.append((health_failed_parent(), entry))
+            green = green_with_skipped_alert()
+            green["jobs"][1]["conclusion"] = conclusion
+            cases.append((parent(), green))
+        # A green run cannot carry a failed alert; a red run a skipped one with
+        # a successful update.
+        cases.append((parent(), alert_failed_jobs()))
+        cases.append((health_failed_parent(), green_with_skipped_alert()))
+        for event, entry in cases:
+            with self.subTest(run=event["workflow_run"]["conclusion"],
+                              alert=entry["jobs"][1]["conclusion"]), \
+                    self.assertRaises(CollectionTriggerRefused):
+                self.check(event, entry)
+
+    def test_refuses_unknown_duplicate_or_miscounted_jobs(self):
+        unknown = alert_failed_jobs()
+        unknown["jobs"][1]["name"] = "something else"
+        duplicate = alert_failed_jobs()
+        duplicate["jobs"][1] = dict(duplicate["jobs"][0])
+        third = alert_failed_jobs()
+        third["jobs"].append(alert_job("failure"))
+        third["total_count"] = 3
+        miscounted = alert_failed_jobs()
+        miscounted["total_count"] = 1
+        no_update = alert_failed_jobs()
+        del no_update["jobs"][0]
+        no_update["total_count"] = 1
+        for entry in (unknown, duplicate, third, miscounted, no_update):
+            with self.assertRaisesRegex(CollectionTriggerRefused, "ambiguous"):
+                self.check(entry=entry)
+
+    def test_alert_job_evidence_must_be_the_original_attempts(self):
+        for field, value in (("run_attempt", 2), ("run_attempt", None),
+                             ("run_id", 98766), ("run_id", None)):
+            entry = alert_failed_jobs()
+            entry["jobs"][1][field] = value
+            with self.subTest(field=field, value=value), \
+                    self.assertRaisesRegex(CollectionTriggerRefused, "original attempt"):
+                self.check(entry=entry)
 
 
 if __name__ == "__main__":

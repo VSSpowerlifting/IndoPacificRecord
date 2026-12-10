@@ -6,13 +6,19 @@ can be green because its guard SKIPPED collection, and a manual dispatch skips
 the guards altogether. Only the original scheduled, successfully deployed main
 run that wrote its own success marker may unlock the weekend editorial job.
 
-That run may be red for exactly one reason. The Daily's last step, "Health
-gate", fails AFTER commit, deploy and the success marker to notify a human (a
-stale source, a failed shared-output fetch); it is not a publish failure.
-Attempt-1 job evidence must then show that "Health gate" is the only failed
-step, every other step succeeded or was skipped by design, and no API billing
-block was recorded for that day (a partial block publishes an incompletely
-analysed corpus, so it still holds the paid draft). Any other failure is refused.
+That run may be red for exactly one reason: a source-health alert (a stale
+source, a failed shared-output fetch) raised AFTER commit, deploy and the
+success marker to notify a human. It is not a publish failure. The Daily's
+last step, "Health gate", records the problems; since December 2026 the
+"update" job then succeeds and a separate "Source health alert (site
+published)" job fails to send the notification. Earlier runs had one job whose
+Health gate step itself failed. Attempt-1 job evidence must show one of those
+two shapes exactly: in the current one "update" succeeded with every step
+succeeded or skipped and the alert job is the only failure; in the historical
+one the Health gate is the only failed step of the single "update" job. In both,
+no API billing block may be recorded for that day (a partial block publishes an
+incompletely analysed corpus, so it still holds the paid draft). Any other
+failure is refused. A green run is "update" alone or with the alert skipped.
 
 The reporting day is the New York date on which the upstream run's
 "Scheduling guard" step ran, because that is the date the Daily run records in
@@ -55,6 +61,10 @@ REQUIRED_STEPS = (
 # The Daily's final, notification-only step. Its failure alone does not
 # disqualify an otherwise complete collection (see the module docstring).
 HEALTH_STEP = "Health gate"
+UPDATE_JOB = "update"
+# The Daily's notification-only job; it runs only after a successful update
+# whose Health gate found a problem, and its failure is the alert.
+ALERT_JOB = "Source health alert (site published)"
 REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z")
 MODES = {5: "saturday", 6: "sunday"}
 # Daily cron windows open about 08:00-10:30 New York time. Twenty hours from
@@ -110,11 +120,11 @@ def collection_day_of(job):
     return first, started
 
 
-def health_gate_only_failure(job):
-    """True only if the sole failed step of a failed job is the Health gate.
+def _settled_except_gate(job, gate):
+    """Every step succeeded or was skipped, and the Health gate concluded ``gate``.
 
-    Every other step must have concluded success or skipped; anything else
-    (failure, cancelled, missing or null) refuses. Step names must be unique.
+    Anything else (failure, cancelled, missing or null) refuses. Step names
+    must be unique and the Health gate must be present exactly once.
     """
     steps = job["steps"]
     if not steps or not all(isinstance(step, dict) and isinstance(step.get("name"), str)
@@ -124,10 +134,74 @@ def health_gate_only_failure(job):
     if len(set(names)) != len(names) or names.count(HEALTH_STEP) != 1:
         return False
     for step in steps:
-        expected = ("failure",) if step["name"] == HEALTH_STEP else ("success", "skipped")
+        expected = (gate,) if step["name"] == HEALTH_STEP else ("success", "skipped")
         if step.get("conclusion") not in expected:
             return False
     return True
+
+
+def health_gate_only_failure(job):
+    """Historical shape: the sole failed step of a failed job is the Health gate."""
+    return _settled_except_gate(job, "failure")
+
+
+def health_alert_only(job):
+    """Current shape: the Health gate recorded the problems and succeeded, every
+    other step succeeded or was skipped; the separate alert job failed."""
+    return _settled_except_gate(job, "success")
+
+
+def daily_jobs(run, jobs):
+    """(update job, alert job or None) from attempt-1 evidence; refuses anything else."""
+    if not isinstance(jobs, dict) or not isinstance(jobs.get("jobs"), list):
+        raise CollectionTriggerRefused("upstream job evidence unavailable")
+    listed = jobs["jobs"]
+    if (jobs.get("total_count") != len(listed) or not 1 <= len(listed) <= 2
+            or not all(isinstance(job, dict) for job in listed)):
+        raise CollectionTriggerRefused("ambiguous upstream jobs")
+    names = [job.get("name") for job in listed]
+    if (names.count(UPDATE_JOB) != 1
+            or any(name not in (UPDATE_JOB, ALERT_JOB) for name in names)
+            or len(set(names)) != len(names)):
+        raise CollectionTriggerRefused("ambiguous upstream jobs")
+    for job in listed:
+        # Evidence must be the original attempt's, never a later rerun's.
+        if (type(job.get("run_id")) is not int or job["run_id"] != run["id"]
+                or type(job.get("run_attempt")) is not int or job["run_attempt"] != 1):
+            raise CollectionTriggerRefused("upstream job evidence is not the original attempt's")
+    update = listed[names.index(UPDATE_JOB)]
+    alert = listed[names.index(ALERT_JOB)] if ALERT_JOB in names else None
+    if not isinstance(update.get("steps"), list):
+        raise CollectionTriggerRefused("upstream daily job not successful")
+    return update, alert
+
+
+def daily_outcome(run, update, alert):
+    """``green`` or ``health_gate_only``; refuses every other run/job combination."""
+    conclusion = run["conclusion"]
+    if alert is not None and alert.get("conclusion") not in ("failure", "skipped"):
+        raise CollectionTriggerRefused("upstream source-health alert job did not conclude")
+    if conclusion == "success":
+        if update.get("conclusion") != "success" or alert is not None and \
+                alert.get("conclusion") != "skipped":
+            raise CollectionTriggerRefused("upstream daily job not successful")
+        return "green"
+    if alert is not None and alert.get("conclusion") == "failure":
+        # Current shape: the site published; only the alert job failed.
+        if update.get("conclusion") != "success" or not health_alert_only(update):
+            raise CollectionTriggerRefused(
+                "not the original successful main scheduled collection: "
+                "the update job failed beside the source-health alert")
+        return "health_gate_only"
+    # Historical single-job shape only. A listed (skipped) alert job means the
+    # current workflow, whose Health gate never fails by design: a red gate
+    # there is a malfunction, not a recorded source-health alert.
+    if (alert is not None or update.get("conclusion") != "failure"
+            or not health_gate_only_failure(update)):
+        raise CollectionTriggerRefused(
+            "not the original successful main scheduled collection: "
+            "a step other than the Health gate failed")
+    return "health_gate_only"
 
 
 def verify(event, jobs, *, repo, marker, now, billing_marker=None):
@@ -136,8 +210,9 @@ def verify(event, jobs, *, repo, marker, now, billing_marker=None):
     The reporting day comes from the upstream run itself. Saturday unlocks the
     provisional draft for the week ending that Saturday; Sunday unlocks only
     the recheck notice for the week ending the day before. A failed run counts
-    only when its sole failed step is the Health gate and ``billing_marker``
-    (the Daily's billing-failure date) does not name the collection day.
+    only when its sole failure is the source-health alert (the alert job, or
+    historically the Health gate step) and ``billing_marker`` (the Daily's
+    billing-failure date) does not name the collection day.
     """
     if not REPO.fullmatch(repo):
         raise CollectionTriggerRefused("invalid repository")
@@ -161,24 +236,9 @@ def verify(event, jobs, *, repo, marker, now, billing_marker=None):
         raise CollectionTriggerRefused("not the original successful main scheduled collection")
     if type(run.get("id")) is not int or run["id"] <= 0:
         raise CollectionTriggerRefused("missing upstream run id")
-    if not isinstance(jobs, dict) or not isinstance(jobs.get("jobs"), list):
-        raise CollectionTriggerRefused("upstream job evidence unavailable")
-    if jobs.get("total_count") != len(jobs["jobs"]) or len(jobs["jobs"]) != 1:
-        raise CollectionTriggerRefused("ambiguous upstream jobs")
-    job = jobs["jobs"][0]
-    if (not isinstance(job, dict) or job.get("name") != "update"
-            or job.get("conclusion") != run["conclusion"]
-            or not isinstance(job.get("steps"), list)):
-        raise CollectionTriggerRefused("upstream daily job not successful")
-    # Evidence must be the original attempt's, never a later rerun's.
-    if (type(job.get("run_id")) is not int or job["run_id"] != run["id"]
-            or type(job.get("run_attempt")) is not int or job["run_attempt"] != 1):
-        raise CollectionTriggerRefused("upstream job evidence is not the original attempt's")
-    health_only = run["conclusion"] == "failure"
-    if health_only and not health_gate_only_failure(job):
-        raise CollectionTriggerRefused(
-            "not the original successful main scheduled collection: "
-            "a step other than the Health gate failed")
+    job, alert = daily_jobs(run, jobs)
+    outcome = daily_outcome(run, job, alert)
+    health_only = outcome == "health_gate_only"
     day, guard_started = collection_day_of(job)
     mode = MODES.get(day.weekday())
     if mode is None:
@@ -196,7 +256,7 @@ def verify(event, jobs, *, repo, marker, now, billing_marker=None):
     if health_only and (not isinstance(billing_marker, str)
                         or billing_marker == day.isoformat()):
         raise CollectionTriggerRefused(
-            "Health gate failed and the collection day's API billing status is "
+            "source-health alert raised and the collection day's API billing status is "
             "blocked or unknown")
     lag = now - guard_started
     if lag < timedelta(0) or lag > MAX_TRIGGER_LAG:
@@ -209,8 +269,8 @@ def verify(event, jobs, *, repo, marker, now, billing_marker=None):
     return {"mode": mode, "week_ending": saturday.isoformat(),
             "collection_day": day.isoformat(), "upstream_id": run["id"],
             # Disclosed in the draft with the source-liveness findings; a
-            # Health-gate-only red never reaches the editor as a green run.
-            "daily_outcome": "health_gate_only" if health_only else "green"}
+            # source-health alert never reaches the editor as a green run.
+            "daily_outcome": outcome}
 
 
 def candidate(event):
@@ -329,7 +389,7 @@ def main(argv=None, *, now=None, jobs_reader=fetch_jobs, history_reader=fetch_hi
     parser.add_argument("--marker", required=True, type=Path)
     parser.add_argument("--billing-marker", type=Path,
                         help="The Daily's billing-failure date file; required to accept "
-                             "a run whose only failed step is the Health gate")
+                             "a run whose only failure is the source-health alert")
     parser.add_argument("--github-output", type=Path,
                         help="Set mode=saturday|sunday|none, week_ending, collection_day, "
                              "reservation and daily_outcome=green|health_gate_only")

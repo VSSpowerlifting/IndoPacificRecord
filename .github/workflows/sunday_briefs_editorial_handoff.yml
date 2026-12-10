@@ -45,11 +45,13 @@ concurrency:
 jobs:
   # Reconfirm that the triggering Daily run was the original scheduled main
   # collection and that its success marker is still the newest. A red Daily
-  # counts only when attempt-1 step evidence shows the notification-only
-  # Health gate as its sole failure and no billing block that day. The reporting
-  # day is that run's own New York guard date, not this job's clock, and the
-  # corpus commit read here is pinned for the draft job. Weekdays and
-  # guard-skipped green runs end here with mode=none. Metadata only.
+  # counts only when attempt-1 job evidence shows the notification-only
+  # source-health alert as its sole failure (the "Source health alert (site
+  # published)" job, or historically the Health gate step) and no billing block
+  # that day. The reporting day is that run's own New York guard date, not
+  # this job's clock, and the corpus commit read here is pinned for the draft
+  # job. Weekdays and guard-skipped green runs end here with mode=none.
+  # Metadata only.
   weekend-collection:
     if: vars.IPR_WEEKEND_EDITORIAL_ENABLED == 'true' && github.event_name == 'workflow_run'
     runs-on: ubuntu-24.04
@@ -109,7 +111,7 @@ jobs:
           [[ "$WEEK_ENDING" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || exit 2
           case "$DAILY_OUTCOME" in
             green) outcome="green";;
-            health_gate_only) outcome="red at the Health gate only: a source-health problem was found; the recheck must account for it";;
+            health_gate_only) outcome="source-health alert only (site published): a source-health problem was found; the recheck must account for it";;
             *) outcome="unknown";;
           esac
           {
@@ -505,7 +507,7 @@ jobs:
       # no model. Every deficient source (non-HEALTHY, or a failed latest run
       # such as an undelivered shared-output envelope) becomes a writer
       # coverage gap and is disclosed in the packet with the triggering Daily's
-      # outcome. A checker error, or a red Health gate this check cannot
+      # outcome. A checker error, or a source-health alert this check cannot
       # explain, is recorded and disclosed as "liveness UNKNOWN" for every
       # desk, never as a complete week. Only a failure to write the record, or
       # an inconsistent day/outcome, holds here, before the reservation.

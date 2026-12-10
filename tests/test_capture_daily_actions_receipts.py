@@ -47,6 +47,13 @@ def job(run_id=37671050416, *, browser="cancelled", pipeline="skipped"):
     }
 
 
+def alert_job(conclusion="failure", run_id=37671050416):
+    return {"id": 112962601540, "run_id": run_id,
+            "name": grab.ALERT_JOB, "status": "completed",
+            "conclusion": conclusion,
+            "steps": [{"name": "Source health alert", "conclusion": conclusion}]}
+
+
 def fixture(runs=None, jobs=None, *, total=None):
     run_rows = [run()] if runs is None else runs
     mapping = {} if jobs is None else jobs
@@ -197,9 +204,48 @@ class CaptureDailyActions(unittest.TestCase):
             grab.capture(DAY, fixture(jobs={37671050416: [step]}))
 
     def test_multiple_jobs_fail_review_not_silently_ignored(self):
-        fake = fixture(jobs={37671050416: [job(), job()]})
+        fake = fixture(jobs={37671050416: [job(), job(), alert_job()]})
         with self.assertRaisesRegex(grab.CaptureError, "limit exceeded"):
             grab.capture(DAY, fake)
+        # Two update jobs, or any job other than the alert, is not the Daily.
+        stranger = alert_job()
+        stranger["name"] = "something else"
+        for rows in ([job(), job()], [job(), stranger], [alert_job()],
+                     [alert_job(), alert_job()]):
+            with self.subTest(names=[r["name"] for r in rows]), \
+                    self.assertRaisesRegex(grab.CaptureError, "cardinality"):
+                grab.capture(DAY, fixture(jobs={37671050416: rows}))
+
+    def test_source_health_alert_job_is_recorded_and_classified(self):
+        published = job(browser="success", pipeline="success")
+        for item in published["steps"]:
+            item["conclusion"] = "success"
+        fake = fixture(runs=[run(conclusion="failure")],
+                       jobs={37671050416: [published, alert_job("failure")]})
+        source = grab.capture(DAY, fake, as_of_utc="2026-10-09T04:00:00Z")
+        row = source["runs"][0]
+        self.assertEqual(row[audit.ALERT_FIELD], "failure")
+        self.assertEqual(row["steps"]["Health gate"], "success")
+        attempt = audit.interpret(source)["attempts"][0]
+        self.assertEqual(attempt["status"], "post_deploy_health_gate_failed")
+        self.assertEqual(attempt["source_health_alert_supplied"], "failure")
+        # Green run: the listed alert job was skipped.
+        green = fixture(runs=[run(conclusion="success")],
+                        jobs={37671050416: [published, alert_job("skipped")]})
+        row = grab.capture(DAY, green, as_of_utc="2026-10-09T04:00:00Z")["runs"][0]
+        self.assertEqual(row[audit.ALERT_FIELD], "skipped")
+
+    def test_alert_job_identity_is_checked(self):
+        stray = alert_job("failure")
+        stray["run_id"] = 12345
+        with self.assertRaisesRegex(grab.CaptureError, "invalid or unexpected"):
+            grab.capture(DAY, fixture(runs=[run(conclusion="failure")],
+                                      jobs={37671050416: [job(), stray]}))
+
+    def test_single_job_receipt_has_no_alert_field(self):
+        source = grab.capture(DAY, fixture(jobs={37671050416: [job()]}),
+                              as_of_utc="2026-10-09T04:00:00Z")
+        self.assertNotIn(audit.ALERT_FIELD, source["runs"][0])
 
     def test_mismatched_run_to_job_identity_refused(self):
         step = job(run_id=12345)
