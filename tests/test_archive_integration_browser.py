@@ -27,6 +27,8 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp = Path(tempfile.mkdtemp(prefix='ipr-production-archive-'))
+        # Registered at once so the directory is removed even if setUpClass fails later.
+        cls.addClassCleanup(shutil.rmtree, cls.temp, ignore_errors=True)
         cls.site = cls.temp / 'site'
         gp.build(cls.site, gp.PUBLIC_TITLE, ROOT / 'pla_watch.db',
                  snapshot=gp.snapshot_from_corpus(ROOT / 'pla_watch.db'), legacy_routes=True,
