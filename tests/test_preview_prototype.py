@@ -97,7 +97,7 @@ def _corpus_index() -> dict:
     """Stored values, loaded once per process, read-only."""
     if not _CORPUS_CACHE:
         data = gp.load_corpus(TRACKED_DB)
-        from core.daily_machine_records import load as load_machine_records
+        from core.daily_machine_records import load_all as load_daily_records
         names = set()
         for source in data["sources"]:
             for field in _SOURCE_NAME_FIELDS:
@@ -106,7 +106,7 @@ def _corpus_index() -> dict:
         _CORPUS_CACHE.update(
             by_id={r["id"]: r for r in data["corpus"]},
             machine_by_path={r["record_path"]: r
-                             for r in load_machine_records(TRACKED_DB)},
+                             for r in load_daily_records(TRACKED_DB)},
             names=sorted(names, key=len, reverse=True))
     return _CORPUS_CACHE
 
@@ -155,8 +155,12 @@ def _authored_text(html: str, path: str = "", literals=None) -> str:
         machine_paths.add(path.replace("\\", "/"))
         for machine_path in machine_paths:
             record = index.get("machine_by_path", {}).get(machine_path)
-            if record:
+            if record and record.get("summary"):
                 literals.append(record["summary"])
+            # A metadata-only citation and provenance panel preserve the
+            # publisher's URL-derived identifier. Keep all adjacent prose.
+            if record and record.get("metadata_only") and machine_path == path:
+                literals.append(record["source_identity"])
 
     # Longest first, so a value that contains another is removed as a whole.
     for value in sorted(set(literals), key=len, reverse=True):
@@ -1652,12 +1656,13 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
 
     def test_ids_dates_and_hashes_are_not_comma_formatted(self):
         """Run ids, dates and hashes are identifiers, not quantities."""
-        article = next(self.out.glob("record/*.html")).read_text(
-            encoding="utf-8")
+        corpus = _corpus_index()["by_id"]
+        record = next(r for r in corpus.values() if r["scrape_run_id"] is not None)
+        article = self.page("record/%d.html" % record["id"])
         self.assertNotRegex(article, r"\b\d{1,3},\d{3}-\d{2}-\d{2}\b")
-        run = re.search(r"Collection run</th><td[^>]*>(\d+)", article)
+        run = re.search(r"Collection run</th><td[^>]*>([^<]+)</td>", article)
         self.assertIsNotNone(run)
-        self.assertNotIn(",", run.group(1))
+        self.assertEqual(run.group(1), str(record["scrape_run_id"]))
 
     # ── Lead edition count ──────────────────────────────────────────────
 
@@ -2018,8 +2023,8 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
         self.assertIn(".editions .ed-label-wide { display: none; }", css)
 
     def test_provenance_has_no_generic_value_pseudo_labels(self):
-        article = next(self.out.glob("record/*.html")).read_text(
-            encoding="utf-8")
+        corpus_id = min(_corpus_index()["by_id"])
+        article = self.page("record/%d.html" % corpus_id)
         self.assertNotIn('data-label="Value"', article)
         self.assertNotIn('data-label="Field"', article)
         self.assertIn('<table class="provenance">', article)
@@ -4992,6 +4997,16 @@ class TestReleasedMachineProseExclusion(unittest.TestCase):
                 self.assertIn("Machine explanation", own)
                 self.assertIn("Not reviewed by a human.", own)
                 self.assertIn("Authored defence copy.", own)
+
+    def test_metadata_identifier_exemption_preserves_adjacent_and_unrelated_copy(self):
+        identity = "kemhan:/2026/12/08/foreign-defence.html"
+        index = {"by_id": {}, "names": [], "machine_by_path": {
+            self.path: {"metadata_only": True, "source_identity": identity}}}
+        markup = "Source metadata for " + identity + ". Authored defence copy."
+        with mock.patch(__name__ + "._corpus_index", return_value=index):
+            self.assertEqual(_authored_text(markup, self.path),
+                             "Source metadata for  . Authored defence copy.")
+            self.assertEqual(_authored_text(markup, "about.html"), markup)
 
     def test_unrelated_page_receives_no_summary_exemption(self):
         self.assertIn(self.summary, _authored_text(self.summary, "about.html"))

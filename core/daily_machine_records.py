@@ -126,7 +126,7 @@ def metadata_label(family, identity, day):
 
 
 def _metadata_parents(conn):
-    from core.regional_official_link_render import read_live_links
+    from core.regional_official_link_render import read_daily_metadata_parents
     from core.regional_official_link_release import TABLE
     tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     for family, table in _PARENT_TABLES.items():
@@ -138,7 +138,7 @@ def _metadata_parents(conn):
                     yield family, identity, parent
     if TABLE in tables:
         for desk in _REGIONAL_DESKS:
-            for parent in read_live_links(conn, desk):
+            for parent in read_daily_metadata_parents(conn, desk):
                 yield parent["source_family"], parent["source_identity"], parent
 
 
