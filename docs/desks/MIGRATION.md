@@ -71,6 +71,41 @@ PR:
   - Incremental total: $2.07 of the $7.00 `extra_unscheduled_runs`, inside the
     $25 monthly aggregate. Nothing was reallocated.
 
+## 13 December 2026 — metadata Records and retained readings
+
+The shared Record renderer projects the admitted AFP, NSC and Kemhan link
+registers through their source-specific readers, and USCC through the custody
+parent joined to the admitted listing. The metadata page uses the same route
+as a later explanation. Desk and month link indexes continue to work in the
+page-only publisher jobs, which do not deliver new Record pages.
+
+At public `b6b2986d00`, offline rendering adds 250 metadata pages: 87 AFP,
+161 Kemhan and two USCC. The existing NSC parent has an explanation. Fifteen
+Kemhan references and both USCC links already had Archive entries; those
+entries keep their separately permitted labels and citations. The remaining
+233 links become searchable. AFP 1418 remains link-only under the 20 October
+machine-publication exclusion. No model result is admitted by this projection.
+
+At private queue `4735dd7fb5`, none of the 65 current AFP, Kemhan and DAPA
+analysis/quality failures had a fact-count diagnostic. These are first failure
+codes. In a replay of six private artifacts per family, reducing a held AFP
+or Kemhan reading to a single sentence let unsupported causal wording pass
+the existing lexical checks. Automatic salvage on that basis was rejected.
+The Korea Daily held rows had no retained English to publish from the
+public ledger. The Korea two-claim contract also covers a separate reviewed
+editorial product. A count change there does not recover a Daily translation.
+
+In the expanded prepublication audit, 93 matching recent artifacts contained
+162 fact-bearing readings. All 77 AFP, 78 Kemhan and seven DAPA readings had
+two facts. All ten retained VPCP document drafts had three facts. None of the
+12 held VPCP rows had an affirmative review of the complete draft.
+
+Of 35 stored English claim readings replayed under `ipr-claims-v3`, eight
+passed. Three of those eight were absent from production at baseline. Four
+of ten deliberately unsupported variants also passed. A passing verifier
+result alone therefore cannot authorize recovery. Recovery requires an
+independent check bound to the exact output.
+
 ## Source-family state — 8 December 2026
 
 Evidence: tracked `pla_watch.db` at `03caa62a2f` (the 7 December Daily),

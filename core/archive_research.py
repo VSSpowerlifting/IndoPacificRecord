@@ -321,6 +321,31 @@ def fold_into_records(records, korea_records):
     return [r for r in records if r['id'] not in folded]
 
 
+def with_daily_records(records, daily_records, holds):
+    """Link an existing register entry to the same publisher's Daily Record.
+
+    Register titles and citations remain scoped to the already published
+    Archive entry. They are never copied into the Daily Record or its DB.
+    """
+    pages = list(daily_records)
+    by_reference = {(tuple(r['desks']), r['source_url'], r['date']): r for r in pages}
+    labels = {'Kemhan Berita': 'Kemhan', 'USCC press releases': 'USCC'}
+    matched = set()
+    for r in records:
+        page = by_reference.get((tuple(r['desks']), r['source_url'], r['date']))
+        if (page is None or r['record_type'] != 'official_link' or r['ipr_url']
+                or r['id'] in holds or labels.get(r['source']) != page['source']):
+            yield r
+            continue
+        matched.add(page['id'])
+        if page['record_type'] == 'official_link':
+            yield dict(r, ipr_url=page['ipr_url'])
+        else:
+            yield dict(page, id=r['id'], title=r['title'] or page['title'],
+                       original_title=r['original_title'] or page['original_title'])
+    yield from (r for r in pages if r['id'] not in matched)
+
+
 def build_index(db_path, compact, *, cite_record, processing_notes,
                 official_groups=(), originals=(), english_publications=(), analyses=(),
                 machine_records=(), cited=(), title_kinds=None, korea_records=None,
@@ -355,8 +380,7 @@ def build_index(db_path, compact, *, cite_record, processing_notes,
         ident: aid for ident, aid in (korea_records or {}).items()
         if 'record:%d' % aid in present})
     records.extend(analyses)
-    records.extend(machine_records)
-    records = with_cited(records, cited)
+    records = with_cited(with_daily_records(records, machine_records, holds), cited)
     records = deduplicate(records, {r[0] for r in tombstones}, {r[1] for r in tombstones}, excluded)
     # Per-type rules also bind any future caller of the public projection API.
     for r in records:

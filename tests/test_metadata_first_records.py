@@ -104,6 +104,29 @@ class MetadataFirstRecordTests(unittest.TestCase):
         with mock.patch.object(dmr, "load_policy", return_value=policy):
             self.assertNotIn(target["record_path"], _by_path(dmr.load_metadata(self.db)))
 
+    def test_regional_metadata_survives_a_held_explanation_at_the_same_url(self):
+        record = next(r for r in dmr.load(self.db) if r["source_family"] == "ph_afp_articles")
+        identity = record["source_identity"]
+        _execute(self.db, "UPDATE daily_machine_records SET publication_state='held' "
+                          "WHERE source_family=? AND source_identity=?",
+                 (record["source_family"], identity))
+        parent = _by_path(dmr.load_all(self.db))[record["record_path"]]
+        self.assertTrue(parent["metadata_only"])
+        for field in ("source_family", "source_identity", "metadata_version_sha256", "url"):
+            self.assertEqual(parent[field], record[field])
+        self.assertNotIn("original_text", parent)
+        self.assertNotIn("summary", parent)
+
+    def test_afp_machine_exclusion_remains_link_only(self):
+        path = dmr.record_path("ph_afp_articles", "afp:1418")
+        self.assertTrue(_by_path(dmr.load_all(self.db))[path]["metadata_only"])
+
+    def test_regional_integrity_failure_blocks_metadata(self):
+        _execute(self.db, "UPDATE regional_official_source_links SET publisher_posted_date=? "
+                          "WHERE source_identity=?", ("2026-02-30", "afp:1418"))
+        with self.assertRaisesRegex(ValueError, "invalid_publisher_date"):
+            dmr.load_metadata(self.db)
+
     def test_unapproved_mindef_link_publishes_nothing(self):
         with mock.patch("core.mindef_permissions.source_link_approved",
                         lambda slug, url: slug != SG):
@@ -142,6 +165,25 @@ class MetadataFirstRecordTests(unittest.TestCase):
             self.assertNotIn("data-pdl-attribution", html)
             self.assertNotIn("Machine summary", html)
             self.assertIn('href="%s"' % r["url"], html)
+
+
+class ExistingRegisterTests(unittest.TestCase):
+    def test_same_source_and_date_retains_the_existing_metadata_citation(self):
+        from core.archive_research import with_daily_records
+        url = "https://www.kemhan.go.id/2026/10/15/fictional-notice.html"
+        prior = projection(id="official:id-01", record_type="official_link", desks=["indonesia"],
+                           source="Kemhan Berita", source_url=url, date="2026-10-15",
+                           original_title="Separately approved register title", citation="Register citation")
+        page = projection(id="metadata:id_kemhan_news:test", record_type="official_link",
+                          desks=["indonesia"], source="Kemhan", source_url=url, date="2026-10-15",
+                          ipr_url="https://indopacificrecord.org/record/source-test.html")
+        self.assertEqual(list(with_daily_records([prior], [page], {})),
+                         [dict(prior, ipr_url=page["ipr_url"])])
+        for different in (dict(prior, source="Another publisher"),
+                          dict(prior, date="2026-10-16"), dict(prior, desks=["japan"])):
+            self.assertEqual(list(with_daily_records([different], [page], {})), [different, page])
+        self.assertEqual(list(with_daily_records([prior], [page], {prior["id"]: "held"})),
+                         [prior, page])
 
 
 class JapanDeskMetadataSection(unittest.TestCase):

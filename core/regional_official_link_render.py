@@ -49,12 +49,21 @@ def need(ok, reason):
 def read_live_links(conn: sqlite3.Connection, desk: str):
     """Rows are drawn only from the production admission table, never shadow."""
     need(desk in DESK_TO_FAMILY, "not_a_supported_regional_live_desk")
-    family = DESK_TO_FAMILY[desk]
     if desk == "japan":
         from core.japan_mod_official_links import read_public_links
         return read_public_links(conn)
     if desk == "vietnam":
         return _read_vietnam_links(conn)
+    fields = ("source_identity", "canonical_official_url", "publisher_posted_date",
+              "label", "publisher_label")
+    return [{field: row[field] for field in fields}
+            for row in read_daily_metadata_parents(conn, desk)]
+
+
+def read_daily_metadata_parents(conn: sqlite3.Connection, desk: str):
+    """Verified regional links with the source and version binding used by Record pages."""
+    need(desk in ("philippines", "indonesia"), "not_a_regional_daily_desk")
+    family = DESK_TO_FAMILY[desk]
     schema = {r[1] for r in conn.execute("PRAGMA table_info(%s)" % TABLE)}
     need(schema == EXPECTED_TABLE_COLUMNS,
          "regional_source_index_unavailable_or_schema_drift")
@@ -86,7 +95,8 @@ def read_live_links(conn: sqlite3.Connection, desk: str):
              "duplicate_published_source_reference")
         unique_ids.add(ident); unique_urls.add(url)
         result.append({
-            "source_identity": ident,
+            "source_identity": ident, "source_family": family,
+            "metadata_version_sha256": meta_sha,
             "canonical_official_url": url,
             "publisher_posted_date": day,
             "label": NEUTRAL_LABELS[family],
@@ -125,7 +135,8 @@ def _read_nsc_links(conn, unique_ids, unique_urls):
         need(ident not in unique_ids and url not in unique_urls,
              "duplicate_published_source_reference")
         unique_ids.add(ident); unique_urls.add(url)
-        result.append({"source_identity": ident, "canonical_official_url": url,
+        result.append({"source_identity": ident, "source_family": FAMILY,
+                       "metadata_version_sha256": meta_sha, "canonical_official_url": url,
                        "publisher_posted_date": day, "label": NSC_LABEL,
                        "publisher_label": NSC_PUBLISHER_LABEL})
     return result
