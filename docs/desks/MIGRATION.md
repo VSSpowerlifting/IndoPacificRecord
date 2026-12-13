@@ -95,6 +95,17 @@ The Korea Daily held rows had no retained English to publish from the
 public ledger. The Korea two-claim contract also covers a separate reviewed
 editorial product. A count change there does not recover a Daily translation.
 
+In the expanded prepublication audit, 93 matching recent artifacts contained
+162 fact-bearing readings. All 77 AFP, 78 Kemhan and seven DAPA readings had
+two facts. All ten retained VPCP document drafts had three facts. None of the
+12 held VPCP rows had an affirmative review of the complete draft.
+
+Of 35 stored English claim readings replayed under `ipr-claims-v3`, eight
+passed. Three of those eight were absent from production at baseline. Four
+of ten deliberately unsupported variants also passed. A passing verifier
+result alone therefore cannot authorize recovery. Recovery requires an
+independent check bound to the exact output.
+
 ## Source-family state — 8 December 2026
 
 Evidence: tracked `pla_watch.db` at `03caa62a2f` (the 7 December Daily),
