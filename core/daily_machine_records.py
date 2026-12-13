@@ -98,14 +98,14 @@ def load(db_path):
     return sorted(result, key=lambda r: (r["published_date"], r["source_identity"]), reverse=True)
 
 
-# Founder decision D3 (10 December 2026): verified, permitted official-link
-# metadata publishes without waiting for a machine explanation, and a later
-# explanation enriches the same Record at the same URL. Only these families'
-# link-only parents carry a Record page of their own; every other family keeps
-# its existing desk or link-index surface.
-METADATA_FAMILIES = ("sg_mindef_releases", "jp_jcg_press_en")
+# Admitted parent stores. The regional families share a table, but its
+# reader verifies the fields and canonical URL under each source's contract.
 _PARENT_TABLES = {"sg_mindef_releases": "singapore_mindef_source_records",
-                  "jp_jcg_press_en": "japan_jcg_source_records"}
+                  "jp_jcg_press_en": "japan_jcg_source_records",
+                  "us_uscc_press_en": "uscc_press_source_records"}
+_REGIONAL_DESKS = ("philippines", "indonesia")
+METADATA_FAMILIES = (*_PARENT_TABLES, "ph_afp_articles", "ph_nsc_official_statements",
+                     "id_kemhan_news")
 
 
 def record_path(family, identity):
@@ -113,20 +113,40 @@ def record_path(family, identity):
             + ".html")
 
 
-def metadata_label(family, identity):
+def metadata_label(family, identity, day):
     """Neutral IPR heading, never the publisher's headline (parents hold only its hash)."""
     if family == MINDEF_SOURCE_SLUG:
         from core.mindef_permissions import mindef_metadata_label
         return mindef_metadata_label(identity)
-    return "Source metadata — Japan Coast Guard record %s" % identity.split(":", 1)[-1]
+    if family == "jp_jcg_press_en":
+        return "Source metadata — Japan Coast Guard record %s" % identity.split(":", 1)[-1]
+    if family == "ph_afp_articles":
+        return "Source metadata — AFP release %s" % identity.split(":", 1)[-1]
+    return "Source metadata — %s release of %s" % (source_for(family).label, day)
+
+
+def _metadata_parents(conn):
+    from core.regional_official_link_render import read_live_links
+    from core.regional_official_link_release import TABLE
+    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    for family, table in _PARENT_TABLES.items():
+        if table in tables:
+            source = source_for(family)
+            for (identity,) in conn.execute("SELECT source_identity FROM " + table):
+                parent = source.parent_link(conn, identity)
+                if parent:
+                    yield family, identity, parent
+    if TABLE in tables:
+        for desk in _REGIONAL_DESKS:
+            for parent in read_live_links(conn, desk):
+                yield parent["source_family"], parent["source_identity"], parent
 
 
 def load_metadata(db_path, explained=()):
     """One metadata-only Record per admitted link-only parent with no released explanation.
 
-    A parent appears only when its family's own ``parent_link`` returns it
-    (public_scope ``official_link_only``), its identity is not excluded by the
-    Daily policy or MINDEF's held list, and no source-wide release hold is set.
+    Source-specific readers verify the official-link scope and provenance.
+    AFP’s machine-publication exclusion does not withdraw admitted metadata.
     Nothing but the canonical URL, the publisher-stated date and source labels
     leaves the database: no title, text, summary or category.
     """
@@ -136,37 +156,26 @@ def load_metadata(db_path, explained=()):
     explained = set(explained)
     result = []
     with read_only(str(db_path)) as conn:
-        for family in METADATA_FAMILIES:
-            table = _PARENT_TABLES[family]
+        for family, identity, parent in _metadata_parents(conn):
             source = source_for(family)
-            if source is None or source.release_hold() or not source.parent:
+            machine_excluded = identity in policy["sources"][family]["excluded_source_identities"]
+            if ((family != "ph_afp_articles" and machine_excluded)
+                    or (family, identity) in explained or source.release_hold()
+                    or (family == MINDEF_SOURCE_SLUG and identity in HELD_IDENTITIES)):
                 continue
-            if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-                                (table,)).fetchone():
+            url = parent["canonical_official_url"]
+            if not source_link_approved(family, url):
                 continue
-            excluded = set(policy["sources"][family]["excluded_source_identities"])
-            for (identity,) in conn.execute("SELECT source_identity FROM " + table
-                                            + " ORDER BY source_identity"):
-                if identity in excluded or (family, identity) in explained:
-                    continue
-                if family == MINDEF_SOURCE_SLUG and identity in HELD_IDENTITIES:
-                    continue
-                parent = source.parent_link(conn, identity)
-                if not parent:
-                    continue
-                url = parent["canonical_official_url"]
-                if not source_link_approved(family, url):
-                    continue
-                result.append({
-                    "source_family": family, "source_identity": identity,
-                    "record_path": record_path(family, identity),
-                    "source_label": source.label, "url": url,
-                    "published_date": parent["publisher_posted_date"],
-                    "publisher": source.publisher, "issuer": source.public_issuer,
-                    "desk_id": source.desk_id,
-                    "metadata_label": metadata_label(family, identity),
-                    "metadata_version_sha256": parent["metadata_version_sha256"],
-                    "metadata_only": True, "machine_only": False})
+            day = parent["publisher_posted_date"]
+            result.append({
+                "source_family": family, "source_identity": identity,
+                "record_path": record_path(family, identity),
+                "source_label": source.label, "url": url,
+                "published_date": day, "publisher": source.publisher,
+                "issuer": source.public_issuer, "desk_id": source.desk_id,
+                "metadata_label": metadata_label(family, identity, day),
+                "metadata_version_sha256": parent["metadata_version_sha256"],
+                "metadata_only": True, "machine_only": False})
     return sorted(result, key=lambda r: (r["published_date"], r["source_identity"]), reverse=True)
 
 
@@ -197,7 +206,7 @@ def archive_rows(records):
             yield projection(id="metadata:" + r["source_family"] + ":" + r["source_identity"],
                 title=r["metadata_label"], original_title=None, summary=None,
                 date=r["published_date"], date_kind="source-stated publication",
-                desks=[r["desk_id"]], source=r["source_label"], issuer=r["publisher"],
+                desks=[r["desk_id"]], source=r["source_label"], issuer=r["issuer"],
                 record_type="official_link",
                 processing="Official-link metadata only; no source text or machine explanation yet. Not independent verification.",
                 ipr_url=ipr_url, source_url=r["url"], citation=citation)

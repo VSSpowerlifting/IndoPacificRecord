@@ -5,7 +5,7 @@
    at the same URL. #}
 {% from "_atlas.html" import breadcrumb %}
 {% set desk = record.desk_id %}
-{% set desk_name = {'singapore': 'Singapore', 'japan': 'Japan'}.get(desk, desk) ~ ' Desk' %}
+{% set desk_name = {'us-indopacific': 'U.S. Indo-Pacific'}.get(desk, desk | title) ~ ' Desk' %}
 <article class="record-page" data-record-scope="official-link-metadata">
   <header class="page-head record-head record-head--metadata">
     {{ breadcrumb([('Records', '../archive.html'), (desk_name, '../' ~ desk ~ '.html'), ('Source metadata', none)]) }}

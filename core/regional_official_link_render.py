@@ -86,7 +86,8 @@ def read_live_links(conn: sqlite3.Connection, desk: str):
              "duplicate_published_source_reference")
         unique_ids.add(ident); unique_urls.add(url)
         result.append({
-            "source_identity": ident,
+            "source_identity": ident, "source_family": family,
+            "metadata_version_sha256": meta_sha,
             "canonical_official_url": url,
             "publisher_posted_date": day,
             "label": NEUTRAL_LABELS[family],
@@ -125,7 +126,8 @@ def _read_nsc_links(conn, unique_ids, unique_urls):
         need(ident not in unique_ids and url not in unique_urls,
              "duplicate_published_source_reference")
         unique_ids.add(ident); unique_urls.add(url)
-        result.append({"source_identity": ident, "canonical_official_url": url,
+        result.append({"source_identity": ident, "source_family": FAMILY,
+                       "metadata_version_sha256": meta_sha, "canonical_official_url": url,
                        "publisher_posted_date": day, "label": NSC_LABEL,
                        "publisher_label": NSC_PUBLISHER_LABEL})
     return result
