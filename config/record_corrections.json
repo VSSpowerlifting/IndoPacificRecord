@@ -1,0 +1,22 @@
+{
+  "description": "Owner-approved corrections of released shared-Daily machine explanations. Each entry replaces only the public explanation of one Record and is pinned to that Record's signed row and to the SHA-256 of the superseded machine summary, which stays in the signed history and is not republished. Read by core/record_corrections.py; any pin mismatch withholds the explanation and the Record falls back to its metadata page at the same URL.",
+  "corrections": [
+    {
+      "source_family": "id_kemhan_news",
+      "source_identity": "kemhan:/2026/11/25/wamenhan-jenderal-tni-richard-bahas-pemanfaatan-lahan-lanud-haluoleo-kendari-untuk-mendukung-penguatan-pertahanan.html",
+      "corrected_on": "2026-12-14",
+      "decision": "DECISION_LOG.md: 2026-12-14 — Owner: Kendari Record correction",
+      "pins": {
+        "metadata_version_sha256": "1f783daca65337b4f4fc898e015cdd74414b909247d3435178a676c93e6a57bc",
+        "content_sha256": "1761f21c725e2aa99f5ae6a50fc40816adbc49d4e1ba46dafe2b4724d858a308",
+        "capture_sha256": "5b41fcaf64c4f4acf4585ffbc485fe6d1d31eb8a24cb83823e56ae4f27938868",
+        "source_git_commit": "1330ac6fd6aa52ee0b614a0b1a8c0473afbfcc8a",
+        "quality_sha256": "56f0295d511beb2de6b9f50ac52ee1d2b1e4cf4ae672737060d07e5bee52c337",
+        "policy_sha256": "3d9e160760c7b1afad750baac2b5945a9d1ae40166b4a7b4c202d110a0f8a90c"
+      },
+      "superseded_summary_sha256": "c08aaaf8823623bdcd5a3d68875ce7884c7b63d139937b79ced216c94894799b",
+      "summary": "Indonesia's Ministry of Defense (Kemhan) reported that Deputy Defense Minister Richard T.H. Tampubolon chaired a meeting on November 24, 2026, concerning the proposed use of land at Haluoleo Air Base in Kendari for strategic defense purposes. The discussion addressed the land's status and legality. The ministry expressed hope that further coordination with relevant government bodies and other parties would enable formulation of a comprehensive land-use plan.",
+      "notice": "An earlier machine explanation described formulation of the land-use plan as ongoing work. The official release expressed hope that further coordination would enable its formulation. The explanation has been corrected against the original source."
+    }
+  ]
+}

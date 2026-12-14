@@ -1,5 +1,58 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-14 — Owner: Kendari Record correction
+
+Benjamin Yang approved one correction, for one Record only:
+`record/source-ccf043a7dc8be4b09cc6c91a.html`, Kemhan identity
+`kemhan:/2026/11/25/wamenhan-jenderal-tni-richard-bahas-pemanfaatan-lahan-lanud-haluoleo-kendari-untuk-mendukung-penguatan-pertahanan.html`.
+The released machine explanation said Kemhan and TNI "are working to
+formulate" a land-use plan. The release says only that further coordination
+is hoped ("diharapkan") to enable one. That is a status overstatement.
+
+Published explanation (66 words): "Indonesia's Ministry of Defense (Kemhan)
+reported that Deputy Defense Minister Richard T.H. Tampubolon chaired a
+meeting on November 24, 2026, concerning the proposed use of land at
+Haluoleo Air Base in Kendari for strategic defense purposes. The discussion
+addressed the land's status and legality. The ministry expressed hope that
+further coordination with relevant government bodies and other parties
+would enable formulation of a comprehensive land-use plan." The owner
+approved adding "(Kemhan)" so the text meets Kemhan's existing attribution
+check. Notice: "An earlier machine explanation described formulation of the
+land-use plan as ongoing work. The official release expressed hope that
+further coordination would enable its formulation. The explanation has been
+corrected against the original source."
+
+Verification: every clause was checked against the retained capture
+(private commit `1330ac6f`, capture SHA-256 `5b41fcaf…868`): the meeting,
+the date (Tuesday 24 November 2026), the status and legality discussion, and
+the hope of coordination with ministries, agencies and related parties. No
+material discrepancy remains. The official page still answered HTTP 200 on
+14 December.
+
+Source use: the owner authorized this human-approved, AI-assisted
+correction under the existing 27 October Kemhan restrictions. Those
+restrictions cover a short, independently worded factual explanation,
+precisely attributed to Kemhan, of at most 90 words, with the canonical
+link, the source date, the version binding and a truthful processing
+disclosure. Quotations, translations, originals, media, human Briefs and
+editorial analysis remain excluded. The corrected text passes the same
+public-output contract as machine text (`validate_output`, including
+Kemhan's attribution check). The basis is unchanged: the factual-reporting
+analysis in `docs/engineering/INDONESIA_SHARED_DAILY_2026-10-27.md`. The
+AI assistance ran in the owner's Claude Code session. That session's account
+terms were not checked against the 27 October acceptance of commercial API
+handling. This is recorded as a limitation, not a publication condition.
+
+Mechanism: `config/record_corrections.json`, read by
+`core/record_corrections.py`. The entry is pinned to the Record's signed
+row (evidence, quality and policy hashes) and to the SHA-256 of the
+superseded summary. The signed row, the private envelope, the policy binding
+and the URL are unchanged. The superseded text stays in that history and is
+not republished. If any pin drifts, the Record falls back to its metadata
+page at the same URL. No source-family rebind, paid processing or separate
+pipeline. The page labels the explanation as corrected by IPR's editor,
+AI-assisted and human-approved, and shows the dated notice.
+
 ## 2026-12-10 — Founder: campaign close-out (artifact custody, make-up runs, deferred retries)
 
 The founder made four decisions in chat on 10 December 2026, at the close of

@@ -103,6 +103,7 @@
     <li data-machine-source="{{ rec.source_identity }}">
       <p><time datetime="{{ rec.published_date }}">{{ rec.published_date }}</time> · Kemhan</p>
       <p>{{ rec.summary }}</p>
+      {% if rec.correction | default(none) %}<p class="meta" data-record-correction>Corrected by IPR's editor on <time datetime="{{ rec.correction.date }}">{{ rec.correction.date | reader_date }}</time> (AI-assisted, human-approved).</p>{% endif %}
       <p class="meta"><a href="{{ rec.record_path }}">Record and model details</a> · <a href="{{ rec.url }}" target="_blank" rel="noopener noreferrer">Official source</a></p>
     </li>
     {% endfor %}

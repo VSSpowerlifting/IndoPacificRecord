@@ -5,6 +5,7 @@ import json
 from scripts.reconcile_db import read_only
 from core import daily_record_originals
 from core.daily_sources import source_for
+from core.record_corrections import apply as apply_correction, load_corrections
 from core.mindef_permissions import MINDEF_SOURCE_SLUG
 from processing.daily_intake import load_policy, policy_binding, validate_output
 
@@ -38,6 +39,7 @@ def load(db_path):
     policy = load_policy()
     result = []
     pins = daily_record_originals.load_pins()
+    corrections = load_corrections()
     with read_only(str(db_path)) as conn:
         if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='daily_machine_records'").fetchone():
             return []
@@ -79,6 +81,13 @@ def load(db_path):
             if not link or link[2] != r["metadata_version_sha256"]:
                 continue
             if source.release_hold():
+                continue
+            # An owner-approved correction replaces the explanation only while
+            # it matches this signed row; on any drift the Record is withheld
+            # and falls back to its metadata page (core/record_corrections.py).
+            r = apply_correction(r, corrections, lambda row: validate_output(
+                row, family, display_policy, released=True))
+            if r is None:
                 continue
             path = record_path(family, r["source_identity"])
             original = None
@@ -222,12 +231,21 @@ def archive_rows(records):
             # prose: the release boundary rejects embedded URLs wholesale.
             citation = ("Indo-Pacific Record machine explanation of MINDEF release "
                         + r["source_identity"] + ". " + ipr_url)
+        correction = r.get("correction")
+        processing = "Machine-generated; not human-reviewed. Official account, not independent verification."
+        if correction:
+            citation = ("Indo-Pacific Record corrected explanation of " + r["source_identity"]
+                        + " (corrected " + correction["date"] + "). " + r["url"])
+            processing = ("Machine explanation corrected against the original source by IPR's editor on "
+                          + correction["date"] + " (AI-assisted, human-approved). "
+                          "Official account, not independent verification.")
         yield projection(id="machine:" + r["source_identity"],
-            title=official_title or r["source_label"] + " official source — machine explanation",
+            title=official_title or r["source_label"] + (" official source — corrected explanation"
+                                                         if correction else " official source — machine explanation"),
             original_title=official_title,
             summary=r["summary"], date=r["published_date"], date_kind="source-stated publication",
             desks=[r["desk_id"]], source=r["source_label"], issuer=r["publisher"],
-            record_type="machine_explanation", processing="Machine-generated; not human-reviewed. Official account, not independent verification.",
+            record_type="machine_explanation", processing=processing,
             ipr_url=ipr_url, source_url=r["url"], citation=citation)
 
 
