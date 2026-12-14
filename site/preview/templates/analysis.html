@@ -43,7 +43,7 @@
     {% if lead %}
     <article class="briefs-lead" aria-labelledby="briefs-lead-title">
       <div class="catalog-lead-copy">
-        <p class="catalog-label">{% if lead.is_review %}Review candidate{% else %}Latest Brief{% endif %}{% if lead.issue is not none %} · No. {{ lead.issue }}{% endif %}{% set lead_pub = published_on.get(lead.slug) %}{% if lead_pub %} · Published <time datetime="{{ lead_pub }}">{{ lead_pub|reader_date }}</time>{% endif %}{% set lead_start = reporting_start.get(lead.slug) %}{% if lead_start %} · Covers <time datetime="{{ lead_start }}">{{ lead_start|reader_date }}</time> – <time datetime="{{ lead.date }}">{{ lead.date|reader_date }}</time>{% elif lead.date %} · Week ending <time datetime="{{ lead.date }}">{{ lead.date|reader_date }}</time>{% endif %}</p>
+        <p class="catalog-label">{% if lead.is_review %}Review candidate{% else %}Latest Brief{% endif %}{% if lead.issue is not none %} · No. {{ lead.issue }}{% endif %}{% set lead_pub = (published_on|default({})).get(lead.slug) %}{% if lead_pub %} · Published <time datetime="{{ lead_pub }}">{{ lead_pub|reader_date }}</time>{% endif %}{% set lead_start = (reporting_start|default({})).get(lead.slug) %}{% if lead_start %} · Covers <time datetime="{{ lead_start }}">{{ lead_start|reader_date }}</time> – <time datetime="{{ lead.date }}">{{ lead.date|reader_date }}</time>{% elif lead.date %} · Week ending <time datetime="{{ lead.date }}">{{ lead.date|reader_date }}</time>{% endif %}</p>
         <h2 id="briefs-lead-title"><a href="{{ lead.url }}"{% if lead_row.kind == 'issue' %} rel="noopener"{% endif %}>{{ lead.title or lead.slug }}</a></h2>
         {% if lead.dek %}<p class="catalog-lead-dek">{{ lead.dek }}</p>{% endif %}
         <p class="briefs-lead-byline">{% if lead.author_name %}{{ lead.author_name }}{% else %}{{ maintainer.name }}{% endif %}{% if lead.desks %} · {% for slug in lead.desks %}{% set d = desks.get(slug) %}{{ d.name if d else slug }}{% if not loop.last %}{{ ' and ' if loop.length == 2 else ', ' }}{% endif %}{% endfor %}{% endif %}</p>
@@ -92,11 +92,11 @@
   </div>
   <p class="catalog-index-note">Highest issue number first. Each Brief shows its publication date where IPR has verified it, and the period it covers.{% if review_mode %} This private preview includes an unapproved candidate.{% endif %}</p>
   <ol class="brief-cards">
-  {% for row in catalogue %}
+  {% for row in catalogue|default(collection.rows) %}
   {% set e = row.entry %}
   {% set m = catalogue_media.get(e.slug) %}
-  {% set pub = published_on.get(e.slug) %}
-  {% set start = reporting_start.get(e.slug) %}
+  {% set pub = (published_on|default({})).get(e.slug) %}
+  {% set start = (reporting_start|default({})).get(e.slug) %}
     <li>
       <article class="brief-card" data-media="{{ 'photograph' if m and m.is_photograph else 'none' }}">
         <div class="issue-ledger-meta">
