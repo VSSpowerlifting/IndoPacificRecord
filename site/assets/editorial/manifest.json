@@ -1512,7 +1512,8 @@
       ]
     },
     "surfaces": [
-      "article"
+      "article",
+      "catalogue"
     ],
     "derivatives": [
       {

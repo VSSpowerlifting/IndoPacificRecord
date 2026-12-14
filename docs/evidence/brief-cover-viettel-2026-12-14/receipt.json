@@ -35,7 +35,8 @@
   "depicts": "context",
   "depicts_note": "Vietnam Defence Expo 2024 entrance banner, flower bed and international flag line, Hanoi apartment blocks behind; a few small uniformed figures. No Viettel product or booth visible. Banner reads 2024. (Gia Lam venue is inference; page states only Hanoi.)",
   "surfaces": [
-    "article"
+    "article",
+    "catalogue"
   ],
   "alternatives_considered": [
     {
@@ -44,6 +45,6 @@
       "reason_not_recommended": "More relevant subject (a Viettel UAV), but a pseudonymous own-work upload two days old at retrieval; authorship and licence cannot be independently verified. Receipt retained in the session scratchpad only."
     }
   ],
-  "owner_authorization": "PENDING. Not yet authorized. Requested in docs/evidence/brief-no28-review-2026-12-14/REVIEW_REQUEST.md.",
-  "surfaces_note": "Unnumbered draft candidate: article surface only (tests/test_brief_photography.py). The catalogue surface and the catalogue admission record are added only at approval and numbering, as for No. 27."
+  "owner_authorization": "Founder instruction in the release session, 14 December 2026: 'I approve the cover, source-handling approach, presentation, authorship, and contributor credits.' Covers the DVIDS 8812914 context cover with the caption, credit, public-domain designation and non-endorsement notice proposed in docs/evidence/brief-no28-review-2026-12-14/REVIEW_REQUEST.md §5 (D4). Recorded in DECISION_LOG 2026-12-14.",
+  "surfaces_note": "Admitted to the catalogue surface at approval and numbering as No. 28 (site/assets/catalogue/admissions.json, served assets/catalogue/media/no-28-vietnam-defence-expo-2024.jpg), as for No. 27."
 }
