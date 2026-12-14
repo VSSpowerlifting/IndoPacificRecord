@@ -1,12 +1,21 @@
-{#- The one credit for an admitted catalogue photograph (core/catalogue_media.py).
-    Card and hero both call it, so the licence link, creator (with native
-    name), source link, change note and any notice the source's terms require
-    cannot drift apart. `ph` is the
-    `photo` mapping of a resolved CatalogueMedia. -#}
-{#- `caption=false` (Briefs catalogue rows) leaves the descriptive caption to
-    the Brief page; the credit, licence, change note and every notice the
-    licence or the rights document requires always stay beside the image. -#}
+{#- Brief photograph metadata. Keep the credited image, creator, licence,
+    source and required notices visible. Extended historical description and
+    dating remain available beside the photo without taking over the page.
+    Never truncate an event caption or resolve conflicting source dates. -#}
+{% macro compact_caption(caption, date_note='', depicts='', alt='') -%}
+{% set compact = depicts == 'context' and alt and (caption|length > (alt|length + 40)) and (caption|length > 150) %}
+{% if compact %}
+<span class="brief-photo-caption">Context photo (not the reported event) · {{ alt }}</span>
+<details class="brief-photo-details"><summary>Full caption and date</summary><p>{{ caption }}{% if date_note %} {{ date_note }}{% endif %}</p></details>
+{% else %}
+<span class="brief-photo-caption">{{ caption }}{% if date_note and depicts != 'context' %} {{ date_note }}{% endif %}</span>
+{% if depicts == 'context' and date_note %}<details class="brief-photo-details"><summary>Photo date and context</summary><p>{{ date_note }}</p></details>{% endif %}
+{% endif %}
+{%- endmacro %}
+
+{#- The one attribution for an admitted catalogue photograph. Rows omit the
+    caption, not the creator, licence, source, change note or required notice. -#}
 {% macro photo_credit(ph, caption=true) -%}
-{% if caption %}<p>{{ ph.caption }}{% if ph.date_note %} {{ ph.date_note }}{% endif %}</p>
-{% endif %}<p>Photo: {{ ph.creator }}{% if ph.creator_native %} (<span lang="{{ ph.creator_native_lang }}">{{ ph.creator_native }}</span>){% endif %} · {% if ph.license_url %}<a href="{{ ph.license_url }}" rel="noopener">{{ ph.license }}</a>{% else %}{{ ph.license }}{% endif %} · via <a href="{{ ph.source_page }}" rel="noopener">{{ ph.source_label }}</a>. {{ ph.change_note }} Visual context, not evidence.{% if ph.notice %} {{ ph.notice }}{% endif %}</p>
+{% if caption %}{{ compact_caption(ph.caption, ph.date_note, ph.depicts, ph.alt) }}
+{% endif %}<p class="brief-photo-attribution">Photo: {{ ph.creator }}{% if ph.creator_native %} (<span lang="{{ ph.creator_native_lang }}">{{ ph.creator_native }}</span>){% endif %} · {% if ph.license_url %}<a href="{{ ph.license_url }}" rel="noopener">{{ ph.license }}</a>{% else %}{{ ph.license }}{% endif %} · <a href="{{ ph.source_page }}" rel="noopener">{{ ph.source_label }}</a>. {{ ph.change_note }} Visual context, not evidence.</p>{% if ph.notice %}<p class="brief-photo-notice">{{ ph.notice }}</p>{% endif %}
 {%- endmacro %}
