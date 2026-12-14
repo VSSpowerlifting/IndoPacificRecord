@@ -313,9 +313,11 @@ It does not amend canonical manuscript approvals or the native Sunday anatomy.
 6. Render with `.venv/bin/python site/render.py`; validate with
    `.venv/bin/python scripts/validate_output.py`. The native article is
    `briefs/<slug>.html`; Analysis and the homepage use the same unified catalog.
-   Both the catalog and native feed sort newest coverage endpoint first,
-   breaking ties by number and slug. Numbers remain approval order; Atom dates
-   remain actual approval dates. Predecessor feed entries are untouched.
+   The All Briefs catalogue runs by descending issue number and shows each
+   Brief's recorded publication date before its reporting period. The native
+   feed and the Archive sort newest coverage endpoint first, breaking ties by
+   number and slug. Numbers remain approval order; Atom dates remain actual
+   approval dates. Predecessor feed entries are untouched.
    The validator refuses draft/stale native routes, missing approved pages,
    mismatched title/number, missing canonical, catalog/feed/sitemap entries,
    and a native feed without approved sources. Its historical baseline remains
@@ -326,6 +328,18 @@ It does not amend canonical manuscript approvals or the native Sunday anatomy.
    public article, Analysis, home, native feed and sitemap after deployment and
    verify the correct title, number, source links and editorial version. A
    subsequent ordinary render must preserve it without any paid API call.
+   Then record the publication date and commit it with the release receipt:
+
+   ```sh
+   git fetch origin gh-pages
+   .venv/bin/python scripts/record_brief_publication.py
+   ```
+
+   It adds the America/New_York date of the gh-pages commit that first added
+   each live Brief page, with that commit and its UTC time, to
+   `research/brief_publication_dates.json`. The catalogue shows the date from
+   the next render. A test refuses any published Brief left undated behind a
+   later dated one.
 
 **The existing issues** (published as *The PLA Watch*) re-render from their
 sidecars with `scripts/rerender_pla_watch.py`. `scripts/generate_pla_watch.py`

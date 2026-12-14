@@ -714,8 +714,8 @@ class CollectionNeighbourTests(unittest.TestCase):
 
 
 class PublicationDateRecordTests(unittest.TestCase):
-    """research/brief_publication_dates.json: the dates the catalogue may call
-    publication dates, from each Brief's first deployment."""
+    """research/brief_publication_dates.json: the America/New_York date each
+    published Brief first went live, from its first gh-pages deployment."""
 
     @classmethod
     def setUpClass(cls):
@@ -724,39 +724,30 @@ class PublicationDateRecordTests(unittest.TestCase):
         cls.collection = bc.load_collection(gp.load_editions(ROOT), load_registry(),
                                             briefs_dir=gp.BRIEFS_SOURCE)
 
-    @staticmethod
-    def _days(stamp):
-        from datetime import datetime
-        from zoneinfo import ZoneInfo
-        moment = datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(
-            tzinfo=ZoneInfo("UTC"))
-        return (moment.date().isoformat(),
-                moment.astimezone(ZoneInfo("America/New_York")).date().isoformat())
+    def test_no_published_brief_is_left_undated_behind_a_later_one(self):
+        # A release dates itself after deployment (record_brief_publication.py),
+        # so only Briefs newer than the last recorded one may wait for a date.
+        numbers = {b["slug"]: b["issue"] for b in self.collection.briefs}
+        newest = max(numbers[slug] for slug in self.dates)
+        for slug, number in numbers.items():
+            if number <= newest:
+                self.assertIn(slug, self.dates, "No. %s has no publication date" % number)
+        self.assertLessEqual(set(self.dates), set(numbers))
 
-    def test_every_published_brief_is_accounted_for(self):
-        recorded = ({r["slug"] for r in self.raw["published"]}
-                    | {r["slug"] for r in self.raw["unstated"]})
-        for brief in self.collection.briefs:
-            self.assertIn(brief["slug"], recorded)
-
-    def test_a_stated_date_is_the_same_day_in_utc_and_eastern_time(self):
+    def test_a_date_is_the_eastern_day_of_the_first_deployment(self):
         for row in self.raw["published"]:
             with self.subTest(issue=row["issue"]):
-                self.assertEqual(self._days(row["first_deploy_utc"]),
-                                 (row["published_on"], row["published_on"]))
-
-    def test_an_unstated_date_is_ambiguous_across_time_zones(self):
-        self.assertEqual({r["issue"] for r in self.raw["unstated"]}, {23, 24})
-        for row in self.raw["unstated"]:
-            utc, eastern = self._days(row["first_deploy_utc"])
-            self.assertNotEqual(utc, eastern)
-            self.assertNotIn(row["slug"], self.dates)
+                self.assertEqual(row["published_on"],
+                                 bc.publication_day(row["first_deploy_utc"]))
 
     def test_known_dates(self):
         self.assertEqual(self.dates["philippines-vietnam-military-logistics-memorandum"],
                          "2026-12-14")
-        self.assertEqual(self.dates["viettel-vietnam-defense-industrial-ambitions"],
-                         "2026-12-14")
+        # First deployed on the evening of 7 November, Eastern time (8 November UTC).
+        self.assertEqual(self.dates["china-western-pacific-deployment-coordination-2026"],
+                         "2026-11-07")
+        self.assertEqual(self.dates["singapore-indonesia-first-joint-fighter-patrol"],
+                         "2026-11-07")
         # First deployed after midnight, a day after approval.
         self.assertEqual(self.dates["three-days-chinese-flights-six-months-japanese-scrambles"],
                          "2026-10-19")
@@ -808,8 +799,8 @@ class CatalogueDatePageTests(unittest.TestCase):
         self.assertEqual(published["datetime"], "2026-12-14")
 
     def test_no_date_is_called_a_publication_date_without_a_record(self):
-        self.assertNotIn("Published", self.text(23))
-        self.assertIn("Covers 1 November 2026 – 7 November 2026", self.text(23))
+        self.assertEqual(self.text(23), "No. 23 Published 7 November 2026 "
+                         "Covers 1 November 2026 – 7 November 2026")
         self.assertNotIn("Published", self.text(5))
         self.assertIn("Week ending", self.text(5))
         # An earlier issue's own recorded publication date.

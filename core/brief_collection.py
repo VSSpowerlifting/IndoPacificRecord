@@ -424,18 +424,31 @@ def catalogue_rows(rows) -> list:
 PUBLICATION_DATES = (Path(__file__).resolve().parents[1]
                      / "research" / "brief_publication_dates.json")
 PUBLICATION_SCHEMA = "ipr-brief-publication-dates/1"
+PUBLICATION_ZONE = "America/New_York"
+PUBLICATION_RULE = (
+    "A Brief's publication date is the America/New_York calendar date of the "
+    "gh-pages commit that first added its page to the public site. The commit "
+    "and its exact UTC time are kept as evidence. Approval dates are not "
+    "publication dates. Entries are added by scripts/record_brief_publication.py "
+    "after each release is deployed.")
 _DEPLOY_STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
+
+
+def publication_day(stamp: str) -> str:
+    """The America/New_York calendar date of a UTC deployment stamp."""
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+    moment = datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    return moment.astimezone(ZoneInfo(PUBLICATION_ZONE)).date().isoformat()
 
 
 def load_publication_dates(path=PUBLICATION_DATES) -> dict:
     """
     Each Brief's verified publication date, by slug (founder decision,
-    14 December 2026). The date is the day the Brief's page first reached the
-    public site, taken from the gh-pages commit that added it, and the record
-    states one only where that day is the same in UTC and US Eastern time.
-    An approval date is not a publication date: a Brief the record does not
-    date has no publication date, and a surface shows its reporting period
-    alone.
+    14 December 2026): the America/New_York date its page first reached the
+    public site, from the gh-pages commit that added it. An approval date is
+    not a publication date: a Brief the record does not yet date shows its
+    reporting period alone.
     """
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     if data.get("schema") != PUBLICATION_SCHEMA:
@@ -444,16 +457,13 @@ def load_publication_dates(path=PUBLICATION_DATES) -> dict:
     for row in data.get("published") or []:
         stamp = row.get("first_deploy_utc") or ""
         if (not _DEPLOY_STAMP.fullmatch(stamp)
-                or row.get("published_on") != stamp[:10]
+                or row.get("published_on") != publication_day(stamp)
                 or not re.fullmatch(r"[0-9a-f]{40}", row.get("first_deploy_commit") or "")):
-            problems.append("%s: a publication date must be the UTC day of a "
-                            "recorded first deployment" % row.get("slug"))
+            problems.append("%s: a publication date must be the %s date of a "
+                            "recorded first deployment" % (row.get("slug"), PUBLICATION_ZONE))
         if row.get("slug") in dates:
             problems.append("%s is dated twice" % row.get("slug"))
         dates[row.get("slug")] = row.get("published_on")
-    for row in data.get("unstated") or []:
-        if row.get("slug") in dates:
-            problems.append("%s is both dated and undated" % row.get("slug"))
     if problems:
         raise CollectionError(problems)
     return dates

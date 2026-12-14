@@ -1,6 +1,6 @@
 {
   "schema": "ipr-brief-publication-dates/1",
-  "rule": "A Brief's publication date is the calendar date of the gh-pages commit that first added its page to the public site. It is stated only where that date is the same in UTC and in US Eastern time; otherwise no publication date is stated. Approval dates are not publication dates.",
+  "rule": "A Brief's publication date is the America/New_York calendar date of the gh-pages commit that first added its page to the public site. The commit and its exact UTC time are kept as evidence. Approval dates are not publication dates. Entries are added by scripts/record_brief_publication.py after each release is deployed.",
   "published": [
     {
       "issue": 18,
@@ -38,6 +38,20 @@
       "published_on": "2026-11-01"
     },
     {
+      "issue": 23,
+      "slug": "china-western-pacific-deployment-coordination-2026",
+      "first_deploy_commit": "a0d1a99d5ef5382a888bb78da1369fc3b39f75e2",
+      "first_deploy_utc": "2026-11-08T00:25:57Z",
+      "published_on": "2026-11-07"
+    },
+    {
+      "issue": 24,
+      "slug": "singapore-indonesia-first-joint-fighter-patrol",
+      "first_deploy_commit": "8ad280f4775f59ee961616df753a89ab51fb8488",
+      "first_deploy_utc": "2026-11-08T03:19:44Z",
+      "published_on": "2026-11-07"
+    },
+    {
       "issue": 25,
       "slug": "four-country-coordination-center-philippines-2026",
       "first_deploy_commit": "80c34b1dd3bf89d06f78e60b2b0a084b138d1eed",
@@ -71,22 +85,6 @@
       "first_deploy_commit": "fef524ca3292b07413e429b1a541f18eb0238486",
       "first_deploy_utc": "2026-12-14T17:27:55Z",
       "published_on": "2026-12-14"
-    }
-  ],
-  "unstated": [
-    {
-      "issue": 23,
-      "slug": "china-western-pacific-deployment-coordination-2026",
-      "first_deploy_commit": "a0d1a99d5ef5382a888bb78da1369fc3b39f75e2",
-      "first_deploy_utc": "2026-11-08T00:25:57Z",
-      "reason": "The first deployment falls on 2026-11-07 in US Eastern time and 2026-11-08 in UTC."
-    },
-    {
-      "issue": 24,
-      "slug": "singapore-indonesia-first-joint-fighter-patrol",
-      "first_deploy_commit": "8ad280f4775f59ee961616df753a89ab51fb8488",
-      "first_deploy_utc": "2026-11-08T03:19:44Z",
-      "reason": "The first deployment falls on 2026-11-07 in US Eastern time and 2026-11-08 in UTC."
     }
   ]
 }

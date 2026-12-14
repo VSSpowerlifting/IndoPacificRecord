@@ -40,16 +40,19 @@ and the Archive keep their reporting-period chronology (owner ruling
 
 **Publication dates.** A catalogue card and the Analysis lead show
 "Published" first, then the reporting period ("Covers 6 December 2026 –
-12 December 2026", or "Week ending" for an earlier issue). Only a verified
-date is called a publication date:
+12 December 2026", or "Week ending" for an earlier issue). Benjamin Yang then
+set the convention: "Use America/New_York as IPR's consistent publication-date
+convention. Preserve the exact UTC deployment timestamps as evidence".
 
-- Briefs: `research/brief_publication_dates.json` takes the date of the
-  gh-pages commit that first added each page, and states it only where that
-  day is the same in UTC and US Eastern time. Approval is not publication:
+- Briefs: `research/brief_publication_dates.json` holds the America/New_York
+  date of the gh-pages commit that first added each live page, with that
+  commit and its UTC time. Nos. 23 and 24 first deployed on the evening of
+  7 November Eastern time (8 November UTC) and show 7 November.
+  `scripts/record_brief_publication.py` derives the whole record from gh-pages
+  history and adds each new release after deployment
+  (`docs/ARCHITECTURE_AND_PUBLISHING.md` §7). Approval is not publication:
   Nos. 19 and 20 were approved on 18 and 25 October and first deployed just
-  after midnight on 19 and 26 October. Nos. 23 and 24 were first deployed on
-  the evening of 7 November in Eastern time, 8 November in UTC, so they show
-  their reporting period alone.
+  after midnight on 19 and 26 October.
 - Earlier issues: the `published_date` their own sidecar records, which is
   Nos. 1 and 2 only.
 
