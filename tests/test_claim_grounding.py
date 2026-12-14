@@ -1225,6 +1225,88 @@ class ReusedSentenceChecksAreCalled(unittest.TestCase):
             cg.claims_quality(sg_record(), rd)
 
 
+class WordingAndRelationClosure(unittest.TestCase):
+    """13 December 2026 retained-reading audit: four unsupported variants
+    passed every span, number, date, name and status check because the
+    sentence's own words were never read against the passage. Each pattern
+    below is reproduced on invented text. The checks run last, so every
+    earlier hold keeps its code."""
+
+    def discussed(self, sentence="According to MINDEF, the two ministers discussed "
+                                 "regional security."):
+        p = pid_of("discussed regional security")
+        return claim(sentence, "completed", "The two ministers", "discussed regional security", p)
+
+    def test_an_outcome_the_passage_does_not_state_holds(self):
+        # audit: "held frank discussions" -> "secured binding commitments"
+        self.assertEqual(code(agreed("According to MINDEF, the two ministers agreed to "
+                                     "secure binding commitments between their armed "
+                                     "forces.")), cg.WORDING_UNSUPPORTED)
+
+    def test_a_topic_the_passage_does_not_name_holds(self):
+        # audit: "biotechnology" -> "agricultural subsidies"
+        self.assertIsNone(code(self.discussed()))
+        self.assertEqual(code(self.discussed("According to MINDEF, the two ministers "
+                                             "discussed agricultural subsidies.")),
+                         cg.WORDING_UNSUPPORTED)
+
+    def test_an_added_scope_or_quantity_word_holds(self):
+        # audit: "both armies" -> "the Singapore Army alone"
+        for word in ("alone", "only", "all", "both", "several", "sole", "jointly"):
+            with self.subTest(word=word):
+                c = deploy("MINDEF announced 2,000 personnel of the Fixture Navy %s will "
+                           "deploy for Exercise Sample Tide from 10 to 14 November 2026."
+                           % word)
+                self.assertEqual(code(c), cg.WORDING_UNSUPPORTED)
+
+    def test_a_counterparty_swapped_in_as_subject_holds(self):
+        # audit: "the USCC delegation is meeting with the U.S. Embassy" ->
+        # "the U.S. Embassy is meeting with the USCC delegation"
+        self.assertIsNone(code(hosted()))
+        self.assertEqual(code(hosted("MINDEF said Mr Sample Visitor, the Examplestan "
+                                     "Defence Minister, hosted Dr Fixture Host.")),
+                         cg.RELATION_UNSUPPORTED)
+
+    def test_only_plurals_fold(self):
+        # A plural of a passage word is the same word; another inflection is not.
+        self.assertIsNone(code(agreed("According to MINDEF, the two ministers agreed to "
+                                      "deepen cooperation between their armed force.")))
+        self.assertEqual(code(agreed("According to MINDEF, the two ministers agreed to "
+                                     "deepen cooperative ties between their armed forces.")),
+                         cg.WORDING_UNSUPPORTED)
+
+    def test_a_label_inside_a_name_is_no_free_word(self):
+        # Only whole label or publisher strings are attribution; the
+        # publisher's words ("Defence", "Ministry") are not free elsewhere.
+        self.assertEqual(code(self.discussed("According to MINDEF, the two ministers "
+                                             "discussed defence ministry security.")),
+                         cg.WORDING_UNSUPPORTED)
+
+    def test_legitimate_restatements_still_pass(self):
+        for c in (hosted(), agreed(), deploy(), returned(), self.discussed(),
+                  # an appositive name the passage puts between actor and verb
+                  dict(returned(), actor=span("The Examplestan delegation’s chief",
+                                              pid_of("has returned")))):
+            with self.subTest(sentence=c["sentence"]):
+                self.assertIsNone(code(c))
+
+    def test_earlier_codes_are_unchanged(self):
+        # The closure runs last: a wrong number still holds on the number
+        # check, a wrong month on the date check, a negation on status.
+        self.assertEqual(code(deploy(quantity="2,000 personnel", sentence=(
+            "MINDEF announced 3,000 personnel of the Fixture Navy will deploy for "
+            "Exercise Sample Tide from 10 to 14 November 2026."))),
+            "daily_quantity_or_date_unsupported")
+        self.assertEqual(code(agreed("According to MINDEF, the two ministers never agreed "
+                                     "to deepen cooperation between their armed forces.")),
+                         "daily_claim_status_unsupported")
+
+    def test_the_new_codes_are_fixed_hold_codes(self):
+        self.assertIn(cg.WORDING_UNSUPPORTED, cg.CLAIM_HOLD_CODES)
+        self.assertIn(cg.RELATION_UNSUPPORTED, cg.CLAIM_HOLD_CODES)
+        self.assertEqual(cg.QUALITY_VERSION, "ipr-claims-v3")
+
+
 class Selection(unittest.TestCase):
     def test_lede_then_a_complementary_second_claim(self):
         bad = hosted(hosted()["sentence"].replace("Sample Visitor", "Other Visitor"))

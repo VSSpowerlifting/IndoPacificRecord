@@ -357,7 +357,8 @@ class UsccV4ReturnsShapeStillHolds(unittest.TestCase):
 
     def good(self):
         p = pid("The delegation met", self.BODY)
-        return claim("The USCC said the delegation met several fixture officials while in Sample City.",
+        # No "several": a quantity the passage does not give holds (13 Dec 2026).
+        return claim("The USCC said the delegation met fixture officials while in Sample City.",
                      "completed", "The delegation", "met fixture officials", p,
                      place=[span("Sample City", p)])
 

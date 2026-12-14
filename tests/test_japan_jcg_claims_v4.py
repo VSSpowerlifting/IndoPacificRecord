@@ -70,7 +70,10 @@ def dispatched(sentence="The JCG said two JCG officers were dispatched to Fixtur
 
 
 def drills(sentence="According to the JCG, SCG instructors observed 3 boarding drills "
-                    "alongside U.S. coast guard officers."):
+                    "involving U.S. coast guard officers."):
+    # Was "alongside" (the passage says "with"), which asserted a joint
+    # observation the passage does not state; the 13 Dec 2026 wording
+    # closure holds it. A linker keeps the passage's relation.
     p = P_DRILLS
     return claim(sentence, "completed", "SCG instructors", "SCG instructors observed", p,
                  participants=[span("U.S. coast guard officers", p)],
@@ -281,7 +284,7 @@ class Processing(unittest.TestCase):
                                                    "During the MJCG training")
         p = pid("observed 3 boarding drills", body)
         c1 = claim("According to the MJCG, SCG instructors observed 3 boarding drills "
-                   "alongside U.S. coast guard officers.", "completed", "SCG instructors",
+                   "involving U.S. coast guard officers.", "completed", "SCG instructors",
                    "SCG instructors observed", p,
                    participants=[span("U.S. coast guard officers", p)],
                    quantities=[span("3 boarding drills", p)])
@@ -292,12 +295,16 @@ class Processing(unittest.TestCase):
                    date=span("Monday, September 14, 2026", q),
                    place=[span("Fixture Port", q)], quantities=[span("two MJCG officers", q)])
         rec = queue_record(FAMILY, body=body)
-        self.assertIsNone(code(c1, rec))
-        self.assertIsNone(code(c2, rec))
+        # Since the 13 December 2026 wording closure, a non-word label is no
+        # attribution opener, so "According" and "said" are words the passage
+        # lacks: each claim already holds in verification, before the output
+        # check (which stays as a second barrier).
+        self.assertEqual(code(c1, rec), cg.WORDING_UNSUPPORTED)
+        self.assertEqual(code(c2, rec), cg.WORDING_UNSUPPORTED)
         state = run({}, model(v4_reading([c1, c2])), family=FAMILY, records=[rec])
         entry = state[FAMILY + ":synthetic-1"]
         self.assertEqual(entry["status"], "retriable")
-        self.assertEqual(entry["quality_hold"], "daily_japan_jcg_flag_or_attribution_held")
+        self.assertEqual(entry["quality_hold"], "daily_insufficient_passing_claims")
         self.assertNotIn("output", entry)
 
     def test_attempts_are_never_reset_by_the_version_switch(self):

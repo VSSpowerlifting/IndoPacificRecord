@@ -169,8 +169,11 @@ class UsccOutputCheckBeforeSigning(unittest.TestCase):
             claim(opener + " said its delegation visited Sample City from 3 to 5 November "
                   "2026.", "completed", "delegation", "visited Sample City", p1,
                   date=span("from 3 to 5 Nov 2026", p1)),
-            claim("According to " + opener[0].lower() + opener[1:] + ", a public hearing on "
-                  "fixture supply chains will be held on 12 December 2026.", "planned",
+            # Active voice from the passage: the wording closure reads "held"
+            # as a word the passage lacks ("will hold"), a known false hold.
+            claim("According to " + opener[0].lower() + opener[1:] + ", the Review Commission "
+                  "will hold a public hearing on 12 December 2026 on fixture supply chains.",
+                  "planned",
                   "Review Commission", "will hold a public hearing", p2,
                   date=span("12 Dec 2026", p2)),
         ]
