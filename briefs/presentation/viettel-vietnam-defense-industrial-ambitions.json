@@ -1,0 +1,44 @@
+{
+  "version": "brief-presentation-v1",
+  "article": "viettel-vietnam-defense-industrial-ambitions",
+  "manuscript_fingerprint": "769350fdfa093b759ae1efd48c97319b8643dd39ed6057e1b405f1f9ffed104a",
+  "status": "approved",
+  "sections": [
+    {
+      "id": "reading-section-1",
+      "start": 1,
+      "end": 2,
+      "heading": "Introduction"
+    },
+    {
+      "id": "reading-section-2",
+      "start": 3,
+      "end": 6,
+      "heading": "From telecommunications to industrial development"
+    },
+    {
+      "id": "reading-section-3",
+      "start": 7,
+      "end": 8,
+      "heading": "Finding customers beyond Vietnam"
+    },
+    {
+      "id": "reading-section-4",
+      "start": 9,
+      "end": 13,
+      "heading": "What it means to become an aerospace supplier"
+    }
+  ],
+  "approval": {
+    "reviewed_by": "Benjamin Yang",
+    "reviewed_on": "2026-12-14",
+    "reference": "Benjamin Yang's 14 December 2026 approval in the Brief No. 28 release session of the presentation items in the review request §5-§6 (D4, D5): the four section headings including 'Introduction', the DVIDS 8812914 context cover with its caption, credit and notice, no pulled excerpts or figures, the byline Peter Nguyen with 'Editing' and 'Research and analysis' credits for Benjamin Yang (the flagged credit deviation), in his words: 'Peter has concurred, all required human attestations have been supplied, and I authorize publication. I approve the cover, source-handling approach, presentation, authorship, and contributor credits.' Approved on the basis of the review packet and its 1280 px and 375 px screenshots of the private render, not a separate page inspection. Rebound the same day to editorial fingerprint 769350fd after the reporting period became 7-13 December; sections unchanged.",
+    "fingerprint": "7d070b1207c7f5a65328922752c7f0e31b0b2d18a47d4fcbba0d86bf0d23a386",
+    "checks": {
+      "excerpts": true,
+      "headings": true,
+      "media": true,
+      "rendered_page": true
+    }
+  }
+}
