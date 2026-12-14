@@ -6,10 +6,12 @@ review, policy ruling, presentation approval, cover authorization, or
 publication approval is recorded. Peter Nguyen has not recorded concurrence
 with any edit.
 
-This one request covers every decision the release needs. §7 gives the reply
-that completes the gate. Under Option A in §3, the human review and approval
-can be **recorded no earlier than Saturday 19 December 2026**. The contract
-requires them to fall on or after the last day of the reporting week.
+This one request covers every decision the release needs. Under Option A in
+§3, the contract dates three of them to **Saturday 19 December 2026 or
+later**, the last day of the reporting week: the source-handling policy
+ruling, the human editorial review, and the publication approval. A ruling
+given earlier could not be recorded truthfully. The other decisions can be
+given now. §7 splits the reply accordingly.
 
 ## Exact candidate
 
@@ -63,12 +65,17 @@ source. In summary:
   capability came from); the three sentences in P11 on reaching Boeing and
   Airbus through UAC.
 
-**Decision D1, Peter's concurrence.** The brief for this release does not
-allow his concurrence to be assumed. Choose one:
-(a) send him the fidelity map and wait for his agreement; or
-(b) publish on your authority as editor, recording that Peter has not yet
-reviewed the edits. Ask him specifically about P6: if he had an amendment to
+**Decision D1, Peter's concurrence (recommended: send it to him now).**
+The brief for this release does not allow his concurrence to be assumed.
+Send Peter [FIDELITY_MAP.md](FIDELITY_MAP.md) and the frozen manuscript, and
+record his reply. Ask him specifically about P6: if he had an amendment to
 the law in mind when he wrote "originally", he should supply the source.
+
+The only alternative is to publish without his agreement. That would put
+editor-written analysis, including all of P10, under his byline before he has
+seen it, and the `authorship` check in the editorial review could not
+honestly be ticked. It is not recommended. If he disagrees with any change,
+the change is reverted or revised, and the Brief is re-frozen.
 
 ## 2. Pages to read, with the exact sentences that cite them
 
@@ -249,38 +256,52 @@ Approve or amend:
   (P3–P6), "Finding customers beyond Vietnam" (P7–P8), and "What it means to
   become an aerospace supplier" (P9–P13).
 - No pulled excerpts, evidence panels, or figures.
-- The byline and credits in the candidate table.
+- The byline and credits in the candidate table. **Credit deviation to
+  approve:** you designated "research and editing". The contract allows only
+  two credit roles, "Editing" and "Research and analysis", so the candidate
+  credits you with both. The alternative is "Editing" alone. Changing the
+  credits changes the editorial fingerprint.
 - The cover in §5.
 - The LinkedIn companion text. Posting it needs a separate authorization.
 
-## 7. Reply that completes the gate (on or after 19 December under Option A)
+## 7. Replies that complete the gate
 
-> D1: ‹Peter Nguyen concurred on ‹date› / I publish on my authority as editor;
-> Peter has not yet reviewed the edits›.
+**Now (any date):**
+
+> D1: Send the fidelity map to Peter [or: Peter concurred on ‹date›].
+> D4: I authorize the DVIDS 8812914 cover with the caption and credit in §5
+> [or ‹alternative›].
+> D5: I approve the presentation in §6 (presentation fingerprint 3c1f9af7…),
+> including the credits as shown [or ‹"Editing" only›].
+
+**On or after 19 December (Option A):**
+
+> Peter's concurrence: ‹received on ‹date›, with no changes / with these
+> changes: ‹list››.
 > Editorial review: I, Benjamin Yang, personally read the pages in §2
 > (s1–s13) on ‹date› and reviewed the rendered page. All seven checks hold
 > for editorial fingerprint d51c3b5c…: original_language (s1, s6, s9, s10
 > Vietnamese), claim_support, chronology (Option A; nothing published
 > 14–19 December changes the Brief), limited_source_use, authorship (Peter
-> Nguyen; editing and research and analysis, Benjamin Yang),
+> Nguyen, who concurred in the edits; editing and research and analysis,
+> Benjamin Yang),
 > manuscript_fidelity (the fidelity map), and rendered_review. Corrections:
 > none [or ‹list›].
 > D2 and D3: I rule ‹Option A› and the source handling in §4.
-> D4: I authorize the DVIDS 8812914 cover with the caption and credit in §5
-> [or ‹alternative›].
-> D5: I approve the presentation in §6 (presentation fingerprint 3c1f9af7…).
 > Publication: I approve publication of this version.
 
-Any correction changes the fingerprints. I would then re-freeze, re-render,
-and send you the new values to confirm.
+Any correction, whether from Peter or from you, changes the fingerprints. I
+would then re-freeze, re-render, and send you the new values to confirm
+before anything is recorded.
 
-When that reply arrives, I will:
+When the second reply arrives, I will:
 
 1. Record the attestations and the presentation approval.
 2. Run `author_brief.py approve`, which assigns the next number.
 3. Add the catalogue surface and the catalogue admission record.
 4. Run the production render and the validator, and inspect the full diff.
-5. Open the PR, wait for exact-head CI, and merge through
+5. Open the PR from `claude/brief-28-viettel` (pushed now for review; no PR
+   yet, as with No. 27). Then wait for exact-head CI, and merge through
    `merge_when_green.py` pinned to the reviewed head.
 6. Dispatch `deploy_output_only.yml`. Then read back over HTTPS the live
    article, Analysis, home, `/briefs/feed.xml`, and the sitemap.
@@ -317,5 +338,13 @@ I will not post the LinkedIn companion.
   5. The cover builder relabelled the recorded Pillow version on four
      existing covers whose bytes were unchanged. The original records were
      restored.
-- **Resources:** one integrating session with advisor reviews; no paid
-  model or writer runs; no collector, database, or `output/` change.
+- **Resources:**
+  - one integrating session with advisor reviews;
+  - five general-purpose subagent runs: three for source verification and
+    two for the cover-rights investigation;
+  - Firecrawl, a paid service: three searches and one scrape, until the
+    account's credits ran out;
+  - no paid model-writer runs, and no collector, database, or `output/`
+    change.
+- **Exact-version check:** a fresh render of the committed tree reproduces
+  the reviewed HTML byte for byte (SHA-256 `c3003d9c…`).
