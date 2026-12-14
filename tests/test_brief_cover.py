@@ -148,7 +148,7 @@ class CommittedCoverTests(unittest.TestCase):
                                       'liaoning-j15-20220506-cover',
                                       'patkor-indopura-context-2025',
                                       'dvids-9009505', 'dvids-8834151',
-                                      'dvids-8326462'})
+                                      'dvids-8326462', 'dvids-8812914'})
         self.assertIsNotNone(bcv.brief_cover('what-is-being-built-in-laos', ROOT))
         self.assertIsNotNone(bcv.brief_cover(SLUG, ROOT))
 

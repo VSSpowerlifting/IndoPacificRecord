@@ -1,0 +1,49 @@
+{
+  "source_page": "https://www.dvidshub.net/image/8812914/usindopacom-commander-attends-vietnam-defence-expo-2024",
+  "license": "Public domain",
+  "license_url": "https://www.dvidshub.net/about/copyright",
+  "license_basis": "DVIDS publication marks the image public domain. Used for news/editorial context with credit and the non-endorsement notice. Retained bytes are the openly linked DVIDS preview JPEG.",
+  "creator": "Mass Communication Specialist 1st Class John Bellino, U.S. Navy",
+  "creator_note": "Page byline reads 'Petty Officer 1st Class John Bellino'; caption credit reads 'U.S. Navy photo by Mass Communication Specialist 1st Class John Bellino'.",
+  "dvids_image_id": "8812914",
+  "dod_id": "241219-N-PC065-2007",
+  "source_title": "USINDOPACOM commander attends Vietnam Defence Expo 2024 [Image 4 of 23]",
+  "source_title_note": "The page's public-domain box calls it '[Image 23 of 23]'; the page title says 'Image 4 of 23'.",
+  "source_unit": "U.S. Pacific Command (DVIDS unit label)",
+  "date_taken": "2024-12-19",
+  "date_posted": "2024-12-20 19:14",
+  "location": "Hanoi, Vietnam",
+  "source_credit_line": "(U.S. Navy photo by Mass Communication Specialist 1st Class John Bellino)",
+  "page_resolution": "5833x3881",
+  "retrieval": {
+    "url": "https://d1ldvf68ux039x.cloudfront.net/thumbs/photos/2412/8812914/2000w_q95.jpg",
+    "status": 200,
+    "bytes": 747271,
+    "etag": "\"4314829226abecd01f94db98192afaae\"",
+    "last_modified": "Fri, 10 Jan 2025 14:31:48 GMT",
+    "retrieved_at": "2026-12-14T06:36:12+00:00",
+    "user_agent": "Indo-Pacific-Record/1.0 (manual source review; https://indopacificrecord.org)"
+  },
+  "retained_sha256": "108d007a999e15d86c38c932df300c60d7221e416ce0eb9c2d4cedb30fb532e8",
+  "dimensions": [
+    2000,
+    1331
+  ],
+  "caption": "The entrance to Vietnam Defence Expo 2024 in Hanoi, December 19, 2024. Context image; it does not depict the December 2026 exhibition or any Viettel product.",
+  "notice": "The appearance of U.S. Department of War (DoW) visual information does not imply or constitute DoW endorsement.",
+  "notice_note": "Current wording on https://www.dvidshub.net/about/copyright as recorded in core.source_terms.REQUIRED_NOTICES (same treatment as the No. 27 cover).",
+  "depicts": "context",
+  "depicts_note": "Vietnam Defence Expo 2024 entrance banner, flower bed and international flag line, Hanoi apartment blocks behind; a few small uniformed figures. No Viettel product or booth visible. Banner reads 2024. (Gia Lam venue is inference; page states only Hanoi.)",
+  "surfaces": [
+    "article"
+  ],
+  "alternatives_considered": [
+    {
+      "source_page": "https://commons.wikimedia.org/wiki/File:VTUAV-MALE.jpg",
+      "license": "CC BY 4.0 (uploader's own-work claim)",
+      "reason_not_recommended": "More relevant subject (a Viettel UAV), but a pseudonymous own-work upload two days old at retrieval; authorship and licence cannot be independently verified. Receipt retained in the session scratchpad only."
+    }
+  ],
+  "owner_authorization": "PENDING. Not yet authorized. Requested in docs/evidence/brief-no28-review-2026-12-14/REVIEW_REQUEST.md.",
+  "surfaces_note": "Unnumbered draft candidate: article surface only (tests/test_brief_photography.py). The catalogue surface and the catalogue admission record are added only at approval and numbering, as for No. 27."
+}
