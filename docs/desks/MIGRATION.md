@@ -158,9 +158,10 @@ square". The 24 November Kemhan Kendari meeting is unresolved. The panel
 voted 2 to 1 against materiality, but the dissent came from the status
 lens. The summary says Kemhan and TNI "are working to formulate" a land-use
 plan; the page only hopes ("diharapkan") that coordination will produce one.
-That is a status overstatement: a hope stated as ongoing work. A published
-correction is a founder decision. The panel's proposed wording is in the 14
-December delivery report. Two drifts recur: crediting the publisher rather
+That is a status overstatement: a hope stated as ongoing work. The founder
+approved a correction the same day (DECISION_LOG, 14 December). The Record
+now shows the corrected explanation and a dated notice. The correction is
+pinned in `config/record_corrections.json`. Two drifts recur: crediting the publisher rather
 than the speaker of a published speech, and hardening an Indonesian hope
 into ongoing action. Each is a candidate for a reviewed prompt revision,
 not for this verifier.
