@@ -1,12 +1,16 @@
 # DECISION_LOG — Indo-Pacific Record
 
-## 2026-12-14 — Owner: compact Brief photo captions; issue-number navigation
+## 2026-12-14 — Owner: compact Brief photo captions; issue-number navigation and catalogue
 
 Benjamin Yang directed, on 14 December 2026, a permanent simplification of
 Brief cover captions and attribution across the Briefs collection (#1224),
-preserving "required image credits, rights notices, and factual context", and:
-"Make Previous Brief and Next Brief navigation follow issue numbering. Retain
-reporting-date chronology in the catalogue."
+preserving "required image credits, rights notices, and factual context", and
+navigation by issue number. A later instruction the same day, before #1224
+merged, replaced "Retain reporting-date chronology in the catalogue" with:
+"sort the All Briefs catalogue by descending published issue number. No. 29
+should appear above No. 28. Display publication dates as the primary dates,
+where verified, while retaining reporting periods separately. Preserve the
+Archive's independent research chronology."
 
 **Captions.** One macro, `compact_caption` in
 `site/preview/templates/_catalogue_credit.html`, serves opened Brief covers,
@@ -21,12 +25,36 @@ smaller type. No media, manifest, admission, receipt, rights determination or
 approved sidecar changed. Standing rule: `docs/DESIGN_SYSTEM.md`.
 
 **Navigation.** `core.brief_collection.adjacent_items` and
-`brief_after_issue` now link the next lower and next higher issue number
-(an unnumbered item keeps its collection-order neighbours). The Analysis
-catalogue, Archive and feed keep reporting-period order (owner ruling
-2026-09-30), and Latest Brief stays the item published last. Only Nos. 27-29
-change: No. 28 now leads to No. 29, which has no Next Brief. This supersedes
-the No. 29 release's chronological navigation (the entry below).
+`brief_after_issue` now link the next lower and next higher published issue
+number (an unnumbered item keeps its collection-order neighbours). Numbers
+absent from the published collection are skipped, so No. 14 still leads to
+No. 18. Only Nos. 27-29 change: No. 28 now leads to No. 29, which has no Next
+Brief. This supersedes the No. 29 release's chronological navigation (the
+entry below).
+
+**Catalogue.** `core.brief_collection.catalogue_rows` orders the Analysis
+catalogue: a private review candidate first, then the highest issue number
+down. Only the catalogue takes that order. `collection.rows`, `briefs/feed.xml`
+and the Archive keep their reporting-period chronology (owner ruling
+2026-09-30), and Latest Brief stays the item published last.
+
+**Publication dates.** A catalogue card and the Analysis lead show
+"Published" first, then the reporting period ("Covers 6 December 2026 –
+12 December 2026", or "Week ending" for an earlier issue). Only a verified
+date is called a publication date:
+
+- Briefs: `research/brief_publication_dates.json` takes the date of the
+  gh-pages commit that first added each page, and states it only where that
+  day is the same in UTC and US Eastern time. Approval is not publication:
+  Nos. 19 and 20 were approved on 18 and 25 October and first deployed just
+  after midnight on 19 and 26 October. Nos. 23 and 24 were first deployed on
+  the evening of 7 November in Eastern time, 8 November in UTC, so they show
+  their reporting period alone.
+- Earlier issues: the `published_date` their own sidecar records, which is
+  Nos. 1 and 2 only.
+
+No sidecar changed. The feed's `<published>` stamps (approval dates) and the
+Archive's dates are unchanged.
 
 ## 2026-12-14 — Owner: Brief No. 29 credits, cover and Latest Brief designation
 

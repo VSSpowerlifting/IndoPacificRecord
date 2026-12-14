@@ -143,7 +143,7 @@ from core.brief_collection import (                                  # noqa: E40
     FEED_ROUTE as BRIEFS_FEED_ROUTE, MEDIA_DIRNAME as BRIEFS_MEDIA,
     ROUTE_DIR as BRIEFS_ROUTE_DIR, brief_citation, brief_veil, brief_view,
     build_briefs_feed, load_collection, Collection, brief_entry, order_rows, linked_prose,
-    adjacent_items)
+    adjacent_items, catalogue_rows, load_publication_dates)
 from core.article_media import native_article_media                  # noqa: E402
 from core.brief_photography import article_cover                    # noqa: E402
 from core.brief_social_card import (                             # noqa: E402
@@ -1102,6 +1102,37 @@ def _dict_row(cursor, row):
 #: so linking it through the predecessor's domain would send a reader out to a
 #: redirect and back for a page sitting in the same tree.
 LIVE_BASE = SITE_ORIGIN
+
+
+def catalogue_date_view(repo_root: Path, collection) -> dict:
+    """
+    The dates the All Briefs catalogue shows for each row, by slug.
+
+    `published_on` holds only verified publication dates: a Brief's from
+    `research/brief_publication_dates.json`, an earlier issue's from the
+    `published_date` its own sidecar records. Nothing falls back to an
+    approval date or a week ending. `reporting_start` is a Brief's
+    `week_start`; an earlier issue states only the week it ends.
+    """
+    record = load_publication_dates()
+    published_on, reporting_start = {}, {}
+    for row in collection.rows:
+        slug = row["entry"]["slug"]
+        if row["kind"] == "brief":
+            sidecar = collection.sidecars.get(slug) or {}
+            if sidecar.get("week_start"):
+                reporting_start[slug] = sidecar["week_start"]
+            if slug in record and not row["entry"].get("is_review"):
+                published_on[slug] = record[slug]
+            continue
+        path = repo_root / "output" / "the-pla-watch" / "posts" / (slug + ".json")
+        try:
+            stated = json.loads(path.read_text(encoding="utf-8")).get("published_date")
+        except (OSError, ValueError):
+            stated = None
+        if isinstance(stated, str) and re.fullmatch(r"\d{4}-\d\d-\d\d", stated):
+            published_on[slug] = stated
+    return {"published_on": published_on, "reporting_start": reporting_start}
 
 
 def load_editions(repo_root: Path):
@@ -3105,6 +3136,7 @@ def build(out_dir: Path, title: str, db_path: Path,
         row["entry"]["slug"]: resolve_catalogue_media(
             row, catalogue_admissions, repo_root=REPO_ROOT)
         for row in collection.rows}
+    catalogue_dates = catalogue_date_view(REPO_ROOT, collection)
 
     # Corpus Guide figures. Derived once, from the same loaded corpus the pages
     # render, so the guide cannot describe a different snapshot than the one
@@ -3157,6 +3189,9 @@ def build(out_dir: Path, title: str, db_path: Path,
         "focus": focus,
         "review_mode": bool(review_brief or review_timeline or review_presentation or review_dossier),
         "catalogue_media": catalogue_media,
+        "catalogue": catalogue_rows(collection.rows),
+        "published_on": catalogue_dates["published_on"],
+        "reporting_start": catalogue_dates["reporting_start"],
         "has_dossiers": any(not d["is_review"] for d in dossiers),
         "dossiers": dossiers,
         "dossier_records": dossier_records,

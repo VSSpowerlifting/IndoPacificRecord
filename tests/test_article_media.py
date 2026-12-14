@@ -676,15 +676,30 @@ class CollectionNeighbourTests(unittest.TestCase):
             self.assertEqual((adj["previous"] or {}).get("number"), lower[-1] if lower else None)
             self.assertEqual((adj["next"] or {}).get("number"), higher[0] if higher else None)
 
-    def test_catalogue_keeps_reporting_period_order(self):
-        # Navigation follows numbers; the collection itself stays chronological.
-        rows = self.collection.rows
-        slugs = [r["entry"]["slug"] for r in rows]
+    def test_catalogue_runs_by_issue_number_and_collection_keeps_chronology(self):
+        # The All Briefs catalogue runs by issue number (founder decision,
+        # 14 December 2026). `collection.rows`, which the feed and the Archive
+        # read, keep their reporting-period order: No. 28 covers a later week
+        # than No. 29, so it still comes first there.
+        slugs = [r["entry"]["slug"] for r in self.collection.rows]
         self.assertLess(slugs.index("viettel-vietnam-defense-industrial-ambitions"),
                         slugs.index("philippines-vietnam-military-logistics-memorandum"))
+        numbers = [r["entry"]["issue"] for r in bc.catalogue_rows(self.collection.rows)]
+        self.assertEqual(numbers, sorted(numbers, reverse=True))
+        self.assertEqual(numbers[:2], [29, 28])
+        self.assertEqual(numbers[numbers.index(18) + 1], 14)
+        self.assertEqual(len(numbers), len(self.collection.rows))
         nav = bc.adjacent_items(self.collection, "philippines-vietnam-military-logistics-memorandum")
         self.assertEqual(nav["previous"]["number"], 28)
         self.assertIsNone(nav["next"])
+
+    def test_catalogue_puts_a_review_candidate_first_and_unnumbered_last(self):
+        def row(slug, issue, review=False):
+            return {"entry": {"slug": slug, "issue": issue, "is_review": review},
+                    "kind": "brief"}
+        rows = [row("a", 3), row("u", None), row("b", 5), row("r", None, True)]
+        self.assertEqual([r["entry"]["slug"] for r in bc.catalogue_rows(rows)],
+                         ["r", "b", "a", "u"])
 
     def test_an_unknown_slug_has_no_neighbours(self):
         self.assertEqual(bc.adjacent_items(self.collection, "not-a-brief"),
@@ -696,6 +711,114 @@ class CollectionNeighbourTests(unittest.TestCase):
         self.assertEqual(bc.display_title("Readout: The PLA Watch: x"),
                          "Readout: The PLA Watch: x")
         self.assertEqual(bc.display_title(None), "")
+
+
+class PublicationDateRecordTests(unittest.TestCase):
+    """research/brief_publication_dates.json: the dates the catalogue may call
+    publication dates, from each Brief's first deployment."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.raw = json.loads(bc.PUBLICATION_DATES.read_text(encoding="utf-8"))
+        cls.dates = bc.load_publication_dates()
+        cls.collection = bc.load_collection(gp.load_editions(ROOT), load_registry(),
+                                            briefs_dir=gp.BRIEFS_SOURCE)
+
+    @staticmethod
+    def _days(stamp):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        moment = datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=ZoneInfo("UTC"))
+        return (moment.date().isoformat(),
+                moment.astimezone(ZoneInfo("America/New_York")).date().isoformat())
+
+    def test_every_published_brief_is_accounted_for(self):
+        recorded = ({r["slug"] for r in self.raw["published"]}
+                    | {r["slug"] for r in self.raw["unstated"]})
+        for brief in self.collection.briefs:
+            self.assertIn(brief["slug"], recorded)
+
+    def test_a_stated_date_is_the_same_day_in_utc_and_eastern_time(self):
+        for row in self.raw["published"]:
+            with self.subTest(issue=row["issue"]):
+                self.assertEqual(self._days(row["first_deploy_utc"]),
+                                 (row["published_on"], row["published_on"]))
+
+    def test_an_unstated_date_is_ambiguous_across_time_zones(self):
+        self.assertEqual({r["issue"] for r in self.raw["unstated"]}, {23, 24})
+        for row in self.raw["unstated"]:
+            utc, eastern = self._days(row["first_deploy_utc"])
+            self.assertNotEqual(utc, eastern)
+            self.assertNotIn(row["slug"], self.dates)
+
+    def test_known_dates(self):
+        self.assertEqual(self.dates["philippines-vietnam-military-logistics-memorandum"],
+                         "2026-12-14")
+        self.assertEqual(self.dates["viettel-vietnam-defense-industrial-ambitions"],
+                         "2026-12-14")
+        # First deployed after midnight, a day after approval.
+        self.assertEqual(self.dates["three-days-chinese-flights-six-months-japanese-scrambles"],
+                         "2026-10-19")
+
+    def test_a_date_that_is_not_the_deployment_day_is_refused(self):
+        bad = dict(self.raw, published=[dict(self.raw["published"][0],
+                                             published_on="2026-10-12")])
+        path = Path(tempfile.mkdtemp(prefix="pubdates-")) / "dates.json"
+        path.write_text(json.dumps(bad), encoding="utf-8")
+        with self.assertRaises(bc.CollectionError):
+            bc.load_publication_dates(path)
+
+
+class CatalogueDatePageTests(unittest.TestCase):
+    """The rendered All Briefs catalogue on Analysis."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix="catalogue-dates-"))
+        with contextlib.redirect_stdout(io.StringIO()):
+            gp.build(cls.tmp, gp.PUBLIC_TITLE, gp.TRACKED_DB,
+                     snapshot=gp.snapshot_from_corpus(gp.TRACKED_DB))
+        cls.soup = BeautifulSoup((cls.tmp / "analysis.html").read_text(), "html.parser")
+        cls.cards = {}
+        for card in cls.soup.select("section.briefs-index article.brief-card"):
+            number = card.select_one(".issue-no").get_text(strip=True)
+            cls.cards[number] = card
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def text(self, number):
+        return " ".join(self.cards["No. %d" % number].select_one(
+            ".issue-ledger-meta").get_text(" ", strip=True).split())
+
+    def test_cards_run_from_the_highest_issue_number(self):
+        numbers = [int(c.select_one(".issue-no").get_text(strip=True)[4:])
+                   for c in self.soup.select("section.briefs-index article.brief-card")]
+        self.assertEqual(numbers, sorted(numbers, reverse=True))
+        self.assertEqual(numbers[:2], [29, 28])
+
+    def test_publication_date_leads_and_the_period_is_kept(self):
+        self.assertEqual(self.text(29), "No. 29 Published 14 December 2026 "
+                         "Covers 6 December 2026 – 12 December 2026")
+        self.assertEqual(self.text(28), "No. 28 Published 14 December 2026 "
+                         "Covers 7 December 2026 – 13 December 2026")
+        published = self.cards["No. 29"].select_one(".issue-published time")
+        self.assertEqual(published["datetime"], "2026-12-14")
+
+    def test_no_date_is_called_a_publication_date_without_a_record(self):
+        self.assertNotIn("Published", self.text(23))
+        self.assertIn("Covers 1 November 2026 – 7 November 2026", self.text(23))
+        self.assertNotIn("Published", self.text(5))
+        self.assertIn("Week ending", self.text(5))
+        # An earlier issue's own recorded publication date.
+        self.assertIn("Published 10 May 2026", self.text(1))
+
+    def test_the_lead_states_its_publication_date(self):
+        label = " ".join(self.soup.select_one(".briefs-lead .catalog-label")
+                         .get_text(" ", strip=True).split())
+        self.assertIn("No. 29 · Published 14 December 2026 · Covers 6 December 2026", label)
 
 
 if __name__ == "__main__":

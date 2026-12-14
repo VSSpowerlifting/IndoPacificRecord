@@ -403,6 +403,62 @@ def latest_row(rows):
     return max(rows, key=lambda r: _publication_key(r["entry"]))
 
 
+def catalogue_rows(rows) -> list:
+    """
+    The order of the All Briefs catalogue (founder decision, 14 December
+    2026): a private review candidate first, then the highest issue number
+    down, then any unnumbered item in collection order. Only the catalogue
+    takes this order. `collection.rows`, the feed and the Archive keep their
+    own chronology.
+    """
+    rows = list(rows)
+    place = {id(r): i for i, r in enumerate(rows)}
+
+    def key(row):
+        number = _number(row)
+        return (not row["entry"].get("is_review"), number is None,
+                -(number or 0), place[id(row)])
+    return sorted(rows, key=key)
+
+
+PUBLICATION_DATES = (Path(__file__).resolve().parents[1]
+                     / "research" / "brief_publication_dates.json")
+PUBLICATION_SCHEMA = "ipr-brief-publication-dates/1"
+_DEPLOY_STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
+
+
+def load_publication_dates(path=PUBLICATION_DATES) -> dict:
+    """
+    Each Brief's verified publication date, by slug (founder decision,
+    14 December 2026). The date is the day the Brief's page first reached the
+    public site, taken from the gh-pages commit that added it, and the record
+    states one only where that day is the same in UTC and US Eastern time.
+    An approval date is not a publication date: a Brief the record does not
+    date has no publication date, and a surface shows its reporting period
+    alone.
+    """
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if data.get("schema") != PUBLICATION_SCHEMA:
+        raise CollectionError(["%s: schema must be %s" % (path, PUBLICATION_SCHEMA)])
+    dates, problems = {}, []
+    for row in data.get("published") or []:
+        stamp = row.get("first_deploy_utc") or ""
+        if (not _DEPLOY_STAMP.fullmatch(stamp)
+                or row.get("published_on") != stamp[:10]
+                or not re.fullmatch(r"[0-9a-f]{40}", row.get("first_deploy_commit") or "")):
+            problems.append("%s: a publication date must be the UTC day of a "
+                            "recorded first deployment" % row.get("slug"))
+        if row.get("slug") in dates:
+            problems.append("%s is dated twice" % row.get("slug"))
+        dates[row.get("slug")] = row.get("published_on")
+    for row in data.get("unstated") or []:
+        if row.get("slug") in dates:
+            problems.append("%s is both dated and undated" % row.get("slug"))
+    if problems:
+        raise CollectionError(problems)
+    return dates
+
+
 def _refuse_duplicates(rows) -> None:
     """
     One issue appears once. Combining the two sources must not list an issue

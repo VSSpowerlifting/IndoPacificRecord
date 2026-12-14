@@ -785,7 +785,7 @@ class TestSiteBuild(unittest.TestCase):
         self.assertEqual(catalog.count("<ol "), 1)
         self.assertEqual(catalog.count('class="brief-card"'),
                          len(editions))
-        self.assertIn("Newest reporting window first.",
+        self.assertIn("Highest issue number first.",
                       self.flat(catalog))
 
     def test_the_catalog_is_newest_first_and_keeps_original_editions(self):
