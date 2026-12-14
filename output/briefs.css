@@ -228,7 +228,7 @@
    signal and section navigation; tinted source panels. Typography, credits,
    compact captions, the parallel-text source ledger and issue navigation are
    the current ones. Material art is abstract and never geography or evidence. */
-.brief-page{--brief-object:#e7eeea;--brief-source-paper:#edf0e9;--brief-object-rule:#b4c8c2;--brief-inset:clamp(20px,3vw,36px);background:var(--bg) url('assets/material/chart-paper.png')}
+.brief-page{--brief-object:#e7eeea;--brief-source-paper:#edf0e9;--brief-object-rule:#b4c8c2;--brief-inset:clamp(20px,4vw,56px);--brief-measure:42.5rem;background:var(--bg) url('assets/material/chart-paper.png')}
 
 /* Opening: navy ground, chart soundings at its foot, paper strip below. */
 .brief-hero.band{position:relative;isolation:isolate;background:var(--band) url('assets/material/navy-paper.png');color:var(--band-ink);padding-bottom:64px}
@@ -252,8 +252,12 @@
 .brief-hero.band .brief-cover-frame{background:var(--band-raised)}
 .brief-hero.band .historical-veil{border-color:var(--band-rule)}
 
-/* Reading folio on the textured page. */
-.brief-page .brief-layout{grid-template-columns:minmax(0,44rem) minmax(12rem,17rem);justify-content:center;gap:clamp(32px,6vw,96px);margin-top:0;padding:clamp(40px,4.4vw,56px) 0 4rem;border-top:0}
+/* Reading folio on the textured page. The prose measure is 42.5rem: at the
+   19px reading size Source Serif 4 averages 9px a character, so a line holds
+   about 75 characters, the comfortable limit. The folio's paper margin widens
+   with the viewport, and the gap and contents column stay proportionate, so the
+   pair fills the desktop canvas instead of floating in it. */
+.brief-page .brief-layout{grid-template-columns:minmax(0,calc(var(--brief-measure) + 2 * var(--brief-inset))) minmax(13rem,16rem);justify-content:center;gap:clamp(32px,3.6vw,48px);margin-top:0;padding:clamp(40px,4.4vw,56px) 0 4rem;border-top:0}
 .brief-page .brief-main{padding:0 var(--brief-inset) 40px;background:var(--bg);border:1px solid var(--rule-soft);border-bottom:0}
 .brief-page .brief-main>.brief-structured:first-child,.brief-page .brief-main>.brief-section:first-child{padding-top:clamp(28px,3vw,40px)}
 .brief-page .brief-main :is(.brief-reading-section,.brief-structured>.brief-section)>h2{padding-top:24px;border-top:1px solid var(--rule)}
@@ -267,7 +271,7 @@
 .brief-page .brief-reading-finding blockquote p{margin-bottom:16px}
 .brief-page .brief-reading-finding .brief-excerpt-trace{padding-top:8px;border-top:1px solid var(--brief-object-rule);color:var(--ink-2)}
 .brief-page .brief-reading-finding::before{content:'';position:absolute;inset:0 0 auto auto;width:100px;height:70px;z-index:-1;background:url('assets/material/contours-paper.svg') no-repeat right top/320px auto;opacity:.8;pointer-events:none}
-.brief-page .brief-reading-navigation{padding:12px 20px 20px;border:1px solid var(--brief-object-rule);border-top:2px solid var(--accent);background:var(--brief-object);background-image:linear-gradient(#e7eeeadf,#e7eeeadf),url('assets/material/chart-paper.png')}
+.brief-page .brief-reading-navigation{padding:12px 18px 18px;border:1px solid var(--brief-object-rule);border-top:2px solid var(--accent);background:var(--brief-object);background-image:linear-gradient(#e7eeeadf,#e7eeeadf),url('assets/material/chart-paper.png')}
 .brief-page .brief-reading-navigation>summary{color:var(--accent-ink)}
 .brief-page .brief-toc ol{margin-top:12px;border-top:1px solid var(--brief-object-rule)}
 .brief-page .brief-toc li{border-top:0}

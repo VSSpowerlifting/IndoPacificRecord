@@ -32,6 +32,28 @@ def rule(css, selector):
     return m.group(1)
 
 
+class ReadingLayout(unittest.TestCase):
+    """Founder review, 14 December: the folio was too narrow and floated far
+    from the contents. The measure sets the folio, and the gap stays modest."""
+    css = restored_block("briefs.css")
+
+    def test_the_measure_allows_a_full_reading_line(self):
+        page = rule(self.css, ".brief-page")
+        m = re.search(r"--brief-measure:([\d.]+)rem", page)
+        self.assertIsNotNone(m, "the restored block must set the prose measure")
+        # 19px Source Serif 4 averages about 9px a character: 40-44rem keeps a
+        # line between about 68 and 78 characters.
+        self.assertGreaterEqual(float(m.group(1)), 40)
+        self.assertLessEqual(float(m.group(1)), 44)
+
+    def test_the_folio_follows_the_measure_and_the_gap_stays_modest(self):
+        layout = rule(self.css, ".brief-page .brief-layout")
+        self.assertIn("calc(var(--brief-measure) + 2 * var(--brief-inset))", layout)
+        gap = re.search(r"gap:clamp\([^,]+,[^,]+,(\d+)px\)", layout)
+        self.assertIsNotNone(gap, "the column gap is not a clamp")
+        self.assertLessEqual(int(gap.group(1)), 56)
+
+
 class OpeningsAreNavyBands(unittest.TestCase):
     def test_brief_openings_are_band_sections(self):
         for name in ("brief.html", "historical-brief.html"):
@@ -54,6 +76,13 @@ class CatalogueHead(unittest.TestCase):
         self.assertIn("chart-shelf.svg", wave)
         self.assertIn(f"height:{pad.group(1)}", wave,
                       "the soundings must be no taller than the padding below the text")
+
+    def test_the_heading_spans_the_band_and_the_feature_is_balanced(self):
+        # The head is no longer a two-column grid with the whole feature on one
+        # side; the latest Brief alone splits into copy and photograph.
+        self.assertNotRegex(self.css, r"\.catalog-head\.band>\.wrap\{[^}]*grid-template-columns")
+        lead = rule(self.css, ".catalog-head.band .briefs-lead")
+        self.assertRegex(lead, r"grid-template-columns:minmax\(0,[\d.]*fr\) minmax\(0,[\d.]*fr\)")
 
     def test_the_lead_button_reads_on_navy(self):
         btn = rule(self.css, ".catalog-head.band .btn--primary")

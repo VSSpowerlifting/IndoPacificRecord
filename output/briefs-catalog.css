@@ -137,12 +137,12 @@
 
 /* Restored editorial journal, 14 December 2026 (pending founder review).
    From the 14 October catalogue (PR #570): the head is the navy chart band
-   with soundings at its foot and an ivory shelf curving under it; the title
-   stands beside the latest Brief; the list is a grid of mounted cards. The
+   with soundings at its foot and an ivory shelf curving under it; a compact
+   title row leads into the latest Brief; the list is a grid of mounted cards. The
    credits, compact captions, issue order and dates are the current ones.
    Raised surfaces use a hard under-plate, never a shadow. */
-.page-briefs .catalog-head.band{position:relative;isolation:isolate;overflow:clip;padding:1.2rem 0 clamp(96px,10vw,132px);background:var(--band) url('assets/material/navy-paper.png')}
-.page-briefs .catalog-head.band::before{content:'';position:absolute;inset:auto 0 0;height:clamp(96px,10vw,132px);z-index:-1;background:url('assets/material/chart-shelf.svg') no-repeat center bottom/max(1200px,100%) auto;mask-image:linear-gradient(transparent,black 55%);opacity:.6;pointer-events:none}
+.page-briefs .catalog-head.band{position:relative;isolation:isolate;overflow:clip;padding:1.2rem 0 clamp(72px,7vw,96px);background:var(--band) url('assets/material/navy-paper.png')}
+.page-briefs .catalog-head.band::before{content:'';position:absolute;inset:auto 0 0;height:clamp(72px,7vw,96px);z-index:-1;background:url('assets/material/chart-shelf.svg') no-repeat center bottom/max(1200px,100%) auto;mask-image:linear-gradient(transparent,black 55%);opacity:.6;pointer-events:none}
 .page-briefs .catalog-head.band::after{content:'';position:absolute;inset:auto 0 -1px;height:44px;z-index:0;background:var(--bg) url('assets/material/chart-paper.png');border-radius:75% 0 0 0;pointer-events:none}
 .page-briefs .catalog-head.band>.wrap{position:relative;z-index:1}
 .catalog-head.band .analysis-nav{border-bottom-color:var(--band-rule)}
@@ -159,13 +159,12 @@
 .catalog-head.band .briefs-lead-photo img{background:var(--band-raised)}
 .catalog-head.band .btn--primary{background:var(--focus-band);border-color:var(--focus-band);color:var(--band)}
 .catalog-head.band .btn--primary:hover{background:var(--band-ink);border-color:var(--band-ink);color:var(--band)}
+/* The opening reads top to bottom: a compact full-width publication heading,
+   then the latest Brief as one balanced feature, copy left and photograph right. */
 @media(min-width:901px){
-  .catalog-head.band>.wrap{display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);column-gap:clamp(32px,4.4vw,64px);align-items:start}
-  .catalog-head.band>.wrap>:not(.page-head,.briefs-lead){grid-column:1/-1}
-  [data-surface] .catalog-head.band .page-head.collection-head{display:block;margin:0;padding-top:1rem}
-  [data-surface] .catalog-head.band .collection-head h1{max-width:12ch;margin:0 0 .3em}
-  .catalog-head.band .briefs-lead{grid-template-columns:minmax(0,1fr);gap:1.4rem;padding-top:1rem}
-  .catalog-head.band .briefs-lead h2{font-size:clamp(1.875rem,1.1rem + 1.5vw,2.625rem)}
+  [data-surface] .catalog-head.band .page-head.collection-head{margin-bottom:0;padding-top:.75rem;padding-bottom:1.1rem}
+  .catalog-head.band .briefs-lead{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);align-items:center;padding-top:clamp(24px,2.6vw,36px)}
+  .catalog-head.band .briefs-lead h2{font-size:clamp(2rem,1.2rem + 2vw,3rem)}
 }
 
 /* The list as mounted cards. */

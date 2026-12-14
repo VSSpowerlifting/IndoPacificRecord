@@ -42,9 +42,12 @@ without one gets a plain card. Analysis is a navy coast band with a curved
 upper-left edge and the soundings behind the label. The latest Brief sits in it
 as a raised plane. The newest-records and method shelves keep the chart band.
 
-**Analysis catalogue.** The head is a navy band (`.catalog-head.band`): the
-title and lede on the left and the latest Brief on the right, with its credited
-photograph, caption and turquoise "Read this Brief" button. Soundings fill
+**Analysis catalogue.** The head is a navy band (`.catalog-head.band`) read
+top to bottom: a compact, full-width publication heading (title with the lede
+beside it), then the latest Brief as one balanced feature, with the label,
+headline, description, byline and turquoise "Read this Brief" button on the
+left and the credited photograph with its compact caption on the right. Nothing
+stacks under the introduction, so the band leaves no empty navy. Soundings fill
 only its bottom padding, never behind text, and an ivory shelf curves under it. "All Briefs" is a grid of mounted
 cards with the photograph first: three columns at 1040px and wider, two from
 640px, one below that. A Brief whose cover is not admitted shows no picture.
@@ -52,9 +55,15 @@ Issue order, dates, credits and catalogue-media admission are unchanged.
 
 **Brief pages.** The opening is a navy band (`.brief-hero.band`) with the title
 beside the credited photograph, all text in band colours, and a chart-paper
-strip under the soundings. The article is a folio: a column of at most 44rem
-on paper, with a hairline border and generous top and bottom padding, set on
-chart paper, with the contents in a turquoise-ruled box beside it. Findings and
+strip under the soundings. The article is a folio on paper, with a hairline border
+and generous top and bottom padding, set on chart paper, with the contents in a
+turquoise-ruled box beside it. The prose measure (`--brief-measure`, 42.5rem)
+sets the folio's width: at the 19px reading size Source Serif 4 averages about
+9px a character, so a desktop line holds about 75 characters, the comfortable
+upper limit. The folio's paper margin widens with the viewport, the gap to the
+contents stays at most 48px, and the contents column is 13–16rem, so the pair
+fills the desktop canvas instead of floating in it. Judge the measure by
+rendered characters per line, not by container width. Findings and
 signals are turquoise objects: a tinted plane with a 2px accent rule and a
 contour corner. Publisher references, the citation and evidence sit on tinted
 source-paper panels. At 600px and narrower the folio border and margins drop
