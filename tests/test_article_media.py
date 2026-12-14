@@ -65,6 +65,7 @@ EXPECTED = {
     26: am.PHOTOGRAPH,   # conventional ROKS Ahn Jung-Geun
     27: am.PHOTOGRAPH,   # four-warship column context photograph, DVIDS 8326462
     28: am.PHOTOGRAPH,   # Vietnam Defence Expo 2024 entrance context photograph, DVIDS 8812914
+    29: am.PHOTOGRAPH,   # 2026 Philippines-Viet Nam state visit context photograph, PCO via Commons
 }
 
 #: Han, kana and CJK punctuation: script that needs a declared language.
@@ -517,7 +518,10 @@ class ArticleMediaPagesTests(unittest.TestCase):
         self.assertEqual(next22["href"], self.native_auth[23][0]["slug"] + ".html")
         next23 = self.native_auth[23][2].select_one("nav.brief-issue-nav a[rel=next]")
         self.assertEqual(next23["href"], self.native_auth[24][0]["slug"] + ".html")
-        for previous, current in ((24, 25), (25, 26), (26, 27), (27, 28)):
+        # Issue navigation follows the reporting chronology (owner ruling
+        # 2026-09-30, kept 2026-12-14): No. 29 covers 6-12 December and
+        # No. 28 covers 7-13 December, so the chain runs 27, 29, 28.
+        for previous, current in ((24, 25), (25, 26), (26, 27), (27, 29), (29, 28)):
             next_link = self.native_auth[previous][2].select_one("nav.brief-issue-nav a[rel=next]")
             self.assertEqual(next_link["href"], self.native_auth[current][0]["slug"] + ".html")
             prev_link = self.native_auth[current][2].select_one("nav.brief-issue-nav a[rel=prev]")

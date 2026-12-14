@@ -750,6 +750,33 @@
       "creator_native_lang": "",
       "source_sha256": "5f892ae45c4729dcfeb8b714aa7a2b0d5d59d8260d562bb54bdd823a16111033",
       "served_sha256": "f4c41618323bf19f1f8528db2d0ca7f12956ebcb209cc764225d526e34b5cd50"
+    },
+    {
+      "alt": "Vietnamese Defense Minister General Phan Van Giang and Philippine Defense Secretary Gilberto Teodoro Jr. hold folders of signed documents, standing on either side of Vietnamese President To Lam and Philippine President Ferdinand Marcos Jr., with both countries' flags behind them.",
+      "caption": "Defense ministers Phan Van Giang and Gilberto Teodoro Jr. hold signed documents beside Presidents To Lam and Ferdinand Marcos Jr. in Manila, June 1, 2026. Context image; it shows the June state visit, not the December 9 signing.",
+      "creator": "Presidential Communications Office, Republic of the Philippines",
+      "credit": "Presidential Communications Office, Republic of the Philippines · Public domain · via Wikimedia Commons",
+      "license": "Public domain",
+      "license_url": "https://commons.wikimedia.org/wiki/Template:PD-PhilippinesGov",
+      "source_page": "https://commons.wikimedia.org/wiki/File:2026-06-01_%E2%80%93_Joint_Statement_on_the_Enhanced_Strategic_Partnership_between_the_Republic_of_the_Philippines_and_the_Socialist_Republic_of_Viet_Nam_(02).jpg",
+      "source_label": "Wikimedia Commons",
+      "depicts": "context",
+      "cover_treatment": "gradient",
+      "date_note": "Photographed June 1, 2026, during the state visit; context for the December 9 memorandum.",
+      "issue": 29,
+      "week_ending": "2026-12-12",
+      "status": "admitted",
+      "source_file": "site/assets/editorial/derivatives/pco-ph-vn-2026-06-01-02-1600.jpg",
+      "source_manifest_id": "pco-ph-vn-2026-06-01-02",
+      "focal": "50% 40%",
+      "served": "assets/catalogue/media/no-29-philippines-vietnam-state-visit-2026.jpg",
+      "change_note": "Cropped and resized by IPR; IPR gradient overlaid.",
+      "creator_native": "",
+      "creator_native_lang": "",
+      "source_sha256": "8fec1e5d8cad5101fba0c6104d268ae42949e2553a6d9b243e218d2bda0da937",
+      "served_sha256": "0977d2954a57da84f8ddce81cf448defd54ec9c419172bf129714feca0d45c6a",
+      "width": 720,
+      "height": 480
     }
   ]
 }
