@@ -151,15 +151,19 @@ Live check, 14 December: independent reviewers read each official page
 against the 23 live machine explanations from MINDEF, JCG, NSC, AFP and
 Kemhan. 16 are fully supported. The NSC page refused the fetch (HTTP 403),
 so its summary is unchecked. 6 show wording drift. Two of those were
-contested and went to three-lens panels: neither was judged material. The
-first is the 5 December MINDEF speech: 3 to 0. Its summary credits "MINDEF"
-for President Tharman's words and writes "the parade square of the SAF" for
-"this parade square". The second is the 24 November Kemhan Kendari meeting:
-2 to 1. Its summary turns a hoped-for land-use plan into work "under way".
-No correction is required. Two drifts recur: crediting the publisher rather
+contested and went to three-lens panels. The 5 December MINDEF speech was
+judged not material, 3 to 0. Its summary credits "MINDEF" for President
+Tharman's words and writes "the parade square of the SAF" for "this parade
+square". The 24 November Kemhan Kendari meeting is unresolved. The panel
+voted 2 to 1 against materiality, but the dissent came from the status
+lens. The summary says Kemhan and TNI "are working to formulate" a land-use
+plan; the page only hopes ("diharapkan") that coordination will produce one.
+That is a status overstatement: a hope stated as ongoing work. A published
+correction is a founder decision. The panel's proposed wording is in the 14
+December delivery report. Two drifts recur: crediting the publisher rather
 than the speaker of a published speech, and hardening an Indonesian hope
-("diharapkan") into ongoing action. Each is a candidate for a reviewed
-prompt revision, not for this verifier.
+into ongoing action. Each is a candidate for a reviewed prompt revision,
+not for this verifier.
 
 ## Source-family state — 8 December 2026
 
