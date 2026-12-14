@@ -54,7 +54,7 @@ PR:
   run date, so the first full Daily on this code is the scheduled New York
   11 December run: it alone can demonstrate collection, the Korea stage
   split, `ipr-claims-v3` releases and conflict recovery.
-- Spend, 5–10 December:
+- Spend, 5–10 December (dispatched Dailies through 14 December):
   - Private ledger: $0.05 monthly (DAPA lane), $0 one-time.
   - Baseline: 23 runs, $0.72.
   - VPCP: $0.35 of $10.
@@ -67,8 +67,9 @@ PR:
     | 48504423751 | $2.04 | Baseline: the 10 December run that recorded the date; the scheduled slots failed before any model call |
     | 47707428613 | $0.01 | Incremental: 6 December's scheduled runs had already spent |
     | 48493844343 | $2.06 | Incremental: the failed first 10 December attempt; no usage record, cost from the run log |
+    | 49191738620 | $1.93 | Incremental: dispatched 14 December 01:26 UTC to admit the reviewed MINDEF and USCC recoveries; 13 December already had scheduled spend (ledger row recorded 2026-12-14T01:59) |
 
-  - Incremental total: $2.07 of the $7.00 `extra_unscheduled_runs`, inside the
+  - Incremental total: $4.00 of the $7.00 `extra_unscheduled_runs`, inside the
     $25 monthly aggregate. Nothing was reallocated.
 
 ## 13 December 2026 — metadata Records and retained readings
