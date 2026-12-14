@@ -1477,5 +1477,65 @@
     "built_with": {
       "pillow": "11.3.0"
     }
+  },
+  {
+    "id": "pco-ph-vn-2026-06-01-02",
+    "file": "pco-ph-vn-2026-06-01-02.jpg",
+    "sha256": "ba16f963ad77433f56c2ab653b704496748f9bdb6936b868a322d272c66926ad",
+    "alt": "Vietnamese Defense Minister General Phan Van Giang and Philippine Defense Secretary Gilberto Teodoro Jr. hold folders of signed documents, standing on either side of Vietnamese President To Lam and Philippine President Ferdinand Marcos Jr., with both countries' flags behind them.",
+    "caption": "Defense ministers Phan Van Giang and Gilberto Teodoro Jr. hold signed documents beside Presidents To Lam and Ferdinand Marcos Jr. in Manila, June 1, 2026. Context image; it shows the June state visit, not the December 9 signing.",
+    "creator": "Presidential Communications Office, Republic of the Philippines",
+    "credit": "Presidential Communications Office, Republic of the Philippines · Public domain · via Wikimedia Commons",
+    "license": "Public domain",
+    "license_url": "https://commons.wikimedia.org/wiki/Template:PD-PhilippinesGov",
+    "license_basis": "Work of the Government of the Philippines (RA 8293 §176.1), tagged {{PD-PhilippinesGov}} with PCO authorship on the Commons file page; PCO seal in frame. Not-for-profit editorial context use with credit; PCO page returned 403 and was not read. See docs/evidence/brief-cover-ph-vn-2026-12-14/receipt.json.",
+    "source_page": "https://commons.wikimedia.org/wiki/File:2026-06-01_%E2%80%93_Joint_Statement_on_the_Enhanced_Strategic_Partnership_between_the_Republic_of_the_Philippines_and_the_Socialist_Republic_of_Viet_Nam_(02).jpg",
+    "source_label": "Wikimedia Commons",
+    "original_url": "https://upload.wikimedia.org/wikipedia/commons/e/e7/2026-06-01_%E2%80%93_Joint_Statement_on_the_Enhanced_Strategic_Partnership_between_the_Republic_of_the_Philippines_and_the_Socialist_Republic_of_Viet_Nam_%2802%29.jpg",
+    "retrieval": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/e/e7/2026-06-01_%E2%80%93_Joint_Statement_on_the_Enhanced_Strategic_Partnership_between_the_Republic_of_the_Philippines_and_the_Socialist_Republic_of_Viet_Nam_%2802%29.jpg",
+      "status": 200,
+      "bytes": 486649,
+      "etag": "bff6aa6abca0612a80817a8e0dd44d80",
+      "retrieved_at": "2026-12-14T16:55:52+00:00",
+      "user_agent": "Indo-Pacific-Record/1.0 (manual source review; https://indopacificrecord.org)"
+    },
+    "commons_sha1": "062c45dc8ec2c4b7f752e9632a2c508c9071c599",
+    "date_note": "Photographed June 1, 2026, during the state visit; context for the December 9 memorandum.",
+    "depicts": "context",
+    "cover_treatment": "gradient",
+    "derivative_builder": "scripts/build_brief_cover.py",
+    "match": {
+      "briefs": [
+        "philippines-vietnam-military-logistics-memorandum"
+      ]
+    },
+    "surfaces": [
+      "article",
+      "catalogue"
+    ],
+    "derivatives": [
+      {
+        "file": "derivatives/pco-ph-vn-2026-06-01-02-1600.jpg",
+        "width": 1600,
+        "height": 1200,
+        "sha256": "8fec1e5d8cad5101fba0c6104d268ae42949e2553a6d9b243e218d2bda0da937"
+      },
+      {
+        "file": "derivatives/pco-ph-vn-2026-06-01-02-800.webp",
+        "width": 800,
+        "height": 600,
+        "sha256": "0d9c9af33f41f9d21b0751ae6ee9511d86ea4711693eeb23d1c10ec81bb4a739"
+      },
+      {
+        "file": "derivatives/pco-ph-vn-2026-06-01-02-1600.webp",
+        "width": 1600,
+        "height": 1200,
+        "sha256": "6b8ffae7217f739672ab0e0a6c84c650af8fb6f81f0c6b51b9e5ee7d98f5ec1d"
+      }
+    ],
+    "built_with": {
+      "pillow": "11.3.0"
+    }
   }
 ]
