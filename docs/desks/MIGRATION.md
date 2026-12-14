@@ -106,6 +106,46 @@ of ten deliberately unsupported variants also passed. A passing verifier
 result alone therefore cannot authorize recovery. Recovery requires an
 independent check bound to the exact output.
 
+The four passing variants exposed one gap: no check read the sentence's own
+words against its primary passage. `verify_claim` now ends with two
+deterministic checks under fixed hold codes. With
+`daily_claim_wording_unsupported`, every word outside the attribution must
+occur in the primary passage. The only exemptions are plural and
+verb-inflection folding (-ed, -ing, -ion; never derivations such as
+"secured" for "security"), numbers, months and ordinals (which the date
+checks compare), closed-class words, and three phrase linkers. With
+`daily_claim_relation_unsupported`, a subject word must precede the
+action's first predicate word, or follow it as a passive agent ("reviewed
+by ..."). This is a word-order rule, not a parse. Both checks run last, so
+every earlier hold keeps its code. `ipr-claims-v3` and every prompt text are
+unchanged, so no quality digest moves and no paused item resumes without a
+new failure signature.
+
+All four variants now hold, and the six that already held keep their codes.
+Of the ten distinct stored claims that previously passed, nine still pass.
+The 18 November MINDEF claim now holds, because its "both" appears only
+outside its primary passage; the claim is true to the full release. Its
+recovered output was signed before this change, and admission does not
+re-verify claims.
+
+Measurement (13–14 December, blind generators given only the ten stored
+claims and their source text). A first round of 40 unsupported and 30
+faithful variants shaped the inflection and passive rules, so only the
+second, untouched round counts. Of its 40 unsupported variants, the old
+checks passed 20 and the new ones pass 7: all out-of-passage additions and
+status, scope and frequency shifts now hold, 4 of 7 role swaps hold, and 1
+of 5 in-passage recombinations holds. Of its 30 faithful restatements, the
+old checks passed 25 and the new ones pass 15. The ten new holds are words a
+careful editor adds but the passage does not use ("held", "comprising",
+"covering", "located", "the two"). A paused item is not retried at the
+same versions, so the cost is withheld explanations, not added model spend.
+
+Not covered: in-passage recombination. A sentence built only from
+primary-passage words can still drop a co-actor, swap two counts, narrow a
+list or reattach a phrase. For example, "from both armies" shortened to
+"from the Singapore Army" passes. The rule above still stands: a passing
+result alone cannot authorize recovery.
+
 ## Source-family state — 8 December 2026
 
 Evidence: tracked `pla_watch.db` at `03caa62a2f` (the 7 December Daily),
