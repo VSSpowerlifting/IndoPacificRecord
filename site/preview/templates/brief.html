@@ -32,7 +32,7 @@
 
 {% block hero %}
 {% set has_figure = (brief.photo and (brief.article_media is not defined or brief.article_media.kind == 'preserved')) or (brief.article_media and brief.article_media.kind == 'photograph') %}
-<section class="brief-hero{% if has_figure %} brief-hero--photo{% endif %}" aria-labelledby="brief-title">
+<section class="brief-hero band{% if has_figure %} brief-hero--photo{% endif %}" aria-labelledby="brief-title">
   <div class="wrap brief-hero-inner">
     <div class="brief-heading">
     {% if brief.is_review %}<p class="brief-fixture" role="note">Editorial review candidate · unapproved, unnumbered and unpublished.</p>{% endif %}

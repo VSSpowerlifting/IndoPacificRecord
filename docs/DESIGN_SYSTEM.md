@@ -8,6 +8,81 @@ direction and source/route verification remain in
 `docs/FRONTEND_PRODUCTION_2026-10-09.md`.
 Motion and flagship visual components: docs/VISUAL_AND_MOTION_SYSTEM.md.
 
+## Restored editorial identity — 14 December 2026 (standing standard)
+
+The founder approved this direction on 14 December 2026, after reviewing the
+rendered pages and the revised reading folio and catalogue opening (#1227). It
+is the standing visual standard for these surfaces: keep it, and change it only
+through a reviewed design decision, not as part of unrelated work.
+
+This section governs the homepage (`index.html`), the Analysis catalogue
+(`analysis.html`) and every Brief page, native and earlier. On those three
+surfaces it wins over the parallel text identity below wherever they differ;
+every other page keeps that section. It restores the material treatment of two
+earlier checkpoints: the homepage of the October 11 Expressive Frontend
+(PR #391, `c9b2c380`) and the Briefs of the October 14 Cartographic Journal
+(PR #570, `64e88541`). It builds them on current main: current data, search,
+desk coverage, captions, notices, credits and issue navigation are unchanged.
+The coastal tokens in §3, the accessibility standards in §7 and the byte
+budgets in §8 still apply.
+
+**Materials.** The existing files in `site/assets/material/` and the emblem
+sprite `site/assets/geo/emblems.svg`; nothing new is drawn. `navy-paper.png`
+lies under navy planes, `chart-paper.png` under paper planes, and the
+`chart-shelf.svg` soundings mark the foot of a navy plane or the top of a shelf
+band. Texture never sits behind small type where it would cost contrast: every
+on-navy label and caption meets 4.5:1 against the lightest pixel of the navy
+paper.
+
+**Relief.** A raised surface sits on a hard, offset under-plate: navy
+`#081a20` under navy, pale `#c9d6d3` under paper. It never uses `box-shadow`,
+and there is no glassmorphism. One ambient motion is allowed on the homepage,
+the drawn rule. It runs only with scripting enabled and reduced motion off.
+
+**Homepage.** The photograph opens the page on navy. Below it, the finder is a
+raised chart-paper plane with the title search, the Archive and the desk links.
+"Newest from each desk" is a set of staggered record cards; a desk that has a
+regional emblem shows it, purely as decoration (`aria-hidden`), and a desk
+without one gets a plain card. Analysis is a navy coast band with a curved
+upper-left edge and the soundings behind the label. The latest Brief sits in it
+as a raised plane. The newest-records and method shelves keep the chart band.
+
+**Analysis catalogue.** The head is a navy band (`.catalog-head.band`) read
+top to bottom: a compact, full-width publication heading (title with the lede
+beside it), then the latest Brief as one balanced feature, with the label,
+headline, description, byline and turquoise "Read this Brief" button on the
+left and the credited photograph with its compact caption on the right. Nothing
+stacks under the introduction, so the band leaves no empty navy. Soundings fill
+only its bottom padding, never behind text, and an ivory shelf curves under it. "All Briefs" is a grid of mounted
+cards with the photograph first: three columns at 1040px and wider, two from
+640px, one below that. A Brief whose cover is not admitted shows no picture.
+Issue order, dates, credits and catalogue-media admission are unchanged.
+
+**Brief pages.** The opening is a navy band (`.brief-hero.band`) with the title
+beside the credited photograph, all text in band colours, and a chart-paper
+strip under the soundings. The article is a folio on paper, with a hairline border
+and generous top and bottom padding, set on chart paper, with the contents in a
+turquoise-ruled box beside it. The prose measure (`--brief-measure`, 42.5rem)
+sets the folio's width: at the 19px reading size Source Serif 4 averages about
+9px a character, so a desktop line holds about 75 characters, the comfortable
+upper limit. The folio's paper margin widens with the viewport, the gap to the
+contents stays at most 48px, and the contents column is 13–16rem, so the pair
+fills the desktop canvas instead of floating in it. Judge the measure by
+rendered characters per line, not by container width. Findings and
+signals are turquoise objects: a tinted plane with a 2px accent rule and a
+contour corner. Publisher references, the citation and evidence sit on tinted
+source-paper panels. At 600px and narrower the folio border and margins drop
+away so the text takes the full width. Print is white with no art, and forced
+colors use system colours with the art hidden.
+
+**Departures from the references, kept deliberately.** The October 11 "A record
+to explore" panel and the breadcrumb are not revived. The drawn rule runs only
+on the homepage Brief plane. Current typography, parallel record titles,
+compact captions, mandatory notices, publication and coverage dates, and
+issue-number navigation are kept as they are. The author rule stays rule-hard,
+so the jade rule appears once per page. Catalogue cards keep current captions
+in place of the October Editorial plates and ghost numerals.
+
 ## Parallel text identity — 15–16 November 2026 (pending review)
 
 This section governs the active `site/preview/` renderer. Where it conflicts
@@ -123,7 +198,8 @@ headline, not a translation" (`title_kind`). Rows shown outside a list with a
 column head (the Desks page) keep "Machine-translated title · human review not
 recorded". Singapore metadata-only rows are set quieter (`record-row--metadata`).
 
-**Home.** The opening (photograph, claim, paper finder, then the photograph's
+**Home.** (Material treatment: see the restored editorial identity above.)
+The opening (photograph, claim, paper finder, then the photograph's
 credit), then "Newest from each desk": the first row of each public-record
 desk's own page (`desk_front_rows`), the desk name in the left column and the
 date in the meta line; a line saying how many desks hold public records and,
