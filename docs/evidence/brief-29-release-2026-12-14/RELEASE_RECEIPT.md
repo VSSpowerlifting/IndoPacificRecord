@@ -1,7 +1,11 @@
 # Release receipt — Brief No. 29, "Manila and Hanoi Put Military Logistics on the Bilateral Agenda"
 
-Status: **pre-merge record.** The merge, deploy and live readback sections are
-added after publication by a follow-up docs change, as for No. 28.
+Status: **published 14 December 2026.**
+Live article: <https://indopacificrecord.org/briefs/philippines-vietnam-military-logistics-memorandum.html>
+
+The authorization, version, cover and render sections below were written before
+merge. The release chain, live read-back and publication date were added after
+deployment.
 
 ## Authorization
 
@@ -60,9 +64,9 @@ taken up from `COVER_CANDIDATES.md`.
 `core.brief_collection.latest_row` picks the lead in this order: a review
 candidate first, then the highest issue number, then the newest period.
 
-- The Analysis catalogue, Archive, feed order and issue navigation keep reporting-period order.
-- Issue navigation therefore runs No. 27 → No. 29 → No. 28. No. 29 covers 6–12 December and No. 28 covers 7–13 December.
-- The homepage and Analysis show No. 29 as Latest Brief, and No. 28 stays above it in the list.
+- At release, the Analysis catalogue, Archive, feed order and issue navigation kept reporting-period order. Navigation ran No. 27 → No. 29 → No. 28, because No. 29 covers 6–12 December and No. 28 covers 7–13 December.
+- The homepage and Analysis showed No. 29 as Latest Brief.
+- Later the same day, the founder directed issue-number navigation and an issue-number catalogue. [#1224](https://github.com/VSSpowerlifting/IndoPacificRecord/pull/1224) made that change (see below). Navigation now runs No. 27 → No. 28 → No. 29, with no next link from No. 29, and the All Briefs catalogue lists No. 29 first. The Archive and feed keep reporting-period order.
 
 ## Render scope
 
@@ -87,6 +91,29 @@ cited sources). Its digest, holds, display and days are recomputed with
 | `scripts/build_catalogue_media.py --check` | Clean |
 | Focused suites | `test_article_media`, `test_catalogue_media`, `test_brief_cover`, `test_briefs_collection`, `test_brief_source_linked`, `test_brief_presentation`, `test_brief_publication`: 220 OK |
 | Earlier Brief release and frontend suites | 766 OK, 1 skipped, on the Latest Brief change |
+
+## Release chain
+
+| Step | Evidence |
+| --- | --- |
+| Pull request | [#1225](https://github.com/VSSpowerlifting/IndoPacificRecord/pull/1225), head `30dc517f71f952fdc842377ae0911aea5c98327d` |
+| Exact-head CI | `offline-checks` succeeded on that head ([run 49344913836](https://github.com/VSSpowerlifting/IndoPacificRecord/actions/runs/49344913836)) |
+| Merge | `scripts/merge_when_green.py`, pinned to the head; squash `7ed9226a5aaf2cf4c08e102d74483d93a7471bff` at 2026-12-14T17:27:05Z |
+| Deploy | `deploy_output_only.yml` [run 49347841988](https://github.com/VSSpowerlifting/IndoPacificRecord/actions/runs/49347841988) on main `7ed9226a5a` succeeded |
+| GitHub Pages | gh-pages `fef524ca3292b07413e429b1a541f18eb0238486` (2026-12-14T17:27:55Z); `pages-build-deployment` [run 49348004635](https://github.com/VSSpowerlifting/IndoPacificRecord/actions/runs/49348004635) succeeded |
+
+## Live read-back
+
+- **After the No. 29 deploy:** the article and its discovery surfaces returned HTTP 200 and were byte-identical to `output/` at `7ed9226a5a`.
+- **After #1224 (merged as `76d99a11e91bead97ac8c0aac4a309ff693fb7a7`):**
+  - Deploy: [run 49364430780](https://github.com/VSSpowerlifting/IndoPacificRecord/actions/runs/49364430780), gh-pages `e2bc8a4668`, `pages-build-deployment` [run 49364565923](https://github.com/VSSpowerlifting/IndoPacificRecord/actions/runs/49364565923) succeeded.
+  - Twenty URLs returned HTTP 200 and were byte-identical to `output/` at `76d99a11e9`: every file #1224 changed (No. 29 and the other eleven Brief pages from No. 18 onward, `analysis.html`, `briefs.css`, `briefs-catalog.css`), plus `index.html`, `archive.html`, `archive-research-index.json`, `briefs/feed.xml` and `sitemap.xml`.
+  - The live Analysis lead reads "Latest Brief · No. 29 · Published 14 December 2026 · Covers 6 December 2026 – 12 December 2026".
+  - In Chromium at 1280 px and 375 px, No. 29's cover caption is compact: one caption line, the photo credit and public-domain notice, and collapsed "Photo details". There is no horizontal overflow.
+
+## Publication date
+
+14 December 2026, America/New_York. This is the date of gh-pages `fef524ca32`, which first added the article at 2026-12-14T17:27:55Z. It is recorded in `research/brief_publication_dates.json`. `scripts/record_brief_publication.py --check` reports nothing left to record.
 
 ## Resources
 
