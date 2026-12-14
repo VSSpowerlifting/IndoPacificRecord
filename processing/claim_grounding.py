@@ -59,6 +59,19 @@ original sentence ban (processing.daily_intake). The only differences are:
   is not required in the sentence beyond the status verb, which accepts any
   "-ed" or "has X" form, as in legacy); negation must appear in both or in
   neither;
+- wording closure (13 December 2026 retained-reading audit): every word of
+  the sentence, outside its attribution to the label or publisher, is a word
+  of the primary passage (a plural folded to its singular only), a number
+  (left to the number checks), a closed-class word (_CLOSED_WORDS) or one of
+  three phrase linkers (_LINKERS) whose following words are checked in turn
+  (daily_claim_wording_unsupported). An outcome, topic or scope word the
+  passage does not contain ("secured binding commitments", "agricultural
+  subsidies", "alone") therefore holds;
+- actor before predicate: some word of the actor span precedes the first
+  predicate word of the action span in the sentence
+  (daily_claim_relation_unsupported), so a counterparty cannot be swapped in
+  as the subject. Neither check reads meaning: recombining the passage's own
+  words, dropping a co-actor or reattaching a phrase still passes them;
 - candidate selection among the passing claims.
 
 Ledger holds carry fixed codes only. Candidate text stays in the private
@@ -87,8 +100,10 @@ CROSS_PASSAGE = "daily_cross_passage_relation"
 STATUS_UNSUPPORTED = "daily_claim_status_unsupported"
 RELATIVE_DATE = "daily_relative_date_unresolved"
 INSUFFICIENT = "daily_insufficient_passing_claims"
+WORDING_UNSUPPORTED = "daily_claim_wording_unsupported"
+RELATION_UNSUPPORTED = "daily_claim_relation_unsupported"
 CLAIM_HOLD_CODES = (RELATIVE_DATE, SLOT_UNVERIFIED, STATUS_UNSUPPORTED, CROSS_PASSAGE,
-                    INSUFFICIENT)
+                    INSUFFICIENT, WORDING_UNSUPPORTED, RELATION_UNSUPPORTED)
 
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August",
           "September", "October", "November", "December")
@@ -155,6 +170,142 @@ _NEGATION = (r"\b(?:not|never|none|neither|nor|cannot|deny|denies|denied|denying
 _FUNCTION_WORDS = frozenset(("has", "have", "had", "was", "were", "are", "is", "been", "the",
                              "and", "for", "with", "from", "that", "this", "its", "will",
                              "would", "also", "into", "onto", "about"))
+
+# Wording closure. Closed-class words a faithful restatement may add without
+# asserting anything the passage does not: articles, pronouns, prepositions,
+# conjunctions and auxiliaries. Never a quantifier, scope, exclusivity or
+# novelty word ("both", "all", "only", "alone", "sole", "first", "together",
+# "alongside"): those must come from the passage.
+_CLOSED_WORDS = frozenset("""
+a an the this that these those its it their they them he she his her him who whom
+whose which where when while as at by for from in into of on onto over to with within
+without about after before during between among against through under upon via per
+than then and or nor but also is are was were be been being am has have had do does
+did will would can could may might shall should must
+""".split())
+# Phrase linkers: each only attaches the phrase after it, whose own words are
+# checked like every other word. A linker can still attach a passage phrase
+# to the wrong clause; the closure does not read that (an accepted gap).
+_LINKERS = frozenset(("including", "involving", "marking"))
+
+
+def _fold(word):
+    """A plural to its singular, and nothing else (never -ed, -ing or -ity)."""
+    if len(word) > 4 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if len(word) > 3 and word.endswith("es") and word[-3] in "sxz":
+        return word[:-2]
+    if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
+        return word[:-1]
+    return word
+
+
+def _stems(word):
+    """The plural fold plus verb-inflection stems: -ed, -ing and (on a stem
+    of five letters or more) -ion(s), with a restored e and an undoubled
+    consonant. Never derivational -ity, -ment or -al: "secured" is not
+    "security" and "agreed" is not "agreement"."""
+    base = _fold(word)
+    stems = {base}
+    for suffix, least in (("ion", 5), ("ing", 3), ("ed", 3)):
+        if base.endswith(suffix) and len(base) - len(suffix) >= least:
+            stem = base[:-len(suffix)]
+            stems |= {stem, stem + "e"}
+            if len(stem) > 3 and stem[-1] == stem[-2]:
+                stems.add(stem[:-1])
+    return stems
+
+
+def _words(text):
+    return re.findall(r"\w+", normalize(text).casefold())
+
+
+def _unattributed(sentence, daily):
+    """The sentence with its attribution opener or closer and every whole
+    label or publisher string removed; nothing else."""
+    names = "|".join(re.escape(n) for n in sorted((daily.label, daily.publisher),
+                                                   key=len, reverse=True))
+    text = normalize(sentence)
+    text = re.sub(r"^\s*According to (?:the )?(?:%s)\s*,\s*" % names, " ", text)
+    text = re.sub(r"^\s*(?:The )?(?:%s) (?:said|announced)(?: that)?\b" % names, " ", text)
+    text = re.sub(r",\s*(?:the )?(?:%s) said\s*\.?\s*$" % names, " ", text)
+    return re.sub(names, " ", text)
+
+
+# Months and ordinal days are compared with the verified date by the date
+# checks above; the wording closure leaves them to those checks.
+_DATE_WORDS = frozenset(m.casefold() for m in MONTHS) | frozenset(
+    a.casefold() for a in _ABBREVIATION)
+_ORDINAL = re.compile(r"\d+(?:st|nd|rd|th)")
+
+
+def _subject_words(claim, primary_text, daily):
+    """The actor span's words, plus a capitalized appositive the passage puts
+    between that span and the action span ("the delegation's chief, Colonel
+    X, has returned"), plus a short name spelling the actor."""
+    actor_text = normalize(claim["actor"]["span"])
+    actor = {w for w in _words(actor_text) if w not in _CLOSED_WORDS}
+    passage = normalize(primary_text)
+    start = passage.find(actor_text)
+    end = passage.find(normalize(claim["action"]["span"]), start + len(actor_text))
+    if start >= 0 and end >= 0:
+        gap = passage[start + len(actor_text):end]
+        if len(gap.split()) <= 10:
+            actor |= {w.casefold() for w in re.findall(r"\b[A-Z][\w'-]*", gap)}
+    initials = "".join(w[0] for w in re.findall(r"[A-Z][\w'-]*", actor_text)
+                       if w != "The").casefold()
+    for short in claim["short_names"]:
+        words = [w for w in _words(short["span"]) if w not in _CLOSED_WORDS]
+        if words and (set(words) <= actor or words == [initials]):
+            actor |= set(words)
+    return actor
+
+
+def check_wording_and_relation(claim, primary_text, daily):
+    """Hold a sentence whose words or subject the primary passage does not give.
+
+    Wording: every remaining word is a passage word (_stems), a
+    number, a month or ordinal (both compared by the date checks), a
+    closed-class word or a linker. Relation: a subject word (_subject_words)
+    comes before the first predicate word of the action span, or follows a
+    predicate word and "by" (the passive): a lower-case
+    word of that span that is not a function word and not a word of any
+    other slot. An actor that is the label or publisher itself has no
+    counterparty to swap and skips the relation check.
+    """
+    from processing.daily_intake import need
+    body = _words(_unattributed(claim["sentence"], daily))
+    passage = set().union(*map(_stems, _words(primary_text)))
+    for word in body:
+        if (len(word) < 2 or word.isdigit() or _ORDINAL.fullmatch(word)
+                or word in _DATE_WORDS or word in _CLOSED_WORDS
+                or word in _FUNCTION_WORDS or word in _LINKERS):
+            continue
+        need(bool(_stems(word) & passage), WORDING_UNSUPPORTED)
+
+    actor = _subject_words(claim, primary_text, daily)
+    source = set(_words(daily.label + " " + daily.publisher))
+    if actor <= source:
+        return  # the source itself acts ("The JCG said it will hold ..."): no counterparty to swap
+    others = set()
+    for key in ("object", "date"):
+        if claim[key] is not None:
+            others |= set(_words(claim[key]["span"]))
+    for key in ("place", "participants", "quantities", "short_names"):
+        for slot in claim[key]:
+            others |= set(_words(slot["span"]))
+    action = normalize(claim["action"]["span"])
+    lower = {w.casefold() for w in re.findall(r"\b[a-z][\w'-]*", action)}
+    content = [w for w in _words(action) if len(w) >= 3 and w not in _CLOSED_WORDS
+               and w not in _FUNCTION_WORDS and w not in actor]
+    predicate = {w for w in content if w in lower and w not in others} or set(content)
+    anchor = next((i for i, w in enumerate(body) if w in predicate), None)
+    # The passive "reviewed by <actor>" names its agent after the predicate.
+    passive = any(w in predicate and body[i + 1:i + 2] == ["by"]
+                  and any(a in actor for a in body[i + 2:i + 8])
+                  for i, w in enumerate(body))
+    need(anchor is not None and (passive or any(w in actor for w in body[:anchor])),
+         RELATION_UNSUPPORTED)
 
 
 def _characters(text):
@@ -687,6 +838,8 @@ def verify_claim(claim, pack, record, daily):
     check_completion_and_modality(sentence, primary["text"])
     check_no_excerpt(sentence, source)
     check_no_original_sentence(sentence, record["body"])
+    # Last, so every earlier hold keeps its code: wording, then relation.
+    check_wording_and_relation(claim, primary["text"], daily)
 
 
 # ── Stage 5: deterministic selection; quality adapter ──────────────────────

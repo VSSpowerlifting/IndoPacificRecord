@@ -54,7 +54,7 @@ PR:
   run date, so the first full Daily on this code is the scheduled New York
   11 December run: it alone can demonstrate collection, the Korea stage
   split, `ipr-claims-v3` releases and conflict recovery.
-- Spend, 5–10 December:
+- Spend, 5–10 December (dispatched Dailies through 14 December):
   - Private ledger: $0.05 monthly (DAPA lane), $0 one-time.
   - Baseline: 23 runs, $0.72.
   - VPCP: $0.35 of $10.
@@ -67,8 +67,9 @@ PR:
     | 48504423751 | $2.04 | Baseline: the 10 December run that recorded the date; the scheduled slots failed before any model call |
     | 47707428613 | $0.01 | Incremental: 6 December's scheduled runs had already spent |
     | 48493844343 | $2.06 | Incremental: the failed first 10 December attempt; no usage record, cost from the run log |
+    | 49191738620 | $1.93 | Incremental: dispatched 14 December 01:26 UTC to admit the reviewed MINDEF and USCC recoveries; 13 December already had scheduled spend (ledger row recorded 2026-12-14T01:59) |
 
-  - Incremental total: $2.07 of the $7.00 `extra_unscheduled_runs`, inside the
+  - Incremental total: $4.00 of the $7.00 `extra_unscheduled_runs`, inside the
     $25 monthly aggregate. Nothing was reallocated.
 
 ## 13 December 2026 — metadata Records and retained readings
@@ -105,6 +106,64 @@ passed. Three of those eight were absent from production at baseline. Four
 of ten deliberately unsupported variants also passed. A passing verifier
 result alone therefore cannot authorize recovery. Recovery requires an
 independent check bound to the exact output.
+
+The four passing variants exposed one gap: no check read the sentence's own
+words against its primary passage. `verify_claim` now ends with two
+deterministic checks under fixed hold codes. With
+`daily_claim_wording_unsupported`, every word outside the attribution must
+occur in the primary passage. The only exemptions are plural and
+verb-inflection folding (-ed, -ing, -ion; never derivations such as
+"secured" for "security"), numbers, months and ordinals (which the date
+checks compare), closed-class words, and three phrase linkers. With
+`daily_claim_relation_unsupported`, a subject word must precede the
+action's first predicate word, or follow it as a passive agent ("reviewed
+by ..."). This is a word-order rule, not a parse. Both checks run last, so
+every earlier hold keeps its code. `ipr-claims-v3` and every prompt text are
+unchanged, so no quality digest moves and no paused item resumes without a
+new failure signature.
+
+All four variants now hold, and the six that already held keep their codes.
+Of the ten distinct stored claims that previously passed, nine still pass.
+The 18 November MINDEF claim now holds, because its "both" appears only
+outside its primary passage; the claim is true to the full release. Its
+recovered output was signed before this change, and admission does not
+re-verify claims.
+
+Measurement (13–14 December, blind generators given only the ten stored
+claims and their source text). A first round of 40 unsupported and 30
+faithful variants shaped the inflection and passive rules, so only the
+second, untouched round counts. Of its 40 unsupported variants, the old
+checks passed 20 and the new ones pass 7: all out-of-passage additions and
+status, scope and frequency shifts now hold, 4 of 7 role swaps hold, and 1
+of 5 in-passage recombinations holds. Of its 30 faithful restatements, the
+old checks passed 25 and the new ones pass 15. The ten new holds are words a
+careful editor adds but the passage does not use ("held", "comprising",
+"covering", "located", "the two"). A paused item is not retried at the
+same versions, so the cost is withheld explanations, not added model spend.
+
+Not covered: in-passage recombination. A sentence built only from
+primary-passage words can still drop a co-actor, swap two counts, narrow a
+list or reattach a phrase. For example, "from both armies" shortened to
+"from the Singapore Army" passes. The rule above still stands: a passing
+result alone cannot authorize recovery.
+
+Live check, 14 December: independent reviewers read each official page
+against the 23 live machine explanations from MINDEF, JCG, NSC, AFP and
+Kemhan. 16 are fully supported. The NSC page refused the fetch (HTTP 403),
+so its summary is unchecked. 6 show wording drift. Two of those were
+contested and went to three-lens panels. The 5 December MINDEF speech was
+judged not material, 3 to 0. Its summary credits "MINDEF" for President
+Tharman's words and writes "the parade square of the SAF" for "this parade
+square". The 24 November Kemhan Kendari meeting is unresolved. The panel
+voted 2 to 1 against materiality, but the dissent came from the status
+lens. The summary says Kemhan and TNI "are working to formulate" a land-use
+plan; the page only hopes ("diharapkan") that coordination will produce one.
+That is a status overstatement: a hope stated as ongoing work. A published
+correction is a founder decision. The panel's proposed wording is in the 14
+December delivery report. Two drifts recur: crediting the publisher rather
+than the speaker of a published speech, and hardening an Indonesian hope
+into ongoing action. Each is a candidate for a reviewed prompt revision,
+not for this verifier.
 
 ## Source-family state — 8 December 2026
 
