@@ -295,7 +295,7 @@ def _validate_timelines(output_dir, errors):
 def _validate_briefs(output_dir, errors):
     """Native publication must agree with its canonical approved sources."""
     from core.brief_collection import (load_briefs, brief_route, brief_entry,
-                                       order_rows, CollectionError)
+                                       order_rows, latest_row, CollectionError)
     from core.desk_registry import load_registry
     import xml.etree.ElementTree as ET
 
@@ -331,7 +331,7 @@ def _validate_briefs(output_dir, errors):
     ordered = order_rows([{"entry": brief_entry(slug, sc)} for slug, sc in published])
     if [value.rsplit("/", 1)[-1] for value in ids] != [row["entry"]["slug"] + ".html" for row in ordered]:
         errors.append("briefs/feed.xml must use the catalog's coverage-date order")
-    newest = ordered[0]["entry"]
+    newest = latest_row(ordered)["entry"]
     older_dates = [p.stem for p in (output_dir / "the-pla-watch/posts").glob("*.json")]
     if newest["date"] >= max(older_dates, default="") and ('href="%s"' % newest["url"]) not in texts["index.html"]:
         errors.append("homepage is missing the newest approved Brief")

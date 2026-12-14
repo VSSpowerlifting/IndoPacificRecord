@@ -1,5 +1,7 @@
 # Review request: "Manila and Hanoi Put Military Logistics on the Bilateral Agenda"
 
+> **Superseded on credits (14 December 2026).** The founder decided the byline: sole author Dylan Tanzi, with research and analysis and editing by Benjamin Yang. The recommendation recorded below was not adopted. Final credits, hashes and approvals are in `docs/evidence/brief-29-release-2026-12-14/RELEASE_RECEIPT.md`.
+
 Single, exact-version request for the founder. Prepared 14 December 2026. Until the decisions below are recorded, the Brief stays a draft: unnumbered, unapproved and unpublished.
 
 ## Exact version under review
