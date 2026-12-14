@@ -83,6 +83,36 @@ class BriefsOutputScopeTests(unittest.TestCase):
             )
             self.assertFalse((root / "output" / "hidden-preview.bin").exists())
 
+    def test_sitemap_drops_routes_the_reconciliation_removed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "output").mkdir()
+            entry = "  <url>\n    <loc>https://example.org/%s</loc>\n  </url>\n"
+            head = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset>\n'
+            baseline = head + entry % "analysis.html" + "</urlset>\n"
+            (root / "output" / "sitemap.xml").write_text(baseline, encoding="utf-8")
+
+            def git(*args):
+                subprocess.run(["git", *args], cwd=root, check=True,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+            git("init", "-q")
+            git("config", "user.name", "test")
+            git("config", "user.email", "test@example.invalid")
+            git("add", "-A")
+            git("commit", "-qm", "baseline")
+            (root / "output" / "record").mkdir()
+            (root / "output" / "record" / "source-x.html").write_text("new", encoding="utf-8")
+            (root / "output" / "sitemap.xml").write_text(
+                head + entry % "analysis.html" + entry % "record/source-x.html" + "</urlset>\n",
+                encoding="utf-8")
+
+            _, unexpected = classify_output_changes(root)
+            self.assertEqual(unexpected, {"output/record/source-x.html"})
+            restore_unreviewed_output(root, unexpected)
+            self.assertEqual((root / "output" / "sitemap.xml").read_text(encoding="utf-8"), baseline)
+            self.assertEqual(classify_output_changes(root), (set(), set()))
+
     def test_guard_sees_tracked_and_ignored_untracked_output(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
