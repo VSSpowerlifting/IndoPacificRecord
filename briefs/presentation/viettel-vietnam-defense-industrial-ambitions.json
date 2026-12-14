@@ -1,0 +1,33 @@
+{
+  "version": "brief-presentation-v1",
+  "article": "viettel-vietnam-defense-industrial-ambitions",
+  "manuscript_fingerprint": "d51c3b5ca8d240774c59e136f25324d2145812e5e0f689242fadf79a4449914b",
+  "status": "draft",
+  "sections": [
+    {
+      "id": "reading-section-1",
+      "start": 1,
+      "end": 2,
+      "heading": "Introduction"
+    },
+    {
+      "id": "reading-section-2",
+      "start": 3,
+      "end": 6,
+      "heading": "From telecommunications to industrial development"
+    },
+    {
+      "id": "reading-section-3",
+      "start": 7,
+      "end": 8,
+      "heading": "Finding customers beyond Vietnam"
+    },
+    {
+      "id": "reading-section-4",
+      "start": 9,
+      "end": 13,
+      "heading": "What it means to become an aerospace supplier"
+    }
+  ],
+  "approval": null
+}
