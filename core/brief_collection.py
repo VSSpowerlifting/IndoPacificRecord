@@ -351,16 +351,18 @@ class Collection:
     @property
     def lead(self):
         """
-        The newest published item of the one collection, whichever series it
-        first appeared in. It leads the Analysis page and the home band, and
-        the "in development" state is shown only when this is None.
+        The most recently published item of the one collection, whichever
+        series it first appeared in. It leads the Analysis page and the home
+        band as the "Latest Brief", and the "in development" state is shown
+        only when this is None.
         """
-        return self.rows[0]["entry"] if self.rows else None
+        row = self.lead_row
+        return row["entry"] if row else None
 
     @property
     def lead_row(self):
         """`lead` with its kind and provenance, for a surface that states them."""
-        return self.rows[0] if self.rows else None
+        return latest_row(self.rows)
 
 
 def _neg_date(value) -> int:
@@ -378,6 +380,27 @@ def _order_key(entry) -> tuple:
 def order_rows(rows) -> list:
     """The collection order: newest week first, then number, then slug."""
     return sorted(rows, key=lambda r: _order_key(r["entry"]))
+
+
+def _publication_key(entry) -> tuple:
+    """A private review candidate first, then the latest-assigned number."""
+    return (bool(entry.get("is_review")), entry.get("issue") or 0)
+
+
+def latest_row(rows):
+    """
+    The row the collection designates "Latest Brief": the one published last
+    (founder decision, 14 December 2026). Approval assigns numbers in
+    publication order and only an approved item is published, so the highest
+    number is the latest publication. A private review candidate leads its own
+    preview. The collection itself stays in reporting-period order, so a Brief
+    published after one that covers a later week leads while the list keeps
+    its chronology. Ties (no numbers at all) keep the first row of that order.
+    """
+    rows = list(rows)
+    if not rows:
+        return None
+    return max(rows, key=lambda r: _publication_key(r["entry"]))
 
 
 def _refuse_duplicates(rows) -> None:

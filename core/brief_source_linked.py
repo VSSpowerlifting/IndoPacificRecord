@@ -132,9 +132,15 @@ def validate_source_linked(value, *, release=False):
     for field in ("title", "dek", "author_name"):
         if not _text(value.get(field)) or len(value[field]) > (120 if field == "author_name" else 1400):
             problems.append("source-linked article requires " + field)
+    # A source-linked Brief covers seven consecutive days that may end on any
+    # date (owner reform of 14 December 2026); earlier Briefs all ended on a
+    # Saturday and remain valid. Corpus-derived Briefs and the weekly
+    # automation keep their Sunday-through-Saturday rule. The release checks
+    # below still date human review and approval on or after the last day,
+    # so only a completed period can be published.
     start, end = _day(value.get("week_start")), _day(value.get("week_ending"))
-    if not start or not end or (end - start).days != 6 or end.weekday() != 5:
-        problems.append("source-linked reporting window must be Sunday through Saturday")
+    if not start or not end or (end - start).days != 6:
+        problems.append("source-linked reporting period must be seven consecutive days")
     if not re.fullmatch(r"[a-f0-9]{64}", str(value.get("manuscript_sha256", ""))):
         problems.append("source-linked article requires manuscript SHA-256")
     sources = value.get("publisher_references")
