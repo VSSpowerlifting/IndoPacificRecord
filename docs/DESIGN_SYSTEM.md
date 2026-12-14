@@ -8,7 +8,12 @@ direction and source/route verification remain in
 `docs/FRONTEND_PRODUCTION_2026-10-09.md`.
 Motion and flagship visual components: docs/VISUAL_AND_MOTION_SYSTEM.md.
 
-## Restored editorial identity — 14 December 2026 (pending founder review)
+## Restored editorial identity — 14 December 2026 (standing standard)
+
+The founder approved this direction on 14 December 2026, after reviewing the
+rendered pages and the revised reading folio and catalogue opening (#1227). It
+is the standing visual standard for these surfaces: keep it, and change it only
+through a reviewed design decision, not as part of unrelated work.
 
 This section governs the homepage (`index.html`), the Analysis catalogue
 (`analysis.html`) and every Brief page, native and earlier. On those three
