@@ -42,14 +42,14 @@
 :is(.brief-cover,.brief-opening-photo,.historical-veil,.historical-media) figcaption{margin-top:.25rem;max-width:none;font:400 .6875rem/1.4 var(--sans);color:var(--muted);overflow-wrap:anywhere}
 :is(.brief-cover,.brief-opening-photo,.historical-veil,.historical-media) figcaption a{color:inherit;text-underline-offset:.2em}
 .article-media-kind{font-weight:600;color:var(--ink-2)}
-.brief-photo-caption,.brief-cover-credit,.brief-photo-notice{display:block}
+.brief-cover-credit,.brief-photo-notice{display:block}
 .brief-cover-credit,.brief-photo-notice{margin-top:.12rem}
-.brief-photo-details{margin:0}
+.brief-photo-details{display:inline-block;vertical-align:baseline;margin:0}
+.brief-photo-details[open]{display:block}
 .brief-photo-details>summary{min-height:24px;cursor:pointer;text-decoration:underline;text-underline-offset:.2em}
 .brief-photo-details p{margin:0 0 .2rem;max-width:none;font:inherit}
 @media(max-width:640px){
   :is(.brief-cover,.brief-opening-photo,.historical-veil,.historical-media) figcaption{font-size:.75rem}
-  .brief-photo-details>summary{min-height:32px}
 }
 @media print{
   .brief-photo-details::details-content{content-visibility:visible}
