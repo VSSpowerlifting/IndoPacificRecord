@@ -2,7 +2,7 @@
   "version": "brief-presentation-v1",
   "article": "philippines-vietnam-military-logistics-memorandum",
   "manuscript_fingerprint": "e308dd1e4e98fc779e8acc5118d76c47e40cd9fd11d7b70aa08e28f9e7f23abf",
-  "status": "draft",
+  "status": "approved",
   "sections": [
     {
       "id": "reading-section-1",
@@ -29,5 +29,16 @@
       "heading": "Cooperation within the limits of the Four Nos"
     }
   ],
-  "approval": null
+  "approval": {
+    "reviewed_by": "Benjamin Yang",
+    "reviewed_on": "2026-12-14",
+    "reference": "Benjamin Yang's founder authorization of 14 December 2026: 'Approve the frozen manuscript's substantive content, analytical argument, and four reading sections' (Introduction; From strategic partnership to practical cooperation; What mutual logistics support can accomplish; Cooperation within the limits of the Four Nos), no pulled excerpts or figures, and 'Prefer cover option A, subject to a defensible rights determination': the PCO photograph of the 1 June 2026 state visit as a context cover, determination and limits in docs/evidence/brief-cover-ph-vn-2026-12-14/receipt.json, caption narrowed to what the sources establish. Rendered review attested: 'I, Benjamin Yang, confirm that I have personally reviewed the manuscript, its supporting sources, and rendered presenta...'. Byline Dylan Tanzi; Editing and Research and analysis, Benjamin Yang.",
+    "fingerprint": "c9a32553fe075a51e4bc6c6f3451b45ff8d930b47d950ee1a9ed3a1ded1a7d81",
+    "checks": {
+      "headings": true,
+      "excerpts": true,
+      "media": true,
+      "rendered_page": true
+    }
+  }
 }

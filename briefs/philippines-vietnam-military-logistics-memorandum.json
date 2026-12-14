@@ -498,8 +498,8 @@
   "collection": "Indo-Pacific Record Briefs",
   "brief_schema": 1,
   "evidence_type": "source-linked-editorial-v1",
-  "editorial_status": "draft",
-  "issue_number": null,
+  "editorial_status": "approved",
+  "issue_number": 29,
   "week_start": "2026-12-06",
   "week_ending": "2026-12-12",
   "desks": [],
@@ -514,5 +514,31 @@
       "role": "Research and analysis",
       "name": "Benjamin Yang"
     }
-  ]
+  ],
+  "editorial_review": {
+    "reviewed_by": "Benjamin Yang",
+    "reviewed_on": "2026-12-14",
+    "reference": "Benjamin Yang's founder authorization of 14 December 2026 for this Brief, human editorial attestation: 'I, Benjamin Yang, confirm that I have personally reviewed the manuscript, its supporting sources, and rendered presentation. I confirm the seven required editorial checks: authorship, chronology, claim support, limited source use, manuscript fidelity, original language, and rendered review. Dylan has concurred with publication under his sole byline. I approve publication with the contributor credits specified above.' Sole author Dylan Tanzi; Research and analysis and Editing, Benjamin Yang. The agent's source verification and fidelity mapping (FIDELITY_MAP.md) were preparation only and are not represented as human source inspection. After the review packet (docs/evidence/brief-ph-vn-logistics-review-2026-12-14/REVIEW_REQUEST.md, fingerprint f0cfb913), the only change is the founder-designated attribution: author Dylan Tanzi; Editing and Research and analysis, Benjamin Yang. Body, sources and sections are unchanged; fingerprint e308dd1e, manuscript d1a54816.",
+    "fingerprint": "e308dd1e4e98fc779e8acc5118d76c47e40cd9fd11d7b70aa08e28f9e7f23abf",
+    "checks": {
+      "authorship": true,
+      "chronology": true,
+      "claim_support": true,
+      "limited_source_use": true,
+      "manuscript_fidelity": true,
+      "original_language": true,
+      "rendered_review": true
+    }
+  },
+  "policy_ruling": {
+    "reviewed_by": "Benjamin Yang",
+    "reviewed_on": "2026-12-14",
+    "reference": "Benjamin Yang's founder authorization of 14 December 2026: 'Approve the four source-handling decisions in the consolidated review request.' Those are REVIEW_REQUEST.md item 5: s8 is cited from The Star's syndicated Reuters copy, marked syndicated, using only its openly served paragraphs, with Radio Free Asia (s9) as independent corroboration; pco.gov.ph refused access (HTTP 403) and is not cited, the June 2026 joint statement being cited from Viet Nam's Government Portal (s4); the FRUS editorial note s11 has no document date and is recorded with date null as background; s2 and s3 are the Department of National Defense's statements as carried by PNA and are attributed accordingly. The ruling relies on the human review recorded in editorial_review and takes effect only with it. After the review packet (docs/evidence/brief-ph-vn-logistics-review-2026-12-14/REVIEW_REQUEST.md, fingerprint f0cfb913), the only change is the founder-designated attribution: author Dylan Tanzi; Editing and Research and analysis, Benjamin Yang. Body, sources and sections are unchanged; fingerprint e308dd1e, manuscript d1a54816.",
+    "fingerprint": "e308dd1e4e98fc779e8acc5118d76c47e40cd9fd11d7b70aa08e28f9e7f23abf"
+  },
+  "approval": {
+    "approved_by": "Benjamin Yang",
+    "approved_on": "2026-12-14",
+    "reference": "Benjamin Yang's founder authorization of 14 December 2026: 'Proceed through the complete publication of: Manila and Hanoi Put Military Logistics on the Bilateral Agenda.' Approves article fingerprint e308dd1e4e98fc779e8acc5118d76c47e40cd9fd11d7b70aa08e28f9e7f23abf and presentation digest c9a32553fe075a51e4bc6c6f3451b45ff8d930b47d950ee1a9ed3a1ded1a7d81, with sole author Dylan Tanzi and Research and analysis and Editing by Benjamin Yang; numbered after Brief No. 28 merged (760569907508f8ba7f50859e4c0b47ff1815ff0a)."
+  }
 }

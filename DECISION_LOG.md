@@ -1,5 +1,47 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-14 — Owner: Brief No. 29 credits, cover and Latest Brief designation
+
+Benjamin Yang authorized, on 14 December 2026, publication of "Manila and
+Hanoi Put Military Logistics on the Bilateral Agenda" with these decisions:
+"Sole author: Dylan Tanzi. Research and analysis: Benjamin Yang. Editing:
+Benjamin Yang." He approved the frozen manuscript's content, argument and four
+reading sections, the four source-handling decisions in the review request,
+and the existing institutional AI-assistance disclosure. He asked that
+unpublished editorial exchanges and tracked changes stay confidential.
+
+**Credits.** The byline is Dylan Tanzi (Lead Research Analyst, with the profile
+published on No. 24). Benjamin Yang is credited for Editing and for Research and
+analysis. The article body is unchanged from the reviewed text. Only the
+attribution fields and the frozen manuscript's byline line changed, giving
+fingerprint e308dd1e, manuscript d1a54816 and presentation digest c9a32553. The
+review packet's credit recommendation is marked superseded.
+
+**Cover.** "Prefer cover option A, subject to a defensible rights
+determination." The cover is the Presidential Communications Office photograph
+of the 1 June 2026 state visit, used as a context image. The rights basis is
+RA 8293 §176.1: no copyright subsists in Philippine Government works, and the
+prior-approval clause reaches only exploitation for profit. IPR's use is
+not-for-profit editorial illustration with credit, and there is a U.S.
+fair-use backup. Provenance rests on the Commons record and the PCO seal in the
+photograph. The PCO page refused automated retrieval with a 403, and that was
+not circumvented. The caption states only what the sources establish: signed
+documents held, the June visit, not the December signing. The determination,
+its limits and the alternatives considered are in
+`docs/evidence/brief-cover-ph-vn-2026-12-14/receipt.json`.
+
+**Latest Brief.** "The latest Brief designation should reflect actual
+publication sequence. Preserve reporting-period information and historical
+chronology." The collection keeps its reporting-period order (owner ruling
+2026-09-30) in the Analysis catalogue, the Archive and the feed. Only the lead,
+`Collection.lead` / `lead_row` via `core.brief_collection.latest_row`, now
+names the item published last. Numbers are assigned on approval in
+publication order, so that is the highest number; a private review candidate
+still leads its own preview. The homepage check in
+`scripts/validate_output.py` uses the same rule. No. 29 covers 6–12 December
+and was published after No. 28 (7–13 December). No. 29 therefore leads as
+Latest Brief, and No. 28 stays above it in the chronological list.
+
 ## 2026-12-14 — Owner: source-linked Brief reporting periods may end on any date
 
 Benjamin Yang directed, on 14 December 2026: "Implement the approved
