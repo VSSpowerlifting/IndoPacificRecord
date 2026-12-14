@@ -146,6 +146,20 @@ list or reattach a phrase. For example, "from both armies" shortened to
 "from the Singapore Army" passes. The rule above still stands: a passing
 result alone cannot authorize recovery.
 
+Live check, 14 December: independent reviewers read each official page
+against the 23 live machine explanations from MINDEF, JCG, NSC, AFP and
+Kemhan. 16 are fully supported. The NSC page refused the fetch (HTTP 403),
+so its summary is unchecked. 6 show wording drift. Two of those were
+contested and went to three-lens panels: neither was judged material. The
+first is the 5 December MINDEF speech: 3 to 0. Its summary credits "MINDEF"
+for President Tharman's words and writes "the parade square of the SAF" for
+"this parade square". The second is the 24 November Kemhan Kendari meeting:
+2 to 1. Its summary turns a hoped-for land-use plan into work "under way".
+No correction is required. Two drifts recur: crediting the publisher rather
+than the speaker of a published speech, and hardening an Indonesian hope
+("diharapkan") into ongoing action. Each is a candidate for a reviewed
+prompt revision, not for this verifier.
+
 ## Source-family state — 8 December 2026
 
 Evidence: tracked `pla_watch.db` at `03caa62a2f` (the 7 December Daily),
