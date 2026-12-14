@@ -94,6 +94,20 @@ photographs of real scenes, never generated images or illustration:
 - **Briefs**: catalogue cards and opened-Brief covers, as before. The home
   page's Briefs card carries no picture: covers are granted for those two
   surfaces only.
+  **Standing Brief cover presentation (founder direction, 14 December 2026):**
+  use a compact caption and attribution immediately beneath the image, not a
+  rights dossier. Write new captions as one short, factual sentence whenever
+  possible; name the event or distinguish historical context, with the date
+  where known. Avoid repeating the same date and context caveat. Keep the
+  creator, source link, licence and required change/rights notices visible in
+  small, readable type. The full approved caption and supplementary date or
+  context remain accessible in a native disclosure when a shorter recorded
+  description suffices for a context image. Event captions and uncertain event
+  dates remain visible. Never clip or invent facts, obscure a required notice,
+  or use this presentation rule to clear an image. Maintain the full provenance,
+  rights determination, licence and evidence in the existing manifest, admission
+  record and source receipt under CONTENT_AND_DATA_RIGHTS.md §7. No new rights
+  approval form or separate public legal essay is required.
 Records never carry source media.
 
 **Motion.** The photo and atlas remain still. Button, disclosure and atlas

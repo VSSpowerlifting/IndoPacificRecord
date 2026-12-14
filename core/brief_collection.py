@@ -403,6 +403,72 @@ def latest_row(rows):
     return max(rows, key=lambda r: _publication_key(r["entry"]))
 
 
+def catalogue_rows(rows) -> list:
+    """
+    The order of the All Briefs catalogue (founder decision, 14 December
+    2026): a private review candidate first, then the highest issue number
+    down, then any unnumbered item in collection order. Only the catalogue
+    takes this order. `collection.rows`, the feed and the Archive keep their
+    own chronology.
+    """
+    rows = list(rows)
+    place = {id(r): i for i, r in enumerate(rows)}
+
+    def key(row):
+        number = _number(row)
+        return (not row["entry"].get("is_review"), number is None,
+                -(number or 0), place[id(row)])
+    return sorted(rows, key=key)
+
+
+PUBLICATION_DATES = (Path(__file__).resolve().parents[1]
+                     / "research" / "brief_publication_dates.json")
+PUBLICATION_SCHEMA = "ipr-brief-publication-dates/1"
+PUBLICATION_ZONE = "America/New_York"
+PUBLICATION_RULE = (
+    "A Brief's publication date is the America/New_York calendar date of the "
+    "gh-pages commit that first added its page to the public site. The commit "
+    "and its exact UTC time are kept as evidence. Approval dates are not "
+    "publication dates. Entries are added by scripts/record_brief_publication.py "
+    "after each release is deployed.")
+_DEPLOY_STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
+
+
+def publication_day(stamp: str) -> str:
+    """The America/New_York calendar date of a UTC deployment stamp."""
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+    moment = datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    return moment.astimezone(ZoneInfo(PUBLICATION_ZONE)).date().isoformat()
+
+
+def load_publication_dates(path=PUBLICATION_DATES) -> dict:
+    """
+    Each Brief's verified publication date, by slug (founder decision,
+    14 December 2026): the America/New_York date its page first reached the
+    public site, from the gh-pages commit that added it. An approval date is
+    not a publication date: a Brief the record does not yet date shows its
+    reporting period alone.
+    """
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if data.get("schema") != PUBLICATION_SCHEMA:
+        raise CollectionError(["%s: schema must be %s" % (path, PUBLICATION_SCHEMA)])
+    dates, problems = {}, []
+    for row in data.get("published") or []:
+        stamp = row.get("first_deploy_utc") or ""
+        if (not _DEPLOY_STAMP.fullmatch(stamp)
+                or row.get("published_on") != publication_day(stamp)
+                or not re.fullmatch(r"[0-9a-f]{40}", row.get("first_deploy_commit") or "")):
+            problems.append("%s: a publication date must be the %s date of a "
+                            "recorded first deployment" % (row.get("slug"), PUBLICATION_ZONE))
+        if row.get("slug") in dates:
+            problems.append("%s is dated twice" % row.get("slug"))
+        dates[row.get("slug")] = row.get("published_on")
+    if problems:
+        raise CollectionError(problems)
+    return dates
+
+
 def _refuse_duplicates(rows) -> None:
     """
     One issue appears once. Combining the two sources must not list an issue
@@ -463,14 +529,38 @@ def load_collection(editions: list, registry, *,
                       sidecars={slug: sc for slug, sc in published})
 
 
+def _number(row):
+    """A row's issue number, or None when it has none."""
+    value = row["entry"].get("issue")
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _numbered_neighbours(rows, at):
+    """
+    The rows either side of `rows[at]` in issue-number order: the highest
+    number below it and the lowest above it. Previous/next navigation follows
+    issue numbering (founder decision, 14 December 2026), while the catalogue
+    keeps reporting-period order. An unnumbered row keeps its neighbours in
+    the collection order, since a missing number places it nowhere.
+    """
+    number = _number(rows[at])
+    if number is None:
+        return (rows[at + 1] if at + 1 < len(rows) else None,
+                rows[at - 1] if at > 0 else None)
+    lower = [r for r in rows if _number(r) is not None and _number(r) < number]
+    higher = [r for r in rows if _number(r) is not None and _number(r) > number]
+    return (max(lower, key=_number) if lower else None,
+            min(higher, key=_number) if higher else None)
+
+
 def adjacent_items(collection: Collection, slug: str) -> dict:
     """
-    The items either side of a brief in the collection order, for its
-    previous/next navigation: `previous` is the next older item and `next`
-    the next newer one, whichever series each first appeared in; None at an
-    end. Each `href` is relative to `briefs/`: a brief links its sibling page,
-    an earlier issue its rendered page under `the-pla-watch/posts/` (or its
-    live address when no page was rendered locally).
+    The items either side of a brief by issue number, for its previous/next
+    navigation: `previous` is the next lower number and `next` the next
+    higher one, whichever series each first appeared in; None at an end. Each
+    `href` is relative to `briefs/`: a brief links its sibling page, an
+    earlier issue its rendered page under `the-pla-watch/posts/` (or its live
+    address when no page was rendered locally).
     """
     rows = collection.rows
     at = next((i for i, r in enumerate(rows)
@@ -479,6 +569,8 @@ def adjacent_items(collection: Collection, slug: str) -> dict:
         return {"previous": None, "next": None}
 
     def link(row):
+        if row is None:
+            return None
         e = row["entry"]
         if row["kind"] == "brief":
             href = "%s.html" % e["slug"]
@@ -489,24 +581,27 @@ def adjacent_items(collection: Collection, slug: str) -> dict:
         return {"href": href, "number": e.get("issue"), "date": e.get("date"),
                 "title": display_title(e.get("title"))}
 
-    return {"previous": link(rows[at + 1]) if at + 1 < len(rows) else None,
-            "next": link(rows[at - 1]) if at > 0 else None}
+    previous, following = _numbered_neighbours(rows, at)
+    return {"previous": link(previous), "next": link(following)}
 
 
 def brief_after_issue(collection: Collection, issue_slug: str):
     """
-    The published brief that comes next after an earlier issue in the
-    collection order, for that issue's "Next" link; None when the next newer
-    item is not a brief, or there is none. Read only: the collection already
-    holds approved briefs alone (`load_briefs` withholds every draft). The
-    `href` is relative to `the-pla-watch/posts/`, where issue pages live.
+    The published brief that follows an earlier issue by issue number, for
+    that issue's "Next" link; None when the next item is not a brief, or there
+    is none. Read only: the collection already holds approved briefs alone
+    (`load_briefs` withholds every draft). The `href` is relative to
+    `the-pla-watch/posts/`, where issue pages live.
     """
     rows = collection.rows
     at = next((i for i, r in enumerate(rows)
                if r["kind"] == "issue" and r["entry"]["slug"] == issue_slug), None)
-    if not at or rows[at - 1]["kind"] != "brief":
+    if at is None:
         return None
-    e = rows[at - 1]["entry"]
+    _, following = _numbered_neighbours(rows, at)
+    if following is None or following["kind"] != "brief":
+        return None
+    e = following["entry"]
     return {"href": "../../%s/%s.html" % (ROUTE_DIR, e["slug"]),
             "number": e.get("issue"), "date": e.get("date"),
             "title": display_title(e.get("title"))}

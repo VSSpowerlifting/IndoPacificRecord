@@ -22,12 +22,21 @@ class BriefsOutputScopeTests(unittest.TestCase):
         self.assertTrue(is_reviewed_path("output/assets/catalogue/media/no-17-trident-resolve-basarnas-drone.jpg"))
         self.assertEqual(len([p for p in REVIEWED_OUTPUT_PATHS if "/posts/" in p]), 14)
 
+    def test_every_published_brief_page_is_in_scope(self):
+        from core.brief_collection import load_collection
+        from core.desk_registry import load_registry
+        root = Path(__file__).resolve().parents[1]
+        collection = load_collection([], load_registry(), briefs_dir=root / "briefs")
+        for brief in collection.briefs:
+            with self.subTest(slug=brief["slug"]):
+                self.assertTrue(is_reviewed_path("output/" + brief["url"]))
+
     def test_unrelated_routes_and_media_are_not_implicitly_admitted(self):
         for path in (
             "output/indonesia.html",
             "output/korea.html",
             "output/briefs/unreviewed.html",
-            "output/briefs/what-is-being-built-in-laos.html",
+            "output/briefs/an-unpublished-draft.html",
             "output/the-pla-watch/media/2026-08-01-veil.jpg",
             "output/assets/editorial/other-photo.jpg",
             "output/assets/editorial/trident-resolve-basarnas-drone.jpg",
@@ -73,6 +82,36 @@ class BriefsOutputScopeTests(unittest.TestCase):
                 "old country page",
             )
             self.assertFalse((root / "output" / "hidden-preview.bin").exists())
+
+    def test_sitemap_drops_routes_the_reconciliation_removed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "output").mkdir()
+            entry = "  <url>\n    <loc>https://example.org/%s</loc>\n  </url>\n"
+            head = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset>\n'
+            baseline = head + entry % "analysis.html" + "</urlset>\n"
+            (root / "output" / "sitemap.xml").write_text(baseline, encoding="utf-8")
+
+            def git(*args):
+                subprocess.run(["git", *args], cwd=root, check=True,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+            git("init", "-q")
+            git("config", "user.name", "test")
+            git("config", "user.email", "test@example.invalid")
+            git("add", "-A")
+            git("commit", "-qm", "baseline")
+            (root / "output" / "record").mkdir()
+            (root / "output" / "record" / "source-x.html").write_text("new", encoding="utf-8")
+            (root / "output" / "sitemap.xml").write_text(
+                head + entry % "analysis.html" + entry % "record/source-x.html" + "</urlset>\n",
+                encoding="utf-8")
+
+            _, unexpected = classify_output_changes(root)
+            self.assertEqual(unexpected, {"output/record/source-x.html"})
+            restore_unreviewed_output(root, unexpected)
+            self.assertEqual((root / "output" / "sitemap.xml").read_text(encoding="utf-8"), baseline)
+            self.assertEqual(classify_output_changes(root), (set(), set()))
 
     def test_guard_sees_tracked_and_ignored_untracked_output(self):
         with tempfile.TemporaryDirectory() as temp:

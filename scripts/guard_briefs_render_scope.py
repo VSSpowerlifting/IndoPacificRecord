@@ -44,6 +44,15 @@ REVIEWED_OUTPUT_PATHS = frozenset({
     "output/assets/editorial/derivatives/trident-resolve-basarnas-drone-800.webp",
     "output/assets/editorial/derivatives/trident-resolve-basarnas-drone-1600.webp",
     "output/assets/catalogue/media/no-17-trident-resolve-basarnas-drone.jpg",
+    # Collection-wide Brief presentation (compact photo captions and
+    # issue-number navigation, 14 December 2026): every published Brief page.
+    "output/briefs/what-is-being-built-in-laos.html",
+    "output/briefs/three-days-chinese-flights-six-months-japanese-scrambles.html",
+    "output/briefs/four-country-coordination-center-philippines-2026.html",
+    "output/briefs/south-korea-nuclear-submarine-strategy-fuel-2026.html",
+    "output/briefs/japan-australia-philippines-trilateral-agreements-2026.html",
+    "output/briefs/viettel-vietnam-defense-industrial-ambitions.html",
+    "output/briefs/philippines-vietnam-military-logistics-memorandum.html",
     "output/the-pla-watch/posts/2026-05-09.html",
     "output/the-pla-watch/posts/2026-05-16.html",
     "output/the-pla-watch/posts/2026-05-23.html",
@@ -127,7 +136,39 @@ def restore_unreviewed_output(root: Path, paths) -> list[str]:
                 shutil.rmtree(target)
             print("REMOVED GENERATED UNTRACKED PATH: " + rel)
         restored.append(rel)
+    _drop_sitemap_entries(root, restored)
     return restored
+
+
+def _drop_sitemap_entries(root: Path, removed) -> None:
+    """Keep the sitemap from advertising a route this release does not ship.
+
+    A reviewed sitemap is rendered from every generated route, including
+    routes the scope reconciliation has just removed (for example source
+    records whose admission published only a country page). Each removed
+    route's <url> entry is dropped so the shipped sitemap lists no 404s.
+    """
+    import re
+
+    sitemap = root / "output" / "sitemap.xml"
+    if not sitemap.is_file():
+        return
+    gone = {rel[len("output/"):] for rel in removed
+            if rel.endswith(".html") and not (root / rel).exists()}
+    if not gone:
+        return
+    text = sitemap.read_text(encoding="utf-8")
+
+    def keep(match):
+        route = match.group(2).split("://", 1)[-1].split("/", 1)[-1]
+        if route in gone:
+            print("DROPPED SITEMAP ENTRY FOR REMOVED ROUTE: output/" + route)
+            return ""
+        return match.group(0)
+
+    pruned = re.sub(r"(  <url>\n    <loc>([^<]+)</loc>\n(?:    <[^\n]*\n)*?  </url>\n)", keep, text)
+    if pruned != text:
+        sitemap.write_text(pruned, encoding="utf-8")
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)

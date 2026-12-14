@@ -1,5 +1,64 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-14 — Owner: compact Brief photo captions; issue-number navigation and catalogue
+
+Benjamin Yang directed, on 14 December 2026, a permanent simplification of
+Brief cover captions and attribution across the Briefs collection (#1224),
+preserving "required image credits, rights notices, and factual context", and
+navigation by issue number. A later instruction the same day, before #1224
+merged, replaced "Retain reporting-date chronology in the catalogue" with:
+"sort the All Briefs catalogue by descending published issue number. No. 29
+should appear above No. 28. Display publication dates as the primary dates,
+where verified, while retaining reporting periods separately. Preserve the
+Archive's independent research chronology."
+
+**Captions.** One macro, `compact_caption` in
+`site/preview/templates/_catalogue_credit.html`, serves opened Brief covers,
+the Analysis lead and catalogue cards. A long caption on a context photograph
+shows "Context photo (not the reported event)" and the recorded image
+description; the complete approved caption and date note stay one click away
+in a native disclosure. Event and unclassified captions and their dates stay
+visible verbatim. Creator, licence and source links, IPR's change note,
+"Visual context, not evidence" and any required notice stay visible beside
+every image. Historical issue pages keep their one-line captions in the same
+smaller type. No media, manifest, admission, receipt, rights determination or
+approved sidecar changed. Standing rule: `docs/DESIGN_SYSTEM.md`.
+
+**Navigation.** `core.brief_collection.adjacent_items` and
+`brief_after_issue` now link the next lower and next higher published issue
+number (an unnumbered item keeps its collection-order neighbours). Numbers
+absent from the published collection are skipped, so No. 14 still leads to
+No. 18. Only Nos. 27-29 change: No. 28 now leads to No. 29, which has no Next
+Brief. This supersedes the No. 29 release's chronological navigation (the
+entry below).
+
+**Catalogue.** `core.brief_collection.catalogue_rows` orders the Analysis
+catalogue: a private review candidate first, then the highest issue number
+down. Only the catalogue takes that order. `collection.rows`, `briefs/feed.xml`
+and the Archive keep their reporting-period chronology (owner ruling
+2026-09-30), and Latest Brief stays the item published last.
+
+**Publication dates.** A catalogue card and the Analysis lead show
+"Published" first, then the reporting period ("Covers 6 December 2026 –
+12 December 2026", or "Week ending" for an earlier issue). Benjamin Yang then
+set the convention: "Use America/New_York as IPR's consistent publication-date
+convention. Preserve the exact UTC deployment timestamps as evidence".
+
+- Briefs: `research/brief_publication_dates.json` holds the America/New_York
+  date of the gh-pages commit that first added each live page, with that
+  commit and its UTC time. Nos. 23 and 24 first deployed on the evening of
+  7 November Eastern time (8 November UTC) and show 7 November.
+  `scripts/record_brief_publication.py` derives the whole record from gh-pages
+  history and adds each new release after deployment
+  (`docs/ARCHITECTURE_AND_PUBLISHING.md` §7). Approval is not publication:
+  Nos. 19 and 20 were approved on 18 and 25 October and first deployed just
+  after midnight on 19 and 26 October.
+- Earlier issues: the `published_date` their own sidecar records, which is
+  Nos. 1 and 2 only.
+
+No sidecar changed. The feed's `<published>` stamps (approval dates) and the
+Archive's dates are unchanged.
+
 ## 2026-12-14 — Owner: Brief No. 29 credits, cover and Latest Brief designation
 
 Benjamin Yang authorized, on 14 December 2026, publication of "Manila and

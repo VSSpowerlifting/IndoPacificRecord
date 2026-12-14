@@ -1,0 +1,90 @@
+{
+  "schema": "ipr-brief-publication-dates/1",
+  "rule": "A Brief's publication date is the America/New_York calendar date of the gh-pages commit that first added its page to the public site. The commit and its exact UTC time are kept as evidence. Approval dates are not publication dates. Entries are added by scripts/record_brief_publication.py after each release is deployed.",
+  "published": [
+    {
+      "issue": 18,
+      "slug": "what-is-being-built-in-laos",
+      "first_deploy_commit": "3f13fb2b03ae56260473f84afed2698a3cee27cb",
+      "first_deploy_utc": "2026-10-13T18:45:12Z",
+      "published_on": "2026-10-13"
+    },
+    {
+      "issue": 19,
+      "slug": "three-days-chinese-flights-six-months-japanese-scrambles",
+      "first_deploy_commit": "b67f7a59e6b12af7281cf342fc4f1ca1efe73e6b",
+      "first_deploy_utc": "2026-10-19T04:28:33Z",
+      "published_on": "2026-10-19"
+    },
+    {
+      "issue": 20,
+      "slug": "bersama-lima-2026-five-power-coordination-at-sea",
+      "first_deploy_commit": "a0a5cf33b8cca9e35e5dcabbf0a535c783e62e70",
+      "first_deploy_utc": "2026-10-26T04:06:55Z",
+      "published_on": "2026-10-26"
+    },
+    {
+      "issue": 21,
+      "slug": "japan-us-amraam-final-assembly-sm3-production",
+      "first_deploy_commit": "e316a1bca18610caba1c7980f0227ae852cf6b3f",
+      "first_deploy_utc": "2026-11-01T23:39:03Z",
+      "published_on": "2026-11-01"
+    },
+    {
+      "issue": 22,
+      "slug": "japan-philippines-first-destroyer-2026",
+      "first_deploy_commit": "e316a1bca18610caba1c7980f0227ae852cf6b3f",
+      "first_deploy_utc": "2026-11-01T23:39:03Z",
+      "published_on": "2026-11-01"
+    },
+    {
+      "issue": 23,
+      "slug": "china-western-pacific-deployment-coordination-2026",
+      "first_deploy_commit": "a0d1a99d5ef5382a888bb78da1369fc3b39f75e2",
+      "first_deploy_utc": "2026-11-08T00:25:57Z",
+      "published_on": "2026-11-07"
+    },
+    {
+      "issue": 24,
+      "slug": "singapore-indonesia-first-joint-fighter-patrol",
+      "first_deploy_commit": "8ad280f4775f59ee961616df753a89ab51fb8488",
+      "first_deploy_utc": "2026-11-08T03:19:44Z",
+      "published_on": "2026-11-07"
+    },
+    {
+      "issue": 25,
+      "slug": "four-country-coordination-center-philippines-2026",
+      "first_deploy_commit": "80c34b1dd3bf89d06f78e60b2b0a084b138d1eed",
+      "first_deploy_utc": "2026-11-16T06:45:43Z",
+      "published_on": "2026-11-16"
+    },
+    {
+      "issue": 26,
+      "slug": "south-korea-nuclear-submarine-strategy-fuel-2026",
+      "first_deploy_commit": "80c34b1dd3bf89d06f78e60b2b0a084b138d1eed",
+      "first_deploy_utc": "2026-11-16T06:45:43Z",
+      "published_on": "2026-11-16"
+    },
+    {
+      "issue": 27,
+      "slug": "japan-australia-philippines-trilateral-agreements-2026",
+      "first_deploy_commit": "62be8df1234e385db7b83e1526359729004da768",
+      "first_deploy_utc": "2026-12-06T20:44:47Z",
+      "published_on": "2026-12-06"
+    },
+    {
+      "issue": 28,
+      "slug": "viettel-vietnam-defense-industrial-ambitions",
+      "first_deploy_commit": "7d334d24ec0981cedd73e3167691b82fc9eac7a8",
+      "first_deploy_utc": "2026-12-14T17:07:21Z",
+      "published_on": "2026-12-14"
+    },
+    {
+      "issue": 29,
+      "slug": "philippines-vietnam-military-logistics-memorandum",
+      "first_deploy_commit": "fef524ca3292b07413e429b1a541f18eb0238486",
+      "first_deploy_utc": "2026-12-14T17:27:55Z",
+      "published_on": "2026-12-14"
+    }
+  ]
+}
