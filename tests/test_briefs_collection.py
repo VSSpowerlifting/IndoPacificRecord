@@ -718,7 +718,7 @@ class TestSiteBuild(unittest.TestCase):
         # With no native brief the newest item of the one collection is the
         # newest earlier issue, and it leads: No. 14 is the latest Brief.
         html = self.page("plain", "analysis.html")
-        head = html[html.index('class="catalog-head"'):
+        head = html[html.index('class="catalog-head'):
                     html.index('id="briefs-published"')]
         lead = gp.load_editions(REPO_ROOT)[0]
         self.assertIn('id="briefs-lead-title"', head)
@@ -739,7 +739,7 @@ class TestSiteBuild(unittest.TestCase):
         # What it showed is said in one sentence instead, from the issue's own
         # sidecar, with the machine flag kept apart from the editor's judgment.
         html = self.page("plain", "analysis.html")
-        head = html[html.index('class="catalog-head"'):
+        head = html[html.index('class="catalog-head'):
                     html.index('id="briefs-published"')]
         for marker in ("<svg", "<figure", "<img", "<picture", 'class="plate',
                        "catalog-lead-plate", "plate-analysis-lead"):
@@ -861,7 +861,7 @@ class TestSiteBuild(unittest.TestCase):
             self.assertEqual(catalog.count('href="%s"' % e["url"]), 1)
         self.assertEqual(catalog.count('class="brief-card"'),
                          len(editions) + 1)
-        head = html[html.index('class="catalog-head"'):
+        head = html[html.index('class="catalog-head'):
                     html.index('id="briefs-published"')]
         self.assertNotIn("the-pla-watch/posts/", head)
 

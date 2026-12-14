@@ -16,7 +16,7 @@
 {% endblock %}
 {% block main_class %} class="leads-with-hero brief-page"{% endblock %}
 {% block hero %}
-<section class="brief-hero{% if article_media.kind in ('photograph', 'signal-veil') or (article_media.kind == 'preserved' and (edition.pw_veil or (edition.cover_media_item and edition.cover_media_item.src))) %} brief-hero--photo{% endif %}" aria-labelledby="brief-title">
+<section class="brief-hero band{% if article_media.kind in ('photograph', 'signal-veil') or (article_media.kind == 'preserved' and (edition.pw_veil or (edition.cover_media_item and edition.cover_media_item.src))) %} brief-hero--photo{% endif %}" aria-labelledby="brief-title">
   <div class="wrap brief-hero-inner">
     <div class="brief-heading">
       <p class="evidence evidence--analysis">Human-controlled analysis</p>

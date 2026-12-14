@@ -109,6 +109,29 @@ CATALOGUE_STATIC_ASSETS = ("assets/geo/region.svg",)
 # The regional atlas (scripts/build_atlas.py): one waterlined Natural Earth
 # drawing, cropped by CSS for the Desks page and for each desk's locator.
 ATLAS_ASSETS = ("assets/geo/atlas.svg",)
+# The homepage's desk emblems (October 11 Expressive Frontend, restored
+# 2026-12-14): one Natural Earth silhouette per desk that has one, drawn from
+# the generated sprite and always aria-hidden. Named, not a folder. Desks with
+# no symbol in the sprite (South Korea, the Philippines, Indonesia) draw none;
+# no emblem is invented for them.
+HOME_GEO_ASSETS = ("assets/geo/emblems.svg",)
+#: Desk slug -> emblem symbol in emblems.svg. The US Indo-Pacific desk is drawn
+#: as Hawaii, seat of the command its sources speak for.
+HOME_EMBLEM_IDS = {"china": "china", "singapore": "singapore", "japan": "japan",
+                   "vietnam": "vietnam", "us-indopacific": "hawaii"}
+
+
+def home_emblem_boxes(repo_root=None):
+    """Desk slug -> (symbol id, viewBox) for the emblems the sprite holds.
+
+    The viewBoxes are the builder's own (assets/geo/geo.receipt.json,
+    `symbols`); a symbol the receipt does not list is left out rather than
+    drawn with an empty viewBox."""
+    root = Path(repo_root) if repo_root else REPO_ROOT
+    receipt = json.loads((root / "site/assets/geo/geo.receipt.json").read_text(encoding="utf-8"))
+    boxes = receipt.get("symbols") or {}
+    return {slug: {"id": sym, "box": boxes[sym]}
+            for slug, sym in HOME_EMBLEM_IDS.items() if boxes.get(sym)}
 
 #: The public name. Owner-directed 2026-08-25; the governing record is
 #: docs/INDO_PACIFIC_RECORD_EVOLUTION.md §1. "The Declared Record" and
@@ -3007,6 +3030,7 @@ def build(out_dir: Path, title: str, db_path: Path,
     if "</style" in home_css.lower():
         raise ValueError("home.css cannot contain an HTML style end tag")
     env.globals["home_css"] = Markup(home_css)
+    env.globals["home_emblems"] = home_emblem_boxes()
 
     gaps = collection_gaps(data["run_days"])
     editions = load_editions(REPO_ROOT)
@@ -3473,7 +3497,8 @@ def build(out_dir: Path, title: str, db_path: Path,
                 if (not asset.is_file() or asset.name.endswith(".json")
                         or "assets/%s/%s" % (folder, asset.name) in ATLAS_ASSETS
                         or "assets/%s/%s" % (folder, asset.name) in DESKS_PUBLIC_FLAG_ASSETS
-                        or "assets/%s/%s" % (folder, asset.name) in CATALOGUE_STATIC_ASSETS):
+                        or "assets/%s/%s" % (folder, asset.name) in CATALOGUE_STATIC_ASSETS
+                        or "assets/%s/%s" % (folder, asset.name) in HOME_GEO_ASSETS):
                     continue
                 route = "assets/%s/%s" % (folder, asset.name)
                 target = out_dir / route
@@ -3960,7 +3985,7 @@ def build(out_dir: Path, title: str, db_path: Path,
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes((REPO_ROOT / "site" / route).read_bytes())
             written.append(route)
-    for route in ATLAS_ASSETS:
+    for route in ATLAS_ASSETS + HOME_GEO_ASSETS:
         target = out_dir / route
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes((REPO_ROOT / "site" / route).read_bytes())

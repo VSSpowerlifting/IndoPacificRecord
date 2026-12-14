@@ -1,7 +1,9 @@
-"""Briefs section contrast stays measured now that the navy band is retired.
+"""Briefs section contrast, measured at the glyphs.
 
-The section is paper since 2026-11-14; the same glyph-pixel probe measures the
-runs that carry its heading, labels and bylines.
+The section is the navy coast band again (October 11 treatment restored
+2026-12-14), with a band of chart soundings along its top; the same
+glyph-pixel probe measures the runs that carry its heading, labels and
+bylines over that ground.
 """
 from tests import test_homepage_veil_contract as probe
 
