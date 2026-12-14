@@ -200,6 +200,22 @@ def _fold(word):
     return word
 
 
+def _stems(word):
+    """The plural fold plus verb-inflection stems: -ed, -ing and (on a stem
+    of five letters or more) -ion(s), with a restored e and an undoubled
+    consonant. Never derivational -ity, -ment or -al: "secured" is not
+    "security" and "agreed" is not "agreement"."""
+    base = _fold(word)
+    stems = {base}
+    for suffix, least in (("ion", 5), ("ing", 3), ("ed", 3)):
+        if base.endswith(suffix) and len(base) - len(suffix) >= least:
+            stem = base[:-len(suffix)]
+            stems |= {stem, stem + "e"}
+            if len(stem) > 3 and stem[-1] == stem[-2]:
+                stems.add(stem[:-1])
+    return stems
+
+
 def _words(text):
     return re.findall(r"\w+", normalize(text).casefold())
 
@@ -248,23 +264,24 @@ def _subject_words(claim, primary_text, daily):
 def check_wording_and_relation(claim, primary_text, daily):
     """Hold a sentence whose words or subject the primary passage does not give.
 
-    Wording: every remaining word is a passage word (plural folded), a
+    Wording: every remaining word is a passage word (_stems), a
     number, a month or ordinal (both compared by the date checks), a
     closed-class word or a linker. Relation: a subject word (_subject_words)
-    comes before the first predicate word of the action span: a lower-case
+    comes before the first predicate word of the action span, or follows a
+    predicate word and "by" (the passive): a lower-case
     word of that span that is not a function word and not a word of any
     other slot. An actor that is the label or publisher itself has no
     counterparty to swap and skips the relation check.
     """
     from processing.daily_intake import need
     body = _words(_unattributed(claim["sentence"], daily))
-    passage = {_fold(w) for w in _words(primary_text)}
+    passage = set().union(*map(_stems, _words(primary_text)))
     for word in body:
         if (len(word) < 2 or word.isdigit() or _ORDINAL.fullmatch(word)
                 or word in _DATE_WORDS or word in _CLOSED_WORDS
                 or word in _FUNCTION_WORDS or word in _LINKERS):
             continue
-        need(_fold(word) in passage, WORDING_UNSUPPORTED)
+        need(bool(_stems(word) & passage), WORDING_UNSUPPORTED)
 
     actor = _subject_words(claim, primary_text, daily)
     source = set(_words(daily.label + " " + daily.publisher))
@@ -283,7 +300,12 @@ def check_wording_and_relation(claim, primary_text, daily):
                and w not in _FUNCTION_WORDS and w not in actor]
     predicate = {w for w in content if w in lower and w not in others} or set(content)
     anchor = next((i for i, w in enumerate(body) if w in predicate), None)
-    need(anchor is not None and any(w in actor for w in body[:anchor]), RELATION_UNSUPPORTED)
+    # The passive "reviewed by <actor>" names its agent after the predicate.
+    passive = any(w in predicate and body[i + 1:i + 2] == ["by"]
+                  and any(a in actor for a in body[i + 2:i + 8])
+                  for i, w in enumerate(body))
+    need(anchor is not None and (passive or any(w in actor for w in body[:anchor])),
+         RELATION_UNSUPPORTED)
 
 
 def _characters(text):

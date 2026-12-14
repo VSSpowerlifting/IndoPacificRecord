@@ -1275,6 +1275,19 @@ class WordingAndRelationClosure(unittest.TestCase):
                                      "deepen cooperative ties between their armed forces.")),
                          cg.WORDING_UNSUPPORTED)
 
+    def test_verb_inflections_fold_but_derivations_do_not(self):
+        self.assertIn("discuss", cg._stems("discussions") & cg._stems("discussed"))
+        self.assertTrue(cg._stems("reaffirming") & cg._stems("reaffirmed"))
+        self.assertFalse(cg._stems("secured") & cg._stems("security"))
+        self.assertFalse(cg._stems("agreed") & cg._stems("agreement"))
+        self.assertFalse(cg._stems("stated") & cg._stems("station"))
+        self.assertIsNone(code(self.discussed("According to MINDEF, the two ministers had "
+                                              "discussions on regional security.")))
+
+    def test_a_passive_with_the_actor_as_agent_passes(self):
+        self.assertIsNone(code(self.discussed("According to MINDEF, regional security was "
+                                              "discussed by the two ministers.")))
+
     def test_a_label_inside_a_name_is_no_free_word(self):
         # Only whole label or publisher strings are attribution; the
         # publisher's words ("Defence", "Ministry") are not free elsewhere.
