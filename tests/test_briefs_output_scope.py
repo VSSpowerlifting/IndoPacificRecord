@@ -22,12 +22,21 @@ class BriefsOutputScopeTests(unittest.TestCase):
         self.assertTrue(is_reviewed_path("output/assets/catalogue/media/no-17-trident-resolve-basarnas-drone.jpg"))
         self.assertEqual(len([p for p in REVIEWED_OUTPUT_PATHS if "/posts/" in p]), 14)
 
+    def test_every_published_brief_page_is_in_scope(self):
+        from core.brief_collection import load_collection
+        from core.desk_registry import load_registry
+        root = Path(__file__).resolve().parents[1]
+        collection = load_collection([], load_registry(), briefs_dir=root / "briefs")
+        for brief in collection.briefs:
+            with self.subTest(slug=brief["slug"]):
+                self.assertTrue(is_reviewed_path("output/" + brief["url"]))
+
     def test_unrelated_routes_and_media_are_not_implicitly_admitted(self):
         for path in (
             "output/indonesia.html",
             "output/korea.html",
             "output/briefs/unreviewed.html",
-            "output/briefs/what-is-being-built-in-laos.html",
+            "output/briefs/an-unpublished-draft.html",
             "output/the-pla-watch/media/2026-08-01-veil.jpg",
             "output/assets/editorial/other-photo.jpg",
             "output/assets/editorial/trident-resolve-basarnas-drone.jpg",

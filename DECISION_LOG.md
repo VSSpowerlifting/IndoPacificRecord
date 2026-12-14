@@ -1,5 +1,33 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-14 — Owner: compact Brief photo captions; issue-number navigation
+
+Benjamin Yang directed, on 14 December 2026, a permanent simplification of
+Brief cover captions and attribution across the Briefs collection (#1224),
+preserving "required image credits, rights notices, and factual context", and:
+"Make Previous Brief and Next Brief navigation follow issue numbering. Retain
+reporting-date chronology in the catalogue."
+
+**Captions.** One macro, `compact_caption` in
+`site/preview/templates/_catalogue_credit.html`, serves opened Brief covers,
+the Analysis lead and catalogue cards. A long caption on a context photograph
+shows "Context photo (not the reported event)" and the recorded image
+description; the complete approved caption and date note stay one click away
+in a native disclosure. Event and unclassified captions and their dates stay
+visible verbatim. Creator, licence and source links, IPR's change note,
+"Visual context, not evidence" and any required notice stay visible beside
+every image. Historical issue pages keep their one-line captions in the same
+smaller type. No media, manifest, admission, receipt, rights determination or
+approved sidecar changed. Standing rule: `docs/DESIGN_SYSTEM.md`.
+
+**Navigation.** `core.brief_collection.adjacent_items` and
+`brief_after_issue` now link the next lower and next higher issue number
+(an unnumbered item keeps its collection-order neighbours). The Analysis
+catalogue, Archive and feed keep reporting-period order (owner ruling
+2026-09-30), and Latest Brief stays the item published last. Only Nos. 27-29
+change: No. 28 now leads to No. 29, which has no Next Brief. This supersedes
+the No. 29 release's chronological navigation (the entry below).
+
 ## 2026-12-14 — Owner: Brief No. 29 credits, cover and Latest Brief designation
 
 Benjamin Yang authorized, on 14 December 2026, publication of "Manila and

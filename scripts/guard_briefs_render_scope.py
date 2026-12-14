@@ -44,6 +44,15 @@ REVIEWED_OUTPUT_PATHS = frozenset({
     "output/assets/editorial/derivatives/trident-resolve-basarnas-drone-800.webp",
     "output/assets/editorial/derivatives/trident-resolve-basarnas-drone-1600.webp",
     "output/assets/catalogue/media/no-17-trident-resolve-basarnas-drone.jpg",
+    # Collection-wide Brief presentation (compact photo captions and
+    # issue-number navigation, 14 December 2026): every published Brief page.
+    "output/briefs/what-is-being-built-in-laos.html",
+    "output/briefs/three-days-chinese-flights-six-months-japanese-scrambles.html",
+    "output/briefs/four-country-coordination-center-philippines-2026.html",
+    "output/briefs/south-korea-nuclear-submarine-strategy-fuel-2026.html",
+    "output/briefs/japan-australia-philippines-trilateral-agreements-2026.html",
+    "output/briefs/viettel-vietnam-defense-industrial-ambitions.html",
+    "output/briefs/philippines-vietnam-military-logistics-memorandum.html",
     "output/the-pla-watch/posts/2026-05-09.html",
     "output/the-pla-watch/posts/2026-05-16.html",
     "output/the-pla-watch/posts/2026-05-23.html",

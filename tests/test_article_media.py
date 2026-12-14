@@ -518,15 +518,14 @@ class ArticleMediaPagesTests(unittest.TestCase):
         self.assertEqual(next22["href"], self.native_auth[23][0]["slug"] + ".html")
         next23 = self.native_auth[23][2].select_one("nav.brief-issue-nav a[rel=next]")
         self.assertEqual(next23["href"], self.native_auth[24][0]["slug"] + ".html")
-        # Issue navigation follows the reporting chronology (owner ruling
-        # 2026-09-30, kept 2026-12-14): No. 29 covers 6-12 December and
-        # No. 28 covers 7-13 December, so the chain runs 27, 29, 28.
-        for previous, current in ((24, 25), (25, 26), (26, 27), (27, 29), (29, 28)):
+        # Issue navigation follows issue numbering (founder decision,
+        # 14 December 2026), although No. 29 covers an earlier week than No. 28.
+        for previous, current in ((24, 25), (25, 26), (26, 27), (27, 28), (28, 29)):
             next_link = self.native_auth[previous][2].select_one("nav.brief-issue-nav a[rel=next]")
             self.assertEqual(next_link["href"], self.native_auth[current][0]["slug"] + ".html")
             prev_link = self.native_auth[current][2].select_one("nav.brief-issue-nav a[rel=prev]")
             self.assertEqual(prev_link["href"], self.native_auth[previous][0]["slug"] + ".html")
-        self.assertIsNone(self.native_auth[28][2].select_one("nav.brief-issue-nav a[rel=next]"))
+        self.assertIsNone(self.native_auth[29][2].select_one("nav.brief-issue-nav a[rel=next]"))
 
 
     def test_historical_pages_load_the_shared_nav_and_media_rules(self):
@@ -666,16 +665,26 @@ class CollectionNeighbourTests(unittest.TestCase):
         cls.collection = bc.load_collection(gp.load_editions(ROOT), load_registry(),
                                             briefs_dir=gp.BRIEFS_SOURCE)
 
-    def test_neighbours_follow_publication_order(self):
+    def test_neighbours_follow_issue_numbering(self):
         rows = self.collection.rows
+        numbers = sorted(r["entry"]["issue"] for r in rows)
         for brief in self.collection.briefs:
-            at = next(i for i, r in enumerate(rows)
-                      if r["kind"] == "brief" and r["entry"]["slug"] == brief["slug"])
+            n = brief["issue"]
             adj = bc.adjacent_items(self.collection, brief["slug"])
-            older = rows[at + 1]["entry"] if at + 1 < len(rows) else None
-            newer = rows[at - 1]["entry"] if at > 0 else None
-            self.assertEqual((adj["previous"] or {}).get("date"), (older or {}).get("date"))
-            self.assertEqual((adj["next"] or {}).get("date"), (newer or {}).get("date"))
+            lower = [x for x in numbers if x < n]
+            higher = [x for x in numbers if x > n]
+            self.assertEqual((adj["previous"] or {}).get("number"), lower[-1] if lower else None)
+            self.assertEqual((adj["next"] or {}).get("number"), higher[0] if higher else None)
+
+    def test_catalogue_keeps_reporting_period_order(self):
+        # Navigation follows numbers; the collection itself stays chronological.
+        rows = self.collection.rows
+        slugs = [r["entry"]["slug"] for r in rows]
+        self.assertLess(slugs.index("viettel-vietnam-defense-industrial-ambitions"),
+                        slugs.index("philippines-vietnam-military-logistics-memorandum"))
+        nav = bc.adjacent_items(self.collection, "philippines-vietnam-military-logistics-memorandum")
+        self.assertEqual(nav["previous"]["number"], 28)
+        self.assertIsNone(nav["next"])
 
     def test_an_unknown_slug_has_no_neighbours(self):
         self.assertEqual(bc.adjacent_items(self.collection, "not-a-brief"),
