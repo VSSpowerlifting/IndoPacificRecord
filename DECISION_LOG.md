@@ -1,5 +1,27 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-14 — Owner: source-linked Brief reporting periods may end on any date
+
+Benjamin Yang directed, on 14 December 2026: "Implement the approved
+reporting-period reform, allowing source-linked Briefs to cover completed
+periods ending on any date. Preserve historical compatibility and factual,
+chronological, and editorial safeguards."
+
+Implementation (`core/brief_source_linked.py`): a source-linked Brief's
+`week_start`–`week_ending` must still span exactly seven consecutive days,
+so every "Week ending" label and catalogue date stays literally true, but the
+last day no longer has to be a Saturday. Unchanged safeguards: in-window
+sources must fall inside the period and background sources before it; human
+review and the policy ruling must be dated on or after the last day, and on
+or before approval, so only a completed period can be released; exact-version
+fingerprints still bind both. Every published source-linked Brief (all
+Sunday–Saturday) still validates. Corpus-derived Briefs
+(`brief_contract.validate_readiness`), the Saturday–Sunday editorial cycle,
+and the weekly automation keep their Sunday-through-Saturday rule. Numbering
+is unaffected (dates play no part), and the collection still sorts newest
+period first, so periods ending mid-week can place a lower-numbered Brief
+above a higher-numbered one.
+
 ## 2026-12-14 — Owner: Kendari Record correction
 
 Benjamin Yang approved one correction, for one Record only:

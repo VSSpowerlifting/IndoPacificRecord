@@ -1,5 +1,6 @@
 """Editorial narrative pathway; fixtures never constitute human approval."""
 import copy
+from datetime import date, timedelta
 import hashlib
 import json
 from pathlib import Path
@@ -178,6 +179,41 @@ class SourceLinkedTests(unittest.TestCase):
             value = self.reviewed_fixture()
             mutate(value)
             self.assertTrue(brief_contract.validate_readiness(value, self.registry))
+
+    def test_reporting_period_may_end_on_any_date_but_stays_seven_days(self):
+        def shifted(days):
+            value = self.reviewed_fixture()
+            for key in ("week_start", "week_ending"):
+                value[key] = (date.fromisoformat(value[key]) + timedelta(days=days)).isoformat()
+            for source in value["publisher_references"]:
+                if source["temporal_role"] == "in-window" and source["date"]:
+                    source["date"] = (date.fromisoformat(source["date"]) + timedelta(days=days)).isoformat()
+            return value
+
+        for days in range(7):  # every weekday as the final day
+            value = shifted(days)
+            self.assertEqual(validate_source_linked(value), [], days)
+        # A period ending Wednesday, reviewed and ruled that same day, is releasable.
+        value = shifted(4)
+        for key in ("policy_ruling", "editorial_review"):
+            value[key].update(reviewed_on=value["week_ending"], fingerprint=fingerprint(value))
+        self.assertEqual(validate_source_linked(value, release=True), [])
+        # Review before the period has ended is still refused.
+        value["editorial_review"]["reviewed_on"] = value["week_start"]
+        self.assertIn("human review/ruling dates conflict with reporting or approval",
+                      validate_source_linked(value, release=True))
+        for start, end in (("2026-10-04", "2026-10-09"), ("2026-10-04", "2026-10-11"),
+                           ("2026-10-10", "2026-10-04"), ("2026-10-04", None)):
+            value = copy.deepcopy(self.value)
+            value.update(week_start=start, week_ending=end)
+            self.assertIn("source-linked reporting period must be seven consecutive days",
+                          validate_source_linked(value))
+
+    def test_corpus_briefs_keep_the_saturday_reporting_week(self):
+        problems = brief_contract.validate_readiness(
+            {"week_start": "2026-10-05", "week_ending": "2026-10-11"}, self.registry)
+        self.assertIn("release readiness: use an ordered ISO reporting window ending Saturday",
+                      problems)
 
     def test_missing_malformed_and_synthetic_evidence(self):
         for field, wrong in (("publisher_references", []), ("desks", ["vietnam"]),
