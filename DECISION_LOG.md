@@ -92,6 +92,12 @@ is unaffected (dates play no part), and the collection still sorts newest
 period first, so periods ending mid-week can place a lower-numbered Brief
 above a higher-numbered one.
 
+Brief No. 28 (Viettel; week ending Sunday 13 December) was released the same
+day under this rule: #1222 merged at `7605699075` after exact-head CI passed;
+the output-only deploy and Pages build succeeded and the article and its
+discovery surfaces read back byte-identical to the merged output. See
+`docs/evidence/brief-no28-release-2026-12-14/RELEASE_RECEIPT.md`.
+
 ## 2026-12-14 — Owner: Kendari Record correction
 
 Benjamin Yang approved one correction, for one Record only:
