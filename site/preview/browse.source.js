@@ -1,7 +1,7 @@
 /* Production controller. Build with scripts/build_archive_js.py; PR #766 is the private reference. */
 (function () {
  "use strict";
- const $ = id => document.getElementById(id), root = $("browse"), A = Array.isArray;
+ const $ = id => document.getElementById(id), root = $("browse");
  if (!root || !window.fetch || !window.URLSearchParams) return;
  const form = $("controls"), out = $("results"), range = $("result-range"), live = $("result-live"),
    wait = $("index-state"), fail = $("index-error"), none = $("no-results"), wider = $("wider-count"),
@@ -17,8 +17,11 @@
   const e = F[k], v = value || {sort:"new", scope:"focus"}[k] || "";
   if (e.type === "checkbox") e.checked = v === "1";
   else {
-   if (["issuer", "source"].includes(k) && v && ![...e.options].some(o => o.value === v)) e.add(new Option(v, v));
-   e.value = v; if (e.selectedIndex === -1) e.selectedIndex = 0;
+   e.value = v;
+   if (e.selectedIndex === -1) {
+    if (v && ["issuer", "source"].includes(k)) e.add(new Option(v, v, false, true));
+    else e.selectedIndex = 0;
+   }
   }
  }
  function readUrl() {
@@ -98,11 +101,12 @@
   });
  }
  function updateList() {
-  $("selected-list").replaceChildren(...E.selected(research.records, selected).map(card));
+  const kept = E.selected(research.records, selected);
+  $("selected-list").replaceChildren(...kept.map(card));
   $("selection-count").textContent = selected.size; $("export-cue").hidden = !selected.size;
   ["export-csv","export-json","selection-clear"].forEach(id => { $(id).disabled = !selected.size; });
   note.textContent = selected.size + note.dataset.kept;
-  try { sessionStorage.setItem(storage, JSON.stringify([...selected])); } catch (_) {}
+  try { sessionStorage.setItem(storage, JSON.stringify(kept.map(r => r.ipr_url || r.id))); } catch (_) {}
  }
  function unavailable() { root.hidden = wait.hidden = prev.hidden = next.hidden = list.hidden = true; fail.hidden = false; }
  function load() {
@@ -117,7 +121,14 @@
    pending = fetchJson("corpus-index.json", root.dataset.archiveDigest)
     .then(() => fetchJson("archive-research-index.json", root.dataset.researchDigest)).then(r => {
     research = r; display = r.display; prepared = E.prepare(r.records);
-    try { const ids = saved(); if (A(ids)) selected = new Set(ids.filter(id => r.records.some(x => x.id === id))); } catch (_) {}
+    // Enrichment can change the component ID. The canonical IPR URL stays
+    // unique across the index. Also accept IDs saved by the previous bundle.
+    try {
+     const keys = new Set(saved());
+     for (const row of r.records) {
+      if (keys.has(row.id) || (row.ipr_url && keys.has(row.ipr_url))) selected.add(row.id);
+     }
+    } catch (_) {}
     wait.hidden = true; updateList();
    }); pending.catch(unavailable);
   } return pending;
