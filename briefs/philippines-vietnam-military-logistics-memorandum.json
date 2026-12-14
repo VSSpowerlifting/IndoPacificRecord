@@ -1,7 +1,7 @@
 {
   "title": "Manila and Hanoi Put Military Logistics on the Bilateral Agenda",
   "dek": "A December 9 memorandum on mutual logistics support gives military logistics a dedicated instrument in Philippine–Vietnamese defense relations. Neither government has described its provisions in detail, and its value will depend on whether the two armed forces put it to use.",
-  "manuscript_sha256": "09a856baada37bf7531817c0635cbb92ebcfac18d0a00d91f6deefa68e4cdef9",
+  "manuscript_sha256": "84e9e498f3a6a01d3358ef6dad40424356d57f4bccb0830977b0c82e9980e537",
   "body_paragraphs": [
     [
       {
@@ -31,7 +31,14 @@
         "source": "s3"
       },
       {
-        "text": ", underscored “the importance of moving beyond traditional military diplomacy toward concrete and operational cooperation,” according to the agency’s account."
+        "text": ", underscored “the importance of moving beyond traditional military diplomacy toward concrete and operational cooperation,” "
+      },
+      {
+        "text": "according to the agency’s report of the meeting",
+        "source": "s2"
+      },
+      {
+        "text": "."
       }
     ],
     [
