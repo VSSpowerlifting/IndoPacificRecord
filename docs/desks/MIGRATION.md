@@ -165,6 +165,30 @@ than the speaker of a published speech, and hardening an Indonesian hope
 into ongoing action. Each is a candidate for a reviewed prompt revision,
 not for this verifier.
 
+### Verified delivery and saved Archive selections
+
+Daily run [49191738620](https://github.com/VSSpowerlifting/IndoPacificRecord/actions/runs/49191738620)
+published `93aa484c7b` to Pages `bcfa2200f0` after #1218. The manual run
+admitted the three independently checked, previously paid readings from
+the private recovery. The two USCC versions retained seven attempts each
+and the MINDEF version retained one. The separate NSC liveness alert fired
+after publication. This run does not establish unattended recurrence.
+
+The HTTPS Archive contained 3,678 rows, including every Record URL from
+the 3,624-row candidate. All 250 additional pages matched the deployed
+revision. Of these, 247 carried only link metadata and three had already
+gained explanations (AFP 1473 and both USCC releases). The 18 November
+MINDEF release gained its explanation at its existing URL. All three
+recovered explanations matched the independently checked output digests,
+public DB rows, Archive entries and HTTPS pages.
+
+The Archive research list previously stored only component IDs. Replaying
+the published MINDEF transition dropped the saved selection when the
+metadata ID became a machine ID. The list now stores the unique canonical
+IPR URL where available and reads earlier IDs against the current index.
+Exports use the current component and citation. A selection already lost
+from browser storage cannot be reconstructed.
+
 ## Source-family state — 8 December 2026
 
 Evidence: tracked `pla_watch.db` at `03caa62a2f` (the 7 December Daily),

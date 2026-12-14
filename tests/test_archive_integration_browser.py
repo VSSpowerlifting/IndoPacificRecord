@@ -55,6 +55,27 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
         self.assertFalse(page.locator('#index-error').is_visible())
         self.assertFalse(page.locator('#research-error').is_visible())
 
+    def test_research_list_tracks_the_record_across_component_changes(self):
+        page = self.context().new_page()
+        row = next(r for r in self.index["records"] if r["record_type"] == "machine_explanation"
+                   and "/record/source-" in r["ipr_url"])
+        self.open(page, {"scope": "published"})
+        # An earlier browser stored component IDs. Upgrade the still-visible
+        # selection to the canonical URL before the next index change.
+        page.evaluate("id => sessionStorage.setItem('ipr/1', JSON.stringify([id]))", row["id"])
+        page.reload(wait_until="networkidle")
+        self.assertEqual(page.evaluate("JSON.parse(sessionStorage.getItem('ipr/1'))"), [row["ipr_url"]])
+        # A component ID from an earlier index must not duplicate the saved
+        # Record or transfer the selection to another page.
+        page.evaluate("""url => sessionStorage.setItem('ipr/1',
+                      JSON.stringify([url, url, 'metadata:retired:absent']))""", row["ipr_url"])
+        page.reload(wait_until="networkidle")
+        self.assertEqual(page.locator("#selection-count").inner_text(), "1")
+        self.assertEqual(page.locator("#selected-list h3 a").get_attribute("href"), row["ipr_url"])
+        with page.expect_download() as download:
+            page.locator("#export-json").click()
+        self.assertEqual(json.loads(Path(download.value.path()).read_text())["records"], [row])
+
     def test_legacy_urls_preserve_every_filter_order_and_page(self):
         data = self.compact
         first = data['records'][0]; source = data['sources'][first[2]]
