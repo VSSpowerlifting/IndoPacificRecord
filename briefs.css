@@ -219,3 +219,93 @@
   .brief-heading,.brief-signal,.brief-reading-finding,.brief-trail,.brief-citation-section{border-color:CanvasText}
   .brief-layout:not(.brief-layout--structured) .brief-main>.brief-section[id]:target{outline-color:CanvasText}
 }
+
+/* Restored editorial journal, 14 December 2026 (founder-approved standing standard).
+   Recovered from the 14 October Cartographic Journal (PR #570) and laid over
+   the current markup: a navy opening that settles onto paper through a band
+   of chart soundings; a paper-textured page; the article set as a bordered
+   reading folio; turquoise analytical objects for the central finding, the
+   signal and section navigation; tinted source panels. Typography, credits,
+   compact captions, the parallel-text source ledger and issue navigation are
+   the current ones. Material art is abstract and never geography or evidence. */
+.brief-page{--brief-object:#e7eeea;--brief-source-paper:#edf0e9;--brief-object-rule:#b4c8c2;--brief-inset:clamp(20px,4vw,56px);--brief-measure:42.5rem;background:var(--bg) url('assets/material/chart-paper.png')}
+
+/* Opening: navy ground, chart soundings at its foot, paper strip below. */
+.brief-hero.band{position:relative;isolation:isolate;background:var(--band) url('assets/material/navy-paper.png');color:var(--band-ink);padding-bottom:64px}
+.brief-hero.band::before{content:'';position:absolute;inset:auto 0 0;height:100px;z-index:-1;background:url('assets/material/chart-shelf.svg') no-repeat center 54%/max(1200px,100%) auto;opacity:.3;pointer-events:none;mask-image:linear-gradient(transparent,black)}
+.brief-hero.band::after{content:'';position:absolute;inset:auto 0 -1px;height:18px;background:var(--bg) url('assets/material/chart-paper.png');border-top:1px solid var(--brief-object-rule);pointer-events:none}
+@media(min-width:901px){
+  .brief-hero.band.brief-hero--photo .brief-hero-inner{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);grid-template-areas:'heading photo' 'context photo';gap:24px clamp(32px,4.4vw,56px);padding-top:56px}
+  .brief-hero.band .brief-title{font-size:clamp(3.125rem,4.5vw,4.8125rem);max-width:24ch}
+}
+.brief-hero.band:not(.brief-hero--photo) .brief-hero-inner{padding-top:clamp(32px,4.4vw,56px);max-width:none}
+.brief-hero.band .brief-heading{border-bottom-color:var(--editorial-on-dark)}
+.brief-hero.band :is(.brief-eyebrow,.brief-edition,.brief-meta,.historical-provenance){color:var(--band-muted)}
+.brief-hero.band :is(.brief-eyebrow a,.ed-no,.brief-badge,.brief-title,.brief-byline,.byline-name a,.article-media-kind){color:var(--band-ink)}
+.brief-hero.band .brief-badge::before{color:var(--band-muted)}
+.brief-hero.band .brief-dek{color:var(--band-dek)}
+.brief-hero.band .brief-meta{border-top-color:var(--band-rule)}
+.brief-hero.band .brief-meta a,.brief-hero.band .historical-provenance a{color:var(--focus-band)}
+.brief-hero.band .brief-fixture{border-color:var(--band-muted);color:var(--band-ink)}
+.brief-hero.band :is(.brief-cover,.brief-opening-photo,.historical-veil) figcaption{color:var(--band-muted)}
+.brief-hero.band :is(.brief-cover,.brief-opening-photo,.historical-veil) figcaption a{color:var(--band-ink)}
+.brief-hero.band .brief-cover-frame{background:var(--band-raised)}
+.brief-hero.band .historical-veil{border-color:var(--band-rule)}
+
+/* Reading folio on the textured page. The prose measure is 42.5rem: at the
+   19px reading size Source Serif 4 averages 9px a character, so a line holds
+   about 75 characters, the comfortable limit. The folio's paper margin widens
+   with the viewport, and the gap and contents column stay proportionate, so the
+   pair fills the desktop canvas instead of floating in it. */
+.brief-page .brief-layout{grid-template-columns:minmax(0,calc(var(--brief-measure) + 2 * var(--brief-inset))) minmax(13rem,16rem);justify-content:center;gap:clamp(32px,3.6vw,48px);margin-top:0;padding:clamp(40px,4.4vw,56px) 0 4rem;border-top:0}
+.brief-page .brief-main{padding:0 var(--brief-inset) 40px;background:var(--bg);border:1px solid var(--rule-soft);border-bottom:0}
+.brief-page .brief-main>.brief-structured:first-child,.brief-page .brief-main>.brief-section:first-child{padding-top:clamp(28px,3vw,40px)}
+.brief-page .brief-main :is(.brief-reading-section,.brief-structured>.brief-section)>h2{padding-top:24px;border-top:1px solid var(--rule)}
+.brief-page .brief-main .brief-structured>:first-child>h2{padding-top:0;border-top:0}
+
+/* Turquoise analytical objects: signal, central finding, navigation. */
+.brief-page :is(.brief-signal,.brief-reading-finding){position:relative;isolation:isolate;margin:0 calc(-1 * var(--brief-inset)) var(--brief-space);padding:var(--brief-inset);background:var(--brief-object);border:0;border-left:2px solid var(--accent);border-block:1px solid var(--brief-object-rule)}
+.brief-page .brief-main>.brief-reading-finding:first-child{margin-top:-1px}
+.brief-page .brief-reading-finding>h2{margin:0 0 20px;padding:0 0 14px;border-bottom:1px solid var(--brief-object-rule);font:600 .875rem/1.6 var(--sans)}
+.brief-page .brief-reading-finding blockquote p,.brief-page .brief-signal>p:last-child{max-width:48ch;font:400 clamp(1.3125rem,1.15rem + .55vw,1.5rem)/1.6 var(--serif)}
+.brief-page .brief-reading-finding blockquote p{margin-bottom:16px}
+.brief-page .brief-reading-finding .brief-excerpt-trace{padding-top:8px;border-top:1px solid var(--brief-object-rule);color:var(--ink-2)}
+.brief-page .brief-reading-finding::before{content:'';position:absolute;inset:0 0 auto auto;width:100px;height:70px;z-index:-1;background:url('assets/material/contours-paper.svg') no-repeat right top/320px auto;opacity:.8;pointer-events:none}
+.brief-page .brief-reading-navigation{padding:12px 18px 18px;border:1px solid var(--brief-object-rule);border-top:2px solid var(--accent);background:var(--brief-object);background-image:linear-gradient(#e7eeeadf,#e7eeeadf),url('assets/material/chart-paper.png')}
+.brief-page .brief-reading-navigation>summary{color:var(--accent-ink)}
+.brief-page .brief-toc ol{margin-top:12px;border-top:1px solid var(--brief-object-rule)}
+.brief-page .brief-toc li{border-top:0}
+.brief-page .brief-toc a{min-height:44px;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.25em}
+
+/* Source panels: the ledger keeps its grid on tinted source paper. */
+.brief-page :is(.brief-trail,.brief-citation-section,.brief-reading-evidence){margin-inline:calc(-1 * var(--brief-inset));padding:var(--brief-inset);border-top:0;border-block:1px solid var(--brief-object-rule);background:var(--brief-source-paper)}
+.brief-page .brief-citation-section{background:var(--brief-object)}
+.brief-page .brief-trail+.brief-author{margin-top:var(--brief-space)}
+
+@media(max-width:900px){
+  .brief-page .brief-layout{display:flex;flex-direction:column;gap:32px;padding-top:32px}
+  .brief-page .brief-reading-navigation{align-self:stretch;padding:8px 20px}
+  .brief-hero.band{padding-bottom:48px}
+}
+@media(max-width:600px){
+  .brief-hero.band{padding-bottom:40px}
+  .brief-page .brief-main{padding-inline:0;border:0;background:none}
+  .brief-page :is(.brief-signal,.brief-reading-finding,.brief-trail,.brief-citation-section,.brief-reading-evidence){margin-inline:0;padding:24px 20px}
+  .brief-page .brief-main>.brief-structured:first-child{padding-top:0}
+}
+@media print{
+  .brief-page,.brief-hero.band,.brief-page .brief-reading-navigation{background:#fff;background-image:none}
+  .brief-hero.band{padding-bottom:0}
+  .brief-hero.band .brief-cover-frame{background:#fff}
+  .brief-hero.band::before,.brief-hero.band::after,.brief-page .brief-reading-finding::before{display:none}
+  .brief-page .brief-main{border:0;padding:0;background:#fff}
+  .brief-page :is(.brief-signal,.brief-reading-finding,.brief-reading-evidence,.brief-trail,.brief-citation-section){margin-inline:0;padding:12pt 0;background:#fff;border-color:#000}
+}
+@media(forced-colors:active){
+  .brief-page,.brief-hero.band,.brief-page .brief-reading-navigation{background:Canvas;background-image:none}
+  .brief-hero.band::before,.brief-hero.band::after,.brief-page .brief-reading-finding::before{display:none}
+  .brief-hero.band *{color:CanvasText}
+  .brief-hero.band a{color:LinkText}
+  .brief-page :is(.brief-main,.brief-signal,.brief-reading-finding,.brief-reading-evidence,.brief-trail,.brief-citation-section,.brief-reading-navigation){background:Canvas;border-color:CanvasText}
+  .brief-page .brief-toc a{color:LinkText}
+}
