@@ -1,5 +1,7 @@
 # Fidelity map: unnumbered Brief candidate "Manila and Hanoi Put Military Logistics on the Bilateral Agenda"
 
+> **Superseded on credits (14 December 2026).** The founder decided the byline: sole author Dylan Tanzi, with research and analysis and editing by Benjamin Yang. The recommendation recorded below was not adopted. Final credits, hashes and approvals are in `docs/evidence/brief-29-release-2026-12-14/RELEASE_RECEIPT.md`.
+
 Prepared 14 December 2026 for founder review. Candidate: `briefs/philippines-vietnam-military-logistics-memorandum.json` (draft, unnumbered), frozen text in `manuscript-frozen.md` in this folder.
 
 ## Baselines compared

@@ -1,7 +1,7 @@
 # FROZEN MANUSCRIPT, unnumbered IPR Brief candidate (2026-12-14). Baseline: Google Doc 1O3CB02aAA205hpHUP0SBlfYxA4iDgi3i8kjhUotJibY, Drive revision 3211 (Dylan Tanzi, 2026-12-14T15:15:44Z), 118 open suggestions unaccepted; recovered-export SHA-256 b3c60162660b838ae662f898201ac1429f4879c3bce42a841138aefd69a89f5c
 ## Manila and Hanoi Put Military Logistics on the Bilateral Agenda
 *A December 9 memorandum on mutual logistics support gives military logistics a dedicated instrument in Philippine–Vietnamese defense relations. Neither government has described its provisions in detail, and its value will depend on whether the two armed forces put it to use.*
-*Byline pending founder decision (recommended: By Benjamin Yang / Editing by Dylan Tanzi)*
+*By Dylan Tanzi. Research and analysis, and editing, by Benjamin Yang (founder decision, 14 December 2026).*
 
 P1: Six months after elevating their relationship to an Enhanced Strategic Partnership, Manila and Hanoi have signed a memorandum on logistics support, opening another avenue for practical defense cooperation within the limits of Hanoi’s non-alliance policy.
 

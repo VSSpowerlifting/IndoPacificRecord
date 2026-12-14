@@ -1,4 +1,6 @@
-# Cover candidates (draft receipt, not staged)
+# Cover candidates
+
+**Outcome (14 December 2026):** the founder chose A, subject to a defensible rights determination. The determination and the staged receipt are in `docs/evidence/brief-29-release-2026-12-14/RELEASE_RECEIPT.md`. The text below is the pre-approval candidate record.
 
 Prepared 14 December 2026. Neither image has been downloaded into the repository or added to `site/assets/editorial/manifest.json`. Staging follows the founder's choice and the merge of No. 28, which owns the shared manifest and cover tests. At staging, the full-size original is fetched from Commons, and its SHA-256, byte count, ETag and retrieval time are recorded in the manifest entry as earlier covers do.
 
@@ -18,7 +20,7 @@ Commons metadata below comes from the Commons API (imageinfo), read on 14 Decemb
 | Rights note | RA 8293 §176: no copyright in government works, but prior approval of the government agency is required for exploitation for profit. CONTENT_AND_DATA_RIGHTS.md asks for a separate determination. |
 
 - Proposed alt text: "Vietnamese Defense Minister General Phan Van Giang and Philippine Defense Secretary Gilberto Teodoro Jr. hold folders of signed documents beside Vietnamese President To Lam and Philippine President Ferdinand Marcos Jr."
-- Proposed caption: "Defense ministers Phan Van Giang and Gilberto Teodoro Jr. exchange a defense cooperation memorandum as Presidents To Lam and Ferdinand Marcos Jr. look on in Manila, 1 June 2026. The photograph shows the June exchange, not the December 9 signing."
+- Proposed caption (revised 14 December 2026 to state only what the sources establish): "Defense ministers Phan Van Giang and Gilberto Teodoro Jr. exchange signed documents as Presidents To Lam and Ferdinand Marcos Jr. look on in Manila, 1 June 2026. The photograph shows the June state visit, not the December 9 signing."
 - Proposed credit: "Presidential Communications Office, Republic of the Philippines, via Wikimedia Commons"
 
 ## B. U.S. Navy photograph, 21 June 2026
