@@ -229,7 +229,7 @@
       "lang": "en",
       "original_title": "Viettel, Airbus Helicopters join forces to advance aerospace industry",
       "independence": "official",
-      "temporal_role": "background",
+      "temporal_role": "in-window",
       "verification": {
         "method": "publisher",
         "locator": "Publisher page retrieved 14 Dec 2026 (HTTP 200); article:published_time 2026-12-12T07:01+07:00; signing dated December 11."
@@ -274,7 +274,7 @@
       "lang": "vi",
       "original_title": "Giải pháp chống UAV của Viettel gây ấn tượng tại Triển lãm quốc phòng",
       "independence": "independent",
-      "temporal_role": "background",
+      "temporal_role": "in-window",
       "verification": {
         "method": "publisher",
         "locator": "Publisher page retrieved 14 Dec 2026 (HTTP 200); dated 12/12/2026 11:20; journal of the Vietnam Aviation Business Association; describes the CUAV-HEL from its own exhibition coverage."
@@ -289,7 +289,7 @@
       "lang": "en",
       "original_title": "Viettel Unveils Over 110 New Products at Vietnam International Defence Expo 2026",
       "independence": "official",
-      "temporal_role": "background",
+      "temporal_role": "in-window",
       "verification": {
         "method": "publisher",
         "locator": "Publisher page retrieved 14 Dec 2026 (HTTP 200); dateline Hanoi, Dec. 11, 2026; laser counter-drone system 'making their exhibition debut'."
@@ -304,7 +304,7 @@
       "lang": "en",
       "original_title": "At VIDEX 2026, John Cockerill and Viettel unveil joint mobile Counter-UAV Air Defence System",
       "independence": "official",
-      "temporal_role": "background",
+      "temporal_role": "in-window",
       "verification": {
         "method": "publisher",
         "locator": "Publisher page retrieved 14 Dec 2026 (HTTP 200); dated 10 December 2026; CLWS 25 shown as a mock-up; partnership May 2025; 'subject to development and validation'."
@@ -364,7 +364,7 @@
       "lang": "en",
       "original_title": "Viettel signs deals with Roketsan, Toshiba at defence expo",
       "independence": "official",
-      "temporal_role": "background",
+      "temporal_role": "in-window",
       "verification": {
         "method": "publisher",
         "locator": "Publisher page retrieved 14 Dec 2026 (HTTP 200); article:published_time 2026-12-11T05:10+07:00; Roketsan MoU and Indonesia contract dated December 10."
@@ -379,7 +379,7 @@
       "lang": "en",
       "original_title": "Vietnam's Viettel signs helicopter industry cooperation deal with Airbus unit",
       "independence": "independent",
-      "temporal_role": "background",
+      "temporal_role": "in-window",
       "verification": {
         "method": "syndicated",
         "locator": "Reuters report as republished by CNA, retrieved 14 Dec 2026 (HTTP 200); 11 Dec 2026 04:27PM. The Reuters original refused IPR's client (HTTP 401) and was not retrieved by another route."
@@ -397,10 +397,10 @@
   "collection": "Indo-Pacific Record Briefs",
   "brief_schema": 1,
   "evidence_type": "source-linked-editorial-v1",
-  "editorial_status": "draft",
-  "issue_number": null,
-  "week_start": "2026-12-13",
-  "week_ending": "2026-12-19",
+  "editorial_status": "approved",
+  "issue_number": 28,
+  "week_start": "2026-12-07",
+  "week_ending": "2026-12-13",
   "desks": [],
   "source_trail": [],
   "coverage_by_desk": {},
@@ -503,5 +503,31 @@
       "role": "Research and analysis",
       "name": "Benjamin Yang"
     }
-  ]
+  ],
+  "editorial_review": {
+    "reviewed_by": "Benjamin Yang",
+    "reviewed_on": "2026-12-14",
+    "reference": "Benjamin Yang's 14 December 2026 instruction in the Brief No. 28 release session, in reply to the consolidated review request: 'Peter has concurred, all required human attestations have been supplied, and I authorize publication. I approve the cover, source-handling approach, presentation, authorship, and contributor credits.' The review checks are recorded on the basis of that statement that all required human attestations have been supplied, including Peter Nguyen's concurrence with the edited manuscript (FIDELITY_MAP.md, manuscript SHA-256 c697952d) as reported by Benjamin Yang. The agent's source verification, corroboration and fidelity mapping were preparation only and are not represented as human source inspection. Author Peter Nguyen; editing and research and analysis by Benjamin Yang. After the review packet (docs/evidence/brief-no28-review-2026-12-14/REVIEW_REQUEST.md; rendered review HTML c3003d9c, reporting week 13-19 December), the owner's same-day reporting-period reform (DECISION_LOG 2026-12-14) let the Brief cover the completed period 7-13 December 2026. Only week_start, week_ending and six derived temporal_role flags changed (s3, s6, s7, s8, s12, s13 from background to in-window, by their unchanged dates); manuscript, prose, sources, citations, presentation sections and cover are unchanged. The render diff is in docs/evidence/brief-no28-release-2026-12-14/.",
+    "fingerprint": "769350fdfa093b759ae1efd48c97319b8643dd39ed6057e1b405f1f9ffed104a",
+    "checks": {
+      "authorship": true,
+      "chronology": true,
+      "claim_support": true,
+      "limited_source_use": true,
+      "manuscript_fidelity": true,
+      "original_language": true,
+      "rendered_review": true
+    }
+  },
+  "policy_ruling": {
+    "reviewed_by": "Benjamin Yang",
+    "reviewed_on": "2026-12-14",
+    "reference": "Benjamin Yang's 14 December 2026 founder approval of the source-handling approach in the review request §4 (D3): the CNA page for s13 is cited as Reuters syndication; company and government accounts are attributed to their issuers rather than stated as established fact; no source text is quoted; source dates are kept distinct from the reporting period. In his words: 'Peter has concurred, all required human attestations have been supplied, and I authorize publication. I approve the cover, source-handling approach, presentation, authorship, and contributor credits.' The chronology decision D2 was resolved by the reporting-period reform rather than by option A or B. The ruling relies on the human review recorded in editorial_review and takes effect only together with it. After the review packet (docs/evidence/brief-no28-review-2026-12-14/REVIEW_REQUEST.md; rendered review HTML c3003d9c, reporting week 13-19 December), the owner's same-day reporting-period reform (DECISION_LOG 2026-12-14) let the Brief cover the completed period 7-13 December 2026. Only week_start, week_ending and six derived temporal_role flags changed (s3, s6, s7, s8, s12, s13 from background to in-window, by their unchanged dates); manuscript, prose, sources, citations, presentation sections and cover are unchanged. The render diff is in docs/evidence/brief-no28-release-2026-12-14/.",
+    "fingerprint": "769350fdfa093b759ae1efd48c97319b8643dd39ed6057e1b405f1f9ffed104a"
+  },
+  "approval": {
+    "approved_by": "Benjamin Yang",
+    "approved_on": "2026-12-14",
+    "reference": "Benjamin Yang's 14 December 2026 publication approval in the Brief No. 28 release session ('Peter has concurred, all required human attestations have been supplied, and I authorize publication.'), for editorial fingerprint 769350fd and presentation fingerprint 7d070b12 (reporting period 7-13 December 2026 under the same-day reporting-period reform, DECISION_LOG 2026-12-14); the release pull request records the gate."
+  }
 }
