@@ -1,0 +1,33 @@
+{
+  "version": "brief-presentation-v1",
+  "article": "philippines-vietnam-military-logistics-memorandum",
+  "manuscript_fingerprint": "2e7c19b0192246a7c53ebfd26ba316a7607b50bbec0f3279a757837a1cf0742a",
+  "status": "draft",
+  "sections": [
+    {
+      "id": "reading-section-1",
+      "start": 1,
+      "end": 3,
+      "heading": "Introduction"
+    },
+    {
+      "id": "reading-section-2",
+      "start": 4,
+      "end": 6,
+      "heading": "From strategic partnership to practical cooperation"
+    },
+    {
+      "id": "reading-section-3",
+      "start": 7,
+      "end": 9,
+      "heading": "What mutual logistics support can accomplish"
+    },
+    {
+      "id": "reading-section-4",
+      "start": 10,
+      "end": 13,
+      "heading": "Cooperation within the limits of the Four Nos"
+    }
+  ],
+  "approval": null
+}
