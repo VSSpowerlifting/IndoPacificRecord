@@ -6,10 +6,10 @@
 {% set compact = depicts == 'context' and alt and (caption|length > (alt|length + 40)) and (caption|length > 150) %}
 {% if compact %}
 <span class="brief-photo-caption">Context photo (not the reported event) · {{ alt }}</span>
-<details class="brief-photo-details"><summary>Full caption and date</summary><p>{{ caption }}{% if date_note %} {{ date_note }}{% endif %}</p></details>
+<details class="brief-photo-details"><summary>Photo details</summary><p>{{ caption }}{% if date_note %} {{ date_note }}{% endif %}</p></details>
 {% else %}
-<span class="brief-photo-caption">{{ caption }}{% if date_note and depicts != 'context' %} {{ date_note }}{% endif %}</span>
-{% if depicts == 'context' and date_note %}<details class="brief-photo-details"><summary>Photo date and context</summary><p>{{ date_note }}</p></details>{% endif %}
+<span class="brief-photo-caption">{% if depicts == 'context' %}Context photo · {% endif %}{{ caption }}{% if date_note and depicts != 'context' %} {{ date_note }}{% endif %}</span>
+{% if depicts == 'context' and date_note %}<details class="brief-photo-details"><summary>Photo details</summary><p>{{ date_note }}</p></details>{% endif %}
 {% endif %}
 {%- endmacro %}
 
