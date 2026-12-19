@@ -1,21 +1,23 @@
 # DECISION_LOG — Indo-Pacific Record
 
-## 2026-12-19 — Engineering: three collectors no longer lose items in silence
+## 2026-12-19 — Engineering: Korea MND attachment cap raised to 10,000,000 bytes
 
-- **BIS.** A release address may end in "." or contain one ("plexon-inc.").
-  A press-release card that still cannot be used is named in the receipt and
-  in the run's warnings. Other teasers are still skipped.
-- **China catch-up.** A page a run could not read is named in the stored
-  result, and the next run reaches back to it. This lasts at most seven days
-  from its first failure, for each page on its own. After that an article is
-  named once as lost. A section listing that stays down is named in every
-  result but no longer widens the window. The longest catch-up and the request
-  limits did not change.
-- **Kemhan and AFP links.** One source may hold 5,000 records instead of 300.
-  The signed envelope keeps its 48 KiB limit and leaves out records that are
-  already public; the public side rebuilds the packet and must match its signed
-  digest.
-- No hold, rights rule, attempt count, spend cap or page-size cap changed.
+Internal technical limit, under the standing engineering authority in
+`AGENTS.md` and D6/D7. It supersedes the value in the 7 December entry, not
+its rules.
+
+- **Change.** `KoreaPolicyAdapter.ATTACHMENT_MAX_BYTES` goes from 5,000,000 to
+  10,000,000 bytes and the expanded-archive limit in `hwpx_text()` from
+  10,000,000 to 15,000,000.
+- **Why.** newsId 156793054 (the ministry's Nuclear Consultative Group joint
+  statement of 10 December) declared 8,619,677 bytes and was refused on every
+  run until it left the six-day window, so IPR had no link to it.
+  `audit_korea_source_fidelity` already accepts captures up to 10,000,000
+  bytes. Stored MND files expand by less than 1 MB over their packed size.
+- **Unchanged.** HTML, robots, DAPA, Indonesia and JCG limits; the per-release
+  hold; which attachment is the original; every rights and factual check.
+- **Recovery.** Releases refused under an earlier cap come back through the
+  existing dated manual run of the private collector, at no model cost.
 
 ## 2026-12-19 — Engineering: pages state what the record data shows about itself
 
@@ -81,6 +83,23 @@ rows had none: ten still queued, which need a manual re-extraction, and eleven
 already screened out. The link indexes said that held records cannot appear in
 them. That was untrue on every desk with machine explanations, and they now say
 what is listed.
+
+## 2026-12-19 — Engineering: three collectors no longer lose items in silence
+
+- **BIS.** A release address may end in "." or contain one ("plexon-inc.").
+  A press-release card that still cannot be used is named in the receipt and
+  in the run's warnings. Other teasers are still skipped.
+- **China catch-up.** A page a run could not read is named in the stored
+  result, and the next run reaches back to it. This lasts at most seven days
+  from its first failure, for each page on its own. After that an article is
+  named once as lost. A section listing that stays down is named in every
+  result but no longer widens the window. The longest catch-up and the request
+  limits did not change.
+- **Kemhan and AFP links.** One source may hold 5,000 records instead of 300.
+  The signed envelope keeps its 48 KiB limit and leaves out records that are
+  already public; the public side rebuilds the packet and must match its signed
+  digest.
+- No hold, rights rule, attempt count, spend cap or page-size cap changed.
 
 ## 2026-12-19 — Engineering: one program publishes the site
 
