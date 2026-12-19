@@ -35,6 +35,7 @@ after. Admission, source, rights and factual checks are unchanged.
 
 **Consequence.** A merge to main that changes a page goes live within about
 three hours instead of at the next Daily.
+
 ## 2026-12-19 — Engineering: a desk's reader state comes from what it has published
 
 One registry `status` had been read as three facts: whether originals enter the
