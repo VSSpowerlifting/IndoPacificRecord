@@ -95,10 +95,14 @@ class PLADailyScraper(BaseScraper):
     #: collection (capped), instead of exactly one listing date.
     PRODUCTION_CATCHUP = True
     ACCEPTS_LOOKBACK = True
+    #: Read by the adapter: an explicit recovery window may set the page cap
+    #: and a skip test for URLs that are already stored.
+    ACCEPTS_RECOVERY_OPTIONS = True
 
     def __init__(self, target_date: Optional[date] = None,
                  lookback_days: int = 0,
-                 max_listing_pages: int = MAX_LISTING_PAGES) -> None:
+                 max_listing_pages: int = MAX_LISTING_PAGES,
+                 skip_url=None) -> None:
         super().__init__("pla_daily", target_date=target_date)
         self.lookback_days = min(MAX_LOOKBACK_DAYS, max(0, int(lookback_days)))
         self.max_listing_pages = min(MAX_LISTING_PAGES_CEILING,
@@ -106,6 +110,12 @@ class PLADailyScraper(BaseScraper):
         # url -> the listing date it was discovered under. Used only as the
         # publication-date fallback for pages that carry no 发布 marker.
         self._listing_dates: dict[str, date] = {}
+        # Optional: true for a URL that is already stored (recovery only).
+        self._skip_url = skip_url
+        self.skipped_stored = 0
+        # section label -> oldest date its readable pages listed, for a section
+        # that does not reach back to the window's first day.
+        self.short_sections: dict[str, date] = {}
 
     def window_dates(self) -> list[date]:
         """[target, target-1, ..., target-lookback], newest first."""
@@ -184,6 +194,9 @@ class PLADailyScraper(BaseScraper):
                     if listed is None:
                         continue
                     seen.add(full_url)
+                    if self._skip_url is not None and self._skip_url(full_url):
+                        self.skipped_stored += 1
+                        continue
                     ordered_urls.append(full_url)
                     self._listing_dates[full_url] = listed
                     count += 1
@@ -199,8 +212,17 @@ class PLADailyScraper(BaseScraper):
                                         page, label)
                     break
 
+            if oldest_listed is not None and oldest_listed > window_start:
+                self.short_sections[label] = oldest_listed
             self.logger.debug("Section %s: %d articles in window (to page %d)",
                               label, count, page)
+
+        if self._skip_url is not None and self.short_sections:
+            self.logger.warning(
+                "Recovery window starts %s, but these sections list nothing "
+                "that old; older items in them are out of reach: %s",
+                window_start, ", ".join("%s (oldest %s)" % pair for pair
+                                        in self.short_sections.items()))
 
         # Preserve section and on-page order, not Python set/hash iteration.
         # The caller stores and cap-selects fresh documents in discovery order.

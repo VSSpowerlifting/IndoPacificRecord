@@ -96,9 +96,15 @@ def create_schema(con):
         )""")
 
 
-def admit_attested(con, packet, attestation):
-    """Savepoint-atomic, idempotent candidate admission, not a public release."""
+def admit_attested(con, packet, attestation, *, held=None):
+    """Savepoint-atomic, idempotent candidate admission, not a public release.
+
+    A link that differs from its admitted record is added to `held` and skipped
+    alone; a caller that does not collect `held` gets the refusal instead.
+    """
     day, rows = validate(packet, attestation)
+    observation = Path(attestation.get("receipt_path", day)).name.removesuffix(".json")
+    need(observation[:10] == day, "receipt_path_day_disagrees")
     con.execute("SAVEPOINT bis_attested_admission")
     try:
         create_schema(con)
@@ -106,7 +112,7 @@ def admit_attested(con, packet, attestation):
             "SELECT official_listing_sha256, exact_attested_source_commit, "
             "source_run_id, source_run_attempt, verified_link_count "
             "FROM bis_authenticated_official_observations "
-            "WHERE observed_on_utc=?", (day,)).fetchone()
+            "WHERE observed_on_utc=?", (observation,)).fetchone()
         expected = (packet["official_listing_sha256"],
                     attestation["source_commit"], attestation["source_run_id"],
                     attestation["source_run_attempt"], len(rows))
@@ -118,7 +124,7 @@ def admit_attested(con, packet, attestation):
                 "(observed_on_utc,official_listing_sha256,"
                 "exact_attested_source_commit,source_run_id,source_run_attempt,"
                 "verified_link_count,scope) VALUES (?,?,?,?,?,?,?)",
-                (*((day,) + expected), "official_link_metadata_only"))
+                (*((observation,) + expected), "official_link_metadata_only"))
         added = 0
         for row in rows:
             expected_row = tuple(row[k] for k in FIELDS)
@@ -129,8 +135,10 @@ def admit_attested(con, packet, attestation):
                 "FROM bis_authenticated_official_source_records "
                 "WHERE source_identity=?", (ident,)).fetchone()
             if old_row is not None:
-                need(old_row == expected_row,
-                     "previously_attested_source_identity_changed")
+                if old_row != expected_row:
+                    need(held is not None,
+                         "previously_attested_source_identity_changed")
+                    held.add(ident)
                 continue
             con.execute(
                 "INSERT INTO bis_authenticated_official_source_records "
