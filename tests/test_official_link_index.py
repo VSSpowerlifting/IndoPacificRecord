@@ -317,10 +317,10 @@ class CoreIndexTests(unittest.TestCase):
     def test_a_full_month_continues_on_further_pages(self):
         rows = [{"source_identity": "kemhan:/%03d" % n,
                  "publisher_posted_date": "2026-12-%02d" % (31 - n // 5)}
-                for n in range(155)] + ID_ROWS
+                for n in range(120)] + ID_ROWS
         pages = link_index.partition("indonesia", rows)
         self.assertEqual([(key, len(items)) for key, items in pages], [
-            ("2026-12", 60), ("2026-12-2", 60), ("2026-12-3", 35),
+            ("2026-12", 50), ("2026-12-2", 50), ("2026-12-3", 20),
             ("2026-11", 30), ("2026-10", 30), ("2026-09", 15)])
         self.assertEqual(sum((items for _, items in pages), []), rows)
         self.assertEqual(link_index.index_routes("indonesia", rows)[1:4], [
@@ -329,15 +329,15 @@ class CoreIndexTests(unittest.TestCase):
             "indonesia-official-links/2026-12-3.html"])
         self.assertEqual(link_index.month_label("2026-12-2"), "December 2026, page 2")
         # Exactly one page's worth stays on the month's own address.
-        self.assertEqual([k for k, _ in link_index.partition("indonesia", rows[:60])],
+        self.assertEqual([k for k, _ in link_index.partition("indonesia", rows[:50])],
                          ["2026-12"])
-        self.assertEqual([k for k, _ in link_index.partition("indonesia", rows[:61])],
+        self.assertEqual([k for k, _ in link_index.partition("indonesia", rows[:51])],
                          ["2026-12", "2026-12-2"])
         # A desk's link to its older rows names the page that lists them.
-        self.assertEqual(link_index.month_of("indonesia", rows, rows[60]), "2026-12-2")
-        self.assertEqual(link_index.month_of("indonesia", rows, rows[155]), "2026-11")
+        self.assertEqual(link_index.month_of("indonesia", rows, rows[50]), "2026-12-2")
+        self.assertEqual(link_index.month_of("indonesia", rows, rows[120]), "2026-11")
         with self.assertRaises(link_index.IndexHold):
-            link_index.month_of("indonesia", rows[:5], rows[60])
+            link_index.month_of("indonesia", rows[:5], rows[50])
 
     def test_holds_instead_of_guessing(self):
         swapped = [ID_ROWS[40]] + ID_ROWS[:40] + ID_ROWS[41:]
@@ -1139,11 +1139,13 @@ class RenderedIndexTests(unittest.TestCase):
         hub = self.read(link_index.hub_route(US_DESK))
         months = link_index.partition(US_DESK, US_ROWS)
         self.assertEqual([len(rows) for _m, rows in months],
-                         [60, 15] * (US_GROWTH_ROWS // US_ROWS_PER_MONTH))
-        self.assertIn("60 of this month's 75 admitted official-link metadata",
+                         [50, 25] * (US_GROWTH_ROWS // US_ROWS_PER_MONTH))
+        self.assertIn("50 of this month's 75 admitted official-link metadata",
                       self.read(link_index.month_route(US_DESK, "2026-11")))
         self.assertIn("November 2026, page 2",
                       self.read(link_index.month_route(US_DESK, "2026-11-2")))
+        self.assertIn('2026-11.html">November 2026</a> · 50 of 75 links', hub)
+        self.assertIn('2026-11-2.html">November 2026, page 2</a> · 25 of 75 links', hub)
         self.assertEqual(hub.count("data-official-link-month="), len(months))
         self.assertEqual(self.us_rows_in(hub), [])
         pages = {link_index.hub_route(US_DESK): hub}

@@ -298,8 +298,10 @@ jobs:
           while read -r route; do only+=(--only "$route"); done < "$RUNNER_TEMP/vn-routes"
           python scripts/verify_frontend_delivery.py --root output \
             --receipt "$RUNNER_TEMP/vn-budget.json" "${only[@]}"
+          # Only this desk: the other desks' committed pages are not this
+          # release's to change, and may be older than main's renderer.
           python -m scripts.verify_regional_source_index_readback --db pla_watch.db \
-            --site-dir output --require-desk vietnam
+            --site-dir output --only-desk vietnam --require-desk vietnam
       - name: Commit exact DB and generated page with optimistic concurrency
         env:
           GH_TOKEN: ${{ github.token }}

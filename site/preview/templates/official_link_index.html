@@ -55,7 +55,7 @@
   <ol class="desk-reference-list" data-official-link-index="{{ index_desk }}"
       data-official-link-total="{{ index_total }}">
     {% for month in index_months %}
-    <li data-official-link-month="{{ month.month }}" data-official-link-month-count="{{ month.count }}"><a href="{{ root }}{{ month.route }}">{{ month.label }}</a> · {{ month.count }} {{ 'link' if month.count == 1 else 'links' }}</li>
+    <li data-official-link-month="{{ month.month }}" data-official-link-month-count="{{ month.count }}"><a href="{{ root }}{{ month.route }}">{{ month.label }}</a> · {{ month.count }}{% if month.month_total > month.count %} of {{ month.month_total }}{% endif %} {{ 'link' if month.month_total == 1 else 'links' }}</li>
     {% endfor %}
   </ol>
   {% if index_desk == 'vietnam' %}

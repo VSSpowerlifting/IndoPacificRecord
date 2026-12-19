@@ -37,7 +37,7 @@ its rules.
 
 ## 2026-12-19 — Engineering: a busy month of official links continues on another page
 
-- An official-link index page lists at most 60 rows (Vietnam 30). A fuller
+- An official-link index page lists at most 50 rows (Vietnam 25). A fuller
   month continues at `<month>-2.html`, `<month>-3.html` and so on. The month's
   own address still opens its newest rows, and the hub lists every page.
 - **Why.** A month was one page with no row limit. Indonesia's December page

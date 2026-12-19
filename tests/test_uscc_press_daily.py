@@ -826,7 +826,9 @@ class RenderedDelivery(unittest.TestCase):
         else:
             self.assertNotIn(marker, desk)
             from core import official_link_index as oli
-            month = self.page(oli.month_route("us-indopacific", DAY_A[:7]))
+            # A busy month continues on further pages.
+            month = "".join(p.read_text(encoding="utf-8") for p in sorted(
+                (self.out / oli.month_dir("us-indopacific")).glob(DAY_A[:7] + "*.html")))
             self.assertEqual(month.count(marker), 1)
 
     def test_other_record_pages_do_not_gain_the_uscc_note(self):
@@ -979,8 +981,9 @@ class AuthenticReplay(unittest.TestCase):
                 self.assertEqual(desk.count(marker), 1)
             else:
                 self.assertNotIn(marker, desk)
-                month = (self.out / oli.month_route("us-indopacific", days[identity][:7]))
-                self.assertEqual(month.read_text(encoding="utf-8").count(marker), 1)
+                month = "".join(p.read_text(encoding="utf-8") for p in sorted(
+                    (self.out / oli.month_dir("us-indopacific")).glob(days[identity][:7] + "*.html")))
+                self.assertEqual(month.count(marker), 1)
         for r in self.rows:
             page = (self.out / r["record_path"]).read_text(encoding="utf-8")
             self.assertIn("data-uscc-source-note", page)

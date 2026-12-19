@@ -22,12 +22,14 @@ DESK_LINK_LIMIT = 60
 # One index page lists at most this many rows. A fuller month continues on
 # further pages: 2026-12.html holds its newest rows, then 2026-12-2.html and so
 # on, so a busy month cannot reach the 120,000 B HTML+CSS cap and hold its
-# writer. Measured on the published site of 19 Dec 2026: Indonesia costs about
-# 570 B a row, and its December page (68 rows in 19 days, 94,926 B) would have
-# reached the cap at about 112 rows. Every other desk is at or under 600 B a
-# row except Vietnam, whose formal documents cost about 1,200 B each.
-INDEX_PAGE_LIMIT = 60
-INDEX_PAGE_LIMITS = {"vietnam": 30}
+# writer. Measured on the published site of 19 Dec 2026: Indonesia's December
+# page (68 rows in 19 days, 94,926 B) would have reached the cap at about 112
+# rows. An empty page is 48-56 KB on the Korea and Indonesia desks and about
+# 76 KB on the others. Pages of 60 rows as large as each desk's largest real
+# one reached 112,389 B (U.S.), and 30 Vietnam rows 115,021 B, because a
+# formal document's row costs up to 1,286 B; these limits leave more room.
+INDEX_PAGE_LIMIT = 50
+INDEX_PAGE_LIMITS = {"vietnam": 25}
 INDEX_DESKS = ("indonesia", "korea", "philippines", "us-indopacific",
                "japan", "vietnam", "singapore")
 # Desks whose page cannot hold DESK_LINK_LIMIT rows list fewer. Measured on
