@@ -13,6 +13,7 @@ import re
 import sqlite3
 import subprocess
 import tempfile
+import traceback
 from pathlib import Path
 from typing import Optional
 
@@ -76,6 +77,35 @@ class ClaimHold(IntakeHold):
         super().__init__(reason)
         self.claim_holds = claim_holds
         self.prompt_version = prompt_version
+
+
+# Queue code of a counted attempt that ended in an exception nobody expected.
+UNEXPECTED_ERROR = "daily_unexpected_processing_error"
+
+
+class UnexpectedRecordFailure(RuntimeError):
+    """process() finished its bookkeeping, but a record raised unexpectedly.
+
+    The message holds fixed codes and code locations only. `state` and `usage`
+    are what process() would have returned. `cost_known` is False when a model
+    call may have been billed without being recorded. `unchecked` lists the
+    queue keys whose free checks raised; they must not be released in this run.
+    """
+
+    def __init__(self, places, state, usage, *, cost_known, unchecked):
+        super().__init__(UNEXPECTED_ERROR + ": " + "; ".join(places))
+        self.state, self.usage = state, usage
+        self.cost_known, self.unchecked = cost_known, unchecked
+
+
+def error_place(exc):
+    """Exception class and last repository line. Its text may be private."""
+    if isinstance(exc, IntakeHold):
+        return str(exc)  # already a fixed diagnostic
+    lines = [(Path(f.filename).relative_to(ROOT), f.lineno)
+             for f in traceback.extract_tb(exc.__traceback__)
+             if ROOT in Path(f.filename).parents]
+    return type(exc).__name__ + (" at %s:%s" % lines[-1] if lines else "")
 
 
 def need(ok, reason):
@@ -529,12 +559,21 @@ def bind_admitted_metadata(records, conn, *, source_repo):
 
 
 def process(records, state, *, family, policy, analyzer_factory=None, reading_observer=None,
-            attempt_grants=None):
+            attempt_grants=None, checkpoint=None):
     """Bounded shared Analyzer dispatch, reversible retries, isolated item holds.
 
     `state` is a private JSON processing ledger persisted by the private runner.
     No originals are serialized. A new immutable version holds for review.
     `attempt_grants` defaults to the committed config/daily_attempt_grants.json.
+    `checkpoint` receives the ledger before every paid record after the first,
+    so an interrupted run keeps what it has already paid for.
+
+    An unexpected exception raises UnexpectedRecordFailure, which carries the
+    finished ledger. After dispatch it is one counted attempt, like any other
+    failed analysis, and ends this run's paid calls. In the free checks before
+    dispatch it counts no attempt: nothing was sent, and the next run repeats
+    only the free check. KeyboardInterrupt and SystemExit are not a record's
+    failure: they propagate at once and count nothing.
     """
     from analysis.analyzer import Analyzer, AnalysisError, FatalAPIError
     grants = load_attempt_grants() if attempt_grants is None else attempt_grants
@@ -549,10 +588,19 @@ def process(records, state, *, family, policy, analyzer_factory=None, reading_ob
         # Stable sort: never-attempted entries first, input order within groups.
         records = sorted(records, key=lambda r: bool(
             result.get(family + ":" + r["source_identity"], {}).get("attempts")))
+    # An unexpected failure ends a run's paid calls, so a record that had one
+    # goes last (fewest attempts first) and cannot hold up the others.
+    def unexpected_attempts(r):
+        prior = result.get(family + ":" + r["source_identity"], {})
+        return prior.get("attempts", 0) if prior.get("quality_hold") == UNEXPECTED_ERROR else 0
+    records = sorted(records, key=unexpected_attempts)
+    places, unchecked, cost_known = [], [], True
     for key, entry in result.items():
         if key.startswith(family + ":") and key not in present:
             entry.update(status="held", reason="source_missing_or_metadata_changed")
-    for r in records:
+
+    def free_checks(r):
+        """(prior, grant, entry) of a record to dispatch; None when it is settled."""
         key = family + ":" + r["source_identity"]
         version = digest({k: r[k] for k in ("metadata_version_sha256", "content_sha256",
                                            "capture_sha256")})
@@ -564,17 +612,17 @@ def process(records, state, *, family, policy, analyzer_factory=None, reading_ob
             # Source-wide evidence lapse: keep attempts, output and the state to
             # restore. An entry already held for any other reason stays as it is.
             if prior.get("status") in ("held", "paused", "terminal") and not transient:
-                continue
+                return None
             result[key] = {**prior, "status": "held", "reason": reason,
                            "held_from": prior.get("held_from") if transient else prior.get("status")}
-            continue
+            return None
         if reason is not None:
             result[key] = {**{k: v for k, v in prior.items() if k != "held_from"},
                            "status": "held", "reason": reason}
-            continue
+            return None
         if r["source_identity"] in p["excluded_source_identities"]:
             result[key] = {**prior, "status": "held", "reason": "owner_excluded_source_identity"}
-            continue
+            return None
         if transient:
             # The evidence is valid again: resume exactly where the item was.
             prior = {k: v for k, v in prior.items() if k not in ("status", "reason", "held_from")}
@@ -583,7 +631,7 @@ def process(records, state, *, family, policy, analyzer_factory=None, reading_ob
             result[key] = prior
         if prior.get("version") not in (None, version):
             result[key] = {**prior, "status": "held", "reason": "source_version_changed"}
-            continue
+            return None
         pause = prior.get("pause")
         if (prior.get("status") == "paused" and type(pause) is dict
                 and pause.get("kind") == "deterministic"
@@ -606,7 +654,7 @@ def process(records, state, *, family, policy, analyzer_factory=None, reading_ob
         if prior.get("status") in ("complete", "not_selected", "paused", "held", "terminal"):
             # Rights holds can resume automatically after an actual policy change.
             if not (prior.get("reason") == "model_rights_held" and p["private_model_processing"]):
-                continue
+                return None
         entry = {"version": version, "attempts": prior.get("attempts", 0)}
         if grant is not None:
             entry["attempt_grant"] = {"decided": grant["decided"], "ceiling": grant["ceiling"],
@@ -614,20 +662,38 @@ def process(records, state, *, family, policy, analyzer_factory=None, reading_ob
         result[key] = entry
         if not p["private_model_processing"]:
             entry.update(status="held", reason="model_rights_held")
-            continue
+            return None
         hold = source.rights_hold(r) or source.release_hold()
         if hold:
             entry.update(status="held", reason=hold)
-            continue
+            return None
         if not r["body"].strip():
             # A release published without extractable prose (for example a
             # statement issued only as an image) has nothing to explain. The
             # hold is the same; the reason no longer reads as an oversize input.
             entry.update(status="held", reason="original_text_absent")
-            continue
+            return None
         if len((r["title"] + r["body"]).encode("utf-8")) > p["max_input_characters"]:
             entry.update(status="held", reason="original_input_bound")
+            return None
+        return prior, grant, entry
+
+    for r in records:
+        key = family + ":" + r["source_identity"]
+        try:
+            ready = free_checks(r)
+        except Exception as exc:
+            # Nothing was sent. Keep the entry as it was and go on.
+            places.append(error_place(exc))
+            unchecked.append(key)
+            result.pop(key, None)
+            if key in state:
+                result[key] = json.loads(json.dumps(state[key]))
             continue
+        if ready is None:
+            continue
+        prior, grant, entry = ready
+
         def defer():
             # Deferral is not a new attempt. Keep the last failure/QA
             # disposition intact when another record takes this run's slot.
@@ -652,9 +718,15 @@ def process(records, state, *, family, policy, analyzer_factory=None, reading_ob
                 defer()
                 continue
             budget.begin_record()
+        if used and checkpoint is not None:
+            # This record is still as the last run left it.
+            saved = {k: v for k, v in result.items() if k != key}
+            checkpoint({**saved, key: state[key]} if key in state else saved)
         used += 1
+        returned = False
         try:
             reading = analyzer.analyze_record(r["title"], r["body"], profile_for_source(family))
+            returned = True
             if reading_observer is not None:
                 reading_observer(r["source_identity"], reading)
             if reading and reading.get("passed_relevance") is False:
@@ -699,8 +771,9 @@ def process(records, state, *, family, policy, analyzer_factory=None, reading_ob
         except FatalAPIError:
             entry.update(status="pending", reason="account_blocked")
             break
-        except (AnalysisError, IntakeHold) as exc:
-            if used > 1 and str(exc) == "daily_private_spend_bound":
+        except Exception as exc:
+            expected = isinstance(exc, (AnalysisError, IntakeHold))
+            if expected and used > 1 and str(exc) == "daily_private_spend_bound":
                 # The run's reservation ran out mid-record: not a QA attempt.
                 exhausted = True
                 defer()
@@ -713,6 +786,12 @@ def process(records, state, *, family, policy, analyzer_factory=None, reading_ob
                          reason="analysis_or_quality_failed")
             if isinstance(exc, IntakeHold):
                 entry["quality_hold"] = str(exc)  # fixed diagnostic, never source text
+            if not expected:
+                # The defect may affect every record: make no further call in
+                # this run. A call that did not return may still be billed.
+                entry["quality_hold"] = UNEXPECTED_ERROR
+                places.append(error_place(exc))
+                cost_known, exhausted = returned, True
             if isinstance(exc, ClaimHold):
                 # Fixed per-claim codes only. The same codes under the same
                 # prompt and verifier versions twice in a row cannot change on
@@ -740,6 +819,9 @@ def process(records, state, *, family, policy, analyzer_factory=None, reading_ob
             articles_fully_analyzed=sum(1 for k, v in result.items()
                 if k.startswith(family + ":") and v.get("status") == "complete"
                 and state.get(k, {}).get("status") != "complete"))
+    if places:
+        raise UnexpectedRecordFailure(places, result, usage_record or [],
+                                      cost_known=cost_known, unchecked=unchecked)
     return result, usage_record or []
 
 
