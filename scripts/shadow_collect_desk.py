@@ -317,8 +317,16 @@ def custody_urls(db_path):
         conn.close()
 
 
-def uses_a_try(failure):
-    """Did the publisher answer about this release? An outage is not an answer."""
+def uses_a_try(failure, past):
+    """Does this failure in the ledger ``past`` count toward RELEASE_TRIES?
+
+    While the window lists the release, only an answer about it does: a timeout
+    or a server error says nothing. After that every failure counts, so that a
+    page which never loads cannot keep the desk "partial" for good.
+    """
+    release = (past.get("outstanding_releases") or {}).get(failure["url"])
+    if release and release["date"] < past["window_start"]:
+        return True
     return failure["status"] != st.TIMEOUT and (
         failure["status"] != st.FETCH_FAILURE
         or failure.get("detail") in ("HTTP 404", "HTTP 410"))
@@ -339,7 +347,7 @@ def release_history(state_dir):
         owed.update(past.get("outstanding_releases") or {})
         for failure in past.get("failures") or ():
             failed[failure["url"]] += 1
-            used[failure["url"]] += uses_a_try(failure)
+            used[failure["url"]] += uses_a_try(failure, past)
     return owed, failed, used
 
 
@@ -503,7 +511,7 @@ def finish(entry, state_dir):
     entry["day_zero_utc"] = clock["day_zero_utc"] if clock else None
     entry["shadow_day"] = ((datetime.fromisoformat(entry["finished_utc"]) -
                             datetime.fromisoformat(clock["day_zero_utc"])).days
-                           if clock and entry["health"] == "ok" and
+                           if clock and st.is_success(entry["result"]) and entry["health"] != "partial" and
                            entry.get("counts_as_qualifying_shadow_day") is not False else None)
     stamp = entry["finished_utc"].replace(":", "").replace("-", "")
     with (state_dir / "ledger" / (stamp + "-" + entry["run_id"] + ".json")).open("x", encoding="utf-8") as fh:

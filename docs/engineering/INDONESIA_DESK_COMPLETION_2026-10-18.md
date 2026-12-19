@@ -196,15 +196,17 @@ batches, over-cap windows and changed releases are covered in
   in Jakarta when the run happens.
 * **A release that cannot be collected.** It never costs the others. The run
   stores the rest, records the failure by URL and ends with health `partial`
-  and exit code 0, so the stored releases reach the next step. A run that
-  could store nothing new or known still fails. A refused release page (401,
+  and exit code 0, so the stored releases reach the next step. Its day is not
+  counted as covered. A run that read nothing from its window, although the
+  window listed releases, still fails. A refused release page (401,
   403 or a challenge) ends the fetching for that run; a refused listing or
   robots file still fails it.
 * **Outstanding releases.** The ledger's `outstanding_releases` names every
   listed release that custody lacks, with its date, its reason and how often
-  it failed. Later runs ask again: always while the window lists it, then
-  until three answers such as a 404 (timeouts and server errors do not count).
-  After that it stays named and is not requested. More than forty releases in
+  it failed. Later runs ask again: always while the window lists it, and
+  after that until it has used three tries. Inside the window a timeout or a
+  server error uses no try; after it, every failure does. Then the release
+  stays named, is not requested and no longer makes a run `partial`. More than forty releases in
   a window are handled the same way.
 * **Warnings.** The collector prints `::warning::` lines with public URLs,
   field names and statuses only.

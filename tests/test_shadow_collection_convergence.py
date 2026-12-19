@@ -17,6 +17,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest import mock
 
+from core import indonesia_kemhan_release_validator as validator
 from core import japan_jcg_links as links
 from core.collection import attempts
 from core.collection import status as st
@@ -340,6 +341,40 @@ class KemhanListedAfterWindow(Case):
         self.assertEqual(runner.RELEASE_BY_RELEASE_DESKS, {"indonesia", "japan_jcg"})
 
 
+class KemhanPartialRunDownstream(Case):
+    desk = "indonesia"
+
+    def test_what_a_partial_run_stored_reaches_the_release_candidates(self):
+        repo = self.state.parent
+        held = validator.KEMHAN_HELD.rsplit("/", 1)[1][:-len(".html")]
+        old = [("2026-10-05", "lama", "Isi sintetis lama."), ("2026-10-02", held, "Isi sintetis.")]
+        new = [("2026-10-07", "rusak", "Isi sintetis rusak."), ("2026-10-07", "baik", "Isi sintetis baik.")]
+        git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+
+        def commit(subject):
+            subprocess.run(git + ["add", "state"], check=True)
+            subprocess.run(git + ["commit", "-qm", subject], check=True)
+            return subprocess.run(git + ["rev-parse", "HEAD"], check=True, capture_output=True,
+                                  text=True).stdout.strip()
+
+        first = self.go(kemhan_site(old), "2026-10-06", "local-native-20261006-indonesia")
+        self.assertEqual(first["health"], "ok")
+        subprocess.run(git + ["init", "-q"], check=True)
+        pin = commit("shadow(indonesia): initial native collection local-native-20261006-indonesia")
+        pages, broken = kemhan_site(new + old), kemhan_url("2026-10-07", "rusak")
+        pages[broken] = Response(broken, b"<html></html>", 404)
+        entry = self.go(pages, "2026-10-07", "500-1")
+        self.assertEqual((entry["health"], entry["inserted"]), ("partial", 1))
+        head = commit("shadow(indonesia): run 500-1")
+        with mock.patch.object(validator, "FROZEN_PIN", pin):
+            evidence = validator.verify_history(repo, head)
+        self.assertEqual((evidence["unhealthy_attempts"], evidence["stored_originals"]), (1, 3))
+        packet = validator.candidate_packet(repo, head)
+        self.assertEqual(packet["candidate_count"], 3)
+        self.assertIn(kemhan_url("2026-10-07", "baik"), json.dumps(packet))
+        self.assertNotIn(broken, json.dumps(packet))
+
+
 class KemhanCap(Case):
     desk = "indonesia"
 
@@ -469,12 +504,15 @@ class JcgOneBadRelease(Case):
                              ("fail" if n == 19 else "ok", {jcg_url(90001): "tries_used"}))
             self.assertEqual(entry["outstanding_releases"][jcg_url(90001)]["failures"], 3)
 
-    def test_an_outage_never_uses_up_a_try(self):
-        for n in range(12, 24):
+    def test_an_outage_uses_no_try_in_the_window_and_cannot_last_after_it(self):
+        for n in range(12, 23):
             entry = self.go(self.broken([self.B, self.A], 90001, 503), "2026-12-%d" % n, "r%d" % n)
-            self.assertEqual(self.asked([jcg_url(90001)]), [jcg_url(90001)])
-        self.assertEqual((entry["result"], entry["health"]), (st.OK_NO_PUBLICATIONS, "partial"))
-        self.assertEqual(self.go(jcg_site([self.B, self.A]), "2026-12-24", "ok")["inserted"], 1)
+            # In the window through the 17th, then three tries more.
+            self.assertEqual(len(self.asked([jcg_url(90001)])), int(n < 21), n)
+            self.assertEqual((entry["health"], entry["shadow_day"] is None),
+                             ("partial", True) if n < 21 else ("ok", False), n)
+        self.assertEqual(self.left(entry), {jcg_url(90001): "tries_used"})
+        self.assertEqual(entry["outstanding_releases"][jcg_url(90001)]["failures"], 9)
 
     def test_a_refused_page_ends_the_fetching_and_keeps_what_was_fetched(self):
         for label, refusal in (
