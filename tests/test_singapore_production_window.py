@@ -72,10 +72,11 @@ class TestTheProductionWindow(unittest.TestCase):
         """China's collection path must not move: its legacy scrapers keep
         their own windows internally and are handed exactly what they were.
 
-        PLA Daily and China Military Online opt into a catch-up window after
-        a missed day (tests/test_china_legacy_catchup_window.py); with no
-        collection history they too are handed exactly one day. The lookup
-        is injected so this never opens the tracked database."""
+        PLA Daily, China Military Online and Xinhua opt into a catch-up window
+        after a missed day (tests/test_china_legacy_catchup_window.py); with no
+        collection history each is handed its ordinary window. Xinhua's is the
+        three dates its adapter always read, now stated in the window. The
+        lookup is injected so this never opens the tracked database."""
         registry = SourceRegistry()
         china = registry.slugs_for_desk("china")
         self.assertTrue(china)
@@ -84,7 +85,8 @@ class TestTheProductionWindow(unittest.TestCase):
                 window = pipeline.production_window(
                     registry.get_adapter(slug), date(2026, 9, 29),
                     last_success_lookup=lambda _slug: None)
-                self.assertEqual(window, CollectionWindow(date(2026, 9, 29)))
+                self.assertEqual(window, CollectionWindow(
+                    date(2026, 9, 29), lookback_days=2 if slug == "xinhua_mil" else 0))
 
 
 class TestTheObservedLossesAreCollected(unittest.TestCase):
