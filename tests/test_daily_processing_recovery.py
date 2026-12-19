@@ -161,6 +161,22 @@ class ProcessingRecovery(unittest.TestCase):
                 (False, "paused", 5, ["good.html"])])
             self.assertEqual(self.queue(root)["good.html"]["attempts"], 0)
 
+    def test_crashing_record_does_not_hold_up_one_that_is_already_being_retried(self):
+        # Both have counted attempts, so trying new records first does not help.
+        bad, good = self.pair()
+        with tempfile.TemporaryDirectory() as tmp, self.crash_on("bad.html"):
+            root = Path(tmp)
+            self.dispatch(root, analyzer(dict(reading(), summary_english="Invalid.")),
+                          records=[good])
+            published = []
+            for _ in range(2):
+                with self.assertRaises(intake.UnexpectedRecordFailure):
+                    self.dispatch(root, analyzer(), records=[bad, good])
+                published.append(self.published(root))
+            self.assertEqual(published, [[], ["good.html"]])
+            self.assertEqual({k: v["attempts"] for k, v in self.queue(root).items()},
+                             {"good.html": 1, "bad.html": 2})
+
     def test_output_accepted_before_the_crash_is_saved_and_signed_in_that_run(self):
         bad, good = self.pair()
         with tempfile.TemporaryDirectory() as tmp, self.crash_on("bad.html"):
