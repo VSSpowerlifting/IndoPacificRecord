@@ -79,9 +79,12 @@ def analyzer(reply=None):
     return a
 
 
-def article_html(title, body, day):
-    """A synthetic JCG release page in the publisher's structure (no JCG text)."""
-    paragraphs = "".join("<p>" + html.escape(p) + "</p>" for p in body.split("\n\n"))
+def article_html(title, body, day, inner=None):
+    """A synthetic JCG release page in the publisher's structure (no JCG text).
+
+    ``inner`` is the release body's own HTML, in place of one <p> per paragraph.
+    """
+    paragraphs = inner or "".join("<p>" + html.escape(p) + "</p>" for p in body.split("\n\n"))
     return ('<html><head><title>x</title></head><body><main><article class="main-article">'
             '<section class="topics topics-article"><h1 class="entry-title">' + html.escape(title)
             + '</h1><time>' + day + '</time><div class="topics-article__main tich-text">'
@@ -112,7 +115,8 @@ def build_custody(root, rows=None, *, remote=REMOTE, branch="archive/japan-jcg",
     """A synthetic private custody checkout; returns (repo path, pinned commit).
 
     ``rows`` are (identity, title, body, day, metadata) tuples; the URL is the
-    family's canonical article URL unless metadata carries ``_url``. Each row
+    family's canonical article URL unless metadata carries ``_url``, and the
+    page body is one <p> per paragraph unless it carries ``_inner``. Each row
     gets a synthetic raw HTML capture and a collector ledger request in its
     first-seen run, and the run captures the synthetic terms page, as the
     collector does. Overrides: ``omit_capture`` leaves a row's bytes out,
@@ -142,7 +146,7 @@ def build_custody(root, rows=None, *, remote=REMOTE, branch="archive/japan-jcg",
         for ident, title, body, day, meta in rows:
             meta = dict(meta)
             url = meta.pop("_url", links.canonical_url(ident))
-            raw = article_html(title, body, day)
+            raw = article_html(title, body, day, meta.pop("_inner", None))
             capture = hashlib.sha256(raw).hexdigest()
             if ident not in omit_capture:
                 keep(raw, corrupt=ident in corrupt_capture)

@@ -15,7 +15,7 @@ import re
 from datetime import date, datetime
 from urllib.parse import urljoin, urlsplit
 
-from bs4 import BeautifulSoup, NavigableString
+from bs4 import BeautifulSoup, Comment, NavigableString
 
 from core.collection.contract import ExtractedDocument
 from core.collection import status as st
@@ -60,10 +60,15 @@ BLOCKS = frozenset(("p", "li", "blockquote", "div", "td", "th", "tr", "table",
                     "tbody", "thead", "ul", "ol", "dl", "dd", "dt", "section",
                     "article", "figure", "figcaption", "caption", "pre",
                     "h1", "h2", "h3", "h4", "h5", "h6"))
+ARTICLE = "main article.main-article section.topics.topics-article"
 HEADINGS = frozenset(("h1", "h2", "h3", "h4", "h5", "h6"))
 # ASCII whitespace only: a full-width space is publisher text, not layout.
 SPACE = re.compile(r"[ \t\r\n\f\v]+")
 LABEL_WORDS = 12
+
+
+class PhotoMark(Comment):
+    """Where a photograph was removed. A comment, so never part of the text."""
 
 
 def article_blocks(body):
@@ -75,20 +80,29 @@ def article_blocks(body):
     short heading left with no prose under it (for example "Photo Gallery" or
     "Links" once media and attachment labels are excluded) is not prose.
     """
-    blocks, buf = [], []
+    return [text for _, text, _ in drop_empty_labels(split_blocks(body))]
+
+
+def split_blocks(body, at_photos=False):
+    """``(kind, text, after_photo)`` blocks; ``at_photos`` also splits at a PhotoMark."""
+    blocks, buf, seen = [], [], False
 
     def flush(kind="text"):
         text = SPACE.sub(" ", "".join(buf)).strip()
         buf.clear()
         if text:
-            blocks.append((kind, text))
+            blocks.append((kind, text, seen))
 
     def walk(node):
+        nonlocal seen
         for child in node.children:
             name = getattr(child, "name", None)
             if name is None:
                 if type(child) is NavigableString:  # not a comment or doctype
                     buf.append(str(child))
+                elif at_photos and type(child) is PhotoMark:
+                    flush()
+                    seen = True
             elif name == "br":
                 # html.parser nests the text after an unclosed <br> inside it.
                 flush()
@@ -106,14 +120,84 @@ def article_blocks(body):
 
     walk(body)
     flush()
+    return blocks
+
+
+def drop_empty_labels(blocks):
+    """The blocks without short headings that have no prose under them."""
     kept = []
-    for i, (kind, text) in enumerate(blocks):
+    for i, block in enumerate(blocks):
         following = blocks[i + 1][0] if i + 1 < len(blocks) else None
-        if (kind == "heading" and len(text.split()) <= LABEL_WORDS
+        if (block[0] == "heading" and len(block[1].split()) <= LABEL_WORDS
                 and following in (None, "heading")):
             continue
-        kept.append(text)
+        kept.append(block)
     return kept
+
+
+def article_prose(text, url):
+    """Release prose without photograph captions: model input only, never stored.
+
+    Rule: after the first photograph, a block of at most LABEL_WORDS words is a
+    caption. The result is whole blocks of ``text_original``, in order. Limits:
+
+    * a longer caption, or one printed above the first photograph, stays in;
+    * a short genuine line or heading after a photograph is left out too;
+    * a photograph inside running text cannot be told apart from a caption
+      there, so it raises ValueError and the caller holds the item.
+    """
+    body = release_body(one(BeautifulSoup(text, "html.parser").select(ARTICLE),
+                            "JCG original release section"))
+    clean_body(body, url)
+    blocks = drop_empty_labels(split_blocks(body, at_photos=True))
+    if [b[1] for b in blocks] != article_blocks(body):
+        raise ValueError("photograph inside running text")
+    prose = drop_empty_labels([b for b in blocks
+                               if not (b[2] and len(b[1].split()) <= LABEL_WORDS)])
+    return "\n\n".join(b[1] for b in prose)
+
+
+def release_body(section):
+    return one(section.select("div.topics-article__main.tich-text"), "official release body")
+
+
+def clean_body(body, url):
+    """Remove scripts, attachment links and media; leave a PhotoMark per photograph.
+
+    Returns the attachment URLs, the count of their labels and of media blocks.
+    """
+    for node in body.select("script, style, noscript, nav, form, iframe, svg"):
+        node.decompose()
+    # Linked attachments (PDFs, documents, images) are outside the standing
+    # HTML-text family. Their URLs are disclosed as metadata, never fetched,
+    # and their link labels ("... (PDF:390KB)") are not article prose.
+    pdf_links, attachment_labels = [], 0
+    for link in body.select("a[href]"):
+        href = urljoin(url, link["href"])
+        p = urlsplit(href)
+        if p.path.lower().endswith(ATTACHMENT_SUFFIXES):
+            if p.scheme != "https" or p.netloc != HOST:
+                raise ValueError("release references off-host attachment; requires separate review")
+            pdf_links.append(href)
+            attachment_labels += 1
+            if link.find(MEDIA_TAGS) is not None:  # a linked photograph
+                link.insert_before(PhotoMark(""))
+            link.decompose()
+    # Photographs are media, not article prose. The smallest block holding an
+    # image (a captioned paragraph or table cell) is removed whole, caption
+    # included. A caption outside such a block (a sibling paragraph, or text
+    # beside the image) stays in the stored text; ``article_prose`` keeps it
+    # out of the model input.
+    media_blocks = 0
+    for media in list(body.select(", ".join(MEDIA_TAGS))):
+        if media.decomposed:
+            continue
+        holder = media.find_parent(MEDIA_HOLDERS)
+        removed = holder if holder is not None and body in holder.parents else media
+        removed.insert_before(PhotoMark(""))
+        removed.decompose()
+        media_blocks += 1
+    return pdf_links, attachment_labels, media_blocks
 
 
 def one(nodes, purpose):
@@ -228,8 +312,7 @@ class JCGEnglishAdapter(ListingShadowAdapter):
     def parse_article(self, text, url):
         url = canon(url)
         soup = BeautifulSoup(text, "html.parser")
-        section = one(soup.select("main article.main-article section.topics.topics-article"),
-                      "JCG original release section")
+        section = one(soup.select(ARTICLE), "JCG original release section")
         title = one(section.select("h1.entry-title"), "release title").get_text(" ", strip=True)
         time = one(section.select("time"), "publisher release date")
         raw_date = time.get_text(" ", strip=True)
@@ -247,36 +330,8 @@ class JCGEnglishAdapter(ListingShadowAdapter):
                 machine_state = "matches_visible"
             else:
                 raise ValueError("publisher visible and datetime attribute dates disagree")
-        body = one(section.select("div.topics-article__main.tich-text"),
-                   "official release body")
-        for node in body.select("script, style, noscript, nav, form, iframe, svg"):
-            node.decompose()
-        # Linked attachments (PDFs, documents, images) are outside the standing
-        # HTML-text family. Their URLs are disclosed as metadata, never fetched,
-        # and their link labels ("... (PDF:390KB)") are not article prose.
-        pdf_links, attachment_labels = [], 0
-        for link in body.select("a[href]"):
-            href = urljoin(url, link["href"])
-            p = urlsplit(href)
-            if p.path.lower().endswith(ATTACHMENT_SUFFIXES):
-                if p.scheme != "https" or p.netloc != HOST:
-                    raise ValueError("release references off-host attachment; requires separate review")
-                pdf_links.append(href)
-                attachment_labels += 1
-                link.decompose()
-        # Photographs and their captions are media, not article prose: the
-        # smallest block holding an image (a captioned paragraph or table cell)
-        # is excluded whole, so a caption is never model input.
-        media_blocks = 0
-        for media in list(body.select(", ".join(MEDIA_TAGS))):
-            if media.decomposed:
-                continue
-            holder = media.find_parent(MEDIA_HOLDERS)
-            if holder is not None and body in holder.parents:
-                holder.decompose()
-            else:
-                media.decompose()
-            media_blocks += 1
+        body = release_body(section)
+        pdf_links, attachment_labels, media_blocks = clean_body(body, url)
         paragraphs = article_blocks(body)
         if not title or len(" ".join(paragraphs)) < 180:
             raise ValueError("body too short for a substantive original HTML release")
