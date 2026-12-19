@@ -668,7 +668,51 @@ def _run_family(conn: sqlite3.Connection, state_repo, commit: str, family: str, 
         "rights_decision_sha256": source_use.decision_sha256,
         "qa_rubric_version": qa.RUBRIC_VERSION, "second_pass_used": budget.used,
         "counts": counts, "outcomes": outcomes,
+        "links": _held_links(conn, family, packet, ledger, source_use),
     }
+
+
+#: Failures of the machine explanation. The source, its rights and its official
+#: URL already passed, so only the explanation waits.
+_EXPLANATION_HELD = (qa.HELD_REVIEW, qa.HELD_RETRYABLE, qa.HELD_ESCALATED)
+#: Checks that run only on finished model output, after the source and relevance
+#: checks. Any other code, including one added later, gets no link.
+_OUTPUT_CODES = frozenset({
+    "E_SECOND_PASS_UNAVAILABLE", "E_SECOND_PASS", "E_TRANSLATION_COVERAGE",
+    "E_TRANSLATION_UNTRANSLATED", "E_EVENT_TYPE", "E_NUMBER_MISMATCH", "E_DATE_MISMATCH",
+    "E_ACRONYM", "E_NAME_DIACRITICS", "E_INFLATION", "E_FLAG_LOW_STAGE",
+    "E_OUTCOME_CLAIM", "E_UNATTRIBUTED"})
+
+
+def _held_links(conn, family: str, packet: dict, ledger: dict, source_use: SourceUse) -> List[dict]:
+    """Link metadata of every record whose explanation alone is held.
+
+    Read from the ledger, not from this run's outcomes, so an item settled on
+    an earlier run is offered again until it is public. A link already stored
+    with the same URL and date is skipped, so a full envelope always has room
+    for one that is not. Screened-out, rights-held and source-held records are
+    never offered.
+    """
+    from processing.mps_recovery import link_withheld
+    if family != vn.MPS:
+        return []
+    links = []
+    for record in packet["records"]:
+        identity = record["source_identity"]
+        item = ledger["items"].get(identity) or {}
+        if (item.get("content_sha256") == record["content_sha256"]
+                and item.get("outcome") in _EXPLANATION_HELD
+                and item.get("failures") and _OUTPUT_CODES.issuperset(item["failures"])
+                and source_use.allows("public_ipr_analysis", identity)
+                and not link_withheld(identity, item)
+                and _existing(conn, identity) is None
+                and conn.execute(
+                    "SELECT 1 FROM regional_official_source_links WHERE source_family=? AND "
+                    "source_identity=? AND canonical_official_url=? AND publisher_posted_date=?",
+                    (family, identity, record["canonical_official_url"],
+                     record["publisher_posted_date"])).fetchone() is None):
+            links.append(dict(record))
+    return links
 
 
 def run_family(*args, **kwargs):

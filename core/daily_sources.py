@@ -19,9 +19,11 @@ to another desk's profile.
 from __future__ import annotations
 
 import importlib
+import json
 import os
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
 _PH_PROMPTS = ("ph-relevance-v1+ph-analysis-v10",
@@ -445,14 +447,42 @@ JCG_RESUMABLE_HOLDS = (
 )
 
 
+def link_receipt_path(envelope_path) -> Path:
+    """<family>.links.receipt.json beside the family's link envelope."""
+    return Path(envelope_path).with_suffix(".receipt.json")
+
+
+def save_link_receipt(envelope_path, receipt: dict) -> None:
+    """What the link-parent step did, for the family's Daily row to count.
+
+    The step runs before the pipeline and outside it, so without this the row
+    calls a day that admitted new links quiet. Counts, public identities and
+    fixed codes only.
+    """
+    path = link_receipt_path(envelope_path)
+    if path.parent.is_dir():
+        path.write_text(json.dumps(receipt, sort_keys=True))
+
+
+def link_receipt(intake_dir, family: str) -> Optional[dict]:
+    """The family's link receipt from this run; None when no link step ran."""
+    path = link_receipt_path(Path(intake_dir) / (family + ".links.json"))
+    try:
+        receipt = json.loads(path.read_text())
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        receipt = None
+    return receipt if isinstance(receipt, dict) else {"status": "held",
+                                                      "reason": "link_receipt_unreadable"}
+
+
 def _jcg_evidence_report(intake_dir) -> Optional[Tuple[str, str]]:
     """The latest JCG run's failed terms evidence, from the signed link envelope.
 
     Only an authenticated envelope counts; a missing or refused one is
     reported by the link-admission step itself. Codes only, never content.
     """
-    import json
-    from pathlib import Path
     from core import japan_jcg_links
     from core.collection import status as st
     path = Path(intake_dir) / (japan_jcg_links.FAMILY + ".links.json")

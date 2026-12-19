@@ -245,6 +245,41 @@ def dequeue_superseded_stub(article_id: int) -> bool:
         return cur.rowcount > 0
 
 
+def mark_blank_bodies(article_ids, verdicts=None) -> int:
+    """
+    Record why a queued row has no body; returns rows changed.
+
+    `verdicts` is {article id: adapter content verdict} for rows scraped this
+    run. A verdict such as `media_only` is recorded as the terminal state it
+    means. Without one the row becomes 'retriable' / 'empty_body_unconfirmed'.
+
+    Writes only `processing_state` and `processing_reason`, and only on an
+    unanalyzed row that has no state yet and whose stored body is blank. No
+    attempt was made, so the attempt count and failure timestamps stay as they
+    are. This does not recover the text: nothing in the pipeline stores a body
+    on an existing row, so an unconfirmed row waits, unsent, for a manual
+    re-extraction. A body withheld on purpose is not an extraction failure: it
+    is NULL, or a Global Times row.
+    """
+    from core import processing_state as ps
+    changes = []
+    for article_id in article_ids:
+        found = ps.classify(attempts_before=None, has_body=False,
+                            failure=ps.ANALYSIS_INCOMPLETE,
+                            content_verdict=(verdicts or {}).get(article_id))
+        changes.append((found.state, found.reason, article_id))
+    if not changes:
+        return 0
+    with get_conn() as conn:
+        return conn.executemany(
+            "UPDATE articles SET processing_state = ?, processing_reason = ? "
+            "WHERE id = ? AND processing_state IS NULL AND analyzed_at IS NULL "
+            "AND TRIM(text_original, ' ' || char(9, 10, 13, 160, 12288)) = '' "
+            "AND source_id NOT IN (SELECT id FROM sources WHERE slug = 'global_times_mil')",
+            changes,
+        ).rowcount
+
+
 def get_latest_retirement_date():
     """
     The latest `retired_at` date in the URL retirement ledger

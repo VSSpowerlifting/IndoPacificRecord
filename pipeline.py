@@ -389,10 +389,80 @@ def _with_collection(base: GovernedOutcome, verdict) -> GovernedOutcome:
                            "; ".join(d for d in (detail, base.error_detail) if d))
 
 
+def _with_links(base: GovernedOutcome, links, explained: int = 0) -> GovernedOutcome:
+    """base plus the official links this run admitted: {"new": n, "held:<code>": n}.
+
+    Signers repeat links, so an unchanged link is not news and leaves a quiet
+    day quiet. A new link is new material; a failure stays a failure and keeps
+    the count. `explained` new links are already in base as records admitted by
+    the same run, so each release counts once.
+    """
+    if not isinstance(links, dict):
+        return base
+    new = links.get("new", 0)
+    parts = ["%d new" % new] if new else []
+    parts += ["%d held (%s)" % (n, _vn_code(k[5:])) for k, n in sorted(links.items())
+              if k.startswith("held:")]
+    if not parts:
+        return base
+    status = base.status
+    if new and not collection_status.is_failure(status):
+        status = collection_status.OK
+    elif status in (collection_status.OK_NO_PUBLICATIONS, collection_status.OK_ALL_DUPLICATES):
+        status = collection_status.OK_ALL_FILTERED
+    return GovernedOutcome(status, base.new_documents + new - explained, base.duplicates, "; ".join(
+        d for d in (base.error_detail, "official_links: " + ", ".join(parts)) if d))
+
+
+def _explained_in_run(family: str, identities) -> int:
+    """How many links admitted by this run also got their explanation in it.
+
+    An explanation needs its link first, so one for a link that is new this run
+    was admitted by this run too.
+    """
+    import sqlite3
+    from contextlib import closing
+    if not identities:
+        return 0
+    with closing(sqlite3.connect(str(DB_PATH), timeout=30)) as conn:
+        return conn.execute(
+            "SELECT COUNT(*) FROM daily_machine_records WHERE source_family=? "
+            "AND source_identity IN (%s)" % ",".join("?" * len(identities)),
+            (family, *identities)).fetchone()[0]
+
+
+def _with_link_step(base: GovernedOutcome, receipt: dict, explained: int = 0) -> GovernedOutcome:
+    """base plus what the family's separate link-parent step recorded.
+
+    A step that received no envelope, refused it or died is a failure of this
+    run, never a quiet day.
+    """
+    if receipt.get("status") == "ok":
+        links = {"new": receipt.get("admitted", 0)}
+        if receipt.get("held"):
+            links["held:source_version_changed"] = len(receipt["held"])
+        for code in (receipt.get("refused") or {}).values():
+            links["held:%s" % code] = links.get("held:%s" % code, 0) + 1
+        return _with_links(base, links, explained)
+    if receipt.get("status") == "no_link_envelope_delivered":
+        status, detail = collection_status.FETCH_FAILURE, "no signed envelope delivered this run"
+    else:
+        status, detail = collection_status.ADAPTER_ERROR, _vn_code(receipt.get("reason"))
+    return GovernedOutcome(
+        base.status if collection_status.is_failure(base.status) else status,
+        base.new_documents, base.duplicates,
+        "; ".join(d for d in (base.error_detail, "official_links: " + detail) if d))
+
+
 def _daily_admission(family: str, *, intake=None, clock=None) -> GovernedAdmission:
     from processing.daily_intake import IntakeHold
 
-    def inactive_reason():
+    def link_step():
+        from core.daily_sources import link_receipt
+        intake_dir = os.environ.get("IPR_DAILY_INTAKE_DIR")
+        return link_receipt(intake_dir, family) if intake_dir else None
+
+    def records_inactive():
         if os.environ.get("IPR_PRIVATE_DAILY_ENABLED") != "true":
             return _AWAITING_ACTIVATION
         from core.daily_sources import attended_pilot_gate
@@ -411,7 +481,22 @@ def _daily_admission(family: str, *, intake=None, clock=None) -> GovernedAdmissi
             return "owner public switch is off"
         return None
 
+    def inactive_reason():
+        # Links have their own switch: a run can admit them while the record
+        # lane is off, and the row must still say so.
+        return records_inactive() if link_step() is None else None
+
     def admit(run_id):
+        links = link_step()
+        if links is None:
+            return admit_records(run_id)
+        reason = records_inactive()
+        base = (GovernedOutcome(collection_status.SKIPPED_DISABLED, error_detail=reason)
+                if reason else admit_records(run_id))
+        return _with_link_step(base, links, _explained_in_run(
+            family, links.get("admitted_identities")))
+
+    def admit_records(run_id):
         intake_dir = os.environ.get("IPR_DAILY_INTAKE_DIR")
         if not intake_dir:
             return GovernedOutcome(collection_status.SKIPPED_DISABLED,
@@ -711,6 +796,8 @@ def _vn_handoff_outcome(family: str, now: datetime) -> GovernedOutcome:
             # status or the admitted/unchanged counts read from by_family.
             outcome = GovernedOutcome(outcome.status, outcome.new_documents, outcome.duplicates,
                                       "; ".join(d for d in (outcome.error_detail, private) if d))
+        links = receipt.get("links_by_family")
+        outcome = _with_links(outcome, links.get(family) if isinstance(links, dict) else None)
     # private vietnam_private_first_collector.yml: cron '17 18 * * *'
     return _with_collection(
         outcome,
@@ -746,9 +833,14 @@ def _vpcp_metadata_outcome(read_report=None) -> GovernedOutcome:
                                                         _vn_code(report.get("hold_reason"))))
     admitted = report.get("new", 0) + report.get("revised", 0)
     held = report.get("held", 0)
+    filtered_new = report.get("filtered_new", 0)
     logger.info("vn_vpcp_official_documents_vi: bibliographic run %s — %d new, "
                 "%d revised, %d unchanged, %d held", source_run, report.get("new", 0),
                 report.get("revised", 0), report.get("unchanged", 0), held)
+    if filtered_new and not admitted and not held:
+        return GovernedOutcome(
+            collection_status.OK_ALL_FILTERED, duplicates=report.get("unchanged", 0),
+            error_detail="%d first seen outside the subject index" % filtered_new)
     return _receipt_outcome(admitted, report.get("unchanged", 0),
                             holds=("%d_records_held" % held,) if held else ())
 
@@ -1402,19 +1494,26 @@ def run(
     # Check the ACTUAL original body that the model would receive before
     # giving it a paid queue slot. Blank bodies can result from historical
     # extraction/template drift, so this is an *in-run dispatch hold*, not a
-    # terminal verdict, deletion, invented source silence or DB state change.
+    # terminal verdict, deletion or invented source silence. The row records
+    # only that its body is missing, or the adapter's verdict that the page has
+    # no text; no attempt is counted.
     # Keep all three queue sources distinct for transparent cap accounting.
+    queued = new_queue + pending + unscored
     new_queue, blank_new = hold_blank_original_bodies(new_queue)
     pending, blank_pending = hold_blank_original_bodies(pending)
     unscored, blank_unscored = hold_blank_original_bodies(unscored)
     blank_withheld = blank_new + blank_pending + blank_unscored
     if blank_withheld:
+        ready = {item[0] for item in new_queue + pending + unscored}
+        marked = db.mark_blank_bodies([i[0] for i in queued if i[0] not in ready],
+                                      content_verdicts)
         logger.warning(
             "Withheld %d stored article(s) with blank original bodies from "
             "paid analysis dispatch: %d new, %d pending, %d unscored. "
-            "Rows and processing states were not changed; original text "
-            "requires source/extraction review before analysis.",
-            blank_withheld, blank_new, blank_pending, blank_unscored,
+            "%d newly recorded as unextracted or media-only; no attempt was "
+            "counted. Original text requires source/extraction review "
+            "before analysis.",
+            blank_withheld, blank_new, blank_pending, blank_unscored, marked,
         )
 
     backlog       = pending + unscored

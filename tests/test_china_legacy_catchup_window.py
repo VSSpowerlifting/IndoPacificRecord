@@ -49,6 +49,7 @@ from processing.deduplicator import deduplicate                    # noqa: E402
 from processing.metadata import normalize_article                  # noqa: E402
 from scraper.sources import china_mil_online as cmo                # noqa: E402
 from scraper.sources import pla_daily as pd                        # noqa: E402
+from scraper.sources import xinhua_mil as xm                       # noqa: E402
 from core import china_source_use_hold as hold                     # noqa: E402
 from tests.integration.test_pipeline_run import (                  # noqa: E402
     PipelineRunCase, scraper_factory)
@@ -58,7 +59,13 @@ from tests.test_singapore_scheduled_production import (            # noqa: E402
     DbBackedCase, sg_adapter)
 
 T = date(2026, 11, 30)
-OPTED_IN = ("pla_daily", "china_mil_online")
+OPTED_IN = ("pla_daily", "china_mil_online", "xinhua_mil")
+#: The window each opted-in source reads with no missed day. Xinhua stamps in
+#: China Standard Time and always read two extra dates.
+BASE = {"pla_daily": 0, "china_mil_online": 0, "xinhua_mil": 2}
+#: The duplicate rules below see only sources widened on that run. These two
+#: are; Xinhua, with no missed day, is not.
+WIDENED = ("pla_daily", "china_mil_online")
 PD = "http://www.81.cn"
 CM = "http://eng.chinamil.com.cn"
 MULTIMEDIA = (REPO_ROOT / "tests" / "fixtures" / "pla_daily"
@@ -167,7 +174,7 @@ def cm_offline(scraper):
 
 class TheCatchUpWindow(unittest.TestCase):
 
-    def test_only_pla_daily_and_china_mil_online_opt_in(self):
+    def test_only_the_three_china_listings_opt_in(self):
         registry = SourceRegistry()
         opted = {s for s in adapter_sources(registry)
                  if getattr(registry.get_adapter(s), "production_catchup",
@@ -184,7 +191,7 @@ class TheCatchUpWindow(unittest.TestCase):
         for slug in OPTED_IN:
             with self.subTest(slug=slug):
                 self.assertEqual(window_for(slug, T - timedelta(days=1)),
-                                 CollectionWindow(T, 1))
+                                 CollectionWindow(T, max(1, BASE[slug])))
 
     def test_window_is_capped_at_seven_days(self):
         self.assertEqual(pipeline.CATCHUP_MAX_LOOKBACK_DAYS, 7)
@@ -205,9 +212,10 @@ class TheCatchUpWindow(unittest.TestCase):
             "explicit past --date recovery": T + timedelta(days=5),
         }
         for label, last in cases.items():
-            with self.subTest(case=label):
-                self.assertEqual(window_for("pla_daily", last),
-                                 CollectionWindow(T, 0))
+            for slug in OPTED_IN:
+                with self.subTest(case=label, slug=slug):
+                    self.assertEqual(window_for(slug, last),
+                                     CollectionWindow(T, BASE[slug]))
         self.assertEqual(
             pipeline.production_window(adapter, T, last_success_lookup=boom),
             CollectionWindow(T, 0))
@@ -221,7 +229,7 @@ class TheCatchUpWindow(unittest.TestCase):
                     for s in adapter_sources(registry) if s not in OPTED_IN]
         adapters.append(("sg_adapter()", sg_adapter()))
         adapters.append(("MagicMock", MagicMock()))
-        self.assertTrue({"mod_china", "xinhua_mil", "global_times_mil"}
+        self.assertTrue({"mod_china", "global_times_mil"}
                         <= {slug for slug, _ in adapters})
         for slug, adapter in adapters:
             with self.subTest(slug=slug):
@@ -233,6 +241,8 @@ class TheCatchUpWindow(unittest.TestCase):
         lookup.assert_not_called()
 
     def test_scrapers_clamp_any_requested_lookback(self):
+        self.assertEqual([xm.XinhuaMilScraper(target_date=T, lookback_days=n).lookback_days
+                          for n in (30, -2)], [7, 0])
         for cls in (pd.PLADailyScraper, cmo.ChinaMilOnlineScraper):
             with self.subTest(cls=cls.__name__):
                 self.assertEqual(cls(target_date=T, lookback_days=30)
@@ -296,6 +306,41 @@ class PLADailyRecoversAnOutage(unittest.TestCase):
         # A page parsed without a listing carries no such key.
         self.assertNotIn("listing_date", pd.PLADailyScraper(
             target_date=T).parse_article(A, "<html><h1>x</h1></html>") or {})
+
+
+class XinhuaRecoversAnOutage(unittest.TestCase):
+    """Synthetic one-page listing: one item a day for ten days, plus the rail."""
+
+    @staticmethod
+    def url(days_before):
+        day = T - timedelta(days=days_before)
+        return "https://www.news.cn/milpro/%s/%032x/c.html" % (
+            day.strftime("%Y%m%d"), days_before)
+
+    def discover(self, last_success, fetched="listing"):
+        adapter = SourceRegistry().get_adapter("xinhua_mil")
+        window = pipeline.production_window(
+            adapter, T, last_success_lookup=lambda _s: last_success)
+        html = "<html><body>%s</body></html>" % "".join(
+            '<a href="%s">item</a>' % self.url(n) for n in [*range(10), 400, -1, 3])
+        with patch.object(adapter._get(window), "fetch",
+                          return_value=html if fetched else None) as fetch:
+            urls = [r.url for r in adapter.discover(window).references]
+        self.assertEqual(fetch.call_count, 1, "the catch-up reads the same single page")
+        return urls
+
+    def test_a_missed_run_recovers_every_date_still_listed(self):
+        self.assertEqual(self.discover(T - timedelta(days=5)),
+                         [self.url(n) for n in range(6)])
+
+    def test_the_cap_holds_and_the_archive_rail_stays_out(self):
+        self.assertEqual(self.discover(T - timedelta(days=30)),
+                         [self.url(n) for n in range(8)])
+
+    def test_an_ordinary_day_reads_the_window_it_always_read(self):
+        for last in (T - timedelta(days=1), T, None, T + timedelta(days=5)):
+            with self.subTest(last=last):
+                self.assertEqual(self.discover(last), [self.url(n) for n in range(3)])
 
 
 class ChinaMilOnlineRecoversAnOutage(unittest.TestCase):
@@ -986,7 +1031,7 @@ class SetAsideStoredDuplicates(unittest.TestCase):
                 "published_date": published}
 
     @staticmethod
-    def run_step(articles, stored_urls=(), stored_titles=(), slugs=OPTED_IN,
+    def run_step(articles, stored_urls=(), stored_titles=(), slugs=WIDENED,
                  retired_through=None, base_start=RUN_DAY):
         """`stored_titles` rows are (source_slug, title, date), the shape
         `db.get_stored_titles_for_dates()` returns. `retired_through` is
@@ -1113,7 +1158,7 @@ class CatchUpOnlyClassification(unittest.TestCase):
     @staticmethod
     def only(article, start=RUN_DAY):
         from processing.dedup import catchup_only_date
-        return catchup_only_date(article, set(OPTED_IN),
+        return catchup_only_date(article, set(WIDENED),
                                  {"pla_daily": start})
 
     art = staticmethod(SetAsideStoredDuplicates.art)
@@ -1139,14 +1184,14 @@ class CatchUpTitleKey(unittest.TestCase):
     art = staticmethod(SetAsideStoredDuplicates.art)
 
     @staticmethod
-    def key_for(batch, slugs=OPTED_IN, base_start=None):
+    def key_for(batch, slugs=WIDENED, base_start=None):
         from processing.dedup import catchup_title_key
         if base_start is None:
             return catchup_title_key(batch, set(slugs))
         return catchup_title_key(batch, set(slugs), base_window_start={
             slug: base_start for slug in slugs})
 
-    def kept(self, batch, slugs=OPTED_IN):
+    def kept(self, batch, slugs=WIDENED):
         from processing.dedup import dedup_articles_detailed
         return [a["url"] for a in dedup_articles_detailed(
             batch, key=self.key_for(batch, slugs)).articles]
