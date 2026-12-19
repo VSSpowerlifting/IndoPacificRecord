@@ -755,72 +755,16 @@ jobs:
             fi
           fi
 
-      # ── 7. Deploy output/ to gh-pages ─────────────────────────────────────
+      # ── 7. Publish the site ───────────────────────────────────────────────
+      # The same script publish_site.yml runs: render the newest main in a
+      # separate checkout, check it, move gh-pages to it and read the live
+      # bytes back. It fails, before the success marker, unless the site is
+      # live. A desk held at its last published pages does not fail the Daily
+      # (that would collect and spend again today); publish_site.yml, which
+      # runs when this workflow completes, reports it as a failure.
       - name: Deploy to GitHub Pages
         if: steps.timecheck.outputs.should_run == 'true'
-        uses: peaceiris/actions-gh-pages@v3
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./output
-          publish_branch: gh-pages
-          cname: indopacificrecord.org
-          user_name: github-actions[bot]
-          user_email: 41898282+github-actions[bot]@users.noreply.github.com
-          commit_message: 'Deploy: ${{ github.run_id }}'
-
-      # The legacy public Vietnam collector is retired. Keep its readback on
-      # the ordinary Daily that now admits and renders private handoffs.
-      - name: Reconcile Vietnam SQLite, HTML and Pages
-        if: steps.timecheck.outputs.should_run == 'true' && vars.VIETNAM_DAILY_HANDOFF_ENABLED == 'true'
-        run: |
-          set -euo pipefail
-          git fetch --no-tags origin gh-pages
-          vietnam_pages="$(mktemp -d "$RUNNER_TEMP/vietnam-pages.XXXXXX")"
-          deployed_routes=(philippines.html indonesia.html vietnam.html)
-          # The Indonesia desk lists only its newest links; the readback also
-          # requires the deployed full index (hub and every month page).
-          if [ -e output/indonesia-official-links.html ]; then
-            deployed_routes+=(indonesia-official-links.html indonesia-official-links)
-          fi
-          # Likewise the bounded Philippines desk and its full index.
-          if [ -e output/philippines-official-links.html ]; then
-            deployed_routes+=(philippines-official-links.html philippines-official-links)
-          fi
-          # And the bounded Vietnam desk and its full index.
-          if [ -e output/vietnam-official-links.html ]; then
-            deployed_routes+=(vietnam-official-links.html vietnam-official-links)
-          fi
-          git archive origin/gh-pages "${deployed_routes[@]}" | tar -x -C "$vietnam_pages"
-          python -m scripts.verify_regional_source_index_readback --db pla_watch.db \
-            --site-dir output --deployed-dir "$vietnam_pages" --require-desk vietnam
-          # Every Daily rewrites vietnam.html (the "Last full update" date), so
-          # the live bytes differ until the Pages build for THIS deploy has
-          # published. Recorded builds take 22-71 s (Actions pages/builds,
-          # 2026-10-24..30); the former three tries spanned ~22 s and failed
-          # run 40909324386 after a correct deploy. The exact-byte comparison
-          # is unchanged; only the bounded wait for propagation is longer
-          # (24 x 10 s, about 4 minutes), and exhausting it still fails the run.
-          for attempt in $(seq 1 24); do
-            if python -m scripts.verify_regional_source_index_readback --db pla_watch.db \
-              --site-dir output --require-desk vietnam --vietnam-https; then exit 0; fi
-            sleep 10
-          done
-          exit 1
-
-      - name: Reconcile Japan SQLite, HTML and Pages
-        if: steps.timecheck.outputs.should_run == 'true' && vars.JAPAN_MOD_OFFICIAL_LINKS_ENABLED == 'true'
-        run: |
-          set -euo pipefail
-          git fetch --no-tags origin gh-pages
-          python -m scripts.verify_japan_mod_official_links --pages-repo .
-          # The initial Pages deployment completed after the old three reads.
-          # Allow up to two minutes for the native build/CDN; every read still
-          # requires exact bytes. Exhaustion fails before the success marker.
-          for attempt in {1..12}; do
-            if python -m scripts.verify_japan_mod_official_links --live; then exit 0; fi
-            if [ "$attempt" -lt 12 ]; then sleep 10; fi
-          done
-          exit 1
+        run: python scripts/publish_site.py --worktree "$RUNNER_TEMP/site"
 
       # ── 8. Record successful run ───────────────────────────────────────────
       # Written here — after deploy — so a deploy failure does not mark today

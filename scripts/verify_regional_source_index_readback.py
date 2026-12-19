@@ -476,7 +476,7 @@ def vietnam_explanations(db_path, expected):
 
 
 def verify(db_path, site_dir, *, pages_dir=None, require_records=False,
-           required_desks=()):
+           required_desks=(), only_desk=None):
     site_dir = Path(site_dir)
     need(site_dir.is_dir() and not site_dir.is_symlink(),
          "committed_site_directory_missing")
@@ -491,6 +491,8 @@ def verify(db_path, site_dir, *, pages_dir=None, require_records=False,
     need(all(desk in ROUTES for desk in required_desks),
          "unknown_required_regional_source_desk")
     required.update(required_desks)
+    desks = (only_desk,) if only_desk else defaults + tuple(required_desks)
+    need(all(desk in ROUTES for desk in desks), "unknown_required_regional_source_desk")
     result = {
         "schema": SCHEMA,
         "metadata_only": True,
@@ -500,7 +502,7 @@ def verify(db_path, site_dir, *, pages_dir=None, require_records=False,
         "site_bytes_match_deployed_checkout": pages_dir is not None,
         "source_families": {},
     }
-    for desk in dict.fromkeys(defaults + tuple(required_desks)):
+    for desk in dict.fromkeys(desks):
         route = ROUTES[desk]
         path = site_dir / route
         need(path.is_file() and not path.is_symlink(),
@@ -639,6 +641,8 @@ def main(argv=None):
     p.add_argument("--require-desk", choices=sorted(ROUTES), action="append",
                    default=[],
                    help="Require admitted links for this desk; may be repeated")
+    p.add_argument("--only-desk", choices=sorted(ROUTES),
+                   help="Check this desk alone, so one desk cannot fail another")
     p.add_argument("--vietnam-https", action="store_true")
     indexed = sorted(set(link_index.INDEX_DESKS) & set(ROUTES))
     p.add_argument("--https-desk", choices=indexed, action="append", default=[],
@@ -654,7 +658,7 @@ def main(argv=None):
             return 0
         receipt = verify(args.db, args.site_dir, pages_dir=args.deployed_dir,
                          require_records=args.require_records,
-                         required_desks=args.require_desk)
+                         required_desks=args.require_desk, only_desk=args.only_desk)
         if args.vietnam_https:
             receipt["vietnam_https"] = verify_vietnam_https(args.db, args.site_dir)
         for desk in args.https_desk:

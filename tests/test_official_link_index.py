@@ -32,7 +32,6 @@ from core import us_bis_authenticated_metadata as bis_meta
 from core import us_treasury_official_metadata as treasury_meta
 from core import uscc_official_metadata as uscc_meta
 import scripts.verify_korea_official_link_index as korea_readback
-import scripts.verify_us_bis_deployed_metadata as bis_readback
 import scripts.verify_us_official_link_index as us_readback
 import scripts.verify_regional_source_index_readback as readback
 from scripts.verify_regional_source_index_readback import ReadbackHold
@@ -556,7 +555,6 @@ class RenderedIndexTests(unittest.TestCase):
             mock.patch.object(uscc_meta, "load_public_links", us_loader(0)),
             mock.patch.object(treasury_meta, "load_public_links", us_loader(1)),
             mock.patch.object(bis_meta, "load_public_links", us_loader(2)),
-            mock.patch.object(bis_readback, "load_public_links", us_loader(2)),
         ]
         for patch in cls.patches:
             patch.start()
@@ -1232,39 +1230,6 @@ class RenderedIndexTests(unittest.TestCase):
                     us_readback, "us_group_rows", lambda db, g=groups: g):
                 self.us_holds()
 
-    def test_us_bis_deployed_readback_checks_hidden_rows(self):
-        bis = US_GROUP_ROWS[2]
-        pages = self.make_pages_dir(us_readback.index_routes(DB))
-        desk = self.out / "us-indopacific.html"
-        http = Path(self.tmp.name) / "bis-http.html"
-        shutil.copyfile(desk, http)
-        args = (DB, desk, pages / "us-indopacific.html", http)
-        report = bis_readback.verify(*args, main_site=self.out, pages_site=pages)
-        self.assertEqual((report["records"], report["desk_records"],
-                          report["full_index_records"]), (len(bis), 10, len(bis)))
-        hold = bis_readback.BISReadbackHold
-        with self.assertRaisesRegex(hold, "^hidden_bis_rows_need_full_index_readback$"):
-            bis_readback.verify(*args)
-        with self.assertRaisesRegex(hold,
-                                    "^bis_full_index_readback_needs_both_site_directories$"):
-            bis_readback.verify(*args, main_site=self.out)
-        month = pages / link_index.month_route(US_DESK, "2026-10")
-        original = month.read_bytes()
-        month.write_bytes(original + b"\n")
-        with self.assertRaisesRegex(hold, "^github_pages_month_page_differs$"):
-            bis_readback.verify(*args, main_site=self.out, pages_site=pages)
-        month.unlink()
-        with self.assertRaisesRegex(hold, "^github_pages_month_inventory_differs$"):
-            bis_readback.verify(*args, main_site=self.out, pages_site=pages)
-        month.write_bytes(original)
-        # A BIS row the DB admits but neither month page carries holds.
-        extra = dict(bis[-1], source_identity="us-bis-homepage-press:ipr-unlisted",
-                     source_url="https://www.bis.gov/press-release/ipr-unlisted")
-        with mock.patch.object(bis_readback, "load_public_links",
-                               lambda db: [dict(r) for r in bis] + [extra]):
-            with self.assertRaisesRegex(hold, "^bis_reference_count_wrong$"):
-                bis_readback.verify(*args, main_site=self.out, pages_site=pages)
-
     # -- Indonesia local readback ----------------------------------------
     def test_indonesia_readback_accepts_exact_build(self):
         receipt = readback.verify(DB, self.out, required_desks=("indonesia",))
@@ -1793,11 +1758,9 @@ class WriterWorkflowTextTests(unittest.TestCase):
     US_WRITERS = {
         "us_bis_verified_official_links_release.yml":
             ("git add -- pla_watch.db output/us-indopacific.html", True),
-        "us_pacom_pages_file_only_release.yml":
-            ("git add -- output/us-indopacific.html", False),
     }
 
-    def test_us_writers_gate_stage_and_publish_the_full_index(self):
+    def test_us_writers_gate_and_stage_the_full_index(self):
         for name, (first_add, stages_db) in self.US_WRITERS.items():
             flow = self.flow(name)
             with self.subTest(name):
@@ -1815,19 +1778,9 @@ class WriterWorkflowTextTests(unittest.TestCase):
                 self.assertIn('"${only[@]}"', flow[gate:gate + 200])
                 self.assertIn('while read -r route; do git add -- "output/$route"; done '
                               '< "$RUNNER_TEMP/us-routes"', flow[stage:])
-                pages_step = flow.index("cp ../output/us-indopacific.html us-indopacific.html")
-                self.assertLess(flow.index('git show "HEAD:output/$route" | cmp - '
-                                           '"output/$route"'), pages_step)
-                for text in ("rm -rf us-indopacific-official-links.html "
-                             "us-indopacific-official-links",
-                             "cp -R ../output/us-indopacific-official-links "
-                             "us-indopacific-official-links",
-                             'while read -r route; do cmp "../output/$route" "$route"; done',
-                             "git ls-tree --name-only HEAD us-indopacific-official-links/"):
-                    self.assertIn(text, flow[pages_step:])
                 patterns = re.findall(r"grep -vE '(\^\(.*?\)\$)'", flow)
-                self.assertEqual(len(patterns), 2, name)
-                main, pages = (re.compile(p) for p in patterns)
+                self.assertEqual(len(patterns), 1, name)
+                main = re.compile(patterns[0])
                 for path in ("output/us-indopacific.html", "output/us-indopacific-official-links.html",
                              "output/us-indopacific-official-links/2026-11.html"):
                     self.assertTrue(main.match(path), (name, path))
@@ -1838,19 +1791,6 @@ class WriterWorkflowTextTests(unittest.TestCase):
                              "output/us-indopacific-official-links/x/2026-11.html",
                              "output/us-indopacific-official-links.html.bak", "pla_watchxdb"):
                     self.assertFalse(main.match(path), (name, path))
-                for path in ("us-indopacific.html", "us-indopacific-official-links.html",
-                             "us-indopacific-official-links/2026-09.html"):
-                    self.assertTrue(pages.match(path), (name, path))
-                for path in ("index.html", "pla_watch.db", "us-indopacific-official-links/2026-9.html",
-                             "output/us-indopacific.html", "philippines-official-links.html",
-                             "us-indopacific-official-links/../index.html"):
-                    self.assertFalse(pages.match(path), (name, path))
-
-    def test_us_bis_readback_compares_the_deployed_index(self):
-        readback_flow = self.flow("us_bis_deployed_metadata_readback.yml")
-        self.assertIn("--main-site-dir output", readback_flow)
-        self.assertIn("--pages-site-dir bis-existing-pages", readback_flow)
-        self.assertIn("diff -r output/us-indopacific-official-links", readback_flow)
 
     def flow(self, name):
         return (WORKFLOWS / name).read_text(encoding="utf-8")
@@ -1903,8 +1843,8 @@ class WriterWorkflowTextTests(unittest.TestCase):
                            ("korea_verified_official_link_production.yml", "korea")) \
                 + tuple((name, "philippines") for name in self.PH_WRITERS):
             patterns = re.findall(r"grep -vE '(\^\(.*?\)\$)'", self.flow(name))
-            self.assertEqual(len(patterns), 2, name)
-            main, pages = (re.compile(p) for p in patterns)
+            self.assertEqual(len(patterns), 1, name)
+            main = re.compile(patterns[0])
             good_main = ["pla_watch.db", "output/%s.html" % desk,
                          "output/%s-official-links.html" % desk,
                          "output/%s-official-links/2026-11.html" % desk]
@@ -1918,16 +1858,10 @@ class WriterWorkflowTextTests(unittest.TestCase):
                 self.assertTrue(main.match(path), (name, path))
             for path in bad_main:
                 self.assertFalse(main.match(path), (name, path))
-            for path in ("%s.html" % desk, "%s-official-links.html" % desk,
-                         "%s-official-links/2026-09.html" % desk):
-                self.assertTrue(pages.match(path), (name, path))
-            for path in ("index.html", "pla_watch.db", "%s-official-links/2026-9.html" % desk,
-                         "output/%s.html" % desk, "%s-official-links/../index.html" % desk):
-                self.assertFalse(pages.match(path), (name, path))
 
-    def test_vietnam_reviewed_release_stages_and_publishes_the_full_index(self):
+    def test_vietnam_reviewed_release_stages_the_full_index(self):
         """The reviewed release lists only the newest Vietnam rows on the desk,
-        so it must copy, gate, stage, publish and read back the whole index."""
+        so it must copy, gate and stage the whole index."""
         flow = self.flow("vietnam_ministry_shadow.yml")
         job = flow[flow.index("\n  reviewed-release:"):]
         render = job.index('--out "$RUNNER_TEMP/vn-release-render"')
@@ -1939,27 +1873,12 @@ class WriterWorkflowTextTests(unittest.TestCase):
         gate = job.index("python scripts/verify_frontend_delivery.py --root output")
         stage = job.index('git add -- "output/$route"')
         commit = job.index("git commit")
-        pages_clear = job.index("rm -rf vn-existing-pages/vietnam-official-links.html "
-                                "vn-existing-pages/vietnam-official-links")
-        pages_copy = job.index("cp -R output/vietnam-official-links "
-                               "vn-existing-pages/vietnam-official-links")
-        push = job.index("git -C vn-existing-pages push origin HEAD:refs/heads/gh-pages")
-        readback = job.index('git -C vn-existing-pages show "origin/gh-pages:$route" '
-                             '| cmp - "output/$route"')
-        inventory = job.index("git -C vn-existing-pages ls-tree --name-only origin/gh-pages "
-                              "vietnam-official-links/")
-        deployed = job.index("--deployed-dir vn-existing-pages --require-desk vietnam")
-        https = job.index("--vietnam-https")
-        self.assertEqual(sorted([render, routes, clear, copy, gate, stage, commit,
-                                 pages_clear, pages_copy, push, readback, inventory,
-                                 deployed, https]),
-                         [render, routes, clear, copy, gate, stage, commit,
-                          pages_clear, pages_copy, push, readback, inventory,
-                          deployed, https])
+        order = [render, routes, clear, copy, gate, stage, commit]
+        self.assertEqual(sorted(order), order)
         self.assertIn('"${only[@]}"', job[gate:gate + 200])
         patterns = re.findall(r"grep -vE '(\^\(.*?\)\$)'", job)
-        self.assertEqual(len(patterns), 2)
-        main, pages = (re.compile(p) for p in patterns)
+        self.assertEqual(len(patterns), 1)
+        main = re.compile(patterns[0])
         for line in ("M  pla_watch.db", "M  output/vietnam.html",
                      "A  output/vietnam-official-links.html",
                      "M  output/vietnam-official-links.html",
@@ -1976,69 +1895,21 @@ class WriterWorkflowTextTests(unittest.TestCase):
                      "D  output/vietnam.html", "M  pla_watchxdb",
                      "A  output/vietnam-official-links.html.bak"):
             self.assertFalse(main.match(line), line)
-        for line in ("M  vietnam.html", "A  vietnam-official-links.html",
-                     "A  vietnam-official-links/2026-12.html",
-                     "D  vietnam-official-links/2026-09.html"):
-            self.assertTrue(pages.match(line), line)
-        for line in ("M  index.html", "M  pla_watch.db", "M  output/vietnam.html",
-                     "?? vietnam-official-links/2026-11.html",
-                     "A  vietnam-official-links/../index.html"):
-            self.assertFalse(pages.match(line), line)
 
-    def test_page_only_writers_fail_closed_without_the_hub_on_pages(self):
-        for name, pages_hub in (
-                ("korea_original_text_pages_release.yml",
-                 "test -f korea-existing-original-pages/korea-official-links.html"),
-                ("korea_reviewed_english_release.yml",
-                 "test -f korea-english-existing-pages/korea-official-links.html"),
-                ("korea_standing_original_text_production.yml",
-                 "test -f korea-standing-existing-pages/korea-official-links.html")):
-            with self.subTest(name):
-                flow = self.flow(name)
-                guard = flow.index(pages_hub)
-                self.assertIn("grep -qF 'href=\"korea-official-links.html\"'",
-                              flow[guard - 200:guard])
-                self.assertIn("exit 1", flow[guard:guard + 300])
+    def test_page_only_writers_fail_closed_without_the_hub_on_main(self):
         for name in ("korea_original_text_pages_release.yml",
                      "korea_reviewed_english_release.yml"):
             flow = self.flow(name)
             main_guard = flow.index("git cat-file -e HEAD:output/korea-official-links.html")
             self.assertLess(main_guard, flow.index("git add -A -- research/"))
 
-    def test_writers_publish_and_read_back_the_full_index(self):
-        for name, desk in (("indonesia_verified_official_link_production.yml", "indonesia"),
-                           ("korea_verified_official_link_production.yml", "korea")) \
-                + tuple((name, "philippines") for name in self.PH_WRITERS):
-            flow = self.flow(name)
-            with self.subTest(name):
-                self.assertIn("cp -R ../output/%s-official-links %s-official-links"
-                              % (desk, desk), flow)
-                self.assertIn("HTTPS readback", flow)
-        indonesia = self.flow("indonesia_verified_official_link_production.yml")
-        self.assertIn("--https-desk indonesia", indonesia)
-        # Deployed readback: identical month inventory and per-route bytes on
-        # main and gh-pages, for every route the DB requires.
-        self.assertIn("git ls-tree --name-only origin/gh-pages indonesia-official-links/",
-                      indonesia)
-        self.assertIn('"$(git show "origin/gh-pages:$route" | sha256sum)"', indonesia)
+    def test_philippine_writers_check_the_bounded_desk_and_every_row(self):
         for name in self.PH_WRITERS:
-            flow = self.flow(name)
             with self.subTest(name):
-                self.assertIn("--require-desk philippines --https-desk philippines", flow)
-                self.assertIn("git ls-tree --name-only origin/gh-pages "
-                              "philippines-official-links/", flow)
-                self.assertIn('"$(git show "origin/gh-pages:$route" | sha256sum)"', flow)
                 # The desk check is the bounded listing; every admitted row is
                 # checked exactly once across the month pages.
-                self.assertIn('link_index.desk_listing("philippines", admitted)', flow)
-        for name, pages in (("korea_verified_official_link_production.yml",
-                             "korea-existing-pages"),
-                            ("korea_standing_original_text_production.yml",
-                             "korea-standing-existing-pages")):
-            flow = self.flow(name)
-            with self.subTest(name):
-                self.assertIn("--site-dir output --deployed-dir " + pages, flow)
-                self.assertIn("--site-dir output --https; then exit 0; fi", flow)
+                self.assertIn('link_index.desk_listing("philippines", admitted)',
+                              self.flow(name))
 
     def test_release_checks_count_the_bounded_desk(self):
         for name in ("korea_public_bibliography_release.yml",):
@@ -2053,15 +1924,6 @@ class WriterWorkflowTextTests(unittest.TestCase):
         self.assertIn('verify_link_index("pla_watch.db", "output", rows=auto)', contract)
         self.assertLess(contract.index('verify_link_index("pla_watch.db", "output", rows=auto)'),
                         contract.index("print(\"Korea routes:"))
-
-    def test_daily_archive_includes_the_indonesia_index(self):
-        flow = self.flow("daily_update.yml")
-        self.assertIn("deployed_routes=(philippines.html indonesia.html vietnam.html)", flow)
-        self.assertIn("deployed_routes+=(indonesia-official-links.html indonesia-official-links)",
-                      flow)
-        self.assertIn("deployed_routes+=(philippines-official-links.html "
-                      "philippines-official-links)", flow)
-        self.assertIn('git archive origin/gh-pages "${deployed_routes[@]}"', flow)
 
 
 if __name__ == "__main__":

@@ -207,15 +207,6 @@ class KoreaLiveMetadataCountTests(unittest.TestCase):
             self.assertFalse((ROOT / "pla_watch.db-wal").exists())
             self.assertFalse((ROOT / "pla_watch.db-shm").exists())
 
-    def test_actual_writer_runs_on_status_template_changes_but_stays_scoped(self):
-        path = ROOT / ".github/workflows/korea_verified_official_link_production.yml"
-        flow = path.read_text(encoding="utf-8")
-        self.assertIn("- site/preview/generate_preview.py", flow)
-        self.assertIn("- site/preview/templates/desk.html", flow)
-        self.assertIn("git add -- pla_watch.db output/korea.html", flow)
-        self.assertIn("cp ../output/korea.html korea.html", flow)
-        self.assertIn("cmp ../output/korea.html korea.html", flow)
-
 
 if __name__ == "__main__":
     unittest.main()

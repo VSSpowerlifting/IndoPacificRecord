@@ -531,8 +531,8 @@ Manual source recovery does not rewrite historical scheduled failures.
    original-access approval. It rereads existing evidence, without fetching a
    government original. `scripts/korea_dapa_private_recovery_plan.py` separates
    this from failed/missing capture. Failed source attempts cannot publish.
-6. After a main commit but failed Pages/readback, inspect the existing release
-   guards and retry the established publisher. Independently compare current
+6. After a main commit but failed publication, read the latest `Publish site`
+   run; it retries every three hours and can be dispatched. Compare current
    SQLite identities, generated Korea HTML, Pages bytes and HTTPS. A successful
    main commit alone proves no deployment. Preserve concurrent main changes.
 
