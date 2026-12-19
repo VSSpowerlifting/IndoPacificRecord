@@ -211,16 +211,82 @@ class TestOneBrokenPageNeverBlocksTheDesk(CatchUpCase):
             self.go(ministry)
         self.assertEqual(self.held(), set(GAP) - set(broken))
 
-    def test_a_refused_page_is_an_access_failure_and_never_stored(self):
-        for slug in ("17dec26-nr", "12nov26-nr"):
-            ministry = Ministry(RECENT + ["12nov26-nr"], broken={slug: 403})
+    def test_a_refused_recent_page_is_red_and_never_stored(self):
+        ministry = Ministry(RECENT, broken={"17dec26-nr": 403})
+        entry = self.go(ministry)
+        self.assertEqual((entry["result"], entry["health"], entry["access_failures"],
+                          entry["outstanding"]), (st.AUTH_FAILURE, "fail", 1, 1))
+        # One plain request a run; a refusal is never retried within it.
+        self.assertEqual(ministry.asked.count("17dec26-nr"), 1)
+        self.assertNotIn("17dec26-nr", self.held())
+
+    def test_one_refused_release_never_stops_the_desk_for_good(self):
+        """Twenty days: red while it is recent, then held by name, not asked again."""
+        ministry = Ministry(RECENT, broken={"17dec26-nr": 403})
+        health = []
+        for day in range(20):
+            entry = self.go(ministry, START + timedelta(days=day))
+            health.append(entry["health"])
+        self.assertEqual(set(health[:LOOKBACK]), {"fail"})
+        self.assertNotIn("fail", health[LOOKBACK:])
+        self.assertNotIn("17dec26-nr", ministry.asked)
+        self.assertEqual((entry["outstanding"], entry["outstanding_refused"]),
+                         (1, [url("17dec26-nr")]))
+
+    def test_an_old_refused_page_is_asked_for_three_times_and_then_held(self):
+        ministry = Ministry(RECENT + ["12nov26-nr"], broken={"12nov26-nr": 403})
+        asked = 0
+        for day in range(6):
+            fresh = "%ddec26-fs" % (18 + day)
+            ministry.slugs.append(fresh)
+            entry = self.go(ministry, START + timedelta(days=day))
+            asked += ministry.asked.count("12nov26-nr")
+            self.assertNotEqual(entry["health"], "fail")
+            self.assertIn(fresh, self.held())
+        self.assertEqual(asked, runner.REFUSALS)
+        self.assertEqual(entry["outstanding_refused"], [url("12nov26-nr")])
+
+
+class TestTheLedgerNamesWhatIsMissing(CatchUpCase):
+
+    def test_a_release_removed_before_it_was_collected_stays_named(self):
+        ministry = Ministry(GAP + RECENT)
+        self.go(ministry)
+        lost = sorted(set(GAP) - self.held())[:2]
+        ministry.slugs = [s for s in ministry.slugs if s not in lost]
+        for _ in range(3):
             entry = self.go(ministry)
-            self.assertEqual((entry["result"], entry["health"], entry["access_failures"],
-                              entry["outstanding"]), (st.AUTH_FAILURE, "fail", 1, 1))
-            # One plain request a run; a refusal is never retried within it.
-            self.assertEqual(ministry.asked.count(slug), 1)
-            self.assertNotIn(slug, self.held())
-            shutil.rmtree(self.state)
+        self.assertEqual(entry["outstanding"], 2)
+        self.assertEqual(entry["outstanding_delisted"],
+                         list(entry["outstanding_releases"]))
+        self.assertEqual(set(entry["outstanding_releases"]), {url(s) for s in lost})
+
+    def test_a_sitemap_missing_everything_held_is_a_broken_listing(self):
+        self.go(Ministry(RECENT))
+        for slugs in ([], ["28oct26-nr"], ["18dec26-nr"]):
+            ministry = Ministry(slugs)
+            entry = self.go(ministry)
+            self.assertEqual((entry["result"], entry["health"]), (st.LISTING_FAILURE, "fail"))
+            self.assertEqual(ministry.asked, [])
+        self.assertEqual(self.go(Ministry(RECENT))["health"], "ok")
+
+    def test_a_partly_truncated_sitemap_forgets_nothing(self):
+        self.go(Ministry(GAP + RECENT))
+        entry = self.go(Ministry(RECENT))
+        self.assertEqual(entry["outstanding"], 14)
+        self.assertEqual(len(entry["outstanding_delisted"]), 14)
+
+    def test_an_unreadable_old_ledger_does_not_stop_collection(self):
+        self.go(Ministry(RECENT[:1]))
+        for n, text in enumerate(('{"failure_log": null}', '{"failure_log": [{}]}', "[]", "{")):
+            (self.state / "ledger" / ("bad-%d.json" % n)).write_text(text, encoding="utf-8")
+        entry = self.go(Ministry(RECENT))
+        self.assertEqual((entry["health"], self.held()), ("ok", set(RECENT)))
+
+    def test_an_early_manual_target_never_reaches_the_public_corpus_range(self):
+        ministry = Ministry(["26oct26-nr", "28oct26-nr", "30oct26-nr"])
+        self.go(ministry, date(2026, 11, 2))
+        self.assertEqual(ministry.asked, ["30oct26-nr"])
 
 
 class TestARecoveredReleaseBecomesALink(CatchUpCase):
