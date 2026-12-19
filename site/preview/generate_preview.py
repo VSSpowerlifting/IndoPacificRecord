@@ -360,6 +360,7 @@ _DAY = r"(\d{4}-\d{2}-\d{2})"
 _NOT_CURRENT = "Collection not current"
 _NOT_CONFIRMED = "Collection not confirmed"
 _NOT_DELIVERED = "Nothing delivered"
+_NOT_NEWER = "Nothing newer delivered"
 #: The closed forms the pipeline stores for a governed source
 #: (`pipeline.py`, `core/collection/attempts.py`), each with the label and the
 #: sentence a reader gets. Dates are the only stored values quoted.
@@ -382,7 +383,7 @@ _RECORDED_CAUSES = (
      "Nothing was delivered to this run for this source. That says nothing "
      "about what the publisher released."),
     (re.compile(r"signed handoff not refreshed since %sT" % _DAY),
-     "Nothing newer delivered",
+     _NOT_NEWER,
      "The newest results available for this source were prepared on {0}. "
      "Nothing newer was delivered to this run."),
     (re.compile(r"signed handoff \(run [^)]*\) carried no report for this family"),
@@ -403,7 +404,7 @@ GOVERNED_LABELS = {
     _NOT_DELIVERED:
         "The results delivered to the run had nothing for this source. That says "
         "nothing about what the publisher released.",
-    "Nothing newer delivered":
+    _NOT_NEWER:
         "The newest results available to the run were prepared earlier, on the "
         "date in the note.",
     _PARTLY_DELIVERED:
@@ -477,11 +478,12 @@ def _governed_reading(status, detail, label, note, new) -> tuple:
             if _RECORDS_OFF.search(records):
                 note += " Machine explanations are switched off for it."
     if (new and status in collection_status.FAILURE_STATUSES
-            and label not in (_NOT_CURRENT, _NOT_CONFIRMED, "Links not updated")
+            and label not in (_NOT_CURRENT, _NOT_CONFIRMED, _NOT_NEWER, "Links not updated")
             and not note.startswith((GOVERNED_PROSE["fetch_failure"],
                                      GOVERNED_PROSE["analysis_failure"]))):
-        refusal = (" The publisher's site refused its collector."
-                   if refused or status in ("auth_failure", "access_challenged") else "")
+        refusal = (" The publisher's site refused its collector." if
+                   {"auth_failure", "access_challenged"} &
+                   {status, refused and refused.group(1)} else "")
         label = _PARTLY_DELIVERED
         note = (_counted(new, "{} new item from this source was added by this run.",
                          "{} new items from this source were added by this run.")

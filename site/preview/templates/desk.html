@@ -159,7 +159,7 @@
 {% if desk.slug in ('singapore', 'japan') and daily_metadata_records | default([]) %}
 <section class="desk-section" aria-labelledby="daily-metadata-heading" data-official-metadata-records>
   <p class="eyebrow">Official links · source metadata only</p>
-  <h2 id="daily-metadata-heading">Official releases awaiting a machine explanation</h2>
+  <h2 id="daily-metadata-heading">Official releases without a machine explanation</h2>
   <p>Admitted official links and the dates their publisher gives. Each Record page carries no source title, text or summary yet; an explanation, when published, appears on the same page.</p>
   <ol class="desk-reference-list" aria-label="Official-link metadata Records">
     {% for rec in daily_metadata_records[:5] %}
