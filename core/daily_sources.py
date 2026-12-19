@@ -517,6 +517,12 @@ def _jcg_parent(conn, identity) -> Optional[dict]:
     return japan_jcg_links.read_parent(conn, identity)
 
 
+def _jcg_approved_input(private, row) -> str:
+    # Release prose without photo captions. Never the stored body: without
+    # the prose the input is empty and the item holds (original_text_absent).
+    return private.get("_article_prose") or ""
+
+
 
 def _uscc_links(repo, commit, source) -> list:
     """USCC press-release identities in the pinned private custody checkout.
@@ -684,6 +690,7 @@ SOURCES: Dict[str, DailySource] = {s.family: s for s in (
         # private japan_jcg_private_first_collector.yml: cron '13 19 * * *'
         collection_cron_utc="19:13",
         links="core.daily_sources:_jcg_links",
+        approved_input="core.daily_sources:_jcg_approved_input",
         # Claim-grounded readings get ipr-claims-v3; a legacy-shaped reading
         # (v1-v3) gets the unchanged english_official_quality.
         quality="processing.claim_grounding:claims_quality",

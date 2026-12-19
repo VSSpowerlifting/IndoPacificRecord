@@ -208,7 +208,7 @@ decisions above supersede its milestone framing (`DECISION_LOG.md`).
 | VPCP (Vietnam) | Activated; metadata refreshes daily | Handoff run 47731777626 admitted 0 | Read back the next scheduled handoff |
 | MND (Korea) | **54 Korean originals live** (beyond the removed 50 ceiling, #1195); PDF-only releases recovered (#1196) | (8 Dec) English Records needed human review: 43 drafts delivered privately, 40 unreviewed; 44 and 41 by 10 Dec. D4 removes routine review | Standing writer admits 4 a run. Inferred, not shown: 156791981 and 156792298 come next (the 8 Dec run held one candidate it does not name). First unattended PDF collection is the next scheduled MND run. Pagination trigger below |
 | DAPA (Korea) | Stage 1 private processing on schedule | Stage-1 private review | #1167 after that review |
-| PLA Daily | Live legacy pipeline; 1,522 articles | Catch-up reads listing page 1 only; model-input rights open | D6 pagination probe; D7 |
+| PLA Daily | Live legacy pipeline; 1,522 articles | Catch-up reaches back up to seven days and 5 listing pages a section, but never further than the publisher still lists (on 19 December top news went back about five days). The 23-30 Nov gap is partly recoverable by dispatch (`recover_source`/`recover_date`/`recover_lookback_days`/`recover_max_listing_pages`: collect only, then the ordinary run drains): about 13 items, mostly from low-volume sections. Top news from those days is no longer listed and is lost; model-input rights open | D7 |
 | MOD China | Live; 306 articles | Model-input rights open | D7 |
 | Xinhua Military | Live; 383 articles | Model-input rights open | D7 |
 | China Military Online | Live; 281 articles | Treatment of its rights notice is a founder decision | Unknown until decided |

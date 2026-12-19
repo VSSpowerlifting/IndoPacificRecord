@@ -291,14 +291,29 @@ def _parser():
     return adapter
 
 
+def _model_prose(raw: bytes, url: str) -> str:
+    """The release prose without photo captions, or "" when it cannot be derived.
+
+    Empty input holds the item before any model call; the caller never falls
+    back to the full text.
+    """
+    from scraper.sources.jp_jcg_en import article_prose
+    try:
+        return article_prose(raw.decode("utf-8", "strict"), url)
+    except Exception:  # noqa: BLE001 - a row failure must never abort the shared Daily
+        return ""
+
+
 def qualify_row(custody: Custody, row: dict, policy, *, now: str,
-                parser=None) -> Optional[str]:
+                parser=None, prose: Optional[Dict[str, str]] = None) -> Optional[str]:
     """None when the row qualifies under the standing contract, else a hold code.
 
     ``row`` holds the custody columns: source_identity, url, published_date,
     first_seen_run, capture_sha256, content_sha256, title_original,
     metadata_json, text_original. ``policy`` is the receipt from
-    ``verify_policy`` or the ``RightsHold`` it raised.
+    ``verify_policy`` or the ``RightsHold`` it raised. ``prose``, when given,
+    receives a qualifying row's model input by identity, from the same capture.
+    The screens above still read the whole capture and the whole stored text.
     """
     from core import japan_jcg_links as links
     from core.standing_source_rights import StandingLicenseHold, qualify_standing_text
@@ -366,6 +381,8 @@ def qualify_row(custody: Custody, row: dict, policy, *, now: str,
         return "jcg_rights_" + str(exc)
     except Exception:  # noqa: BLE001 - a row failure must never abort the shared Daily
         return "jcg_rights_replay_failed"
+    if prose is not None:
+        prose[row["source_identity"]] = _model_prose(state["raw"], row["url"])
     return None
 
 
@@ -389,9 +406,12 @@ def source_evidence(repo, commit) -> dict:
             for k, v in out.items()}
 
 
-def qualify_rows(repo, commit, rows: Iterable[dict], *, now: Optional[str] = None
-                 ) -> List[Optional[str]]:
-    """Hold codes (or None) for each row, in order, against one pinned revision."""
+def qualify_rows(repo, commit, rows: Iterable[dict], *, now: Optional[str] = None,
+                 prose: Optional[Dict[str, str]] = None) -> List[Optional[str]]:
+    """Hold codes (or None) for each row, in order, against one pinned revision.
+
+    ``prose``: see ``qualify_row``.
+    """
     rows = list(rows)
     if not rows:
         return []
@@ -407,4 +427,5 @@ def qualify_rows(repo, commit, rows: Iterable[dict], *, now: Optional[str] = Non
         parser = _parser()
     except Exception:  # noqa: BLE001
         return ["jcg_rights_replay_failed"] * len(rows)
-    return [qualify_row(custody, row, policy, now=now, parser=parser) for row in rows]
+    return [qualify_row(custody, row, policy, now=now, parser=parser, prose=prose)
+            for row in rows]
