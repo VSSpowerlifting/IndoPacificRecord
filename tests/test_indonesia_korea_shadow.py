@@ -509,6 +509,15 @@ class Korea(Case):
         with self.assertRaises(ValueError):
             hwpx_text(stream.getvalue())
 
+    def test_an_archive_that_expands_past_its_limit_is_refused_before_it_is_read(self):
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("Contents/section0.xml", "<x/>")
+            archive.writestr("BinData/padding.bin", b"\0" * 15_000_001)
+        self.assertLess(len(stream.getvalue()), KR_ATTACHMENT_CAP)
+        with self.assertRaisesRegex(ValueError, "expanded HWPX archive exceeds limit"):
+            hwpx_text(stream.getvalue())
+
 
 class Access(Case):
     def test_mnd_article_connection_failure_recovers_exact_original_once(self):
@@ -922,10 +931,10 @@ class Runner(Case):
         return fixture(row["capture"])
 
     def test_mnd_hwpx_at_the_largest_observed_size_is_stored_without_a_hold(self):
-        # 3,924,648 bytes: the largest MND HWPX refused at the old shared cap
-        # (newsId 156791068). Valid, stored padding; expanded well under 10 MB.
+        # 8,619,677 bytes: the largest MND HWPX refused so far (newsId
+        # 156793054). Valid, stored padding.
         (kept, _, _), (held, held_document, _) = korea_pair()
-        body = padded_hwpx(self.document_fixture(held_document), 3_924_648)
+        body = padded_hwpx(self.document_fixture(held_document), 8_619_677)
         self.assertGreater(len(body), http.MAX_BYTES)
         self.assertLessEqual(len(body), KR_ATTACHMENT_CAP)
         entry, session = self.korea("large-1", {held_document: Response(
@@ -949,7 +958,7 @@ class Runner(Case):
         item, = entry["attachment_hold_items"]
         self.assertEqual((item["url"], item["status"], item["refused_http_status"],
                           item["refused_declared_content_length"]),
-                         (held, st.OVERSIZED_RESPONSE, 200, 5_000_001))
+                         (held, st.OVERSIZED_RESPONSE, 200, 10_000_001))
         self.assertEqual(self.stored_urls(), [kept])
 
     def test_mnd_release_page_html_keeps_the_shared_cap(self):
@@ -964,7 +973,7 @@ class Runner(Case):
         from scraper.sources.jp_jcg_en import JCGEnglishAdapter
         from scraper.sources.kr_dapa_policy_briefing import KoreaDapaPolicyAdapter
         self.assertEqual(http.MAX_BYTES, 2_000_000)
-        self.assertEqual(KoreaPolicyAdapter.ATTACHMENT_MAX_BYTES, 5_000_000)
+        self.assertEqual(KoreaPolicyAdapter.ATTACHMENT_MAX_BYTES, 10_000_000)
         for cls in (http.ListingShadowAdapter, KemhanAdapter, JCGEnglishAdapter,
                     KoreaDapaPolicyAdapter):
             with self.subTest(cls.__name__):
