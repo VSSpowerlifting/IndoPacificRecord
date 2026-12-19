@@ -7,6 +7,7 @@ Fail closed if the official sites, baseline clauses, or HTML identity change.
 from __future__ import annotations
 
 import hashlib
+import ssl
 import time
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
@@ -22,10 +23,11 @@ KOGL_TERMS = "https://www.kogl.or.kr/info/licenseType1.do"
 MAX_BYTES = 2_000_000
 SCHEMA = "ipr-korea-current-standing-text-rights/1"
 # Waits before the second and third request of a page whose transport failed.
-# An answer, a TLS failure or a refused connection is never asked again.
+# Any answer, even one cut short, and a certificate failure or a refused
+# connection are never asked again.
 RETRY_DELAYS = (5, 20)
 TRANSIENT = frozenset(("dns", "connect_timeout", "read_timeout",
-                       "connection_closed"))
+                       "connection_closed", "tls_handshake_closed"))
 
 # The official publisher's policy explicitly requires a mark on each work and
 # protects photographs/images; KOGL Type 1 separately governs attribution,
@@ -71,22 +73,25 @@ def _host(url):
 
 def _failure_class(error):
     """Name the transport failure by exception type only, never its message."""
+    cause = error.args[0] if error.args else None
+    cause = getattr(cause, "reason", cause)
+    inner = cause.args[-1] if getattr(cause, "args", None) else None
     if isinstance(error, requests.exceptions.SSLError):
-        return "tls"
+        return ("tls_handshake_closed" if isinstance(inner, ssl.SSLEOFError)
+                else "tls")
     if isinstance(error, requests.exceptions.ConnectTimeout):
         return "connect_timeout"
     if isinstance(error, requests.exceptions.ReadTimeout):
         return "read_timeout"
-    if isinstance(error, requests.exceptions.ChunkedEncodingError):
-        return "connection_closed"
     if not isinstance(error, requests.exceptions.ConnectionError):
         return "request_failed"
-    cause = error.args[0] if error.args else None
-    cause = getattr(cause, "reason", cause)
     if isinstance(cause, NameResolutionError):
         return "dns"
     if isinstance(cause, ProtocolError):
-        return "connection_closed"
+        # A reply that is not HTTP is still an answer; only a connection that
+        # ended before any reply (an OSError) is a dropped one.
+        return ("connection_closed" if isinstance(inner, OSError)
+                else "reply_not_http")
     return "connection_failed"
 
 
@@ -148,7 +153,9 @@ def _official_get(session, url, sleep=time.sleep):
     host = _host(url)
     for delay in (*RETRY_DELAYS, None):
         try:
+            # Streamed, so the status is known before the body is read.
             result = session.get(url, timeout=(10, 20), allow_redirects=False,
+                                 stream=True,
                                  headers={"User-Agent": "IndoPacificRecord/1.0 (+source rights audit)"})
             break
         except requests.RequestException as error:
@@ -163,7 +170,10 @@ def _official_get(session, url, sleep=time.sleep):
     mime = result.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
     must(mime in ("text/html", "application/xhtml+xml"),
          "official_policy_content_type_mismatch" + host)
-    raw = result.content
+    try:
+        raw = result.content
+    except requests.RequestException:
+        raise PolicyHold("official_policy_response_incomplete" + host) from None
     must(type(raw) is bytes and 500 <= len(raw) <= MAX_BYTES,
          "official_policy_response_out_of_bounds" + host)
     return raw
