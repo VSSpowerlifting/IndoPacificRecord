@@ -137,6 +137,34 @@ def verify_archive(source_checkout):
     }
 
 
+class AuthenticatedKoreaArchive:
+    """One full authentication of the archive, shared by every item of a run.
+
+    Re-extracting every original for every item costs the square of the corpus.
+    Adapters read this snapshot instead; the caller must `reverify()` before it
+    writes, which re-authenticates everything and refuses any movement.
+    """
+
+    def __init__(self, source_checkout):
+        self.checkout = Path(source_checkout)
+        self.packet, self._originals = _authenticated(self.checkout)
+
+    def read(self, source_checkout):
+        need(Path(source_checkout) == self.checkout,
+             "archive_snapshot_checkout_mismatch")
+        return self.packet, self._originals
+
+    def adapter(self, source_checkout, identity):
+        return KoreaArchivedMarkAdapter(source_checkout, identity, archive=self)
+
+    def reverify(self):
+        packet, originals = _authenticated(self.checkout)
+        need(packet["source_git_commit"] == self.packet["source_git_commit"],
+             "original_git_capture_changed")
+        need(packet == self.packet and originals == self._originals,
+             "original_source_version_changed")
+
+
 class KoreaArchivedMarkAdapter:
     """Trusted source + item-mark callbacks for standing_source_rights.
 
@@ -144,11 +172,14 @@ class KoreaArchivedMarkAdapter:
     callbacks. Those require independent current policy and content checks.
     """
 
-    def __init__(self, source_checkout, identity):
+    def __init__(self, source_checkout, identity, *, archive=None):
         need(type(identity) is str and IDENT.fullmatch(identity) is not None,
              "source_identity_outside_korea_scope")
+        need(archive is None or type(archive) is AuthenticatedKoreaArchive,
+             "untrusted_archive_snapshot")
         self.checkout = Path(source_checkout)
-        packet, originals = _authenticated(self.checkout)
+        self._archive = archive
+        packet, originals = self._read()
         selected = [r for r in packet["records"] if r["source_identity"] == identity]
         need(len(selected) == 1 and identity in originals,
              "verified_korea_source_not_found")
@@ -172,8 +203,13 @@ class KoreaArchivedMarkAdapter:
             "language": "ko",
         }
 
+    def _read(self):
+        if self._archive is None:
+            return _authenticated(self.checkout)
+        return self._archive.read(self.checkout)
+
     def _fresh(self):
-        packet, originals = _authenticated(self.checkout)
+        packet, originals = self._read()
         need(packet["source_git_commit"] == self._commit,
              "original_git_capture_changed")
         selected = [r for r in packet["records"]

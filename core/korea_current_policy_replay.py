@@ -7,11 +7,13 @@ Fail closed if the official sites, baseline clauses, or HTML identity change.
 from __future__ import annotations
 
 import hashlib
+import time
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 import requests
 from bs4 import BeautifulSoup
+from urllib3.exceptions import NameResolutionError, ProtocolError
 
 from core.standing_source_rights import POLICIES, StandingLicenseHold
 
@@ -19,6 +21,11 @@ PUBLISHER_POLICY = "https://www.korea.kr/guide/copyRight.do"
 KOGL_TERMS = "https://www.kogl.or.kr/info/licenseType1.do"
 MAX_BYTES = 2_000_000
 SCHEMA = "ipr-korea-current-standing-text-rights/1"
+# Waits before the second and third request of a page whose transport failed.
+# An answer, a TLS failure or a refused connection is never asked again.
+RETRY_DELAYS = (5, 20)
+TRANSIENT = frozenset(("dns", "connect_timeout", "read_timeout",
+                       "connection_closed"))
 
 # The official publisher's policy explicitly requires a mark on each work and
 # protects photographs/images; KOGL Type 1 separately governs attribution,
@@ -57,6 +64,32 @@ def _digest(content):
     return hashlib.sha256(content).hexdigest()
 
 
+def _host(url):
+    """The official host as a code suffix: which of the two sites refused."""
+    return "_" + urlsplit(url).hostname.replace(".", "_")
+
+
+def _failure_class(error):
+    """Name the transport failure by exception type only, never its message."""
+    if isinstance(error, requests.exceptions.SSLError):
+        return "tls"
+    if isinstance(error, requests.exceptions.ConnectTimeout):
+        return "connect_timeout"
+    if isinstance(error, requests.exceptions.ReadTimeout):
+        return "read_timeout"
+    if isinstance(error, requests.exceptions.ChunkedEncodingError):
+        return "connection_closed"
+    if not isinstance(error, requests.exceptions.ConnectionError):
+        return "request_failed"
+    cause = error.args[0] if error.args else None
+    cause = getattr(cause, "reason", cause)
+    if isinstance(cause, NameResolutionError):
+        return "dns"
+    if isinstance(cause, ProtocolError):
+        return "connection_closed"
+    return "connection_failed"
+
+
 def _page_contract(url, raw, clauses):
     must(type(raw) is bytes and 500 <= len(raw) <= MAX_BYTES,
          "official_policy_capture_missing_or_oversize")
@@ -69,7 +102,7 @@ def _page_contract(url, raw, clauses):
         element.decompose()
     text = " ".join(parsed.get_text(" ", strip=True).split())
     must(all(clause in text for clause in clauses),
-         "official_policy_terms_changed_or_incomplete")
+         "official_policy_terms_changed_or_incomplete" + _host(url))
     must(not any(x in text for x in (
         "본 페이지의 저작물은 전부 공공누리 제4유형",
         "공공누리 제1유형 사용을 전면 금지",
@@ -106,35 +139,43 @@ def verify_policy_pair(publisher_bytes, kogl_bytes, observed_at_utc):
     }
 
 
-def _official_get(session, url):
+def _official_get(session, url, sleep=time.sleep):
     u = urlsplit(url)
     must(u.scheme == "https" and u.hostname in ("www.korea.kr", "www.kogl.or.kr")
          and u.username is None and u.password is None
          and u.port is None and not u.fragment,
          "nonofficial_policy_source")
-    try:
-        result = session.get(url, timeout=(10, 20), allow_redirects=False,
-                             headers={"User-Agent": "IndoPacificRecord/1.0 (+source rights audit)"})
-    except requests.RequestException:
-        raise PolicyHold("official_policy_unavailable") from None
-    must(result.status_code == 200 and result.url == url
-         and not result.history,
-         "official_policy_http_identity_failed")
+    host = _host(url)
+    for delay in (*RETRY_DELAYS, None):
+        try:
+            result = session.get(url, timeout=(10, 20), allow_redirects=False,
+                                 headers={"User-Agent": "IndoPacificRecord/1.0 (+source rights audit)"})
+            break
+        except requests.RequestException as error:
+            failure = _failure_class(error)
+        if delay is None or failure not in TRANSIENT:
+            raise PolicyHold("official_policy_unavailable%s_%s" % (host, failure))
+        sleep(delay)
+    must(result.status_code == 200, "official_policy_http_identity_failed%s_status_%d"
+         % (host, result.status_code))
+    must(result.url == url and not result.history,
+         "official_policy_http_identity_failed%s_redirected" % host)
     mime = result.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
     must(mime in ("text/html", "application/xhtml+xml"),
-         "official_policy_content_type_mismatch")
+         "official_policy_content_type_mismatch" + host)
     raw = result.content
     must(type(raw) is bytes and 500 <= len(raw) <= MAX_BYTES,
-         "official_policy_response_out_of_bounds")
+         "official_policy_response_out_of_bounds" + host)
     return raw
 
 
 class CurrentKoreaPolicyReplay:
     """Actual HTTPS capture owned by this trusted code, not a caller receipt."""
 
-    def __init__(self, *, session=None, clock=None):
+    def __init__(self, *, session=None, clock=None, sleep=time.sleep):
         self._session = session if session is not None else requests.Session()
         self._clock = clock if clock is not None else lambda: datetime.now(timezone.utc)
+        self._sleep = sleep
         self.last_policy_sha256 = None
 
     def __call__(self, policy):
@@ -142,8 +183,8 @@ class CurrentKoreaPolicyReplay:
              or (type(policy) is dict
                  and policy == POLICIES["kr_policy_mnd_releases"]),
              "policy_family_not_korea")
-        pub = _official_get(self._session, PUBLISHER_POLICY)
-        terms = _official_get(self._session, KOGL_TERMS)
+        pub = _official_get(self._session, PUBLISHER_POLICY, self._sleep)
+        terms = _official_get(self._session, KOGL_TERMS, self._sleep)
         now = self._clock()
         must(isinstance(now, datetime) and now.tzinfo is not None
              and now.utcoffset().total_seconds() == 0,
