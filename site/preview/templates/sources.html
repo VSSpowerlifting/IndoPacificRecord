@@ -63,7 +63,7 @@ machine explanation. A source can have links and no records.</p>
       <td data-label="Type">{{ s.source_type|source_type_label }}</td>
       <td data-label="Authority">{{ s.authority_tier or '—' }}</td>
       <td data-label="Records" class="num">{% if s.record_count %}{{ s.record_count|count }}{% else %}<span class="meta">none</span>{% endif %}</td>
-      <td data-label="Links" class="num">{% if links %}{{ links.count|count }}{% else %}<span class="meta">none</span>{% endif %}</td>
+      <td data-label="Links" class="num">{% if links %}{{ links.count|count }}{% if links.shared_with %} <span class="meta">also counted in the press-release listing</span>{% endif %}{% else %}<span class="meta">none</span>{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>

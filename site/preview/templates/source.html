@@ -44,7 +44,7 @@
     <tr><th scope="row">{{ 'Enabled for governed admission' if source.contract_validated and source.access_method == 'manual' else 'Enabled for collection' if source.contract_validated else 'Enabled for shadow collection' }}</th><td class="prov-value">{{ 'Yes' if source.enabled else 'No' }}</td></tr>
     <tr><th scope="row">Archive records</th><td class="prov-value">{% if source.record_count %}{{ source.record_count|count }}{% elif links %}None. IPR publishes links to this source's pages, not archive records{% else %}None yet{% endif %}</td></tr>
     {% if links %}
-    <tr><th scope="row">Official links published</th><td class="prov-value">{{ links.count|count }}, dated {{ links.first }}{% if links.last != links.first %} to {{ links.last }}{% endif %}.{% if links.shared_with %} The same releases are also listed under <a href="{{ links.shared_with }}.html">the press-release listing</a>.{% endif %}{% if source_desk %} <a href="../{{ source_desk.route }}">See the {{ source_desk.name }}</a>{% endif %}</td></tr>
+    <tr><th scope="row">Official links published</th><td class="prov-value">{{ links.count|count }}, dated {{ links.first }}{% if links.last != links.first %} to {{ links.last }}{% endif %}{% if links.undated %}; {{ links.undated }} with no recorded date{% endif %}.{% if links.shared_with %} The same releases are also listed under <a href="{{ links.shared_with }}.html">the press-release listing</a>.{% endif %}{% if source_desk %} <a href="../{{ source_desk.route }}">See the {{ source_desk.name }}</a>{% endif %}</td></tr>
     {% if links.explained %}
     <tr><th scope="row">Links with a machine explanation</th><td class="prov-value">{{ links.explained|count }}</td></tr>
     {% endif %}

@@ -3,7 +3,7 @@
 {% from "_weeks.html" import week_strip %}
 {% from "_records.html" import record_days %}
 {% from "_geo.html" import locator as atlas_locator %}
-{% from "_source_notes.html" import refusal_note, us_links_note, korea_text_note %}
+{% from "_source_notes.html" import refusal_note, nsc_check_note, us_links_note, korea_text_note %}
 {% block title %}{{ desk.name }} — {{ title }}{% endblock %}
 {% block head_scripts %}<link rel="stylesheet" href="desk-references.css">{% if korea_preview | default(false) %}<link rel="stylesheet" href="korea-preview.css">{% endif %}{% endblock %}
 {% block content %}
@@ -251,7 +251,7 @@
   {% endif %}
   {% if desk.slug == 'vietnam' %}
   {# The groups of processing/government_document_intake.topics. #}
-  <p class="meta">A Government Office document is linked here only when its subject line matches one of five groups: energy security, aviation security, defense and maritime security, strategic infrastructure, or strategic industry. Documents on other subjects are not linked.</p>
+  <p class="meta">A Government Office document is linked here only when its subject line contains one of IPR's fixed phrases for five groups: energy security, aviation security, defense and maritime security, strategic infrastructure, or strategic industry. Other documents are not linked, even if they concern one of these subjects in other words.</p>
   {% endif %}
   <ol class="desk-reference-list" aria-label="Admitted official publisher references">
     {% for ref in regional_official_links %}
@@ -266,7 +266,8 @@
       <p><a href="{{ vietnam_explained[ref.source_identity] }}">Read the published English machine explanation</a></p>
       {% endif %}
       {% endif %}
-      <p class="meta">Publisher: {{ ref.publisher_label }} · {{ ref.date_kind | default('Issue date' if ref.document | default(none) else 'Official date') }} <time datetime="{{ ref.publisher_posted_date }}">{{ ref.publisher_posted_date }}</time> · Official-link metadata only{% set rec = (link_records | default({})).get(ref.source_identity) if desk.slug == 'indonesia' else none %}{% if rec %} · <a href="{{ rec.record_path }}">{{ 'IPR Record' if rec.metadata_only else 'IPR Record with machine explanation' }}</a>{% endif %}</p>
+      {% set rec = (link_records | default({})).get(ref.source_identity) if desk.slug == 'indonesia' else none %}
+      <p class="meta">Publisher: {{ ref.publisher_label }} · {{ ref.date_kind | default('Issue date' if ref.document | default(none) else 'Official date') }} <time datetime="{{ ref.publisher_posted_date }}">{{ ref.publisher_posted_date }}</time>{% if not rec or rec.metadata_only %} · Official-link metadata only{% endif %}{% if rec %} · <a href="{{ rec.record_path }}">{{ 'IPR Record' if rec.metadata_only else 'IPR Record with machine explanation' }}</a>{% endif %}</p>
       {% if ref.document | default(none) %}
       <p class="meta">First observed: {{ ref.first_observed_utc }}. Posting date is not established.
         {% if ref.document.effective_date %}Source-stated effective date: {{ ref.document.effective_date }}.{% else %}Effective date is not established.{% endif %}
@@ -296,7 +297,7 @@
         Collected daily into private custody. Verified link metadata is admitted and published automatically once a day. Eligible English releases also receive a short machine explanation, attributed to AFP and published without per-record review. Records that fail a source, date, version or quality check are held individually.</dd>
     <dt><strong>National Security Council</strong></dt>
       <dd>Official statements in English. {% if ph_nsc %}{{ ph_nsc | length }} verified publisher {{ 'link' if ph_nsc | length == 1 else 'links' }};
-        newest official date <time datetime="{{ ph_nsc[0].publisher_posted_date }}">{{ ph_nsc[0].publisher_posted_date }}</time>.{% else %}No verified publisher links admitted yet.{% endif %} {% for r in refusals if r.slug == 'ph_nsc_official_statements' %}<span data-publisher-refusal="{{ r.slug }}">{{ refusal_note(r) }}</span> IPR asks again in each daily update.{% else %}Checked daily in private custody under NSC's own source checks. The source posts infrequently, so quiet days are expected.{% endfor %} The NSC site hosts statements from several offices, so explanations are attributed to the NSC website or the issuing institution, not assumed to be NSC's own authorship.</dd>
+        newest official date <time datetime="{{ ph_nsc[0].publisher_posted_date }}">{{ ph_nsc[0].publisher_posted_date }}</time>.{% else %}No verified publisher links admitted yet.{% endif %} {{ nsc_check_note(refusals | selectattr('slug', 'equalto', 'ph_nsc_official_statements') | first, (latest_run_read | default({})).get('ph_nsc_official_statements')) }} The NSC site hosts statements from several offices, so explanations are attributed to the NSC website or the issuing institution, not assumed to be NSC's own authorship.</dd>
     <dt><strong>Official references vs. IPR analysis</strong></dt>
       <dd>Publisher references on this page are the institutions' own statements, dated by the publisher and not independently verified.
         Machine explanations are labeled as machine output, are not human-reviewed and do not verify the institution's claims. IPR analysis appears only in Briefs that an editor has reviewed and the owner has approved.</dd>
@@ -1224,7 +1225,7 @@ this page leaves a reader unable to tell whether it was solved or abandoned.</p>
 {# Name only the U.S. link families that actually have admitted rows in this
    render, so the coverage claim cannot outlive or undercount the data. #}
 {% set us_link_feeds = ['USCC'] + (['Treasury'] if us_treasury_official_links | default([]) else []) + (['Commerce BIS'] if us_bis_authenticated_links | default([]) else []) %}
-  <li>Official links come only from the {% if us_link_feeds | length > 1 %}{{ us_link_feeds[:-1] | join(', ') }} and {{ us_link_feeds[-1] }} press listings{% else %}{{ us_link_feeds[0] }} press listing{% endif %}; no U.S. military or command source is collected.</li>
+  <li>Collected official links come only from the {% if us_link_feeds | length > 1 %}{{ us_link_feeds[:-1] | join(', ') }} and {{ us_link_feeds[-1] }} press listings{% else %}{{ us_link_feeds[0] }} press listing{% endif %}; no U.S. military or command source is collected.</li>
   <li>USCC English press-release text is collected by a separate private collector and is not republished.</li>
   {% if us_bis_authenticated_links | default([]) %}
   <li>BIS links are a bounded sample of current homepage press cards.</li>

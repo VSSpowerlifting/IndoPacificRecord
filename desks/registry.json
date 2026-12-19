@@ -59,7 +59,7 @@
       "route": "singapore.html",
       "scope": "One publication family: official releases from the Singapore Ministry of Defence, which publishes for itself and for the Singapore Armed Forces.",
       "status": "live",
-      "status_explanation": "Promoted 2026-09-21 (DECISION_LOG), after 33 elapsed shadow-collection days, completed Day 7 and Day 14 human checkpoint reviews, and owner sign-off. The corpus began as a one-time governed promotion of 57 corrected shadow records; the same adapter had previously operated in scheduled collection. Since 22 November (DECISION_LOG) new releases are collected privately each day; a new release is published as its official link and, only when every factual check passes, an independently written MINDEF-attributed machine explanation, never the original text or media. Historical public identities and provenance remain. Two releases stay out because the Chinese characters in IPR's saved copies were damaged.",
+      "status_explanation": "Promoted 2026-09-21, after 33 elapsed shadow-collection days, completed Day 7 and Day 14 human checkpoint reviews, and owner sign-off. The corpus began as a one-time governed promotion of 57 corrected shadow records; the same adapter had previously operated in scheduled collection. Since 22 November new releases are collected privately each day; a new release is published as its official link and, only when every factual check passes, an independently written MINDEF-attributed machine explanation, never the original text or media. Historical public identities and provenance remain. Two releases stay out because the Chinese characters in IPR's saved copies were damaged.",
       "public": true,
       "manifest": "desks/singapore/manifest.json",
       "has_production_records": true,
@@ -72,7 +72,7 @@
       "qualification": {
         "required_consecutive_days": 30,
         "checkpoints": 3,
-        "explanation": "Historical qualification record, retained after promotion rather than deleted: this is evidence for how the desk reached live status, not a current gate. Day zero was 2026-08-19T23:03:09Z. Day 7 and Day 14 human checkpoint reviews are complete, both pass_with_findings, published to review/singapore-mindef. No separate Day 30 human checkpoint review is on record; the review kit's computed Day-30 packet reproduces byte-for-byte and reports publishable: yes. Owner sign-off promoting the desk to live is recorded in DECISION_LOG.md, 2026-09-21."
+        "explanation": "Historical qualification record, retained after promotion rather than deleted: this is evidence for how the desk reached live status, not a current gate. Day zero was 2026-08-19T23:03:09Z. Day 7 and Day 14 human checkpoint reviews are complete, both pass_with_findings, published to review/singapore-mindef. No separate Day 30 human checkpoint review is on record; the review kit's computed Day-30 packet reproduces byte-for-byte and reports publishable: yes. Owner sign-off promoting the desk to live is dated 2026-09-21."
       }
     },
     {
@@ -346,7 +346,7 @@
           {
             "name": "Government Office of Vietnam — official documents (Vietnamese)",
             "format": "Bounded first-page document metadata; formal issuer independently checked",
-            "note": "vanban.chinhphu.vn hosts multiple institutions. Only documents formally issued by Văn phòng Chính phủ in supported document types qualify, and only when the subject line matches one of five groups: energy security, aviation security, defense and maritime security, strategic infrastructure, or strategic industry. Documents on other subjects are not linked. Issue dates are distinct from discovery dates; posting dates are not asserted. For eligible administrative documents, IPR saves the official PDF privately and reads its text to check the document and write a short explanation. It does not republish the PDF or its text. Formal-document subjects are bibliographic metadata, not full-document analysis.",
+            "note": "vanban.chinhphu.vn hosts multiple institutions. Only documents formally issued by Văn phòng Chính phủ in supported document types qualify, and only when the subject line contains one of IPR's fixed phrases for five groups: energy security, aviation security, defense and maritime security, strategic infrastructure, or strategic industry. Other documents are not linked, even if they concern one of these subjects in other words. Issue dates are distinct from discovery dates; posting dates are not asserted. For eligible administrative documents, IPR saves the official PDF privately and reads its text to check the document and write a short explanation. It does not republish the PDF or its text. Formal-document subjects are bibliographic metadata, not full-document analysis.",
             "publisher_url": "https://vanban.chinhphu.vn/"
           }
         ],

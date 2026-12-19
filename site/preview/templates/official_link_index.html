@@ -103,7 +103,8 @@
     <li data-regional-official-source-id="{{ ref.source_identity }}">
       <h3><a href="{{ ref.canonical_official_url }}" target="_blank"
              rel="noopener noreferrer">{{ ref.label }}</a></h3>
-      <p class="meta">Publisher: {{ ref.publisher_label }} · Official date <time datetime="{{ ref.publisher_posted_date }}">{{ ref.publisher_posted_date }}</time> · Official-link metadata only{% set rec = (link_records | default({})).get(ref.source_identity) %}{% if rec %} · <a href="{{ root }}{{ rec.record_path }}">{{ 'IPR Record' if rec.metadata_only else 'IPR Record with machine explanation' }}</a>{% endif %}</p>
+      {% set rec = (link_records | default({})).get(ref.source_identity) %}
+      <p class="meta">Publisher: {{ ref.publisher_label }} · Official date <time datetime="{{ ref.publisher_posted_date }}">{{ ref.publisher_posted_date }}</time>{% if not rec or rec.metadata_only %} · Official-link metadata only{% endif %}{% if rec %} · <a href="{{ root }}{{ rec.record_path }}">{{ 'IPR Record' if rec.metadata_only else 'IPR Record with machine explanation' }}</a>{% endif %}</p>
     </li>
     {% endfor %}
   </ol>

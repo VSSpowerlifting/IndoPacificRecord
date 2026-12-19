@@ -27,6 +27,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Dict, List, Mapping, Optional
 
+from core.collection.status import is_success
+
 #: Archive record types that stand for an official publication. Briefs, dossiers,
 #: reviewed translations/analyses and independently cited links are IPR or
 #: third-party material: they are never evidence that a desk publishes
@@ -39,11 +41,8 @@ COMPONENTS = (
 )
 _KINDS = frozenset(kind for kind, _one, _many in COMPONENTS)
 
-#: Stored results in which the publisher's site answered and turned the
-#: collector away, and those that say nothing about how it would answer.
+#: Stored results in which the publisher's site turned the collector away.
 REFUSAL_RESULTS = frozenset({"access_challenged", "auth_failure", "disallowed_redirect"})
-NO_ANSWER_RESULTS = frozenset({"fetch_failure", "timeout", "adapter_error",
-                               "skipped_disabled", "not_implemented"})
 
 #: The reader-facing state of a desk that publishes official material without
 #: an article corpus. It is computed, so it is not a registry status.
@@ -87,17 +86,18 @@ class DeskAvailability:
 
 
 def current_refusal(results) -> Optional[dict]:
-    """The unbroken refusal a source's stored results end in, or None.
+    """The refusal a source's stored results end in, or None.
 
-    `results` are (status, run start) pairs, oldest first. A run without an
-    answer neither ends nor extends a refusal; any other result ends it, so a
-    source that answers again is no longer described as refusing.
+    `results` are (status, run start) pairs, oldest first. Only a successful
+    result ends a refusal. Any other failure, such as a listing that could not
+    be read, does not show that the site answers again: it neither ends nor
+    extends one.
     """
     dates = []
     for status, started in reversed(list(results)):
         if status in REFUSAL_RESULTS:
             dates.append(started[:10])
-        elif status not in NO_ANSWER_RESULTS:
+        elif is_success(status):
             break
     return {"since": dates[-1], "last": dates[0], "count": len(dates)} if dates else None
 

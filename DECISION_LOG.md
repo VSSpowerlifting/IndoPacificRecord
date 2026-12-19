@@ -22,9 +22,12 @@
   change.
 - A source with published links shows their number and dates, never zero. A
   source whose text IPR does not show is not described as showing it.
-- A publisher's refusal is read from its stored run results and starts after
-  the last real answer. It ends when the site answers. For the NSC the recorded
-  refusals begin on 18 November; the 5 November date below is not in them.
+- A publisher's refusal is read from its stored run results. Only a successful
+  run ends it; any other failure neither ends nor extends it. For the NSC the
+  recorded refusals begin on 18 November; the 5 November date below is not in
+  them.
+- Korean releases without text are counted over every ministry release the desk
+  links, including the one in the fixed list that is held out of the database.
 - A Korean release over the translation length limit is "Too long to
   translate". It was never attempted, so it is not counted as held for QA.
 - A Philippine or Indonesian link row also links the release's own Record.
@@ -32,8 +35,9 @@
   it names that source's Record and the page exists.
 - The Archive's first search field also matches the official web address when
   the query has a dot or a slash.
-- Source Trail entries carry the ids that record pages link to. They go live
-  only when `rerender_pla_watch.py --no-covers` regenerates the issue pages.
+- Source Trail entries carry the ids that record pages link to. The 14 issue
+  pages were regenerated with `rerender_pla_watch.py --no-covers`; only those
+  ids changed.
 - No rights rule, hold, collector, workflow or page budget changed.
 - Pinned by `tests/test_reader_truth.py`.
 

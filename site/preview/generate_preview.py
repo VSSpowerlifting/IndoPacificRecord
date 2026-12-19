@@ -179,6 +179,7 @@ from core.catalogue_media import (                                   # noqa: E40
     resolve_catalogue_media)
 from core.timelines import load_timelines
 from core.dossiers import load_dossiers, validate_review_destination
+from core.collection.status import is_success                      # noqa: E402
 from core.desk_availability import current_refusal, desk_availability  # noqa: E402
 from core.desk_registry import load_registry                         # noqa: E402
 from scripts.build_atlas import atlas_view, locator_view              # noqa: E402
@@ -1917,12 +1918,13 @@ FRONT_KIND_LABELS = {
 }
 
 
-def published_links(desk_rows, machine_records, korea_links) -> dict:
+def published_links(desk_rows, machine_records, ministry_links) -> dict:
     """slug -> the official links published from one source, where it has any.
 
     Counted from the rows its desk page and month pages list. `explained` is
     how many have a machine explanation; `shared_with` names the source whose
     links are the same releases, so a reader does not add the two together.
+    `undated` counts links with no stored date: they never set the range.
     """
     rows = defaultdict(list)
     for desk, name, slug in (
@@ -1932,8 +1934,7 @@ def published_links(desk_rows, machine_records, korea_links) -> dict:
     rows["jp_mod_news_ja"] = [(r["publisher_posted_date"], False) for r in
                               desk_rows.get("japan", {}).get("regional_official_links", [])]
     rows["kr_policy_mnd_releases"] = [
-        (r["published_date"], False) for r in korea_links
-        if not r["source_identity"].startswith(KOREA_DAPA_PREFIX)]
+        (r["published_date"], False) for r in ministry_links]
     vietnam = desk_rows.get("vietnam", {})
     for r in vietnam.get("regional_official_links", []):
         slug = ("vn_vpcp_official_documents_vi" if r.get("document")
@@ -1943,23 +1944,30 @@ def published_links(desk_rows, machine_records, korea_links) -> dict:
     for r in machine_records:
         rows[r["source_family"]].append((r["published_date"], not r.get("metadata_only")))
     return {slug: {"count": len(found), "explained": sum(e for _, e in found),
-                   "first": min(d for d, _ in found), "last": max(d for d, _ in found),
+                   "first": min(d for d, _ in found if d),
+                   "last": max(d for d, _ in found if d),
+                   "undated": sum(not d for d, _ in found),
                    "shared_with": ("uscc_press_official_metadata"
                                    if slug == "us_uscc_press_en" else None)}
             for slug, found in rows.items() if found}
 
 
-def publisher_refusals(db_path, source_views) -> dict:
-    """desk slug -> its sources whose recorded results end in a refusal."""
+def stored_results(db_path) -> dict:
+    """source slug -> its recorded (status, run start) pairs, oldest first."""
     history = defaultdict(list)
     with _read_only(str(db_path)) as con:
         for slug, status, started in con.execute(
                 "SELECT s.source_slug, s.status, r.started_at FROM source_run_results s "
                 "JOIN scrape_runs r ON r.id = s.scrape_run_id ORDER BY r.id"):
             history[slug].append((status, started))
+    return dict(history)
+
+
+def publisher_refusals(history, source_views) -> dict:
+    """desk slug -> its sources whose recorded results end in a refusal."""
     found = defaultdict(list)
     for source in source_views:
-        refusal = current_refusal(history[source.slug])
+        refusal = current_refusal(history.get(source.slug, ()))
         if refusal:
             found[source.desk_slug].append(
                 dict(refusal, slug=source.slug, name=source.institution))
@@ -1984,14 +1992,28 @@ def unlisted_publishers(db_path, desk_rows, korea_links) -> list:
     return found
 
 
-def korea_text_gap(korea_links, originals) -> dict:
-    """Linked ministry releases, and how many have no Korean text published."""
-    linked = {r["source_identity"] for r in korea_links
-              if not r["source_identity"].startswith(KOREA_DAPA_PREFIX)}
-    if not linked:
+def korea_ministry_links(fixed, collected) -> list:
+    """Every ministry release the Korea desk links, once each.
+
+    `fixed` are the desk's two historical lists. One of their releases is held
+    out of the database, so the collected rows alone are one short.
+    """
+    listed = {r["source_identity"] for r in fixed}
+    return list(fixed) + [r for r in collected if r["source_identity"] not in listed
+                          and not r["source_identity"].startswith(KOREA_DAPA_PREFIX)]
+
+
+def korea_text_gap(ministry_links, originals) -> dict:
+    """Linked ministry releases, and how many have no Korean text published.
+
+    `held` are those whose own row on the desk already gives the reason.
+    """
+    if not ministry_links:
         return None
-    return {"linked": len(linked),
-            "missing": len(linked - {r["source_identity"] for r in originals}),
+    shown = {r["source_identity"] for r in originals}
+    missing = [r for r in ministry_links if r["source_identity"] not in shown]
+    return {"linked": len(ministry_links), "missing": len(missing),
+            "held": sum(bool(r.get("editorial_hold")) for r in missing),
             "newest": max((r["publisher_posted_date"] for r in originals), default=None)}
 
 
@@ -3843,8 +3865,10 @@ def build(out_dir: Path, title: str, db_path: Path,
     # infer it from a desk's corpus status.
     availability = desk_availability(research_index["records"], [d.slug for d in desks])
     desks = desks.with_availability(availability)
-    links_by_source = published_links(
-        desk_rows, machine_records, korea_admitted_official_rows)
+    ministry_links = korea_ministry_links(
+        korea_public_rows + korea_additional_rows, korea_admitted_official_rows)
+    links_by_source = published_links(desk_rows, machine_records, ministry_links)
+    run_history = stored_results(db_path)
     # How many published records of a source show its original text.
     text_shown = Counter(r["source_slug"] for r in data["corpus"] if r["has_text"])
     text_shown.update(r["source_family"] for r in machine_records if r.get("original_text"))
@@ -3919,11 +3943,12 @@ def build(out_dir: Path, title: str, db_path: Path,
         "run_readings": run_readings,
         "published_links": links_by_source,
         "text_shown": text_shown,
-        "publisher_refusals": publisher_refusals(db_path, source_views),
+        "publisher_refusals": publisher_refusals(run_history, source_views),
+        "latest_run_read": {slug: is_success(results[-1][0])
+                            for slug, results in run_history.items()},
         "unlisted_publishers": unlisted_publishers(
             db_path, desk_rows, korea_admitted_official_rows),
-        "korea_text_gap": korea_text_gap(
-            korea_admitted_official_rows, korea_published_original_rows),
+        "korea_text_gap": korea_text_gap(ministry_links, korea_published_original_rows),
         "us_link_counts": us_link_counts(
             desk_rows["us-indopacific"],
             availability["us-indopacific"].counts.get("official_link", 0))

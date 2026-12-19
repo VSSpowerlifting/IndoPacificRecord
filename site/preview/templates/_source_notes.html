@@ -2,7 +2,13 @@
    and dates come from generate_preview.py; nothing here is a cause the stored
    results do not show. #}
 {%- macro refusal_note(r) -%}
-Since {{ r.since | reader_date }}, every recorded answer from the {{ r.name }} website has been a refusal of IPR's collector. The last one was in the update of {{ r.last | reader_date }}. The site may have published items that IPR has not seen.
+The {{ r.name }} website has refused IPR's collector since {{ r.since | reader_date }}, and no update has been able to read it since then. The last recorded refusal was in the update of {{ r.last | reader_date }}. The site may have published items that IPR has not seen.
+{%- endmacro %}
+
+{# `read`: whether the latest stored result was a success; none if there is no
+   stored result. A quiet day is only expected of a site that was read. #}
+{%- macro nsc_check_note(refusal, read) -%}
+{% if refusal %}<span data-publisher-refusal="{{ refusal.slug }}">{{ refusal_note(refusal) }}</span> IPR asks again in each daily update.{% else %}Checked daily in private custody under NSC's own source checks.{% if read %} The source posts infrequently, so quiet days are expected.{% elif read is false %} The latest update did not complete this check, so newer statements may be missing here.{% endif %}{% endif %}
 {%- endmacro %}
 
 {%- macro unlisted_note(x) -%}
@@ -18,5 +24,5 @@ The Archive lists {{ u.archive }} official links for this desk. IPR collected {{
 {%- endmacro %}
 
 {%- macro korea_text_note(k) -%}
-IPR links to {{ k.linked }} ministry {{ 'release' if k.linked == 1 else 'releases' }}. {% if k.missing %}{{ k.missing }} of them {{ 'has' if k.missing == 1 else 'have' }} no Korean text on this site yet.{% else %}All of them have their Korean text on this site.{% endif %}{% if k.newest %} The newest text published here is from a release dated {{ k.newest | reader_date }}.{% endif %} Before IPR publishes a text, it must confirm the licence terms on the official pages. It tries again each day.{% if k.missing %} This page cannot say why a particular release has no text.{% endif %}
+IPR links to {{ k.linked }} ministry {{ 'release' if k.linked == 1 else 'releases' }}. {% if k.missing %}{{ k.missing }} of them {{ 'has' if k.missing == 1 else 'have' }} no Korean text on this site yet.{% else %}All of them have their Korean text on this site.{% endif %}{% if k.newest %} The newest text published here is from a release dated {{ k.newest | reader_date }}.{% endif %} Before IPR publishes a text, it must confirm the licence terms on the official pages. It tries again each day.{% if k.held %} {{ k.held }} of the releases without text {{ 'is' if k.held == 1 else 'are' }} held for the reason given beside the link on the Korea desk.{% endif %}{% if k.missing > k.held %} This page cannot say why {{ 'any other' if k.held else 'a particular' }} release has no text.{% endif %}
 {%- endmacro %}

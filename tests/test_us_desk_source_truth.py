@@ -54,7 +54,7 @@ def render_panels(uscc=10, treasury=0, bis=0, pacom=0, machine=0,
 class USDeskSourceTruthTests(unittest.TestCase):
     def test_uscc_only_never_claims_treasury_or_bis(self):
         _, stats, limits = render_panels(uscc=10)
-        self.assertIn("Official links come only from the USCC press listing;", limits)
+        self.assertIn("Collected official links come only from the USCC press listing;", limits)
         self.assertNotIn("Treasury", limits)
         self.assertNotIn("BIS", limits)
         self.assertNotIn("Collected official Commerce BIS metadata links", stats)
