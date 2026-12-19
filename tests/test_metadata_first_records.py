@@ -189,8 +189,8 @@ class ExistingRegisterTests(unittest.TestCase):
 class JapanDeskMetadataSection(unittest.TestCase):
     """D3 on japan.html: a metadata desk section, reconciled by
     scripts/guard_japan_official_reference_release.py against admitted,
-    unexplained JCG parents, with no desk-filtered archive link; every JCG
-    metadata Record also publishes on its own Record page."""
+    unexplained JCG parents, with no link to the unfiltered Japan archive;
+    every JCG metadata Record also publishes on its own Record page."""
 
     OUT = Path(__file__).resolve().parents[1] / "output"
 
@@ -214,7 +214,7 @@ class JapanDeskMetadataSection(unittest.TestCase):
             page = self.OUT / urlsplit(r["ipr_url"]).path.lstrip("/")
             self.assertTrue(page.is_file(), r["ipr_url"])
         shown = re.findall(r'data-metadata-source="([^"]+)"', japan)
-        self.assertLessEqual(len(shown), 5)
+        self.assertLessEqual(len(shown), 10)
         for ident in shown:
             self.assertIn(ident, jcg)
             self.assertEqual(japan.count('href="%s"' % jcg[ident]["source_url"]), 1)

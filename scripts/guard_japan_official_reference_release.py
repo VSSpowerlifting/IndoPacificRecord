@@ -73,8 +73,8 @@ OFFICIAL_HOSTS = ("kaiho.mlit.go.jp", "mod.go.jp")
 DEFAULT_DB = Path(__file__).resolve().parents[1] / "pla_watch.db"
 METADATA_SECTION_ATTR = "data-official-metadata-records"
 METADATA_ENTRY_ATTR = "data-metadata-source"
-# The desk template renders ``daily_metadata_records[:5]``.
-METADATA_DISPLAY_LIMIT = 5
+# The desk template's ``metadata_shown`` for Japan.
+METADATA_DISPLAY_LIMIT = 10
 # The shared Daily source policy (processing.daily_intake.POLICY_PATH).
 DAILY_POLICY = Path(__file__).resolve().parents[1] / "config" / "philippines_daily_policy.json"
 
