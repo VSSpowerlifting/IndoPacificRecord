@@ -332,6 +332,7 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
         self.assertEqual(page.locator('#results .record-row').count(),50)
         page.locator('a[href="corpus.html"]').first.click()
         page.locator('a[href^="week-"]').first.click()
+        page.wait_for_url('**/week-*')
         self.assertGreater(page.locator('a[href^="record/"]').count(),0)
 
     def test_complete_raw_page_budget_includes_shell_and_has_no_remote_dependencies(self):

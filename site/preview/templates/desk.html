@@ -460,8 +460,8 @@
   {% if bis_group %}
   <p class="meta" data-official-link-group="{{ bis_group.id }}" data-official-link-index-note="{{ bis_group.rows | length }}/{{ bis_group.total }}">{% if bis_group.older %}Showing the latest {{ bis_group.rows | length }} of {{ bis_group.total }} BIS links; older links continue in the full index, from <a href="{{ bis_group.older.route }}">{{ bis_group.older.label }}</a>. {% endif %}<a href="{{ official_link_index.hub }}">Browse all {{ official_link_index.total }} U.S. official links by month</a></p>
   {% endif %}
-  <p class="meta">These reference links are separate from IPR's original-document
-    corpus and do not add article records or analysis. BIS access may change.</p>
+  <p class="meta">These links do not add article records or analysis. BIS access
+    may change. PACOM remains access-blocked.</p>
 </section>
 {% endif %}
 
