@@ -160,9 +160,9 @@ human-controlled analysis. Every page marks the layer the same way.</p>
 It does <strong>not</strong> monitor the Indo-Pacific comprehensively, and no page here should be
 read as claiming that it does. Coverage is selective, heavily concentrated in one source, and
 regional only in declared scope: most of the region is not collected at all.
-{{ desks.collecting_count }} of {{ desks.declared_count }} declared
-desks {{ 'collects' if desks.collecting_count == 1 else 'collect' }} today;
-<a href="desks.html">Desks</a> says what specifically blocks each of the others.</p>
+{{ desks.publishing_count }} of {{ desks.declared_count }} declared
+desks {{ 'has' if desks.publishing_count == 1 else 'have' }} published official material, and {{ desks.collecting_count }} {{ 'adds' if desks.collecting_count == 1 else 'add' }} archive records;
+<a href="desks.html">Desks</a> says what each one holds and which publishers refuse collection.</p>
 <dl class="stat-rows">
   <div class="stat-row"><dt>Records stored</dt><dd>{{ metrics.records|count }}</dd></div>
   <div class="stat-row"><dt>Records with stored original text</dt><dd>{{ metrics.with_original_text|count }}</dd></div>

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_records.html" import original_line, title_attrs %}
+{% from "_records.html" import original_line, title_attrs, holdings, front_link %}
 {% from "_geo.html" import atlas_figure %}
 {% block title %}Desks — {{ title }}{% endblock %}
 {% block head_scripts %}<link rel="stylesheet" href="desk-map.css">{% endblock %}
@@ -25,10 +25,10 @@
    state, count and limit. #}
 {% set pubd = editorial_published_desks | default([]) %}
 {% set seats = {} %}{% for s in atlas.seats %}{% set _ = seats.update({s.desk.slug: s.seat}) %}{% endfor %}{% for o in atlas.outside %}{% set _ = seats.update({o.desk.slug: o.place}) %}{% endfor %}
-{% set front = {} %}{% for item in home_desks.rows %}{% set _ = front.update({item.desk.slug: item.record}) %}{% endfor %}
+{% set front = {} %}{% for item in home_desks.rows %}{% set _ = front.update({item.desk.slug: item}) %}{% endfor %}
 {% macro marks(d) -%}
-{#- The registry's state label, verbatim (core.desk_registry.status_label). -#}
-<span class="desk-state desk-state--{{ d.status }}">{{ d.status_label }}</span>{% if d.slug in pubd %} <span class="desk-pub" title="IPR research is published on this desk. This is separate from collection into the record.">Research published</span>{% endif %}
+{#- The reader state (core.viewmodel.DeskView.status_label). -#}
+<span class="desk-state desk-state--{{ d.state }}">{{ d.status_label }}</span>{% if d.slug in pubd %} <span class="desk-pub" title="IPR research is published on this desk. This is separate from collection into the record.">Research published</span>{% endif %}
 {%- endmacro %}
 
 <header class="page-head desks-head">
@@ -36,16 +36,16 @@
 <p class="lede">Each desk follows a defined set of official sources from one country or group of institutions.</p>
 <dl class="desks-tally" aria-label="Desk totals">
   <div><dt>Desks</dt><dd>{{ desks.declared_count }}</dd></div>
-  <div><dt>Collecting into the record</dt><dd>{{ desks.collecting_count }}</dd></div>
-  <div><dt>Not collecting</dt><dd>{{ desks.not_collecting_count }}</dd></div>
+  <div><dt>With published material</dt><dd>{{ desks.publishing_count }}</dd></div>
+  <div><dt>Adding archive records</dt><dd>{{ desks.collecting_count }}</dd></div>
 </dl>
-<p class="desk-count">{{ corpus_total|count }} records as of <time datetime="{{ snapshot.date }}">{{ snapshot.date | reader_date }}</time>. Counts cover official originals. <a href="coverage.html">See what each collection returned</a>.</p>
+<p class="desk-count">{{ corpus_total|count }} archive records as of <time datetime="{{ snapshot.date }}">{{ snapshot.date | reader_date }}</time>. Official links, machine explanations and licensed originals are counted separately. <a href="coverage.html">See what each collection returned</a>.</p>
 {{ atlas_figure(atlas) }}
 {# A compact navigator for the register below; rows and atlas locations share
    the same authoritative geography and registry desk objects. #}
 {% macro jump_link(d, place) -%}
 <li><a href="#desk-{{ d.slug }}" data-desk="{{ d.slug }}">
-  <span class="desk-jump-mark seat-mark seat-mark--{{ d.status }}" aria-hidden="true"></span>
+  <span class="desk-jump-mark seat-mark seat-mark--{{ d.state }}" aria-hidden="true"></span>
   <span class="desk-jump-copy">
     <span class="desk-jump-name">{{ d.name }}</span>
     <span class="desk-jump-detail">{{ place }} <span aria-hidden="true">·</span> {{ d.status_label }}</span>
@@ -68,25 +68,22 @@
 </nav>
 
 <div class="deskmap-register" id="desks-list">
-{% for d in (desks|selectattr('is_collecting')|list) + (desks|rejectattr('is_collecting')|list) %}{% set r = front.get(d.slug) if d.record_count else none %}
-{% if loop.changed(d.is_collecting) %}<h2 class="desks-group">{{ 'Collecting into the record' if d.is_collecting else 'Not collecting into the record' }} <span>{{ desks.collecting_count if d.is_collecting else desks.not_collecting_count }}</span></h2>{% endif %}
-<section class="desk desk--{{ d.status }} deskmap-plate" id="desk-{{ d.slug }}" data-desk="{{ d.slug }}">
+{% set archive = desks | selectattr('is_collecting') | list %}
+{% set links = desks | rejectattr('is_collecting') | selectattr('published_total') | list %}
+{% set none_yet = desks | rejectattr('is_collecting') | rejectattr('published_total') | list %}
+{% for heading, group in [('Archive records', archive), ('Official links and explanations', links), ('Nothing published yet', none_yet)] if group %}
+<h2 class="desks-group">{{ heading }} <span>{{ group | length }}</span></h2>
+{% for d in group %}{% set f = front.get(d.slug, {}) %}{% set r = f.record %}
+<section class="desk desk--{{ d.state }} deskmap-plate" id="desk-{{ d.slug }}" data-desk="{{ d.slug }}">
   <div class="desks-id">
     <h3 class="plain"><a href="{{ d.route }}">{{ d.name }}</a></h3>
     <p class="card-meta deskmap-marks">{{ marks(d) }}</p>
     {% if d.slug in seats %}<p class="desks-seat">Seat: {{ seats[d.slug] }} <a href="#atlas">On the map</a></p>{% endif %}
     <dl class="deskmap-stats">
-      <div><dt>Records</dt><dd>{% if d.record_count is not none %}{{ d.record_count|count }}{% else %}{{ 'None in the public record' if d.status == 'shadow' else 'None collected' }}{% endif %}</dd></div>
-      {% if d.record_count is not none and d.status != 'shadow' and d.last_successful_run %}
+      {% for c in d.availability.components %}<div><dt>{{ c.label | capitalize }}</dt><dd>{{ c.count|count }}</dd></div>
+      {% else %}<div><dt>Published material</dt><dd>None yet</dd></div>{% endfor %}
+      {% if d.last_successful_run %}
       <div><dt>Last collected</dt><dd>{{ d.last_successful_run[:10] | reader_date }}</dd></div>
-      {% endif %}
-      {% if d.slug == 'korea' and korea_mnd_live_link_count | default(0) > 0 %}
-      <div data-korea-directory-mnd-metadata="{{ korea_mnd_live_link_count }}"><dt>MND official pages linked</dt><dd>{{ korea_mnd_live_link_count }}</dd></div>
-      {% endif %}
-      {% if d.slug == 'philippines' and ph_official_link_count | default(0) > 0 %}
-      <div data-philippines-directory-links="{{ ph_official_link_count }}"><dt>Verified official links</dt><dd>{{ ph_official_link_count }}</dd></div>
-      <div data-philippines-directory-machine="{{ ph_machine_explanation_count | default(0) }}"><dt>Machine explanations</dt><dd>{{ ph_machine_explanation_count | default(0) }}</dd></div>
-      {% if ph_original_count | default(0) %}<div><dt>AFP Records with original text</dt><dd>{{ ph_original_count }}</dd></div>{% endif %}
       {% endif %}
     </dl>
   </div>
@@ -95,12 +92,19 @@
     <p class="desks-label">Newest record{% if r.published_date %}, <time datetime="{{ r.published_date }}">{{ r.published_date | reader_date }}</time>{% endif %}</p>
     <p class="desks-title"{{ title_attrs(r) }}><a href="record/{{ r.id }}.html">{{ r.title_english or r.title_original }}</a></p>
     {{- original_line(r, standalone=true) }}
-    {% else %}
+    {% elif f.item %}
+    <p class="desks-label">{{ f.item.kind_heading }}, <time datetime="{{ f.item.date }}">{{ f.item.date | reader_date }}</time></p>
+    <p class="desks-title"><a href="{{ f.item.route }}">{{ f.item.title }}</a></p>
+    {% endif %}
+    {% if f.link %}{{ front_link(f.link) }}{% endif %}
+    {% for x in d.source_restrictions %}<p class="desks-none">{{ x.source }}: {{ x.label }}.</p>{% endfor %}
+    {% if not f %}
     <p class="desks-none"><a href="#scope-{{ d.slug }}">Sources and collection limits</a></p>
     {% endif %}
     <p class="deskmap-enter"><a href="{{ d.route }}" aria-label="Open desk: {{ d.name }}">Open desk</a></p>
   </div>
 </section>
+{% endfor %}
 {% endfor %}
 </div>
 
@@ -110,7 +114,7 @@
 {% for d in desks %}
   <div class="scope-entry" id="scope-{{ d.slug }}">
     <dt><a href="{{ d.route }}">{{ d.name }}</a> {{ marks(d) }}</dt>
-    <dd><p>{{ d.scope }}</p>{% if d.slug == 'korea' and korea_mnd_live_link_count | default(0) > 0 %}<p class="meta" data-korea-directory-scope-count="{{ korea_mnd_live_link_count }}">MND: {{ korea_mnd_live_link_count }} verified links. Links to MND and DAPA pages are listed; see the Korea Desk for DAPA links and reuse limits. This is not full coverage of the country.</p>{% endif %}{% if d.slug == 'philippines' and ph_official_link_count | default(0) > 0 %}<p class="meta" data-philippines-directory-scope-count="{{ ph_official_link_count }}">{{ ph_official_link_count }} verified official links and {{ ph_machine_explanation_count | default(0) }} machine explanations. AFP and NSC links and attributed machine explanations are published automatically.{% if ph_original_count | default(0) %} The Philippines Desk links to selected AFP Records with original text.{% endif %}</p>{% endif %}{% if d.record_count %}<p class="card-foot"><a href="archive.html?desk={{ d.slug }}">Browse its records</a></p>{% endif %}</dd>
+    <dd><p>{{ d.scope }}</p>{% for x in d.source_restrictions %}<p class="meta">{{ x.source }}: {{ x.label }}. {{ x.note }}</p>{% endfor %}{% if d.published_total %}<p class="card-foot"><a href="archive.html?desk={{ d.slug }}&amp;scope=published">Browse its published material</a></p>{% endif %}</dd>
   </div>
 {% endfor %}
 </dl>
@@ -120,12 +124,11 @@
 <summary>Every desk, side by side</summary>
 <div class="table-scroll">
 <table class="stacking desk-table">
-  <caption>The same {{ desks.declared_count }} desks as the list above. Only a
-  collecting desk has a record count.</caption>
+  <caption>The same {{ desks.declared_count }} desks as the list above.</caption>
   <thead>
     <tr><th scope="col">Desk</th><th scope="col">State</th>
         <th scope="col" class="num">Sources declared</th><th scope="col" class="num">In the schedule</th>
-        <th scope="col" class="num">Records</th><th scope="col">Last collected</th></tr>
+        <th scope="col">Published</th><th scope="col">Last collected</th></tr>
   </thead>
   <tbody>
   {% for d in desks %}
@@ -134,8 +137,8 @@
       <td data-label="State">{{ marks(d) }}</td>
       <td data-label="Sources declared" class="num">{{ d.configured_source_count }}</td>
       <td data-label="In the schedule" class="num">{{ d.enabled_source_count }}</td>
-      <td data-label="Records" class="num">{% if d.record_count is not none %}{{ d.record_count|count }}{% else %}<span class="meta">none — see state</span>{% endif %}</td>
-      <td data-label="Last collected">{{ 'Not in the public record' if d.status == 'shadow' else (d.last_successful_run or 'Not recorded') }}</td>
+      <td data-label="Published">{{ holdings(d) if d.published_total else 'None yet' }}</td>
+      <td data-label="Last collected">{{ d.last_successful_run or 'Not recorded' }}</td>
     </tr>
   {% endfor %}
   </tbody>
@@ -151,11 +154,13 @@
   <thead><tr><th scope="col">State</th><th scope="col">Meaning</th></tr></thead>
   <tbody>
     <tr><td data-label="State"><span class="desk-state desk-state--live">Live — collecting</span></td>
-        <td data-label="Meaning">The desk's sources are in the collection schedule and what they publish is added to the record. Only these desks have record counts.</td></tr>
+        <td data-label="Meaning">The desk's sources are in the collection schedule and what they publish is added to the archive as records, where its rights allow.</td></tr>
+    <tr><td data-label="State"><span class="desk-state desk-state--publishing">Publishing official links and machine explanations</span></td>
+        <td data-label="Meaning">IPR publishes verified links to the official pages and, where every check passes, its own short machine explanation. The originals are not copied into the archive, so these items are counted apart from archive records. The label names only what the desk has published.</td></tr>
     <tr><td data-label="State"><span class="desk-state desk-state--shadow">Shadow evaluation — not in corpus</span></td>
-        <td data-label="Meaning">Trial collection. Source material is being evaluated separately and is not part of the public record or its counts. The desk's page may still set out its scope or list approved official-source links; those links are not IPR records.</td></tr>
+        <td data-label="Meaning">Trial collection, with nothing published from it yet.</td></tr>
     <tr><td data-label="State"><span class="desk-state desk-state--access_blocked">Access blocked — not collecting</span></td>
-        <td data-label="Meaning">Researched and reachable in principle, but the institution's site does not admit an automated reader that identifies itself honestly. Nothing has been collected.</td></tr>
+        <td data-label="Meaning">Researched and reachable in principle, but no source the desk declares admits an automated reader that identifies itself honestly. When one publisher refuses and others do not, the refusal is listed beside that publisher and the desk keeps its own state.</td></tr>
     <tr><td data-label="State"><span class="desk-state desk-state--research">Researched — not yet collecting</span></td>
         <td data-label="Meaning">The desk's sources are documented and none is in the collection schedule. Nothing is collected; where the software to collect a source exists, it has not been started.</td></tr>
     <tr><td data-label="State"><span class="desk-state desk-state--planned">Planned — nothing collected</span></td>
@@ -163,12 +168,11 @@
     <tr><td data-label="State"><span class="desk-state desk-state--paused">Paused — collection stopped</span></td>
         <td data-label="Meaning">Set up and deliberately stopped. Its existing records stay in the record; nothing new arrives.</td></tr>
     <tr><td data-label="State"><span class="desk-pub">Research published</span></td>
-        <td data-label="Meaning">IPR has published its own research on this desk. It is shown beside the desk's collection state, never in place of it, and says nothing about how many records the desk holds.</td></tr>
+        <td data-label="Meaning">IPR has published its own research on this desk. It is shown beside the desk's collection state, never in place of it, and says nothing about how much the desk holds.</td></tr>
   </tbody>
 </table>
 </div>
-<p class="meta">Only collecting desks show record totals. A desk in trial collection may hold
-originals privately; that material is left out of every total and date on this page, which
-does not mean none was collected.</p>
+<p class="meta">Every count is taken from the Archive as published. Originals held privately are left out
+of every total on this page, which does not mean none was collected.</p>
 </section>
 {% endblock %}
