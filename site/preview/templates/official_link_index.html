@@ -44,7 +44,7 @@
   {% endif %}
   {% if index_desk == 'singapore' %}
   The <a href="{{ root }}{{ desk.route }}">desk page</a> lists up to five of
-  the newest with a machine explanation and up to five still awaiting one.</p>
+  the newest with a machine explanation and up to five without one.</p>
   {% else %}
   The <a href="{{ root }}{{ desk.route }}">desk page</a> lists
   {{ ('up to the latest %d from each publisher' % index_group_limit) if index_group_limit and index_shown < index_total else ('the latest %d' % index_shown if index_shown < index_total else 'all of them') }}.</p>

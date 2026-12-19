@@ -160,7 +160,7 @@ accessible through the week-by-week browse above.</p>
 <p class="visually-hidden" id="result-live" role="status" aria-live="polite"></p>
 {# What the first list is. Always visible: it qualifies the rows a reader sees
    on arrival, with or without JavaScript. #}
-<p class="focus-note">The list starts with {{ focus.all_focus | count }} selected records: every record from the other desks, and {{ focus.china_focus | count }} China Desk records picked by software to spread across its sources and months, without repeated titles. The selection is automatic, not fact-checked or editor-approved. <a href="archive.html?scope=all">Search all {{ corpus_total | count }} records</a>.<br>Links to official pages, machine explanations and Briefs are not in this list. <a href="archive.html?scope=published">Show all {{ archive_total | count }} published items</a></p>
+<p class="focus-note">The list starts with {{ focus.all_focus | count }} selected records: every record from the other desks, and {{ focus.china_focus | count }} China Desk records picked by software to spread across its sources and months, without repeated titles. The selection is automatic, not fact-checked or editor-approved. <a href="archive.html?scope=all">Search all {{ corpus_total | count }} records</a>.<br>Links to official pages, Briefs and most machine explanations are not in this list. <a href="archive.html?scope=published">Show all {{ archive_total | count }} published items</a></p>
 {# The column names are printed once here, not by `record_days`: browse.js
    replaces everything inside `#results` when it redraws. #}
 {{ records_key(archive_first, searchable=true) }}

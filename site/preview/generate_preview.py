@@ -357,6 +357,7 @@ GOVERNED_PROSE = {
 }
 
 _DAY = r"(\d{4}-\d{2}-\d{2})"
+_NOT_CURRENT = "Collection not current"
 _NOT_CONFIRMED = "Collection not confirmed"
 _NOT_DELIVERED = "Nothing delivered"
 #: The closed forms the pipeline stores for a governed source
@@ -364,11 +365,11 @@ _NOT_DELIVERED = "Nothing delivered"
 #: sentence a reader gets. Dates are the only stored values quoted.
 _RECORDED_CAUSES = (
     (re.compile(r"collection stale: last healthy target %s \([^)]*\); "
-                r"expected slot %s" % (_DAY, _DAY)), "Collection not current",
+                r"expected slot %s" % (_DAY, _DAY)), _NOT_CURRENT,
      "This source's own collector last completed a healthy collection for {0}. "
      "One was expected for {1}. Anything published since may be missing here."),
     (re.compile(r"collection stale: last healthy target none \([^)]*\); "
-                r"expected slot %s" % _DAY), "Collection not current",
+                r"expected slot %s" % _DAY), _NOT_CURRENT,
      "No healthy collection is on record for this source. One was expected for "
      "{0}."),
     (re.compile(r"collection_not_attested"), _NOT_CONFIRMED,
@@ -391,6 +392,33 @@ _RECORDED_CAUSES = (
 #: A failed run that still added something. One part of a source's results can
 #: arrive, such as its official links, while another does not.
 _PARTLY_DELIVERED = "Partly delivered"
+#: Labels only a source with its own collector can get, for the Coverage key.
+GOVERNED_LABELS = {
+    _NOT_CURRENT:
+        "The source's own collector has no healthy collection on record for the "
+        "latest day expected. Anything published since may be missing here.",
+    _NOT_CONFIRMED:
+        "Nothing confirms that the source's own collector ran, or it stopped "
+        "without recording a result. Nothing is claimed about the publisher.",
+    _NOT_DELIVERED:
+        "The results delivered to the run had nothing for this source. That says "
+        "nothing about what the publisher released.",
+    "Nothing newer delivered":
+        "The newest results available to the run were prepared earlier, on the "
+        "date in the note.",
+    _PARTLY_DELIVERED:
+        "New items were added, but another part of the source's results was not "
+        "delivered or could not be accepted.",
+    "Links not updated":
+        "The step that adds the source's official links failed. Newer links may "
+        "be missing here.",
+    "Held by checks":
+        "Nothing new was added, because IPR's checks held what arrived.",
+    "Nothing relevant":
+        "Nothing new was added, because nothing new met the topic filter.",
+}
+#: A refusal the source's own collector recorded under another run status.
+_REFUSED_FOR = re.compile(r"collection (auth_failure|access_challenged|disallowed_redirect) \(")
 #: Why the machine-explanation step was off for a source (`pipeline.py`).
 _RECORDS_OFF = re.compile(r"governed admission awaiting owner activation"
                           r"|attended pilot gate closed"
@@ -409,6 +437,7 @@ _LINKS_COUNTED = re.compile(r"\d+ (?:new\Z|new, |held \()")
 _CHECKS_HELD = re.compile(r"(?:\A|; |: )held: ([^;]+)")
 _OFF_TOPIC = re.compile(r"collection_all_filtered|\d+ first seen outside the subject index")
 _BRIDGE_HELD = re.compile(r"(\d+) held_[a-z]+")
+_NOT_PASSED_ON = re.compile(r"(\d+) published not delivered")
 _NOT_A_FAULT = re.compile(r"(?:[a-z_]+: )?(?:signed_held: |held: |private bridge: "
                           r"|\d+ first seen outside|%s)" % _RECORDS_OFF.pattern)
 
@@ -425,7 +454,11 @@ def _governed_reading(status, detail, label, note, new) -> tuple:
     codes = {code for found in _CHECKS_HELD.findall(records) for code in found.split(", ")}
     held = bool(codes - {"collection_all_filtered"})
     off_topic = _OFF_TOPIC.search(records)
-    note = GOVERNED_PROSE.get(status, note)
+    refused = _REFUSED_FOR.search(records)
+    if refused:
+        label, note = STATUS_PROSE[refused.group(1)]
+    else:
+        note = GOVERNED_PROSE.get(status, note)
     if status == "ok_no_publications":
         label = STATUS_PROSE["ok_all_duplicates"][0]
     for pattern, cause_label, sentence in _RECORDED_CAUSES:
@@ -443,12 +476,17 @@ def _governed_reading(status, detail, label, note, new) -> tuple:
             label, note = "Links not updated", "This source has its own collector."
             if _RECORDS_OFF.search(records):
                 note += " Machine explanations are switched off for it."
-    if new and (label == _NOT_DELIVERED or note == GOVERNED_PROSE["adapter_error"]):
+    if (new and status in collection_status.FAILURE_STATUSES
+            and label not in (_NOT_CURRENT, _NOT_CONFIRMED, "Links not updated")
+            and not note.startswith((GOVERNED_PROSE["fetch_failure"],
+                                     GOVERNED_PROSE["analysis_failure"]))):
+        refusal = (" The publisher's site refused its collector."
+                   if refused or status in ("auth_failure", "access_challenged") else "")
         label = _PARTLY_DELIVERED
         note = (_counted(new, "{} new item from this source was added by this run.",
                          "{} new items from this source were added by this run.")
                 + " Another part of its results was not delivered or could not be "
-                  "accepted, so something may be missing here.")
+                  "accepted, so something may be missing here." + refusal)
     notes = [note]
     if off_topic:
         notes.append("Its collector found nothing new that met the topic filter.")
@@ -458,6 +496,14 @@ def _governed_reading(status, detail, label, note, new) -> tuple:
     if bridge:
         notes.append(_counted(bridge, "{} release it processed is held back.",
                               "{} releases it processed are held back."))
+    waiting = _NOT_PASSED_ON.search(records)
+    if waiting:
+        notes.append(_counted(
+            int(waiting.group(1)),
+            "{} finished machine explanation was not passed on: it is withheld or "
+            "waits for a later run.",
+            "{} finished machine explanations were not passed on: they are withheld "
+            "or wait for a later run."))
     if links_failed:
         notes.append("Its official links were not updated by this run, so newer "
                      "links may be missing here.")
@@ -613,8 +659,8 @@ PROCESSING_STATES = [
                    "analyzed. The title, date and link are kept."},
     {"code": "stopped", "label": "Processing stopped", "model_flagged": False,
      "definition": "Automatic processing has stopped for this record without "
-                   "a completed result. The original record remains stored; "
-                   "no screening result or completed analysis is claimed."},
+                   "a completed analysis. The original record remains stored; "
+                   "no completed analysis is claimed."},
 ] + [
     {"code": "english_" + code, "label": label, "model_flagged": False,
      "definition": ENGLISH_STATUS_DEFINITIONS[code]}
@@ -3747,6 +3793,7 @@ def build(out_dir: Path, title: str, db_path: Path,
         "gaps": gaps,
         "source_facets": sorted(by_source.items()),
         "status_prose": STATUS_PROSE,
+        "governed_labels": GOVERNED_LABELS,
         "editions": editions,
         # Every published edition, cited from its own sidecar values. Built
         # here rather than in the template so an absent title, issue, date or

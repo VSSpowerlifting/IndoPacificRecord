@@ -26,6 +26,7 @@ from core import official_link_index as oli                       # noqa: E402
 from core.desk_registry import load_registry                     # noqa: E402
 from core.korea_corpus_bridge import ENGLISH_STATUS_LABELS       # noqa: E402
 from core.viewmodel import PublicView                            # noqa: E402
+from scripts.reconcile_db import read_only                       # noqa: E402
 
 
 def text_of(markup):
@@ -79,13 +80,11 @@ class RunReading(unittest.TestCase):
 
     def test_every_stored_governed_failure_reads_as_plain_words(self):
         """No code, run number or lane name from the operator's record."""
-        import sqlite3
-        con = sqlite3.connect("file:%s?mode=ro&immutable=1" % TRACKED_DB, uri=True)
-        rows = con.execute(
-            "SELECT DISTINCT r.status, r.error_detail FROM source_run_results r "
-            "JOIN sources s ON s.slug=r.source_slug WHERE s.access_method='manual' "
-            "AND r.error_detail IS NOT NULL AND r.is_failure=1").fetchall()
-        con.close()
+        with read_only(str(TRACKED_DB)) as con:
+            rows = [tuple(r) for r in con.execute(
+                "SELECT DISTINCT r.status, r.error_detail FROM source_run_results r "
+                "JOIN sources s ON s.slug=r.source_slug WHERE s.access_method='manual' "
+                "AND r.error_detail IS NOT NULL AND r.is_failure=1")]
         self.assertTrue(rows)
         for status, detail in rows:
             with self.subTest(detail=detail):
@@ -104,7 +103,13 @@ class RunReading(unittest.TestCase):
          "private bridge: 66 settled, 11 duplicate, 3 published not delivered "
          "(owner-withheld or deferred)", "Nothing new",
          OWN + ", which passed nothing new to this run. Releases it holds but "
-         "has not passed on are not counted here."),
+         "has not passed on are not counted here. 3 finished machine explanations were "
+         "not passed on: they are withheld or wait for a later run."),
+        # The refusal its collector met is named, not the run's own status.
+        ("listing_failure", "vpcp_bibliographic_metadata: vpcp_bibliographic_metadata: "
+         "listing_or_access_failed; vietnam_daily_handoff: collection auth_failure (run 1-1, "
+         "target 2026-12-07); private bridge: 41 settled, 1 duplicate", "Access refused",
+         gp.STATUS_PROSE["auth_failure"][1] + " Recorded for the collection of 7 December 2026."),
         ("ok_no_publications",
          "vietnam_daily_handoff: private bridge: 2 held_review, 35 settled", "Nothing new",
          OWN + ", which passed nothing new to this run. Releases it holds but "
@@ -190,6 +195,8 @@ class RunReading(unittest.TestCase):
                     reading = gp.run_reading(status, detail, governed=True, new=2)
                     self.assertNotRegex(reading["label"] + reading["note"],
                                         "added nothing|Nothing delivered|Nothing was delivered|"
+                                        "Nothing was collected|Nothing from it|rolled back|"
+                                        "No partial content|empty result|"
                                         "did not report on this source|too old")
         self.assertEqual(gp.run_reading(
             "adapter_error", "daily_intake: JSONDecodeError; official_links: 1 new",
@@ -507,6 +514,15 @@ class RenderedTruth(DeskCase):
             self.assertNotIn("nothing can be said", words)
             self.assertIn("A later run may have recovered some", words)
 
+    def test_the_coverage_key_explains_every_label_a_source_can_get(self):
+        key = text_of(self.page("coverage.html").split('id="outcomes"', 1)[1].split("</section>")[0])
+        labels = {gp.run_reading(status, detail, governed=True, new=new)["label"]
+                  for status, detail, _, _ in RunReading.STORED for new in (0, 2)}
+        labels |= {label for _, label, _ in gp._RECORDED_CAUSES} | {p[0] for p in gp.STATUS_PROSE.values()}
+        for label in sorted(labels):
+            with self.subTest(label=label):
+                self.assertIn(label, key)
+
     # h ------------------------------------------------------------------
     def test_held_releases_are_counted_by_source_and_never_named(self):
         section = self.page("coverage.html").split('id="held-back"', 1)[1].split("</section>")[0]
@@ -522,20 +538,18 @@ class RenderedTruth(DeskCase):
         if korea:
             expected["kr_policy_mnd_releases", "english"] = len(korea)
         # Counted from the stored columns, not from the page's own labels.
-        import sqlite3
-        con = sqlite3.connect("file:%s?mode=ro&immutable=1" % TRACKED_DB, uri=True)
-        for slug, n in con.execute(
-                "SELECT s.slug, COUNT(*) FROM articles a JOIN sources s ON s.id=a.source_id "
-                "WHERE s.desk_id='china' AND a.analyzed_at IS NULL "
-                "AND COALESCE(a.passed_relevance, 1)=1 AND a.text_original IS NOT NULL "
-                "AND (TRIM(a.text_original, ' ' || char(9, 10, 13))='' "
-                "     OR a.processing_state IN ('paused', 'terminal')) GROUP BY 1"):
-            expected[slug, "stuck"] = n
-        links = con.execute(
-            "SELECT COUNT(*) FROM regional_official_source_links l WHERE "
-            "source_family='vn_mps_foreign_affairs_vi' AND NOT EXISTS (SELECT 1 FROM articles a "
-            "WHERE a.url=l.canonical_official_url AND a.analyzed_at IS NOT NULL)").fetchone()[0]
-        con.close()
+        with read_only(str(TRACKED_DB)) as con:
+            for slug, n in con.execute(
+                    "SELECT s.slug, COUNT(*) FROM articles a JOIN sources s ON s.id=a.source_id "
+                    "WHERE s.desk_id='china' AND a.analyzed_at IS NULL "
+                    "AND COALESCE(a.passed_relevance, 1)=1 AND a.text_original IS NOT NULL "
+                    "AND (TRIM(a.text_original, ' ' || char(9, 10, 13))='' "
+                    "     OR a.processing_state IN ('paused', 'terminal')) GROUP BY 1"):
+                expected[slug, "stuck"] = n
+            links = con.execute(
+                "SELECT COUNT(*) FROM regional_official_source_links l WHERE "
+                "source_family='vn_mps_foreign_affairs_vi' AND NOT EXISTS (SELECT 1 FROM articles a "
+                "WHERE a.url=l.canonical_official_url AND a.analyzed_at IS NOT NULL)").fetchone()[0]
         if links:
             expected["vn_mps_foreign_affairs_vi", "link"] = links
         self.assertEqual(stated, expected)
