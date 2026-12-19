@@ -394,14 +394,14 @@ def parse_sitemap(xml: str):
     return out
 
 
-def select_window(entries, window: CollectionWindow, cap: int):
+def select_window(entries, window: CollectionWindow, cap: Optional[int]):
     """
     Deterministic bounded selection.
 
     Sorted by publication date descending then URL, so the same corpus and the
     same window always yield the same list in the same order regardless of the
     sitemap's ordering. The cap bounds a first run; it is not a filter on what
-    the desk covers.
+    the desk covers. With no cap the whole window is returned.
     """
     start = window.target_date - timedelta(days=window.lookback_days)
     chosen = []
@@ -431,12 +431,11 @@ class SGMindefAdapter(SourceAdapter):
     #: date (shadow run 36202893583, 2026-09-25). Across the 37 releases the
     #: shadow collector saw published after it started, that is the longest
     #: listing lag observed. Seven dates covers it and a short run of failed
-    #: days. It is not an outage remedy: a longer gap is recovered once, on
-    #: purpose, with `pipeline.py --date`. The shadow collector passes its
-    #: own window and is unaffected.
+    #: days. The private collector does not rely on it: that one compares the
+    #: ministry's listing with what it holds (`scripts/shadow_collect.py`).
     production_lookback_days = 6
 
-    def __init__(self, source, session=None, cap: int = 40,
+    def __init__(self, source, session=None, cap: Optional[int] = 40,
                  sleeper=time.sleep) -> None:
         super().__init__(source)
         self._session = session or requests.Session()

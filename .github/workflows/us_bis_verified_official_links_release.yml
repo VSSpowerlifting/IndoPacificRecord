@@ -20,8 +20,11 @@ on:
 permissions:
   contents: read
 
+# Own group: in daily-update each Daily cron replaced this job while it waited
+# (13 of 19 scheduled releases from 5 to 18 December 2026). It commits only if
+# main has not moved; a refused run's receipt is admitted by the next one.
 concurrency:
-  group: daily-update
+  group: us-bis-verified-official-links
   cancel-in-progress: false
 
 jobs:
@@ -108,6 +111,23 @@ jobs:
             --source-checkout "$RUNNER_TEMP/bis-source" \
             --authenticated-run-json "$RUNNER_TEMP/bis-run.json" \
             --expected-remote-head "$(cat "$RUNNER_TEMP/bis-source-before.sha")"
+      - name: Look up the runs of earlier receipts whose links are not yet admitted
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # A release superseded while waiting leaves its receipt preserved but
+          # unadmitted; BIS shows only four releases, so nothing else recovers it.
+          mkdir "$RUNNER_TEMP/bis-earlier-runs"
+          python -m scripts.admit_us_bis_scheduled_metadata --list-pending-runs \
+            --source-checkout "$RUNNER_TEMP/bis-source" \
+            --database "$GITHUB_WORKSPACE/pla_watch.db" > "$RUNNER_TEMP/bis-pending-runs"
+          while read -r id attempt; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/attempts/$attempt" \
+              > "$RUNNER_TEMP/bis-earlier-runs/$id.json" \
+              || { rm -f "$RUNNER_TEMP/bis-earlier-runs/$id.json"; echo "::warning::BIS run $id could not be looked up"; }
+          done < "$RUNNER_TEMP/bis-pending-runs"
       - name: Snapshot every unrelated SQLite table count before admission
         shell: bash
         run: |
@@ -124,6 +144,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Earlier receipts first, oldest first, each attested against its own run.
+          while read -r id attempt; do
+            test -s "$RUNNER_TEMP/bis-earlier-runs/$id.json" || continue
+            python -m scripts.admit_us_bis_scheduled_metadata \
+              --source-checkout "$RUNNER_TEMP/bis-source" \
+              --authenticated-run-json "$RUNNER_TEMP/bis-earlier-runs/$id.json" \
+              --expected-remote-head "$(cat "$RUNNER_TEMP/bis-source-before.sha")" \
+              --database "$GITHUB_WORKSPACE/pla_watch.db" \
+              --standing-official-url-date-issuer-approval \
+              || echo "::warning::BIS receipt of run $id held; other receipts continue"
+          done < "$RUNNER_TEMP/bis-pending-runs"
           python -m scripts.admit_us_bis_scheduled_metadata \
             --source-checkout "$RUNNER_TEMP/bis-source" \
             --authenticated-run-json "$RUNNER_TEMP/bis-run.json" \

@@ -649,8 +649,19 @@ def _us_metadata_admission(slug: str, *, admit_metadata=None) -> GovernedAdmissi
         logger.info("%s: governed admission — %d new official metadata records "
                     "from %d preserved observations at %s", slug, new,
                     receipt["observations"], receipt["source_commit_sha"][:12])
+        # One link whose URL or date no longer matches its admitted record is
+        # held alone: the record stands and every other link is admitted.
+        held = receipt["held_identities"]
+        detail = None
+        if held:
+            logger.warning("%s: held as admitted_source_identity_changed: %s",
+                           slug, ", ".join(held))
+            detail = "held: admitted_source_identity_changed (%d)" % len(held)
         if new:
-            return GovernedOutcome(collection_status.OK, new_documents=new)
+            return GovernedOutcome(collection_status.OK, new_documents=new,
+                                   error_detail=detail)
+        if held:
+            return GovernedOutcome(collection_status.OK_ALL_FILTERED, error_detail=detail)
         # The whole preserved history was re-examined and is already admitted.
         # The receipt counts observation files, not records, so no duplicate
         # figure is claimed for the row.
