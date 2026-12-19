@@ -213,8 +213,11 @@ batches, over-cap windows and changed releases are covered in
   days. If that many releases do not fit the ten listing pages a run may read,
   it keeps the days it read in full, as long as they cover the ordinary window.
   The ledger's `unlisted_days` and a warning name any day no run has listed.
-  Run the collector by hand with that `target_date`; this works while the day
-  is still within the publisher's newest 100 releases.
+  Run the collector by hand for them. A run reads its target date and the six
+  days before it, and all seven must lie within the publisher's newest 100
+  releases, so a target six days after the missing day reaches furthest back.
+  Limit: after about two weeks without a run (Kemhan) or three (JCG), a release
+  that the publisher listed days after its date can be missed without a warning.
 * **Warnings.** The collector prints `::warning::` lines with public URLs,
   field names and statuses only.
 * **Safe retry.** Re-dispatch the public workflow (no inputs) or the private
