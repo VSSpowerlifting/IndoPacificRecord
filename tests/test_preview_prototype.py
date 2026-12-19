@@ -54,6 +54,7 @@ PRODUCTION_OUT = REPO_ROOT / "output"
 #: general licence.
 OFFICIAL_NAMES_WITH_BRITISH_SPELLING = (
     "Singapore Ministry of Defence",
+    "Ministry of Defence, Singapore",
     "Ministry of National Defence",
     "National Defence Journal",
 )
@@ -157,6 +158,8 @@ def _authored_text(html: str, path: str = "", literals=None) -> str:
             record = index.get("machine_by_path", {}).get(machine_path)
             if record and record.get("summary"):
                 literals.append(record["summary"])
+                # Home quotes its first sentence, cut by the same function.
+                literals.append(gp.summary_lead(record["summary"]) or "")
             # A metadata-only citation and provenance panel preserve the
             # publisher's URL-derived identifier. Keep all adjacent prose.
             if record and record.get("metadata_only") and machine_path == path:
@@ -463,9 +466,10 @@ class TestNoFabricatedCoverage(PreviewCase):
 
     def test_non_collecting_desks_are_labelled_and_carry_no_record_count(self):
         """
-        Every public desk is rendered, including those collecting nothing.
-        Internal-only desks have no public route and must not appear here.
-        A non-collecting public desk may never show a record figure.
+        Every public desk is rendered. Internal-only desks have no public
+        route and must not appear here. A desk outside the corpus may never
+        show an archive-record figure; what it does publish is counted under
+        its own name (tests/test_desk_availability.py).
         """
         html = self.page("desks.html")
         # One block per desk section, so the status marker that precedes the
@@ -486,15 +490,8 @@ class TestNoFabricatedCoverage(PreviewCase):
                 self.assertNotRegex(
                     block, r"\b\d[\d,]*\s+(records|runs|articles)\b",
                     "%s must not show a public corpus count" % entry.name)
-                if entry.status == "shadow":
-                    # A shadow desk says it holds nothing in the public record
-                    # and shows no collection date at all.
-                    self.assertIn("<dt>Records</dt><dd>None in the public record", block)
-                    self.assertNotIn("Last collected", block)
-                    self.assertNotRegex(block, r"<time\b")
-                else:
-                    self.assertIn("Records</dt><dd>None collected", block)
-                self.assertIn(entry.status_label, block)
+                self.assertNotIn("<dt>Archive record", block)
+                self.assertNotIn("Live — collecting", block)
 
     def test_desk_directory_states_the_live_count_honestly(self):
         from bs4 import BeautifulSoup
@@ -505,20 +502,23 @@ class TestNoFabricatedCoverage(PreviewCase):
         # and count where a dated list puts the day.
         shown = soup.select('.home-newest .records-desks > .records-day')
         self.assertTrue(shown)
-        # Exactly the desks that hold public records, in directory order, each
-        # under its own name and its own stored count. A desk with nothing to
+        # Exactly the desks with published material, in directory order, each
+        # under its own name and with its own counts. A desk with nothing to
         # show is absent rather than listed with a zero.
-        held = [d for d in desks if d.record_count]
+        rows = json.loads(self.page('archive-research-index.json'))['records']
+        held = [d for d in desks if any(
+            d.slug in r['desks'] and r['record_type'] in (
+                'archive_record', 'preserved_original', 'machine_explanation',
+                'official_link') for r in rows)]
         self.assertEqual(
             [li.select_one('.desk-cell a')['href'] for li in shown],
             [d.route for d in held])
         for item, desk in zip(shown, held):
             name = item.select_one('.desk-cell')
             self.assertEqual(name.a.get_text(strip=True), desk.name)
-            self.assertEqual(
-                name.span.get_text(strip=True),
-                '{:,} {}'.format(desk.record_count,
-                                 'record' if desk.record_count == 1 else 'records'))
+            count = '{:,} archive record'.format(desk.record_count or 0)
+            (self.assertIn if desk.record_count else self.assertNotIn)(
+                count, name.span.get_text(strip=True))
             self.assertNotIn('None collected', item.get_text())
         # The concentration is disclosed where the desks are listed, and it is
         # measured here rather than taken on trust.
@@ -526,12 +526,12 @@ class TestNoFabricatedCoverage(PreviewCase):
         # which the eight-desk growth is meant to end.
         note = soup.select_one('.home-desks-note')
         corpus_total = len(gp.load_corpus(TRACKED_DB)['corpus'])
-        self.assertEqual(corpus_total, sum(d.record_count for d in held))
+        self.assertEqual(corpus_total, sum(d.record_count or 0 for d in held))
         majority = desks.get('china').record_count * 2 > corpus_total
-        clause = '; most of the records come from Chinese sources'
+        clause = '; most of the archive records come from Chinese sources'
         text = ' '.join(note.get_text().split())
-        self.assertIn('%d desks hold public records so far%s.'
-                      % (len(held), clause if majority else ''), text)
+        self.assertIn('%d of %d desks have published official material%s.'
+                      % (len(held), len(desks), clause if majority else ''), text)
         if not majority:
             self.assertNotIn(clause, text)
         self.assertEqual(note.a['href'], 'coverage.html')
@@ -543,14 +543,13 @@ class TestNoFabricatedCoverage(PreviewCase):
 
     def test_home_page_discloses_single_desk_coverage(self):
         """
-        The empty-desk disclosure lives on the desk directory, which is where a
-        reader goes to ask the question, and the qualification gate lives on the
-        desk it governs.
+        The counting rule lives on the desk directory, which is where a reader
+        goes to ask the question, and the qualification gate lives on the desk
+        it governs.
         """
         desks = self.page("desks.html")
-        self.assertIn("<dt>Records</dt><dd>None in the public record", desks)
-        self.assertIn("Only collecting desks show record totals. A desk in trial "
-                      "collection may hold originals privately",
+        self.assertIn("Every count is taken from the Archive as published. "
+                      "Originals held privately are left out",
                       " ".join(desks.split()))
         self.assertIn("Consecutive days required</dt><dd>30",
                       self.page("singapore.html"))
@@ -1485,8 +1484,10 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
         self.assertIn("Corpus records</dt><dd>Not admitted", japan)
         # The directory must carry the claim too, not defer all of it.
         desks = self.page("desks.html")
-        self.assertIn("Access blocked — not collecting", desks)
-        self.assertIn("Records</dt><dd>None collected", desks)
+        plate = desks.split('id="desk-japan"', 1)[1].split("</section>", 1)[0]
+        self.assertIn("Publishing official links and machine explanations", plate)
+        self.assertNotIn("Archive record", plate)
+        self.assertNotIn("Live — collecting", plate)
 
     def test_us_reference_desk_distinguishes_live_congressional_metadata_from_pacom_hold(self):
         """USCC metadata is collected; direct PACOM source access remains blocked."""
@@ -1494,8 +1495,11 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
         block = [b.split("</section>", 1)[0]
                  for b in directory.split('<section class="desk')[1:]
                  if "US Indo-Pacific Reference Desk" in b][0]
-        self.assertIn("Access blocked — not collecting", block)
-        self.assertIn("Records</dt><dd>None collected", block)
+        self.assertIn("Publishing official links and machine explanations", block)
+        self.assertIn("U.S. Pacific Command (pacom.mil): access refused by the publisher.", block)
+        self.assertRegex(block, r"Official links</dt><dd>[1-9]")
+        self.assertNotIn("Archive record", block)
+        self.assertNotIn("Access blocked", block)
         self.assertNotIn("Live — collecting", block)
         self.assertNotIn("desk--live", block)
 
@@ -1716,7 +1720,10 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
         by_id = {r['id']: r for r in gp.load_corpus(TRACKED_DB)['corpus']}
         listed = []
         for row in newest.select('.record-row'):
-            record = by_id[int(row.select_one('h3 a')['href'].split('/')[1].split('.')[0])]
+            route = re.fullmatch(r'record/(\d+)\.html', row.select_one('h3 a')['href'])
+            if not route:  # a machine explanation or licensed original leads
+                continue
+            record = by_id[int(route.group(1))]
             listed.append(record)
             # Since the parallel-text redesign no row repeats the disclosure.
             self.assertNotIn('Machine-translated title', row.get_text(), record['id'])
@@ -1756,7 +1763,8 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
         env = Environment(loader=FileSystemLoader(str(gp.TEMPLATES)), autoescape=True)
         macro = env.from_string(
             '{% from "_records.html" import desk_front %}{{ desk_front(front) }}')
-        desk = {'name': 'China Desk', 'route': 'china.html', 'record_count': 2}
+        desk = {'name': 'China Desk', 'route': 'china.html', 'availability': {
+            'components': [{'kind': 'archive_record', 'count': 2, 'label': 'archive records'}]}}
 
         def record(rid, english, original, lang):
             row = {'id': rid, 'title_english': english, 'title_original': original,
@@ -1790,11 +1798,16 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
     def test_home_as_published_records_match_focus_and_show_actual_state(self):
         from bs4 import BeautifulSoup
         soup = BeautifulSoup(self.page('index.html'), 'html.parser')
-        cards = soup.select('.home-newest .record-row')
-        recent = [
-            int(card.select_one('h3 a')['href'].split('/')[1].split('.')[0])
-            for card in cards
-        ]
+        # Rows led by an archive record. A desk whose newest readable item is
+        # a machine explanation or licensed original leads with that instead
+        # (tests/test_desk_availability.py).
+        cards = {}
+        for cell in soup.select('.home-newest .records-desks > .records-day'):
+            link = cell.select_one('.record-row h3 a')
+            route = link and re.fullmatch(r'record/(\d+)\.html', link['href'])
+            if route:
+                cards[cell.select_one('.desk-cell a')['href']] = (
+                    int(route.group(1)), cell.select_one('.record-row'))
         data = gp.load_corpus(TRACKED_DB)
         # Match the builder's citation-enriched discovery focus, not an
         # unenriched load_corpus() result. Brief source-trail membership is
@@ -1807,23 +1820,23 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
         for row in data["corpus"]:
             row["in_trails"] = trails.get(row["url"], [])
         focused = gp.build_focus(data["corpus"])["rows"]
-        # One row per desk holding public records, in directory order: the
-        # first row that desk's own page lists, which is the desk's first row
-        # of the discovery focus (Vietnam lists its QA-published rows).
+        # Each is the first row that desk's own page lists, which is the desk's
+        # first row of the discovery focus (Vietnam lists its QA-published rows).
         from core.viewmodel import PublicView
         held = [d for d in PublicView(TRACKED_DB).desk_directory() if d.record_count]
         vietnam = gp.vietnam_published_rows(data["corpus"])
-        expected = []
+        expected = {}
         for desk in held:
             if desk.slug == "vietnam" and vietnam:
-                expected.append(vietnam[0]["id"])
+                expected[desk.route] = vietnam[0]["id"]
             else:
-                expected.append(next(r["id"] for r in focused
-                                     if r.get("desk_id") == desk.slug))
-        self.assertEqual(len(recent), len(held))
-        self.assertEqual(recent, expected)
+                expected[desk.route] = next(r["id"] for r in focused
+                                            if r.get("desk_id") == desk.slug)
+        self.assertIn("china.html", cards)
+        self.assertEqual({route: rid for route, (rid, _card) in cards.items()},
+                         {route: expected[route] for route in cards})
         by_id = {r['id']: r for r in data['corpus']}
-        for card, rid in zip(cards, recent):
+        for rid, card in cards.values():
             badges = card.select('.state')
             self.assertEqual(len(badges), 1)
             self.assertIn('state--' + by_id[rid]['state'], badges[0].get('class', []))

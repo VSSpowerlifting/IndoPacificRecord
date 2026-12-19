@@ -79,7 +79,7 @@ class BISDeskBridge(unittest.TestCase):
         code=GENERATOR.read_text(encoding="utf-8")
         self.assertIn("from core.us_bis_authenticated_metadata import load_public_links as load_bis_live_links",code)
         self.assertIn("bis_links = (load_bis_live_links(db_path)",code)
-        self.assertIn('if desk.slug == "us-indopacific" else [])',code)
+        self.assertIn('if slug == "us-indopacific" else [])',code)
         self.assertIn("us_bis_authenticated_links=bis_links",code)
         self.assertNotIn("load_staged_links(db_path)",code)
         self.assertNotIn("shadow/us-bis-homepage",code)

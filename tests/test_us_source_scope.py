@@ -168,9 +168,12 @@ class TestThePacomFindingIsNotReinterpreted(unittest.TestCase):
     def test_the_readme_calls_dvids_a_different_host_not_a_workaround(self):
         self.assertIn("not a workaround", README_FLAT.lower())
 
-    def test_the_registry_entry_stays_access_blocked(self):
+    def test_the_registry_keeps_pacom_blocked_and_the_desk_out_of_the_corpus(self):
         desk = load_registry().get("us-indopacific")
-        self.assertEqual(desk.status, "access_blocked")
+        self.assertEqual({r["source"]: r["state"] for r in desk.source_restrictions},
+                         {"U.S. Pacific Command (pacom.mil)": "access_blocked",
+                          "DVIDS": "paused"})
+        self.assertEqual(desk.status, "shadow")
         self.assertFalse(desk.is_collecting)
         # The two enabled sources are the manual USCC/Treasury listing-metadata
         # registrations of runtime migration 4; neither is a PACOM or DVIDS

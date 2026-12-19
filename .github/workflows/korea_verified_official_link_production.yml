@@ -4,16 +4,9 @@ name: Korea — Verified Government Links to Production and Pages
 # date, issuer and republisher metadata ONLY. No original Korean titles, text,
 # HWPX/photo/media, AI summaries or auto-editorial assessments are published.
 on:
-  # Run once as soon as this production release is merged into main.
-  # Future MND additions arrive from the private archive via this established
-  # scheduled publisher; no original-body export or manual record PR.
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/korea_verified_official_link_production.yml
-      - site/preview/generate_preview.py
-      - site/preview/templates/desk.html
-      - desks/registry.json
+  # MND additions arrive from the private archive on this schedule; no
+  # original-body export or manual record PR. It commits to main and stops:
+  # publish_site.yml publishes the rows, and any renderer change.
   schedule:
     - cron: '37 20 * * *'
   workflow_dispatch:
@@ -34,7 +27,7 @@ permissions:
 # A simultaneous USCC/Treasury push replaces the pending Korea launch and
 # can cancel it before any job starts, even with cancel-in-progress: false.
 # Serialize only Korea runs here. Keep the existing exact-source/main-HEAD,
-# optimistic non-fast-forward push and Pages SHA guards to prevent lost writes
+# optimistic non-fast-forward push guard to prevent lost writes
 # when a different desk is updating the production DB at the same time.
 concurrency:
   group: korea-verified-official-link-production
@@ -253,101 +246,3 @@ jobs:
           git commit -m "Korea: admit verified official metadata and update page only"
           git push origin HEAD:main
           echo "changed=true" >> "$GITHUB_OUTPUT"
-      - name: Check out current Pages without uploading other files
-        uses: actions/checkout@v4
-        with:
-          ref: gh-pages
-          path: korea-existing-pages
-          fetch-depth: 0
-          persist-credentials: true
-      - name: Publish only Korea HTML to existing Pages branch
-        id: korea_pages
-        shell: bash
-        run: |
-          set -euo pipefail
-          sha256sum -c "$RUNNER_TEMP/korea-prod-page-sha"
-          # Always reconcile Pages, even if an earlier attempt committed the
-          # DB/page to main then failed BEFORE updating gh-pages. This is the
-          # essential retry/recovery guarantee for an unattended release.
-          git fetch origin main
-          test "$(git rev-parse origin/main)" = "$(git rev-parse HEAD)" || {
-            echo "::error::Main changed since this Korea page was rendered"
-            exit 1
-          }
-          while read -r route; do
-            git show "HEAD:output/$route" | cmp - "output/$route"
-          done < "$RUNNER_TEMP/korea-routes"
-          test -z "$(git ls-files --others -- output/korea-official-links.html output/korea-official-links)"
-          # Never publish a Korea page that links a Record not yet on Pages.
-          # Main has already advanced (it carries what the Daily renders); Pages
-          # keeps its last-good Korea pages and the Daily's full-site deploy
-          # publishes the Records and these pages together.
-          rc=0
-          python -m scripts.guard_korea_record_links_live --output output \
-            --pages-repo korea-existing-pages > "$RUNNER_TEMP/korea-record-guard.txt" || rc=$?
-          cat "$RUNNER_TEMP/korea-record-guard.txt"
-          if [ "$rc" -ne 0 ]; then
-            [ "$rc" -eq 3 ] || exit "$rc"
-            echo "::notice::$(head -n 1 "$RUNNER_TEMP/korea-record-guard.txt")"
-            cat "$RUNNER_TEMP/korea-record-guard.txt" >> "$GITHUB_STEP_SUMMARY"
-            echo "held=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "held=false" >> "$GITHUB_OUTPUT"
-          cd korea-existing-pages
-          test -z "$(git status --porcelain --untracked-files=all)"
-          pages_old="$(git rev-parse HEAD)"
-          cp ../output/korea.html korea.html
-          cmp ../output/korea.html korea.html
-          rm -rf korea-official-links.html korea-official-links
-          if [ -e ../output/korea-official-links.html ]; then
-            cp ../output/korea-official-links.html korea-official-links.html
-            cp -R ../output/korea-official-links korea-official-links
-          fi
-          while read -r route; do cmp "../output/$route" "$route"; done < "$RUNNER_TEMP/korea-routes"
-          git add -- korea.html
-          for path in korea-official-links.html korea-official-links; do
-            if [ -e "$path" ] || [ -n "$(git ls-files -- "$path")" ]; then
-              git add -A -- "$path"
-            fi
-          done
-          staged="$(git diff --cached --name-only)"
-          if [ -n "$staged" ] && echo "$staged" | grep -vE '^(korea\.html|korea-official-links\.html|korea-official-links/[0-9]{4}-[0-9]{2}\.html)$'; then
-            echo "::error::Unexpected staged Pages file; full-site publish prohibited"
-            exit 1
-          fi
-          if [ -n "$staged" ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -m "Korea: publish newly verified MND outbound links only"
-          fi
-          git fetch origin gh-pages
-          test "$(git rev-parse origin/gh-pages)" = "$pages_old" || {
-            echo "::error::Pages moved; never overwrite a concurrent release"
-            exit 1
-          }
-          if [ -n "$staged" ]; then
-            git push origin HEAD:gh-pages
-          fi
-          test -z "$(git status --porcelain --untracked-files=all)"
-          cd ..
-          # Deployed checkout: desk page, hub and exact month inventory are
-          # byte-identical to committed output and carry every listed row.
-          python -m scripts.verify_korea_official_link_index --db pla_watch.db \
-            --site-dir output --deployed-dir korea-existing-pages
-      - name: Independent fixed-origin HTTPS readback of desk and full index
-        if: steps.korea_pages.outputs.held != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Pages builds take 22-71 s; bounded wait (24 x 10 s), then fail.
-          for attempt in $(seq 1 24); do
-            if python -m scripts.verify_korea_official_link_index --db pla_watch.db \
-              --site-dir output --https; then exit 0; fi
-            sleep 10
-          done
-          exit 1
-
-# Original bytes remain in their independently preserved source branch and
-# owner-controlled custody. No source artifact upload, bulk site push,
-# China/Briefs re-render publish, production text, AI request or editor email.
