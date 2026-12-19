@@ -2187,13 +2187,22 @@ class CorpusCase(unittest.TestCase):
         self.assertEqual(labels, {"Analyzed", "Not selected for analysis",
                                   "Awaiting screening", "Analysis incomplete"}
                          | {r["korea_english_status"] for r in self.corpus
-                            if r.get("korea_english_state")})
+                            if r.get("korea_english_state")}
+                         | {r["state_label"] for r in self.corpus
+                            if r["state"] in ("no_text", "stopped")})
 
     def test_state_derivation_matches_the_stored_columns(self):
         for rec in self.corpus:
             if rec.get("korea_english_state"):
                 # Its own ledger says what happened; the columns cannot.
                 expected = "english_" + rec["korea_english_state"]
+            elif (rec["passed_relevance"] != 0 and rec["analyzed_at"] is None
+                  and rec["text_original"] is not None
+                  and not rec["text_original"].strip()):
+                expected = "no_text"
+            elif (rec["passed_relevance"] != 0 and rec["analyzed_at"] is None
+                  and rec["processing_state"] in ("paused", "terminal")):
+                expected = "stopped"
             elif rec["passed_relevance"] is None:
                 expected = "awaiting_screening"
             elif rec["passed_relevance"] == 0:
@@ -5666,6 +5675,8 @@ class TestCorpusGuide(PreviewCase):
                                        if r["state"] == "analysis_incomplete"),
             "not_selected": sum(1 for r in corpus
                                 if r["state"] == "not_selected"),
+            "no_text": sum(1 for r in corpus if r["state"] == "no_text"),
+            "stopped": sum(1 for r in corpus if r["state"] == "stopped"),
             "english_unfinished": sum(1 for r in corpus if r.get("korea_english_state")),
             "max_id": max(r["id"] for r in corpus),
             "outlets": len({r["source_name"] for r in corpus}),
@@ -5676,6 +5687,7 @@ class TestCorpusGuide(PreviewCase):
         self.assertEqual(self.stats["backlog"],
                          expected["awaiting_screening"]
                          + expected["analysis_incomplete"]
+                         + expected["no_text"] + expected["stopped"]
                          + expected["english_unfinished"])
         self.assertEqual(
             self.stats["prompt_version_missing"],
@@ -5685,6 +5697,7 @@ class TestCorpusGuide(PreviewCase):
         self.assertEqual(
             expected["analyzed"] + expected["not_selected"]
             + expected["awaiting_screening"] + expected["analysis_incomplete"]
+            + expected["no_text"] + expected["stopped"]
             + expected["english_unfinished"],
             self.snapshot["expected_records"])
 

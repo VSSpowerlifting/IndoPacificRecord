@@ -236,6 +236,7 @@ MAINTAINER = {
 #: carries an internal phrase ("adapter is a documented stub") that is
 #: repository language, not reader language.
 STATUS_RUN_NOTE = {
+    "ok_all_filtered": "Collected fine; nothing met the topic filter.",
     "not_implemented": "Configured, but no working collector exists.",
 }
 
@@ -266,8 +267,10 @@ STATUS_PROSE = {
     "ok_all_duplicates": ("Nothing new",
                           "Reached the listing; everything it offered was "
                           "already in the archive. This is healthy."),
-    "ok_all_filtered": ("Nothing relevant",
-                        "Collected fine; nothing met the topic filter."),
+    "ok_all_filtered": ("Nothing added",
+                        "Collection worked, but nothing new was added. Either "
+                        "nothing met the topic filter, or IPR's checks held "
+                        "what arrived. The note beside the result says which."),
     "not_implemented": ("Not implemented",
                         "Configured, but no working collector exists yet. It "
                         "contributes nothing by design — and is reported every "
@@ -340,8 +343,8 @@ GOVERNED_PROSE = {
         "was already here. Releases it holds but has not passed on are not "
         "counted here.",
     "ok_all_filtered":
-        "This source has its own collector. Nothing it passed to this run met "
-        "the topic filter.",
+        "This source has its own collector. Nothing new from it was added by "
+        "this run.",
     "fetch_failure":
         "This source has its own collector, and this run could not confirm a "
         "complete result from it.",
@@ -387,6 +390,70 @@ _RECORDED_CAUSES = (
 _COLLECTED_FOR = re.compile(r"collection [a-z_]+ (?:\(result [a-z_]+\) )?"
                             r"\(run [^)]*, target %s\)" % _DAY)
 _SIGNED_HELD = re.compile(r"(?:\A|; )signed_held: (\d+)(?=;|\Z)")
+#: What the separate official-link step recorded; it says nothing about the
+#: source's other results, so it is read apart from them.
+_LINK_STEP = re.compile(r"(?:\A|; )official_links: ([^;]*)")
+_LINKS_HELD = re.compile(r"(\d+) held \(")
+_LINKS_COUNTED = re.compile(r"\d+ (?:new\Z|new, |held \()")
+#: Codes for items this run's own checks refused, and for an empty topic filter.
+_CHECKS_HELD = re.compile(r"(?:\A|; |: )held: ([^;]+)")
+_OFF_TOPIC = re.compile(r"collection_all_filtered|\d+ first seen outside the subject index")
+_BRIDGE_HELD = re.compile(r"(\d+) held_[a-z]+")
+_NOT_A_FAULT = re.compile(r"(?:[a-z_]+: )?(?:signed_held: |held: |private bridge: "
+                          r"|\d+ first seen outside)")
+
+
+def _counted(n, one, many) -> str:
+    return (one if n == 1 else many).format(n)
+
+
+def _governed_reading(status, detail, label, note) -> tuple:
+    """(label, note) for a source with its own collector."""
+    link = _LINK_STEP.search(detail)
+    records = _LINK_STEP.sub("", detail).removeprefix("; ")
+    links_failed = link and not _LINKS_COUNTED.match(link.group(1))
+    codes = {code for found in _CHECKS_HELD.findall(records) for code in found.split(", ")}
+    held = bool(codes - {"collection_all_filtered"})
+    off_topic = _OFF_TOPIC.search(records)
+    note = GOVERNED_PROSE.get(status, note)
+    if status == "ok_no_publications":
+        label = STATUS_PROSE["ok_all_duplicates"][0]
+    for pattern, cause_label, sentence in _RECORDED_CAUSES:
+        cause = pattern.search(records)
+        if cause:
+            label = cause_label
+            note = sentence.format(*(reader_date(d) for d in cause.groups()))
+            break
+    else:
+        target = _COLLECTED_FOR.search(records)
+        if target:
+            note += " Recorded for the collection of %s." % reader_date(target.group(1))
+        elif links_failed and all(map(_NOT_A_FAULT.match, filter(None, records.split("; ")))):
+            # Only the link step failed. Nothing is said against the rest.
+            label, note = "Links not updated", "This source has its own collector."
+    notes = [note]
+    if off_topic:
+        notes.append("Its collector found nothing new that met the topic filter.")
+    if held:
+        notes.append("IPR's checks held some of what arrived.")
+    bridge = sum(map(int, _BRIDGE_HELD.findall(records)))
+    if bridge:
+        notes.append(_counted(bridge, "{} release it processed is held back.",
+                              "{} releases it processed are held back."))
+    if links_failed:
+        notes.append("Its official links were not updated by this run, so newer "
+                     "links may be missing here.")
+    elif link:
+        links_held = sum(map(int, _LINKS_HELD.findall(link.group(1))))
+        held = held or bool(links_held)
+        if links_held:
+            notes.append(_counted(
+                links_held, "{} official link did not pass this run's checks and was not added.",
+                "{} official links did not pass this run's checks and were not added."))
+    if status == "ok_all_filtered":
+        label = ("Held by checks" if held else
+                 "Nothing relevant" if off_topic else label)
+    return label, " ".join(notes)
 
 
 def run_reading(status, error_detail, governed) -> dict:
@@ -404,17 +471,7 @@ def run_reading(status, error_detail, governed) -> dict:
         failed = status in collection_status.FAILURE_STATUSES
         note = detail if failed and detail else note
     else:
-        note = GOVERNED_PROSE.get(status, note)
-        for pattern, cause_label, sentence in _RECORDED_CAUSES:
-            cause = pattern.search(detail)
-            if cause:
-                label = cause_label
-                note = sentence.format(*(reader_date(d) for d in cause.groups()))
-                break
-        else:
-            target = _COLLECTED_FOR.search(detail)
-            if target:
-                note += " Recorded for the collection of %s." % reader_date(target.group(1))
+        label, note = _governed_reading(status, detail, label, note)
     return {"label": label, "note": note, "held": int(held.group(1)) if held else 0}
 
 
@@ -496,7 +553,8 @@ DECLARED_SNAPSHOT = {
 }
 
 #: The reader-facing processing states (DECISION_LOG 2026-08-16 §2): four
-#: derived from the stored columns, then one per state of the Korean English
+#: derived from the stored columns, two for an unfinished record that will not
+#: be analyzed as it stands, then one per state of the Korean English
 #: ledger. A released Korean original whose English has not passed IPR's checks
 #: is in its ledger state and no other, so every page gives it one label.
 #: Mutually exclusive and exhaustive over `articles`, in reader-facing order.
@@ -523,6 +581,14 @@ PROCESSING_STATES = [
      "definition": "Passed relevance screening, but analysis did not "
                    "complete. The original record remains stored; no "
                    "completed analysis is claimed."},
+    # Listed only while a record is in them (`corpus_state_counts`).
+    {"code": "no_text", "label": "Text not captured", "model_flagged": False,
+     "definition": "Stored without readable source text, so it has not been "
+                   "analyzed. The title, date and link are kept."},
+    {"code": "stopped", "label": "Processing stopped", "model_flagged": False,
+     "definition": "Automatic processing has stopped for this record without "
+                   "a completed result. The original record remains stored; "
+                   "no screening result or completed analysis is claimed."},
 ] + [
     {"code": "english_" + code, "label": label, "model_flagged": False,
      "definition": ENGLISH_STATUS_DEFINITIONS[code]}
@@ -540,6 +606,22 @@ STATE_CASE_SQL = (
     "     WHEN a.analyzed_at IS NOT NULL       THEN 'analyzed' "
     "     ELSE 'analysis_incomplete' END"
 )
+
+
+def unfinished_state(rec) -> str:
+    """The state of a corpus row once its source's text hold has applied.
+
+    A row with no captured text, or one that processing has given up on, is not
+    waiting for a machine. Text IPR withholds is None, not blank, and is not
+    called uncaptured.
+    """
+    if rec["state"] not in ("awaiting_screening", "analysis_incomplete"):
+        return rec["state"]
+    if rec["text_original"] is not None and not rec["text_original"].strip():
+        return "no_text"
+    if rec["processing_state"] in ("paused", "terminal"):
+        return "stopped"
+    return rec["state"]
 
 
 class SnapshotMismatch(SystemExit):
@@ -750,7 +832,7 @@ def load_corpus(db_path: Path) -> dict:
             "       a.published_date, a.summary_english, a.analyzed_at, "
             "       a.model_id, a.prompt_version, a.is_significant, "
             "       a.content_hash, a.scraped_at, a.scrape_run_id, "
-            "       a.text_original, a.passed_relevance, "
+            "       a.text_original, a.passed_relevance, a.processing_state, "
             "       s.slug AS source_slug, s.display_name AS source_name, "
             "       s.language_tag, s.institution_id, s.desk_id AS desk_id, "
             "       i.display_name AS institution, "
@@ -828,6 +910,7 @@ def load_corpus(db_path: Path) -> dict:
                 rec["state"] = "english_" + korea_english_held[rec["id"]]
 
     for rec in corpus:
+        rec["state"] = unfinished_state(rec)
         rec["state_label"] = STATE_LABELS[rec["state"]]
         if rec["id"] in korea_english_held:
             rec["korea_english_state"] = korea_english_held[rec["id"]]
@@ -879,13 +962,13 @@ def corpus_state_counts(corpus: list) -> list:
 
     The four general states are reported even at zero, so none silently
     vanishes from the vocabulary because this snapshot happens not to contain
-    one. A Korean English state is listed only while a record is in it.
+    one. Every other state is listed only while a record is in it.
     """
     seen = Counter(r["state"] for r in corpus)
     return [{"code": s["code"], "label": s["label"],
              "definition": s["definition"], "count": seen.get(s["code"], 0)}
             for s in PROCESSING_STATES
-            if seen.get(s["code"]) or not s["code"].startswith("english_")]
+            if seen.get(s["code"]) or s in PROCESSING_STATES[:4]]
 
 
 def processing_state_bars(states: list, total: int) -> list:
@@ -1707,6 +1790,7 @@ def desk_official_rows(slug, db_path, machine_records, corpus):
         "daily_metadata_records": daily_metadata_records,
         "vietnam_records": vietnam_records,
         "vietnam_explained": vietnam_explained,
+        "vietnam_references": vietnam_references,
         "regional_official_links": regional_official_links,
     }, groups
 
@@ -2112,12 +2196,14 @@ def collection_gaps(run_days, min_gap=2):
     return gaps
 
 
-def held_back_rows(readings, corpus) -> list:
-    """How many releases IPR holds back, by source. Numbers only.
+def held_back_rows(readings, corpus, links_only=()) -> list:
+    """How many releases are held back or stuck, by source. Numbers only.
 
     A signer's count covers releases with no machine explanation published; the
     public data does not carry the reason. Korea's come from its own ledger,
     where the Korean original is published and only the English is held.
+    `links_only` is {slug: n} for a source whose collector reports no number:
+    its releases published as a link with no explanation.
     """
     rows = [{"slug": slug, "count": reading["held"], "kind": "release"}
             for slug, reading in readings.items() if reading["held"]]
@@ -2129,6 +2215,15 @@ def held_back_rows(readings, corpus) -> list:
                  "states": [(label, states[label]) for label in ENGLISH_STATUS_LABELS.values()
                             if states[label]]}
                 for slug, states in english.items())
+    stuck = {}
+    for rec in corpus:
+        if rec["state"] in ("no_text", "stopped"):
+            stuck.setdefault(rec["source_slug"], Counter())[rec["state"]] += 1
+    rows.extend({"slug": slug, "count": sum(states.values()), "kind": "stuck",
+                 "no_text": states["no_text"], "stopped": states["stopped"]}
+                for slug, states in stuck.items())
+    rows.extend({"slug": slug, "count": n, "kind": "link"}
+                for slug, n in dict(links_only).items() if n)
     return sorted(rows, key=lambda row: (-row["count"], row["slug"]))
 
 
@@ -2401,12 +2496,15 @@ def corpus_guide_stats(corpus: list, run_days: list) -> dict:
         "max_id": max((r["id"] for r in corpus), default=0),
         "awaiting_screening": states.get("awaiting_screening", 0),
         "analysis_incomplete": states.get("analysis_incomplete", 0),
+        "no_text": states.get("no_text", 0),
+        "stopped": states.get("stopped", 0),
         "not_selected": states.get("not_selected", 0),
         "analyzed": len(analyzed),
         # Records that have not completed analysis and are not settled as
-        # out of scope — the backlog, stated as its two parts as well.
+        # out of scope — the backlog, stated as its parts as well.
         "backlog": (states.get("awaiting_screening", 0)
                     + states.get("analysis_incomplete", 0)
+                    + states.get("no_text", 0) + states.get("stopped", 0)
                     + english_unfinished),
         "english_unfinished": english_unfinished,
         # Three machine-output fields, each measured on its own. They are not
@@ -2553,7 +2651,8 @@ def changelog_entries(stats: dict) -> list:
              "{backlog} records have not completed analysis and are not "
              "settled as out of scope: {awaiting_screening} are awaiting "
              "screening, {analysis_incomplete} passed screening without a "
-             "completed analysis, and {english_unfinished} are Korean releases "
+             "completed analysis, {no_text} have no captured text, processing "
+             "has stopped for {stopped}, and {english_unfinished} are Korean releases "
              "with no English that has passed IPR's checks.".format(**stats)),
             ("Most records carry no English rendering", english),
             ("Some captures stored no source text",
@@ -2670,6 +2769,12 @@ CITATION_PROCESSING_NOTES = {
     "analysis_incomplete":
         "This record passed relevance screening, but analysis did not "
         "complete. No completed analysis is claimed for it.",
+    "no_text":
+        "No readable source text was captured for this record, so it has not "
+        "been analyzed.",
+    "stopped":
+        "Automatic processing has stopped for this record without a completed "
+        "result. No completed analysis is claimed for it.",
     **{"english_" + code: "%s. %s" % (label, ENGLISH_WITHHELD_NOTE)
        for code, label in ENGLISH_STATUS_LABELS.items()},
 }
@@ -3584,7 +3689,9 @@ def build(out_dir: Path, title: str, db_path: Path,
         # visual QA caught it; nothing in the template layer could have.
         "run_results": coverage_view.results,
         "run_readings": run_readings,
-        "held_back": held_back_rows(run_readings, data["corpus"]),
+        "held_back": held_back_rows(run_readings, data["corpus"], {
+            "vn_mps_foreign_affairs_vi": len(desk_rows["vietnam"]["vietnam_references"])}
+            if "vietnam" in desk_rows else {}),
         # Every published Archive item, for the line that says the first list
         # is narrower.
         "archive_total": len(research_index["records"]),

@@ -93,6 +93,102 @@ class RunReading(unittest.TestCase):
                 self.assertTrue(note.strip())
                 self.assertNotRegex(note, r"_|\brun \d|\d{6,}|vietnam_|OperationalError")
 
+    OWN = "This source has its own collector"
+
+    #: Stored status and detail, then the exact label and note a reader gets.
+    #: Written out so the test does not repeat the code it checks.
+    STORED = (
+        ("ok", None, "Collected",
+         OWN + ", which passed new items to this run."),
+        ("ok_no_publications",
+         "private bridge: 66 settled, 11 duplicate, 3 published not delivered "
+         "(owner-withheld or deferred)", "Nothing new",
+         OWN + ", which passed nothing new to this run. Releases it holds but "
+         "has not passed on are not counted here."),
+        ("ok_no_publications",
+         "vietnam_daily_handoff: private bridge: 2 held_review, 35 settled", "Nothing new",
+         OWN + ", which passed nothing new to this run. Releases it holds but "
+         "has not passed on are not counted here. 2 releases it processed are held back."),
+        # Held by this run's checks: not a topic judgment.
+        ("ok_all_filtered", "held: daily_source_stale", "Held by checks",
+         OWN + ". Nothing new from it was added by this run. IPR's checks held "
+         "some of what arrived."),
+        ("ok_all_filtered", "vpcp_bibliographic_metadata: held: 1_records_held; "
+         "vietnam_daily_handoff: private bridge: 1 held_review, 35 settled, 1 duplicate",
+         "Held by checks",
+         OWN + ". Nothing new from it was added by this run. IPR's checks held "
+         "some of what arrived. 1 release it processed is held back."),
+        # The topic filter, in both stored forms.
+        ("ok_all_filtered", "vietnam_daily_handoff: held: collection_all_filtered; "
+         "private bridge: 42 settled, 1 duplicate", "Nothing relevant",
+         OWN + ". Nothing new from it was added by this run. Its collector found "
+         "nothing new that met the topic filter."),
+        ("ok_all_filtered", "vpcp_bibliographic_metadata: 3 first seen outside the subject index",
+         "Nothing relevant",
+         OWN + ". Nothing new from it was added by this run. Its collector found "
+         "nothing new that met the topic filter."),
+        # The separate official-link step.
+        ("ok_all_filtered", "official_links: 1 held (source_version_changed)", "Held by checks",
+         OWN + ". Nothing new from it was added by this run. 1 official link did "
+         "not pass this run's checks and was not added."),
+        ("ok", "private bridge: 66 settled; official_links: 20 new, 1 held (a), 1 held (b)",
+         "Collected",
+         OWN + ", which passed new items to this run. 2 official links did not "
+         "pass this run's checks and were not added."),
+        ("ok", "official_links: 22 new", "Collected",
+         OWN + ", which passed new items to this run."),
+        ("fetch_failure", "official_links: no signed envelope delivered this run",
+         "Links not updated",
+         OWN + ". Its official links were not updated by this run, so newer links "
+         "may be missing here."),
+        ("adapter_error", "signed_held: 4; official_links: link_admission_interrupted",
+         "Links not updated",
+         OWN + ". Its official links were not updated by this run, so newer links "
+         "may be missing here."),
+        # A link failure never hides what went wrong with the rest.
+        ("fetch_failure", "no signed envelope delivered this run; "
+         "official_links: no signed envelope delivered this run", "Nothing delivered",
+         "Nothing was delivered to this run for this source. That says nothing "
+         "about what the publisher released. Its official links were not updated "
+         "by this run, so newer links may be missing here."),
+        ("fetch_failure", "evidence_page_changed; official_links: refused_envelope",
+         "Could not retrieve documents",
+         OWN + ", and this run could not confirm a complete result from it. Its "
+         "official links were not updated by this run, so newer links may be "
+         "missing here."),
+        ("fetch_failure", "collection fetch_failure (run 1-1, target 2026-12-08); "
+         "official_links: 2 new", "Could not retrieve documents",
+         OWN + ", and this run could not confirm a complete result from it. "
+         "Recorded for the collection of 8 December 2026."),
+    )
+
+    def test_each_stored_form_has_its_own_words(self):
+        for status, detail, label, note in self.STORED:
+            with self.subTest(status=status, detail=detail):
+                reading = gp.run_reading(status, detail, governed=True)
+                self.assertEqual((reading["label"], reading["note"]), (label, note))
+
+    def test_a_directly_collected_source_keeps_the_topic_filter_wording(self):
+        self.assertEqual(gp.run_reading("ok_all_filtered", None, governed=False), {
+            "label": "Nothing added",
+            "note": "Collected fine; nothing met the topic filter.", "held": 0})
+
+    def test_the_run_the_site_describes_now(self):
+        """Run 239 as stored, worded for its readers."""
+        own = self.OWN
+        repeated = own + (". Everything it passed to this run was already here. Releases "
+                          "it holds but has not passed on are not counted here.")
+        for status, detail, label, note, held in (
+                ("ok_all_duplicates", "signed_held: 26", "Nothing new", repeated, 26),
+                ("ok_all_duplicates", "signed_held: 4", "Nothing new", repeated, 4),
+                ("fetch_failure", self.STALE, "Collection not current",
+                 "This source's own collector last completed a healthy collection for "
+                 "9 December 2026. One was expected for 17 December 2026. Anything "
+                 "published since may be missing here.", 1)):
+            with self.subTest(detail=detail):
+                self.assertEqual(gp.run_reading(status, detail, governed=True),
+                                 {"label": label, "note": note, "held": held})
+
     def test_held_counts_are_read_only_from_the_closed_form(self):
         for detail, count in ((None, 0), ("signed_held: 7", 7),
                               ("collection fetch_failure (run 1-1, target 2026-12-08); "
@@ -129,6 +225,33 @@ class StateVocabulary(unittest.TestCase):
         offered = {s["code"] for s in gp.corpus_state_counts([{"state": "analyzed"}])}
         self.assertEqual(offered, {"analyzed", "not_selected", "awaiting_screening",
                                    "analysis_incomplete"})
+
+
+    def test_a_record_no_machine_is_waiting_for_is_not_called_waiting(self):
+        for state, text, processing, expected in (
+                ("awaiting_screening", "text", "paused", "Processing stopped"),
+                ("awaiting_screening", "text", "terminal", "Processing stopped"),
+                ("analysis_incomplete", "text", "paused", "Processing stopped"),
+                ("awaiting_screening", " \n", None, "Text not captured"),
+                ("awaiting_screening", "", "retriable", "Text not captured"),
+                # Text IPR withholds is None. It was captured.
+                ("awaiting_screening", None, None, "Awaiting screening"),
+                ("awaiting_screening", "text", "retriable", "Awaiting screening"),
+                ("not_selected", "", "paused", "Not selected for analysis"),
+                ("analyzed", "text", "paused", "Analyzed")):
+            with self.subTest(state=state, text=text, processing=processing):
+                self.assertEqual(gp.STATE_LABELS[gp.unfinished_state(
+                    {"state": state, "text_original": text,
+                     "processing_state": processing})], expected)
+
+    def test_held_back_rows_count_stuck_records_and_unexplained_links(self):
+        corpus = [{"state": s, "source_slug": "a"} for s in
+                  ("no_text", "no_text", "stopped", "analyzed", "awaiting_screening")]
+        self.assertEqual(gp.held_back_rows(
+            {"b": {"held": 7}, "c": {"held": 0}}, corpus, {"d": 22, "e": 0}), [
+                {"slug": "d", "count": 22, "kind": "link"},
+                {"slug": "b", "count": 7, "kind": "release"},
+                {"slug": "a", "count": 3, "kind": "stuck", "no_text": 2, "stopped": 1}])
 
 
 class RenderedTruth(DeskCase):
@@ -174,6 +297,8 @@ class RenderedTruth(DeskCase):
             with self.subTest(record=rec["id"]):
                 self.assertNotIn("not currently collecting", page)
                 self.assertNotIn("on this site at present", page)
+                # A dated fact only: the site cannot vouch for what runs today.
+                self.assertNotIn("collection continues", page)
                 # The hold itself is unchanged: this record's text stays withheld.
                 self.assertIn("title and text", page)
                 self.assertIn("are not published", page)
@@ -284,6 +409,19 @@ class RenderedTruth(DeskCase):
             self.assertEqual(stated[label], n)
         self.assertNotIn("Awaiting screening</", self.page("korea.html"))
 
+    def test_a_stopped_or_textless_record_is_not_called_waiting(self):
+        stuck = [r for r in self.data["corpus"] if r["state"] in ("no_text", "stopped")]
+        self.assertTrue(stuck)
+        labels = [s["label"] for s in self.index["states"]]
+        compact = {row[0]: labels[row[3]] for row in self.index["records"]}
+        for rec in stuck:
+            label = {"no_text": "Text not captured", "stopped": "Processing stopped"}[rec["state"]]
+            page = self.page("record/%d.html" % rec["id"])
+            with self.subTest(record=rec["id"]):
+                self.assertEqual(compact[rec["id"]], label)
+                self.assertIn('<p class="record-state">%s</p>' % label, page)
+                self.assertNotIn("Awaiting screening", page)
+
     # f ------------------------------------------------------------------
     def test_the_result_table_states_no_stale_count_of_itself(self):
         self.assertNotIn("seventeen", self.page("coverage.html"))
@@ -295,6 +433,7 @@ class RenderedTruth(DeskCase):
                 for tr in soup.select("tr[id^=run-source-]")}
 
     def test_each_source_row_and_page_give_the_recorded_cause(self):
+        """The page carries run_reading's words, whose text STORED pins above."""
         results = {r["source_slug"]: r for r in self.data["run_results"]}
         methods = {s.slug: s.access_method for s in PublicView(TRACKED_DB).source_directory()}
         for slug, row in self.coverage_rows().items():
@@ -338,19 +477,39 @@ class RenderedTruth(DeskCase):
     # h ------------------------------------------------------------------
     def test_held_releases_are_counted_by_source_and_never_named(self):
         section = self.page("coverage.html").split('id="held-back"', 1)[1].split("</section>")[0]
-        stated = {slug: int(n) for slug, n in
-                  re.findall(r'data-held-source="([^"]+)" data-held-count="(\d+)"', section)}
+        stated = {(slug, kind): int(n) for slug, kind, n in re.findall(
+            r'data-held-source="([^"]+)" data-held-kind="([^"]+)" data-held-count="(\d+)"',
+            section)}
         expected = {}
         for r in self.data["run_results"]:
             found = re.search(r"signed_held: (\d+)", r["error_detail"] or "")
             if found:
-                expected[r["source_slug"]] = int(found.group(1))
+                expected[r["source_slug"], "release"] = int(found.group(1))
         korea = [r for r in self.data["corpus"] if r.get("korea_english_state")]
         if korea:
-            expected["kr_policy_mnd_releases"] = len(korea)
+            expected["kr_policy_mnd_releases", "english"] = len(korea)
+        # Counted from the stored columns, not from the page's own labels.
+        import sqlite3
+        con = sqlite3.connect("file:%s?mode=ro&immutable=1" % TRACKED_DB, uri=True)
+        for slug, n in con.execute(
+                "SELECT s.slug, COUNT(*) FROM articles a JOIN sources s ON s.id=a.source_id "
+                "WHERE s.desk_id='china' AND a.analyzed_at IS NULL "
+                "AND COALESCE(a.passed_relevance, 1)=1 AND a.text_original IS NOT NULL "
+                "AND (TRIM(a.text_original, ' ' || char(9, 10, 13))='' "
+                "     OR a.processing_state IN ('paused', 'terminal')) GROUP BY 1"):
+            expected[slug, "stuck"] = n
+        links = con.execute(
+            "SELECT COUNT(*) FROM regional_official_source_links l WHERE "
+            "source_family='vn_mps_foreign_affairs_vi' AND NOT EXISTS (SELECT 1 FROM articles a "
+            "WHERE a.url=l.canonical_official_url AND a.analyzed_at IS NOT NULL)").fetchone()[0]
+        con.close()
+        if links:
+            expected["vn_mps_foreign_affairs_vi", "link"] = links
         self.assertEqual(stated, expected)
         words = text_of(section)
+        self.assertIn("as last reported by each source's collector", words)
         self.assertIn("how many are held, not why", words)
+        self.assertIn("This list is incomplete.", words)
         self.assertNotRegex(section, r"https?://|record/")
 
 

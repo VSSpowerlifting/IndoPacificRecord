@@ -183,7 +183,7 @@ different claims about what is known.</p>
     {% for state in state_counts %}
     <tr>
       <th scope="row">{{ state.label }}</th>
-      <td class="c-count">{{ state.count | count }}<span class="c-unit"> records</span></td>
+      <td class="c-count">{{ state.count | count }}<span class="c-unit"> {{ "record" if state.count == 1 else "records" }}</span></td>
       <td class="c-definition">{{ state.definition }}</td>
     </tr>
     {% endfor %}

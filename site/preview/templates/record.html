@@ -320,8 +320,8 @@
       {% set newer_dates = [newer.official_link.date if newer.official_link, newer.machine_explanation.date if newer.machine_explanation] | select | list %}
       <p>This is the historical processing status of an older record. The release's original
       title and text, and IPR's translation, summary and model reasoning for this record, are not published.</p>
-      {% if newer_dates %}<p>MINDEF collection continues separately. Newer releases are published as official
-      links, some with a machine explanation, most recently one dated {{ newer_dates | max | reader_date }}.
+      {% if newer_dates %}<p>Newer releases are published as official links, some with a
+      machine explanation, most recently one dated {{ newer_dates | max | reader_date }}.
       The <a href="../{{ record_desk.route }}">{{ record_desk.name }}</a> lists them.</p>{% endif %}
       {% else %}<p>{{ state_definition }}</p>{% endif %}
       {# "Model-flagged" appears only when the flag is actually true. Both

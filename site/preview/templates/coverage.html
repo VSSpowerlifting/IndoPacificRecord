@@ -205,19 +205,21 @@ apart.</p>
 <h2 id="held-back">What is held back</h2>
 <div class="doc-body">
 {% if held_back %}
-<p>Some releases have been collected but are held back, either by IPR's own checks or by processing
-that did not finish. The counts below are as of the latest collection. For Korean records the public data gives
-the state of each. For other sources it says how many are held, not why.</p>
+<p>Some releases have been collected but are held back, by IPR's own checks or because processing did
+not finish. Some numbers are counted from this site's own data. The others are as last reported by each
+source's collector, which says how many are held, not why.</p>
 <dl class="terms">
 {% for row in held_back %}
-  <div data-held-source="{{ row.slug }}" data-held-count="{{ row.count }}"><dt><a href="source/{{ row.slug }}.html">{{ names.get(row.slug, row.slug) }}</a></dt>
-  <dd>{% if row.kind == 'english' %}{{ row.count }} {{ 'record' if row.count == 1 else 'records' }} with the Korean original published and no English: {% for label, n in row.states %}{{ n }} {{ label }}{{ ', ' if not loop.last }}{% endfor %}.{% else %}{{ row.count }} {{ 'release' if row.count == 1 else 'releases' }} with no machine explanation published.{% endif %}</dd></div>
+  <div data-held-source="{{ row.slug }}" data-held-kind="{{ row.kind }}" data-held-count="{{ row.count }}"><dt><a href="source/{{ row.slug }}.html">{{ names.get(row.slug, row.slug) }}</a></dt>
+  <dd>{% if row.kind == 'english' %}{{ row.count }} {{ 'record' if row.count == 1 else 'records' }} with the Korean original published and no English: {% for label, n in row.states %}{{ n }} {{ label }}{{ ', ' if not loop.last }}{% endfor %}.{% elif row.kind == 'stuck' %}{% if row.no_text %}{{ row.no_text }} {{ 'record' if row.no_text == 1 else 'records' }} with no captured text{% endif %}{% if row.no_text and row.stopped %}, {% endif %}{% if row.stopped %}{{ row.stopped }} {{ 'record' if row.stopped == 1 else 'records' }} on which processing has stopped{% endif %}. {{ 'It has' if row.count == 1 else 'None has' }}{{ ' not' if row.count == 1 }} been analyzed.{% elif row.kind == 'link' %}{{ row.count }} {{ 'release' if row.count == 1 else 'releases' }} published as an official link with no machine explanation. The collector does not report how many of these are held.{% else %}{{ row.count }} {{ 'release' if row.count == 1 else 'releases' }} with no machine explanation published, as last reported by its collector.{% endif %}</dd></div>
 {% endfor %}
 </dl>
-<p class="meta">The official link to a held release may still be listed on its desk. A source that is
-missing here reported no held releases, or delivered no report to the latest collection.</p>
+<p class="meta">This list is incomplete. A source that is missing may still hold releases: some collectors report
+no number, and some delivered no report to the latest collection. The official link to a held release may
+still be listed on its desk.</p>
 {% else %}
-<p>The latest collection reported no held releases.</p>
+<p>No held releases are recorded in the data behind this page. Some collectors report no number, so this is
+not proof that there are none.</p>
 {% endif %}
 </div>
 </section>

@@ -12,7 +12,14 @@
 - Singapore releases use the same month index as other desks' links.
 - Coverage lists every day without a recorded daily run, single days
   included, and how many releases each source holds back. It gives no reason
-  where the public data has none, and no identity.
+  where the public data has none, and no identity. It says the list is
+  incomplete, because some collectors report no number.
+- A result that IPR's checks held is worded as held, never as off topic. A
+  fault in the separate official-link step is worded as a link fault and says
+  nothing about the source's other results.
+- A China record with no captured text, or on which processing has stopped, has
+  its own state. Neither is "Awaiting screening". The stored columns do not
+  change.
 - No rights rule, hold, collector, workflow or page budget changed.
 - Pinned by `tests/test_reader_truth.py`.
 
