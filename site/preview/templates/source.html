@@ -20,7 +20,7 @@
 <p class="lede">Published by {{ source.institution }}.</p>
 {% endif %}
 {% if source_desk %}<p class="meta">Part of the <a href="../{{ source_desk.route }}">{{ source_desk.name }}</a>, currently
-<span class="desk-state desk-state--{{ source_desk.status }}">{{ source_desk.status_label }}</span>.</p>{% endif %}
+<span class="desk-state desk-state--{{ source_desk.state }}">{{ source_desk.status_label }}</span>.</p>{% endif %}
 {% if source.record_count %}<p><a class="btn btn--secondary" href="../archive.html?source={{ source.slug }}">Browse its {{ source.record_count|count }} records</a></p>{% endif %}
 </header>
 

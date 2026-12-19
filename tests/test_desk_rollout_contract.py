@@ -13,6 +13,7 @@ Nothing here collects, enables a source, or writes to the tracked database.
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import sys
@@ -193,10 +194,11 @@ class TestRosterMatchesConfiguration(DeskCase):
 
     def test_the_us_is_not_a_live_desk(self):
         """
-        Moved from `planned` to `access_blocked` on 2026-08-26: probed once per
-        endpoint, the site root, the Press Releases and Readouts listing and
-        robots.txt itself all return 403 at the edge. What this test protects is
-        unchanged — the desk collects nothing. Since runtime migration 4 its
+        U.S. Pacific Command was probed once per endpoint on 2026-08-26: the
+        site root, the Press Releases and Readouts listing and robots.txt all
+        return 403 at the edge. That is a restriction on one publisher, not the
+        desk's status. What this test protects is unchanged — the desk admits
+        no originals to the corpus. Since runtime migration 4 its
         first two registered sources are the manual USCC and Treasury listing-metadata
         families admitted through the governed dispatch; the third is the USCC
         press-release narrative family `us_uscc_press_en` (founder activation of
@@ -204,13 +206,13 @@ class TestRosterMatchesConfiguration(DeskCase):
         """
         us = load_registry().get("us-indopacific")
         self.assertIsNotNone(us)
-        self.assertEqual(us.status, "access_blocked")
+        self.assertEqual(us.status, "shadow")
         self.assertFalse(us.is_collecting)
         self.assertEqual(us.manifest_path, "desks/us-indopacific/manifest.json")
         self.assertEqual(us.configured_source_count, 3)
         self.assertEqual(us.enabled_source_count, 3)
         self.assertEqual({s.access_method for s in us.sources}, {"manual"})
-        self.assertIn("not collecting", us.status_label.lower())
+        self.assertIn("not in corpus", us.status_label.lower())
 
     def test_us_desk_limit_uses_owner_approved_neutral_evidence_standard(self):
         us = load_registry().get("us-indopacific")
@@ -222,7 +224,7 @@ class TestRosterMatchesConfiguration(DeskCase):
         )
         self.assertTrue(us.limits[-1].endswith(expected), us.limits[-1])
         self.assertNotIn("our side", " ".join(us.limits).lower())
-        self.assertEqual(us.status, "access_blocked")
+        self.assertEqual(us.status, "shadow")
         self.assertEqual({s.access_method for s in us.sources}, {"manual"})
 
     def test_singapore_is_live_and_promoted(self):
@@ -401,8 +403,8 @@ class IndonesiaPublicStatusWithoutCorpus(DeskCase):
                  for dt, dd in zip(*[iter(BeautifulSoup(html, "html.parser")
                                           .select(".desks-tally dt, .desks-tally dd"))] * 2)}
         self.assertEqual(tally, {"Desks": "8",
-                                 "Collecting into the record": "4",
-                                 "Not collecting": "4"})
+                                 "With published material": "8",
+                                 "Adding archive records": "4"})
         self.assertEqual(
             sorted(x.slug for x in load_registry() if x.is_collecting),
             ["china", "korea", "singapore", "vietnam"])
@@ -419,7 +421,7 @@ class TestJapanDeskIsPlannedNotCoverage(DeskCase):
         self.assertIn("Corpus records</dt><dd>Not admitted", html)
         self.assertIn("Sources enabled for governed admission</dt><dd>2", html)
         self.assertIn("No source is fetched in production.", html)
-        self.assertIn("the public pipeline never fetches", html)
+        self.assertIn("The public pipeline never fetches", html)
         self.assertNotIn("Sources enabled in shadow", html)
         self.assertNotIn("participate only in isolated shadow collection", html)
         source = self.page("source/jp_mod_news_ja.html")
@@ -468,20 +470,27 @@ class TestJapanDeskIsPlannedNotCoverage(DeskCase):
     def test_no_planned_desk_is_counted_as_a_live_one(self):
         from bs4 import BeautifulSoup
         soup = BeautifulSoup(self.page("index.html"), "html.parser")
-        public_desks = [d for d in gp.PublicView(TRACKED_DB).desk_directory() if d.record_count]
-        # One row per desk that holds public records (2026-11-16: "Newest
-        # from each desk"); a desk without records is never given a row.
+        rows = json.loads(self.page("archive-research-index.json"))["records"]
+        official = {"archive_record", "preserved_original", "machine_explanation",
+                    "official_link"}
+        holding = {slug for r in rows if r["record_type"] in official for slug in r["desks"]}
+        public_desks = [d for d in gp.PublicView(TRACKED_DB).desk_directory()
+                        if d.slug in holding]
+        # One row per desk the Archive holds official material for; a desk
+        # without any is never given a row.
         shown = soup.select(".home-newest .desk-cell > a")
         self.assertTrue(shown, "the home page lists no desk")
         self.assertEqual({a.get("href") for a in shown},
                          {d.slug + ".html" for d in public_desks})
-        self.assertNotIn("japan.html", {a.get("href") for a in shown})
-        # The desks without public records are named only in the quiet line,
-        # each with its registry state, and never with a record count.
+        # Japan adds nothing to the article corpus, and its row says so: its
+        # links are never counted as archive records or called live.
+        japan = next(a for a in shown if a.get("href") == "japan.html").parent.get_text(" ")
+        self.assertNotIn("archive record", japan)
+        self.assertNotIn("Live", japan)
+        # A desk with nothing published is named only in the quiet line.
         empty = soup.select_one(".home-desks-empty")
-        self.assertIsNotNone(empty.select_one('a[href="japan.html"]'))
-        self.assertNotRegex(" ".join(empty.get_text(" ").split()), r"\d+ records?")
-        self.assertLess(len(public_desks), len(load_registry().public_entries))
+        self.assertEqual(empty is None,
+                         len(public_desks) == len(load_registry().public_entries))
 
     def test_the_volume_rows_still_name_the_joint_staff(self):
         """The row subject moved from the template into the registry so each
@@ -596,11 +605,9 @@ class TestVietnamMpsLiveCoverage(DeskCase):
         block = [b.split("</section>", 1)[0]
                  for b in directory.split('<section class="desk')[1:]
                  if 'data-desk="vietnam"' in b][0]
-        self.assertIn("Records</dt>", block)
-        self.assertNotIn("Records</dt><dd>Not admitted", block)
         # The live state is the registry's own label; the count is the real one.
         self.assertIn(load_registry().get("vietnam").status_label, block)
-        self.assertRegex(block, r"Records</dt><dd>[1-9][0-9,]*</dd>")
+        self.assertRegex(block, r"Archive records?</dt><dd>[1-9][0-9,]*</dd>")
 
     def test_directory_rows_span_the_full_width(self):
         """The map's side-hung plates are retired (2026-11-16): every desk is
@@ -860,7 +867,7 @@ class TestPrintAndStateLegibility(unittest.TestCase):
         """
         pairs = re.findall(
             r'\.desk[-]{1,2}(?:state--)?'
-            r'(live|shadow|access_blocked|research|planned|paused)'
+            r'(live|publishing|shadow|access_blocked|research|planned|paused)'
             r'[^{]*::before\s*\{\s*content:\s*"([^"]*)"', self.css())
         self.assertTrue(pairs, "no desk-state markers found")
         by_state = {}
@@ -877,7 +884,7 @@ class TestPrintAndStateLegibility(unittest.TestCase):
         # Every status the registry can hold has a marker, so a desk moving
         # into `paused` or `research` cannot render an unmarked state.
         from core.domain import DESK_STATUSES
-        self.assertEqual(set(by_state), set(DESK_STATUSES))
+        self.assertEqual(set(by_state), set(DESK_STATUSES) | {"publishing"})
 
     def test_print_expands_only_absolute_urls(self):
         css = self.css()

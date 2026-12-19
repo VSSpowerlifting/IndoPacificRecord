@@ -12,6 +12,7 @@
 .locator .seat-mark{position:absolute;transform:translate(-50%,-50%);font-size:1rem;line-height:1;color:var(--ink)}
 .locator .seat-mark::before{content:"◐"}
 .locator .seat-mark--live{color:var(--positive)}.locator .seat-mark--live::before{content:"■"}
+.locator .seat-mark--publishing::before{content:"▪"}
 .locator .seat-mark--access_blocked{color:var(--warning)}.locator .seat-mark--access_blocked::before{content:"▣"}
 .locator figcaption{margin:.45rem 0 0;font:400 .8125rem/1.4 var(--sans);color:var(--muted)}
 .locator figcaption a{font-weight:600}

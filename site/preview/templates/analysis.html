@@ -201,7 +201,7 @@
       <tr>
         <td data-label="Series"><span class="meta">No series</span></td>
         <td data-label="Desk"><a href="{{ d.route }}">{{ d.name }}</a></td>
-        <td data-label="Status"><span class="desk-state desk-state--{{ d.status }}">{{ d.status_label }}</span></td>
+        <td data-label="Status"><span class="desk-state desk-state--{{ d.state }}">{{ d.status_label }}</span></td>
         <td data-label="Editions" class="num">0</td>
       </tr>
       {% endif %}
@@ -209,7 +209,7 @@
     </tbody>
   </table>
   </div>
-  <p class="meta">A desk that does not collect publishes no analysis. There is nothing to read, and a
+  <p class="meta">A desk without a series has published no Brief of its own. A
   placeholder would be an editorial claim nobody made. Each desk's collection status is on
   <a href="desks.html">Desks</a>.</p>
   {% if has_source_linked %}<p class="meta">A link to a publisher's page belongs to the Brief that cites it. It adds no record to a desk and does not change what a desk collects.</p>{% endif %}

@@ -41,7 +41,7 @@ from __future__ import annotations
 import os
 import re
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date as _calendar_date
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -50,6 +50,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from core.desk_availability import PUBLISHING, DeskAvailability     # noqa: E402
 from core.desk_registry import (                                  # noqa: E402
     DeskEntry, DeskRegistry, get_desk_registry,
 )
@@ -155,7 +156,13 @@ class DeskView:
     institution_count: int = 0
     first_published: Optional[str] = None
     last_published: Optional[str] = None
+    #: Latest run in which any of this desk's sources reported a result that
+    #: was not a failure. A fact about collection, so it does not depend on
+    #: whether the desk keeps an article corpus.
     last_successful_run: Optional[str] = None
+    #: What the desk has published, from the Archive projection. `None` until
+    #: a build attaches it; never inferred from the registry status.
+    availability: Optional[DeskAvailability] = None
 
     # Pass-throughs, so a template never reaches two levels deep for a label.
     @property
@@ -179,8 +186,32 @@ class DeskView:
         return self.entry.status
 
     @property
+    def published_total(self) -> int:
+        """Official items a reader can open from this desk, of every kind."""
+        return self.availability.total if self.availability else 0
+
+    @property
+    def state(self) -> str:
+        """The state a reader is shown.
+
+        The registry status says whether originals enter the article corpus.
+        It is the reader's state only while nothing else is published: a desk
+        with published links or explanations is publishing, whatever its
+        corpus status or any one publisher's refusal.
+        """
+        if self.is_collecting or not self.published_total:
+            return self.status
+        return PUBLISHING
+
+    @property
     def status_label(self) -> str:
+        if self.state == PUBLISHING:
+            return self.availability.state_label
         return self.entry.status_label
+
+    @property
+    def source_restrictions(self) -> List[dict]:
+        return self.entry.source_restrictions
 
     @property
     def status_explanation(self) -> str:
@@ -226,6 +257,20 @@ class DeskDirectory:
             if desk.slug == slug:
                 return desk
         return None
+
+    def with_availability(self, availability) -> "DeskDirectory":
+        """The same desks, each carrying what the Archive projection holds."""
+        return DeskDirectory(desks=[
+            replace(d, availability=availability[d.slug]) for d in self.desks])
+
+    @property
+    def publishing(self) -> List[DeskView]:
+        """Desks with official material a reader can open now."""
+        return [d for d in self.desks if d.published_total]
+
+    @property
+    def publishing_count(self) -> int:
+        return len(self.publishing)
 
     @property
     def collecting(self) -> List[DeskView]:
@@ -636,7 +681,7 @@ class PublicView:
             self._last_successful_run_by_desk = {
                 r["desk_id"]: r["d"] for r in con.execute(
                     "SELECT s.desk_id AS desk_id, "
-                    "       MAX(substr(r.started_at,1,10)) AS d "
+                    "       MAX(substr(sr.started_at,1,10)) AS d "
                     "  FROM source_run_results r "
                     "  JOIN sources s ON s.slug = r.source_slug "
                     "  JOIN scrape_runs sr ON sr.id = r.scrape_run_id "
@@ -787,8 +832,7 @@ class PublicView:
                 first_published=stats.get("first_published") if allowed else None,
                 last_published=stats.get("last_published") if allowed else None,
                 last_successful_run=(
-                    self._last_successful_run_by_desk.get(entry.slug)
-                    if allowed else None),
+                    self._last_successful_run_by_desk.get(entry.slug)),
             ))
         return DeskDirectory(desks=desks)
 

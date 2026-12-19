@@ -204,7 +204,7 @@ class RegionalLiveSiteWiring(unittest.TestCase):
     def test_public_generator_references_only_db_reader(self):
         source = (ROOT / "site/preview/generate_preview.py").read_text(
             encoding="utf-8")
-        self.assertIn("load_admitted_links(db_path, desk.slug)", source)
+        self.assertIn("load_admitted_links(db_path, slug)", source)
         # The desk receives the DB rows, bounded to the newest
         # DESK_LINK_LIMIT; the full index is rendered from the same rows.
         self.assertIn("desk_regional_links = regional_official_links", source)

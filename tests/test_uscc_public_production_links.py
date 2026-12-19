@@ -11,7 +11,7 @@ class USCCPublicTemplateTests(unittest.TestCase):
         self.assertIn('data-us-pacom-link=',template)
         self.assertIn('uscc_official_links=uscc_links',generator)
         self.assertIn('load_uscc_live_links(db_path)',generator)
-        self.assertIn('if desk.slug == "us-indopacific" else []',generator)
+        self.assertIn('if slug == "us-indopacific" else []',generator)
         self.assertIn('not U.S. Pacific Command statements',template)
         self.assertIn("No U.S. production",template)
         self.assertIn("Official congressional metadata feed live",template)

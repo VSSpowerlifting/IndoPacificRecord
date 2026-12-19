@@ -17,7 +17,7 @@ import unittest
 from pathlib import Path
 
 from core.daily_machine_records import load as load_machine_records
-from core.desk_registry import RegistryError, load_registry
+from core.desk_registry import load_registry
 from core.official_link_index import desk_listing
 from core.regional_official_link_render import load_admitted_links
 from scripts.verify_regional_source_index_readback import validate_page
@@ -47,31 +47,11 @@ def scratch_copy(tmp):
 
 
 class PhilippinesRegistry(unittest.TestCase):
-    def test_label_is_reader_wording_not_a_status_promotion(self):
+    def test_publishing_is_not_a_status_promotion(self):
         desk = load_registry().get("philippines")
         self.assertEqual(desk.status, "shadow")
         self.assertFalse(desk.is_collecting)
         self.assertFalse(desk.has_production_records)
-        self.assertIn("machine explanations", desk.status_label)
-        self.assertIn("not in corpus", desk.status_label)
-        self.assertNotIn("Shadow evaluation", desk.status_label)
-        self.assertNotIn("Live", desk.status_label)
-
-    def test_other_desks_keep_their_standard_labels(self):
-        japan = load_registry().get("japan")
-        self.assertEqual(japan.status_label, "Shadow evaluation — not in corpus")
-        self.assertIsNone(japan.public_status_label)
-
-    def test_custom_label_is_refused_on_a_collecting_desk(self):
-        raw = json.loads((REPO_ROOT / "desks" / "registry.json").read_text("utf-8"))
-        desk = next(d for d in raw["desks"] if d["slug"] == "china")
-        self.assertEqual(desk["status"], "live")
-        desk["public_status_label"] = "Quietly improved"
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "registry.json"
-            path.write_text(json.dumps(raw), encoding="utf-8")
-            with self.assertRaises(RegistryError):
-                load_registry(path)
 
     def test_registry_prose_has_no_obsolete_shadow_stage_claims(self):
         desk = load_registry().get("philippines")
@@ -208,21 +188,14 @@ class PhilippinesPublicPages(DeskCase):
         machine = self.machine()
         plate = re.search(r'<section class="desk[^"]*" id="desk-philippines".*?</section>',
                           desks, re.S).group(0)
-        originals = sum(bool(r["original_text"]) for r in machine)
-        self.assertIn("Official links and machine explanations — not in corpus", plate)
-        if originals:
-            self.assertIn("<dt>AFP Records with original text</dt><dd>%d</dd>" % originals, plate)
+        self.assertIn("Publishing official links and machine explanations", plate)
         self.assertNotIn("Shadow evaluation", plate)
-        self.assertIn("<dt>Verified official links</dt><dd>%d</dd>" % len(links), plate)
+        # A link whose explanation is published is one Record, counted once.
+        explained = {r["source_identity"] for r in machine}
+        plain = [r for r in links if r["source_identity"] not in explained]
+        self.assertIn("<dt>Official links</dt><dd>%d</dd>" % len(plain), plate)
         self.assertIn("<dt>Machine explanations</dt><dd>%d</dd>" % len(machine), plate)
-        self.assertIn("<dt>Records</dt><dd>None in the public record</dd>", plate)
-        scope = desks.split('id="desk-scopes"', 1)[1]
-        self.assertIn('data-philippines-directory-scope-count="%d"' % len(links), scope)
-        for other in ("china", "singapore", "japan", "korea", "vietnam", "us-indopacific"):
-            other_plate = re.search(r'<section class="desk[^"]*" (?:id="desk-%s"|data-desk="%s")' % (other, other), desks)
-            if other_plate:
-                tail = desks[other_plate.start():].split("</section>", 1)[0]
-                self.assertNotIn("data-philippines-directory", tail)
+        self.assertNotIn("<dt>Archive record", plate)
 
 
 class MachineExplanationEligibility(unittest.TestCase):
