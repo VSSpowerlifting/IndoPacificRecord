@@ -23,6 +23,7 @@ from storage.title_translation import candidates, run_batch
 from core.title_translation import title_hash
 from config import ANALYSIS_MODEL
 from core.frontend_budget import measure_page
+from tests.archive_browser_support import wait_for_archive
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'site/preview'))
@@ -136,6 +137,7 @@ class ChinaTitlePublicTests(unittest.TestCase):
             try:
                 page=context.new_page(); errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
                 page.goto(self.origin+'/archive.html?'+urlencode({'scope':'all','q':'Synthetic headline translation fixture'}),wait_until='networkidle')
+                wait_for_archive(page)
                 self.assertFalse(page.locator('#index-error').is_visible())
                 row=page.locator('#results .record-row');self.assertEqual(row.count(),1)
                 self.assertIn('测试标题',row.inner_text())
