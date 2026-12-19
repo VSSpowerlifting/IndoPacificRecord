@@ -64,15 +64,15 @@ class BriefsRenderReleaseContract(unittest.TestCase):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, text)
 
-    def test_scope_gate_precedes_staging_commit_and_deployment(self):
+    def test_scope_gate_precedes_staging_and_commit(self):
         text = self.workflow
         strict = text.index("python -m scripts.run_briefs_render_release --scope strict")
         stage = text.index("git add -A -- output/")
         push = text.index("git push origin HEAD:main")
-        deploy = text.index("uses: peaceiris/actions-gh-pages@v3")
         self.assertLess(strict, stage)
         self.assertLess(stage, push)
-        self.assertLess(push, deploy)
+        # The commit is the release; publish_site.yml deploys it.
+        self.assertNotIn("gh-pages", text)
         self.assertIn("python -m scripts.guard_briefs_render_scope", text)
 
     def test_preview_uploads_artifact_and_does_not_commit_or_deploy(self):

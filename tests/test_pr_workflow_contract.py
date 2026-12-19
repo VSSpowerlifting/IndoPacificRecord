@@ -56,7 +56,7 @@ WORKFLOW = WORKFLOW_DIR / "pr_offline_checks.yml"
 # work and is not this module's business.
 ESTABLISHED_WORKFLOWS = (
     "daily_update.yml",
-    "deploy_output_only.yml",
+    "publish_site.yml",
 )
 
 # Commands whose presence would mean this job is no longer offline and inert.

@@ -1,0 +1,56 @@
+name: Publish site
+
+# The only workflow, with Daily's own deploy step, that writes gh-pages. Both
+# run scripts/publish_site.py: render all of the newest main, check it, publish
+# it, read it back. Collectors and reviewed releases commit to main and stop;
+# their completion (success or failure: a run can commit and then fail) starts
+# this. The schedule recovers a missed or superseded run without anyone acting.
+on:
+  workflow_run:
+    workflows:
+      - Daily PLA Watch Update
+      - Briefs presentation — render-only release
+      - Indonesia — Verified Kemhan Berita Links to Production and Pages
+      - Philippines — Verified AFP Links to Production and Pages
+      - Philippines — Verified NSC Links to Production and Pages
+      - Korea — Verified Government Links to Production and Pages
+      - Korea — Standing-Licensed Original Text to Live Pages
+      - Korea — Owner-authorized exact original-text Pages release
+      - Korea — Owner-reviewed English translation and analysis release
+      - BIS — Authenticated Official Links U.S. Desk-Only Release
+      - Vietnam Ministry Shadow Collection
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: '11 1,4,7,10,13,16,19,22 * * *'
+  workflow_dispatch:
+
+# A superseded pending run loses nothing: the one that runs publishes the
+# newest main. Never the daily-update group, whose pending slot writers need.
+concurrency:
+  group: publish-site
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.event != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Render, check, publish and read back the newest main
+        run: |
+          set -euo pipefail
+          python scripts/publish_site.py --worktree "$RUNNER_TEMP/site" \
+            --fail-on-held-desk --receipt "$RUNNER_TEMP/publish.json"

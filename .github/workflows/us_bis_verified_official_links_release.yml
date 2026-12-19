@@ -234,7 +234,7 @@ jobs:
           # The full U.S. official-link index: stage each budget-gated route by
           # name (hub plus month pages); -u records only the removal of a
           # tracked month that no longer has admitted rows. An unlisted new
-          # file stays untracked and holds the Pages step before publication.
+          # file stays untracked and is never published from here.
           while read -r route; do git add -- "output/$route"; done < "$RUNNER_TEMP/us-routes"
           if [ -n "$(git ls-files -- output/us-indopacific-official-links.html output/us-indopacific-official-links)" ]; then
             git add -u -- output/us-indopacific-official-links.html output/us-indopacific-official-links
@@ -247,57 +247,3 @@ jobs:
             git commit -m "BIS: admit genuine scheduled official link metadata only"
             git push origin HEAD:refs/heads/main
           fi
-      - name: Check out current Pages only
-        uses: actions/checkout@v4
-        with:
-          ref: gh-pages
-          path: bis-existing-pages
-          fetch-depth: 0
-          persist-credentials: true
-      - name: Publish ONLY U.S. Desk HTML with exact Git readback
-        shell: bash
-        run: |
-          set -euo pipefail
-          sha256sum -c "$RUNNER_TEMP/bis-page.sha"
-          git fetch --quiet origin main
-          test "$(git rev-parse origin/main)" = "$(git rev-parse HEAD)"
-          while read -r route; do
-            git show "HEAD:output/$route" | cmp - "output/$route"
-          done < "$RUNNER_TEMP/us-routes"
-          test -z "$(git ls-files --others -- output/us-indopacific-official-links.html output/us-indopacific-official-links)"
-          cd bis-existing-pages
-          test -z "$(git status --porcelain --untracked-files=all)"
-          before="$(git rev-parse HEAD)"
-          cp ../output/us-indopacific.html us-indopacific.html
-          rm -rf us-indopacific-official-links.html us-indopacific-official-links
-          if [ -e ../output/us-indopacific-official-links.html ]; then
-            cp ../output/us-indopacific-official-links.html us-indopacific-official-links.html
-            cp -R ../output/us-indopacific-official-links us-indopacific-official-links
-          fi
-          cmp ../output/us-indopacific.html us-indopacific.html
-          while read -r route; do cmp "../output/$route" "$route"; done < "$RUNNER_TEMP/us-routes"
-          git add -- us-indopacific.html
-          while read -r route; do git add -- "$route"; done < "$RUNNER_TEMP/us-routes"
-          if [ -n "$(git ls-files -- us-indopacific-official-links.html us-indopacific-official-links)" ]; then
-            git add -u -- us-indopacific-official-links.html us-indopacific-official-links
-          fi
-          changed="$(git diff --cached --name-only)"
-          test -z "$changed" || test -z "$(printf '%s\n' "$changed" | grep -vE '^(us-indopacific\.html|us-indopacific-official-links\.html|us-indopacific-official-links/[0-9]{4}-[0-9]{2}\.html)$')"
-          if test -n "$changed"; then
-            git config user.name 'github-actions[bot]'
-            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git commit -m "BIS: publish verified U.S. Desk official references only"
-          fi
-          git fetch --quiet origin gh-pages
-          test "$(git rev-parse origin/gh-pages)" = "$before"
-          if test -n "$changed"; then git push origin HEAD:refs/heads/gh-pages; fi
-          cmp ../output/us-indopacific.html us-indopacific.html
-          test "$(git show HEAD:us-indopacific.html | sha256sum | cut -d' ' -f1)" = \
-               "$(sha256sum ../output/us-indopacific.html | cut -d' ' -f1)"
-          # The full index: identical month inventory and bytes on both refs.
-          test "$(git -C .. ls-tree --name-only HEAD output/us-indopacific-official-links/ | sed 's|^output/||')" = \
-            "$(git ls-tree --name-only HEAD us-indopacific-official-links/)"
-          while read -r route; do
-            test "$(git show "HEAD:$route" | sha256sum | cut -d' ' -f1)" = \
-                 "$(git -C .. show "HEAD:output/$route" | sha256sum | cut -d' ' -f1)"
-          done < "$RUNNER_TEMP/us-routes"
