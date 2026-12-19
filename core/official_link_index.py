@@ -4,7 +4,8 @@ Indonesia and Korea desk pages show only the newest DESK_LINK_LIMIT
 admitted official-link rows, Japan, Vietnam and Philippines the newest
 DESK_LINK_LIMITS rows; the U.S. desk shows only the
 newest GROUP_LINK_LIMITS rows of each publisher. The full admitted set moves
-to a hub route listing months and one page per publisher-posted month. This
+to a hub route listing months and one page per publisher-posted month. The
+Singapore desk page keeps its own two short lists and links the hub. This
 module is pure: it never reads the database, fetches publishers or changes
 which rows are admitted. It only slices and partitions rows that callers
 already loaded in their canonical newest-first order (merge_groups only
@@ -24,7 +25,7 @@ DESK_LINK_LIMIT = 60
 # writer, which fails closed; it never truncates a month. Splitting months is
 # a separate design change.
 INDEX_DESKS = ("indonesia", "korea", "philippines", "us-indopacific",
-               "japan", "vietnam")
+               "japan", "vietnam", "singapore")
 # Desks whose page cannot hold DESK_LINK_LIMIT rows list fewer. Measured on
 # the committed pages of 30 Nov 2026 (scripts/verify_frontend_delivery.py):
 # japan.html is 104,187 B HTML+CSS with 11 Ministry of Defense rows (about
@@ -52,7 +53,9 @@ DAY_KEYS = {"indonesia": "publisher_posted_date", "korea": "published_date",
             "philippines": "publisher_posted_date",
             "us-indopacific": "published_date",
             "japan": "publisher_posted_date",
-            "vietnam": "publisher_posted_date"}
+            "vietnam": "publisher_posted_date",
+            # One row per admitted MINDEF release, explained or not.
+            "singapore": "published_date"}
 # The attribute that identifies each row in rendered markup. The U.S. desk
 # keeps one attribute per publisher (USCC, Treasury, BIS, in DESK_GROUPS
 # order), on its desk sections and on its month pages alike.
@@ -63,11 +66,12 @@ ROW_MARKERS = {"indonesia": "data-regional-official-source-id",
                                   "data-us-treasury-official-link",
                                   "data-us-bis-official-link"),
                "japan": "data-regional-official-source-id",
-               "vietnam": "data-regional-official-source-id"}
+               "vietnam": "data-regional-official-source-id",
+               "singapore": "data-singapore-release"}
 DESK_NAMES = {"indonesia": "Indonesia", "korea": "South Korea",
               "philippines": "Philippines",
               "us-indopacific": "US Indo-Pacific Reference Desk",
-              "japan": "Japan", "vietnam": "Vietnam"}
+              "japan": "Japan", "vietnam": "Vietnam", "singapore": "Singapore"}
 # Desks whose bounded desk list is shown in fixed publisher groups, as
 # (anchor id, publisher_label) pairs in display order; each group keeps the
 # canonical newest-first order. The Philippines desk lists AFP, then NSC; its

@@ -26,6 +26,10 @@
   {{ 'record' if index_total == 1 else 'records' }} from Vietnamese government
   publishers, grouped by the month of the official date or, for formal
   documents, the issue date.
+  {% elif index_desk == 'singapore' %}
+  <p class="lede">All {{ index_total }} admitted MINDEF official-link
+  {{ 'record' if index_total == 1 else 'records' }}, grouped by the month of
+  the release date.
   {% elif index_desk == 'us-indopacific' %}
   <p class="lede">All {{ index_total }} admitted official-link metadata
   {{ 'record' if index_total == 1 else 'records' }} from the U.S.-China
@@ -38,8 +42,13 @@
   desk's historical references or published records, grouped by the month of
   the portal posting date.
   {% endif %}
+  {% if index_desk == 'singapore' %}
+  The <a href="{{ root }}{{ desk.route }}">desk page</a> lists up to five of
+  the newest with a machine explanation and up to five still awaiting one.</p>
+  {% else %}
   The <a href="{{ root }}{{ desk.route }}">desk page</a> lists
   {{ ('up to the latest %d from each publisher' % index_group_limit) if index_group_limit and index_shown < index_total else ('the latest %d' % index_shown if index_shown < index_total else 'all of them') }}.</p>
+  {% endif %}
 </header>
 <section class="desk-references" aria-labelledby="official-link-months-title">
   <h2 id="official-link-months-title">Months</h2>
@@ -54,6 +63,9 @@
   automatic analysis are excluded. Formal-document subjects are bibliographic
   metadata, and a published English machine explanation stays linked from its
   source row. Held records cannot appear in this index.</p>
+  {% elif index_desk == 'singapore' %}
+  <p class="meta">MINDEF titles, article text and media are not reproduced. A
+  published machine explanation is linked from its release.</p>
   {% else %}
   <p class="meta">These are publisher links with dates only. Original
   headlines, article bodies, photos, documents, translations and automatic
@@ -168,6 +180,22 @@
   <p class="meta">Original release headlines, article text, documents,
   photographs and translations are not republished. Held records cannot appear
   in this index.</p>
+</section>
+{% elif index_desk == 'singapore' %}
+<section class="desk-references" aria-labelledby="singapore-official-links-title">
+  <p class="eyebrow">Official links · source metadata</p>
+  <h2 id="singapore-official-links-title">MINDEF releases</h2>
+  <p>MINDEF titles, article text and media are not reproduced. An explanation
+  is unreviewed machine output that describes the ministry's account, not an
+  independently verified outcome.</p>
+  <ol class="desk-reference-list" aria-label="Admitted MINDEF official links">
+    {% for rec in index_rows %}
+    <li data-singapore-release="{{ rec.source_identity }}">
+      <p><time datetime="{{ rec.published_date }}">{{ rec.published_date }}</time> · {{ rec.source_label }} · {{ 'No machine explanation yet' if rec.metadata_only else 'Machine explanation published' }}</p>
+      <p class="meta"><a href="{{ root }}{{ rec.record_path }}">{{ rec.metadata_label if rec.metadata_only else 'Read the machine explanation' }}</a> · <a href="{{ rec.url }}" target="_blank" rel="noopener noreferrer">Official source</a></p>
+    </li>
+    {% endfor %}
+  </ol>
 </section>
 {% elif index_desk == 'korea' %}
 <section class="korea-automatically-admitted-official-links" aria-labelledby="korea-auto-official-title">

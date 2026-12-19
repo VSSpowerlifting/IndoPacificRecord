@@ -14,7 +14,7 @@ cause, and only one of them is healthy.</p>
 <nav class="reader-contents" aria-label="On this page">
   <span>On this page</span>
   <ul><li><a href="#desks">What is covered</a></li><li><a href="#recent-run">Latest collection</a></li>
-      <li><a href="#outcomes">Result meanings</a></li><li><a href="#refusals">Refusals</a></li>
+      <li><a href="#outcomes">Result meanings</a></li><li><a href="#held-back">Held back</a></li><li><a href="#refusals">Refusals</a></li>
       <li><a href="#collection-gaps">Gaps</a></li></ul>
 </nav>
 
@@ -159,7 +159,7 @@ table, with its own reason.</p>
       <td data-label="Result">
         <span class="status status--{{ kind }}">
           <span class="status-mark" aria-hidden="true">{% if kind == 'ok' %}✓{% elif kind == 'quiet' %}○{% elif kind == 'note' %}◻{% else %}✕{% endif %}</span>
-          <span class="status-name">{{ r.status|status_label }}</span>
+          <span class="status-name">{{ run_readings[r.source_slug].label }}</span>
         </span>
       </td>
       <td data-label="Found" class="num">{{ r.references_discovered }}</td>
@@ -167,10 +167,7 @@ table, with its own reason.</p>
       <td data-label="Text read" class="num">{% if r.usable_text is not none %}{{ r.usable_text }}{% if r.text_unavailable %} <span class="meta">({{ r.text_unavailable }} without text)</span>{% endif %}{% else %}<span class="meta">not measured</span>{% endif %}</td>
       <td data-label="Already held" class="num">{{ r.duplicates }}</td>
       <td data-label="New" class="num">{{ r.new_documents }}</td>
-      {# error_detail is shown only for genuine failures. For not_implemented it
-         carries an internal phrase ("adapter is a documented stub") that is
-         repository language, not reader language. #}
-      <td data-label="Note">{% if r.is_failure and r.error_detail %}{{ r.error_detail }}{% elif status_run_note.get(r.status) %}{{ status_run_note[r.status] }}{% else %}{{ r.status|status_prose }}{% endif %}</td>
+      <td data-label="Note">{{ run_readings[r.source_slug].note }}</td>
     </tr>
   {% endfor %}
   </tbody>
@@ -183,8 +180,8 @@ table, with its own reason.</p>
 <h2 id="outcomes">What each result means</h2>
 <div class="doc-body">
 <p>Every result a collection can record has a plain meaning. They are translated, not merged:
-two results that both produce zero records can mean opposite things, which is why seventeen of
-them are kept apart.</p>
+two results that both produce zero records can mean opposite things, which is why they are kept
+apart.</p>
 <details>
 <summary>Every result and its meaning</summary>
 <div class="table-scroll">
@@ -205,6 +202,27 @@ them are kept apart.</p>
 </section>
 
 <section class="doc-section">
+<h2 id="held-back">What is held back</h2>
+<div class="doc-body">
+{% if held_back %}
+<p>Some releases have been collected but are held back, either by IPR's own checks or by processing
+that did not finish. The counts below are as of the latest collection. For Korean records the public data gives
+the state of each. For other sources it says how many are held, not why.</p>
+<dl class="terms">
+{% for row in held_back %}
+  <div data-held-source="{{ row.slug }}" data-held-count="{{ row.count }}"><dt><a href="source/{{ row.slug }}.html">{{ names.get(row.slug, row.slug) }}</a></dt>
+  <dd>{% if row.kind == 'english' %}{{ row.count }} {{ 'record' if row.count == 1 else 'records' }} with the Korean original published and no English: {% for label, n in row.states %}{{ n }} {{ label }}{{ ', ' if not loop.last }}{% endfor %}.{% else %}{{ row.count }} {{ 'release' if row.count == 1 else 'releases' }} with no machine explanation published.{% endif %}</dd></div>
+{% endfor %}
+</dl>
+<p class="meta">The official link to a held release may still be listed on its desk. A source that is
+missing here reported no held releases, or delivered no report to the latest collection.</p>
+{% else %}
+<p>The latest collection reported no held releases.</p>
+{% endif %}
+</div>
+</section>
+
+<section class="doc-section">
 <h2 id="refusals">Refusals are respected</h2>
 <div class="doc-body">
 <p>When a source refuses an honestly identified collector, by a login wall, a redirect off its
@@ -218,21 +236,28 @@ defeating a refusal would destroy the capability that rule protects.</p>
 <section class="doc-section">
 <h2 id="collection-gaps">Gaps in collection</h2>
 <div class="doc-body">
-{% if gaps %}
-<p>Days on which no collection ran at all. These are outages, not quiet days: no attempt was
-made, so nothing can be said about what those days held.</p>
+{% if gaps.spans or gaps.singles %}
+<p>Days on which the daily run is not recorded. That run reads the China Desk's sources and adds what
+other desks' collectors pass to it. On these days it did neither. A later run may have recovered some of
+what was published then, but not reliably all of it. Other desks' collectors keep their own schedules,
+and their links can carry dates inside a gap.</p>
+{% if gaps.spans %}
 <div class="table-scroll">
 <table class="stacking">
-  <caption>Days on which no collection is recorded. A gap is published as a
-  gap rather than smoothed over.</caption>
+  <caption>Two or more days in a row without a recorded daily run. Dates are in UTC, and a run counts on
+  the day it started.</caption>
   <thead><tr><th scope="col">From</th><th scope="col">To</th><th scope="col" class="num">Days</th></tr></thead>
   <tbody>
-  {% for g in gaps %}
+  {% for g in gaps.spans %}
     <tr><td data-label="From">{{ g.from }}</td><td data-label="To">{{ g.to }}</td><td data-label="Days" class="num">{{ g.days }}</td></tr>
   {% endfor %}
   </tbody>
 </table>
 </div>
+{% endif %}
+{% if gaps.singles %}
+<p>Single days without a recorded daily run: {% for day in gaps.singles %}<time datetime="{{ day }}" data-missed-day>{{ day | reader_date }}</time>{{ ', ' if not loop.last }}{% endfor %}.</p>
+{% endif %}
 <div class="notice">
   <h3>Why the gaps are published</h3>
   <p>An archive with undisclosed holes cannot be cited safely. Anyone using this archive to argue
@@ -240,7 +265,7 @@ made, so nothing can be said about what those days held.</p>
   way of knowing.</p>
 </div>
 {% else %}
-<p>No multi-day gap in the collection record.</p>
+<p>The daily run is recorded for every day since collection began.</p>
 {% endif %}
 </div>
 </section>

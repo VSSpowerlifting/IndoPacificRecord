@@ -379,8 +379,11 @@ class PreviewCase(unittest.TestCase):
         if data is None:
             data = gp.load_corpus(TRACKED_DB)
         counts = {item["code"]: item["count"] for item in data["state_counts"]}
-        self.assertIn(state, counts)
         live_count = sum(r["state"] == state for r in data["corpus"])
+        if state.startswith("english_") and not live_count:
+            # A Korean English state is listed only while a record is in it.
+            self.assertNotIn(state, counts)
+            return False
         self.assertEqual(counts[state], live_count)
         return live_count > 0
 
@@ -2156,9 +2159,9 @@ class CorpusCase(unittest.TestCase):
         self.assertLess(len(analyzed), len(self.corpus),
                         "corpus must be larger than the analyzed subset")
 
-    def test_the_four_states_are_exhaustive_and_mutually_exclusive(self):
+    def test_the_states_are_exhaustive_and_mutually_exclusive(self):
         codes = {s["code"] for s in gp.PROCESSING_STATES}
-        self.assertEqual(len(codes), 4)
+        self.assertEqual(len(codes), len(gp.PROCESSING_STATES))
         for rec in self.corpus:
             self.assertIn(rec["state"], codes)
         # Exclusivity: each record carries exactly one state, so the per-state
@@ -2180,12 +2183,18 @@ class CorpusCase(unittest.TestCase):
     def test_every_state_is_reported_even_when_small(self):
         """A state must not vanish from the vocabulary for being rare."""
         labels = {s["label"] for s in self.data["state_counts"]}
+        # The Korean English states are offered only while a record is in one.
         self.assertEqual(labels, {"Analyzed", "Not selected for analysis",
-                                  "Awaiting screening", "Analysis incomplete"})
+                                  "Awaiting screening", "Analysis incomplete"}
+                         | {r["korea_english_status"] for r in self.corpus
+                            if r.get("korea_english_state")})
 
     def test_state_derivation_matches_the_stored_columns(self):
         for rec in self.corpus:
-            if rec["passed_relevance"] is None:
+            if rec.get("korea_english_state"):
+                # Its own ledger says what happened; the columns cannot.
+                expected = "english_" + rec["korea_english_state"]
+            elif rec["passed_relevance"] is None:
                 expected = "awaiting_screening"
             elif rec["passed_relevance"] == 0:
                 expected = "not_selected"
@@ -3985,7 +3994,7 @@ class TestCorpusBrowserMarkup(PreviewCase):
         for state in gp.load_corpus(TRACKED_DB)["state_counts"]:
             with self.subTest(state=state["code"]):
                 self.assertIn(state["label"], figure)
-                self.assertIn(f'archive.html?status={state["code"]}#results-heading',
+                self.assertIn(f'archive.html?status={state["code"]}&amp;scope=all#results-heading',
                               figure)
 
     def test_the_language_control_names_its_provenance(self):
@@ -4852,10 +4861,17 @@ class TestAuthoredProseStaysGuarded(PreviewCase):
         for label in present:
             with self.subTest(label=label):
                 self.assertIn(label, coverage)
+        corpus = self.authored("corpus.html")
+        listed = {s["code"] for s in self.corpus["state_counts"]}
+        # Only the Korean English states may go unlisted, and only while empty.
+        self.assertEqual({s["code"] for s in gp.PROCESSING_STATES
+                          if not s["code"].startswith("english_")} - listed, set())
         for state in gp.PROCESSING_STATES:
+            if state["code"] not in listed:
+                continue
             with self.subTest(state=state["label"]):
-                self.assertIn(state["label"], self.authored("corpus.html"))
-                self.assertIn(state["definition"], self.authored("corpus.html"))
+                self.assertIn(state["label"], corpus)
+                self.assertIn(state["definition"].replace("'", "&#39;"), corpus)
 
     def test_provenance_row_labels_and_caveats_stay_guarded(self):
         authored = self.authored("record/%d.html" % self.analyzed["id"])
@@ -5594,7 +5610,7 @@ class TestCorpusGuide(PreviewCase):
              "It is an attribute of the source, inherited by every record"),
             ("english is unreviewed",
              "No human has checked either against the original"),
-            ("four states not two", "Processing has four states, not two"),
+            ("several states not two", "Processing has several states, not two"),
             ("assessment only when analyzed",
              "meaningful only within the analyzed set"),
             ("false flag implies nothing",
@@ -5650,6 +5666,7 @@ class TestCorpusGuide(PreviewCase):
                                        if r["state"] == "analysis_incomplete"),
             "not_selected": sum(1 for r in corpus
                                 if r["state"] == "not_selected"),
+            "english_unfinished": sum(1 for r in corpus if r.get("korea_english_state")),
             "max_id": max(r["id"] for r in corpus),
             "outlets": len({r["source_name"] for r in corpus}),
         }
@@ -5658,15 +5675,17 @@ class TestCorpusGuide(PreviewCase):
                 self.assertEqual(self.stats[key], value)
         self.assertEqual(self.stats["backlog"],
                          expected["awaiting_screening"]
-                         + expected["analysis_incomplete"])
+                         + expected["analysis_incomplete"]
+                         + expected["english_unfinished"])
         self.assertEqual(
             self.stats["prompt_version_missing"],
             sum(1 for r in corpus if r["state"] == "analyzed"
                 and not (r.get("prompt_version") or "").strip()))
-        # The four states still sum to the declared snapshot.
+        # The states still sum to the declared snapshot.
         self.assertEqual(
             expected["analyzed"] + expected["not_selected"]
-            + expected["awaiting_screening"] + expected["analysis_incomplete"],
+            + expected["awaiting_screening"] + expected["analysis_incomplete"]
+            + expected["english_unfinished"],
             self.snapshot["expected_records"])
 
     def test_institution_concentration_is_computed_not_asserted(self):
@@ -5818,11 +5837,8 @@ class TestSnapshotScopedCitations(PreviewCase):
 
     def first_in_state(self, state):
         # MINDEF pages are metadata-only and are asserted separately below.
-        # A Korea record whose English is withheld carries its own English
-        # status note instead (tests/test_korea_render_gate.py).
         for rec in self.corpus:
-            if (rec["state"] == state and rec["source_slug"] != MINDEF_SOURCE_SLUG
-                    and not rec.get("korea_english_state")):
+            if (rec["state"] == state and rec["source_slug"] != MINDEF_SOURCE_SLUG):
                 return rec["id"]
         raise AssertionError("no record in state %s" % state)
 
@@ -5979,7 +5995,7 @@ class TestSnapshotScopedCitations(PreviewCase):
     def test_each_processing_state_receives_its_own_note(self):
         notes = gp.CITATION_PROCESSING_NOTES
         self.assertEqual(set(notes), set(gp.STATE_ORDER))
-        self.assertEqual(len(set(notes.values())), 4,
+        self.assertEqual(len(set(notes.values())), len(notes),
                          "a blanket note is applied to more than one state")
         for state, expected in (
             ("analyzed", "machine-generated and have not been reviewed by a "
@@ -7166,13 +7182,16 @@ class TestStop4RoutesAreIntact(PreviewCase):
         from scripts.verify_regional_source_index_readback import (
             load_admitted_links as regional_admitted)
         from scripts.verify_us_official_link_index import merged_rows, us_group_rows
+        from core.daily_machine_records import load_all
         index_months = set()
         index_rows = (("indonesia", regional_admitted(TRACKED_DB, "indonesia")),
                       ("korea", korea_index_rows(TRACKED_DB)),
                       ("philippines", regional_admitted(TRACKED_DB, "philippines")),
                       ("us-indopacific", merged_rows(us_group_rows(TRACKED_DB))),
                       ("japan", regional_admitted(TRACKED_DB, "japan")),
-                      ("vietnam", regional_admitted(TRACKED_DB, "vietnam")))
+                      ("vietnam", regional_admitted(TRACKED_DB, "vietnam")),
+                      ("singapore", [r for r in load_all(TRACKED_DB)
+                                     if r["desk_id"] == "singapore"]))
         # Every desk the renderer indexes is counted here, so a desk that
         # gains month pages cannot pass as unexplained output files.
         self.assertEqual(sorted(d for d, _ in index_rows),

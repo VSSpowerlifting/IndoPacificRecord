@@ -122,7 +122,8 @@ class PhilippinesPublicPages(DeskCase):
         self.assertIn('href="#daily-machine-heading">Machine explanations (%d)</a>'
                       % len(machine), page)
         self.assertEqual(page.count(
-            '<a href="archive.html?desk=philippines&amp;scope=published">'
+            '<a href="archive.html?desk=philippines&amp;scope=published'
+            '&amp;record_type=machine_explanation">'
             'Browse all %d Philippines machine explanations</a>' % len(machine)), 1)
         # Every released record, listed or not, is in the published archive
         # search that link opens (desk and record type both match). Read from

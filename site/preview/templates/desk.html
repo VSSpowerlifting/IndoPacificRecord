@@ -11,7 +11,7 @@
   <h1 class="page-name">{{ desk.name }}</h1>
   {{ atlas_locator(locator, desk) }}
   <p class="lede">{{ desk.scope }}</p>
-  {% if desk.record_count %}<p class="desk-count">{{ desk.record_count|count }} record{{ '' if desk.record_count == 1 else 's' }}{% if desk.first_published and desk.last_published %}, published {{ desk.first_published | reader_date }} to {{ desk.last_published | reader_date }}{% endif %}.</p>{% endif %}
+  {% if desk.record_count %}<p class="desk-count">{{ desk.record_count|count }} archive record{{ '' if desk.record_count == 1 else 's' }}{% if desk.first_published and desk.last_published %}, published {{ desk.first_published | reader_date }} to {{ desk.last_published | reader_date }}{% endif %}.</p>{% endif %}
 </header>
 
 {# The status, designed as the page's first fact rather than a footnote. A
@@ -34,8 +34,8 @@
 <section class="desk-newest" aria-labelledby="desk-newest-title">
   <div class="desk-sec-head">
     <div>
-      <h2 id="desk-newest-title">{{ 'Newest record' if newest | length == 1 else 'Newest records' }}</h2></div>
-    <a href="archive.html?desk={{ desk.slug }}">All {{ desk.record_count|count }} records</a>
+      <h2 id="desk-newest-title">{{ 'Newest archive record' if newest | length == 1 else 'Newest archive records' }}</h2></div>
+    <a href="archive.html?desk={{ desk.slug }}&amp;scope=all">All {{ desk.record_count|count }} archive records</a>
   </div>
   {#- Five newest rows carry their stored-summary sentence. Not on the Korea
       page: its growing official-link lists leave too little of its
@@ -88,7 +88,7 @@
     {% endfor %}
   </ol>
   <p class="meta">Records include provenance and model details. Where available, the Record also includes the source title and original text.</p>
-  <p><a href="archive.html?desk=philippines&amp;scope=published">Browse all {{ ph_machine | length }} Philippines machine explanations</a></p>
+  <p><a href="archive.html?desk=philippines&amp;scope=published&amp;record_type=machine_explanation">Browse all {{ ph_machine | length }} Philippines machine explanations</a></p>
 </section>
 {% endif %}
 {% endif -%}
@@ -108,7 +108,7 @@
     </li>
     {% endfor %}
   </ol>
-  <p><a href="archive.html?desk=indonesia&amp;scope=published">Browse all {{ daily_machine_records | length }} Indonesia machine explanations</a></p>
+  <p><a href="archive.html?desk=indonesia&amp;scope=published&amp;record_type=machine_explanation">Browse all {{ daily_machine_records | length }} Indonesia machine explanations</a></p>
 </section>
 {% endif -%}
 
@@ -127,7 +127,7 @@
     {% endfor %}
   </ol>
   <p class="meta" data-pdl-attribution>Source: Japan Coast Guard website, at each linked page (Public Data License, Version 1.0). These summaries were created by Indo-Pacific Record by processing the published page text; they are edited content, not statements made by the Government of Japan.</p>
-  <p><a href="archive.html?desk=japan&amp;scope=published">Browse all {{ daily_machine_records | length }} Japan machine explanations</a></p>
+  <p><a href="archive.html?desk=japan&amp;scope=published&amp;record_type=machine_explanation">Browse all {{ daily_machine_records | length }} Japan machine explanations</a></p>
 </section>
 {% endif -%}
 
@@ -145,7 +145,7 @@
     </li>
     {% endfor %}
   </ol>
-  <p><a href="archive.html?desk=singapore&amp;scope=published">Browse all {{ daily_machine_records | length }} Singapore machine explanations</a></p>
+  <p><a href="archive.html?desk=singapore&amp;scope=published&amp;record_type=machine_explanation">Browse all {{ daily_machine_records | length }} Singapore machine explanations</a></p>
 </section>
 {% endif -%}
 
@@ -170,9 +170,13 @@
     {% endfor %}
   </ol>
   {% if desk.slug != 'japan' %}
-  <p><a href="archive.html?desk={{ desk.slug }}">Browse all {{ daily_metadata_records | length }} metadata Records in the archive</a></p>
+  <p><a href="archive.html?desk={{ desk.slug }}&amp;scope=published&amp;record_type=official_link">Browse all {{ daily_metadata_records | length }} metadata Records in the archive</a></p>
   {% endif %}
 </section>
+{% endif -%}
+
+{% if desk.slug == 'singapore' and official_link_index | default(none) %}
+<p><a href="{{ official_link_index.hub }}">All {{ official_link_index.total }} newer MINDEF releases, by month</a></p>
 {% endif -%}
 
 {% if desk.slug == 'vietnam' and vietnam_records | default([]) %}
@@ -187,7 +191,7 @@
      (and its week page and the sitemap); records explaining an admitted
      official link are also linked from that row here or on the full index. #}
   {{ record_days(vietnam_records[:5], lead=5) }}
-  <p><a href="archive.html?desk=vietnam&amp;scope=published">Browse all {{ vietnam_records | length }} published Vietnam records</a></p>
+  <p><a href="archive.html?desk=vietnam&amp;scope=published&amp;record_type=archive_record">Browse all {{ vietnam_records | length }} published Vietnam records</a></p>
 </section>
 {% endif -%}
 
@@ -341,7 +345,7 @@
     </li>
     {% endfor %}
   </ol>
-  <p><a href="archive.html?desk=us-indopacific&amp;scope=published">Browse all {{ daily_machine_records | length }} U.S. machine explanations</a></p>
+  <p><a href="archive.html?desk=us-indopacific&amp;scope=published&amp;record_type=machine_explanation">Browse all {{ daily_machine_records | length }} U.S. machine explanations</a></p>
 </section>
 {% endif %}
 {# Only the newest five explanations are listed above; a listed USCC link
@@ -1007,8 +1011,11 @@ individually approved publications.</p>{% endif %}
   <div class="stat-row"><dt>Source records</dt><dd>{{ desk.record_count|count }}</dd></div>
   <div class="stat-row"><dt>Analyzed records</dt><dd>{{ desk.analyzed_count|count }}</dd></div>
   <div class="stat-row"><dt>Not analyzed</dt><dd>{{ (desk.record_count - desk.analyzed_count)|count }}</dd></div>
-  <div class="stat-row"><dt>Earliest item</dt><dd>{{ desk.first_published or '—' }}</dd></div>
-  <div class="stat-row"><dt>Latest item</dt><dd>{{ desk.last_published or '—' }}</dd></div>
+  <div class="stat-row"><dt>Earliest archive record</dt><dd>{{ desk.first_published or '—' }}</dd></div>
+  <div class="stat-row"><dt>Newest archive record</dt><dd>{{ desk.last_published or '—' }}</dd></div>
+  {# The date Home and Desks give: links and explanations count as published
+     items but are not archive records. #}
+  {% if desk.availability and desk.availability.newest_date %}<div class="stat-row"><dt>Newest published item</dt><dd>{{ desk.availability.newest_date }}</dd></div>{% endif %}
   <div class="stat-row"><dt>Last successful collection</dt><dd>{{ desk.last_successful_run or 'None' }}</dd></div>
   <div class="stat-row"><dt>Sources configured</dt><dd>{{ desk.configured_source_count }}</dd></div>
   <div class="stat-row"><dt>Sources enabled</dt><dd>{{ desk.enabled_source_count }}</dd></div>
@@ -1016,8 +1023,10 @@ individually approved publications.</p>{% endif %}
 <p class="meta">Counts reflect the stored corpus at this snapshot. "Analyzed" means a model
 completed a reading of the record — it says nothing about publication. "Not analyzed"
 includes records awaiting screening, screened out, and incomplete analysis;
-it is not an analysis queue. <a href="corpus-guide.html#states">Read the four processing states</a>.</p>
-<p><a class="btn btn--primary" href="archive.html?desk={{ desk.slug }}">Browse the {{ desk.name }}'s {{ desk.record_count|count }} records</a></p>
+it is not an analysis queue. {% if desk.slug == 'korea' %}It also includes releases whose English
+IPR's checks are holding. {% endif %}"Published item" also counts official links, machine explanations
+and licensed originals. <a href="corpus-guide.html#states">Read the processing states</a>.</p>
+<p><a class="btn btn--primary" href="archive.html?desk={{ desk.slug }}&amp;scope=all">Browse the {{ desk.name }}'s {{ desk.record_count|count }} archive records</a></p>
 {% if desk.slug == 'korea' and not korea_preview | default(false) %}{{ korea_production_lanes() }}{% endif %}
 
 {% set dweeks = desk_weeks.get(desk.slug) if desk_weeks else none %}
@@ -1086,7 +1095,7 @@ or other U.S. military statement.</p>
       <td data-label="Institution">{{ s.institution or '—' }}</td>
       <td data-label="Authority">{{ s.authority_tier or '—' }}</td>
       <td data-label="Enabled">{{ 'Yes' if s.enabled else 'No' }}</td>
-      <td data-label="Records" class="num">{% if s.record_count is not none %}<a href="archive.html?source={{ s.slug }}">{{ s.record_count|count }}</a>{% else %}<span class="meta">none</span>{% endif %}</td>
+      <td data-label="Records" class="num">{% if s.record_count %}<a href="archive.html?source={{ s.slug }}&amp;scope=all">{{ s.record_count|count }}</a>{% elif s.record_count == 0 %}0{% else %}<span class="meta">none</span>{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>

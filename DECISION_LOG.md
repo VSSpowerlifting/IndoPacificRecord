@@ -1,5 +1,21 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-19 — Engineering: pages state what the record data shows about itself
+
+- A stored run result for a source with its own collector is worded as what
+  that collector delivered, never as what the publisher's listing offered.
+  The recorded cause (stale, not confirmed, not delivered) picks the label.
+- A Korean Record whose English is withheld has one processing state, taken
+  from its ledger, on every page and in both search indexes.
+- A link that names a count opens a list of that count. The Archive's default
+  list says what it leaves out and links to everything published.
+- Singapore releases use the same month index as other desks' links.
+- Coverage lists every day without a recorded daily run, single days
+  included, and how many releases each source holds back. It gives no reason
+  where the public data has none, and no identity.
+- No rights rule, hold, collector, workflow or page budget changed.
+- Pinned by `tests/test_reader_truth.py`.
+
 ## 2026-12-19 — Engineering: a desk's reader state comes from what it has published
 
 One registry `status` had been read as three facts: whether originals enter the
