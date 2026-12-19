@@ -12,6 +12,7 @@ from urllib.parse import urlencode, urlsplit
 
 from playwright.sync_api import sync_playwright
 from core.frontend_budget import measure_page
+from tests.archive_browser_support import wait_for_archive
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'site/preview'))
@@ -52,6 +53,7 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
 
     def open(self, page, query):
         page.goto(self.origin + '/archive.html?' + urlencode(query), wait_until='networkidle')
+        wait_for_archive(page)
         self.assertFalse(page.locator('#index-error').is_visible())
         self.assertFalse(page.locator('#research-error').is_visible())
 
@@ -64,12 +66,14 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
         # selection to the canonical URL before the next index change.
         page.evaluate("id => sessionStorage.setItem('ipr/1', JSON.stringify([id]))", row["id"])
         page.reload(wait_until="networkidle")
+        wait_for_archive(page)
         self.assertEqual(page.evaluate("JSON.parse(sessionStorage.getItem('ipr/1'))"), [row["ipr_url"]])
         # A component ID from an earlier index must not duplicate the saved
         # Record or transfer the selection to another page.
         page.evaluate("""url => sessionStorage.setItem('ipr/1',
                       JSON.stringify([url, url, 'metadata:retired:absent']))""", row["ipr_url"])
         page.reload(wait_until="networkidle")
+        wait_for_archive(page)
         self.assertEqual(page.locator("#selection-count").inner_text(), "1")
         self.assertEqual(page.locator("#selected-list h3 a").get_attribute("href"), row["ipr_url"])
         with page.expect_download() as download:
@@ -134,6 +138,7 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
         with page.expect_navigation(): links.first.click()
         self.assertEqual(urlsplit(page.url).path,urlsplit(href).path)
         page.go_back(wait_until='networkidle')
+        wait_for_archive(page)
         row=page.locator('#results .record-row').first
         row.locator('summary').click()
         self.assertEqual(row.locator('.archive-citation').inner_text(),record['citation'])
@@ -158,6 +163,7 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
         self.assertTrue(page.locator('#research-list > summary').evaluate('e=>e===document.activeElement'))
         page.locator('#results input').first.check()
         page.reload(wait_until='networkidle')
+        wait_for_archive(page)
         self.assertEqual(page.locator('#selection-count').inner_text(),'1')
         self.assertTrue(page.locator('#results input').first.is_checked())
         page.locator('#f-scope').select_option('all')
@@ -232,6 +238,7 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
                 page.goto(self.origin + '/index.html', wait_until='networkidle')
                 page.locator('#home-q').focus(); page.keyboard.type(record['title']); page.keyboard.press('Enter')
                 page.wait_for_url('**archive.html?scope=published**'); page.wait_for_load_state('networkidle')
+                wait_for_archive(page)
                 self.assertEqual(page.locator('#f-scope').input_value(), 'published')
                 row = page.locator('#results .record-row').filter(has=page.locator('h3 a[href="%s"]' % record['ipr_url'])).first
                 row.locator('summary').focus(); page.keyboard.press('Enter')
@@ -272,6 +279,7 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
         stale=dict(self.index); stale['records']=[]
         page.route('**/archive-research-index.json*',lambda route:route.fulfill(json=stale))
         page.goto(self.origin+'/archive.html?scope=published',wait_until='networkidle')
+        wait_for_archive(page)
         self.assertTrue(page.locator('#index-error').is_visible())
         self.assertEqual(page.locator('#results .record-row').count(),50)
         self.assertEqual(page.locator('#results [data-from-index]').count(),0)
@@ -290,6 +298,7 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
 
     def test_invalid_query_is_reported_and_no_javascript_keeps_week_browsing(self):
         page=self.context().new_page(); page.goto(self.origin+'/archive.html?keywords=%22unclosed',wait_until='networkidle')
+        wait_for_archive(page)
         self.assertTrue(page.locator('#research-error').is_visible())
         self.assertEqual(page.locator('#results .record-row').count(),50)
         page=self.context(java_script_enabled=False,viewport={'width':375,'height':900}).new_page()
