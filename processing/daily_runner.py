@@ -171,9 +171,12 @@ def private_run(spec, *, public_db, state_path, out_dir, no_analysis=False,
             except Exception:
                 from core.collection import attempts
                 collection = attempts.unattested(family, commit, "collection_reader_failed")
-        # A record whose free checks raised is neither released nor withdrawn.
+        # A record whose free checks raised is not released. One the queue already
+        # holds is still signed as held: this envelope replaces the last one,
+        # whose withdrawal the public side may not have read yet.
         unchecked = failure.unchecked if failure is not None else ()
-        signable = {k: v for k, v in state.items() if k not in unchecked}
+        signable = {k: v for k, v in state.items()
+                    if k not in unchecked or v.get("status") != "complete"}
         envelope = sign_outputs(signable, family=family, policy=policy,
                                  key=os.environ.get("DAILY_OUTPUT_KEY", ""),
                                  selected_record=eligible[0] if pilot else None,

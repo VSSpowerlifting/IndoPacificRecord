@@ -89,7 +89,7 @@ class UnexpectedRecordFailure(RuntimeError):
     The message holds fixed codes and code locations only. `state` and `usage`
     are what process() would have returned. `cost_known` is False when a model
     call may have been billed without being recorded. `unchecked` lists the
-    queue keys whose free checks raised; they must not be signed in this run.
+    queue keys whose free checks raised; they must not be released in this run.
     """
 
     def __init__(self, places, state, usage, *, cost_known, unchecked):

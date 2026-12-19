@@ -251,6 +251,26 @@ class ProcessingRecovery(unittest.TestCase):
             self.dispatch(root, analyzer(), records=[bad, good])
             self.assertEqual(sorted(self.published(root)), ["bad.html", "good.html"])
 
+    def test_crash_in_a_free_check_keeps_a_withdrawal_not_yet_delivered(self):
+        bad, good = self.pair()
+        source = type(runner.source_for(FAMILY))
+        def holds(_source, r):
+            return "source_semantic_anomaly" if r["source_identity"].endswith("bad.html") else None
+        def crashes(_source, r):
+            raise KeyError(SECRET)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            envelope = root / "envelopes" / (FAMILY + ".json")
+            self.dispatch(root, analyzer(), records=[bad, good])
+            with patch.object(source, "held_source_reason", holds):
+                self.dispatch(root, analyzer(), records=[bad, good])
+            with patch.object(source, "held_source_reason", crashes), \
+                 self.assertRaises(intake.UnexpectedRecordFailure):
+                self.dispatch(root, analyzer(), records=[bad, good])
+            # The new envelope replaces the last one, so it repeats the hold.
+            packet = json.loads(envelope.read_text())["packet"]
+            self.assertEqual((packet["records"], packet["held"]), ([], [bad["source_identity"]]))
+
     def test_failed_queue_write_keeps_the_old_queue_and_the_reservation(self):
         cap = policy()["sources"][FAMILY]["max_estimated_cost_usd_per_run"]
         with tempfile.TemporaryDirectory() as tmp:
