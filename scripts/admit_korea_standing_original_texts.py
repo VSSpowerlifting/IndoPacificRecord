@@ -20,7 +20,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from core.korea_archived_kogl_replay import KoreaArchivedMarkAdapter, MarkHold
+from core.korea_archived_kogl_replay import AuthenticatedKoreaArchive, MarkHold
 from core.korea_current_policy_replay import CurrentKoreaPolicyReplay, PolicyHold
 from core import korea_published_originals as registry
 from core.korea_published_originals import (
@@ -87,25 +87,6 @@ def source_ancestor(checkout, old, new):
     return result.returncode == 0
 
 
-def verify_existing(rows, checkout):
-    """Fail entire batch if any previously published source has drifted."""
-    for row in rows:
-        adapter = KoreaArchivedMarkAdapter(checkout, row["source_identity"])
-        src = adapter.source
-        proof = adapter.source_replay(src)
-        require(source_ancestor(checkout, row["source_git_commit"], src["source_git_commit"]),
-                "previously_published_korea_git_ancestry_changed")
-        require(src["official_url"] == row["official_url"] and
-                src["source_capture_sha256"] == row["source_html_sha256"] and
-                src["publisher_posted_date"] == row["publisher_posted_date"] and
-                proof["entire_clean_original_text_sha256"] == row["original_text_sha256"] and
-                adapter.item_license_replay(src, "KOGL_TYPE_1_TEXT") is True,
-                "previously_published_korea_original_changed")
-        require(digest(adapter.read_original_text_private()) ==
-                row["original_text_sha256"],
-                "previously_published_korea_original_changed")
-
-
 def validate_standing_context(env):
     """Only this exact main-branch workflow, never untrusted PR forks."""
     require(env.get("GITHUB_REPOSITORY") == "VSSpowerlifting/IndoPacificRecord"
@@ -120,7 +101,7 @@ def validate_standing_context(env):
 
 def admit_eligible(checkout, *, index=INDEX, original_dir=ORIGINAL_DIR, context,
                    max_new=MAX_NEW_PER_RUN, policy_replay=None,
-                   adapter_type=KoreaArchivedMarkAdapter,
+                   adapter_type=None,
                    exception_type=KoreaTextOnlyExceptionReplay,
                    packet=None, historical_ids=None,
                    ancestor=source_ancestor):
@@ -137,7 +118,11 @@ def admit_eligible(checkout, *, index=INDEX, original_dir=ORIGINAL_DIR, context,
     lookup = {r["source_identity"]: r for r in current}
 
     # Abort on source inventory/ancestor faults before writing ANY text.
-    packet = stage.build(str(checkout)) if packet is None else packet
+    archive = None
+    if packet is None:
+        archive = AuthenticatedKoreaArchive(checkout)
+        packet = archive.packet
+        adapter_type = archive.adapter if adapter_type is None else adapter_type
     require(packet["source_git_commit"] and
             packet["source_original_count"] == len(packet["records"]) and
             len(packet["records"]) >= len(historical) and
@@ -269,6 +254,8 @@ def admit_eligible(checkout, *, index=INDEX, original_dir=ORIGINAL_DIR, context,
                 "historical_baseline_excluded": len(historical),
                 "production_db_changed": False}
 
+    if archive is not None:
+        archive.reverify()
     original_dir = Path(original_dir)
     index = Path(index)
     require(index.is_file() and not index.is_symlink() and

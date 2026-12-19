@@ -10,6 +10,15 @@ from pathlib import Path
 from core import korea_official_metadata_admission as admission
 from core.korea_official_live_links import load_live_korea_official_links
 from migrations.versions import m0008_korea_official_source_metadata as schema
+from migrations.versions import m0011_korea_dapa_metadata_source_separation as dapa_schema
+from migrations.versions import m0027_korea_official_link_original_format as format_schema
+
+
+def migrate(conn):
+    """The Korea link table exactly as the production migrations leave it."""
+    if not format_schema.is_already_applied(conn):
+        for step in (schema, dapa_schema, format_schema):
+            step.up(conn)
 
 
 def packet(ids=None):
@@ -85,7 +94,7 @@ class KoreaStandingLinkAdmissionTests(unittest.TestCase):
         self.path = Path(self.temp.name) / "scratch.sqlite"
         self.db = sqlite3.connect(self.path)
         self.addCleanup(self.db.close)
-        schema.up(self.db)
+        migrate(self.db)
         self.policy = admission.read_policy()
         self.packet = packet()
         self.stamp = "2026-10-15T20:00:00Z"
@@ -186,7 +195,7 @@ class KoreaStandingLinkAdmissionTests(unittest.TestCase):
         with read_only(ROOT / "pla_watch.db") as src, sqlite3.connect(copied_db) as out:
             src.backup(out)
         with sqlite3.connect(copied_db) as con:
-            schema.up(con)
+            migrate(con)
             con.commit()
         # Compare rendered surfaces, not every admitted DB row: a live desk
         # can deliberately display only a bounded recent subset of old links.

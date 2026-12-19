@@ -425,7 +425,14 @@ def admit(conn: sqlite3.Connection, packet, mac, key, *, as_of_utc):
                 unchanged += 1
             else:
                 conn.execute(
-                    "INSERT INTO korea_official_source_records VALUES "
+                    "INSERT INTO korea_official_source_records "
+                    "(source_identity,canonical_official_url,"
+                    "publisher_posted_date,source_git_commit,source_db_sha256,"
+                    "candidate_version_sha256,original_title_sha256,"
+                    "original_text_sha256,publisher_html_sha256,"
+                    "original_hwpx_sha256,official_issuer,official_republisher,"
+                    "source_language,authority_tier,originality,public_scope,"
+                    "admitted_at_utc,released_at_utc) VALUES "
                     "(" + ",".join("?" for _ in proposed) + ")", proposed)
                 inserted += 1
         need(conn.execute("PRAGMA foreign_key_check").fetchall() == [],
