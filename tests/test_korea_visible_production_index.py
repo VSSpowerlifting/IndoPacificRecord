@@ -176,7 +176,7 @@ class KoreaLiveMetadataCountTests(unittest.TestCase):
             self.assertIn('Reviewed English translations and analyses</dt><dd>%d</dd>'
                           % len(reviewed), html)
             self.assertNotIn('Article-corpus records</dt><dd>Not admitted', html)
-            self.assertIn("labeled as\nunreviewed machine output", html)
+            self.assertIn("labeled as unreviewed machine output", " ".join(html.split()))
             self.assertIn(
                 'DAPA production source</dt><dd>Link metadata admitted'
                 if dapa_count else

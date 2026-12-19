@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_records.html" import holdings %}
+{% from "_source_notes.html" import refusal_note, unlisted_note, us_links_note, korea_text_note %}
 {% block title %}Coverage — {{ title }}{% endblock %}
 {% block content %}
 {# Source names for the reader; the identifier stays in every address and id. #}
@@ -32,13 +33,23 @@ desk holds and names any publisher that refuses collection.</p>
   <div><dt><a href="{{ desk.route }}">{{ desk.name }}</a></dt>
   <dd><span class="desk-state desk-state--{{ desk.state }}">{{ desk.status_label }}</span>{% if desk.published_total %}
   <span class="meta">{{ holdings(desk) }}</span>{% endif %}{% for r in desk.source_restrictions %}
-  <span class="meta">{{ r.source }}: {{ r.label }}</span>{% endfor %}</dd></div>
+  <span class="meta">{{ r.source }}: {{ r.label }}</span>{% endfor %}{% for r in (publisher_refusals | default({})).get(desk.slug, []) %}
+  <span class="meta">{{ r.name }}: refusing our collector since {{ r.since | reader_date }}</span>{% endfor %}</dd></div>
 {% endfor %}
 </dl>
 <p class="meta">{{ corpus_total|count }} archive records held as of
 <time datetime="{{ snapshot.date }}">{{ snapshot.date|reader_date }}</time>. Official links, machine
 explanations and licensed originals are counted separately and are not part of that total.</p>
 </div>
+{% if unlisted_publishers | default([]) or us_link_counts | default(none) %}
+<h3>Links from publishers without a row below</h3>
+<ul>
+{% for x in unlisted_publishers | default([]) %}
+  <li data-unlisted-publisher="{{ x.key }}">{{ unlisted_note(x) }}</li>
+{% endfor %}
+</ul>
+{% if us_link_counts | default(none) %}<p>U.S. Indo-Pacific: {{ us_links_note(us_link_counts) }}</p>{% endif %}
+{% endif %}
 </div>
 </section>
 
@@ -145,7 +156,8 @@ table, with its own reason.</p>
     <strong>Text read</strong> counts the documents that actually carried readable text. They differ when a
     page was reachable but unreadable: the item's title, link and date are kept, and its text is not.
     Collections recorded before this was measured read <em>not measured</em> rather than a zero they never
-    observed.</td></tr>
+    observed. <strong>Already held</strong> counts only items that this update met again, not everything
+    published from the source. <a href="sources.html#source-directory">Sources</a> gives those totals.</td></tr>
   </tfoot>
   <thead>
     <tr><th scope="col">Source</th><th scope="col">Desk</th><th scope="col">Result</th><th scope="col" class="num">Found</th><th scope="col" class="num">Parsed</th><th scope="col" class="num">Text read</th><th scope="col" class="num">Already held</th><th scope="col" class="num">New</th><th scope="col">Note</th></tr>
@@ -209,12 +221,13 @@ For a source with its own collector, the note beside its result says what that c
 <div class="doc-body">
 {% if held_back %}
 <p>Some releases have been collected but are held back, by IPR's own checks or because processing did
-not finish. Some numbers are counted from this site's own data. The others are as last reported by each
-source's collector, which says how many are held, not why.</p>
+not finish. Some numbers are counted from this site's own data. The others are releases held by IPR's
+checks, as last reported by each source's collector, which says how many are held, not why. They do not
+count every release that has no machine explanation.</p>
 <dl class="terms">
 {% for row in held_back %}
   <div data-held-source="{{ row.slug }}" data-held-kind="{{ row.kind }}" data-held-count="{{ row.count }}"><dt><a href="source/{{ row.slug }}.html">{{ names.get(row.slug, row.slug) }}</a></dt>
-  <dd>{% if row.kind == 'english' %}{{ row.count }} {{ 'record' if row.count == 1 else 'records' }} with the Korean original published and no English: {% for label, n in row.states %}{{ n }} {{ label }}{{ ', ' if not loop.last }}{% endfor %}.{% elif row.kind == 'stuck' %}{% if row.no_text %}{{ row.no_text }} {{ 'record' if row.no_text == 1 else 'records' }} with no captured text{% endif %}{% if row.no_text and row.stopped %}, {% endif %}{% if row.stopped %}{{ row.stopped }} {{ 'record' if row.stopped == 1 else 'records' }} on which processing has stopped{% endif %}. {{ 'It has' if row.count == 1 else 'None has' }}{{ ' not' if row.count == 1 }} been analyzed.{% elif row.kind == 'link' %}{{ row.count }} {{ 'release' if row.count == 1 else 'releases' }} published as an official link with no machine explanation. Some may be held back: the results table above gives what its collector last reported.{% else %}{{ row.count }} {{ 'release' if row.count == 1 else 'releases' }} with no machine explanation published, as last reported by its collector.{% endif %}</dd></div>
+  <dd>{% if row.kind == 'english' %}{{ row.count }} {{ 'record' if row.count == 1 else 'records' }} with the Korean original published and no English: {% for label, n in row.states %}{{ n }} {{ label }}{{ ', ' if not loop.last }}{% endfor %}.{% elif row.kind == 'too_long' %}{{ row.count }} {{ 'record' if row.count == 1 else 'records' }} with the Korean original published and too long to translate. No translation has been attempted.{% elif row.kind == 'stuck' %}{% if row.no_text %}{{ row.no_text }} {{ 'record' if row.no_text == 1 else 'records' }} with no captured text{% endif %}{% if row.no_text and row.stopped %}, {% endif %}{% if row.stopped %}{{ row.stopped }} {{ 'record' if row.stopped == 1 else 'records' }} on which processing has stopped{% endif %}. {{ 'It has' if row.count == 1 else 'None has' }}{{ ' not' if row.count == 1 }} been analyzed.{% elif row.kind == 'link' %}{{ row.count }} {{ 'release' if row.count == 1 else 'releases' }} published as an official link with no machine explanation. Some may be held back: the results table above gives what its collector last reported.{% else %}{{ row.count }} {{ 'release' if row.count == 1 else 'releases' }} held by IPR's checks, as last reported by its collector.{% endif %}</dd></div>
 {% endfor %}
 </dl>
 <p class="meta">This list is incomplete. A source that is missing may still hold releases: some collectors report
@@ -223,6 +236,10 @@ still be listed on its desk.</p>
 {% else %}
 <p>No held releases are recorded in the data behind this page. Some collectors report no number, so this is
 not proof that there are none.</p>
+{% endif %}
+{% if korea_text_gap | default(none) %}
+<h3>Korean originals</h3>
+<p data-korea-text-missing="{{ korea_text_gap.missing }}">{{ korea_text_note(korea_text_gap) }}</p>
 {% endif %}
 </div>
 </section>

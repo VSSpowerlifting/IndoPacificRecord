@@ -16,6 +16,9 @@ the Archive projection itself (`archive_research.build_index`), the same rows
 the Archive page lists, so no surface can call a desk empty while the Archive
 lists its material, and none can claim material the Archive does not hold.
 
+`current_refusal` is the one fact here that comes from stored run results: the
+second point above, for a publisher that began to refuse after it was declared.
+
 It reads no database, registry or flag, and it selects nothing for importance.
 """
 from __future__ import annotations
@@ -35,6 +38,12 @@ COMPONENTS = (
     ("official_link", "official link", "official links"),
 )
 _KINDS = frozenset(kind for kind, _one, _many in COMPONENTS)
+
+#: Stored results in which the publisher's site answered and turned the
+#: collector away, and those that say nothing about how it would answer.
+REFUSAL_RESULTS = frozenset({"access_challenged", "auth_failure", "disallowed_redirect"})
+NO_ANSWER_RESULTS = frozenset({"fetch_failure", "timeout", "adapter_error",
+                               "skipped_disabled", "not_implemented"})
 
 #: The reader-facing state of a desk that publishes official material without
 #: an article corpus. It is computed, so it is not a registry status.
@@ -75,6 +84,22 @@ class DeskAvailability:
         names.reverse()
         joined = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
         return "Publishing " + joined
+
+
+def current_refusal(results) -> Optional[dict]:
+    """The unbroken refusal a source's stored results end in, or None.
+
+    `results` are (status, run start) pairs, oldest first. A run without an
+    answer neither ends nor extends a refusal; any other result ends it, so a
+    source that answers again is no longer described as refusing.
+    """
+    dates = []
+    for status, started in reversed(list(results)):
+        if status in REFUSAL_RESULTS:
+            dates.append(started[:10])
+        elif status not in NO_ANSWER_RESULTS:
+            break
+    return {"since": dates[-1], "last": dates[0], "count": len(dates)} if dates else None
 
 
 def desk_availability(records, desks) -> Dict[str, DeskAvailability]:

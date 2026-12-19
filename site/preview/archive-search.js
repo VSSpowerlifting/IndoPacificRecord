@@ -24,7 +24,7 @@
   function prepare(records) {
     return records.map(record => ({record, fields: [record.title, record.original_title,
       record.summary, record.text, [record.source, record.issuer, ...record.desks, record.record_type,
-        record.processing].join(' ')].map(normalize)}));
+        record.processing, record.source_url].join(' ')].map(normalize)}));
   }
   function search(prepared, query = {}) {
     const ts = terms(query.q || '');
@@ -39,8 +39,8 @@
       if ((query.from && r.date < query.from) || (query.to && r.date > query.to)) continue;
       let score = 0, found = true;
       for (const t of ts) {
-        const weights = [12, 10, 4, 3, 2]; let best = 0;
-        fields.forEach((f, i) => { if (f.includes(t)) best = Math.max(best, weights[i] + (f === t ? 5 : 0)); });
+        let best = 0;
+        fields.forEach((f, i) => { if (f.includes(t)) best = Math.max(best, [12, 10, 4, 3, 2][i] + (f === t ? 5 : 0)); });
         if (!best) { found = false; break; }
         score += best;
       }

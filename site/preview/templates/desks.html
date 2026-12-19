@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_records.html" import original_line, title_attrs, holdings, front_link %}
 {% from "_geo.html" import atlas_figure %}
+{% from "_source_notes.html" import refusal_note, unlisted_note, us_links_note %}
 {% block title %}Desks — {{ title }}{% endblock %}
 {% block head_scripts %}<link rel="stylesheet" href="desk-map.css">{% endblock %}
 {% block content %}
@@ -98,6 +99,7 @@
     {% endif %}
     {% if f.link %}{{ front_link(f.link) }}{% endif %}
     {% for x in d.source_restrictions %}<p class="desks-none">{{ x.source }}: {{ x.label }}.</p>{% endfor %}
+    {% for r in (publisher_refusals | default({})).get(d.slug, []) %}<p class="desks-none">{{ r.name }}: refusing our collector since {{ r.since | reader_date }}.</p>{% endfor %}
     {% if not f %}
     <p class="desks-none"><a href="#scope-{{ d.slug }}">Sources and collection limits</a></p>
     {% endif %}
@@ -114,7 +116,7 @@
 {% for d in desks %}
   <div class="scope-entry" id="scope-{{ d.slug }}">
     <dt><a href="{{ d.route }}">{{ d.name }}</a> {{ marks(d) }}</dt>
-    <dd><p>{{ d.scope }}</p>{% for x in d.source_restrictions %}<p class="meta">{{ x.source }}: {{ x.label }}. {{ x.note }}</p>{% endfor %}{% if d.published_total %}<p class="card-foot"><a href="archive.html?desk={{ d.slug }}&amp;scope=published">Browse its published material</a></p>{% endif %}</dd>
+    <dd><p>{{ d.scope }}</p>{% for x in d.source_restrictions %}<p class="meta">{{ x.source }}: {{ x.label }}. {{ x.note }}</p>{% endfor %}{% for r in (publisher_refusals | default({})).get(d.slug, []) %}<p class="meta">{{ refusal_note(r) }}</p>{% endfor %}{% for x in unlisted_publishers | default([]) if x.desk == d.slug %}<p class="meta">{{ unlisted_note(x) }}</p>{% endfor %}{% if d.slug == 'us-indopacific' and us_link_counts | default(none) %}<p class="meta">{{ us_links_note(us_link_counts) }}</p>{% endif %}{% if d.published_total %}<p class="card-foot"><a href="archive.html?desk={{ d.slug }}&amp;scope=published">Browse its published material</a></p>{% endif %}</dd>
   </div>
 {% endfor %}
 </dl>

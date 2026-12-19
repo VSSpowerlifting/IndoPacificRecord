@@ -9,12 +9,12 @@
    list = $("research-list"), note = $("selection-note"), error = $("research-error"), E = ArchiveSearch,
    KEYS = "scope q desk source status sort institution language from to trail keywords record_type issuer".split(" "),
    FK = KEYS.filter(k => k !== "scope" && k !== "sort"), F = form.elements, PER = 50,
-   storage = "ipr/1";
+   DEFAULTS = {sort:"new", scope:"focus"}, storage = "ipr/1";
  let research, display, prepared, pending, view = [], page = 1, selected = new Set();
  const saved = () => JSON.parse(sessionStorage.getItem(storage) || "[]");
  function get(k) { return F[k].type === "checkbox" ? (F[k].checked ? "1" : "") : F[k].value.trim(); }
  function put(k, value) {
-  const e = F[k], v = value || {sort:"new", scope:"focus"}[k] || "";
+  const e = F[k], v = value || DEFAULTS[k] || "";
   if (e.type === "checkbox") e.checked = v === "1";
   else {
    e.value = v;
@@ -30,7 +30,7 @@
  }
  function writeUrl(push) {
   const p = new URLSearchParams();
-  KEYS.forEach(k => { const v = get(k); if (v && !(k === "sort" && v === "new") && !(k === "scope" && v === "focus")) p.set(k, v); });
+  KEYS.forEach(k => { const v = get(k); if (v && v !== DEFAULTS[k]) p.set(k, v); });
   if (page > 1) p.set("page", page);
   history[push ? "pushState" : "replaceState"](null, "", location.pathname + (p.size ? "?" + p : ""));
  }
@@ -69,10 +69,11 @@
   else { time.dateTime = date; sec.querySelectorAll("span").forEach((e,i) => { e.textContent = research.days[date][i]; }); }
   return sec;
  }
+ // A query with a dot or a slash can also be part of the official web address.
  // `s` is a scope: the empty state also asks whether the widest one has matches.
  function matches(r, s) {
   const m = display[r.id], q = get("q").toLowerCase();
-  return (!q || ((m && !m.english ? "" : r.title || "") + " " + (r.original_title || "")).toLowerCase().includes(q)) &&
+  return (!q || [m && !m.english ? "" : r.title, r.original_title, /[./]/.test(q) ? r.source_url : ""].join(" ").toLowerCase().includes(q)) &&
    (s === "published" || m && (s === "all" || m.focus)) &&
    ["source","status","institution","language"].every(k => !get(k) || get(k) === (m || r)[k]) && (!get("trail") || m && m.trail);
  }

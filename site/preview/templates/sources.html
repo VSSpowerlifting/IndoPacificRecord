@@ -1,10 +1,11 @@
 {% extends "base.html" %}
+{% from "_source_notes.html" import unlisted_note %}
 {% block title %}Sources — {{ title }}{% endblock %}
 {% block content %}
 <header class="page-head">
 <h1 class="page-name">Sources</h1>
-<p class="lede">The official channels this publication collects from, each named in English and
-as the institution itself writes it.</p>
+<p class="lede">The official sources this publication keeps records of or links to, each named in
+English and as the institution itself writes it.</p>
 <p class="meta">{{ source_views|length }} sources declared across
 {{ desks.declared_count }} desks. Each is declared in advance with an institution, a type and a
 language, and belongs to exactly one desk.</p>
@@ -43,13 +44,15 @@ language, and belongs to exactly one desk.</p>
 <section class="doc-section doc-section--wide">
 <h2 id="source-directory">Every declared source</h2>
 <div class="doc-body">
-<p class="meta">A source with no record count has never been collected for the public record,
-which is different from a source that was collected and stored nothing.</p>
+<p class="meta"><strong>Records</strong> are items kept in the Archive as records.
+<strong>Links</strong> are official pages that IPR lists by address and date. Some also have a short
+machine explanation. A source can have links and no records.</p>
 <div class="table-scroll">
 <table class="stacking source-list">
-  <thead><tr><th scope="col">Source</th><th scope="col">Institution, in English</th><th scope="col">As published</th><th scope="col">Desk</th><th scope="col">Type</th><th scope="col">Authority</th><th scope="col" class="num">Records</th></tr></thead>
+  <thead><tr><th scope="col">Source</th><th scope="col">Institution, in English</th><th scope="col">As published</th><th scope="col">Desk</th><th scope="col">Type</th><th scope="col">Authority</th><th scope="col" class="num">Records</th><th scope="col" class="num">Links</th></tr></thead>
   <tbody>
   {% for s in source_views %}
+    {% set links = (published_links | default({})).get(s.slug) %}
     {% set script = s.institution_original|script_lang if s.institution_original else '' %}
     {% set olang = s.language_tag if s.language_tag and not s.language_tag.startswith('en') and (script or s.institution_original != s.institution) else script %}
     <tr>
@@ -59,12 +62,21 @@ which is different from a source that was collected and stored nothing.</p>
       <td data-label="Desk">{% if desks.get(s.desk_slug) %}<a href="{{ desks.get(s.desk_slug).route }}">{{ desks.get(s.desk_slug).name }}</a>{% else %}{{ s.desk_slug or '—' }}{% endif %}</td>
       <td data-label="Type">{{ s.source_type|source_type_label }}</td>
       <td data-label="Authority">{{ s.authority_tier or '—' }}</td>
-      <td data-label="Records" class="num">{% if s.record_count is not none %}{{ s.record_count|count }}{% else %}<span class="meta">none</span>{% endif %}</td>
+      <td data-label="Records" class="num">{% if s.record_count %}{{ s.record_count|count }}{% else %}<span class="meta">none</span>{% endif %}</td>
+      <td data-label="Links" class="num">{% if links %}{{ links.count|count }}{% else %}<span class="meta">none</span>{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>
 </table>
 </div>
+{% if unlisted_publishers | default([]) %}
+<p>IPR also publishes links from publishers that have no entry of their own in this list:</p>
+<ul>
+{% for x in unlisted_publishers %}
+  <li data-unlisted-publisher="{{ x.key }}">{{ unlisted_note(x) }}</li>
+{% endfor %}
+</ul>
+{% endif %}
 </div>
 </section>
 <section class="doc-section">

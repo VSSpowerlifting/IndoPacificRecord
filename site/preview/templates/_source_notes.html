@@ -1,0 +1,22 @@
+{# One sentence per fact about a source, used wherever a page names it. Counts
+   and dates come from generate_preview.py; nothing here is a cause the stored
+   results do not show. #}
+{%- macro refusal_note(r) -%}
+Since {{ r.since | reader_date }}, every recorded answer from the {{ r.name }} website has been a refusal of IPR's collector. The last one was in the update of {{ r.last | reader_date }}. The site may have published items that IPR has not seen.
+{%- endmacro %}
+
+{%- macro unlisted_note(x) -%}
+{%- if x.key == 'bis' -%}
+Bureau of Industry and Security (BIS): {{ x.count }} official {{ 'link' if x.count == 1 else 'links' }}, taken from the press items on the bis.gov front page, not from its full press list. The newest is dated {{ x.last | reader_date }}.{% if x.listing %} IPR last accepted that front-page list on {{ x.listing | reader_date }}.{% endif %}
+{%- else -%}
+Defense Acquisition Program Administration (DAPA): {{ x.count }} official {{ 'link' if x.count == 1 else 'links' }}, taken from Korea Policy Briefing. The newest is dated {{ x.last | reader_date }}.
+{%- endif -%}
+{%- endmacro %}
+
+{%- macro us_links_note(u) -%}
+The Archive lists {{ u.archive }} official links for this desk. IPR collected {{ u.collected }} from USCC, the Treasury and BIS{% if u.explained %}; the Archive lists {{ u.explained }} of them as machine explanations instead{% endif %}.{% if u.fixed %} It adds {{ u.fixed }} U.S. Pacific Command links from a fixed list, which IPR does not collect.{% endif %}
+{%- endmacro %}
+
+{%- macro korea_text_note(k) -%}
+IPR links to {{ k.linked }} ministry {{ 'release' if k.linked == 1 else 'releases' }}. {% if k.missing %}{{ k.missing }} of them {{ 'has' if k.missing == 1 else 'have' }} no Korean text on this site yet.{% else %}All of them have their Korean text on this site.{% endif %}{% if k.newest %} The newest text published here is from a release dated {{ k.newest | reader_date }}.{% endif %} Before IPR publishes a text, it must confirm the licence terms on the official pages. It tries again each day.{% if k.missing %} This page cannot say why a particular release has no text.{% endif %}
+{%- endmacro %}
