@@ -10,7 +10,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from processing import daily_intake as intake, daily_runner as runner
+from processing import spend_aggregates as sa
 from tests.test_indonesia_shared_daily import FAMILY, KEY, analyzer, policy, reading, record
+
+DISPATCH = {"run": "101-1", "use": "dispatch", "event": "workflow_dispatch",
+            "trigger": None, "allocation": None}
 
 
 class ProcessingRecovery(unittest.TestCase):
@@ -40,7 +44,8 @@ class ProcessingRecovery(unittest.TestCase):
         self.assertEqual((result[key]["status"], result[key]["attempts"]), ("retriable", 4))
         self.assertEqual(result[key]["quality_hold"], "daily_summary_invalid")
 
-    def invoke(self, root, fake, *, no_release=False):
+    def invoke(self, root, fake, *, no_release=False, key=KEY, spend_ledger=None,
+               run_context=None):
         db = root / "public.db"
         sqlite3.connect(db).close()
         def process(*args, **kwargs):
@@ -49,10 +54,73 @@ class ProcessingRecovery(unittest.TestCase):
              patch.object(runner, "bind_admitted_metadata", return_value=[record()]), \
              patch.object(runner, "load_policy", side_effect=policy), \
              patch.object(runner, "process", side_effect=process), \
-             patch.dict(os.environ, {"DAILY_OUTPUT_KEY": KEY}):
+             patch.dict(os.environ, {"DAILY_OUTPUT_KEY": key}):
             return runner.private_run(FAMILY + ",unused," + "c" * 40,
                 public_db=db, state_path=root / "queue.json", out_dir=root / "envelopes",
-                no_release=no_release)
+                no_release=no_release, spend_ledger=spend_ledger, run_context=run_context)
+
+    def dispatch(self, root, fake, **kwargs):
+        """One aggregate-drawing run against the spend ledger in ``root``."""
+        ledger = root / "aggregates.json"
+        if not ledger.exists():
+            ledger.write_text(json.dumps(sa.empty_ledger()))
+        return self.invoke(root, fake, spend_ledger=ledger, run_context=DISPATCH, **kwargs)
+
+    def spend(self, root):
+        """(entry kinds, charged USD per run) as the next run would read them."""
+        ledger = sa.load_ledger(root / "aggregates.json")
+        return ([e["kind"] for e in ledger["entries"]],
+                [charged for _, charged, _ in sa.charges(ledger).values()])
+
+    def test_crash_after_the_paid_call_keeps_the_reservation_and_publishes_once(self):
+        # The processor dies between the returned reading and the queue write.
+        cap = policy()["sources"][FAMILY]["max_estimated_cost_usd_per_run"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            envelope = root / "envelopes" / (FAMILY + ".json")
+            paid = analyzer()
+            with patch.object(intake, "quality_check", side_effect=RuntimeError("synthetic crash")), \
+                 self.assertRaisesRegex(RuntimeError, "synthetic crash"):
+                self.dispatch(root, paid)
+            paid.analyze_record.assert_called_once()
+            self.assertFalse((root / "queue.json").exists())
+            self.assertFalse(envelope.exists())
+            # The paid reading is retained privately and its cost stays charged in full.
+            retained = list((root / "readings" / FAMILY).glob("*.json"))
+            self.assertEqual([json.loads(p.read_text())["reading"] for p in retained], [reading()])
+            self.assertEqual(self.spend(root), (["reserve"], [cap]))
+            # Replay. The queue never learned of the first call, so this run
+            # calls the model again; the retained reading is not reused.
+            replay = analyzer()
+            self.dispatch(root, replay)
+            entry = next(iter(json.loads((root / "queue.json").read_text()).values()))
+            self.assertEqual((entry["status"], entry["attempts"]), ("complete", 0))
+            self.assertEqual(len(json.loads(envelope.read_text())["packet"]["records"]), 1)
+            self.assertEqual(self.spend(root), (["reserve", "reserve", "settle"], [cap, 0.0]))
+
+    def test_signing_failure_after_acceptance_is_signed_on_replay_without_a_call(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            envelope = root / "envelopes" / (FAMILY + ".json")
+            paid = analyzer()
+            with self.assertRaisesRegex(intake.IntakeHold, "daily_bridge_key_invalid"):
+                self.dispatch(root, paid, key="")
+            paid.analyze_record.assert_called_once()
+            self.assertFalse(envelope.exists())
+            queue = (root / "queue.json").read_bytes()
+            accepted = next(iter(json.loads(queue).values()))
+            self.assertEqual((accepted["status"], accepted["attempts"]), ("complete", 0))
+            self.assertEqual(self.spend(root)[0], ["reserve", "settle"])
+            # Replay: no call, the accepted output is signed unchanged.
+            replay = analyzer()
+            self.dispatch(root, replay)
+            replay.analyze_record.assert_not_called()
+            self.assertEqual((root / "queue.json").read_bytes(), queue)
+            self.assertEqual(json.loads(envelope.read_text())["packet"]["records"],
+                             [accepted["output"]])
+            last = sa.load_ledger(root / "aggregates.json")["entries"][-1]
+            self.assertEqual((last["kind"], last["model_calls"], last["recorded_usd"]),
+                             ("settle", 0, 0.0))
 
     def test_routine_rejected_readings_remain_private_and_version_bound(self):
         rejected = dict(reading(), summary_english="Invalid.")
