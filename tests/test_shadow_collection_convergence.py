@@ -450,6 +450,11 @@ class KemhanCap(Case):
                          ("2026-12-13", 7, 40))
         self.assertEqual((entry["unlisted_days"][0], entry["unlisted_days"][-1]),
                          ("2026-12-02", "2026-12-12"))
+        # The four releases read of 12 December are stored; the day is still named.
+        conn = sqlite3.connect(self.state / "shadow.db")
+        self.addCleanup(conn.close)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM shadow_records"
+                                      " WHERE published_date='2026-12-12'").fetchone()[0], 4)
         # The ordinary window must still be proven in full.
         busy = [item for n in range(21, 1, -1) for item in self.day(n, 18)]
         entry = self.go(kemhan_site(busy, 10), "2026-12-21", "r3")
@@ -587,6 +592,12 @@ class JcgOneBadRelease(Case):
         self.assertIn("jcg-en:90033", self.rows())
         entry = self.go(pages, "2027-02-02", "r4")
         self.assertEqual((entry["unlisted_days"], runner.warnings(entry)), ([], []))
+
+    def test_a_mistyped_old_target_adds_no_unlisted_days(self):
+        pages = jcg_site([self.A])
+        self.go(pages, "2026-12-09", "r1")
+        self.go(pages, "2025-12-10", "typo")
+        self.assertEqual(self.go(pages, "2026-12-10", "r2")["unlisted_days"], [])
 
     def test_a_failed_listing_alone_names_no_day(self):
         self.go(jcg_site([self.A]), "2026-12-09", "r1")

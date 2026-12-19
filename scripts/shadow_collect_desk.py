@@ -349,6 +349,7 @@ class ReleaseHistory:
         self.late = Counter()    # those after the release had left the window
         self.last_late = {}      # logical day of the latest of those
         self.listed = set()      # every day inside a window whose listing was read
+        self.first = None        # start of the first such window
         for path in sorted((state_dir / "ledger").glob("*.json")):
             try:
                 past = json.loads(path.read_text(encoding="utf-8"))
@@ -358,6 +359,7 @@ class ReleaseHistory:
             self.owed.update(left)
             if st.is_success(past.get("listing_status")):
                 self.listed.update(days(past["window_start"], day))
+                self.first = self.first or past["window_start"]
             for failure in past.get("failures") or ():
                 url = failure["url"]
                 self.failed[url] += 1
@@ -382,8 +384,11 @@ class ReleaseHistory:
         return max(lookback, min(lookback + missed, limit))
 
     def unlisted(self, window_start):
-        """Days before this window, since the first listing, that none covered."""
-        return [day for day in days(min(self.listed, default=window_start), window_start)[:-1]
+        """Days before this window that no run covered, from the desk's first run on.
+
+        Not from the earliest day: one mistyped manual target would add months.
+        """
+        return [day for day in days(self.first or window_start, window_start)[:-1]
                 if day not in self.listed]
 
 

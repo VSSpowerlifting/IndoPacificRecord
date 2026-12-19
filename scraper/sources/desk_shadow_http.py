@@ -245,6 +245,7 @@ class ListingShadowAdapter(SourceAdapter):
         self.listed = {}
         self.rules, self.robots_status = None, None
         start = window.target_date - timedelta(days=window.lookback_days)
+        oldest = start.isoformat()
         try:
             text = self._request("https://" + self.host + "/robots.txt", robots=True)
             if self.rules is None:
@@ -279,16 +280,17 @@ class ListingShadowAdapter(SourceAdapter):
             else:
                 # A window widened after missed runs may not fit. What was walked
                 # still counts if it covers the desk's ordinary window; it then
-                # starts after the last, possibly incomplete, day.
+                # starts after the last, possibly incomplete, day. What was read
+                # of that day is selected too, but the day stays unproven.
                 walked = date.fromisoformat(dates[-1]) + timedelta(days=1) if dates else None
                 if (walked is None or self.required_lookback is None or
                         walked > window.target_date - timedelta(days=self.required_lookback)):
                     raise Refused(st.LISTING_FAILURE, "window exceeds listing-page cap")
-                start = walked
+                start, oldest = walked, dates[-1]
             end = last = window.target_date.isoformat()
             if self.PUBLISHER_UTC_OFFSET is not None:
                 last = max(end, self.publisher_today().isoformat())
-            selected = [i for i in items if start.isoformat() <= i["date"] <= last]
+            selected = [i for i in items if oldest <= i["date"] <= last]
             self.listing_report = {"pages_walked": number, "items_listed": len(items),
                                    "window_start": start.isoformat(), "window_end": end,
                                    "window_proven": True}
