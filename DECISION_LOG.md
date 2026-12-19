@@ -35,6 +35,18 @@ its rules.
 - **Recovery.** Releases refused under an earlier cap come back through the
   existing dated manual run of the private collector, at no model cost.
 
+## 2026-12-19 — Engineering: a busy month of official links continues on another page
+
+- An official-link index page lists at most 60 rows (Vietnam 30). A fuller
+  month continues at `<month>-2.html`, `<month>-3.html` and so on. The month's
+  own address still opens its newest rows, and the hub lists every page.
+- **Why.** A month was one page with no row limit. Indonesia's December page
+  held 68 links after 19 days. At about 112 it would have passed the 120,000
+  byte page cap, and the cap holds the writer, so the desk would have stopped
+  updating around 31 December. No page cap changed.
+- Supersedes "month pages are not split" in the 26 November entry of
+  `docs/desks/MIGRATION.md`. Pinned by `tests/test_official_link_index.py`.
+
 ## 2026-12-19 — Engineering: pages state what the record data shows about itself
 
 - A stored run result for a source with its own collector is worded as what

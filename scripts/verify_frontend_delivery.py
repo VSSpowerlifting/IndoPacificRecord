@@ -26,9 +26,10 @@ DOSSIER_HTML_CSS_CAP = 230000
 # 130,483 bytes and would have failed every desk's Daily offline suite. The
 # desk now lists only the latest 60 admitted links (core.official_link_index
 # DESK_LINK_LIMIT); the full index moved to indonesia-official-links.html and
-# indonesia-official-links/YYYY-MM.html, which keep the default 120 KB cap. A
-# month page over that cap holds its writer. Every other desk, record and
-# nested route keeps its cap.
+# indonesia-official-links/YYYY-MM.html, which keep the default 120 KB cap and
+# continue on YYYY-MM-2.html past INDEX_PAGE_LIMIT rows. An index page over
+# the cap holds its writer. Every other desk, record and nested route keeps
+# its cap.
 INDONESIA_HTML_CSS_CAP = 160000
 # Owner authorization, DECISION_LOG 2026-11-13 (PR #1055): temporary 125 KB
 # HTML+CSS for record/476.html only. That page carries 54,211 bytes of
@@ -43,7 +44,7 @@ RECORD_476_HTML_CSS_CAP = 125000
 # failed every desk's Daily offline suite. The desk's new-link rail now lists
 # only the latest 30 (core.official_link_index DESK_LINK_LIMITS); the full index
 # is korea-official-links.html and korea-official-links/YYYY-MM.html at the
-# default 120 KB cap, and a month page over it holds its writer. Every other
+# default 120 KB cap, and an index page over it holds its writer. Every other
 # desk, record and nested route keeps its cap.
 KOREA_HTML_CSS_CAP = 160000
 # Advisory only (Daily failure class B2): a route above this share of its

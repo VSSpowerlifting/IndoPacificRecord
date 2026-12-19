@@ -261,7 +261,7 @@ jobs:
           allowed|={"output/"+route for route in routes}
           staged=set(subprocess.check_output(["git","diff","--cached","--name-only"],
                                              text=True).splitlines())
-          removed_month=re.compile(r"output/korea-official-links/[0-9]{4}-[0-9]{2}[.]html\Z")
+          removed_month=re.compile(r"output/korea-official-links/[0-9]{4}-[0-9]{2}(-[0-9]+)?[.]html\Z")
           stray={x for x in staged-allowed
                  if not (removed_month.fullmatch(x) and not Path(x).exists())}
           assert not stray, "Attempted non-Korea publication"

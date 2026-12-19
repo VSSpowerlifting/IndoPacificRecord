@@ -128,13 +128,13 @@ def korea_synthetic_rows():
 
 
 US_DESK = "us-indopacific"
-# 200 synthetic rows per U.S. publisher, 20 a month over ten months: twenty
+# 200 synthetic rows per U.S. publisher, 25 a month over eight months: twenty
 # times the 10-row desk bound, far past every real publisher's history. A
-# month carries 60 rows (the busiest real month, November 2026, had 26 by the
-# 26th). Slugs are longer than the real USCC, Treasury and
+# month carries 75 rows, so each one continues on a second index page (the
+# busiest real month, November 2026, had 26 by the 26th). Slugs are longer than the real USCC, Treasury and
 # BIS averages, so desk and month pages measure a pessimistic row size.
 US_GROWTH_ROWS = 200
-US_ROWS_PER_MONTH = 20
+US_ROWS_PER_MONTH = 25
 US_PUBLISHERS = (
     ("uscc-press:", "https://www.uscc.gov/press-releases/", "USCC official press reference"),
     ("us-treasury-press:", "https://home.treasury.gov/news/press-releases/",
@@ -314,6 +314,31 @@ class CoreIndexTests(unittest.TestCase):
         self.assertEqual(link_index.month_label("2026-09"), "September 2026")
         self.assertEqual(link_index.hub_route("korea"), "korea-official-links.html")
 
+    def test_a_full_month_continues_on_further_pages(self):
+        rows = [{"source_identity": "kemhan:/%03d" % n,
+                 "publisher_posted_date": "2026-12-%02d" % (31 - n // 5)}
+                for n in range(155)] + ID_ROWS
+        pages = link_index.partition("indonesia", rows)
+        self.assertEqual([(key, len(items)) for key, items in pages], [
+            ("2026-12", 60), ("2026-12-2", 60), ("2026-12-3", 35),
+            ("2026-11", 30), ("2026-10", 30), ("2026-09", 15)])
+        self.assertEqual(sum((items for _, items in pages), []), rows)
+        self.assertEqual(link_index.index_routes("indonesia", rows)[1:4], [
+            "indonesia-official-links/2026-12.html",
+            "indonesia-official-links/2026-12-2.html",
+            "indonesia-official-links/2026-12-3.html"])
+        self.assertEqual(link_index.month_label("2026-12-2"), "December 2026, page 2")
+        # Exactly one page's worth stays on the month's own address.
+        self.assertEqual([k for k, _ in link_index.partition("indonesia", rows[:60])],
+                         ["2026-12"])
+        self.assertEqual([k for k, _ in link_index.partition("indonesia", rows[:61])],
+                         ["2026-12", "2026-12-2"])
+        # A desk's link to its older rows names the page that lists them.
+        self.assertEqual(link_index.month_of("indonesia", rows, rows[60]), "2026-12-2")
+        self.assertEqual(link_index.month_of("indonesia", rows, rows[155]), "2026-11")
+        with self.assertRaises(link_index.IndexHold):
+            link_index.month_of("indonesia", rows[:5], rows[60])
+
     def test_holds_instead_of_guessing(self):
         swapped = [ID_ROWS[40]] + ID_ROWS[:40] + ID_ROWS[41:]
         cases = {
@@ -329,7 +354,8 @@ class CoreIndexTests(unittest.TestCase):
                 link_index.partition("indonesia", rows)
             with self.subTest(label + " latest"), self.assertRaises(link_index.IndexHold):
                 link_index.latest("indonesia", rows)
-        for month in ("2026-13", "2026-1", "26-11", "../x"):
+        for month in ("2026-13", "2026-1", "26-11", "../x", "2026-11-1",
+                      "2026-11-0", "2026-11-02", "2026-11-"):
             with self.subTest(month), self.assertRaises(link_index.IndexHold):
                 link_index.month_route("indonesia", month)
         for desk in ("china",):
@@ -1112,7 +1138,12 @@ class RenderedIndexTests(unittest.TestCase):
             '"us-indopacific-official-links/2026-11.html">November 2026</a>'), 3)
         hub = self.read(link_index.hub_route(US_DESK))
         months = link_index.partition(US_DESK, US_ROWS)
-        self.assertEqual(len(months), US_GROWTH_ROWS // US_ROWS_PER_MONTH)
+        self.assertEqual([len(rows) for _m, rows in months],
+                         [60, 15] * (US_GROWTH_ROWS // US_ROWS_PER_MONTH))
+        self.assertIn("60 of this month's 75 admitted official-link metadata",
+                      self.read(link_index.month_route(US_DESK, "2026-11")))
+        self.assertIn("November 2026, page 2",
+                      self.read(link_index.month_route(US_DESK, "2026-11-2")))
         self.assertEqual(hub.count("data-official-link-month="), len(months))
         self.assertEqual(self.us_rows_in(hub), [])
         pages = {link_index.hub_route(US_DESK): hub}
@@ -1886,11 +1917,13 @@ class WriterWorkflowTextTests(unittest.TestCase):
             main = re.compile(patterns[0])
             good_main = ["pla_watch.db", "output/%s.html" % desk,
                          "output/%s-official-links.html" % desk,
-                         "output/%s-official-links/2026-11.html" % desk]
+                         "output/%s-official-links/2026-11.html" % desk,
+                         "output/%s-official-links/2026-11-2.html" % desk]
             other = "output/indonesia.html" if desk == "philippines" else "output/philippines.html"
             bad_main = ["output/index.html", other, "output/sitemap.xml",
                         "output/%s-official-links/2026-11.json" % desk,
                         "output/%s-official-links/2026-11xhtml" % desk,
+                        "output/%s-official-links/2026-11-x.html" % desk,
                         "output/%s-official-links/x/2026-11.html" % desk,
                         "pla_watchxdb", "output/%s-official-links.html.bak" % desk]
             for path in good_main:
@@ -1923,6 +1956,7 @@ class WriterWorkflowTextTests(unittest.TestCase):
                      "M  output/vietnam-official-links.html",
                      "A  output/vietnam-official-links/2026-12.html",
                      "M  output/vietnam-official-links/2026-11.html",
+                     "A  output/vietnam-official-links/2026-12-2.html",
                      "D  output/vietnam-official-links/2026-09.html"):
             self.assertTrue(main.match(line), line)
         for line in ("M  output/index.html", "M  output/japan.html",

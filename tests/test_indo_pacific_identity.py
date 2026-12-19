@@ -146,7 +146,7 @@ class TestTheMastheadIsTheNewIdentity(IdentityCase):
                                "and source-linked research, with findings, counterevidence and revision history.")
             elif name == "team.html":
                 description = "Meet the team behind Indo-Pacific Record's source-grounded defense and security research."
-            elif re.match(r"(%s)-official-links(\.html|/\d{4}-\d{2}\.html)\Z"
+            elif re.match(r"(%s)-official-links(\.html|/\d{4}-\d{2}(-\d+)?\.html)\Z"
                           % "|".join(map(re.escape, _index_desks())), name):
                 # Official-link index pages (2026-11-21) describe their own
                 # scope: the hub, or one month of admitted metadata records.
