@@ -110,8 +110,17 @@ class Portal:
     def __init__(self, days, faults=None):
         self.days, self.faults = days, dict(faults or {})
         self.listed, self.fetched, self.delisted = [], [], {}
+        self.allowance = None  # requests a run may make before the portal answers 403
 
-    def request(self, method, url, data=None, **kwargs):
+    def request(self, method, url, **kwargs):
+        response = self.respond(method, url, **kwargs)
+        if self.allowance is not None:
+            self.allowance -= 1
+            if self.allowance < 0:
+                response.status_code = 403
+        return response
+
+    def respond(self, method, url, data=None, **kwargs):
         if url == ROBOTS:
             self.fail("robots")
             return self.answer("robots", url, b"User-agent: *\nAllow: /\n", "text/plain")
@@ -358,7 +367,10 @@ class CarryOver(unittest.TestCase):
                                  (st.AUTH_FAILURE, "fail", []))
                 self.assertIn(156791001, self.left(entry))
                 portal.faults.clear()
-                self.assertEqual(self.collect("2026-11-30", portal)["inserted"], 2)
+                # After a refused catch-up, earlier days come back one at a time.
+                for day in ("2026-11-30", "2026-12-01"):
+                    self.assertEqual(self.collect(day, portal)["health"], "ok")
+                self.assertEqual(len(self.stored()), 2)
 
     def test_an_earlier_day_that_cannot_be_listed_does_not_cost_the_run(self):
         portal = Portal({"2026-11-28": [156791001], "2026-11-29": [156791002]},
@@ -414,13 +426,42 @@ class CarryOver(unittest.TestCase):
                 refused.append(day)
             elif day > "2026-11-05":
                 self.assertEqual(entry["unlisted_days"], ["2026-11-01"])
-        # Its own day, three more, then once a week.
-        self.assertEqual(refused, ["2026-11-%02d" % d for d in (1, 2, 3, 4, 11, 18, 25)])
-        self.assertEqual(len(self.stored()), 23)  # all but the 25th's, refused before any fetch
+        # Its own day, three more, then once a week. The run after a refusal lists
+        # one earlier day only, and the day it left unread comes first.
+        self.assertEqual(refused, ["2026-11-%02d" % d for d in (1, 2, 4, 6, 13, 20)])
+        self.assertEqual(len(self.stored()), 24)  # every other day's release
         portal.faults.clear()
         for day in ["2026-11-%d" % d for d in range(26, 31)] + ["2026-12-01", "2026-12-02"]:
             entry = self.collect(day, portal)
         self.assertEqual((len(self.stored()), entry["unlisted_days"]), (25, []))
+
+    def test_a_portal_that_allows_few_requests_does_not_stall_collection(self):
+        """Three missed days need more requests than this portal allows a run."""
+        days = {"2026-11-%02d" % d: [156789000 + d] for d in range(1, 31)}
+        portal, health = Portal(days), []
+        for day in days:
+            if day in ("2026-11-02", "2026-11-03", "2026-11-04"):
+                continue
+            portal.allowance = 8
+            health.append(self.collect(day, portal)["health"])
+        self.assertGreaterEqual(len(self.stored()), 25)
+        portal.allowance = None
+        for day in ("2026-12-01", "2026-12-02", "2026-12-03"):
+            entry = self.collect(day, portal)
+        self.assertEqual((len(self.stored()), self.left(entry), entry["unlisted_days"]), (30, {}, []))
+
+    def test_a_ledger_without_a_usable_time_does_not_finish_its_day(self):
+        for started in ("garbage", "", None, "2026-11-28T22:40:00"):
+            with self.subTest(started=started):
+                self.setUp()
+                portal = Portal({"2026-11-28": [156791001]})
+                self.collect("2026-11-28", portal)
+                path, = (self.state / "ledger").glob("*-" + self.run_id + ".json")
+                entry = json.loads(path.read_text(encoding="utf-8"))
+                path.write_text(json.dumps(dict(entry, started_utc=started)), encoding="utf-8")
+                portal.days["2026-11-28"] = [156791001, 156791002]
+                self.collect("2026-11-29", portal)
+                self.assertEqual(len(self.stored()), 2)
 
     def test_a_listing_read_before_the_day_ended_does_not_finish_it(self):
         manual = dict(carry_over=False, target_source=SOURCE_EXPLICIT,

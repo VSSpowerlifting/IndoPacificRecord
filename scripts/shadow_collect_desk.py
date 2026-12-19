@@ -405,6 +405,15 @@ class ReleaseHistory:
                 if day not in self.listed]
 
 
+def listed_after(past, day):
+    """Whether this ledger's listing was read after ``day`` ended in Korea (15:00 UTC)."""
+    try:
+        return datetime.fromisoformat(past["started_utc"]) >= datetime.fromisoformat(
+            day + "T15:00:00+00:00")
+    except (KeyError, TypeError, ValueError):  # no usable time proves nothing
+        return False
+
+
 def list_unfinished_days(adapter, state_dir, db_path, target, cap, entry, history):
     """List the scheduled day and earlier unfinished days before fetching anything.
 
@@ -414,8 +423,10 @@ def list_unfinished_days(adapter, state_dir, db_path, target, cap, entry, histor
     then the oldest, so one stubborn day cannot hold back the others. At most
     CARRY_OVER_DAYS are listed, and no more once there are ``cap`` releases to
     fetch. An earlier day whose listing is refused follows the same rule as a
-    release that fails: daily, then weekly. Days still waiting to be listed are
-    named in the ledger (``unlisted_days``).
+    release that fails: daily, then weekly. After a catch-up that did not
+    end well only one earlier day is listed, because the publisher may allow fewer
+    requests than a full catch-up makes. Days still waiting to be listed are named
+    in the ledger (``unlisted_days``).
 
     Returns (discovery, releases of the target day, history of the listed days).
     Every listed release custody lacks is added to ``history``, so that the
@@ -431,17 +442,18 @@ def list_unfinished_days(adapter, state_dir, db_path, target, cap, entry, histor
                 if url not in held and history.due(url, target)]
 
     first, listed, read, refused = target.isoformat(), Counter(), set(), {}
+    room = CARRY_OVER_DAYS
     for past in ledgers(state_dir):
         day = past["target_date"]
         first = min(first, day)
+        room = 1 if len(past.get("days") or ()) > 1 and past["health"] != "ok" else CARRY_OVER_DAYS
         # A run without ``days`` answers for its own whole day or for nothing.
         for item in past.get("days") or [{"date": day, "listing_status":
                                           st.OK if past["health"] == "ok" else st.LISTING_FAILURE}]:
             when = item["date"]
             listed[when] += 1
-            # A listing read before the day ended in Korea (15:00 UTC) says
-            # nothing about what was posted afterwards.
-            if st.is_success(item["listing_status"]) and past.get("started_utc", "") >= when + "T15:00":
+            # An earlier listing says nothing about what was posted afterwards.
+            if st.is_success(item["listing_status"]) and listed_after(past, when):
                 read.add(when)
             elif when != day and item["listing_status"] in ACCESS_STATUSES:
                 refused.setdefault(when, []).append(day)
@@ -452,7 +464,7 @@ def list_unfinished_days(adapter, state_dir, db_path, target, cap, entry, histor
                         key=lambda day: (listed[day], day))
     entry["days"] = []
     evidence, seen, rules, own, outcome, proven = [], {}, None, [], None, set()
-    for day in [target.isoformat()] + unfinished[:CARRY_OVER_DAYS]:
+    for day in [target.isoformat()] + unfinished[:room]:
         if sum(when in proven for when in wanted()) >= cap:
             break
         try:
