@@ -380,8 +380,8 @@ class PreviewCase(unittest.TestCase):
             data = gp.load_corpus(TRACKED_DB)
         counts = {item["code"]: item["count"] for item in data["state_counts"]}
         live_count = sum(r["state"] == state for r in data["corpus"])
-        if state.startswith("english_") and not live_count:
-            # A Korean English state is listed only while a record is in it.
+        if state not in gp.STATE_ORDER[:4] and not live_count:
+            # Only the four general states are listed while empty.
             self.assertNotIn(state, counts)
             return False
         self.assertEqual(counts[state], live_count)
@@ -4875,9 +4875,9 @@ class TestAuthoredProseStaysGuarded(PreviewCase):
                 self.assertIn(label, coverage)
         corpus = self.authored("corpus.html")
         listed = {s["code"] for s in self.corpus["state_counts"]}
-        # Only the Korean English states may go unlisted, and only while empty.
-        self.assertEqual({s["code"] for s in gp.PROCESSING_STATES
-                          if not s["code"].startswith("english_")} - listed, set())
+        # Only the four general states are listed while empty.
+        self.assertEqual(set(gp.STATE_ORDER[:4]) - listed, set())
+        self.assertEqual({r["state"] for r in self.corpus["corpus"]} - listed, set())
         for state in gp.PROCESSING_STATES:
             if state["code"] not in listed:
                 continue
