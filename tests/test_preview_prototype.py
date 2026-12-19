@@ -5851,6 +5851,15 @@ class TestSnapshotScopedCitations(PreviewCase):
         return (self.out / "record" / ("%d.html" % rec_id)).read_text(
             encoding="utf-8")
 
+    def state_has_records_or_exact_zero(self, state):
+        # Agree with first_in_state. On 19 Dec 2026 a Daily screened the whole
+        # backlog, the one record left awaiting screening was a MINDEF page, and
+        # these tests failed on main. Daily does not collect while they fail, so
+        # no new record could have made them pass again.
+        return (super().state_has_records_or_exact_zero(state)
+                and any(r["state"] == state and r["source_slug"] != MINDEF_SOURCE_SLUG
+                        for r in self.corpus))
+
     def first_in_state(self, state):
         # MINDEF pages are metadata-only and are asserted separately below.
         for rec in self.corpus:
