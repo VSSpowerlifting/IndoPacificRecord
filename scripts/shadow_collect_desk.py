@@ -646,7 +646,7 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
             if history:
                 adapter.required_lookback = ordinary
             discovery = adapter.discover(CollectionWindow(target, lookback))
-            if history and discovery.ok:
+            if history and discovery.ok and "window_start" in adapter.listing_report:
                 entry["window_start"] = adapter.listing_report["window_start"]
                 entry["lookback_days"] = (target - date.fromisoformat(entry["window_start"])).days
             entry.update(robots_status=adapter.robots_status, listing_status=discovery.status,
