@@ -16,6 +16,23 @@ on:
         description: "Collect permitted Government Office metadata and render; no other collection or models"
         type: boolean
         default: false
+      recover_source:
+        description: "Recover a missed past window for one source BEFORE the ordinary run (collect only, no models). none = off"
+        type: choice
+        options: [none, pla_daily]
+        default: none
+      recover_date:
+        description: "Recovery: last day of the window, YYYY-MM-DD (Beijing listing date)"
+        type: string
+        default: ""
+      recover_lookback_days:
+        description: "Recovery: days before that date to include, 0-7"
+        type: string
+        default: "6"
+      recover_max_listing_pages:
+        description: "Recovery: listing pages read per section, 1-10"
+        type: string
+        default: "10"
 
 concurrency:
   group: daily-update
@@ -464,6 +481,36 @@ jobs:
             "$remote" "$RUNNER_TEMP/uscc-preserved-metadata" || status=$?
           git clone --quiet --single-branch --branch shadow/us-treasury-press \
             "$remote" "$RUNNER_TEMP/treasury-preserved-metadata" || status=$?
+          exit "$status"
+
+      # Optional recovery of a missed past window. Dispatch only, collection
+      # only: no model key is given to it and it renders nothing. Stored rows
+      # are analysed by the ordinary run below through its normal backlog
+      # drain and caps. Inputs reach the program as environment values and
+      # are validated there; a bad value or a failure here never stops the
+      # ordinary Daily.
+      - name: Recover missed window (collect only)
+        id: recovery
+        if: >
+          steps.timecheck.outputs.should_run == 'true' &&
+          github.event_name == 'workflow_dispatch' &&
+          !inputs.vpcp_metadata_only &&
+          inputs.recover_source != '' && inputs.recover_source != 'none'
+        continue-on-error: true
+        env:
+          RECOVER_SOURCE: ${{ inputs.recover_source }}
+          RECOVER_DATE: ${{ inputs.recover_date }}
+          RECOVER_LOOKBACK_DAYS: ${{ inputs.recover_lookback_days }}
+          RECOVER_MAX_LISTING_PAGES: ${{ inputs.recover_max_listing_pages }}
+        run: |
+          status=0
+          python pipeline.py --source "$RECOVER_SOURCE" --date "$RECOVER_DATE" \
+            --lookback-days "$RECOVER_LOOKBACK_DAYS" \
+            --max-listing-pages "$RECOVER_MAX_LISTING_PAGES" \
+            --no-analysis || status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "::warning title=Recovery not completed::exit $status; the ordinary run continues."
+          fi
           exit "$status"
 
       # Korean MND texts come only from the already verified, released source index.
