@@ -47,7 +47,7 @@ def iso_day(value):
 
 def verify(packet, *, expected_day=None):
     """Reject foreign provenance, extra fields, date drift and invented source rows."""
-    bis.need(type(packet) is dict and set(packet) == PACKET_KEYS,
+    bis.need(type(packet) is dict and set(packet) - {bis.UNUSABLE} == PACKET_KEYS,
              "receipt_schema_fields_disagree")
     expected = {
         "schema": bis.SCHEMA,
@@ -97,7 +97,24 @@ def verify(packet, *, expected_day=None):
     bis.need(rows == sorted(rows, key=lambda r:
              (r["publisher_posted_date"], r["source_identity"]), reverse=True),
              "noncanonical_row_order")
+    if bis.UNUSABLE in packet:
+        verify_unusable(packet[bis.UNUSABLE])
     return len(rows)
+
+
+def verify_unusable(cards):
+    """Press-release cards the collector could not use: address and date only."""
+    bis.need(type(cards) is list and 1 <= len(cards) <= bis.MAX_ROWS,
+             "invalid_unusable_card_count")
+    for card in cards:
+        bis.need(type(card) is dict and set(card) == {"listed_address", "publisher_posted_date"},
+                 "untrusted_unusable_card_fields")
+        address = card["listed_address"]
+        bis.need(type(address) is str and
+                 re.fullmatch(r"[\x21-\x7e]{1,%d}" % bis.MAX_ADDRESS, address) is not None,
+                 "untrusted_unusable_card_address")
+        if card["publisher_posted_date"] is not None:
+            iso_day(card["publisher_posted_date"])
 
 
 def main(argv=None):

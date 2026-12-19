@@ -23,6 +23,7 @@ from core import indonesia_kemhan_release_validator as v
 from core import regional_official_link_release as release
 from core.crossdesk_official_metadata_candidates import KEMHAN_HELD
 from scripts import admit_indonesia_kemhan_official_links as cli
+from tests.growing_link_family import GrowingFamily
 
 SECRET = "PRIVATE KEMHAN BODY must never leave the source history"
 TITLE = "Judul Asli Berita Kemhan"
@@ -149,7 +150,25 @@ def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-class KemhanReleaseValidatorTests(unittest.TestCase):
+class KemhanReleaseValidatorTests(GrowingFamily, unittest.TestCase):
+    validator, cli = v, cli
+    key_name, envelope_name = "KEMHAN_BRIDGE_KEY", "kemhan-envelope"
+    public_run = "38958633428-1"
+
+    def allow_later_records(self):
+        """The pinned policy already does."""
+
+    def fixture_records(self, first, count):
+        return [("/2026/10/18/berita-%d-%s.html" % (
+            i, hashlib.sha256(b"%d" % i).hexdigest()[:40]), "2026-10-18")
+            for i in range(first, first + count)]
+
+    def change_first_seen(self, record):
+        record[10] = self.public_run
+
+    def _checkout(self, commit):
+        git(self.h.folder, "checkout", "-q", "--detach", commit)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="ipr-kemhan-validator-test-")
         root = Path(self.tmp.name)

@@ -59,6 +59,7 @@ from processing.screening import desk_for_source, profile_for_desk
 from core.collection import status as collection_status
 from core.collection.contract import CollectionWindow
 from core.collection.health import aggregate_status, human_report
+from core.collection.unread_pages import CATCHUP_MAX_LOOKBACK_DAYS
 from core.registry import get_registry
 from core import processing_state
 from storage import db
@@ -182,11 +183,6 @@ def prior_processing_attempts(*stored_queue_lanes) -> dict[int, int]:
 ATOMIC_BATCH_SLUGS = frozenset({"sg_mindef_releases"})
 
 
-#: Upper bound on a catch-up lookback: the window is never wider than
-#: [target - 7, target], however long a source has gone uncollected.
-CATCHUP_MAX_LOOKBACK_DAYS = 7
-
-
 def production_window(adapter, target_date: date,
                       last_success_lookup: Optional[Callable] = None,
                       ) -> CollectionWindow:
@@ -206,7 +202,9 @@ def production_window(adapter, target_date: date,
     listing date lost every item listed on a day the scheduled run did not
     collect the source. No history, a lookup error, or a target date at or
     before the last success (e.g. an explicit `--date` earlier than the last
-    success) keeps the base. A past `--date` later than the last success is
+    success) keeps the base. A page a run could not read holds the last
+    success at the run before it, so the page is listed again until it is read
+    or has been owed for the cap. A past `--date` later than the last success is
     widened like any other run.
     """
     base = getattr(adapter, "production_lookback_days", 0)
@@ -284,6 +282,20 @@ def _stored_article_url(url: str) -> bool:
     with db.get_conn() as conn:
         return conn.execute("SELECT 1 FROM articles WHERE url = ?",
                             (url,)).fetchone() is not None
+
+
+def _note_unread_before(adapter, target_date: date, explicit: bool) -> None:
+    """Tell a catch-up adapter what its earlier runs could not read, and
+    whether this run is a recovery or backfill of other dates."""
+    slug = adapter.slug
+    try:
+        adapter.unread_before = tuple(db.get_unread_pages(slug))
+        if adapter.unread_before:
+            last = db.get_last_successful_collection_date(slug)
+            adapter.other_dates = explicit or (
+                last is not None and target_date <= last)
+    except Exception as exc:
+        logger.warning("%s: earlier unread pages unknown (%s)", slug, exc)
 
 
 def _store_atomic_batches(kw_passed: list, kw_rejected: list, run_id,
@@ -1197,6 +1209,9 @@ def run(
                 catchup_slugs.add(slug)
                 catchup_base_start[slug] = (target_date - timedelta(
                     days=base_lookback)).isoformat()
+            if getattr(adapter, "production_catchup", False) is True:
+                _note_unread_before(adapter, target_date,
+                                    explicit=lookback_days is not None)
             result, documents = adapter.collect(window)
         except Exception as exc:
             # An adapter that crashes must not take the run down with it: the

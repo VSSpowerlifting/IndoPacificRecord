@@ -105,9 +105,10 @@ Candidate: main `f3ff927` merged with this branch; scratch copy of main's own
   - none of the 29 preserved originals leaks its title or body text;
   - no other changed output file mentions `afp.mil.ph`.
 - **Signed envelope:** a 29-record private envelope is 3,966 gzip bytes
-  (5,288 base64 characters), against the 48 KiB limit. The limit is reached
-  near ~350 records, so it needs a maintenance follow-up. Over the limit, the
-  envelope fails closed (`signed_envelope_too_large`).
+  (5,288 base64 characters), against the 48 KiB limit. Carrying every
+  record, it would be full near 350 records. Since 19 December 2026 it leaves
+  out records that are already public, as the Indonesia document explains.
+  Over the limit, it still fails closed (`signed_envelope_too_large`).
 - **Cutover compatibility:** main + this branch + #797 merged passes
   #797's AFP readiness, schedule and binding tests plus this lane's suites
   (181 tests), and `audit_shadow_workflow_bindings.py`.

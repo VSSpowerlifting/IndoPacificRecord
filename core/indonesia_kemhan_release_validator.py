@@ -44,7 +44,8 @@ import tempfile
 from pathlib import Path
 
 from core.crossdesk_official_metadata_candidates import (
-    KEMHAN_HELD, build as build_candidates, canonical,
+    KEMHAN_HELD, MAX_FAMILY_RECORDS, build as build_candidates, canonical,
+    held_candidate, record_order,
 )
 from core.regional_official_link_release import (
     RegionalLinkHold, digest, load_owner_policy,
@@ -278,7 +279,7 @@ def candidate_packet(repo, commit):
     from scripts.private_country_desk_reader import ReaderHold, build as read_private
     try:
         report = read_private([",".join((FAMILY, str(repo), commit))],
-                              country="indonesia", max_results=300)
+                              country="indonesia", max_results=MAX_FAMILY_RECORDS)
     except ReaderHold:
         raise ValidatorHold("private_reader_refused_source_snapshot") from None
     return build_candidates(report, FAMILY)
@@ -382,18 +383,67 @@ def _mac(key, body):
     return hmac.new(key, body, hashlib.sha256).hexdigest()
 
 
-def sign_envelope(validated, *, key, source_run_attempt, public_frozen_tip):
+# What a public row and a packet row must share to be the same official link.
+# The packet also names its own Git commit; a public row keeps its first one.
+LINK_FIELDS = ("desk", "source_family", "source_identity", "canonical_official_url",
+               "publisher_posted_date", "official_issuer", "official_publisher",
+               "official_republisher", "first_seen_run")
+
+
+def _link(row):
+    return {k: row[k] for k in LINK_FIELDS}
+
+
+def without_public_records(packet, receipt, public_links):
+    """Leave out records the public database already holds unchanged.
+
+    An envelope must fit one workflow input, so it cannot carry a history that
+    grows for ever. The signed packet digest still covers every record, so
+    ``with_public_records`` must rebuild exactly this packet or refuse it. The
+    receipt's own list of identities goes too: the public side never reads it.
+    """
+    public = {r["source_identity"]: r for r in public_links}
+    records = [r for r in packet["records"] if public.get(r["source_identity"]) != _link(r)]
+    if len(records) == len(packet["records"]):
+        return packet, receipt
+    return ({**packet, "records": records},
+            {k: v for k, v in receipt.items() if k != "approved_source_identities"})
+
+
+def with_public_records(packet, public_links):
+    """Put back the records ``without_public_records`` left out, or refuse."""
+    records, count = packet.get("records"), packet.get("candidate_count")
+    need(type(records) is list and all(type(r) is dict for r in records)
+         and type(count) is int and len(records) <= count <= MAX_FAMILY_RECORDS,
+         "signed_envelope_records_invalid")
+    if len(records) == count:
+        return packet
+    sent = {r.get("source_identity") for r in records}
+    commit = packet.get("source_git_commit")
+    rebuilt = sorted(
+        records + [held_candidate({**r, "source_git_commit": commit}, None)
+                   for r in public_links if r["source_identity"] not in sent],
+        key=record_order)
+    need(len(rebuilt) == count and digest(rebuilt) == packet.get("metadata_manifest_sha256"),
+         "signed_envelope_disagrees_with_public_records")
+    return {**packet, "records": rebuilt}
+
+
+def sign_envelope(validated, *, key, source_run_attempt, public_frozen_tip,
+                  public_links=()):
     """Private runner only: compress and MAC metadata-only release evidence."""
     need(RUN.fullmatch(source_run_attempt or "") is not None, "source_run_attempt_invalid")
     need(SHA40.fullmatch(public_frozen_tip or "") is not None, "public_frozen_tip_invalid")
+    packet, receipt = without_public_records(
+        validated["packet"], validated["receipt"], public_links)
     envelope = {
         "schema": ENVELOPE_SCHEMA,
         "source_repository": PRIVATE_REPOSITORY,
         "source_ref": PRIVATE_REF,
         "source_run_attempt": source_run_attempt,
         "public_frozen_tip": public_frozen_tip,
-        "packet": validated["packet"],
-        "private_receipt": validated["receipt"],
+        "packet": packet,
+        "private_receipt": receipt,
     }
     body = gzip.compress(canonical(envelope), mtime=0)
     need(len(body) <= MAX_ENVELOPE_BYTES, "signed_envelope_too_large")
@@ -402,7 +452,7 @@ def sign_envelope(validated, *, key, source_run_attempt, public_frozen_tip):
 
 def validate_signed_envelope(body, mac_hex, *, key, public_checkout,
                              public_frozen_tip, validator_ref, public_main,
-                             fetch_run):
+                             fetch_run, public_links=()):
     """Public production: authenticate a private envelope, then re-verify."""
     need(type(body) is bytes and 0 < len(body) <= MAX_ENVELOPE_BYTES,
          "signed_envelope_size_invalid")
@@ -447,6 +497,7 @@ def validate_signed_envelope(body, mac_hex, *, key, public_checkout,
     need(_is_ancestor(public_checkout, FROZEN_PIN, public_frozen_tip),
          "public_frozen_branch_lacks_owner_pin")
     baseline = candidate_packet(public_checkout, FROZEN_PIN)
+    packet = with_public_records(packet, public_links)
     eligible = verify_cohort(packet, policy, baseline_packet=baseline)
     # Approval is recomputed here from the public baseline, never taken from
     # the private runner's list.

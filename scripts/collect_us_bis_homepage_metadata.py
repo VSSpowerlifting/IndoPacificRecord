@@ -24,7 +24,12 @@ ISSUER = "us_bureau_of_industry_and_security"
 FAMILY = "us_bis_homepage_press_release_teasers"
 MAX_BYTES = 160_000
 MAX_ROWS = 20
-RELEASE = re.compile(r"/press-release/(?P<slug>[a-z0-9]+(?:-[a-z0-9]+)*)/?\Z")
+# BIS keeps full stops from a company name: "...-settlement-plexon-inc.". A file is not a release page.
+RELEASE = re.compile(r"/press-release/(?!.*\.(?:pdf|html?|docx?|xlsx?|zip)/?\Z)(?P<slug>[a-z0-9]+(?:(?:-|\.-?)[a-z0-9]+)*\.?)/?\Z")
+# An address that claims to be a press release, whether or not RELEASE takes it.
+CLAIMED = re.compile(r"(?i)press-releases?/[^/?#]")
+UNUSABLE = "unusable_release_cards"
+MAX_ADDRESS = 300
 HUMAN = re.compile(r"(?i)\b(January|February|March|April|May|June|July|August|September|October|November|December)\s+([0-9]{1,2}),\s+(20[0-9]{2})\b")
 MONTHS = dict(zip(("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"), range(1, 13)))
 
@@ -52,6 +57,16 @@ def canonical(raw):
     slug = match["slug"]
     return "https://" + HOST + "/press-release/" + slug, slug
 
+def claims_release(raw):
+    """A BIS address that says it is a press release, whether or not it can be used."""
+    if CLAIMED.search(raw) is None:
+        return False
+    try:
+        host = urllib.parse.urlsplit(urllib.parse.urljoin(INDEX, raw)).hostname or ""
+    except ValueError:
+        return True  # Unreadable: report it rather than guess whose it is.
+    return host == "bis.gov" or host.endswith(".bis.gov")
+
 def posted_day(card):
     text = card.get_text(" ", strip=True)
     need(0 < len(text) <= 3500, "unbounded_or_empty_release_card")
@@ -63,7 +78,19 @@ def posted_day(card):
     except ValueError:
         raise BISHold("invalid_publisher_date") from None
 
-def extract(html, *, as_of):
+def unusable_card(card, listed):
+    """The listed address and the card's one date, or None if it has no such date."""
+    try:
+        day = posted_day(card)
+    except BISHold:
+        day = None
+    address = urllib.parse.quote(listed, safe=":/?#[]@!$&'()*+,;=%-._~")
+    return {"listed_address": address[:MAX_ADDRESS], "publisher_posted_date": day}
+
+def extract(html, *, as_of, unusable=None):
+    """Dated release rows; a press-release card whose address is refused is
+    added to `unusable`, or refuses the listing if the caller does not collect them.
+    """
     need(type(html) is bytes and 100 <= len(html) <= MAX_BYTES
          and (b"<html" in html.lower() or b"<!doctype" in html.lower()),
          "not_a_bounded_bis_homepage")
@@ -77,6 +104,10 @@ def extract(html, *, as_of):
         need(isinstance(card, Tag), "invalid_release_card")
         releases = [entry for anchor in card.select("a[href]")
                     if (entry := canonical(anchor["href"])) is not None]
+        for listed in sorted({a["href"] for a in card.select("a[href]")
+                              if claims_release(a["href"]) and canonical(a["href"]) is None}):
+            need(unusable is not None, "unusable_press_release_address")
+            unusable.append(unusable_card(card, listed))
         if not releases:
             continue  # Unrelated homepage teasers are not press releases.
         need(len(releases) == 1, "multiple_press_links_in_card")
@@ -117,8 +148,11 @@ def collect(*, opener=None, as_of=None):
     need(can_fetch(text.splitlines(), AGENT, INDEX), "bis_homepage_robots_disallow")
     payload, status = _fetch(opener, INDEX, MAX_BYTES)
     need(status == "ok" and payload is not None, "bis_homepage_" + status)
-    rows = extract(payload, as_of=as_of)
+    unusable = []
+    rows = extract(payload, as_of=as_of, unusable=unusable)
+    need(len(unusable) <= MAX_ROWS, "unbounded_unusable_release_cards")
     return {"schema": SCHEMA, "source_host": HOST,
+            **({UNUSABLE: unusable} if unusable else {}),
             "source_family": FAMILY,
             "publisher": "U.S. Department of Commerce, Bureau of Industry and Security",
             "issuer": ISSUER,
@@ -150,8 +184,14 @@ def main(argv=None):
                 json.dump(packet, output, sort_keys=True, separators=(",", ":"))
                 output.write("\n")
             path.chmod(0o600)
+        unusable = packet.get(UNUSABLE, [])
+        for card in unusable:
+            print("::warning::BIS release card not collected, address refused: %s (dated %s)"
+                  % (card["listed_address"].replace("%", "%25"),
+                     card["publisher_posted_date"] or "unknown"))
         print(json.dumps({"schema": SCHEMA, "status": "PASS_METADATA_ONLY",
                           "verified_official_link_rows": len(packet["rows"]),
+                          UNUSABLE: len(unusable),
                           "listing_sha256": packet["official_listing_sha256"],
                           "originals_retained": False, "production_records": 0,
                           "site_modified": False, "scheduled_day_qualified": False},

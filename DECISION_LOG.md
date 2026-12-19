@@ -84,6 +84,23 @@ already screened out. The link indexes said that held records cannot appear in
 them. That was untrue on every desk with machine explanations, and they now say
 what is listed.
 
+## 2026-12-19 — Engineering: three collectors no longer lose items in silence
+
+- **BIS.** A release address may end in "." or contain one ("plexon-inc.").
+  A press-release card that still cannot be used is named in the receipt and
+  in the run's warnings. Other teasers are still skipped.
+- **China catch-up.** A page a run could not read is named in the stored
+  result, and the next run reaches back to it. This lasts at most seven days
+  from its first failure, for each page on its own. After that an article is
+  named once as lost. A section listing that stays down is named in every
+  result but no longer widens the window. The longest catch-up and the request
+  limits did not change.
+- **Kemhan and AFP links.** One source may hold 5,000 records instead of 300.
+  The signed envelope keeps its 48 KiB limit and leaves out records that are
+  already public; the public side rebuilds the packet and must match its signed
+  digest.
+- No hold, rights rule, attempt count, spend cap or page-size cap changed.
+
 ## 2026-12-19 — Engineering: one program publishes the site
 
 **Fault.** Fourteen workflows wrote `gh-pages`. Ten of them published only

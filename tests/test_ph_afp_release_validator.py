@@ -26,6 +26,7 @@ from core import ph_afp_release_validator as v
 from core import regional_official_link_release as release
 from scripts import admit_ph_afp_official_links as cli
 from scripts.shadow_collect_ph import SCHEMA
+from tests.growing_link_family import GrowingFamily
 
 SECRET = "PRIVATE AFP BODY must never leave the source history"
 TITLE = "Original AFP headline text"
@@ -181,7 +182,25 @@ def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-class AfpReleaseValidatorTests(unittest.TestCase):
+class AfpReleaseValidatorTests(GrowingFamily, unittest.TestCase):
+    validator, cli = v, cli
+    key_name, envelope_name = "AFP_BRIDGE_KEY", "afp-envelope"
+    public_run = "39124069601-1"
+
+    def allow_later_records(self):
+        self._afp_standing()
+
+    def fixture_records(self, first, count):
+        return [(5000 + i, "afp-news-%d-%s" % (
+            i, hashlib.sha256(b"%d" % i).hexdigest()[:40]), "2026-10-18")
+            for i in range(first, first + count)]
+
+    def change_first_seen(self, record):
+        record["first_seen_run"] = self.public_run
+
+    def _checkout(self, commit):
+        git(self.h.folder, "checkout", "-q", "--detach", commit)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="ipr-afp-validator-test-")
         root = Path(self.tmp.name)

@@ -22,6 +22,7 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from core.crossdesk_official_metadata_candidates import MAX_FAMILY_RECORDS
 from processing.pdf_text import KOREAN_PDF_TEXT_RULE
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,7 +30,7 @@ SCHEMA = "ipr-private-shadow-desk-reader/1"
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 MAX_DB_BYTES = 64 * 1024 * 1024
 MAX_SCANNED_ROWS = 20000
-MAX_RESULTS = 300
+MAX_RESULTS = MAX_FAMILY_RECORDS
 SOURCES = {
     "ph_afp_articles": ("philippines", "Armed Forces of the Philippines", "www.afp.mil.ph", "standard"),
     "ph_nsc_official_statements": ("philippines", "National Security Council (publisher)", "nsc.gov.ph", "standard"),
@@ -283,7 +284,7 @@ def _read_snapshot(slug, repo, commit, term):
 
 def build(source_args, *, term="", country=None, max_results=100):
     require(type(max_results) is int and 1 <= max_results <= MAX_RESULTS,
-            "display cap must be 1..300")
+            "display cap must be 1..%d" % MAX_RESULTS)
     require(isinstance(term, str) and len(term) <= 140, "query too long")
     require(country in (None, "philippines", "vietnam", "korea", "indonesia"), "unknown desk filter")
     parsed = [parse_input(x) for x in source_args]

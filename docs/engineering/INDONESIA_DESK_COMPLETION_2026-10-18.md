@@ -270,9 +270,15 @@ retry and a repeated envelope leave the file byte-identical; a forged MAC and a
 wrong key HOLD with the file untouched; Yonif TP 880 absent; other desks'
 rows unchanged; the rendered page equals the 49 SQLite rows.
 
-Known limit: the validator rejects envelopes over 48 KiB (about 150 bytes per
-record, so roughly 320 records) and fails closed, ahead of the shared reader's
-300-record cap (about February 2027).
+Size limits, corrected 19 December 2026: one source may hold 5,000 records
+(`MAX_FAMILY_RECORDS`), the bound the public index reader already used. The
+envelope limit stays at 48 KiB and cannot rise: in base64 that is 65,536
+characters, and GitHub takes at most 65,535 for all inputs of one run (GitHub
+Actions documentation, read 19 December 2026). The private runner now leaves
+out records that `pla_watch.db` already holds unchanged. The public side puts
+them back and refuses the envelope unless the result matches the signed packet
+digest. A private runner whose public checkout has no `pla_watch.db` still
+sends every record, and its envelope stops fitting near 320 records.
 
 **Activation order.** (1) Merge the public PR carrying this change (its
 push-triggered run replays the frozen history; no data change). (2) Set the
@@ -330,5 +336,11 @@ desk is not complete end to end. Status of the other agreed requirements:
   `f779099b…`), and a scratch admission gives 30 unchanged, 5 held
   unreviewed, 1 semantic hold. Under the Oct 18 standing authorization the
   same tip admits 35 with Yonif held.
-* The reader and candidate builder cap one snapshot at 300 records. At
-  roughly two new items a day, that limit arrives around February 2027.
+* The reader and candidate builder capped one snapshot at 300 records. The
+  February 2027 date given here assumed two new items a day. Kemhan published
+  about 3.3 a day in the 30 days to 18 December 2026, when 191 links were
+  public, so the cap would have been reached around the middle of January
+  2027. The limit is now 5,000, which lasts more than three years at four a day.
+  That is the record count only. `verify_history` reads every saved capture into
+  memory at once: 35 records had 24 MB of captures, about 680 KB each, so 2,000
+  records would need about 1.4 GB. It will need to read in batches before then.

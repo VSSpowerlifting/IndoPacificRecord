@@ -1,6 +1,9 @@
 """Adversarial source-free BIS homepage date/issuer contracts."""
+import io
 import json
 import unittest
+from contextlib import redirect_stdout
+from unittest import mock
 from scripts import collect_us_bis_homepage_metadata as bis
 from tests.test_us_navy_first_party_access import FakeOpener, FakeResponse
 
@@ -10,6 +13,18 @@ CARD1 = """<li class="p-4"><div class="py-6"><span>October 2, 2026</span>
 CARD2 = """<li class="p-4"><div class="py-6"><span>July 27, 2026</span>
 <a href="/press-release/official-second-case">Another copyrighted headline</a>
 </div></li>"""
+
+# The two addresses BIS lists with a closing full stop, as observed in December 2026.
+DOTTED = [
+    ("bis-reaches-administrative-enforcement-settlement-container-manufacturing-ltd.",
+     "August 24, 2026", "2026-08-24"),
+    ("bis-reaches-administrative-enforcement-settlement-plexon-inc.",
+     "August 14, 2026", "2026-08-14"),
+]
+
+def card(path, day):
+    return CARD1.replace("/press-release/official-first-case", path).replace(
+        "October 2, 2026", day)
 
 def html(cards=CARD1 + CARD2, extra=""):
     return ("""<!doctype html><html><body><main><section class="py-8">
@@ -75,6 +90,68 @@ class BISHomepageContracts(unittest.TestCase):
                     "https://www.bis.gov:443/press-release/official-first-case"):
             with self.subTest(raw=raw):
                 self.assertIsNone(bis.canonical(raw))
+
+    def test_release_addresses_ending_in_a_full_stop_are_collected(self):
+        cards = CARD1 + "".join(card("/press-release/" + slug, day)
+                                for slug, day, _ in DOTTED) + CARD2
+        unusable = []
+        rows = bis.extract(html(cards), as_of="2026-12-19", unusable=unusable)
+        self.assertEqual(unusable, [])
+        self.assertEqual([(r["canonical_official_url"], r["publisher_posted_date"])
+                          for r in rows[1:3]],
+                         [("https://www.bis.gov/press-release/" + slug, iso)
+                          for slug, _, iso in DOTTED])
+
+    def test_full_stops_only_where_an_abbreviation_puts_them(self):
+        for slug in ("plexon-inc.", "example-u.s.-company", "example-co.-ltd."):
+            with self.subTest(slug=slug):
+                self.assertEqual(bis.canonical("/press-release/" + slug + "/"),
+                                 ("https://www.bis.gov/press-release/" + slug, slug))
+        for slug in ("fact-sheet.pdf", "order.html", "a.pdf/", ".", "..", "plexon..", ".plexon", "plexon-.inc", "plexon.-", "a..b"):
+            with self.subTest(slug=slug):
+                self.assertIsNone(bis.canonical("/press-release/" + slug))
+
+    def test_refused_release_card_is_reported_and_costs_no_other_release(self):
+        cards = (CARD1 + card("/press-release/Example_Case", "August 3, 2026")
+                 + card("https://www.bis.gov/press-release/case?id=1", "No date") + CARD2)
+        fake = FakeOpener({
+            bis.ROBOTS: FakeResponse(bis.ROBOTS, b"User-agent: *\nAllow: /\n"),
+            bis.INDEX: FakeResponse(bis.INDEX, html(cards)),
+        })
+        with mock.patch.object(bis, "collect", lambda real=bis.collect: real(
+                opener=fake, as_of="2026-10-15")), redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(bis.main(["--owner-authorized-readonly-collection"]), 0)
+        lines = out.getvalue().splitlines()
+        self.assertEqual([line for line in lines if line.startswith("::warning::")], [
+            "::warning::BIS release card not collected, address refused: "
+            "/press-release/Example_Case (dated 2026-08-03)",
+            "::warning::BIS release card not collected, address refused: "
+            "https://www.bis.gov/press-release/case?id=1 (dated unknown)"])
+        status = json.loads(lines[-1])
+        self.assertEqual((status["verified_official_link_rows"],
+                          status["unusable_release_cards"]), (2, 2))
+
+    def test_refused_release_card_holds_a_caller_that_does_not_collect_it(self):
+        with self.assertRaisesRegex(bis.BISHold, "unusable_press_release_address"):
+            bis.extract(html(CARD1 + card("/press-release/Example_Case", "August 3, 2026")),
+                        as_of="2026-10-15")
+
+    def test_hostile_address_cannot_break_the_report(self):
+        unusable = []
+        bis.extract(html(CARD1 + card("/press-release/a&#10;::error::b c" + "x" * 900,
+                                      "August 3, 2026")),
+                    as_of="2026-10-15", unusable=unusable)
+        self.assertRegex(unusable[0]["listed_address"], r"\A[\x21-\x7e]{1,300}\Z")
+
+    def test_unrelated_teaser_is_still_skipped_without_a_report(self):
+        unusable = []
+        rows = bis.extract(html(CARD1 + card("/licensing/guidance", "August 3, 2026")
+                                + card("/press-releases", "No date")
+                                + card("https://www.commerce.gov/news/press-releases/2026/08/case",
+                                       "August 3, 2026")
+                                + card("https://notbis.gov/press-release/Case", "August 3, 2026")),
+                           as_of="2026-10-15", unusable=unusable)
+        self.assertEqual((len(rows), unusable), (1, []))
 
     def test_global_date_cannot_supply_missing_card_date(self):
         broken = CARD1.replace("October 2, 2026", "No date")

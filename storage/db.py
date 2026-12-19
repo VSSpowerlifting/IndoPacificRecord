@@ -1160,6 +1160,23 @@ def get_source_run_results(run_id: int) -> list:
 CATCHUP_SUCCESS_STATUSES = ("ok", "ok_no_publications", "ok_all_duplicates")
 
 
+def get_unread_pages(source_slug: str) -> list:
+    """Pages this source's latest working run could not read and that are not
+    stored or retired (`core.collection.unread_pages`). Read-only."""
+    from core.collection.unread_pages import unread_pages
+    with get_conn() as conn:
+        if not conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' "
+            "AND name='source_run_results'"
+        ).fetchone():
+            return []
+        pages = unread_pages(conn.execute(
+            "SELECT id, completed_at, error_detail FROM source_run_results "
+            "WHERE source_slug = ? AND status LIKE 'ok%' "
+            "AND completed_at IS NOT NULL ORDER BY id DESC", (source_slug,)))
+    return [page for page in pages if not url_exists(page.address)]
+
+
 def get_last_successful_collection_date(source_slug: str):
     """
     The date this source was last collected through, or None when it has no
@@ -1182,21 +1199,32 @@ def get_last_successful_collection_date(source_slug: str):
     only widen the next window (still capped at
     `pipeline.CATCHUP_MAX_LOOKBACK_DAYS`), never narrow it. With no such
     dated article the completion date is used as before.
+
+    While a page is still owed (`get_unread_pages`), only runs before the one
+    that first failed to read it count, so the next window reaches back to it.
+    A page is owed for at most `CATCHUP_MAX_LOOKBACK_DAYS` days; after that it
+    no longer holds the marker, whatever it was. If the first run of all failed
+    to read it, that run counts.
     """
     from datetime import date as _date
+    owed = [page.first_run_id for page in get_unread_pages(source_slug) if page.owed]
     with get_conn() as conn:
         if not conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' "
             "AND name='source_run_results'"
         ).fetchone():
             return None
-        row = conn.execute(
-            "SELECT MAX(completed_at) FROM source_run_results "
-            "WHERE source_slug = ? AND completed_at IS NOT NULL "
-            "AND status IN (%s)" % ",".join("?" * len(CATCHUP_SUCCESS_STATUSES)),
-            (source_slug, *CATCHUP_SUCCESS_STATUSES),
-        ).fetchone()
-        stamp = row[0] if row else None
+        params = (source_slug, *CATCHUP_SUCCESS_STATUSES)
+        counted = ("source_slug = ? AND status IN (%s)"
+                   % ",".join("?" * len(CATCHUP_SUCCESS_STATUSES)))
+        latest_run = ("SELECT MAX(completed_at) FROM source_run_results "
+                      "WHERE %s AND completed_at IS NOT NULL")
+        if owed:
+            first = min(owed)
+            before = counted + " AND id < %d" % first
+            counted = (before if conn.execute(latest_run % before, params).fetchone()[0]
+                       else counted + " AND id <= %d" % first)
+        stamp = conn.execute(latest_run % counted, params).fetchone()[0]
         if not stamp:
             return None
         latest = conn.execute(
@@ -1205,9 +1233,8 @@ def get_last_successful_collection_date(source_slug: str):
             "AND a.published_date GLOB "
             "'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*' "
             "AND a.scrape_run_id IN (SELECT scrape_run_id FROM "
-            "source_run_results WHERE source_slug = ? AND status IN (%s))"
-            % ",".join("?" * len(CATCHUP_SUCCESS_STATUSES)),
-            (source_slug, source_slug, *CATCHUP_SUCCESS_STATUSES),
+            "source_run_results WHERE " + counted + ")",
+            (source_slug, *params),
         ).fetchone()[0]
     completed = _date.fromisoformat(str(stamp)[:10])
     try:
