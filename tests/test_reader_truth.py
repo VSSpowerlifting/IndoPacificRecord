@@ -779,6 +779,8 @@ class RenderedTruth(DeskCase):
             words = "%d %s" % (day.day, day.strftime("%B %Y"))
             self.assertIn("Since %s, every recorded answer from the National Security Council "
                           "website has been a refusal" % words, desk)
+            self.assertIn('. <span data-publisher-refusal="ph_nsc_official_statements">',
+                          self.page("philippines.html"))
             for name in ("desks.html", "coverage.html"):
                 self.assertIn("National Security Council: refusing our collector since " + words,
                               text_of(self.page(name)))
