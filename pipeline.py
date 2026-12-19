@@ -491,8 +491,16 @@ def _daily_admission(family: str, *, intake=None, clock=None) -> GovernedAdmissi
         if links is None:
             return admit_records(run_id)
         reason = records_inactive()
-        base = (GovernedOutcome(collection_status.SKIPPED_DISABLED, error_detail=reason)
-                if reason else admit_records(run_id))
+        try:
+            base = (GovernedOutcome(collection_status.SKIPPED_DISABLED, error_detail=reason)
+                    if reason else admit_records(run_id))
+        except Exception as exc:
+            # This run's links are already public, so a refused record envelope
+            # must not take them out of the row. Fixed codes only, as the
+            # dispatcher reports.
+            code = exc if isinstance(exc, IntakeHold) else _exception_kind(exc)
+            base = GovernedOutcome(collection_status.ADAPTER_ERROR,
+                                   error_detail="daily_intake: %s" % code)
         return _with_link_step(base, links, _explained_in_run(
             family, links.get("admitted_identities")))
 
@@ -767,9 +775,16 @@ def _vn_handoff_outcome(family: str, now: datetime) -> GovernedOutcome:
         return GovernedOutcome(collection_status.ADAPTER_ERROR,
                                error_detail="%s: receipt_unreadable" % _VN_HANDOFF_LANE)
     if now - generated > _VN_HANDOFF_MAX_AGE:
-        return GovernedOutcome(collection_status.FETCH_FAILURE,
-                               error_detail="signed handoff not refreshed since %s (run %s)"
-                               % (generated.strftime("%Y-%m-%dT%H:%MZ"), run))
+        # Still admitted: after missed runs it can hold what an earlier Daily
+        # never received. The run is a failure and keeps what it added.
+        counts = tally if isinstance(tally, dict) else {}
+        links = receipt.get("links_by_family")
+        return _with_links(
+            GovernedOutcome(collection_status.FETCH_FAILURE, counts.get(PUBLISHED, 0),
+                            counts.get(DUPLICATE, 0),
+                            "signed handoff not refreshed since %s (run %s)"
+                            % (generated.strftime("%Y-%m-%dT%H:%MZ"), run)),
+            links.get(family) if isinstance(links, dict) else None)
     if not isinstance(tally, dict):
         return GovernedOutcome(collection_status.FETCH_FAILURE,
                                error_detail="signed handoff (run %s) carried no report "
