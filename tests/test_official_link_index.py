@@ -1017,9 +1017,9 @@ class RenderedIndexTests(unittest.TestCase):
                 text = " ".join(self.read(route).split())
                 self.assertNotIn("Held records cannot appear", text)
                 self.assertIn(
-                    "A listed release may have no machine explanation: some are held by "
-                    "IPR&#39;s checks and others were never made. A release whose link has "
-                    "not been cleared is not listed.", text.replace("IPR's", "IPR&#39;s"))
+                    "A listed release may have no machine explanation, because IPR's checks "
+                    "are holding it or because none was made. A release whose link has "
+                    "not been cleared is not listed.", text.replace("&#39;", "'"))
 
     def test_index_routes_fit_the_default_budget(self):
         sys.path.insert(0, str(ROOT / "scripts"))
