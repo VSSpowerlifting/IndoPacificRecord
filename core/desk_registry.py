@@ -46,6 +46,7 @@ from core.domain import (
     COLLECTING_DESK_STATUSES,
     DESK_STATUSES,
     DESK_STATUS_LABELS,
+    SOURCE_RESTRICTION_LABELS,
 )
 from core.manifests import DESKS_DIR, ManifestError, load_manifest
 
@@ -125,14 +126,14 @@ class DeskEntry:
     #: interpreted here — this module refuses to compute anything from prose.
     research: Optional[dict] = None
     qualification: Optional[dict] = None
-    #: Optional reader-facing wording for a non-collecting desk whose
-    #: production lanes are link metadata or machine explanations, not corpus
-    #: originals. It never changes `status`, `is_collecting` or record counts.
-    public_status_label: Optional[str] = None
+    #: Publishers that refuse or pause collection, one entry each. A refusal is
+    #: a fact about that publisher: it never describes the whole desk, whose
+    #: other sources may be publishing.
+    source_restrictions: List[dict] = field(default_factory=list)
 
     @property
     def status_label(self) -> str:
-        return self.public_status_label or DESK_STATUS_LABELS[self.status]
+        return DESK_STATUS_LABELS[self.status]
 
     @property
     def is_collecting(self) -> bool:
@@ -345,13 +346,17 @@ def load_registry(path: Optional[Path] = None) -> DeskRegistry:
                 "only a collecting desk holds production records"
                 % (where, status))
 
-        label = item.get("public_status_label")
-        if label is not None and (
-                not isinstance(label, str) or not label.strip() or len(label) > 90
-                or status in COLLECTING_DESK_STATUSES):
-            raise RegistryError(
-                "%s: 'public_status_label' must be a short string on a "
-                "non-collecting desk" % where)
+        restrictions = item.get("source_restrictions") or []
+        for restriction in restrictions:
+            if (not isinstance(restriction, dict)
+                    or set(restriction) != {"source", "state", "note"}
+                    or restriction["state"] not in SOURCE_RESTRICTION_LABELS
+                    or not all(isinstance(v, str) and v.strip()
+                               for v in restriction.values())):
+                raise RegistryError(
+                    "%s: each source restriction names one 'source', a 'state' "
+                    "(permitted: %s) and a 'note'"
+                    % (where, ", ".join(SOURCE_RESTRICTION_LABELS)))
 
         entries.append(DeskEntry(
             slug=slug,
@@ -367,7 +372,8 @@ def load_registry(path: Optional[Path] = None) -> DeskRegistry:
             sources=sources,
             research=item.get("research"),
             qualification=item.get("qualification"),
-            public_status_label=label,
+            source_restrictions=[
+                dict(r, label=SOURCE_RESTRICTION_LABELS[r["state"]]) for r in restrictions],
         ))
 
     return DeskRegistry(entries=entries)

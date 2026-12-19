@@ -268,12 +268,14 @@ a.trail-tag:visited { color: var(--editorial-ink); }
 .desk-state::before { font-size: .95em; line-height: 1; }
 .desk-state--live { color: var(--positive); }
 .desk-state--live::before { content: "◼"; }
+.desk-state--publishing::before { content: "▪"; }
 .desk-state--shadow::before { content: "◐"; }
 .desk-state--access_blocked { color: var(--warning); }
 .desk-state--access_blocked::before { content: "▣"; }
 .desk-state--research::before { content: "◻"; }
 .desk-state--planned::before { content: "▫"; }
 .desk-state--paused::before { content: "□"; }
+.desk-newest-link { margin: .5rem 0 0; font-size: .875rem; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: .45rem;
   min-height: 44px; padding: .62rem 1.15rem; border-radius: var(--radius);
