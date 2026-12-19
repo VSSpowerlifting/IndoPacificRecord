@@ -162,8 +162,8 @@ def archive_projection(index, con, cite_record, processing_notes, excluded,
             original_title=original or None, date=day or None, date_kind=('document issue date' if source['code']=='vn_vpcp_official_documents_vi' else 'source-stated publication'),
             desks=[desk['code']] if desk.get('code') else [], source=source['label'], issuer=issuer,
             record_type='archive_record', processing=(
-                'Historical processing status: ' + state['label'] + '. MINDEF titles, text, translations and machine '
-                'explanations are not published on this site at present.' if mindef else
+                'Historical processing status: ' + state['label'] + ". This record's title, text, translation and "
+                'summary are not published.' if mindef else
                 english_withheld[ident] + ' · ' + ENGLISH_WITHHELD_NOTE
                 if ident in english_withheld else
                 state['label'] + ' · ' + processing_note(title_record, processing_notes)),

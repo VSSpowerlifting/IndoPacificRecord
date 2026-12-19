@@ -332,7 +332,7 @@ class CoreIndexTests(unittest.TestCase):
         for month in ("2026-13", "2026-1", "26-11", "../x"):
             with self.subTest(month), self.assertRaises(link_index.IndexHold):
                 link_index.month_route("indonesia", month)
-        for desk in ("singapore", "china"):
+        for desk in ("china",):
             with self.subTest(desk), self.assertRaises(link_index.IndexHold):
                 link_index.hub_route(desk)
             with self.subTest(desk + " listing"), self.assertRaises(link_index.IndexHold):
@@ -772,7 +772,8 @@ class RenderedIndexTests(unittest.TestCase):
                       % len(machine), desk)
         self.assertIn("The latest 5 of %d, newest official date first." % len(machine), desk)
         self.assertEqual(desk.count(
-            '<a href="archive.html?desk=philippines&amp;scope=published">'
+            '<a href="archive.html?desk=philippines&amp;scope=published'
+            '&amp;record_type=machine_explanation">'
             'Browse all %d Philippines machine explanations</a>' % len(machine)), 1)
         # Listed links say where their explanation is: above, or in the archive.
         listed = {sid for sid, _ in rows_in(desk, "philippines")}
@@ -800,9 +801,6 @@ class RenderedIndexTests(unittest.TestCase):
         from scripts import verify_japan_mod_official_links as japan_readback
         sys.path.insert(0, str(ROOT / "scripts"))
         import verify_frontend_delivery as budget
-        for slug in ("singapore",):
-            self.assertFalse((self.out / ("%s-official-links.html" % slug)).exists())
-            self.assertFalse((self.out / ("%s-official-links" % slug)).exists())
         marker = r'data-regional-official-source-id="([^"]+)"'
         for desk in ("vietnam", "japan"):
             with self.subTest(desk):
@@ -1173,7 +1171,8 @@ class RenderedIndexTests(unittest.TestCase):
         for rec in machine[5:]:
             assert_not_rendered(self, rec["summary"], desk)
         self.assertEqual(desk.count(
-            '<a href="archive.html?desk=us-indopacific&amp;scope=published">Browse all %d '
+            '<a href="archive.html?desk=us-indopacific&amp;scope=published'
+            '&amp;record_type=machine_explanation">Browse all %d '
             'U.S. machine explanations</a>' % len(machine)), 1)
         listed = self.us_rows_in(desk, "data-uscc-official-link")
         self.assertEqual([sid for _m, sid, _b in listed], newest)

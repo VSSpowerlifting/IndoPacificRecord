@@ -591,10 +591,15 @@ class TestSourceLanguage(FixtureCase):
     def test_screening_codes_are_the_ones_the_site_publishes(self):
         sys.path.insert(0, str(REPO_ROOT / "site" / "preview"))
         import generate_preview
+        # A sidecar stores one of four codes. The site refines the unfinished
+        # ones for a record page; those codes never enter a sidecar.
+        record_page_only = {"no_text", "stopped"} | {
+            "english_" + code for code in generate_preview.ENGLISH_STATUS_LABELS}
         site_codes = {s["code"] for s in generate_preview.PROCESSING_STATES}
-        self.assertEqual(site_codes, {
+        self.assertEqual(site_codes - record_page_only, {
             bc.SCREENING_ANALYZED, bc.SCREENING_NOT_SELECTED,
             bc.SCREENING_AWAITING, bc.SCREENING_INCOMPLETE})
+        self.assertLessEqual(record_page_only, site_codes)
 
 
 # ── The contract ──────────────────────────────────────────────────────────────

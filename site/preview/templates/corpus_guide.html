@@ -162,7 +162,7 @@ explained in <a href="methodology.html#freshness">Methodology</a>.</p>
 <section class="doc-section">
 <h2 id="states">Processing states</h2>
 <div class="doc-body">
-<p>Every record is in exactly one of four processing states, and the four sum to
+<p>Every record is in exactly one of these processing states, and they sum to
 the total. This matters more than it may appear: reading the corpus as
 though records were simply analyzed or not merges records that were screened and
 deliberately set aside with records that were never screened at all. Those are
@@ -170,8 +170,8 @@ different claims about what is known.</p>
 
 <div class="table-scroll">
 <table class="corpus-states">
-  <caption>The four processing states. Every stored record is
-  in exactly one; the four sum to {{ guide_stats.total | count }}.</caption>
+  <caption>The processing states. Every stored record is
+  in exactly one; they sum to {{ guide_stats.total | count }}.</caption>
   <thead>
     <tr>
       <th scope="col">State</th>
@@ -183,7 +183,7 @@ different claims about what is known.</p>
     {% for state in state_counts %}
     <tr>
       <th scope="row">{{ state.label }}</th>
-      <td class="c-count">{{ state.count | count }}<span class="c-unit"> records</span></td>
+      <td class="c-count">{{ state.count | count }}<span class="c-unit"> {{ "record" if state.count == 1 else "records" }}</span></td>
       <td class="c-definition">{{ state.definition }}</td>
     </tr>
     {% endfor %}

@@ -1,5 +1,28 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-19 — Engineering: pages state what the record data shows about itself
+
+- A stored run result for a source with its own collector is worded as what
+  that collector delivered, never as what the publisher's listing offered.
+  The recorded cause (stale, not confirmed, not delivered) picks the label.
+- A Korean Record whose English is withheld has one processing state, taken
+  from its ledger, on every page and in both search indexes.
+- A link that names a count opens a list of that count. The Archive's default
+  list says what it leaves out and links to everything published.
+- Singapore releases use the same month index as other desks' links.
+- Coverage lists every day without a recorded daily run, single days
+  included, and how many releases each source holds back. It gives no reason
+  where the public data has none, and no identity. It says the list is
+  incomplete, because some collectors report no number.
+- A result that IPR's checks held is worded as held, never as off topic. A
+  fault in the separate official-link step is worded as a link fault and says
+  nothing about the source's other results.
+- A China record with no captured text, or on which processing has stopped, has
+  its own state. Neither is "Awaiting screening". The stored columns do not
+  change.
+- No rights rule, hold, collector, workflow or page budget changed.
+- Pinned by `tests/test_reader_truth.py`.
+
 ## 2026-12-19 — Engineering: an MPS link publishes while its explanation is held
 
 **Fault.** Vietnam MPS releases reached the site only as finished machine

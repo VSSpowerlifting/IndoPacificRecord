@@ -737,7 +737,8 @@ class TestPendingDeskReferenceBrowser(DeskCase):
         # Indonesia and Japan desks).
         self.assertNotIn('href="archive.html?desk=' + slug + '"', html)
         self.assertEqual(re.findall(r'archive\.html\?desk=%s[^"]*' % slug, html),
-                         ["archive.html?desk=%s&amp;scope=published" % slug])
+                         ["archive.html?desk=%s&amp;scope=published"
+                          "&amp;record_type=machine_explanation" % slug])
         self.assertIn("Individually reviewed official-source references", self.page("indonesia.html"))
 
     def test_progressive_enhancement_files_are_produced(self):

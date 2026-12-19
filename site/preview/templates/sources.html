@@ -30,7 +30,7 @@ language, and belongs to exactly one desk.</p>
       <span class="bar-label"><a href="{{ bar.source.route }}">{{ bar.source.display_name }}</a></span>
       <span class="contribution-value">{{ bar.source.record_count|count }} <small>({{ bar.label }})</small></span>
       <span class="contribution-track" aria-hidden="true"><span class="contribution-fill" style="width: {{ bar.percent }}%"></span></span>
-      <a class="contribution-browse" href="archive.html?source={{ bar.source.slug }}">Browse these records</a>
+      <a class="contribution-browse" href="archive.html?source={{ bar.source.slug }}&amp;scope=all">Browse these records</a>
     </li>
   {% endfor %}
   </ol>

@@ -237,7 +237,8 @@ class RegionalLiveSiteWiring(unittest.TestCase):
         self.assertEqual(linked, ["900", "901", "902", "903", "904"])
         for n in range(5, 8):
             self.assertNotIn("record/%d.html" % (900 + n), html)
-        self.assertIn('href="archive.html?desk=vietnam&amp;scope=published">'
+        self.assertIn('href="archive.html?desk=vietnam&amp;scope=published'
+                      '&amp;record_type=archive_record">'
                       "Browse all 8 published Vietnam records</a>", section)
         # Fewer than five: every record, and the same archive link.
         few = html_for("vietnam", [], vietnam_records=records[:3])

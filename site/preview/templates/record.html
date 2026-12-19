@@ -234,9 +234,8 @@
        and metadata separately from restricted original material. The reason
        is not restated here: the 9 November source-use direction changed the
        policy basis while the deployed runtime hold remains in force. #}
-    <p class="record-lead">MINDEF's original article text and media are not reproduced here and
-    are not published on this site at present. A link to MINDEF's page does
-    not grant permission to reproduce its text.</p>
+    <p class="record-lead">MINDEF's original article text and media are not reproduced here. A link
+    to MINDEF's page does not grant permission to reproduce its text.</p>
     {% if record.mindef_link_allowed %}
     <p class="record-lead"><a href="{{ record.url }}" rel="noopener nofollow">Read the release on MINDEF's site</a>.</p>
     {% else %}
@@ -317,10 +316,13 @@
       <h3 id="record-status">Processing status</h3>
       <p class="record-state">{{ record.korea_english_status or record.state_label }}</p>
       {% if is_mindef %}
-      <p>This is the historical processing status. MINDEF's original titles and
-      text, and IPR's translations, summaries and model reasoning for them, are
-      not published on this site at present. IPR is not currently collecting
-      or processing new MINDEF releases.</p>
+      {% set newer = record_desk.availability.newest if record_desk and record_desk.availability else {} %}
+      {% set newer_dates = [newer.official_link.date if newer.official_link, newer.machine_explanation.date if newer.machine_explanation] | select | list %}
+      <p>This is the historical processing status of an older record. The release's original
+      title and text, and IPR's translation, summary and model reasoning for this record, are not published.</p>
+      {% if newer_dates %}<p>Newer releases are published as official links, some with a
+      machine explanation, most recently one dated {{ newer_dates | max | reader_date }}.
+      The <a href="../{{ record_desk.route }}">{{ record_desk.name }}</a> lists them.</p>{% endif %}
       {% else %}<p>{{ state_definition }}</p>{% endif %}
       {# "Model-flagged" appears only when the flag is actually true. Both
          outcomes are machine output, so both carry the machine label. #}
