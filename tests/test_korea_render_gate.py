@@ -496,8 +496,15 @@ class TestRenderedKoreaRecords(unittest.TestCase):
 
     def test_desk_links_records_and_keeps_every_released_original(self):  # scenario 12
         desk = self.page(self.after, "korea.html")
-        links = set(re.findall(r'data-korea-record-link="([^"]+)"', desk))
-        self.assertEqual(links, {self.processed, self.no_english, self.held, self.pending})
+        # Older originals take one short line, so read the routes themselves.
+        originals = desk[desk.index('class="korea-published-originals"'):]
+        originals = originals[:originals.index("</section>")]
+        entries = re.findall(r'<li data-korea-original-text="([^"]+)">(.*?)</li>',
+                             originals, re.S)
+        links = {ident: re.findall(r'href="(record/[^"]+)"', entry)
+                 for ident, entry in entries if 'href="record/' in entry}
+        self.assertEqual(links, {ident: ["record/%d.html" % self.ids[ident]] for ident in (
+            self.processed, self.no_english, self.held, self.pending)})
         for ident in (self.processed, self.held, self.pending, self.no_english):
             self.assertIn("korea-originals/%s.html" % self.news_id(ident), desk)
 

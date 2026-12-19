@@ -673,6 +673,7 @@ class RenderedIndexTests(unittest.TestCase):
         section = section[:section.index("</section>")]
         for row in released:
             self.assertEqual(section.count('<a href="%s">' % row["route"]), 1)
+            self.assertEqual(section.count('href="%s"' % row["official_url"]), 1)
         older = desk[desk.index('class="korea-older-originals"'):]
         entries = re.findall(r"<li .*?</li>", older[:older.index("</ol>")])
         self.assertEqual(len(entries), len(released) - 10)
