@@ -600,7 +600,8 @@ an archive becomes an extraction failure, which fails the batch.
 Scope:
 
 - Desk `korea` only, matched by exact name. DAPA shares the adapter class and
-  stays all-or-nothing, as do Indonesia and JCG.
+  stays all-or-nothing. Indonesia and JCG collect release by release
+  (`RELEASE_BY_RELEASE_DESKS`) and have no attachment hold.
 - Only an HTTP 200 document response over the cap, after the release page was
   captured and agreed with the listing. An oversized robots file, listing or
   release page, an oversized error or non-document body, and every other

@@ -38,6 +38,10 @@ def article_url(url):
 
 class KemhanAdapter(ListingShadowAdapter):
     host, listing = HOST, LISTING
+    # Jakarta time. A run keeps its scheduled logical day, so the listing can
+    # already show the next day's releases. Kemhan delisted one such release (14
+    # December 2026) before the run that would have selected it.
+    PUBLISHER_UTC_OFFSET = 7
 
     def first_request(self, window):
         return self.listing, None

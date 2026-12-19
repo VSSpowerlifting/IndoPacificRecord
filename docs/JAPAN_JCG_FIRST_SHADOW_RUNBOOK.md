@@ -18,6 +18,8 @@ GitHub repository → **Actions** → *Japan Coast Guard — Manual Isolated Sha
 
 The runner checks out the approved collector, executes its tests, then uses an isolated `shadow/japan-jcg` state branch. It aborts on an unreadable/disallowed robots policy, access challenge, unexpected publication family, malformed date, title/date mismatch, too many source items for its cap, failed body extraction, changed archival text, or other incomplete batch.
 
+Since 19 December 2026 a problem with one release, a changed release or a window over the cap no longer aborts a daily run. The run stores the releases it can read, holds a changed one, and names the rest in the ledger (`outstanding_releases`) for later runs. Robots, listing and identity failures still abort it. The September backfill is still all-or-nothing.
+
 **Expected on an eligible 2026-10-08 initial run:** the 9-day lookback can discover three original English HTML release documents (two from October 6 and one from September 29), assuming the official archive has not changed. The current live proof established these three, not all possible future publications. Never hard-code a "three successes" criterion for later dates.
 
 ## 2. Freeze and audit the first state
