@@ -1,5 +1,26 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-19 — Engineering: a desk's reader state comes from what it has published
+
+One registry `status` had been read as three facts: whether originals enter the
+article corpus, whether a publisher refuses collection, and what a reader can
+open. Home therefore listed Japan, the Philippines, Indonesia and the United
+States under "No public records yet" while their pages linked published Records,
+and U.S. Pacific Command's refusal was printed as the state of the whole U.S.
+desk.
+
+- `status` keeps one meaning: corpus admission. It promotes no source.
+- `source_restrictions` in `desks/registry.json` records a refusal or pause
+  against the publisher it belongs to. U.S. Pacific Command stays blocked and
+  DVIDS stays paused; the U.S. desk's own status moves from `access_blocked` to
+  `shadow`, the status of the other desks without an article corpus.
+- What a desk has published is counted from the Archive index
+  (`core/desk_availability.py`), kind by kind. Official links, licensed
+  originals and machine explanations are never added to archive-record totals.
+- The Philippines' `public_status_label` is removed; the computed state says it.
+
+No collection, admission, rights, spending or factual-check rule changed.
+
 ## 2026-12-14 — Owner: compact Brief photo captions; issue-number navigation and catalogue
 
 Benjamin Yang directed, on 14 December 2026, a permanent simplification of

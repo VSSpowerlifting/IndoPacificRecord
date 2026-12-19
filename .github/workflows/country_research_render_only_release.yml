@@ -249,7 +249,7 @@ jobs:
           # Desks summary: eight declared desks, four collecting into the
           # record (China, Singapore, South Korea, Vietnam), per desks/registry.json.
           assert "<dt>Desks</dt><dd>8</dd>" in desk_html
-          assert "<dt>Collecting into the record</dt><dd>4</dd>" in desk_html
+          assert "<dt>Adding archive records</dt><dd>4</dd>" in desk_html
           assert (base / "desk-references.js").is_file()
           assert (base / "desk-references.css").is_file()
           assert (base / "sitemap.xml").is_file()

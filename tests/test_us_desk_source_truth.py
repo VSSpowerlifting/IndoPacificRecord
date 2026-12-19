@@ -168,7 +168,11 @@ class RegistryStatusCopyTests(unittest.TestCase):
     def test_us_status_is_scoped_to_pacom(self):
         text = self.desks["us-indopacific"]["status_explanation"]
         self.assertNotIn("Declared scope only", text)
-        self.assertIn("refers to U.S. Pacific Command", text)
+        self.assertIn("U.S. Pacific Command and DVIDS are not collected", text)
+        self.assertIn("U.S. Treasury", text)
+        refused = [r["source"] for r in self.desks["us-indopacific"]["source_restrictions"]
+                   if r["state"] == "access_blocked"]
+        self.assertEqual(refused, ["U.S. Pacific Command (pacom.mil)"])
         self.assertIn("fixed reference list with no collected originals", text)
 
 

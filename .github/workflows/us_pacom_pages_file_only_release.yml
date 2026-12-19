@@ -60,7 +60,7 @@ jobs:
           expected=load_us_pacom_official_links()
           assert len(entries)==len(expected)==9
           assert [a["href"] for a in entries] == [x["source_url"] for x in expected]
-          assert "access_blocked" in html
+          assert "access refused by the publisher" in html
           assert "not IPR-collected" in html
           assert all(x not in html for x in ("text_original","title_original","body_original","state/shadow.db"))
           assert all(a.get("target")=="_blank" and "noopener" in a.get("rel",[]) for a in entries)
@@ -120,7 +120,7 @@ jobs:
           from core.us_pacom_official_links import load_us_pacom_official_links
           reg=json.loads(Path("desks/registry.json").read_text(encoding="utf-8"))
           desk=next(d for d in reg["desks"] if d["slug"]=="us-indopacific")
-          assert desk["status"]=="access_blocked"
+          assert ("U.S. Pacific Command (pacom.mil)","access_blocked") in [(r["source"],r["state"]) for r in desk["source_restrictions"]]
           # Runtime migration 4 registered two manual, never-fetched metadata
           # sources (USCC, Treasury); nothing from Pacific Command is
           # configured and the desk holds no production records.

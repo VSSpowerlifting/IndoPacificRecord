@@ -29,15 +29,16 @@ class USPublisherLinkDirectoryTests(unittest.TestCase):
         self.assertIn("data-us-pacom-link=", template)
         self.assertIn("desk.slug == 'us-indopacific'", template)
         self.assertIn("us_pacom_official_links=us_pacom_links", gen)
-        self.assertIn("if desk.slug == \"us-indopacific\" else []", gen)
+        self.assertIn("if slug == \"us-indopacific\" else []", gen)
         self.assertIn("not IPR-collected", template)
         self.assertIn("automated access restrictions", template)
         self.assertIn("No U.S. production", template)
 
-    def test_site_registry_stays_access_blocked_with_zero_records(self):
+    def test_site_registry_keeps_pacom_blocked_with_zero_records(self):
         registry = json.loads((ROOT/"desks/registry.json").read_text(encoding="utf-8"))
         desk = next(d for d in registry["desks"] if d["slug"]=="us-indopacific")
-        self.assertEqual(desk["status"], "access_blocked")
+        self.assertIn(("U.S. Pacific Command (pacom.mil)", "access_blocked"),
+                      [(r["source"], r["state"]) for r in desk["source_restrictions"]])
         self.assertEqual(desk["manifest"], "desks/us-indopacific/manifest.json")
         self.assertFalse(desk["has_production_records"])
         self.assertTrue(desk["public"])
