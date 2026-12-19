@@ -237,6 +237,9 @@ def source_date(value):
 
 class JCGEnglishAdapter(ListingShadowAdapter):
     host, listing = HOST, LISTING
+    # Japan time. Runs often start hours after their slot, when the index can
+    # already list the next day's releases (9717 on 10 December 2026).
+    PUBLISHER_UTC_OFFSET = 9
 
     def first_request(self, window):
         # The terms page is rights evidence, not a discovery precondition. A

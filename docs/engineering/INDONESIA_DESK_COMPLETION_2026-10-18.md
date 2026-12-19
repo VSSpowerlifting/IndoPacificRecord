@@ -166,8 +166,9 @@ scheduled run. Elapsed days are reported, not required.
   carries no title or body.
 
 Collector-level upstream failures (markup loss, missing or repeated pages,
-partial batches, robots timeout, over-cap windows) are already covered in
-`tests/test_indonesia_korea_shadow.py`.
+robots timeout) are covered in `tests/test_indonesia_korea_shadow.py`; partial
+batches, over-cap windows and changed releases are covered in
+`tests/test_shadow_collection_convergence.py`.
 
 ## Operating procedure
 
@@ -184,10 +185,41 @@ partial batches, robots timeout, over-cap windows) are already covered in
   * `private_reader_refused_source_snapshot` or a staging failure: inspect the
     private run's ledger.
   * `signed_envelope_mac_invalid`: key mismatch between the repositories.
-* **Revised government original.** The collector refuses a changed stored
-  identity with "human disposition required". The attempt and captures are
-  preserved, but new items in that six-day window are not inserted until an
-  operator disposes of the revision in the private archive.
+* **Revised government original.** The stored version is never replaced. The
+  collector holds the changed release on its own, records both versions'
+  hashes in the run's ledger (`changed_original_items`), keeps both captures
+  and stores every other release. Accepting the revision stays a human
+  disposition in the private archive. A conflicting identity or URL still
+  fails the whole run.
+* **Releases dated after the run's logical day.** A run also stores releases
+  the ministry has already listed for a later day, up to its own calendar day
+  in Jakarta when the run happens.
+* **A release that cannot be collected.** It never costs the others. The run
+  stores the rest, records the failure by URL and ends with health `partial`
+  and exit code 0, so the stored releases reach the next step. Its day is not
+  counted as covered. A run that read nothing at all, although its window
+  listed releases, still fails. A refused release page (401,
+  403 or a challenge) ends the fetching for that run; a refused listing or
+  robots file still fails it.
+* **Outstanding releases.** The ledger's `outstanding_releases` names every
+  release custody lacks that a run's window listed, with its date, its reason
+  and how often it failed. Later runs ask again: on every run while the window
+  lists it, on every run until it has failed three more times after that, and
+  then once every seven days. It is never given up, because the fault may be
+  our own parser or a refusal that later ends. Between weekly requests it no
+  longer makes a run `partial`. More than forty releases in a window are
+  handled the same way.
+* **Missed runs.** The window widens by one day for each missed run, up to 14
+  days. If that many releases do not fit the ten listing pages a run may read,
+  it keeps the days it read in full, as long as they cover the ordinary window.
+  The ledger's `unlisted_days` and a warning name any day no run has listed.
+  Run the collector by hand for them. A run reads its target date and the six
+  days before it, and all seven must lie within the publisher's newest 100
+  releases, so a target six days after the missing day reaches furthest back.
+  Limit: after about two weeks without a run (Kemhan) or three (JCG), a release
+  that the publisher listed days after its date can be missed without a warning.
+* **Warnings.** The collector prints `::warning::` lines with public URLs,
+  field names and statuses only.
 * **Safe retry.** Re-dispatch the public workflow (no inputs) or the private
   collector with `collect_after_cutover`. Both are idempotent and never
   create duplicate public rows.
