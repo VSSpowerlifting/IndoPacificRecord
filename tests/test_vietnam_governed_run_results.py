@@ -295,6 +295,16 @@ class VietnamDispatch(unittest.TestCase):
              (st.OK_ALL_DUPLICATES, 0, 3, None)),
             ({"status": "ok", "new": 0, "revised": 0, "unchanged": 0, "held": 0},
              (st.OK_NO_PUBLICATIONS, 0, 0, None)),
+            # Runs 198, 210, 211, 212, 232, 238 and 239: a document first seen
+            # this run and outside the subject index is not a quiet day.
+            ({"status": "ok", "new": 0, "revised": 0, "unchanged": 4, "held": 0,
+              "filtered": 46, "filtered_new": 1},
+             (st.OK_ALL_FILTERED, 0, 4, "1 first seen outside the subject index")),
+            ({"status": "ok", "new": 0, "revised": 0, "unchanged": 4, "held": 0,
+              "filtered": 46, "filtered_new": 0},
+             (st.OK_ALL_DUPLICATES, 0, 4, None)),
+            ({"status": "ok", "new": 1, "revised": 0, "unchanged": 3, "held": 0,
+              "filtered": 46, "filtered_new": 2}, (st.OK, 1, 3, None)),
             ({"status": "partial", "new": 0, "revised": 0, "unchanged": 1, "held": 2},
              (st.OK_ALL_FILTERED, 0, 1, "held: 2_records_held")),
             ({"status": "held", "held": 0, "hold_reason": "listing_or_access_failed"},

@@ -304,7 +304,7 @@ class HeldExplanationLinks(unittest.TestCase):
         printed, row = run()
         self.assertEqual(printed["links_by_family"], {MPS: {"new": 2}})
         self.assertEqual((row.status, row.new_documents, row.error_detail), (
-            st.OK, 2, "private bridge: 2 held_review; official links: 2 new"))
+            st.OK, 2, "private bridge: 2 held_review; official_links: 2 new"))
         # The next day's envelope repeats the same links: a quiet day again.
         printed, row = run()
         self.assertEqual(printed["links_by_family"], {MPS: {"unchanged": 2}})

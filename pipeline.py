@@ -390,7 +390,7 @@ def _with_collection(base: GovernedOutcome, verdict) -> GovernedOutcome:
 
 
 def _with_links(base: GovernedOutcome, links) -> GovernedOutcome:
-    """base plus the official links this run admitted: {"new": n, "held:code": n}.
+    """base plus the official links this run admitted: {"new": n, "held:<code>": n}.
 
     Signers repeat every link each day, so an unchanged link is not news and
     leaves a quiet day quiet. A new link is new material; a failure stays a
@@ -404,16 +404,47 @@ def _with_links(base: GovernedOutcome, links) -> GovernedOutcome:
               if k.startswith("held:")]
     if not parts:
         return base
-    status = (collection_status.OK if new and not collection_status.is_failure(base.status)
-              else base.status)
+    status = base.status
+    if new and not collection_status.is_failure(status):
+        status = collection_status.OK
+    elif status in (collection_status.OK_NO_PUBLICATIONS, collection_status.OK_ALL_DUPLICATES):
+        status = collection_status.OK_ALL_FILTERED
     return GovernedOutcome(status, base.new_documents + new, base.duplicates, "; ".join(
-        d for d in (base.error_detail, "official links: " + ", ".join(parts)) if d))
+        d for d in (base.error_detail, "official_links: " + ", ".join(parts)) if d))
+
+
+def _with_link_step(base: GovernedOutcome, receipt: dict) -> GovernedOutcome:
+    """base plus what the family's separate link-parent step recorded.
+
+    A step that received no envelope, refused it or died is a failure of this
+    run, never a quiet day.
+    """
+    if receipt.get("status") == "ok":
+        links = {"new": receipt.get("admitted", 0)}
+        if receipt.get("held"):
+            links["held:source_version_changed"] = len(receipt["held"])
+        for code in (receipt.get("refused") or {}).values():
+            links["held:%s" % code] = links.get("held:%s" % code, 0) + 1
+        return _with_links(base, links)
+    if receipt.get("status") == "no_link_envelope_delivered":
+        status, detail = collection_status.FETCH_FAILURE, "no signed envelope delivered this run"
+    else:
+        status, detail = collection_status.ADAPTER_ERROR, _vn_code(receipt.get("reason"))
+    return GovernedOutcome(
+        base.status if collection_status.is_failure(base.status) else status,
+        base.new_documents, base.duplicates,
+        "; ".join(d for d in (base.error_detail, "official_links: " + detail) if d))
 
 
 def _daily_admission(family: str, *, intake=None, clock=None) -> GovernedAdmission:
     from processing.daily_intake import IntakeHold
 
-    def inactive_reason():
+    def link_step():
+        from core.daily_sources import link_receipt
+        intake_dir = os.environ.get("IPR_DAILY_INTAKE_DIR")
+        return link_receipt(intake_dir, family) if intake_dir else None
+
+    def records_inactive():
         if os.environ.get("IPR_PRIVATE_DAILY_ENABLED") != "true":
             return _AWAITING_ACTIVATION
         from core.daily_sources import attended_pilot_gate
@@ -432,7 +463,21 @@ def _daily_admission(family: str, *, intake=None, clock=None) -> GovernedAdmissi
             return "owner public switch is off"
         return None
 
+    def inactive_reason():
+        # Links have their own switch: a run can admit them while the record
+        # lane is off, and the row must still say so.
+        return records_inactive() if link_step() is None else None
+
     def admit(run_id):
+        links = link_step()
+        if links is None:
+            return admit_records(run_id)
+        reason = records_inactive()
+        base = (GovernedOutcome(collection_status.SKIPPED_DISABLED, error_detail=reason)
+                if reason else admit_records(run_id))
+        return _with_link_step(base, links)
+
+    def admit_records(run_id):
         intake_dir = os.environ.get("IPR_DAILY_INTAKE_DIR")
         if not intake_dir:
             return GovernedOutcome(collection_status.SKIPPED_DISABLED,
@@ -769,9 +814,14 @@ def _vpcp_metadata_outcome(read_report=None) -> GovernedOutcome:
                                                         _vn_code(report.get("hold_reason"))))
     admitted = report.get("new", 0) + report.get("revised", 0)
     held = report.get("held", 0)
+    filtered_new = report.get("filtered_new", 0)
     logger.info("vn_vpcp_official_documents_vi: bibliographic run %s — %d new, "
                 "%d revised, %d unchanged, %d held", source_run, report.get("new", 0),
                 report.get("revised", 0), report.get("unchanged", 0), held)
+    if filtered_new and not admitted and not held:
+        return GovernedOutcome(
+            collection_status.OK_ALL_FILTERED, duplicates=report.get("unchanged", 0),
+            error_detail="%d first seen outside the subject index" % filtered_new)
     return _receipt_outcome(admitted, report.get("unchanged", 0),
                             holds=("%d_records_held" % held,) if held else ())
 
