@@ -36,7 +36,8 @@ class TestSingaporeRealCapturedMediaOnlyShadow(unittest.TestCase):
         return shadow.run(
             self.state, date(2026, 9, 28), 6, 40,
             run_id, "offline-test-sha",
-            adapter=recovery_adapter(session or FakeSession()))
+            adapter=recovery_adapter(session or FakeSession()),
+            custody_start=date.min)   # captures from before custody began
 
     def read_info(self):
         with sqlite3.connect(str(self.state / "shadow.db")) as conn:
