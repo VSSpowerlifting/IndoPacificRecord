@@ -574,9 +574,9 @@ preserved ledgers:
   for that run and keeps what was already read. A refused listing or robots
   file still stops the run before any release is fetched. An earlier day whose
   listing keeps being refused is tried on three more runs, then once a week.
-- The run after a catch-up that did not end well lists one earlier day instead
-  of seven, because the portal may allow fewer requests than a full catch-up
-  makes. Otherwise the same refusal would repeat on every run.
+- Once a catch-up has been refused, runs list one earlier day each instead of
+  seven, until none is left. The portal may allow fewer requests than a full
+  catch-up makes, and the same refusal would otherwise repeat on every run.
 - A listing page or document that crashes the parser counts as a failure of that
   day or release alone, for Indonesia and JCG documents too.
 - Days still waiting to be listed are named under `unlisted_days` and in a

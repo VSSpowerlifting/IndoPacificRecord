@@ -444,11 +444,9 @@ class CarryOver(unittest.TestCase):
                 continue
             portal.allowance = 8
             health.append(self.collect(day, portal)["health"])
-        self.assertGreaterEqual(len(self.stored()), 25)
-        portal.allowance = None
-        for day in ("2026-12-01", "2026-12-02", "2026-12-03"):
-            entry = self.collect(day, portal)
-        self.assertEqual((len(self.stored()), self.left(entry), entry["unlisted_days"]), (30, {}, []))
+        # One refused catch-up, then a day at a time until nothing is missing.
+        self.assertEqual((health.count("fail"), health[-1]), (1, "ok"))
+        self.assertEqual(len(self.stored()), 30)
 
     def test_a_ledger_without_a_usable_time_does_not_finish_its_day(self):
         for started in ("garbage", "", None, "2026-11-28T22:40:00"):

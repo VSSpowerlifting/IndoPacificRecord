@@ -423,10 +423,10 @@ def list_unfinished_days(adapter, state_dir, db_path, target, cap, entry, histor
     then the oldest, so one stubborn day cannot hold back the others. At most
     CARRY_OVER_DAYS are listed, and no more once there are ``cap`` releases to
     fetch. An earlier day whose listing is refused follows the same rule as a
-    release that fails: daily, then weekly. After a catch-up that did not
-    end well only one earlier day is listed, because the publisher may allow fewer
-    requests than a full catch-up makes. Days still waiting to be listed are named
-    in the ledger (``unlisted_days``).
+    release that fails: daily, then weekly. Once a catch-up has been
+    refused, runs list one earlier day each until none is left, because the
+    publisher may allow fewer requests than a full catch-up makes. Days still
+    waiting to be listed are named in the ledger (``unlisted_days``).
 
     Returns (discovery, releases of the target day, history of the listed days).
     Every listed release custody lacks is added to ``history``, so that the
@@ -446,7 +446,12 @@ def list_unfinished_days(adapter, state_dir, db_path, target, cap, entry, histor
     for past in ledgers(state_dir):
         day = past["target_date"]
         first = min(first, day)
-        room = 1 if len(past.get("days") or ()) > 1 and past["health"] != "ok" else CARRY_OVER_DAYS
+        listings = past.get("days") or ()
+        if len(listings) <= 1:  # nothing earlier was left to list
+            room = CARRY_OVER_DAYS
+        elif past.get("access_failures") or any(
+                item["listing_status"] in ACCESS_STATUSES for item in listings):
+            room = 1
         # A run without ``days`` answers for its own whole day or for nothing.
         for item in past.get("days") or [{"date": day, "listing_status":
                                           st.OK if past["health"] == "ok" else st.LISTING_FAILURE}]:
