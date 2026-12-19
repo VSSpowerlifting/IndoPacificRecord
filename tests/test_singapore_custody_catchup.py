@@ -1,0 +1,262 @@
+"""
+Singapore MINDEF private collection converges on the ministry's own listing.
+
+No private run had looked at 30 October to 12 November 2026 when recurring
+collection began on 22 November with a seven-day lookback, so 21 listed
+releases were out of reach of every later run. These cases rebuild that shape
+with synthetic pages: fake HTTP, temporary state, no network and no real text.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sqlite3
+import sys
+import tempfile
+import unittest
+from datetime import date, timedelta
+from pathlib import Path
+from unittest.mock import patch
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from core import singapore_mindef_links as links                # noqa: E402
+from core.collection import status as st                        # noqa: E402
+from core.collection.attempts import _reduce_ledger             # noqa: E402
+from scraper.sources import sg_mindef as sg                     # noqa: E402
+import scripts.shadow_collect as runner                         # noqa: E402
+from tests.test_singapore_shadow import (                       # noqa: E402
+    FakeResponse, ROBOTS_ALLOW, ROBOTS_DENY)
+
+LOOKBACK, CAP = 7, 10
+#: Shape only: 21 synthetic identities over the fourteen unobserved dates.
+GAP = (["30oct26-nr", "1nov26-nr", "1nov26-speech", "2nov26-mq", "3nov26-nr"]
+       + ["4nov26-nr", "4nov26-pq", "4nov26-pq2", "4nov26-pq3", "4nov26-pq4"]
+       + ["5nov26-nr", "5nov26-pq", "5nov26-pq2"]
+       + ["6nov26-nr", "6nov26-speech", "6nov26-fs", "6nov26-fs2"]
+       + ["11nov26-speech", "12nov26-nr", "12nov26-speech", "12nov26-speech2"])
+RECENT = ["11dec26-nr", "16dec26-mq", "17dec26-nr"]
+START = date(2026, 12, 18)
+
+
+def url(slug):
+    return links.canonical_url(slug)
+
+
+def page(slug):
+    return ("<html><h1>Synthetic release %s</h1><p>%s</p></html>"
+            % (slug, "Synthetic sentence for an offline test. " * 12))
+
+
+class Ministry:
+    """A listing and its pages. `broken` maps a slug to the status it returns."""
+
+    def __init__(self, slugs, broken=None, robots=ROBOTS_ALLOW):
+        self.slugs, self.broken, self.robots = list(slugs), dict(broken or {}), robots
+        self.asked = []
+
+    def get(self, u, timeout=None, headers=None):
+        if u == sg.ROBOTS:
+            return FakeResponse(self.robots)
+        if u == sg.SITEMAP:
+            return FakeResponse("<urlset>%s</urlset>" % "".join(
+                "<url><loc>%s</loc><lastmod>2026-12-01</lastmod></url>" % url(s)
+                for s in self.slugs))
+        slug = sg.release_slug(u)
+        self.asked.append(slug)
+        if slug in self.broken:
+            return FakeResponse("", self.broken[slug], url=u)
+        return FakeResponse(page(slug), 200, url=u)
+
+
+class CatchUpCase(unittest.TestCase):
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="sg-catchup-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.state = self.tmp / "state"
+        self.runs = 0
+
+    def go(self, ministry, target=START, cap=CAP):
+        self.runs += 1
+        ministry.asked = []
+        # The runner builds its own adapter, as the scheduled job does: one
+        # injected here would hide the cap it hands to discovery.
+        def build(src, **kw):
+            return sg.SGMindefAdapter(src, session=ministry, sleeper=lambda _s: None, **kw)
+        with patch.object(runner, "SGMindefAdapter", build):
+            return runner.run(self.state, target, LOOKBACK, cap,
+                              "%d-1" % (1000 + self.runs), "testsha")
+
+    def held(self):
+        with sqlite3.connect(str(self.state / "shadow.db")) as con:
+            return {r[0] for r in con.execute("SELECT source_identity FROM shadow_records")}
+
+
+class TestTheUnobservedGapCloses(CatchUpCase):
+
+    def test_releases_older_than_the_lookback_are_collected_over_the_next_runs(self):
+        ministry = Ministry(GAP + RECENT)
+        days = 0
+        while days < 4:
+            entry = self.go(ministry, START + timedelta(days=days))
+            self.assertEqual(entry["health"], "ok")
+            self.assertLessEqual(len(ministry.asked), CAP)
+            if days == 0:
+                # Today's news is never queued behind the backlog.
+                self.assertEqual(ministry.asked[:3], ["17dec26-nr", "16dec26-mq", "11dec26-nr"])
+                self.assertEqual(entry["outstanding"], 14)
+                self.assertEqual(entry["oldest_outstanding"], "2026-10-30")
+            days += 1
+            if not entry["outstanding"]:
+                break
+        self.assertEqual(days, 3)
+        self.assertEqual(self.held(), set(GAP + RECENT))
+        self.assertIsNone(entry["oldest_outstanding"])
+
+    def test_a_replay_of_the_same_listing_inserts_and_requests_nothing_older(self):
+        ministry = Ministry(GAP + RECENT)
+        for _ in range(3):
+            self.go(ministry)
+        before = self.held()
+        entry = self.go(ministry)
+        self.assertEqual((entry["inserted"], entry["duplicates"], entry["result"]),
+                         (0, 3, st.OK_ALL_DUPLICATES))
+        self.assertEqual(sorted(ministry.asked), sorted(RECENT))
+        self.assertEqual(self.held(), before)
+
+    def test_an_older_release_first_listed_after_newer_ones_is_collected(self):
+        self.go(Ministry(RECENT))
+        entry = self.go(Ministry(RECENT + ["15nov26-nr"]))
+        self.assertEqual(entry["inserted"], 1)
+        self.assertIn("15nov26-nr", self.held())
+
+    def test_an_outage_longer_than_the_lookback_heals_without_a_dispatch(self):
+        self.go(Ministry(RECENT))
+        later = ["20dec26-nr", "24dec26-nr", "9jan27-nr"]
+        entry = self.go(Ministry(RECENT + later), date(2027, 1, 10))
+        self.assertEqual(entry["inserted"], 3)
+        self.assertEqual(entry["outstanding"], 0)
+
+    def test_a_crowded_window_of_held_releases_never_takes_a_new_ones_place(self):
+        crowded = ["%ddec26-nr%s" % (d, n) for d in (12, 13, 14, 15, 16) for n in ("", 2)]
+        self.go(Ministry(crowded))
+        entry = self.go(Ministry(crowded + ["12dec26-mq"]))
+        self.assertEqual(entry["inserted"], 1)
+
+    def test_a_day_with_no_news_is_healthy_and_changes_nothing(self):
+        self.go(Ministry(RECENT))
+        entry = self.go(Ministry(RECENT), date(2027, 1, 10))
+        self.assertEqual((entry["result"], entry["health"], entry["selected"]),
+                         (st.OK_NO_PUBLICATIONS, "ok", 0))
+
+
+class TestWhatTheReachNeverTouches(CatchUpCase):
+
+    def test_the_predecessor_corpus_is_never_collected_again(self):
+        """Releases to 29 October are in the closed public corpus and archives."""
+        ministry = Ministry(["1jul26-nr", "28oct26-nr", "29oct26-fs", "30oct26-nr"])
+        self.go(ministry)
+        self.assertEqual(ministry.asked, ["30oct26-nr"])
+
+    def test_governed_speeches_and_undated_pages_stay_out(self):
+        ministry = Ministry(list(sg.HELD_RELEASE_SLUGS)
+                            + ["2013feb15-news-releases-00166", "17dec26-nr"])
+        entry = self.go(ministry)
+        self.assertEqual(ministry.asked, ["17dec26-nr"])
+        self.assertEqual(entry["outstanding"], 0)
+
+    def test_a_robots_refusal_still_stops_before_any_page(self):
+        ministry = Ministry(GAP, robots=ROBOTS_DENY)
+        entry = self.go(ministry)
+        self.assertEqual((entry["result"], entry["health"]), (st.AUTH_FAILURE, "fail"))
+        self.assertEqual(ministry.asked, [])
+
+
+class TestOneBrokenPageNeverBlocksTheDesk(CatchUpCase):
+
+    def test_an_old_page_that_will_not_load_is_outstanding_and_not_red(self):
+        """A red run stops link signing and processing for every release."""
+        ministry = Ministry(GAP + RECENT, broken={"4nov26-pq2": 404})
+        for _ in range(4):
+            entry = self.go(ministry)
+            self.assertNotEqual(entry["health"], "fail")
+        self.assertEqual(self.held(), set(GAP + RECENT) - {"4nov26-pq2"})
+        self.assertEqual((entry["health"], entry["result"], entry["fetch_failures"],
+                          entry["outstanding"], entry["oldest_outstanding"]),
+                         ("partial", st.OK_ALL_DUPLICATES, 1, 1, "2026-11-04"))
+        self.assertTrue(_reduce_ledger(entry)["healthy"])
+        # The page comes back: collected with nobody acting.
+        ministry.broken.clear()
+        entry = self.go(ministry)
+        self.assertEqual((entry["inserted"], entry["outstanding"], entry["health"]), (1, 0, "ok"))
+
+    def test_a_page_inside_the_lookback_still_fails_the_run(self):
+        ministry = Ministry(GAP + RECENT, broken={"17dec26-nr": 404, "4nov26-pq2": 404})
+        for day in range(LOOKBACK):
+            entry = self.go(ministry, START + timedelta(days=day))
+            self.assertEqual((entry["result"], entry["health"]), (st.FETCH_FAILURE, "fail"))
+        # Past the lookback it is still missing, still asked for, still counted.
+        entry = self.go(ministry, START + timedelta(days=LOOKBACK))
+        self.assertEqual((entry["health"], entry["outstanding"]), ("partial", 2))
+        self.assertIn("17dec26-nr", ministry.asked)
+
+    def test_failing_pages_give_way_to_releases_not_yet_tried(self):
+        broken = {slug: 404 for slug in GAP[-CAP:]}
+        ministry = Ministry(GAP, broken=broken)
+        for _ in range(3):
+            self.go(ministry)
+        self.assertEqual(self.held(), set(GAP) - set(broken))
+
+    def test_a_refused_page_is_an_access_failure_and_never_stored(self):
+        for slug in ("17dec26-nr", "12nov26-nr"):
+            ministry = Ministry(RECENT + ["12nov26-nr"], broken={slug: 403})
+            entry = self.go(ministry)
+            self.assertEqual((entry["result"], entry["health"], entry["access_failures"],
+                              entry["outstanding"]), (st.AUTH_FAILURE, "fail", 1, 1))
+            # One plain request a run; a refusal is never retried within it.
+            self.assertEqual(ministry.asked.count(slug), 1)
+            self.assertNotIn(slug, self.held())
+            shutil.rmtree(self.state)
+
+
+class TestARecoveredReleaseBecomesALink(CatchUpCase):
+
+    def test_custody_rows_sign_and_admit_once_without_any_explanation(self):
+        import subprocess
+        from migrations.versions import m0022_singapore_mindef_source_records as m22
+        from core.daily_machine_records import load_metadata
+        from processing.daily_intake import verified_source
+        from tests.test_singapore_daily_completion import REMOTE
+        for _ in range(3):
+            self.go(Ministry(GAP + RECENT))
+        git = ["git", "-C", str(self.tmp), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        for args in (["init", "-q"], ["checkout", "-q", "-b", "archive/singapore-mindef-daily"],
+                     ["add", "state"], ["commit", "-qm", "synthetic"],
+                     ["remote", "add", "origin", REMOTE]):
+            subprocess.run(git + args, check=True)
+        head = subprocess.run(git + ["rev-parse", "HEAD"], check=True, capture_output=True,
+                              text=True).stdout.strip()
+        key = "synthetic-link-key-" + "x" * 24
+        envelope = links.sign_links(links.with_title_hash(
+            verified_source(self.tmp, head, links.FAMILY)), key=key)
+        self.assertNotIn("Synthetic", json.dumps(envelope))
+        public = self.tmp / "public.db"
+        conn = sqlite3.connect(str(public))
+        self.addCleanup(conn.close)
+        conn.executescript(m22.DDL)
+        first = links.admit_signed_links(conn, envelope, key=key)
+        again = links.admit_signed_links(conn, envelope, key=key)
+        conn.commit()
+        self.assertEqual(set(first["admitted"]), set(GAP + RECENT))
+        self.assertEqual((again["admitted"], len(again["unchanged"])), ([], len(GAP + RECENT)))
+        shown = {r["source_identity"]: r for r in load_metadata(public)}
+        self.assertEqual(set(shown), set(GAP + RECENT))
+        self.assertTrue(all(r["metadata_only"] for r in shown.values()))
+
+
+if __name__ == "__main__":
+    unittest.main()

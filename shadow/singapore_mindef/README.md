@@ -82,6 +82,15 @@ a warning, and no fetch follows it.
 
 **Authority tier.** A — the ministry's own authorized public position.
 
+**Completeness.** A green run is not proof that nothing was missed. Each run
+compares the ministry's sitemap, from 30 October 2026, with the releases held in
+custody and requests what is missing, within the per-run cap. The ledger records
+how many are still `outstanding` and the date of the oldest. Only
+`outstanding: 0` means every listed release is held. A release inside the
+lookback that fails to load turns the run red. An older one is retried last on
+every run and reported as `partial`, so one broken page cannot stop the others.
+A refusal (HTTP 403) turns the run red whatever the release date.
+
 ## Known limitations
 
 * One source family. Broad Singapore defence activity is not covered.
