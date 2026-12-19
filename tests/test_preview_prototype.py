@@ -3033,7 +3033,7 @@ class TestWeekShards(PreviewCase):
         search too. Removing it here would be a silent regression."""
         html = self.page("archive.html")
         self.assertIn('id="f-q"', html)
-        self.assertIn("Title contains", html)
+        self.assertIn("Title or web address", html)
         # The replacement is complete, so the legacy duplicate detail
         # namespace is retired; `record/` is the single record surface.
         self.assertFalse((self.out / "article").exists())
@@ -3427,7 +3427,7 @@ class TestTransitionalArchiveIsTruthful(PreviewCase):
     def test_the_working_title_search_is_still_present_and_not_inert(self):
         html = self.page("archive.html")
         self.assertIn('id="f-q"', html)
-        self.assertIn("Title contains", html)
+        self.assertIn("Title or web address", html)
         self.assertIn("<script", html)
 
 
@@ -4102,9 +4102,10 @@ class TestCorpusBrowserMarkup(PreviewCase):
         self.assertIn("Original language is an attribute of the source, not "
                       "something asserted independently for each record", html)
 
-    def test_search_is_declared_title_only(self):
+    def test_search_declares_titles_and_official_addresses_only(self):
         html = re.sub(r"\s+", " ", self.page("archive.html"))
-        self.assertIn("Title contains", html)
+        self.assertIn("Title or web address", html)
+        self.assertIn("Source records cannot be found by address.", html)
         self.assertIn("It does not search machine summaries or stored source "
                       "text.", html)
 
@@ -4310,7 +4311,8 @@ class TestCoverageTableSemantics(PreviewCase):
         # added so the four can be read against each other rather than only as
         # separate cards. Both are `<thead>` column headers; neither is a
         # promoted body cell, which is what this guard is actually protecting.
-        expected = {"china.html": 5, "japan.html": 8, "sources.html": 7,
+        # 2026-12-19: each source table counts published links beside records.
+        expected = {"china.html": 6, "japan.html": 9, "sources.html": 8,
                     "desks.html": 8}
         for name, count in expected.items():
             html = (self.out / name).read_text(encoding="utf-8")
@@ -4319,7 +4321,7 @@ class TestCoverageTableSemantics(PreviewCase):
                 self.assertEqual(len(re.findall(r'scope="row"', html)), 0)
                 outside = re.sub(r"<thead>.*?</thead>", " ", html, flags=re.S)
                 self.assertNotIn("<th", outside)
-        self.assertEqual(sum(expected.values()), 28)
+        self.assertEqual(sum(expected.values()), 31)
 
     def test_source_pages_label_rows_not_columns(self):
         for path in sorted(self.out.glob("source/*.html")):

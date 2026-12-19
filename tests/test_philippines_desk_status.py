@@ -20,7 +20,7 @@ from core.daily_machine_records import load as load_machine_records
 from core.desk_registry import load_registry
 from core.official_link_index import desk_listing
 from core.regional_official_link_render import load_admitted_links
-from scripts.verify_regional_source_index_readback import validate_page
+from scripts.verify_regional_source_index_readback import record_pages, validate_page
 from tests.rendered_text import assert_rendered
 from tests.test_desk_rollout_contract import REPO_ROOT, TRACKED_DB, DeskCase
 
@@ -90,7 +90,9 @@ class PhilippinesPublicPages(DeskCase):
                                             "link" if total == 1 else "links")
         self.assertIn(heading("ph-afp-links", "Armed Forces of the Philippines", len(afp)), page)
         self.assertIn(heading("ph-nsc-links", "National Security Council", len(nsc)), page)
-        self.assertEqual(validate_page(page, listed, ordered=True), len(listed))
+        self.assertEqual(validate_page(
+            page, listed, ordered=True,
+            records=record_pages(TRACKED_DB, self.out, "philippines")), len(listed))
 
     def test_summary_counts_come_from_their_own_tables_and_never_enter_corpus(self):
         page = self.page("philippines.html")

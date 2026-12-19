@@ -72,8 +72,9 @@
   A release whose link has not been cleared is not listed.</p>
   {% else %}
   <p class="meta">These are publisher links with dates only. Original
-  headlines, article bodies, photos, documents, translations and automatic
-  analysis are excluded. A listed release may have
+  headlines, article bodies, photos, documents and translations are
+  not reproduced here.{% if index_desk in ('indonesia', 'philippines') %} Where a release has an IPR Record, its row links it. The
+  Record carries a machine explanation if one is published.{% endif %} A listed release may have
   no machine explanation, because IPR's checks are holding it or because none was made.
   A release whose link has not been cleared is not listed.</p>
   {% endif %}
@@ -102,12 +103,14 @@
     <li data-regional-official-source-id="{{ ref.source_identity }}">
       <h3><a href="{{ ref.canonical_official_url }}" target="_blank"
              rel="noopener noreferrer">{{ ref.label }}</a></h3>
-      <p class="meta">Publisher: {{ ref.publisher_label }} · Official date <time datetime="{{ ref.publisher_posted_date }}">{{ ref.publisher_posted_date }}</time> · Official-link metadata only</p>
+      {% set rec = (link_records | default({})).get(ref.source_identity) %}
+      <p class="meta">Publisher: {{ ref.publisher_label }} · Official date <time datetime="{{ ref.publisher_posted_date }}">{{ ref.publisher_posted_date }}</time>{% if not rec or rec.metadata_only %} · Official-link metadata only{% endif %}{% if rec %} · <a href="{{ root }}{{ rec.record_path }}">{{ 'IPR Record' if rec.metadata_only else 'IPR Record with machine explanation' }}</a>{% endif %}</p>
     </li>
     {% endfor %}
   </ol>
-  <p class="meta">Article bodies, photos, document files, translations and
-  automatic analysis are excluded. A listed release may have
+  <p class="meta">Article bodies, photos, document files and translations are
+  not reproduced here. Where a release has an IPR Record, its row links it. The Record
+  carries a machine explanation if one is published. A listed release may have
   no machine explanation, because IPR's checks are holding it or because none was made.
   A release whose link has not been cleared is not listed.</p>
 </section>

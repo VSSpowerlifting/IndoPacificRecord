@@ -12,10 +12,15 @@ from __future__ import annotations
 import html as html_lib
 import json
 import re
+import sqlite3
 import sys
+import tempfile
 import unittest
 from collections import Counter
+from contextlib import closing
 from datetime import date, timedelta
+from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 from tests.test_desk_rollout_contract import REPO_ROOT, TRACKED_DB, DeskCase
@@ -23,7 +28,9 @@ from tests.test_desk_rollout_contract import REPO_ROOT, TRACKED_DB, DeskCase
 sys.path.insert(0, str(REPO_ROOT / "site" / "preview"))
 import generate_preview as gp                                    # noqa: E402
 from core import official_link_index as oli                       # noqa: E402
+from core.collection.status import ALL_STATUSES, SUCCESS_STATUSES  # noqa: E402
 from core.desk_registry import load_registry                     # noqa: E402
+from core.desk_availability import current_refusal               # noqa: E402
 from core.korea_corpus_bridge import ENGLISH_STATUS_LABELS       # noqa: E402
 from core.viewmodel import PublicView                            # noqa: E402
 from scripts.reconcile_db import read_only                       # noqa: E402
@@ -309,6 +316,136 @@ class StateVocabulary(unittest.TestCase):
                 {"slug": "a", "count": 3, "kind": "stuck", "no_text": 2, "stopped": 1}])
 
 
+class PublisherRefusal(unittest.TestCase):
+    """A refusal is read from stored results and ends when the site answers."""
+
+    REFUSED, HELD, DOWN = "access_challenged", "ok_all_duplicates", "fetch_failure"
+    REFUSALS = {"access_challenged", "auth_failure", "disallowed_redirect"}
+
+    def read(self, *results):
+        found = current_refusal([(status, "2026-11-%02dT21:00:00Z" % day)
+                                 for day, status in enumerate(results, 1)])
+        return found and (found["since"], found["last"], found["count"])
+
+    def test_a_refusal_begins_after_the_last_real_answer(self):
+        self.assertEqual(self.read(self.HELD, self.REFUSED, self.REFUSED),
+                         ("2026-11-02", "2026-11-03", 2))
+        self.assertEqual(self.read(self.REFUSED, self.HELD, self.REFUSED),
+                         ("2026-11-03", "2026-11-03", 1))
+
+    def test_a_site_that_answered_again_is_not_called_refusing(self):
+        self.assertIsNone(self.read(self.REFUSED, self.REFUSED, self.HELD))
+        self.assertIsNone(self.read(self.HELD))
+        self.assertIsNone(self.read())
+
+    def test_no_answer_neither_begins_nor_ends_a_refusal(self):
+        self.assertIsNone(self.read(self.HELD, self.DOWN))
+        self.assertEqual(self.read(self.HELD, self.DOWN, self.REFUSED, self.DOWN),
+                         ("2026-11-03", "2026-11-03", 1))
+
+    def test_only_a_successful_run_ends_a_refusal(self):
+        for status in sorted(ALL_STATUSES - self.REFUSALS):
+            with self.subTest(status=status):
+                after = self.read(self.HELD, self.REFUSED, self.REFUSED, status)
+                between = self.read(self.HELD, self.REFUSED, status, self.REFUSED)
+                if status in SUCCESS_STATUSES:
+                    self.assertIsNone(after)
+                    self.assertEqual(between, ("2026-11-04", "2026-11-04", 1))
+                else:
+                    self.assertEqual(after, ("2026-11-02", "2026-11-03", 2))
+                    self.assertEqual(between, ("2026-11-02", "2026-11-04", 2))
+
+    def test_stored_runs_give_the_refusal_its_dates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "runs.db"
+            with closing(sqlite3.connect(db)) as con:
+                con.execute("CREATE TABLE scrape_runs (id INTEGER, started_at TEXT)")
+                con.execute("CREATE TABLE source_run_results "
+                            "(scrape_run_id INTEGER, source_slug TEXT, status TEXT)")
+                for run, (day, status) in enumerate((
+                        ("2026-11-17", self.HELD), ("2026-11-18", self.REFUSED),
+                        ("2026-12-01", "listing_failure"), ("2026-12-18", self.REFUSED),
+                        ("2026-12-19", "listing_failure")), 1):
+                    con.execute("INSERT INTO scrape_runs VALUES (?,?)", (run, day + "T21:00:00Z"))
+                    con.execute("INSERT INTO source_run_results VALUES (?,'nsc',?)", (run, status))
+                con.commit()
+            history = gp.stored_results(db)
+        source = SimpleNamespace(slug="nsc", desk_slug="philippines",
+                                 institution="National Security Council")
+        unread = SimpleNamespace(slug="new", desk_slug="philippines", institution="New")
+        self.assertEqual(gp.publisher_refusals(history, [source, unread]), {"philippines": [
+            {"since": "2026-11-18", "last": "2026-12-18", "count": 2, "slug": "nsc",
+             "name": "National Security Council"}]})
+
+
+class SourceNotes(unittest.TestCase):
+    """The shared sentences keep to their facts when those facts change."""
+
+    @classmethod
+    def setUpClass(cls):
+        from jinja2 import Environment, FileSystemLoader
+        env = Environment(loader=FileSystemLoader(str(gp.TEMPLATES)), autoescape=True)
+        env.filters["reader_date"] = gp.reader_date
+        cls.notes = env.get_template("_source_notes.html").module
+
+    def test_quiet_days_are_expected_only_of_a_site_that_was_read(self):
+        refusal = {"slug": "ph_nsc_official_statements", "name": "National Security Council",
+                   "since": "2026-11-18", "last": "2026-12-18", "count": 2}
+        def note(refusal, read):
+            return text_of(str(self.notes.nsc_check_note(refusal, read)))
+        for read in (True, False, None):
+            refused = note(refusal, read)
+            self.assertIn("The National Security Council website has refused IPR's collector since "
+                          "18 November 2026, and no update has been able to read it since then. "
+                          "The last recorded refusal was in the update of 18 December 2026.", refused)
+            self.assertIn("IPR asks again in each daily update.", refused)
+            self.assertNotIn("quiet days", refused)
+        self.assertIn("quiet days are expected", note(None, True))
+        self.assertIn("did not complete this check, so newer statements may be missing",
+                      note(None, False))
+        for read in (False, None):
+            self.assertNotIn("quiet days", note(None, read))
+
+    def test_the_korean_text_note_stays_true_when_texts_appear(self):
+        behind = text_of(str(self.notes.korea_text_note(
+            {"linked": 9, "missing": 1, "held": 0, "newest": "2026-12-08"})))
+        self.assertIn("1 of them has no Korean text on this site yet.", behind)
+        self.assertIn("cannot say why a particular release has no text", behind)
+        reason = "1 of the releases without text is held for the reason given beside the link"
+        self.assertNotIn(reason, behind)
+        both = text_of(str(self.notes.korea_text_note(
+            {"linked": 9, "missing": 2, "held": 1, "newest": "2026-12-20"})))
+        self.assertIn(reason, both)
+        self.assertIn("cannot say why any other release has no text", both)
+        # When only the held release is left, its reason is known.
+        held = text_of(str(self.notes.korea_text_note(
+            {"linked": 9, "missing": 1, "held": 1, "newest": "2026-12-20"})))
+        self.assertIn(reason, held)
+        self.assertNotIn("cannot say why", held)
+        self.assertNotIn("All of them", held)
+        level = text_of(str(self.notes.korea_text_note(
+            {"linked": 9, "missing": 0, "held": 0, "newest": "2026-12-20"})))
+        self.assertIn("All of them have their Korean text on this site.", level)
+        self.assertNotIn("cannot say why", level)
+        for note in (behind, level):
+            self.assertIn("must confirm the licence terms on the official pages. "
+                          "It tries again each day.", note)
+            self.assertNotRegex(note, "fail|block|stopped")
+
+    def test_the_korean_text_gap_counts_ministry_releases_only(self):
+        fixed = [{"source_identity": "korea-policy:1", "editorial_hold": ""},
+                 {"source_identity": "korea-policy:4", "editorial_hold": "Two years differ."}]
+        collected = [{"source_identity": i} for i in
+                     ("korea-policy:1", "korea-policy:2", gp.KOREA_DAPA_PREFIX + "3")]
+        links = gp.korea_ministry_links(fixed, collected)
+        self.assertEqual([r["source_identity"] for r in links],
+                         ["korea-policy:1", "korea-policy:4", "korea-policy:2"])
+        originals = [{"source_identity": "korea-policy:1", "publisher_posted_date": "2026-12-01"}]
+        self.assertEqual(gp.korea_text_gap(links, originals),
+                         {"linked": 3, "missing": 2, "held": 1, "newest": "2026-12-01"})
+        self.assertIsNone(gp.korea_text_gap([], originals))
+
+
 class RenderedTruth(DeskCase):
     """One build of the tracked corpus, read against its own projection."""
 
@@ -556,8 +693,11 @@ class RenderedTruth(DeskCase):
             if found:
                 expected[r["source_slug"], "release"] = int(found.group(1))
         korea = [r for r in self.data["corpus"] if r.get("korea_english_state")]
-        if korea:
-            expected["kr_policy_mnd_releases", "english"] = len(korea)
+        too_long = self.too_long()
+        if len(korea) > len(too_long):
+            expected["kr_policy_mnd_releases", "english"] = len(korea) - len(too_long)
+        if too_long:
+            expected["kr_policy_mnd_releases", "too_long"] = len(too_long)
         # Counted from the stored columns, not from the page's own labels.
         with read_only(str(TRACKED_DB)) as con:
             for slug, n in con.execute(
@@ -577,8 +717,298 @@ class RenderedTruth(DeskCase):
         words = text_of(section)
         self.assertIn("as last reported by each source's collector", words)
         self.assertIn("how many are held, not why", words)
+        self.assertIn("releases held by IPR's checks", words)
+        self.assertIn("do not count every release that has no machine explanation", words)
+        self.assertNotIn("releases with no machine explanation published, as last reported", words)
         self.assertIn("This list is incomplete.", words)
         self.assertNotRegex(section, r"https?://|record/")
+
+    # Korea ------------------------------------------------------------------
+    def too_long(self):
+        """Releases the translation step refused for length, from the ledger itself."""
+        return {aid for (aid,) in self.sql(
+            "SELECT article_id FROM korea_corpus_admissions WHERE processing_state='qa_held' "
+            "AND processing_attempts=0 AND processing_reason='korea_source_too_large'")
+            } & {r["id"] for r in self.data["corpus"]}
+
+    @staticmethod
+    def sql(query):
+        with read_only(str(TRACKED_DB)) as con:
+            return [tuple(r) for r in con.execute(query)]
+
+    def korean_links(self):
+        """{source identity: Archive row} of the desk's official links."""
+        return {r["id"][len("official:"):]: r for r in self.records
+                if r["id"].startswith("official:korea-")}
+
+    def test_each_korean_link_is_credited_to_its_own_issuer(self):
+        links = self.korean_links()
+        agency = {i for i in links if i.startswith("korea-dapa-policy:")}
+        self.assertTrue(agency)
+        self.assertEqual(agency, {i for (i,) in self.sql(
+            "SELECT source_identity FROM korea_official_source_records "
+            "WHERE source_identity LIKE 'korea-dapa-policy:%'")} & set(links))
+        for identity, row in links.items():
+            issuer = "Republic of Korea " + (
+                "Defense Acquisition Program Administration" if identity in agency
+                else "Ministry of National Defense")
+            with self.subTest(identity=identity):
+                self.assertEqual(row["issuer"], issuer)
+                self.assertTrue(row["citation"].startswith(issuer + ". "))
+
+    def test_a_korean_release_too_long_to_translate_says_so(self):
+        for aid in self.too_long():
+            with self.subTest(record=aid):
+                words = text_of(self.page("record/%d.html" % aid))
+                self.assertIn("Too long to translate", words)
+                self.assertIn("no translation has been attempted", words)
+                self.assertNotIn("English held for QA", words)
+                self.assertNotIn("has not passed IPR's checks", words)
+
+    def test_the_korea_desk_promises_a_translation_only_where_the_record_has_one(self):
+        page = self.page("korea.html")
+        translated = {r["id"] for r in self.data["corpus"] if r.get("text_english")}
+        rows = re.findall(r'<a href="record/(\d+)\.html" data-korea-record-link="[^"]+">(.*?)</a>', page)
+        self.assertTrue(rows)
+        for aid, label in rows:
+            with self.subTest(record=aid):
+                self.assertEqual("no full English translation" not in label,
+                                 int(aid) in translated)
+        self.assertIn("A ministry release is not linked here if its attachments do not meet "
+                      "IPR's rule for identifying the original document.", text_of(page))
+
+    def test_a_korean_link_with_a_stored_date_shows_it(self):
+        stored = dict(self.sql("SELECT source_identity, publisher_posted_date "
+                               "FROM korea_official_source_records"))
+        page = self.page("korea.html")
+        from core.korea_additional_public_links import EXPECTED
+        links = self.korean_links()
+        self.assertTrue(set(stored) & {"korea-policy:" + n for n in EXPECTED})
+        for identity, row in links.items():
+            if identity in stored:
+                with self.subTest(identity=identity):
+                    self.assertEqual(row["date"], stored[identity])
+        for number in EXPECTED:
+            day = stored.get("korea-policy:" + number)
+            item = re.search(r'newsId=%s"(.*?)</li>' % number, page, re.S).group(1)
+            with self.subTest(release=number):
+                self.assertIn("Portal posted: " + (day or "date not recorded"), text_of(item))
+
+    def test_korean_releases_without_text_are_counted_from_the_public_data(self):
+        # Counted from what the desk and its month pages link, fixed lists included.
+        desk = self.page("korea.html")
+        pages = [desk] + [p.read_text("utf-8") for p in
+                          (self.out / "korea-official-links").glob("*.html")]
+        linked = {i for page in pages
+                  for i in re.findall(r'data-korea-[a-z-]+="(korea-policy:\d+)"', page)}
+        shown = set(re.findall(r'data-korea-original-text="(korea-policy:\d+)"', desk))
+        missing = len(linked - shown)
+        self.assertIn('data-label="Links" class="num">%d</td>' % len(linked),
+                      self.page("sources.html"))
+        for name in ("korea.html", "coverage.html"):
+            with self.subTest(page=name):
+                page = self.page(name)
+                self.assertEqual(re.findall(r'data-korea-text-missing="(\d+)"', page),
+                                 [str(missing)])
+                self.assertIn("IPR links to %d ministry releases." % len(linked), text_of(page))
+                self.assertIn("It tries again each day.", text_of(page))
+
+    # Where a link leads -----------------------------------------------------
+    def test_each_philippine_and_indonesian_row_links_its_own_record(self):
+        from core.daily_machine_records import load_all
+        records = {r["source_identity"]: r for r in load_all(TRACKED_DB)
+                   if r["desk_id"] in ("philippines", "indonesia")}
+        for desk in ("philippines", "indonesia"):
+            pages = [desk + ".html"] + sorted(
+                str(p.relative_to(self.out)) for p in (self.out / (desk + "-official-links")).glob("*.html"))
+            self.assertGreater(len(pages), 1)
+            for name in pages:
+                for identity, row in re.findall(
+                        r'data-regional-official-source-id="([^"]+)">(.*?)</li>',
+                        self.page(name), re.S):
+                    if identity not in records:
+                        continue
+                    with self.subTest(page=name, release=identity):
+                        record = records[identity]
+                        found = re.findall(r'href="(?:\.\./)?(record/source-[^"]+)">([^<]+)<', row)
+                        self.assertEqual(found, [(record["record_path"], "IPR Record" if
+                                         record.get("metadata_only") else
+                                         "IPR Record with machine explanation")])
+                        if not record.get("metadata_only"):
+                            self.assertNotIn("metadata only", row)
+                        self.assertTrue((self.out / record["record_path"]).is_file())
+
+    def test_a_record_without_an_explanation_says_what_it_cannot_tell(self):
+        from core.daily_machine_records import load_all
+        for r in [r for r in load_all(TRACKED_DB) if r.get("metadata_only")]:
+            self.assertIn("This page cannot tell whether an explanation is waiting, held "
+                          "back by IPR's checks or not planned.", text_of(self.page(r["record_path"])))
+
+    # Publishers -------------------------------------------------------------
+    def test_a_refusing_publisher_is_named_with_the_recorded_date(self):
+        history = {}
+        for slug, status, started in self.sql(
+                "SELECT s.source_slug, s.status, r.started_at FROM source_run_results s "
+                "JOIN scrape_runs r ON r.id=s.scrape_run_id ORDER BY r.id"):
+            history.setdefault(slug, []).append((status, started))
+        refusing = {slug: current_refusal(rows) for slug, rows in history.items()
+                    if current_refusal(rows)}
+        nsc = refusing.get("ph_nsc_official_statements")
+        desk = text_of(self.page("philippines.html"))
+        if nsc:
+            day = date.fromisoformat(nsc["since"])
+            words = "%d %s" % (day.day, day.strftime("%B %Y"))
+            self.assertIn("The National Security Council website has refused IPR's collector "
+                          "since %s, and no update has been able to read it" % words, desk)
+            self.assertIn('. <span data-publisher-refusal="ph_nsc_official_statements">',
+                          self.page("philippines.html"))
+            for name in ("desks.html", "coverage.html"):
+                self.assertIn("National Security Council: refusing our collector since " + words,
+                              text_of(self.page(name)))
+            self.assertNotIn("quiet days", desk)
+        else:
+            self.assertNotIn("has refused IPR's collector", desk)
+        latest = history["ph_nsc_official_statements"][-1][0]
+        self.assertEqual("quiet days are expected" in desk, latest in SUCCESS_STATUSES)
+        self.assertNotIn("A quiet source is not a failure", desk)
+
+    def test_the_philippines_desk_does_not_deny_the_text_it_shows(self):
+        from core.daily_machine_records import load_all
+        shown = [r for r in load_all(TRACKED_DB)
+                 if r["desk_id"] == "philippines" and r.get("original_text")]
+        words = text_of(self.page("philippines.html"))
+        self.assertNotIn("Original headlines, article text, photographs and translations "
+                         "are not republished", words)
+        if shown:
+            self.assertRegex(words, r"\b%d AFP Records? shows? the original title and text" % len(shown))
+
+    def test_no_desk_page_names_an_internal_file(self):
+        pages = {p.name for p in self.out.glob("*.html")}
+        self.assertIn("singapore.html", pages)
+        for name in sorted(pages):
+            self.assertNotIn("DECISION_LOG", self.page(name), name)
+
+    def test_vietnam_says_what_is_left_out_and_what_is_read(self):
+        from processing.government_document_intake import topics
+        page = text_of(self.page("vietnam.html"))
+        self.assertIn("contains one of IPR's fixed phrases for five groups", page)
+        self.assertIn("Other documents are not linked, even if they concern one of these "
+                      "subjects in other words.", page)
+        self.assertNotIn("Documents on other subjects are not linked.", page)
+        self.assertNotIn("does not retrieve or analyze attachments", page)
+        self.assertIn("saves the official PDF privately and reads its text", page)
+        self.assertIn("It does not republish the PDF or its text.", page)
+        # The page names the same groups the intake uses.
+        for subject in ("an ninh năng lượng", "an ninh hàng không", "biển đông",
+                        "cảng biển", "bán dẫn"):
+            group, = topics({"subject": subject})
+            self.assertIn(group.lower(), page)
+
+    def test_every_source_with_published_links_says_how_many(self):
+        listing = self.page("sources.html")
+        rows = {slug: row for slug, row in re.findall(
+            r'<a href="source/([a-z0-9_]+)\.html">(.*?)</tr>', listing, re.S)}
+        stored = {
+            "ph_afp_articles": "source_family='ph_afp_articles'",
+            "ph_nsc_official_statements": "source_family='ph_nsc_official_statements'",
+            "id_kemhan_news": "source_family='id_kemhan_news'",
+        }
+        for slug, where in stored.items():
+            count, first, last = self.sql(
+                "SELECT COUNT(*), MIN(publisher_posted_date), MAX(publisher_posted_date) "
+                "FROM regional_official_source_links WHERE " + where)[0]
+            with self.subTest(source=slug):
+                self.assertIn('class="num">%s</td>' % format(count, ","),
+                              re.search(r'<td data-label="Links".*', rows[slug]).group(0))
+                page = text_of(self.page("source/%s.html" % slug))
+                self.assertRegex(page, r"Official links published %d, dated %s" % (count, first))
+                self.assertIn(last, page)
+        # Nothing a source has published may read as zero or as nothing yet.
+        for path in sorted((self.out / "source").glob("*.html")):
+            words = text_of(path.read_text("utf-8"))
+            with self.subTest(page=path.name):
+                self.assertNotIn("Records held 0", words)
+                if "Official links published" in words:
+                    self.assertNotIn("None yet", words)
+
+    def test_a_source_whose_links_are_counted_twice_says_so_in_the_list(self):
+        row = re.search(r'<a href="source/us_uscc_press_en\.html">.*?</tr>',
+                        self.page("sources.html"), re.S).group()
+        if "Official links published" in text_of(self.page("source/us_uscc_press_en.html")):
+            self.assertIn("also counted in the press-release listing", text_of(row))
+
+    def test_a_link_only_source_claims_no_original_text(self):
+        shown = {r["source_slug"] for r in self.data["corpus"] if r["has_text"]}
+        from core.daily_machine_records import load_all
+        shown |= {r["source_family"] for r in load_all(TRACKED_DB) if r.get("original_text")}
+        for path in sorted((self.out / "source").glob("*.html")):
+            words = text_of(path.read_text("utf-8"))
+            with self.subTest(page=path.name):
+                self.assertEqual("IPR does not show the original text of items from this source"
+                                 in words, path.stem not in shown)
+
+    # United States ----------------------------------------------------------
+    def test_the_two_us_link_counts_are_explained_together(self):
+        listed = [r for r in self.records if r["desks"] == ["us-indopacific"]]
+        links = [r for r in listed if r["record_type"] == "official_link"]
+        fixed = [r for r in links if "Pacific Command" in (r["issuer"] or "")]
+        collected = sum(self.sql("SELECT COUNT(*) FROM " + t)[0][0] for t in (
+            "uscc_official_source_records", "treasury_official_source_records",
+            "bis_authenticated_official_source_records"))
+        moved = collected - (len(links) - len(fixed))
+        for name in ("us-indopacific.html", "desks.html", "coverage.html"):
+            words = text_of(self.page(name))
+            with self.subTest(page=name):
+                self.assertIn("The Archive lists %d official links for this desk. IPR collected %d "
+                              "from" % (len(links), collected), words)
+                self.assertIn("It adds %d U.S. Pacific Command links from a fixed list"
+                              % len(fixed), words)
+                if moved:
+                    self.assertIn("lists %d of them as machine explanations" % moved, words)
+
+    def test_the_pacific_command_has_the_registrys_name(self):
+        registry = json.loads((REPO_ROOT / "desks/registry.json").read_text("utf-8"))
+        self.assertIn("U.S. Pacific Command", json.dumps(registry))
+        issuers = {r["issuer"] for r in self.records
+                   if r["id"].startswith("official:") and "pacom" in r["source_url"]}
+        self.assertEqual(issuers, {"U.S. Pacific Command"})
+
+    def test_bis_links_say_where_they_come_from_and_when(self):
+        count, = self.sql("SELECT COUNT(*) FROM bis_authenticated_official_source_records")[0]
+        seen, = self.sql("SELECT MAX(observed_on_utc) FROM bis_authenticated_official_observations")[0]
+        day = date.fromisoformat(seen[:10])
+        for name in ("coverage.html", "sources.html", "desks.html"):
+            words = text_of(self.page(name))
+            with self.subTest(page=name):
+                self.assertIn("Bureau of Industry and Security (BIS): %d official link" % count, words)
+                self.assertIn("last accepted that front-page list on %d %s" % (
+                    day.day, day.strftime("%B %Y")), words)
+
+    # Singapore --------------------------------------------------------------
+    def test_the_two_left_out_speeches_have_a_plain_reason_and_no_identity(self):
+        from core.mindef_public_boundary import HELD_IDENTITIES
+        page = self.page("singapore.html")
+        words = text_of(page)
+        self.assertNotRegex(words, r"shadow/|CORRECTIONS|overlay|extractor")
+        self.assertIn("damaged the Chinese characters", words)
+        self.assertIn("They stay out until", words)
+        for identity in HELD_IDENTITIES:
+            self.assertNotIn(str(identity).split(":")[-1], page)
+
+    # Archive search ---------------------------------------------------------
+    def test_the_archive_help_matches_what_the_search_reads(self):
+        words = text_of(self.page("archive.html"))
+        self.assertIn("Title or web address", words)
+        self.assertIn("Source records cannot be found by address.", words)
+        self.assertIn("No records match. Include a dot or a slash to search by web address. "
+                      "That finds only links, explanations", words)
+        # The field reads an address only when the query has a dot or a slash.
+        self.assertIn("if you include a dot or a slash, as in pacom.mil", words)
+        self.assertNotIn("part of a web address", self.page("archive.html"))
+        self.assertTrue([r for r in self.records if "pacom.mil" in (r["source_url"] or "")])
+        # What the help says about source records is what the index holds.
+        self.assertFalse([r["id"] for r in self.records
+                          if r["record_type"] == "archive_record" and r["source_url"]])
 
 
 if __name__ == "__main__":

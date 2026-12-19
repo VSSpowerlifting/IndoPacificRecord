@@ -59,7 +59,7 @@
       "route": "singapore.html",
       "scope": "One publication family: official releases from the Singapore Ministry of Defence, which publishes for itself and for the Singapore Armed Forces.",
       "status": "live",
-      "status_explanation": "Promoted 2026-09-21 (DECISION_LOG), after 33 elapsed shadow-collection days, completed Day 7 and Day 14 human checkpoint reviews, and owner sign-off. The corpus began as a one-time governed promotion of 57 corrected shadow records; the same adapter had previously operated in scheduled collection. Since 22 November (DECISION_LOG) new releases are collected privately each day; a new release is published as its official link and, only when every factual check passes, an independently written MINDEF-attributed machine explanation, never the original text or media. Historical public identities and provenance remain. Two records stay held out of the promotable set for unrepaired charset damage.",
+      "status_explanation": "Promoted 2026-09-21, after 33 elapsed shadow-collection days, completed Day 7 and Day 14 human checkpoint reviews, and owner sign-off. The corpus began as a one-time governed promotion of 57 corrected shadow records; the same adapter had previously operated in scheduled collection. Since 22 November new releases are collected privately each day; a new release is published as its official link and, only when every factual check passes, an independently written MINDEF-attributed machine explanation, never the original text or media. Historical public identities and provenance remain. Two releases stay out because the Chinese characters in IPR's saved copies were damaged.",
       "public": true,
       "manifest": "desks/singapore/manifest.json",
       "has_production_records": true,
@@ -67,12 +67,12 @@
         "This is not whole-of-government coverage, not armed-forces-wide, and not comprehensive Singapore defense coverage.",
         "Other ministries, the parliamentary Hansard record, unit and recruitment pages, magazine features, social media, and procurement notices are all outside the declared scope.",
         "The corpus began as a one-time governed promotion. Since 22 November new releases are collected privately each day. A public page carries the official link and, only when every factual check passes, an independently written MINDEF-attributed machine explanation within fixed ceilings (one release and USD 0.35 per run, 90 words); original text and media are never republished.",
-        "Two records are held out of the promoted corpus: their CJK text was damaged by a historical extractor defect the correction overlay could not repair, and they are excluded rather than published with damaged text. See shadow/singapore_mindef/CORRECTIONS.md for which records and why."
+        "Two releases are left out. An early fault in IPR's software damaged the Chinese characters in its saved copies, and the damage could not be safely repaired. They stay out until IPR has checked a clean copy and decided to publish them."
       ],
       "qualification": {
         "required_consecutive_days": 30,
         "checkpoints": 3,
-        "explanation": "Historical qualification record, retained after promotion rather than deleted: this is evidence for how the desk reached live status, not a current gate. Day zero was 2026-08-19T23:03:09Z. Day 7 and Day 14 human checkpoint reviews are complete, both pass_with_findings, published to review/singapore-mindef. No separate Day 30 human checkpoint review is on record; the review kit's computed Day-30 packet reproduces byte-for-byte and reports publishable: yes. Owner sign-off promoting the desk to live is recorded in DECISION_LOG.md, 2026-09-21."
+        "explanation": "Historical qualification record, retained after promotion rather than deleted: this is evidence for how the desk reached live status, not a current gate. Day zero was 2026-08-19T23:03:09Z. Day 7 and Day 14 human checkpoint reviews are complete, both pass_with_findings, published to review/singapore-mindef. No separate Day 30 human checkpoint review is on record; the review kit's computed Day-30 packet reproduces byte-for-byte and reports publishable: yes. Owner sign-off promoting the desk to live is dated 2026-09-21."
       }
     },
     {
@@ -170,7 +170,7 @@
       "route": "korea.html",
       "scope": "Source-verified MND and DAPA official-link metadata from Korea Policy Briefing; separately licensed Korean government original text; machine-translated MND releases, labeled as unreviewed machine output; and editor-approved English translation and analysis. Coverage is selective; government claims remain attributed to their issuing institutions.",
       "status": "live",
-      "status_explanation": "MND releases republished on Korea Policy Briefing whose KOGL Type 1 Korean text is in the public release index enter the corpus once per source version through a source-pinned bridge, and the shared Daily screens, machine-translates and summarizes them. Those records are machine output that no human has reviewed. Releases in the editor-reviewed English path, the frozen October baseline and the research hold are never machine-published. DAPA remains official-link metadata only. Live describes this lane; it does not certify comprehensive Korean defense coverage or direct MND.gov.kr collection.",
+      "status_explanation": "MND releases republished on Korea Policy Briefing whose KOGL Type 1 Korean text is in the public release index enter the corpus once per source version through a source-pinned bridge, and the shared Daily screens, machine-translates and summarizes them. English appears only where it passes IPR's checks. It is machine output that no human has reviewed. Releases in the editor-reviewed English path, the frozen October baseline and the research hold are never machine-published. DAPA remains official-link metadata only. Live describes this lane; it does not certify comprehensive Korean defense coverage or direct MND.gov.kr collection.",
       "public": true,
       "manifest": "desks/korea/manifest.json",
       "has_production_records": true,
@@ -229,7 +229,7 @@
       "route": "philippines.html",
       "scope": "Bounded first-party Armed Forces of the Philippines (AFP) public-affairs publications and Philippine National Security Council (NSC) official statements. Not a comprehensive defense, military, foreign-policy or whole-of-government archive.",
       "status": "shadow",
-      "status_explanation": "AFP and NSC are collected daily into private custody. Verified neutral official links and short, attributed, machine-labeled explanations are then published automatically, with no per-record human review. Where available, AFP Records also include version-verified original titles and text. NSC originals and publisher media stay in private custody. A quiet source is not a failure.",
+      "status_explanation": "AFP and NSC are collected daily into private custody. Verified neutral official links and short, attributed, machine-labeled explanations are then published automatically, with no per-record human review. Where available, AFP Records also include version-verified original titles and text. NSC originals and publisher media stay in private custody.",
       "public": true,
       "manifest": "desks/philippines/manifest.json",
       "has_production_records": false,
@@ -245,7 +245,7 @@
             "name": "Philippine National Security Council — official statements",
             "format": "Official English-language statements; private daily collection, link metadata and machine explanations published automatically",
             "publisher_url": "https://nsc.gov.ph/category/official-statements/",
-            "note": "Checked daily in private custody. The source posts infrequently, so quiet days are normal and are not a failure. The same lanes apply under NSC's own checks. The NSC site hosts statements from several offices, so NSC hosting is not treated as proof of authorship: explanations are attributed to the NSC website or the issuing institution."
+            "note": "Checked daily in private custody. The source posts infrequently. When its site refuses IPR's collector, this page says so and gives the date the refusals began. The same lanes apply under NSC's own checks. The NSC site hosts statements from several offices, so NSC hosting is not treated as proof of authorship: explanations are attributed to the NSC website or the issuing institution."
           }
         ],
         "observed_volume": [],
@@ -346,7 +346,7 @@
           {
             "name": "Government Office of Vietnam — official documents (Vietnamese)",
             "format": "Bounded first-page document metadata; formal issuer independently checked",
-            "note": "vanban.chinhphu.vn hosts multiple institutions. Only documents formally issued by Văn phòng Chính phủ in supported document types qualify. Issue dates are distinct from discovery dates; posting dates are not asserted. The PDF host returned 403 for robots.txt and no standing decision covers originals, so IPR does not retrieve or analyze attachments. Formal-document subjects are bibliographic metadata, not full-document analysis.",
+            "note": "vanban.chinhphu.vn hosts multiple institutions. Only documents formally issued by Văn phòng Chính phủ in supported document types qualify, and only when the subject line contains one of IPR's fixed phrases for five groups: energy security, aviation security, defense and maritime security, strategic infrastructure, or strategic industry. Other documents are not linked, even if they concern one of these subjects in other words. Issue dates are distinct from discovery dates; posting dates are not asserted. For eligible administrative documents, IPR saves the official PDF privately and reads its text to check the document and write a short explanation. It does not republish the PDF or its text. Formal-document subjects are bibliographic metadata, not full-document analysis.",
             "publisher_url": "https://vanban.chinhphu.vn/"
           }
         ],

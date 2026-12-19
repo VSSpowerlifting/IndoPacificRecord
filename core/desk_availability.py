@@ -16,6 +16,9 @@ the Archive projection itself (`archive_research.build_index`), the same rows
 the Archive page lists, so no surface can call a desk empty while the Archive
 lists its material, and none can claim material the Archive does not hold.
 
+`current_refusal` is the one fact here that comes from stored run results: the
+second point above, for a publisher that began to refuse after it was declared.
+
 It reads no database, registry or flag, and it selects nothing for importance.
 """
 from __future__ import annotations
@@ -23,6 +26,8 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Dict, List, Mapping, Optional
+
+from core.collection.status import is_success
 
 #: Archive record types that stand for an official publication. Briefs, dossiers,
 #: reviewed translations/analyses and independently cited links are IPR or
@@ -35,6 +40,9 @@ COMPONENTS = (
     ("official_link", "official link", "official links"),
 )
 _KINDS = frozenset(kind for kind, _one, _many in COMPONENTS)
+
+#: Stored results in which the publisher's site turned the collector away.
+REFUSAL_RESULTS = frozenset({"access_challenged", "auth_failure", "disallowed_redirect"})
 
 #: The reader-facing state of a desk that publishes official material without
 #: an article corpus. It is computed, so it is not a registry status.
@@ -75,6 +83,23 @@ class DeskAvailability:
         names.reverse()
         joined = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
         return "Publishing " + joined
+
+
+def current_refusal(results) -> Optional[dict]:
+    """The refusal a source's stored results end in, or None.
+
+    `results` are (status, run start) pairs, oldest first. Only a successful
+    result ends a refusal. Any other failure, such as a listing that could not
+    be read, does not show that the site answers again: it neither ends nor
+    extends one.
+    """
+    dates = []
+    for status, started in reversed(list(results)):
+        if status in REFUSAL_RESULTS:
+            dates.append(started[:10])
+        elif is_success(status):
+            break
+    return {"since": dates[-1], "last": dates[0], "count": len(dates)} if dates else None
 
 
 def desk_availability(records, desks) -> Dict[str, DeskAvailability]:

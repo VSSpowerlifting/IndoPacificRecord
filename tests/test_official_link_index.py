@@ -701,7 +701,8 @@ class RenderedIndexTests(unittest.TestCase):
             self.assertIn('target="_blank"', li)
             self.assertIn('rel="noopener noreferrer"', li)
             self.assertIn("Official date <time datetime=", li)
-            self.assertIn("Official-link metadata only", li)
+            # A release with an IPR Record links it; one without says so.
+            self.assertRegex(li, r'Official-link metadata only|"record/source-[0-9a-f]{24}\.html">IPR Record')
         months = link_index.partition("philippines", PH_ROWS)
         self.assertEqual(
             sorted(p.name for p in (self.out / "philippines-official-links").iterdir()),
@@ -775,15 +776,14 @@ class RenderedIndexTests(unittest.TestCase):
             '<a href="archive.html?desk=philippines&amp;scope=published'
             '&amp;record_type=machine_explanation">'
             'Browse all %d Philippines machine explanations</a>' % len(machine)), 1)
-        # Listed links say where their explanation is: above, or in the archive.
+        # Every listed link to an explained release says so, on the Record it opens.
         listed = {sid for sid, _ in rows_in(desk, "philippines")}
         above = {r["source_identity"] for r in machine[:5]}
         explained = {r["source_identity"] for r in machine} & listed
         self.assertTrue(explained - above)
         self.assertEqual(desk.count("Machine explanation published above"),
                          len(explained & above))
-        self.assertEqual(desk.count("Machine explanation in the published archive"),
-                         len(explained - above))
+        self.assertEqual(desk.count(">IPR Record with machine explanation</a>"), len(explained))
         # Every record, listed or not, is in the published archive search.
         rows = {r["id"]: r for r in json.loads(
             self.read("archive-research-index.json"))["records"]}

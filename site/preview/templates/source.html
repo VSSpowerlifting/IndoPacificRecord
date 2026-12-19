@@ -1,10 +1,13 @@
 {% extends "base.html" %}
 {% from "_atlas.html" import breadcrumb %}
+{% from "_source_notes.html" import refusal_note %}
 {% block title %}{{ source.display_name }} — {{ title }}{% endblock %}
 {% block content %}
 {% set path = [('Sources', '../sources.html')] %}
 {% if source_desk %}{% set path = path + [(source_desk.name, '../' ~ source_desk.route)] %}{% endif %}
 {{ breadcrumb(path + [(source.display_name, none)]) }}
+{% set links = (published_links | default({})).get(source.slug) %}
+{% set shown = (text_shown | default({})).get(source.slug, 0) %}
 {% set script = source.institution_original|script_lang if source.institution_original else '' %}
 {% set olang = source.language_tag if source.language_tag and not source.language_tag.startswith('en') and (script or source.institution_original != source.institution) else script %}
 <header class="page-head">
@@ -39,15 +42,24 @@
     <tr><th scope="row">Original language</th><td class="prov-value">{{ source.language_tag or '—' }}</td></tr>
     <tr><th scope="row">Official address</th><td class="prov-value">{% if source.base_url %}<a href="{{ source.base_url }}" rel="noopener nofollow">{{ source.base_url }}</a>{% else %}Not declared{% endif %}</td></tr>
     <tr><th scope="row">{{ 'Enabled for governed admission' if source.contract_validated and source.access_method == 'manual' else 'Enabled for collection' if source.contract_validated else 'Enabled for shadow collection' }}</th><td class="prov-value">{{ 'Yes' if source.enabled else 'No' }}</td></tr>
-    <tr><th scope="row">Records held</th><td class="prov-value">{% if source.record_count is not none %}{{ source.record_count|count }}{% else %}None. This source has never been collected for the public record{% endif %}</td></tr>
+    <tr><th scope="row">Archive records</th><td class="prov-value">{% if source.record_count %}{{ source.record_count|count }}{% elif links %}None. IPR publishes links to this source's pages, not archive records{% else %}None yet{% endif %}</td></tr>
+    {% if links %}
+    <tr><th scope="row">Official links published</th><td class="prov-value">{{ links.count|count }}, dated {{ links.first }}{% if links.last != links.first %} to {{ links.last }}{% endif %}{% if links.undated %}; {{ links.undated }} with no recorded date{% endif %}.{% if links.shared_with %} The same releases are also listed under <a href="{{ links.shared_with }}.html">the press-release listing</a>.{% endif %}{% if source_desk %} <a href="../{{ source_desk.route }}">See the {{ source_desk.name }}</a>{% endif %}</td></tr>
+    {% if links.explained %}
+    <tr><th scope="row">Links with a machine explanation</th><td class="prov-value">{{ links.explained|count }}</td></tr>
+    {% endif %}
+    {% endif %}
     {% if source.share_of_record is not none %}
     <tr><th scope="row">Share of all records</th><td class="prov-value">{{ source.share_of_record }}% <span class="meta">(worked out from the stored counts, not declared)</span></td></tr>
     {% endif %}
-    {% if source.record_count is not none %}
+    {% if source.record_count %}
     <tr><th scope="row">Earliest archive record</th><td class="prov-value">{{ source.first_published or '—' }}</td></tr>
     <tr><th scope="row">Newest archive record</th><td class="prov-value">{{ source.last_published or '—' }}</td></tr>
     {% endif %}
     <tr><th scope="row">Latest collection result</th><td class="prov-value">{% if source.slug in run_readings %}<span class="status-name">{{ run_readings[source.slug].label }}</span>: {{ run_readings[source.slug].note }}{% else %}Not part of the latest collection{% endif %}</td></tr>
+    {% for r in (publisher_refusals | default({})).get(source.desk_slug, []) if r.slug == source.slug %}
+    <tr><th scope="row">Refused by the publisher</th><td class="prov-value">{{ refusal_note(r) }}</td></tr>
+    {% endfor %}
   </tbody>
 </table>
 </div>
@@ -75,8 +87,16 @@ what kind of body publishes it.</p>
 <section class="doc-section">
 <h2 id="supports">What a record from it can support</h2>
 <div class="doc-body">
+{% if shown and shown == source.record_count %}
 <p>That this institution published a specific item on a specific date, and what its original text
 was at the time it was retrieved.</p>
+{% elif shown %}
+<p>That this institution published a specific item on a specific date. Some of its records also show the
+original text as IPR retrieved it. For the others, read the official page for the wording.</p>
+{% else %}
+<p>That this institution published an item at a given address, with a given date. IPR does not show the
+original text of items from this source. Read the official page for the wording.</p>
+{% endif %}
 <p>Not that the institution believes it, not that a described capability exists, and not that
 coverage of this source is complete. <a href="../coverage.html">Coverage</a> shows what the
 latest collection actually returned, and <a href="../methodology.html">Methodology</a> sets out

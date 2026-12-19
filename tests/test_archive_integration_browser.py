@@ -121,11 +121,36 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
                 self.open(page,query)
                 self.assertEqual(page.locator('#results h3 a').evaluate_all('(xs)=>xs.map(x=>x.getAttribute("href"))'), expected)
 
+    def test_an_official_page_is_found_by_its_web_address(self):
+        rows = [r for r in self.index['records'] if r['record_type'] == 'official_link'
+                and r['source_url'] and r['source_url'].count('/') > 3]
+        page = self.context().new_page()
+        # The newest and the oldest link, and a source record's own title words.
+        for row in (rows[0], rows[-1]):
+            address = row['source_url']
+            found = {r.get('ipr_url') or r['source_url'] for r in self.index['records']
+                     if address.lower() in (r['source_url'] or '').lower()}
+            for query in (dict(q=address), dict(keywords=address),
+                          dict(q=address.split('//', 1)[1].upper())):
+                with self.subTest(query=query):
+                    self.open(page, dict(scope='published', **query))
+                    links = page.locator('#results h3 a').evaluate_all(
+                        '(xs)=>xs.map(x=>x.getAttribute("href"))')
+                    self.assertEqual(set(links), found)
+            # The first list holds source records only. It offers the wider one.
+            self.open(page, dict(q=address))
+            self.assertTrue(page.locator('#no-results').is_visible())
+            self.assertIn('That finds only links', page.locator('#no-results').inner_text())
+            self.assertTrue(page.locator('#no-results button[value=published]').is_visible())
+        # Words without a dot or a slash still match titles only.
+        self.open(page, dict(scope='published', q='pressReleaseView'))
+        self.assertTrue(page.locator('#no-results').is_visible())
+
     def test_published_search_citations_selection_exports_and_history(self):
         context = self.context(permissions=['clipboard-read','clipboard-write'])
         page = context.new_page(); errors=[]; page.on('pageerror',lambda e:errors.append(str(e)))
         self.open(page,dict(scope='published',record_type='human_analysis',q='Laos',keywords='Laos'))
-        self.assertIn('Title contains: Laos',page.locator('#chips').inner_text())
+        self.assertIn('Title or web address: Laos',page.locator('#chips').inner_text())
         self.assertIn('Keywords',page.locator('#chips').inner_text())
         links=page.locator('#results h3 a')
         self.assertGreater(links.count(),0)
@@ -307,6 +332,7 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
         self.assertEqual(page.locator('#results .record-row').count(),50)
         page.locator('a[href="corpus.html"]').first.click()
         page.locator('a[href^="week-"]').first.click()
+        page.wait_for_url('**/week-*')
         self.assertGreater(page.locator('a[href^="record/"]').count(),0)
 
     def test_complete_raw_page_budget_includes_shell_and_has_no_remote_dependencies(self):

@@ -82,7 +82,8 @@ from core.title_translation import english_title, receipts, processing_note  # n
 from core.china_discovery import build_focus                        # noqa: E402
 from scripts.reconcile_db import _read_only                         # noqa: E402
 from core.korea_corpus_bridge import (  # noqa: E402,F401
-    ENGLISH_STATUS_DEFINITIONS, ENGLISH_STATUS_LABELS, ENGLISH_WITHHELD_NOTE,
+    ENGLISH_STATUS_DEFINITIONS as LEDGER_ENGLISH_DEFINITIONS,
+    ENGLISH_STATUS_LABELS as LEDGER_ENGLISH_LABELS, ENGLISH_WITHHELD_NOTE,
     publication_gate, publication_gate_detail, hidden_predicate)
 from core.mindef_permissions import mindef_metadata_label, source_link_approved  # noqa: E402
 from core.china_public_projection import body_withheld_notice as china_body_withheld_notice  # noqa: E402
@@ -178,6 +179,8 @@ from core.catalogue_media import (                                   # noqa: E40
     resolve_catalogue_media)
 from core.timelines import load_timelines
 from core.dossiers import load_dossiers, validate_review_destination
+from core.collection.status import is_success                      # noqa: E402
+from core.desk_availability import current_refusal, desk_availability  # noqa: E402
 from core.desk_registry import load_registry                         # noqa: E402
 from scripts.build_atlas import atlas_view, locator_view              # noqa: E402
 from core.reviewed_source_links import load_public_desk_references    # noqa: E402
@@ -626,6 +629,19 @@ DECLARED_SNAPSHOT = {
         "d5b897cd48029650df66f968e525d9fb4bc198fd84b11266e9360f87e444fe9c",
 }
 
+#: Procurement-agency releases among the admitted Korean links.
+KOREA_DAPA_PREFIX = "korea-dapa-policy:"
+#: The Korean ledger's reason for a release over the translation length limit.
+KOREA_TOO_LONG_REASON = "korea_source_too_large"
+#: The ledger's English states, plus the one it files as a hold.
+ENGLISH_STATUS_LABELS = {**LEDGER_ENGLISH_LABELS, "too_long": "Too long to translate"}
+ENGLISH_STATUS_DEFINITIONS = {
+    **LEDGER_ENGLISH_DEFINITIONS,
+    "too_long": "The Korean release is longer than IPR's translation step accepts, "
+                "so no translation has been attempted. No summary or analysis is "
+                "published for this record.",
+}
+
 #: The reader-facing processing states (DECISION_LOG 2026-08-16 §2): four
 #: derived from the stored columns, two for an unfinished record that will not
 #: be analyzed as it stands, then one per state of the Korean English
@@ -696,6 +712,22 @@ def unfinished_state(rec) -> str:
     if rec["processing_state"] in ("paused", "terminal"):
         return "stopped"
     return rec["state"]
+
+
+def korea_too_long(con, held) -> set:
+    """Held Korean records whose release was too long for a translation attempt.
+
+    The ledger files them under the same hold as a translation that failed a
+    check. Only a row with that exact reason and no attempt is told apart.
+    """
+    columns = {r["name"] for r in con.execute(
+        "PRAGMA table_info(korea_corpus_admissions)").fetchall()}
+    if not held or not {"processing_reason", "processing_attempts"} <= columns:
+        return set()
+    return {r["article_id"] for r in con.execute(
+        "SELECT article_id FROM korea_corpus_admissions "
+        " WHERE processing_state = 'qa_held' AND processing_attempts = 0 "
+        "   AND processing_reason = ?", (KOREA_TOO_LONG_REASON,)).fetchall()} & set(held)
 
 
 class SnapshotMismatch(SystemExit):
@@ -793,6 +825,9 @@ def load_corpus(db_path: Path) -> dict:
         # processing finished; every query below applies the same predicate.
         korea_publishable, korea_hidden, korea_english_held = (
             publication_gate_detail(con))
+        korea_english_held = {
+            **korea_english_held,
+            **dict.fromkeys(korea_too_long(con, korea_english_held), "too_long")}
         visible = hidden_predicate(korea_hidden)
         # A Korean row shown only for its released original has no
         # publishable machine output: it is never "analyzed" in any count.
@@ -1847,13 +1882,18 @@ def desk_official_rows(slug, db_path, machine_records, corpus):
         (references, slug, None, None),
         (indonesia_official_links, slug, "Kemhan Berita", "Kementerian Pertahanan Republik Indonesia"),
         (indonesia_press_links, slug, "Kemhan Siaran Pers", "Kementerian Pertahanan Republik Indonesia"),
-        (us_pacom_links, slug, "U.S. Indo-Pacific Command official site", "U.S. Indo-Pacific Command"),
+        (us_pacom_links, slug, "U.S. Pacific Command official site", "U.S. Pacific Command"),
         (uscc_links, slug, "USCC press releases", "U.S.-China Economic and Security Review Commission"),
         (treasury_links, slug, "Treasury press releases", "U.S. Department of the Treasury"),
         (bis_links, slug, "BIS press releases", "U.S. Department of Commerce · Bureau of Industry and Security"),
     ]
+    # Where each admitted link has its own IPR Record, and whether that Record
+    # holds an explanation yet.
+    link_records = {r["source_identity"]: r for r in machine_records
+                    if r["desk_id"] == slug}
     return {
         "references": references,
+        "link_records": link_records,
         "indonesia_official_links": indonesia_official_links,
         "indonesia_press_links": indonesia_press_links,
         "us_pacom_links": us_pacom_links,
@@ -1876,6 +1916,116 @@ FRONT_KIND_LABELS = {
                             "Newest machine explanation"),
     "preserved_original": ("Licensed original text", "Newest licensed original text"),
 }
+
+
+def published_links(desk_rows, machine_records, ministry_links) -> dict:
+    """slug -> the official links published from one source, where it has any.
+
+    Counted from the rows its desk page and month pages list. `explained` is
+    how many have a machine explanation; `shared_with` names the source whose
+    links are the same releases, so a reader does not add the two together.
+    `undated` counts links with no stored date: they never set the range.
+    """
+    rows = defaultdict(list)
+    for desk, name, slug in (
+            ("us-indopacific", "treasury_links", "us_treasury_press_official_metadata"),
+            ("us-indopacific", "uscc_links", "uscc_press_official_metadata")):
+        rows[slug] = [(r["published_date"], False) for r in desk_rows.get(desk, {}).get(name, [])]
+    rows["jp_mod_news_ja"] = [(r["publisher_posted_date"], False) for r in
+                              desk_rows.get("japan", {}).get("regional_official_links", [])]
+    rows["kr_policy_mnd_releases"] = [
+        (r["published_date"], False) for r in ministry_links]
+    vietnam = desk_rows.get("vietnam", {})
+    for r in vietnam.get("regional_official_links", []):
+        slug = ("vn_vpcp_official_documents_vi" if r.get("document")
+                else "vn_mps_foreign_affairs_vi")
+        rows[slug].append((r["publisher_posted_date"],
+                           r["source_identity"] in vietnam["vietnam_explained"]))
+    for r in machine_records:
+        rows[r["source_family"]].append((r["published_date"], not r.get("metadata_only")))
+    return {slug: {"count": len(found), "explained": sum(e for _, e in found),
+                   "first": min(d for d, _ in found if d),
+                   "last": max(d for d, _ in found if d),
+                   "undated": sum(not d for d, _ in found),
+                   "shared_with": ("uscc_press_official_metadata"
+                                   if slug == "us_uscc_press_en" else None)}
+            for slug, found in rows.items() if found}
+
+
+def stored_results(db_path) -> dict:
+    """source slug -> its recorded (status, run start) pairs, oldest first."""
+    history = defaultdict(list)
+    with _read_only(str(db_path)) as con:
+        for slug, status, started in con.execute(
+                "SELECT s.source_slug, s.status, r.started_at FROM source_run_results s "
+                "JOIN scrape_runs r ON r.id = s.scrape_run_id ORDER BY r.id"):
+            history[slug].append((status, started))
+    return dict(history)
+
+
+def publisher_refusals(history, source_views) -> dict:
+    """desk slug -> its sources whose recorded results end in a refusal."""
+    found = defaultdict(list)
+    for source in source_views:
+        refusal = current_refusal(history.get(source.slug, ()))
+        if refusal:
+            found[source.desk_slug].append(
+                dict(refusal, slug=source.slug, name=source.institution))
+    return dict(found)
+
+
+def unlisted_publishers(db_path, desk_rows, korea_links) -> list:
+    """Publishers whose links are published but that no declared source names."""
+    found = []
+    bis = desk_rows.get("us-indopacific", {}).get("bis_links", [])
+    if bis:
+        with _read_only(str(db_path)) as con:
+            seen = con.execute("SELECT MAX(observed_on_utc) FROM "
+                               "bis_authenticated_official_observations").fetchone()[0]
+        found.append({"desk": "us-indopacific", "key": "bis",
+                      "count": len(bis), "last": max(r["published_date"] for r in bis),
+                      "listing": seen[:10] if seen else None})
+    dapa = [r for r in korea_links if r["source_identity"].startswith(KOREA_DAPA_PREFIX)]
+    if dapa:
+        found.append({"desk": "korea", "key": "dapa", "count": len(dapa),
+                      "last": max(r["published_date"] for r in dapa)})
+    return found
+
+
+def korea_ministry_links(fixed, collected) -> list:
+    """Every ministry release the Korea desk links, once each.
+
+    `fixed` are the desk's two historical lists. One of their releases is held
+    out of the database, so the collected rows alone are one short.
+    """
+    listed = {r["source_identity"] for r in fixed}
+    return list(fixed) + [r for r in collected if r["source_identity"] not in listed
+                          and not r["source_identity"].startswith(KOREA_DAPA_PREFIX)]
+
+
+def korea_text_gap(ministry_links, originals) -> dict:
+    """Linked ministry releases, and how many have no Korean text published.
+
+    `held` are those whose own row on the desk already gives the reason.
+    """
+    if not ministry_links:
+        return None
+    shown = {r["source_identity"] for r in originals}
+    missing = [r for r in ministry_links if r["source_identity"] not in shown]
+    return {"linked": len(ministry_links), "missing": len(missing),
+            "held": sum(bool(r.get("editorial_hold")) for r in missing),
+            "newest": max((r["publisher_posted_date"] for r in originals), default=None)}
+
+
+def us_link_counts(rows, archive_links) -> dict:
+    """The US desk's two link totals and what makes them differ."""
+    collected = rows["uscc_links"] + rows["treasury_links"] + rows["bis_links"]
+    if not collected:
+        return None
+    explained = {r["source_identity"] for r in rows["daily_machine_records"]}
+    return {"archive": archive_links, "collected": len(collected),
+            "fixed": len(rows["us_pacom_links"]),
+            "explained": sum(r["source_identity"] in explained for r in collected)}
 
 
 def desk_front_rows(desks, desk_newest, corpus, machine_records=()):
@@ -2275,20 +2425,25 @@ def held_back_rows(readings, corpus, links_only=()) -> list:
 
     A signer's count covers releases with no machine explanation published; the
     public data does not carry the reason. Korea's come from its own ledger,
-    where the Korean original is published and only the English is held.
+    where the Korean original is published and only the English is held; a release
+    too long to translate was never attempted, so it is a row of its own.
     `links_only` is {slug: n} for a source whose collector reports no number:
     its releases published as a link with no explanation.
     """
     rows = [{"slug": slug, "count": reading["held"], "kind": "release"}
             for slug, reading in readings.items() if reading["held"]]
-    english = {}
+    english, too_long = {}, Counter()
     for rec in corpus:
-        if rec.get("korea_english_state"):
+        if rec.get("korea_english_state") == "too_long":
+            too_long[rec["source_slug"]] += 1
+        elif rec.get("korea_english_state"):
             english.setdefault(rec["source_slug"], Counter())[rec["korea_english_status"]] += 1
     rows.extend({"slug": slug, "count": sum(states.values()), "kind": "english",
                  "states": [(label, states[label]) for label in ENGLISH_STATUS_LABELS.values()
                             if states[label]]}
                 for slug, states in english.items())
+    rows.extend({"slug": slug, "count": n, "kind": "too_long"}
+                for slug, n in too_long.items())
     stuck = {}
     for rec in corpus:
         if rec["state"] in ("no_text", "stopped"):
@@ -2850,7 +3005,8 @@ CITATION_PROCESSING_NOTES = {
         "Automatic processing has stopped for this record without a completed "
         "result. No completed analysis is claimed for it.",
     **{"english_" + code: "%s. %s" % (label, ENGLISH_WITHHELD_NOTE)
-       for code, label in ENGLISH_STATUS_LABELS.items()},
+       for code, label in LEDGER_ENGLISH_LABELS.items()},
+    "english_too_long": ENGLISH_STATUS_DEFINITIONS["too_long"],
 }
 
 
@@ -3329,6 +3485,7 @@ def build(out_dir: Path, title: str, db_path: Path,
     korea_public_rows = []
     korea_additional_rows = []
     korea_auto_official_rows = []
+    korea_admitted_official_rows = []
     korea_production_link_count = 0
     korea_dapa_production_link_count = 0
     korea_published_original_rows = []
@@ -3366,9 +3523,16 @@ def build(out_dir: Path, title: str, db_path: Path,
             korea_admitted_official_rows = load_live_korea_official_links(db_path)
             korea_production_link_count = len(korea_admitted_official_rows)
             korea_dapa_production_link_count = sum(
-                row["source_identity"].startswith("korea-dapa-policy:")
+                row["source_identity"].startswith(KOREA_DAPA_PREFIX)
                 for row in korea_admitted_official_rows
             )
+            # The fixed list carries no dates. A link the collector has also
+            # admitted has one in the database.
+            posted = {r["source_identity"]: r["published_date"]
+                      for r in korea_admitted_official_rows}
+            korea_additional_rows = [
+                dict(r, published_date=posted.get(r["source_identity"]))
+                for r in korea_additional_rows]
             korea_auto_official_rows = [
                 item for item in korea_admitted_official_rows
                 if item["source_identity"] not in frozen_ids
@@ -3452,6 +3616,9 @@ def build(out_dir: Path, title: str, db_path: Path,
     # record must have its released original exhibit to link to.
     korea_record_routes = {ident: "record/%d.html" % aid
                            for aid, ident in data["korea_publishable"].items()}
+    # Only these Records hold a full translation; the others say so.
+    korea_translated = {rec["korea_identity"] for rec in data["corpus"]
+                        if rec.get("text_english")}
     if korea_record_routes:
         from core.korea_corpus_bridge import excluded_identities
         if set(korea_record_routes) & set(excluded_identities()):
@@ -3672,14 +3839,17 @@ def build(out_dir: Path, title: str, db_path: Path,
     public_analyses.extend(dossier_archive_records(dossiers))
     from core.daily_machine_records import archive_rows as machine_archive_rows
     from core.cited_source_records import archive_rows as cited_archive_rows
-    from core.desk_availability import desk_availability
     desk_rows, archive_official_groups = {}, []
     for desk in desks:
         desk_rows[desk.slug], groups = desk_official_rows(
             desk.slug, db_path, machine_records, data["corpus"])
         archive_official_groups.extend(groups)
-    archive_official_groups.append((korea_public_rows + korea_additional_rows + korea_auto_official_rows,
-        "korea", "Republic of Korea Policy Briefing", "Republic of Korea Ministry of National Defense"))
+    # The fixed lists hold ministry releases only. A collected row names its own
+    # issuer, so the procurement agency's releases are not credited to the ministry.
+    archive_official_groups += [
+        (korea_public_rows + korea_additional_rows, "korea",
+         "Republic of Korea Policy Briefing", "Republic of Korea Ministry of National Defense"),
+        (korea_auto_official_rows, "korea", "Republic of Korea Policy Briefing", None)]
     research_index = build_archive_index(
         db_path, index, cite_record=record_citation, processing_notes=CITATION_PROCESSING_NOTES,
         official_groups=archive_official_groups, originals=korea_published_original_rows,
@@ -3693,8 +3863,15 @@ def build(out_dir: Path, title: str, db_path: Path,
     # What each desk has actually published, counted from the projection the
     # Archive lists. Attached here, before any page renders, so no surface can
     # infer it from a desk's corpus status.
-    desks = desks.with_availability(desk_availability(
-        research_index["records"], [d.slug for d in desks]))
+    availability = desk_availability(research_index["records"], [d.slug for d in desks])
+    desks = desks.with_availability(availability)
+    ministry_links = korea_ministry_links(
+        korea_public_rows + korea_additional_rows, korea_admitted_official_rows)
+    links_by_source = published_links(desk_rows, machine_records, ministry_links)
+    run_history = stored_results(db_path)
+    # How many published records of a source show its original text.
+    text_shown = Counter(r["source_slug"] for r in data["corpus"] if r["has_text"])
+    text_shown.update(r["source_family"] for r in machine_records if r.get("original_text"))
     from core.staff_directory import load_staff, credited_works
     team_members = load_staff(REPO_ROOT / "site/preview/staff.json")
     team_by_name = {member["name"]: member for member in team_members}
@@ -3764,6 +3941,18 @@ def build(out_dir: Path, title: str, db_path: Path,
         # visual QA caught it; nothing in the template layer could have.
         "run_results": coverage_view.results,
         "run_readings": run_readings,
+        "published_links": links_by_source,
+        "text_shown": text_shown,
+        "publisher_refusals": publisher_refusals(run_history, source_views),
+        "latest_run_read": {slug: is_success(results[-1][0])
+                            for slug, results in run_history.items()},
+        "unlisted_publishers": unlisted_publishers(
+            db_path, desk_rows, korea_admitted_official_rows),
+        "korea_text_gap": korea_text_gap(ministry_links, korea_published_original_rows),
+        "us_link_counts": us_link_counts(
+            desk_rows["us-indopacific"],
+            availability["us-indopacific"].counts.get("official_link", 0))
+            if "us-indopacific" in desk_rows else None,
         "held_back": held_back_rows(run_readings, data["corpus"], {
             "vn_mps_foreign_affairs_vi": len(desk_rows["vietnam"]["vietnam_references"])}
             if "vietnam" in desk_rows else {}),
@@ -4166,6 +4355,7 @@ def build(out_dir: Path, title: str, db_path: Path,
                              daily_metadata_records=daily_metadata_records,
                              vietnam_records=vietnam_records,
                              vietnam_explained=vietnam_explained,
+                             link_records=rows["link_records"],
                              us_pacom_official_links=us_pacom_links,
                              uscc_official_links=uscc_links,
                              us_treasury_official_links=treasury_links,
@@ -4177,6 +4367,7 @@ def build(out_dir: Path, title: str, db_path: Path,
                              korea_dapa_production_link_count=(korea_dapa_production_link_count if desk.slug == "korea" else 0),
                              korea_published_originals=(korea_published_original_rows if desk.slug == "korea" else []),
                              korea_record_routes=(korea_record_routes if desk.slug == "korea" else {}),
+                             korea_translated=(korea_translated if desk.slug == "korea" else ()),
                              korea_english_publications=(korea_english_publication_rows if desk.slug == "korea" else []),
                              display_limits=public_desk_limits(
                                  desk, source_views), **ctx)
@@ -4190,7 +4381,8 @@ def build(out_dir: Path, title: str, db_path: Path,
                 desk.slug == "korea" and review_korea):
             written.extend(write_official_link_index(
                 env, out_dir, desk, index_rows or [],
-                vietnam_explained=vietnam_explained, **ctx))
+                vietnam_explained=vietnam_explained,
+                link_records=rows["link_records"], **ctx))
 
     # Reproducible original Korean source pages are emitted ONLY when an
     # independently owner-released, exact-text-hash-pinned registry exists.
