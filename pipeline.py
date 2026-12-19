@@ -264,6 +264,20 @@ def explicit_window(adapter, target_date: date, lookback_days: int,
                             skip_url=skip_url)
 
 
+def recovery_date_problem(slug: str, target_date: date) -> Optional[str]:
+    """Why a recovery may not end on this date, or None.
+
+    Days after the last successful collection belong to the ordinary catch-up.
+    Recovering only some of them would move the last-success marker past the
+    others, and the next ordinary window would skip them.
+    """
+    last = db.get_last_successful_collection_date(slug)
+    if last is not None and target_date > last:
+        return ("--date %s is after the last successful collection (%s); run "
+                "the ordinary collection first" % (target_date, last))
+    return None
+
+
 def _stored_article_url(url: str) -> bool:
     """True when `articles` already holds this exact URL. Retired URLs are
     not skipped: they are fetched and refused by the usual dedup."""
@@ -983,6 +997,12 @@ def run(
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     db.init_db()
+    if lookback_days is not None:
+        for slug in sources:
+            problem = recovery_date_problem(slug, target_date)
+            if problem:
+                logger.error("Recovery refused, nothing collected: %s", problem)
+                sys.exit(2)
     run_id = None if dry_run else db.start_scrape_run()
 
     all_scraped: list[dict] = []
@@ -1883,6 +1903,14 @@ def run(
         except Exception as exc:
             logger.error("Site generation failed: %s", exc)
             sys.exit(1)
+
+    # An explicit recovery is asked for by hand, so an incomplete one must not
+    # look finished. What it collected is stored and recorded above.
+    if lookback_days is not None and not dry_run and any(
+            r.is_failure or r.failed_fetches for r in source_results):
+        logger.error("Recovery incomplete: a page could not be read. Items "
+                     "already collected are stored; run it again for the rest.")
+        sys.exit(3)
 
 
 # ── LLM usage telemetry ───────────────────────────────────────────────────────

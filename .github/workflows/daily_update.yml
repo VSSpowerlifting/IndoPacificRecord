@@ -498,6 +498,9 @@ jobs:
           inputs.recover_source != '' && inputs.recover_source != 'none'
         continue-on-error: true
         env:
+          # The same source-use hold as "Run pipeline": a held source is not
+          # requested and nothing is stored.
+          IPR_CHINA_SOURCE_USE_HOLD: ${{ vars.IPR_CHINA_SOURCE_USE_HOLD }}
           RECOVER_SOURCE: ${{ inputs.recover_source }}
           RECOVER_DATE: ${{ inputs.recover_date }}
           RECOVER_LOOKBACK_DAYS: ${{ inputs.recover_lookback_days }}

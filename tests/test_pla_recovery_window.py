@@ -113,6 +113,9 @@ def fake_scraper(site, requested):
             requested.append(url)
             if url not in site:
                 raise AssertionError("unexpected request %s" % url)
+            if not site[url]:                  # as BaseScraper.fetch does
+                self.failed_fetches.append(url)
+                return None
             return site[url]
     return Fake
 
@@ -272,6 +275,46 @@ class TheThirteenItemRecovery(RecoveryCase):
             self.recover(requested)
         self.assertEqual(requested, [])
         self.assertEqual(self.urls(), self.seed_urls)
+
+
+    def test_an_unreadable_listing_is_not_reported_as_finished(self):
+        for section in SECTIONS:
+            self.site[pd.listing_page_url(section, 1)] = ""
+        with self.assertRaises(SystemExit) as stop:
+            self.recover([])
+        self.assertEqual(stop.exception.code, 3)
+        self.assertEqual(self.urls(), self.seed_urls)
+
+    def test_one_unreadable_article_keeps_the_rest_and_says_incomplete(self):
+        self.site[u(MISSING[0])] = ""
+        with self.assertRaises(SystemExit) as stop:
+            self.recover([])
+        self.assertEqual(stop.exception.code, 3)
+        self.assertEqual(self.urls() - self.seed_urls,
+                         {u(i) for i in MISSING[1:]})
+
+    def test_a_section_that_no_longer_lists_the_window_is_named(self):
+        with self.assertLogs(level="WARNING") as log:
+            self.recover([])
+        text = "\n".join(log.output)
+        self.assertIn("out of reach", text)
+        self.assertIn("pap (oldest 2026-11-27)", text)
+        self.assertNotIn("navy (oldest", text)     # lists 22 November
+
+    def test_a_date_after_the_last_success_is_refused(self):
+        # last success: 2026-12-17. Recovering 18 December alone would hide
+        # any other day the ordinary catch-up still has to read.
+        problem = self.pipeline.recovery_date_problem
+        self.assertIn("2026-12-17", problem("pla_daily", date(2026, 12, 18)))
+        self.assertIsNone(problem("pla_daily", date(2026, 12, 17)))
+        self.assertIsNone(problem("pla_daily", date(2026, 11, 30)))
+        runs = self.rows("SELECT COUNT(*) AS n FROM scrape_runs")
+        requested = []
+        with self.assertRaises(SystemExit) as stop:
+            self.recover(requested, target=date(2026, 12, 18), lookback_days=0)
+        self.assertEqual(stop.exception.code, 2)
+        self.assertEqual(requested, [])            # refused before any request
+        self.assertEqual(self.rows("SELECT COUNT(*) AS n FROM scrape_runs"), runs)
 
 
 class TheOrdinaryRunAfterwards(RecoveryCase):
@@ -445,6 +488,13 @@ class TheWorkflowStep(unittest.TestCase):
                         self.order.index("Run pipeline"))
         pipeline_step = self.steps["Run pipeline"]
         self.assertNotIn("recovery", pipeline_step)
+
+    def test_the_source_use_hold_reaches_this_step_itself(self):
+        line = ("IPR_CHINA_SOURCE_USE_HOLD: "
+                "${{ vars.IPR_CHINA_SOURCE_USE_HOLD }}")
+        for name in ("Recover missed window (collect only)", "Run pipeline"):
+            env = self.steps[name].split("        env:", 1)[1].split("run: |", 1)[0]
+            self.assertIn(line, env, name)
 
     def test_no_model_key_no_secret_and_no_interpolation_in_the_script(self):
         self.assertNotIn("secrets.", self.step)
