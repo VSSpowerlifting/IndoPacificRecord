@@ -42,13 +42,14 @@ SECTIONS = {"hj_208557": "navy", "fyr": "spokesperson", "kj_208559": "air",
             "wj_208567": "pap", "zq_208553": "theatre", "bz_208549": "combat",
             "yw_208727": "top"}
 
-# The twelve items the real gap is missing: (section, id, listing date).
+# The thirteen items the real gap is missing: (section, id, listing date).
 MISSING = [
-    ("hj_208557", 16501540, "2026-11-23"), ("fyr", 16501569, "2026-11-23"),
+    ("hj_208557", 16501540, "2026-11-23"), ("hj_208557", 16501542, "2026-11-23"),
+    ("fyr", 16501569, "2026-11-23"),
     ("fyr", 16501563, "2026-11-23"), ("fyr", 16501993, "2026-11-25"),
     ("fyr", 16501967, "2026-11-25"), ("kj_208559", 16501876, "2026-11-25"),
     ("wj_208567", 16502350, "2026-11-27"), ("wj_208567", 16502430, "2026-11-28"),
-    ("zq_208553", 16502782, "2026-11-28"), ("fyr", 16502635, "2026-11-29"),
+    ("zq_208553", 16502779, "2026-11-29"), ("fyr", 16502635, "2026-11-29"),
     ("kj_208559", 16502855, "2026-11-29"), ("bz_208549", 16502764, "2026-11-29"),
 ]
 STORED = ("hj_208557", 16501696, "2026-11-24")        # same URL already stored
@@ -215,9 +216,9 @@ class RecoveryCase(PipelineRunCase):
         return [r for r in requested if "/index" not in r]
 
 
-class TheTwelveItemRecovery(RecoveryCase):
+class TheThirteenItemRecovery(RecoveryCase):
 
-    def test_one_window_stores_exactly_the_twelve_missing_items(self):
+    def test_one_window_stores_exactly_the_thirteen_missing_items(self):
         requested = []
         self.recover(requested)
         self.assertEqual(self.urls() - self.seed_urls,
