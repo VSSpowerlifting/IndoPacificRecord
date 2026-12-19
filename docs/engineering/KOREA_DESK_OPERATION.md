@@ -574,7 +574,8 @@ preserved ledgers:
   file still stops the run before any release is fetched.
 
 A release that keeps failing is held: named on every run, no longer requested.
-Tries are counted in distinct run days, from all preserved ledgers.
+Tries are counted in distinct run days, from all preserved ledgers
+(`DapaHistory`). Indonesia and JCG differ here: they ask again once a week.
 
 | Failure | Run days |
 | --- | --- |

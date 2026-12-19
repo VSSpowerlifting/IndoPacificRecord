@@ -105,6 +105,14 @@ class LegacyScraperAdapter(SourceAdapter):
                 # the other constructors are called exactly as before.
                 if getattr(self._scraper_class, "ACCEPTS_LOOKBACK", False):
                     kwargs["lookback_days"] = window.lookback_days
+                # Recovery options go only to a scraper that declares them,
+                # and only when the window carries them.
+                if getattr(self._scraper_class, "ACCEPTS_RECOVERY_OPTIONS",
+                           False):
+                    if window.max_listing_pages is not None:
+                        kwargs["max_listing_pages"] = window.max_listing_pages
+                    if window.skip_url is not None:
+                        kwargs["skip_url"] = window.skip_url
             self._scraper = self._scraper_class(**kwargs)
         return self._scraper
 
