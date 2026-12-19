@@ -389,12 +389,13 @@ def _with_collection(base: GovernedOutcome, verdict) -> GovernedOutcome:
                            "; ".join(d for d in (detail, base.error_detail) if d))
 
 
-def _with_links(base: GovernedOutcome, links) -> GovernedOutcome:
+def _with_links(base: GovernedOutcome, links, explained: int = 0) -> GovernedOutcome:
     """base plus the official links this run admitted: {"new": n, "held:<code>": n}.
 
-    Signers repeat every link each day, so an unchanged link is not news and
-    leaves a quiet day quiet. A new link is new material; a failure stays a
-    failure and keeps the count.
+    Signers repeat links, so an unchanged link is not news and leaves a quiet
+    day quiet. A new link is new material; a failure stays a failure and keeps
+    the count. `explained` new links are already in base as records admitted by
+    the same run, so each release counts once.
     """
     if not isinstance(links, dict):
         return base
@@ -409,11 +410,28 @@ def _with_links(base: GovernedOutcome, links) -> GovernedOutcome:
         status = collection_status.OK
     elif status in (collection_status.OK_NO_PUBLICATIONS, collection_status.OK_ALL_DUPLICATES):
         status = collection_status.OK_ALL_FILTERED
-    return GovernedOutcome(status, base.new_documents + new, base.duplicates, "; ".join(
+    return GovernedOutcome(status, base.new_documents + new - explained, base.duplicates, "; ".join(
         d for d in (base.error_detail, "official_links: " + ", ".join(parts)) if d))
 
 
-def _with_link_step(base: GovernedOutcome, receipt: dict) -> GovernedOutcome:
+def _explained_in_run(family: str, identities) -> int:
+    """How many links admitted by this run also got their explanation in it.
+
+    An explanation needs its link first, so one for a link that is new this run
+    was admitted by this run too.
+    """
+    import sqlite3
+    from contextlib import closing
+    if not identities:
+        return 0
+    with closing(sqlite3.connect(str(DB_PATH), timeout=30)) as conn:
+        return conn.execute(
+            "SELECT COUNT(*) FROM daily_machine_records WHERE source_family=? "
+            "AND source_identity IN (%s)" % ",".join("?" * len(identities)),
+            (family, *identities)).fetchone()[0]
+
+
+def _with_link_step(base: GovernedOutcome, receipt: dict, explained: int = 0) -> GovernedOutcome:
     """base plus what the family's separate link-parent step recorded.
 
     A step that received no envelope, refused it or died is a failure of this
@@ -425,7 +443,7 @@ def _with_link_step(base: GovernedOutcome, receipt: dict) -> GovernedOutcome:
             links["held:source_version_changed"] = len(receipt["held"])
         for code in (receipt.get("refused") or {}).values():
             links["held:%s" % code] = links.get("held:%s" % code, 0) + 1
-        return _with_links(base, links)
+        return _with_links(base, links, explained)
     if receipt.get("status") == "no_link_envelope_delivered":
         status, detail = collection_status.FETCH_FAILURE, "no signed envelope delivered this run"
     else:
@@ -475,7 +493,8 @@ def _daily_admission(family: str, *, intake=None, clock=None) -> GovernedAdmissi
         reason = records_inactive()
         base = (GovernedOutcome(collection_status.SKIPPED_DISABLED, error_detail=reason)
                 if reason else admit_records(run_id))
-        return _with_link_step(base, links)
+        return _with_link_step(base, links, _explained_in_run(
+            family, links.get("admitted_identities")))
 
     def admit_records(run_id):
         intake_dir = os.environ.get("IPR_DAILY_INTAKE_DIR")
@@ -1476,7 +1495,8 @@ def run(
     # giving it a paid queue slot. Blank bodies can result from historical
     # extraction/template drift, so this is an *in-run dispatch hold*, not a
     # terminal verdict, deletion or invented source silence. The row records
-    # only that its body is missing; no attempt is counted.
+    # only that its body is missing, or the adapter's verdict that the page has
+    # no text; no attempt is counted.
     # Keep all three queue sources distinct for transparent cap accounting.
     queued = new_queue + pending + unscored
     new_queue, blank_new = hold_blank_original_bodies(new_queue)
@@ -1485,11 +1505,12 @@ def run(
     blank_withheld = blank_new + blank_pending + blank_unscored
     if blank_withheld:
         ready = {item[0] for item in new_queue + pending + unscored}
-        marked = db.mark_blank_bodies([i[0] for i in queued if i[0] not in ready])
+        marked = db.mark_blank_bodies([i[0] for i in queued if i[0] not in ready],
+                                      content_verdicts)
         logger.warning(
             "Withheld %d stored article(s) with blank original bodies from "
             "paid analysis dispatch: %d new, %d pending, %d unscored. "
-            "%d newly recorded as empty_body_unconfirmed; no attempt was "
+            "%d newly recorded as unextracted or media-only; no attempt was "
             "counted. Original text requires source/extraction review "
             "before analysis.",
             blank_withheld, blank_new, blank_pending, blank_unscored, marked,

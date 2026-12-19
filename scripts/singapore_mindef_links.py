@@ -59,6 +59,7 @@ def main(argv=None) -> int:
             with sqlite3.connect(args.database, timeout=30) as conn:
                 summary = links.admit_signed_links(conn, json.loads(path.read_text()), key=key)
             receipt = {"admitted": len(summary["admitted"]),
+                       "admitted_identities": summary["admitted"],
                        "unchanged": len(summary["unchanged"]),
                        "held": summary["held"], "refused": summary["refused"]}
     except (links.LinkRefused, ValueError) as exc:

@@ -173,6 +173,46 @@ class NoBlankBodyDispatchTests(unittest.TestCase):
                 self.assertEqual(after[ident], expected)
         self.assertLessEqual({1, 2}, queued)
 
+    def test_the_adapter_verdict_on_a_new_photo_page_is_kept(self):
+        """Simulated rows: the Xinhua adapter's own media_only verdict decides;
+        a row without a verdict stays unconfirmed. No attempt is counted."""
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from bs4 import BeautifulSoup
+        from scraper.sources.xinhua_mil import XinhuaMilScraper
+        from storage import db
+        from tests.test_vietnam_daily_pipeline import clone_schema
+        verdict = XinhuaMilScraper._content_verdict(BeautifulSoup(
+            '<h1>Synthetic</h1><div id="detail"><img src="a.jpg"></div>', "html.parser"), "")
+        self.assertEqual(verdict, "media_only")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "scratch.db"
+            conn = clone_schema(path)
+            self.addCleanup(conn.close)
+            conn.row_factory = sqlite3.Row
+            conn.execute("INSERT INTO sources (id,slug,display_name,base_url,language,desk_id) "
+                         "VALUES (900,'synthetic','Synthetic','https://example.org','zh','china')")
+            for ident, body in ((1, ""), (2, ""), (3, "Synthetic prose")):
+                conn.execute(
+                    "INSERT INTO articles (id,source_id,url,content_hash,title_original,"
+                    "text_original,published_date) VALUES (?,900,?,?,'Synthetic title',?,"
+                    "'2026-12-01')", (ident, "https://example.org/%d" % ident,
+                                      "hash-%d" % ident, body))
+            conn.commit()
+            with patch.object(db, "DB_PATH", path):
+                self.assertEqual(db.mark_blank_bodies([1, 2, 3], {1: verdict, 3: verdict}), 2)
+                self.assertEqual({r["id"] for r in db.get_articles_unscored()}, {2, 3})
+            self.assertEqual([tuple(r) for r in conn.execute(
+                "SELECT processing_state, processing_reason, processing_attempts "
+                "FROM articles ORDER BY id")], [
+                    ("terminal", "unsupported_media_only", None),
+                    ("retriable", "empty_body_unconfirmed", None),
+                    (None, None, None)])
+        # The run passes the verdicts of the rows it just scraped.
+        self.assertRegex(inspect.getsource(pipeline.run),
+                         r"db\.mark_blank_bodies\([^)]*\],\s*content_verdicts\)")
+
     def test_no_new_terminal_content_verdict_or_retry_reset(self):
         source = inspect.getsource(pipeline.hold_blank_original_bodies)
         self.assertNotIn("record_processing_failure", source)

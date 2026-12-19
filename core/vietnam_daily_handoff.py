@@ -170,8 +170,8 @@ def sign(reports: List[dict], ledgers: Dict[str, dict], *, key: bytes, run_id: s
 
 
 def _links(report: dict, items: dict, room: int) -> tuple:
-    """(link rows that fit, rows left out), newest first. The public side keeps
-    what it stored, so a full envelope delays only the oldest unseen link."""
+    """(link rows that fit, rows left out), newest first. The bridge offers only
+    links that are not public yet, so a row left out crosses on a later run."""
     links, left = [], 0
     for row in sorted(report.get("links", ()), reverse=True,
                       key=lambda r: (r["publisher_posted_date"], r["source_identity"])):

@@ -191,6 +191,21 @@ class HeldExplanationLinks(unittest.TestCase):
         report, _ = self.run_private(source_use=grant())
         self.assertEqual(report["links"], [])
 
+    def test_only_output_checks_release_a_link(self):
+        """A code outside the list, new or early, gets no link."""
+        self.assertEqual(set(qa.CODES) - bridge._OUTPUT_CODES, {
+            "E_SOURCE_SHA", "E_HASH_RULE", "E_SOURCE_BODY", "E_DATE", "E_REQUIRED_FIELD",
+            "E_MATERIAL_CHANGE", "E_URL_CONFLICT", "E_RETIRED_URL", "E_RIGHTS_WITHHELD",
+            "E_RIGHTS_PROJECTION", "E_ANALYSIS_INCOMPLETE", "E_PROMPT_INJECTION"})
+        self.assertLessEqual(bridge._OUTPUT_CODES, set(qa.CODES))
+        _, ledger = self.held()
+        for codes in (["E_NOT_YET_INVENTED"], ["E_NUMBER_MISMATCH", "E_DATE"], []):
+            with self.subTest(codes=codes):
+                for item in ledger["items"].values():
+                    item["failures"] = codes
+                self.ledger.write_text(json.dumps(ledger))
+                self.assertEqual(self.run_private(source_use=grant())[0]["links"], [])
+
     def test_owner_withheld_identities_cannot_be_signed_or_admitted(self):
         report, ledger = self.held()
         withheld, other = sorted(ledger["items"])
@@ -274,6 +289,34 @@ class HeldExplanationLinks(unittest.TestCase):
         with patch.object(handoff, "MAX_BYTES", room):
             cut = self.sign(report, ledger)
         self.assertEqual((cut["families"][0]["links"], cut["deferred"]), (full[:1], 1))
+
+    def test_a_small_envelope_delivers_every_link_in_turn(self):
+        """Room for one link a day: the older one crosses on the second day,
+        once the private runner's copy of the public database has the newer."""
+        report, ledger = self.held()
+        full = self.sign(report, ledger)["families"][0]["links"]
+        room = 2048 + len(handoff._canonical({"dispositions": {bridge.SETTLED: 2}})) + max(
+            len(handoff._canonical(row)) for row in full)
+        delivered = []
+        for _day in range(3):
+            report, _ = self.run_private(source_use=grant())
+            with patch.object(handoff, "MAX_BYTES", room):
+                envelope = self.sign(report, json.loads(self.ledger.read_text()))
+            # self.conn is the one database both sides see, as public main is.
+            delivered.append(self.admit(self.conn, envelope)[1])
+        self.assertEqual(delivered, [{MPS: {"new": 1}}, {MPS: {"new": 1}}, {MPS: {}}])
+        self.assertEqual({r[0] for r in self.links(self.conn)}, set(ledger["items"]))
+
+    def test_a_stored_link_with_another_date_is_still_offered_and_held(self):
+        report, ledger = self.held()
+        self.admit(self.conn, self.sign(report, ledger))
+        self.conn.execute("UPDATE regional_official_source_links SET "
+                          "publisher_posted_date='2020-01-01' WHERE source_identity=?",
+                          (min(ledger["items"]),))
+        report, _ = self.run_private(source_use=grant())
+        self.assertEqual([r["source_identity"] for r in report["links"]], [min(ledger["items"])])
+        self.assertEqual(self.admit(self.conn, self.sign(report, ledger))[1], {MPS: {
+            "held:previously_released_source_version_changed": 1}})
 
     def test_a_rolled_back_signer_keeps_the_previous_wire_format(self):
         report, ledger = self.held()

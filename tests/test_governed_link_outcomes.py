@@ -42,6 +42,7 @@ class LinkOutcomes(Base):
         errors = []
         with patch.dict(os.environ, {"IPR_PRIVATE_DAILY_ENABLED": "true",
                                      "IPR_DAILY_INTAKE_DIR": str(self.intake)}), \
+                patch.object(pipeline, "DB_PATH", self.db), \
                 patch("processing.daily_intake.load_policy", return_value=policy(enabled)), \
                 patch("core.collection.attempts.verdict", return_value=verdict), \
                 patch("processing.daily_runner.intake_family", return_value=receipt):
@@ -64,6 +65,19 @@ class LinkOutcomes(Base):
         self.assertEqual(self.row()[0], (st.OK_NO_PUBLICATIONS, 0, 0, None))
         self.assertEqual(self.row({"records": 3, "admitted": 1, "holds": []})[0],
                          (st.OK, 1, 2, None))
+
+    def test_a_release_linked_and_explained_in_one_run_counts_once(self):
+        self.admit(self.envelope)
+        with self.connect() as conn:
+            columns = [r[1] for r in conn.execute("PRAGMA table_info(daily_machine_records)")]
+            values = {"source_family": FAMILY, "source_identity": IDENT}
+            conn.execute("PRAGMA ignore_check_constraints=ON")
+            conn.execute("INSERT INTO daily_machine_records (%s) VALUES (%s)" % (
+                ",".join(columns), ",".join("?" * len(columns))),
+                [values.get(c, "synthetic") for c in columns])
+        # Two releases: one link with its explanation, one link alone.
+        self.assertEqual(self.row({"records": 1, "admitted": 1, "holds": []})[0],
+                         (st.OK, 2, 0, "official_links: 2 new"))
 
     def test_links_admitted_while_the_record_lane_is_inactive(self):
         # Run 202.

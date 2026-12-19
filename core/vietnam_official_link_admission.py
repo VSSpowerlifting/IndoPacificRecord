@@ -2,9 +2,15 @@
 
 Replays exact Git originals using the existing ministry reviewer and authenticates
 the source tip/Actions attempt using the existing read-only GitHub attestor.
-Human review is a separately sealed, exact-version metadata-only decision using
-the regional review HMAC convention. No signer, collector or model is invoked.
-MOIT's two source-use holds remain independent and unconditional here.
+admit() and admit_private_projection() take a separately sealed, exact-version
+human decision using the regional review HMAC convention. No signer, collector
+or model is invoked. MOIT's two source-use holds remain independent and
+unconditional here.
+
+An MPS link whose machine explanation is held does not need that seal: founder
+decision D3 of 10 December 2026 publishes verified, permitted link metadata
+without waiting for processing. It crosses in the signed Daily handoff
+(core.vietnam_daily_handoff), which uses check_metadata_row() below.
 """
 from __future__ import annotations
 
