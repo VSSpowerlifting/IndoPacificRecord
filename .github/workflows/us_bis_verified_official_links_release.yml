@@ -20,8 +20,11 @@ on:
 permissions:
   contents: read
 
+# Own group: in daily-update each Daily cron replaced this job while it waited
+# (13 of 19 scheduled releases from 5 to 18 December 2026). It commits only if
+# main has not moved; a refused run's receipt is admitted by the next one.
 concurrency:
-  group: daily-update
+  group: us-bis-verified-official-links
   cancel-in-progress: false
 
 jobs:

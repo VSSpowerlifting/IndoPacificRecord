@@ -3,7 +3,7 @@
 A day's first observation is observations/<day>.json and is never rewritten. A
 later capture that differs is kept beside it as
 observations/<day>T<HHMMSS>Z-<first 16 hex of its SHA-256>.json, so name order
-is capture order. Standard library only: the shadow workflows run this file by
+is capture order. Captures preserved after midnight share 235959 and sort by hash. Standard library only: the shadow workflows run this file by
 path from inside the state checkout.
 """
 from __future__ import annotations

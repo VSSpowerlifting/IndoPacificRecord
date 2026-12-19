@@ -25,7 +25,8 @@ rehashable publisher HTML original.
 
 ## Database, output and publishing gates
 
-- Serialize in the existing daily-update concurrency group.
+- Run in its own concurrency group (since 19 December 2026). In the shared
+  `daily-update` group each Daily cron cancelled the waiting release.
 - Preserve the original main SHA, shadow source SHA and SQLite checksum.
 - Reject dirty checkouts and unexpected WAL or SHM sidecars.
 - Snapshot row counts for every non-BIS SQLite table, require them unchanged.

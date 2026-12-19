@@ -126,6 +126,14 @@ jobs:
           p=json.loads((Path(os.environ["RUNNER_TEMP"])/"bis-today.json").read_text())
           print(p["observed_on_utc"])
           PY
+      # Before the push: a receipt is admitted only if its whole run succeeded.
+      - name: Source checkout stayed read-only
+        run: |
+          set -euo pipefail
+          cd repo
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test ! -e pla_watch.db-wal
+          test ! -e pla_watch.db-shm
       - name: Append immutable genuine UTC scheduled observation to Git
         shell: bash
         env:
@@ -168,10 +176,3 @@ jobs:
               -m "Source listing SHA-256: $digest"
             git push origin HEAD:refs/heads/shadow/us-bis-homepage
           fi
-      - name: Source checkout stayed read-only
-        run: |
-          set -euo pipefail
-          cd repo
-          test -z "$(git status --porcelain --untracked-files=all)"
-          test ! -e pla_watch.db-wal
-          test ! -e pla_watch.db-shm
