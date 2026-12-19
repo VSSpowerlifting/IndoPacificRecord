@@ -57,6 +57,8 @@ h1, h2, h3 { break-after: avoid; }
 [data-surface=desk] main .korea-public-source-list h3{font:600 1.125rem/1.5 var(--ko-serif,var(--serif));margin:0 0 .4rem}
 .korea-public-source-list .meta{margin:.3rem 0}
 .korea-public-source-list a{overflow-wrap:anywhere}
+.korea-older-originals{list-style:none;margin:.6rem 0 1rem;padding:0;columns:20rem 2}
+.korea-older-originals li{max-width:none;break-inside:avoid;padding:.35rem 0}
 .korea-publisher-shortcuts{margin:1.2rem 0 1.8rem}
 .korea-publisher-shortcuts ul{list-style:none;padding:0;margin:.8rem 0 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem 2rem}
 .korea-publisher-shortcuts li{border-top:1px solid var(--rule);padding-top:.8rem;display:flex;flex-direction:column;gap:.35rem}

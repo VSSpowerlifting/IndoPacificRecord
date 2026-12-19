@@ -351,16 +351,16 @@ class DAPASyntheticVaultRoundTrip(unittest.TestCase):
             self.assertEqual(korea_index_markers(published),
                              korea_index_markers(baseline) + 2)
             self.assertEqual(second.count("data-korea-auto-official-link="),
-                             min(korea_index_markers(published), link_index.DESK_LINK_LIMIT))
+                             min(korea_index_markers(published), link_index.desk_limit("korea")))
             self.assertEqual(first.count("data-korea-auto-official-link="),
-                             min(korea_index_markers(baseline), link_index.DESK_LINK_LIMIT))
-            # The desk lists exactly the newest DESK_LINK_LIMIT indexed rows,
+                             min(korea_index_markers(baseline), link_index.desk_limit("korea")))
+            # The desk lists exactly the newest desk_limit indexed rows,
             # in index order. Whether the synthetic rows dated 2026-10-18 are
             # among them depends on how many real links are newer, so their
             # rendering is checked where it must always appear: the month page.
             indexed = korea_index_identities(published)
             listed = re.findall(r'data-korea-auto-official-link="([^"]+)"', second)
-            self.assertEqual(listed, indexed[:link_index.DESK_LINK_LIMIT])
+            self.assertEqual(listed, indexed[:link_index.desk_limit("korea")])
             month = (published / link_index.month_route("korea", "2026-10")).read_text(
                 encoding="utf-8")
             for article_id in ("156785998", "156785999"):
