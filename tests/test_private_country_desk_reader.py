@@ -304,6 +304,9 @@ class PrivateCountryReaderTests(unittest.TestCase):
             build([a, a])
         with self.assertRaises(ReaderHold):
             build([a], max_results=0)
+        with self.assertRaisesRegex(ReaderHold, r"display cap must be 1\.\.5000"):
+            build([a], max_results=5001)
+        self.assertEqual(build([a], max_results=5000)["truncated"], False)
         with self.assertRaises(ReaderHold):
             build([a], term="q" * 141)
 

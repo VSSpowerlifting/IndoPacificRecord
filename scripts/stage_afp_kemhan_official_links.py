@@ -9,7 +9,9 @@ import argparse
 import json
 import sys
 
-from core.crossdesk_official_metadata_candidates import IntakeHold, FAMILIES, build
+from core.crossdesk_official_metadata_candidates import (
+    FAMILIES, MAX_FAMILY_RECORDS, IntakeHold, build,
+)
 from scripts.private_country_desk_reader import ReaderHold, build as private_build
 
 
@@ -25,7 +27,7 @@ def main(argv=None):
         desk = FAMILIES[args.family]["desk"]
         report = private_build(
             [",".join((args.family, args.source_checkout, args.source_commit))],
-            country=desk, max_results=300)
+            country=desk, max_results=MAX_FAMILY_RECORDS)
         packet = build(report, args.family)
         if args.count_only:
             print(json.dumps({

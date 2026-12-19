@@ -69,8 +69,22 @@ def load_scraper_class(dotted: str):
         )
 
 
+#: Ends the stored result of a run that listed pages it could not read. The
+#: addresses follow, so the next run can tell when one is no longer requested.
+UNREAD_NOTE = "listed page(s) not read, every attempt failed: "
+
+
+def unread_pages(error_detail: Optional[str]) -> List[str]:
+    """The addresses a stored result names as listed but not read."""
+    return (error_detail or "").partition(UNREAD_NOTE)[2].split()
+
+
 class LegacyScraperAdapter(SourceAdapter):
     """Wraps one `BaseScraper` subclass."""
+
+    #: Pages this source's previous run listed but could not read. Set by
+    #: `pipeline.run` for a catch-up source; see `_unread_notes`.
+    unread_before: Tuple[str, ...] = ()
 
     def __init__(self, source, scraper_class=None) -> None:
         super().__init__(source)
@@ -276,15 +290,20 @@ class LegacyScraperAdapter(SourceAdapter):
         if not discovery.ok or not discovery.references:
             result.status = discovery.status
             result.error_detail = discovery.error_detail
+            if discovery.ok:
+                result.error_detail = "; ".join(
+                    self._unread_notes([], [])) or discovery.error_detail
             result.failed_fetches = len(self.failed_fetches)
             result.completed_at = _now()
             return result, []
 
         documents: List[ExtractedDocument] = []
         extraction_failures = 0
+        unread: List[str] = []
         for ref in discovery.references:
             capture = self.fetch(ref)
             if not capture.ok:
+                unread.append(ref.url)
                 continue
             result.fetched += 1
             extracted = self.extract(capture)
@@ -306,7 +325,9 @@ class LegacyScraperAdapter(SourceAdapter):
         unusable = [d for d in documents
                     if not d.has_usable_text and id(d) not in held_ids]
         result.text_unavailable = len(held) + len(unusable)
-        result.failed_fetches = len(self.failed_fetches)
+        # A fetch that raised is not in the scraper's own list.
+        result.failed_fetches = len(self.failed_fetches) + len(
+            set(unread) - set(self.failed_fetches))
         result.completed_at = _now()
 
         notes = []
@@ -330,6 +351,9 @@ class LegacyScraperAdapter(SourceAdapter):
                     "%d of %d parsed page(s) carried no usable text; their "
                     "titles, URLs and dates were kept"
                     % (len(unusable), len(documents)))
+            if unread or self.unread_before:
+                notes.extend(self._unread_notes(
+                    [r.url for r in discovery.references], unread))
         elif documents:
             # Every document parsed and none carried text. Nothing readable was
             # obtained, so this is a failure — but not `ok_no_publications`,
@@ -353,6 +377,28 @@ class LegacyScraperAdapter(SourceAdapter):
         if notes:
             result.error_detail = "; ".join(notes)
         return result, documents
+
+
+    def _unread_notes(self, requested: List[str], unread: List[str]) -> List[str]:
+        """Name the listed pages this run could not read, and those an earlier
+        run could not read that this one did not request again.
+
+        A page leaves the catch-up window after its maximum length, so the
+        second note is where a page that never loaded is recorded as lost. If a
+        listing page failed too, its items are unknown, not gone: they stay in
+        the first note for the next run to check.
+        """
+        missing = [url for url in self.unread_before if url not in requested]
+        if set(self.failed_fetches) - set(requested):
+            unread, missing = unread + missing, []
+        notes = []
+        if missing:
+            notes.append("%d page(s) listed earlier were never read and were "
+                         "not requested by this run: %s"
+                         % (len(missing), " ".join(missing)))
+        if unread:                       # last: `unread_pages` reads to the end
+            notes.append("%d %s%s" % (len(unread), UNREAD_NOTE, " ".join(unread)))
+        return notes
 
 
 def _brief(exc: Exception, limit: int = 200) -> str:

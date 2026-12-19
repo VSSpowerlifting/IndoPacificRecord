@@ -1182,6 +1182,11 @@ def get_last_successful_collection_date(source_slug: str):
     only widen the next window (still capped at
     `pipeline.CATCHUP_MAX_LOOKBACK_DAYS`), never narrow it. With no such
     dated article the completion date is used as before.
+
+    A run that could not read a page (`failed_fetches`) does not count, so
+    the window keeps reaching back to that page until a run reads everything
+    it lists. The cap ends that after `CATCHUP_MAX_LOOKBACK_DAYS` days. With
+    no complete run at all, the source's first successful run counts.
     """
     from datetime import date as _date
     with get_conn() as conn:
@@ -1190,13 +1195,21 @@ def get_last_successful_collection_date(source_slug: str):
             "AND name='source_run_results'"
         ).fetchone():
             return None
-        row = conn.execute(
-            "SELECT MAX(completed_at) FROM source_run_results "
-            "WHERE source_slug = ? AND completed_at IS NOT NULL "
-            "AND status IN (%s)" % ",".join("?" * len(CATCHUP_SUCCESS_STATUSES)),
-            (source_slug, *CATCHUP_SUCCESS_STATUSES),
-        ).fetchone()
-        stamp = row[0] if row else None
+        succeeded = ("source_slug = ? AND status IN (%s)"
+                     % ",".join("?" * len(CATCHUP_SUCCESS_STATUSES)))
+        params = (source_slug, *CATCHUP_SUCCESS_STATUSES)
+        counted = succeeded + " AND failed_fetches = 0"
+        stamp = conn.execute(
+            "SELECT MAX(completed_at) FROM source_run_results WHERE "
+            + counted, params).fetchone()[0]
+        if not stamp:
+            counted = succeeded + (
+                " AND id = (SELECT MIN(id) FROM source_run_results WHERE "
+                "completed_at IS NOT NULL AND " + succeeded + ")")
+            params += params
+            stamp = conn.execute(
+                "SELECT MAX(completed_at) FROM source_run_results WHERE "
+                + counted, params).fetchone()[0]
         if not stamp:
             return None
         latest = conn.execute(
@@ -1205,9 +1218,8 @@ def get_last_successful_collection_date(source_slug: str):
             "AND a.published_date GLOB "
             "'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*' "
             "AND a.scrape_run_id IN (SELECT scrape_run_id FROM "
-            "source_run_results WHERE source_slug = ? AND status IN (%s))"
-            % ",".join("?" * len(CATCHUP_SUCCESS_STATUSES)),
-            (source_slug, source_slug, *CATCHUP_SUCCESS_STATUSES),
+            "source_run_results WHERE " + counted + ")",
+            (source_slug, *params),
         ).fetchone()[0]
     completed = _date.fromisoformat(str(stamp)[:10])
     try:

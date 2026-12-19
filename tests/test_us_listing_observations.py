@@ -21,11 +21,13 @@ from unittest import mock
 
 from core import us_treasury_official_metadata as treasury_core
 from core import uscc_official_metadata as uscc_core
+from core.us_bis_authenticated_metadata import load_public_links
 from scripts import admit_us_bis_scheduled_metadata as bis_cli
 from scripts import admit_us_treasury_official_metadata as treasury_cli
 from scripts import admit_uscc_official_metadata as uscc_cli
 from scripts import attest_us_bis_scheduled_receipt as attestation
 from scripts import us_listing_observations as listings
+from tests.test_us_bis_homepage_metadata import DOTTED
 from tests.test_us_bis_homepage_receipt import packet as bis_packet
 from tests.test_us_bis_scheduled_receipt_attestation import run_metadata
 from tests.test_us_treasury_official_metadata_admission import packet as treasury_packet
@@ -421,6 +423,43 @@ class BISBacklog(Shadow):
         done = self.release(103, days)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertEqual(len(self.links("bis")), 5)
+
+    def test_two_releases_skipped_earlier_are_published_by_the_next_listing(self):
+        """Four rows were recorded while the page showed six; both later shapes work."""
+        four = self.SLUGS[2:]
+        six = four + [(slug, iso) for slug, _, iso in DOTTED]
+        new = {"us-bis-homepage-press:" + slug: iso for slug, _, iso in DOTTED}
+        for label, day in (("same day", "2026-12-19"), ("next day", "2026-12-20")):
+            with self.subTest(label):
+                self.setUp()
+                days = {101: "2026-12-19", 102: day, 103: day}
+                self.capture("bis", observation(bis_packet, days[101], "a" * 64, four), run_id=101)
+                self.assertEqual(self.release(101, days).returncode, 0)
+                before = self.links("bis")
+                self.assertEqual(len(before), 4)
+                done = self.capture("bis", observation(bis_packet, day, "b" * 64, six), run_id=102)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                done = self.release(102, days)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertIn('"new_metadata_rows": 2', done.stdout)
+                self.assertEqual(self.links("bis"), {**before, **new})
+                public = {row["source_url"] for row in load_public_links(self.db)}
+                self.assertLessEqual({"https://www.bis.gov/press-release/" + slug
+                                      for slug, _, _ in DOTTED}, public)
+                self.assertEqual(bis_cli.pending(self.checkout("bis"), self.db), [])
+                stored = self.db.read_bytes()
+                done = self.release(102, days)
+                self.assertIn('"new_metadata_rows": 0', done.stdout)
+                self.assertEqual(self.db.read_bytes(), stored)
+
+    def test_a_listing_with_a_reported_card_is_still_released(self):
+        made = self.listing("2026-10-16", 0, "a")
+        made["unusable_release_cards"] = [
+            {"listed_address": "/press-release/Example_Case", "publisher_posted_date": "2026-10-03"}]
+        self.assertEqual(self.capture("bis", made, run_id=101).returncode, 0)
+        done = self.release(101, {101: "2026-10-16"})
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(len(self.links("bis")), 4)
 
     def test_a_run_with_no_receipt_for_its_day_still_holds(self):
         self.capture("bis", self.listing("2026-10-16", 0, "a"), run_id=101)

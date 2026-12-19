@@ -1,5 +1,20 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-19 — Engineering: three collectors no longer lose items in silence
+
+- **BIS.** A release address may end in "." or contain one ("plexon-inc.").
+  A press-release card that still cannot be used is named in the receipt and
+  in the run's warnings. Other teasers are still skipped.
+- **China catch-up.** A run that could not read a listed page no longer counts
+  as complete, so the next run starts from the last complete one. The longest
+  catch-up and the request limits did not change. A page still unread when the
+  window has passed it is named once in the stored result.
+- **Kemhan and AFP links.** One source may hold 5,000 records instead of 300.
+  The signed envelope keeps its 48 KiB limit and leaves out records that are
+  already public; the public side rebuilds the packet and must match its signed
+  digest.
+- No hold, rights rule, attempt count, spend cap or page-size cap changed.
+
 ## 2026-12-19 — Engineering: pages state what the record data shows about itself
 
 - A stored run result for a source with its own collector is worded as what

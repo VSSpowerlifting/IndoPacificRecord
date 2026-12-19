@@ -42,11 +42,12 @@ import tempfile
 from pathlib import Path
 
 from core.crossdesk_official_metadata_candidates import (
-    build as build_candidates, canonical,
+    MAX_FAMILY_RECORDS, build as build_candidates, canonical,
 )
 # Generic, family-neutral Git/MAC helpers; the Kemhan constants are not used.
 from core.indonesia_kemhan_release_validator import (
     ValidatorHold, _blobs, _git, _is_ancestor, _mac, need,
+    with_public_records, without_public_records,
 )
 from core.regional_official_link_release import (
     digest, load_owner_policy, standing_link_metadata_authorization,
@@ -278,7 +279,7 @@ def candidate_packet(repo, commit):
     from scripts.private_country_desk_reader import ReaderHold, build as read_private
     try:
         report = read_private([",".join((FAMILY, str(repo), commit))],
-                              country=DESK, max_results=300)
+                              country=DESK, max_results=MAX_FAMILY_RECORDS)
     except ReaderHold:
         raise ValidatorHold("private_reader_refused_source_snapshot") from None
     return build_candidates(report, FAMILY)
@@ -383,18 +384,21 @@ def validate_source_checkout(repo, commit, *, fetch_run, validator_ref):
 # public history's scheduled runs from GitHub, and that the validator code the
 # runner used is on public main. Approval is never taken from the envelope.
 
-def sign_envelope(validated, *, key, source_run_attempt, public_frozen_tip):
+def sign_envelope(validated, *, key, source_run_attempt, public_frozen_tip,
+                  public_links=()):
     """Private runner only: compress and MAC metadata-only release evidence."""
     need(RUN.fullmatch(source_run_attempt or "") is not None, "source_run_attempt_invalid")
     need(SHA40.fullmatch(public_frozen_tip or "") is not None, "public_frozen_tip_invalid")
+    packet, receipt = without_public_records(
+        validated["packet"], validated["receipt"], public_links)
     envelope = {
         "schema": ENVELOPE_SCHEMA,
         "source_repository": PRIVATE_REPOSITORY,
         "source_ref": PRIVATE_REF,
         "source_run_attempt": source_run_attempt,
         "public_frozen_tip": public_frozen_tip,
-        "packet": validated["packet"],
-        "private_receipt": validated["receipt"],
+        "packet": packet,
+        "private_receipt": receipt,
     }
     body = gzip.compress(canonical(envelope), mtime=0)
     need(len(body) <= MAX_ENVELOPE_BYTES, "signed_envelope_too_large")
@@ -403,7 +407,7 @@ def sign_envelope(validated, *, key, source_run_attempt, public_frozen_tip):
 
 def validate_signed_envelope(body, mac_hex, *, key, public_checkout,
                              public_frozen_tip, validator_ref, public_main,
-                             fetch_run):
+                             fetch_run, public_links=()):
     """Public production: authenticate a private envelope, then re-verify."""
     need(type(body) is bytes and 0 < len(body) <= MAX_ENVELOPE_BYTES,
          "signed_envelope_size_invalid")
@@ -446,6 +450,7 @@ def validate_signed_envelope(body, mac_hex, *, key, public_checkout,
     need(_is_ancestor(public_checkout, FROZEN_PIN, public_frozen_tip),
          "public_frozen_branch_lacks_owner_pin")
     baseline = candidate_packet(public_checkout, FROZEN_PIN)
+    packet = with_public_records(packet, public_links)
     eligible = verify_cohort(packet, policy, baseline_packet=baseline)
     # Approval is recomputed from the public baseline and the pinned policy,
     # never taken from the private runner's list.

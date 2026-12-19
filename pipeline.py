@@ -206,7 +206,9 @@ def production_window(adapter, target_date: date,
     listing date lost every item listed on a day the scheduled run did not
     collect the source. No history, a lookup error, or a target date at or
     before the last success (e.g. an explicit `--date` earlier than the last
-    success) keeps the base. A past `--date` later than the last success is
+    success) keeps the base. A run with a page it could not read is not a
+    last successful collection, so that page is listed again until it is read
+    or the cap passes it. A past `--date` later than the last success is
     widened like any other run.
     """
     base = getattr(adapter, "production_lookback_days", 0)
@@ -284,6 +286,22 @@ def _stored_article_url(url: str) -> bool:
     with db.get_conn() as conn:
         return conn.execute("SELECT 1 FROM articles WHERE url = ?",
                             (url,)).fetchone() is not None
+
+
+def _unread_before(slug: str) -> tuple:
+    """Pages this source's latest working run listed but could not read, and
+    that no run has stored since. Read-only; for the stored result only."""
+    from adapters.legacy import unread_pages
+    try:
+        with db.get_conn() as conn:
+            row = conn.execute(
+                "SELECT error_detail FROM source_run_results WHERE source_slug = ? "
+                "AND status LIKE 'ok%' ORDER BY id DESC LIMIT 1", (slug,)).fetchone()
+        return tuple(url for url in unread_pages(row[0] if row else None)
+                     if not _stored_article_url(url))
+    except Exception as exc:
+        logger.warning("%s: earlier unread pages unknown (%s)", slug, exc)
+        return ()
 
 
 def _store_atomic_batches(kw_passed: list, kw_rejected: list, run_id,
@@ -1197,6 +1215,8 @@ def run(
                 catchup_slugs.add(slug)
                 catchup_base_start[slug] = (target_date - timedelta(
                     days=base_lookback)).isoformat()
+            if getattr(adapter, "production_catchup", False) is True:
+                adapter.unread_before = _unread_before(slug)
             result, documents = adapter.collect(window)
         except Exception as exc:
             # An adapter that crashes must not take the run down with it: the
