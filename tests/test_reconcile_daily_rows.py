@@ -1,0 +1,184 @@
+"""
+A Daily that another writer overtakes keeps everything it admitted and tried.
+
+The Daily commits pla_watch.db after a long run. When a link writer commits in
+the meantime, git hands both databases to `scripts/reconcile_db.py`. Synthetic
+rows in copies of a migrated database: no network, no model, no real text.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import shutil
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from tests.test_reconcile import add_article, add_run, build_legacy_db, digest, migrate, rdb
+
+SHA, GIT = "a" * 64, "b" * 40
+
+
+def run(path, sql, *args):
+    """One statement, left in the file itself: the cases copy files, not logs."""
+    with contextlib.closing(sqlite3.connect(str(path))) as con:
+        rows = con.execute(sql, args).fetchall()
+        con.commit()
+        con.execute("PRAGMA journal_mode=DELETE")
+        return rows
+
+
+def insert(path, table, **row):
+    run(path, "INSERT INTO %s (%s) VALUES (%s)" % (
+        table, ",".join(row), ",".join("?" * len(row))), *row.values())
+
+
+def mindef(slug, **over):
+    return dict(dict(
+        source_identity=slug, publisher_posted_date="2026-12-17",
+        canonical_official_url="https://www.mindef.gov.sg/news-and-events/latest-releases/%s/" % slug,
+        source_git_commit=GIT, metadata_version_sha256=SHA, content_sha256=SHA,
+        capture_sha256=SHA, title_sha256=SHA, first_seen_run="1-1", official_issuer="sg_mindef",
+        public_scope="official_link_only", admitted_at_utc="2026-12-18T00:00:00Z"), **over)
+
+
+def machine(slug):
+    return dict(source_family="sg_mindef_releases", source_identity=slug,
+                metadata_version_sha256=SHA, content_sha256=SHA, capture_sha256=SHA,
+                source_git_commit=GIT, source_run="1-1", summary="MINDEF said a synthetic thing.",
+                categories_json="[]", model_flagged=0, model_id="m", prompt_version="v",
+                quality_sha256=SHA, policy_sha256=SHA)
+
+
+def afp(number, seen="1-1"):
+    return dict(source_family="ph_afp_articles", source_identity="afp:%d" % number,
+                desk="philippines", publisher_posted_date="2026-12-18",
+                canonical_official_url="https://www.afp.mil.ph/news/synthetic-%d" % number,
+                official_issuer="ph_afp", official_publisher="ph_afp", source_git_commit=GIT,
+                metadata_version_sha256=SHA, first_seen_run=seen,
+                release_scope="official_link_only", release_proof_sha256=SHA,
+                released_at_utc="2026-12-18T00:00:00Z")
+
+
+def korea(article_id, attempts=0, state="pending"):
+    return dict(source_identity="korea-policy:156790001", article_id=article_id,
+                canonical_official_url="https://www.korea.kr/briefing/pressReleaseView.do?newsId=156790001",
+                publisher_posted_date="2026-12-17", original_text_sha256=SHA,
+                document_heading_sha256=SHA, release_decision_sha256=SHA, policy_sha256=SHA,
+                bridge_version="1", state="admitted", processing_state=state,
+                processing_attempts=attempts, first_seen_at_utc="x", updated_at_utc="x")
+
+
+class OvertakenDaily(unittest.TestCase):
+    """`origin` is the other writer's commit; `local` is the Daily's."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base, self.origin, self.local, self.out = (
+            Path(tmp.name) / n for n in ("base.db", "origin.db", "local.db", "out.db"))
+        build_legacy_db(self.base)
+        migrate(self.base)
+        run(self.base, "SELECT 1")
+
+    def fork(self):
+        shutil.copyfile(self.base, self.origin)
+        shutil.copyfile(self.base, self.local)
+
+    def merge(self):
+        before = [digest(p) for p in (self.base, self.origin, self.local)]
+        con, report = rdb.reconcile(*map(str, (self.base, self.origin, self.local, self.out)))
+        problems = rdb.gates(con, *map(str, (self.origin, self.local, self.out)))
+        con.close()
+        self.assertEqual(problems, [])
+        self.assertEqual(before, [digest(p) for p in (self.base, self.origin, self.local)])
+        return report
+
+    def test_a_link_and_its_paid_explanation_survive_another_writers_commit(self):
+        self.fork()
+        insert(self.origin, "regional_official_source_links", **afp(9001))
+        insert(self.local, "singapore_mindef_source_records", **mindef("17dec26-nr"))
+        insert(self.local, "daily_machine_records", **machine("17dec26-nr"))
+        self.merge()
+        self.assertEqual(run(self.out, "SELECT source_identity FROM daily_machine_records"),
+                         [("17dec26-nr",)])
+        self.assertEqual(run(self.out, "SELECT source_identity FROM singapore_mindef_source_records"),
+                         [("17dec26-nr",)])
+        self.assertEqual(run(self.out, "SELECT source_identity FROM regional_official_source_links"),
+                         [("afp:9001",)])
+
+    def test_merging_the_result_again_changes_nothing(self):
+        self.fork()
+        insert(self.origin, "regional_official_source_links", **afp(9001))
+        insert(self.local, "singapore_mindef_source_records", **mindef("17dec26-nr"))
+        self.merge()
+        shutil.copyfile(self.out, self.origin)
+        self.out.unlink()
+        self.assertEqual(self.merge()["keyed_rows_merged"], {})
+
+    def test_a_withdrawal_on_either_side_is_kept(self):
+        insert(self.base, "singapore_mindef_source_records", **mindef("16dec26-nr"))
+        insert(self.base, "singapore_mindef_source_records", **mindef("17dec26-nr"))
+        self.fork()
+        run(self.local, "UPDATE singapore_mindef_source_records SET public_scope='held' "
+                        "WHERE source_identity='16dec26-nr'")
+        run(self.origin, "UPDATE singapore_mindef_source_records SET public_scope='held' "
+                         "WHERE source_identity='17dec26-nr'")
+        self.merge()
+        self.assertEqual(run(self.out, "SELECT DISTINCT public_scope FROM "
+                                       "singapore_mindef_source_records"), [("held",)])
+
+    def test_an_explanation_one_side_holds_stays_held(self):
+        for slug in ("16dec26-nr", "17dec26-nr"):
+            insert(self.base, "singapore_mindef_source_records", **mindef(slug))
+            insert(self.base, "daily_machine_records", **machine(slug))
+        self.fork()
+        for path, slug in ((self.local, "16dec26-nr"), (self.origin, "17dec26-nr")):
+            run(path, "UPDATE daily_machine_records SET publication_state='held' "
+                      "WHERE source_identity=?", slug)
+        self.merge()
+        self.assertEqual(run(self.out, "SELECT source_identity, publication_state FROM "
+                                       "daily_machine_records ORDER BY 1"),
+                         [("16dec26-nr", "held"), ("17dec26-nr", "held")])
+
+    def test_a_row_changed_differently_on_both_sides_stops_the_merge(self):
+        insert(self.base, "regional_official_source_links", **afp(9001))
+        self.fork()
+        for path, seen in ((self.origin, "2-1"), (self.local, "3-1")):
+            run(path, "UPDATE regional_official_source_links SET first_seen_run=?", seen)
+        with self.assertRaisesRegex(ValueError, "changed_on_both_sides"):
+            self.merge()
+
+    def test_korea_attempts_follow_the_article_to_its_published_id(self):
+        self.fork()
+        add_run(self.origin, 60)
+        add_article(self.origin, 7000, 60, "other-writer")
+        add_run(self.local, 61)
+        add_article(self.local, 7000, 61, "korea")
+        insert(self.local, "korea_corpus_admissions", **korea(7000, 2, "retryable"))
+        self.merge()
+        self.assertEqual(run(self.out, "SELECT a.url, k.processing_attempts FROM "
+                                       "korea_corpus_admissions k JOIN articles a ON a.id=k.article_id"),
+                         [("http://www.81.cn/x/korea.html", 2)])
+        self.assertEqual(run(self.out, "SELECT COUNT(*) FROM articles WHERE id=7000 "
+                                       "AND url LIKE '%other-writer%'"), [(1,)])
+
+    def test_attempt_counts_are_never_reset_by_a_merge(self):
+        add_run(self.base, 60)
+        for n, tag in ((7000, "tried"), (7001, "both")):
+            add_article(self.base, n, 60, tag)
+        self.fork()
+        insert(self.origin, "regional_official_source_links", **afp(9001))
+        run(self.local, "UPDATE articles SET processing_state='retriable', processing_attempts=2, "
+                        "title_translation_attempts=3, title_translation_attempt_source=?", SHA)
+        # Another side that also worked on an article keeps its own count.
+        run(self.origin, "UPDATE articles SET processing_attempts=4 WHERE id=7001")
+        self.merge()
+        self.assertEqual(run(self.out, "SELECT processing_attempts, title_translation_attempts "
+                                       "FROM articles WHERE id IN (7000,7001) ORDER BY id"),
+                         [(2, 3), (4, 3)])
+
+
+if __name__ == "__main__":
+    unittest.main()

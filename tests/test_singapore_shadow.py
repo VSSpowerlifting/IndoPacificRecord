@@ -347,7 +347,8 @@ class ShadowRunCase(unittest.TestCase):
     def go(self, session=None, run_id="test-1", target=date(2026, 8, 31),
            lookback=365, cap=40):
         return runner.run(self.state, target, lookback, cap, run_id, "testsha",
-                          adapter=adapter(session or FakeSession(), cap=cap))
+                          adapter=adapter(session or FakeSession(), cap=cap),
+                          custody_start=date.min)   # fixtures predate custody
 
 
 class TestShadowRun(ShadowRunCase):
@@ -386,7 +387,7 @@ class TestShadowRun(ShadowRunCase):
         other = Path(tempfile.mkdtemp(prefix="sg-shadow-b-"))
         self.addCleanup(shutil.rmtree, other, True)
         runner.run(other / "state", date(2026, 8, 31), 365, 40, "b", "testsha",
-                   adapter=adapter(FakeSession(), cap=40))
+                   adapter=adapter(FakeSession(), cap=40), custody_start=date.min)
         def rows(p):
             con = sqlite3.connect(str(p))
             r = con.execute("SELECT url, content_sha256, published_date, "
@@ -448,7 +449,7 @@ class TestShadowRun(ShadowRunCase):
         other = Path(tempfile.mkdtemp(prefix="sg-cap-"))
         self.addCleanup(shutil.rmtree, other, True)
         b = runner.run(other / "s", date(2026, 8, 31), 365, 3, "b", "sha",
-                       adapter=adapter(FakeSession(), cap=3))
+                       adapter=adapter(FakeSession(), cap=3), custody_start=date.min)
         self.assertEqual(a["content_hashes"], b["content_hashes"])
 
 
@@ -535,7 +536,7 @@ class TestPartialFailuresNeverQualifyAsHealthy(unittest.TestCase):
     def go(self, session, run_id):
         return runner.run(
             self.state, date(2026, 8, 31), 365, 40, run_id, "offline",
-            adapter=adapter(session))
+            adapter=adapter(session), custody_start=date.min)
 
     def test_new_records_do_not_hide_one_unparseable_source(self):
         bad_url = self.bad_url

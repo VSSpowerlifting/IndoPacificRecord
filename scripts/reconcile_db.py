@@ -91,6 +91,18 @@ ANALYSIS_COLS = [
 ]
 
 
+# What has been tried on an article, and the receipt of a paid headline. Losing
+# them on a merge would repeat the same model calls.
+PROCESSING_COLS = ("processing_state", "processing_reason", "processing_attempts",
+                   "processing_last_failed_at", "prompt_version")
+TITLE_ATTEMPT_COLS = ("title_translation_attempts", "title_translation_attempt_source",
+                      "title_translation_state", "title_translation_claim",
+                      "title_translation_claimed_at")
+TITLE_RECEIPT_COLS = ("title_translation_source_sha256", "title_translation_value_sha256",
+                      "title_translation_model", "title_translation_prompt",
+                      "title_translated_at")
+
+
 def _git(*args) -> bytes:
     return subprocess.run(
         ["git", *args], check=True, capture_output=True
@@ -453,6 +465,122 @@ def merge_japan_official_links(con):
         raise ValueError("japan_released_metadata_removed")
 
 
+#: Tables the published side does not already bring and no rule above covers:
+#: (table, key). Parents first, so a machine record finds the link it rests on.
+KEYED_TABLES = (
+    ("uscc_official_source_records", ("source_identity",)),
+    ("uscc_official_observations", ("observed_on_utc",)),
+    ("treasury_official_source_records", ("source_identity",)),
+    ("treasury_official_observations", ("observed_on_utc",)),
+    ("bis_authenticated_official_source_records", ("source_identity",)),
+    ("bis_authenticated_official_observations", ("observed_on_utc",)),
+    ("singapore_mindef_source_records", ("source_identity",)),
+    ("japan_jcg_source_records", ("source_identity",)),
+    ("uscc_press_source_records", ("source_identity",)),
+    ("korea_official_source_records", ("source_identity",)),
+    ("regional_official_source_links", ("source_family", "source_identity")),
+    ("korea_corpus_admissions", ("source_identity",)),
+    ("vietnam_article_provenance", ("source_identity",)),
+    ("mindef_private_record_bindings", ("article_id",)),
+)
+#: Merged by their own stricter rules above.
+OWN_RULE_FAMILIES = ("vn_vpcp_official_documents_vi", "jp_mod_news_ja")
+
+
+def merge_attempts(con):
+    """Carry local attempts and headline receipts onto shared articles.
+
+    Only where the published side still holds what both started from: counts
+    never go down, and an article the other side also worked on keeps its own.
+    A headline receipt follows its headline; without the headline it is void.
+    """
+    local_cols = set(_attached_columns(con, "loc", "articles"))
+    base_cols = set(_attached_columns(con, "bse", "articles"))
+    shared = local_cols & base_cols & set(columns(con, "articles"))
+    carried = 0
+    for names in (PROCESSING_COLS, TITLE_ATTEMPT_COLS, TITLE_RECEIPT_COLS):
+        group = [c for c in names if c in shared]
+        if not group:
+            continue
+
+        def differs(a, b):
+            return "(" + " OR ".join(f"{a}.{c} IS NOT {b}.{c}" for c in group) + ")"
+        receipt = " AND l.title_english IS m.title_english" if names is TITLE_RECEIPT_COLS else ""
+        for row in con.execute(
+                f"SELECT m.id, {','.join('l.' + c for c in group)} FROM main.articles m "
+                "JOIN loc.articles l ON l.url=m.url JOIN bse.articles b ON b.url=m.url "
+                f"WHERE {differs('l', 'b')} AND NOT {differs('m', 'b')}{receipt}").fetchall():
+            con.execute(f"UPDATE main.articles SET {','.join(c + '=?' for c in group)} WHERE id=?",
+                        [*tuple(row)[1:], row[0]])
+            carried += 1
+    return carried
+
+
+def merge_keyed_tables(con):
+    """Carry what the local side added or changed in KEYED_TABLES.
+
+    The output starts as the published database. Until 19 December 2026 the
+    rows a Daily had admitted here were dropped, or stopped the merge outright
+    when a machine record lost its link, whenever another writer committed
+    while that Daily ran. A row both sides changed differently is a conflict.
+    Article ids are the published side's, found through the article URL.
+    """
+    published = dict(con.execute("SELECT url, id FROM main.articles"))
+    merged = {}
+    for table, keys in KEYED_TABLES:
+        if not (_has_table(con, "main", table) and _has_table(con, "loc", table)):
+            continue
+        local_cols = _attached_columns(con, "loc", table)
+        cols = [c for c in columns(con, table) if c in local_cols]
+        if _has_table(con, "bse", table):
+            base_cols = _attached_columns(con, "bse", table)
+        else:
+            base_cols = []
+
+        def rows(schema, names):
+            ids = {}
+            if "article_id" in names and schema != "main":
+                ids = {i: published.get(url) for i, url in con.execute(
+                    f"SELECT id, url FROM {schema}.articles")}
+            found = {}
+            for r in con.execute(f"SELECT {','.join(names)} FROM {schema}.{table}"):
+                row = dict(zip(names, r))
+                if row.get("source_family") in OWN_RULE_FAMILIES and "article_id" not in row:
+                    continue
+                if schema != "main" and row.get("article_id") is not None:
+                    row["article_id"] = ids.get(row["article_id"])
+                    if row["article_id"] is None:
+                        raise ValueError(f"{table}_article_unresolved")
+                found[tuple(row[k] for k in keys)] = row
+            return found
+
+        base = rows("bse", [c for c in cols if c in base_cols]) if base_cols else {}
+        local, origin = rows("loc", cols), rows("main", cols)
+        where = " AND ".join(f"{k}=?" for k in keys)
+        for key in list(base) + [k for k in local if k not in base]:
+            before, after, remote = base.get(key), local.get(key), origin.get(key)
+
+            def same(a, b):
+                if a is None or b is None:
+                    return a is b
+                return all(a[c] == b[c] for c in a.keys() & b.keys())
+
+            if same(before, after) or same(after, remote):
+                continue
+            if not same(before, remote):
+                raise ValueError(f"{table}_changed_on_both_sides")
+            if after is None:
+                con.execute(f"DELETE FROM main.{table} WHERE {where}", key)
+            elif remote is None:
+                con.execute(f"INSERT INTO main.{table} ({','.join(cols)}) "
+                            f"VALUES ({','.join('?' * len(cols))})", [after[c] for c in cols])
+            else:
+                con.execute(f"UPDATE main.{table} SET {','.join(c + '=?' for c in cols)} "
+                            f"WHERE {where}", [after[c] for c in cols] + list(key))
+            merged[table] = merged.get(table, 0) + 1
+    return merged
+
+
 def normalize_schema(out_path):
     """
     Bring the output copy to the current schema BEFORE any row is merged.
@@ -714,6 +842,7 @@ def reconcile(base_path, origin_path, local_path, out_path):
     report["analysis_backfilled"] = len(pending_shared)
     from storage.title_translation import reconcile_titles
     reconcile_titles(con)
+    report["attempts_carried"] = merge_attempts(con)
 
     # ── 5. categories for newly-analyzed shared rows ──────────────────────
     ac_shared = 0
@@ -860,6 +989,7 @@ def reconcile(base_path, origin_path, local_path, out_path):
 
     merge_government_document_metadata(con)
     merge_japan_official_links(con)
+    report["keyed_rows_merged"] = merge_keyed_tables(con)
 
     # Shared machine explanations use stable source identities, never numeric
     # article IDs. Preserve local admissions across Daily's normal main rebase.
@@ -873,9 +1003,19 @@ def reconcile(base_path, origin_path, local_path, out_path):
             existing = con.execute("SELECT * FROM daily_machine_records WHERE source_family=? AND source_identity=?",
                                    (row["source_family"], row["source_identity"])).fetchone()
             if existing is not None:
-                if tuple(existing) != tuple(row):
+                if tuple(existing) == tuple(row):
+                    continue
+                before = con.execute(
+                    "SELECT * FROM bse.daily_machine_records WHERE source_family=? AND source_identity=?",
+                    (row["source_family"], row["source_identity"])).fetchone() if _has_table(
+                        con, "bse", "daily_machine_records") else None
+                if before is not None and tuple(before) == tuple(row):
+                    continue    # only the published side changed it
+                if before is None or tuple(before) != tuple(existing):
                     raise ValueError("daily_machine_record_version_conflict")
-                continue
+                # Only this side changed it, as when a Daily holds one.
+                con.execute("DELETE FROM daily_machine_records WHERE source_family=? AND source_identity=?",
+                            (row["source_family"], row["source_identity"]))
             from core.daily_sources import source_for
             source = source_for(row["source_family"])
             if source is not None and source.parent:
