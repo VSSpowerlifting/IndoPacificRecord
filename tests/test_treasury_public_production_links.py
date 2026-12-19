@@ -24,7 +24,6 @@ class TreasuryPublicContracts(unittest.TestCase):
         self.assertIn("shadow/us-treasury-press",daily)
         self.assertIn("IPR_US_TREASURY_SOURCE_CHECKOUT: ${{ runner.temp }}/treasury-preserved-metadata",daily)
         self.assertIn("git add pla_watch.db output/",daily)
-        self.assertNotIn("deploy_output_only",daily)
 
 if __name__=="__main__":
     unittest.main()

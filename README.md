@@ -204,9 +204,9 @@ The file at `.github/workflows/daily_update.yml` schedules five windows
 between 12:23 and 14:23 UTC and lets a scheduling guard admit **one** of them
 per New York day; the other four exit immediately. The one that runs collects,
 regenerates the site, commits `pla_watch.db` and `output/` to `main`, and
-deploys `output/` to `gh-pages` via `peaceiris/actions-gh-pages` with
-`cname: indopacificrecord.org`. The action writes `.nojekyll` at the root of
-`gh-pages`; it is not tracked under `output/`.
+publishes to `gh-pages` (`indopacificrecord.org`) with
+`scripts/publish_site.py`. `publish_site.yml` runs the same script after every
+other workflow that changes published rows, and every three hours.
 
 Because the four skipped runs also report success, **a green check is not
 evidence that the pipeline executed.** To tell the two apart, open the run and

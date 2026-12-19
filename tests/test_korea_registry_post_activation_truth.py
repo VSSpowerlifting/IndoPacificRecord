@@ -32,7 +32,7 @@ class KoreaRegistryTruth(unittest.TestCase):
             # config. Private source requests must run from neutral scratch so
             # only the vault-scoped read token can reach the archive remote.
             private_ops = flow.count('git -C "$RUNNER_TEMP" -c "http.https://github.com/.extraheader=')
-            self.assertEqual(private_ops, 2 if "verified_official" in name else 4)
+            self.assertEqual(private_ops, 2)
             self.assertNotIn('git -c "http.https://github.com/.extraheader=', flow)
 
     def test_mnd_content_and_dapa_limits_stated_without_full_desk_promotion(self):
@@ -72,13 +72,13 @@ class KoreaRegistryTruth(unittest.TestCase):
         self.assertIn("photographs", public)
         self.assertIn("human", public.lower()) if "human" in public.lower() else self.assertIn("editor", public.lower())
 
-    def test_korea_page_rebuild_trigger_is_bounded_to_existing_writer(self):
+    def test_korea_link_writer_stays_scoped_and_leaves_pages_to_the_publisher(self):
         flow = (ROOT / ".github/workflows/korea_verified_official_link_production.yml"
                 ).read_text(encoding="utf-8")
-        self.assertIn("- desks/registry.json", flow)
+        # A renderer or registry change is published by publish_site.yml.
+        self.assertNotIn("\n  push:", flow)
+        self.assertNotIn("gh-pages", flow)
         self.assertIn("git add -- pla_watch.db output/korea.html", flow)
-        self.assertIn("cp ../output/korea.html korea.html", flow)
-        self.assertIn("cmp ../output/korea.html korea.html", flow)
         self.assertIn("group: korea-verified-official-link-production", flow)
         self.assertIn("cancel-in-progress: false", flow)
         self.assertNotIn("korea_dapa_single_article_canary.yml", flow)
