@@ -17,7 +17,10 @@ from the exact BIS homepage shadow workflow on main. No PR, manual dispatch,
 push or time-based reconciliation can trigger production. The job independently
 fetches run JSON from authenticated GitHub REST and pins the shadow branch
 head, then verifies the run, attempt, Git receipt, digest, issuer and URLs
-before touching SQLite. A genuine event does not itself prove an independently
+before touching SQLite. It also admits earlier preserved receipts whose links
+are not yet in the database, which happens when their own release was superseded
+while waiting. Each is attested against its own run, and one that fails is held
+without blocking the rest. A genuine event does not itself prove an independently
 rehashable publisher HTML original.
 
 ## Database, output and publishing gates
