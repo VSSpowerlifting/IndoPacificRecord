@@ -96,8 +96,10 @@ A refusal (HTTP 403) turns the run red whatever the release date.
 * One source family. Broad Singapore defence activity is not covered.
 * Institutional output (scholarships, awards, parliamentary replies) is a large
   share of the volume; this is not an operational record.
-* No historical backfill. The initial window is bounded and recent; collecting
-  the 2013–2026 archive is a separate future decision.
+* No historical backfill. Custody answers for releases dated 30 October 2026
+  onward, the day after the public corpus closes; closing a gap inside that
+  range is recovery, not backfill. Collecting the 2013–2026 archive is a
+  separate future decision.
 * No translation, classification, significance scoring, or editorial analysis.
   The shadow phase proves retrieval, identity, preservation and reliability
   first.
