@@ -1,5 +1,14 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-19 — Engineering: the Japan desk lists its Coast Guard links
+
+- The Japan desk lists its newest 10 Coast Guard links that have no machine
+  explanation, and links the archive view that lists every Japan official link.
+- **Why.** It listed five, did not say so and linked nothing further. Three new
+  links on 19 December pushed three older ones off the desk. They kept their
+  Record pages and archive entries. The release guard still forbids the
+  unfiltered Japan archive link. Pinned by `tests/test_regional_live_site_wiring.py`.
+
 ## 2026-12-19 — Engineering: one edited Korea ministry release costs only itself
 
 - An edit to a stored Korea ministry release no longer discards the batch. The

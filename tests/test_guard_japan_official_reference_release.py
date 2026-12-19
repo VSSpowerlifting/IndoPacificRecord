@@ -407,10 +407,12 @@ class JapanMetadataSectionReconciliationTests(unittest.TestCase):
                             self.errors(metadata_section([jcg(9703), jcg(9703)]))))
         self.assertTrue(any("renderer order" in e for e in
                             self.errors(metadata_section([jcg(9701), jcg(9703)]))))
-        add_parents(self.db, ["jcg-en:9711", "jcg-en:9712", "jcg-en:9713"], day="2026-12-10")
-        six = [jcg(n) for n in (9713, 9712, 9711, 9703, 9702, 9701)]
-        self.assertTrue(any("at most 5" in e for e in self.errors(metadata_section(six))))
-        self.assertEqual(self.errors(metadata_section(six[:5])), [])
+        newer = range(9711, 9719)
+        add_parents(self.db, ["jcg-en:%d" % n for n in newer], day="2026-12-10")
+        many = [jcg(n) for n in (*reversed(newer), 9703, 9702, 9701)]
+        self.assertEqual(len(many), 11)
+        self.assertTrue(any("at most 10" in e for e in self.errors(metadata_section(many))))
+        self.assertEqual(self.errors(metadata_section(many[:10])), [])
 
     def test_extra_official_link_and_loose_link_block(self):
         section = metadata_section([jcg(9703)])

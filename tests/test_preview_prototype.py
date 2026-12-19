@@ -380,8 +380,8 @@ class PreviewCase(unittest.TestCase):
             data = gp.load_corpus(TRACKED_DB)
         counts = {item["code"]: item["count"] for item in data["state_counts"]}
         live_count = sum(r["state"] == state for r in data["corpus"])
-        if state.startswith("english_") and not live_count:
-            # A Korean English state is listed only while a record is in it.
+        if state not in gp.STATE_ORDER[:4] and not live_count:
+            # Only the four general states are listed while empty.
             self.assertNotIn(state, counts)
             return False
         self.assertEqual(counts[state], live_count)
@@ -1824,7 +1824,8 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
             row["in_trails"] = trails.get(row["url"], [])
         focused = gp.build_focus(data["corpus"])["rows"]
         # Each is the first row that desk's own page lists, which is the desk's
-        # first row of the discovery focus (Vietnam lists its QA-published rows).
+        # first row of the discovery focus (Vietnam lists its QA-published rows),
+        # unless the desk holds a record dated later than that selected one.
         from core.viewmodel import PublicView
         held = [d for d in PublicView(TRACKED_DB).desk_directory() if d.record_count]
         vietnam = gp.vietnam_published_rows(data["corpus"])
@@ -1833,8 +1834,11 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
             if desk.slug == "vietnam" and vietnam:
                 expected[desk.route] = vietnam[0]["id"]
             else:
-                expected[desk.route] = next(r["id"] for r in focused
-                                            if r.get("desk_id") == desk.slug)
+                selected, newest = (next(r for r in rows if r.get("desk_id") == desk.slug)
+                                    for rows in (focused, data["corpus"]))
+                expected[desk.route] = (
+                    newest if newest["published_date"] > selected["published_date"]
+                    else selected)["id"]
         self.assertIn("china.html", cards)
         self.assertEqual({route: rid for route, (rid, _card) in cards.items()},
                          {route: expected[route] for route in cards})
@@ -4875,9 +4879,9 @@ class TestAuthoredProseStaysGuarded(PreviewCase):
                 self.assertIn(label, coverage)
         corpus = self.authored("corpus.html")
         listed = {s["code"] for s in self.corpus["state_counts"]}
-        # Only the Korean English states may go unlisted, and only while empty.
-        self.assertEqual({s["code"] for s in gp.PROCESSING_STATES
-                          if not s["code"].startswith("english_")} - listed, set())
+        # Only the four general states are listed while empty.
+        self.assertEqual(set(gp.STATE_ORDER[:4]) - listed, set())
+        self.assertEqual({r["state"] for r in self.corpus["corpus"]} - listed, set())
         for state in gp.PROCESSING_STATES:
             if state["code"] not in listed:
                 continue
@@ -6033,8 +6037,13 @@ class TestSnapshotScopedCitations(PreviewCase):
                 self.assertIn(expected, notes[state])
                 if not self.state_has_records_or_exact_zero(state):
                     continue
-                html = self.record(self.first_in_state(state))
-                self.assertIn(markupsafe.escape(notes[state]), html)
+                first = self.first_in_state(state)
+                html = self.record(first)
+                # An article published in English carries its own wording.
+                rec = next(r for r in self.corpus if r["id"] == first)
+                self.assertIn(markupsafe.escape(gp.processing_note(rec, notes)), html)
+                if state != "analyzed":
+                    self.assertIn(markupsafe.escape(notes[state]), html)
                 # and no other state's note
                 for other, text in notes.items():
                     if other != state:

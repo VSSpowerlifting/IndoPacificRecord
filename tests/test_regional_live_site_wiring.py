@@ -246,6 +246,27 @@ class RegionalLiveSiteWiring(unittest.TestCase):
                          ["900", "901", "902"])
         self.assertIn("Browse all 3 published Vietnam records", few)
 
+    def test_japan_desk_says_when_coast_guard_links_continue_in_the_archive(self):
+        """On 19 Dec 2026 three new Coast Guard links pushed three older ones
+        off a list of five that neither said so nor linked the rest."""
+        import re
+        rows = [{"source_identity": "jcg-en:%d" % (9800 - n), "published_date": "2026-12-01",
+                 "source_label": "JCG", "record_path": "record/source-%d.html" % n,
+                 "metadata_label": "Source metadata %d" % n,
+                 "url": "https://www.kaiho.mlit.go.jp/e/topics_archive/article%d.html" % (9800 - n)}
+                for n in range(23)]
+        for count, shown in ((8, 8), (10, 10), (23, 10)):
+            with self.subTest(count):
+                html = html_for("japan", [], daily_metadata_records=rows[:count])
+                self.assertEqual(re.findall(r'data-metadata-source="([^"]+)"', html),
+                                 [r["source_identity"] for r in rows[:shown]])
+                self.assertEqual(html.count(
+                    '<a href="archive.html?desk=japan&amp;scope=published'
+                    '&amp;record_type=official_link">Browse all %d Japan '
+                    'official links in the archive</a>' % count), 1)
+                self.assertEqual("Showing the latest 10 of 23." in html, count == 23)
+                self.assertNotIn('href="archive.html?desk=japan"', html)
+
 
 if __name__ == "__main__":
     unittest.main()
