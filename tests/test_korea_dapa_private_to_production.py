@@ -13,6 +13,7 @@ from core import korea_dapa_private_to_production as b
 from migrations.versions import (
     m0008_korea_official_source_metadata as old,
     m0011_korea_dapa_metadata_source_separation as newer,
+    m0027_korea_official_link_original_format as fmt,
 )
 
 KEY = "fictional-test-key-only-" + "x" * 40
@@ -229,6 +230,7 @@ class DAPABridgeContracts(unittest.TestCase):
             conn.execute("INSERT INTO korea_official_source_records VALUES (" +
                          ",".join("?" for _ in mnd) + ")", mnd)
             newer.up(conn)
+            fmt.up(conn)
             first = b.admit(conn, self.packet, self.mac, KEY,
                             as_of_utc="2026-10-18T12:00:00Z")
             second = b.admit(conn, self.packet, self.mac, KEY,
@@ -237,7 +239,8 @@ class DAPABridgeContracts(unittest.TestCase):
             self.assertEqual(second["new_official_links_admitted"], 0)
             self.assertEqual(
                 conn.execute("SELECT * FROM korea_official_source_records "
-                             "WHERE official_issuer='kr_mnd'").fetchone(), mnd)
+                             "WHERE official_issuer='kr_mnd'").fetchone(),
+                (*mnd, "hwpx", None))
             row = conn.execute(
                 "SELECT source_identity,official_issuer,public_scope "
                 "FROM korea_official_source_records WHERE official_issuer='kr_dapa'"

@@ -754,49 +754,94 @@ class PublicAttribution(unittest.TestCase):
         self.assertEqual(hwpx, pdf[:start] + self.HWPX_SENTENCE + pdf[end:])
 
 
-class OfficialLinkReceipt(unittest.TestCase):
-    """PDF-only rows: exception holds stay exception holds in the receipt."""
+def pdf_links_packet(ids, pdf_ids):
+    """A verified packet whose `pdf_ids` rows are MND PDF-only releases."""
+    from tests import test_korea_official_metadata_auto_admission as links
+    packet = links.packet(ids)
+    for record in packet["records"]:
+        ident = record["source_identity"]
+        if ident.partition(":")[2] not in pdf_ids:
+            continue
+        pdf_sha = record.pop("original_hwpx_sha256")
+        record.update(original_document_format="pdf", original_pdf_sha256=pdf_sha,
+                      pdf_text_rule=KOREAN_PDF_TEXT_RULE)
+        record["candidate_version_sha256"] = hashlib.sha256(
+            metadata_admission.canon({
+                "source_identity": ident,
+                "source_url": metadata_admission.PREFIX + ident[13:],
+                "published_date": record["publisher_posted_date"],
+                "original_text_sha256": record["original_text_sha256"],
+                "publisher_html_sha256": record["publisher_html_sha256"],
+                "original_document_format": "pdf",
+                "original_pdf_sha256": pdf_sha,
+                "pdf_text_rule": KOREAN_PDF_TEXT_RULE,
+            })).hexdigest()
+    return packet
 
-    def test_pdf_rows_with_and_without_exceptions_are_counted_apart(self):
-        from tests import test_korea_official_metadata_auto_admission as links
-        from migrations.versions import m0008_korea_official_source_metadata as schema
-        packet = links.packet(["156785161", "156799901", "156799902",
-                               "156799903", "156799904", "156799905"])
-        for record in packet["records"]:
-            ident = record["source_identity"]
-            if ident in ("korea-policy:156785161", "korea-policy:156799905"):
-                pdf_sha = record.pop("original_hwpx_sha256")
-                record.update(original_document_format="pdf",
-                              original_pdf_sha256=pdf_sha,
-                              pdf_text_rule=KOREAN_PDF_TEXT_RULE)
-                record["candidate_version_sha256"] = hashlib.sha256(
-                    metadata_admission.canon({
-                        "source_identity": ident,
-                        "source_url": metadata_admission.PREFIX + ident[13:],
-                        "published_date": record["publisher_posted_date"],
-                        "original_text_sha256": record["original_text_sha256"],
-                        "publisher_html_sha256": record["publisher_html_sha256"],
-                        "original_document_format": "pdf",
-                        "original_pdf_sha256": pdf_sha,
-                        "pdf_text_rule": KOREAN_PDF_TEXT_RULE,
-                    })).hexdigest()
-        with tempfile.TemporaryDirectory() as folder:
-            db = sqlite3.connect(Path(folder) / "scratch.sqlite")
-            try:
-                schema.up(db)
-                result = metadata_admission.admit(
-                    db, packet, metadata_admission.read_policy(),
-                    as_of_utc="2026-10-15T20:00:00Z")
-            finally:
-                db.close()
-        # 156785161 is the documented exception hold, here as a PDF-only row.
-        self.assertEqual(result["new_official_links_admitted"], 4)
+
+class PdfOnlyOfficialLinks(unittest.TestCase):
+    """An official link does not depend on the original's file format."""
+
+    IDS = ["156785161", "156799901", "156799902", "156799903", "156799904",
+           "156799905"]
+
+    def setUp(self):
+        from tests.test_korea_official_metadata_auto_admission import migrate
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "scratch.sqlite"
+        self.db = sqlite3.connect(self.path)
+        self.addCleanup(self.db.close)
+        migrate(self.db)
+
+    def admit(self, packet):
+        result = metadata_admission.admit(
+            self.db, packet, metadata_admission.read_policy(),
+            as_of_utc="2026-12-19T20:00:00Z")
+        self.db.commit()
+        return result
+
+    def test_pdf_only_release_gets_its_link_and_the_exception_stays_held(self):
+        from core.korea_official_live_links import load_live_korea_official_links
+        packet = pdf_links_packet(self.IDS, {"156785161", "156799905"})
+        result = self.admit(packet)
+        self.assertEqual(result["new_official_links_admitted"], 5)
         self.assertEqual(result["explicit_exception_held"], 1)
-        self.assertEqual(result["pdf_only_originals_not_linked"], 1)
         self.assertEqual(result["new_official_links_admitted"]
-                         + result["explicit_exception_held"]
-                         + result["pdf_only_originals_not_linked"],
+                         + result["explicit_exception_held"],
                          len(packet["records"]))
+        linked = {r["source_identity"]
+                  for r in load_live_korea_official_links(self.path)}
+        self.assertIn("korea-policy:156799905", linked)
+        self.assertNotIn("korea-policy:156785161", linked)
+
+    def test_pdf_hash_is_recorded_as_a_pdf_and_never_as_an_hwpx(self):
+        self.admit(pdf_links_packet(self.IDS, {"156799905"}))
+        rows = dict((r[0], r[1:]) for r in self.db.execute(
+            "SELECT source_identity,original_document_format,"
+            "original_hwpx_sha256,original_pdf_sha256 "
+            "FROM korea_official_source_records"))
+        self.assertEqual(rows["korea-policy:156799905"], ("pdf", None, "4" * 64))
+        self.assertEqual(rows["korea-policy:156799901"], ("hwpx", "4" * 64, None))
+
+    def test_replay_adds_nothing_and_a_changed_pdf_is_refused(self):
+        packet = pdf_links_packet(self.IDS, {"156799905"})
+        self.admit(packet)
+        again = self.admit(packet)
+        self.assertEqual((again["new_official_links_admitted"],
+                          again["unchanged_official_links"]), (0, 5))
+        # A release first seen without its PDF row is linked by a later run.
+        later = pdf_links_packet(self.IDS + ["156799906"],
+                                 {"156799905", "156799906"})
+        self.assertEqual(self.admit(later)["new_official_links_admitted"], 1)
+        # An older packet replayed afterwards removes nothing.
+        self.assertEqual(self.admit(packet)["new_official_links_admitted"], 0)
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM korea_official_source_records").fetchone()[0], 6)
+        packet["records"][-1]["original_pdf_sha256"] = "8" * 64
+        with self.assertRaisesRegex(metadata_admission.MetadataHold,
+                                    "candidate_version_cannot_be_authenticated"):
+            self.admit(packet)
 
 
 class StagingReplayFailure(unittest.TestCase):
