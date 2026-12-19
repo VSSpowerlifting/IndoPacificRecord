@@ -12,6 +12,7 @@ import subprocess
 from contextlib import closing
 from pathlib import Path
 from core.us_treasury_official_metadata import admit, TreasuryAdmissionHold
+from scripts.us_listing_observations import observed_day
 
 def run(source_checkout, production_db):
     source_checkout = Path(source_checkout).resolve(strict=True)
@@ -31,16 +32,19 @@ def run(source_checkout, production_db):
     # garbage collection. The busy timeout covers a competing writer only.
     with closing(sqlite3.connect(str(production_db), timeout=30)) as con, con:
         con.execute("BEGIN IMMEDIATE")
-        newly = 0
+        newly, held = 0, set()
         for path in paths:
-            if path.is_symlink() or not re.fullmatch(r"20[0-9]{2}-[0-9]{2}-[0-9]{2}\.json", path.name) or path.stat().st_size > 120000:
+            raw = b"" if path.is_symlink() else path.read_bytes()
+            day = observed_day(path.name, raw)
+            if day is None:
                 raise TreasuryAdmissionHold("invalid_observation_file")
-            packet = json.loads(path.read_text(encoding="utf-8"))
-            newly += admit(con, packet, receipt_day=path.stem, source_sha=sha)
+            newly += admit(con, json.loads(raw), receipt_day=day, source_sha=sha,
+                           observation=path.stem, held=held)
         if con.execute("PRAGMA quick_check").fetchone()[0] != "ok":
             raise TreasuryAdmissionHold("database_integrity_hold")
     return {"source_commit_sha":sha, "observations":len(paths),
             "new_official_metadata_records":newly,
+            "held_identities":sorted(held),
             "source_bodies_copied":False, "publisher_titles_copied":False}
 
 def main(argv=None):

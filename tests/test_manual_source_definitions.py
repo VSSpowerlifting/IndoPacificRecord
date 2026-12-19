@@ -535,7 +535,7 @@ class TestUSMetadataGovernedDispatch(unittest.TestCase):
     @staticmethod
     def receipt(new, observations=12):
         return {"source_commit_sha": "a" * 40, "observations": observations,
-                "new_official_metadata_records": new,
+                "new_official_metadata_records": new, "held_identities": [],
                 "source_bodies_copied": False, "publisher_titles_copied": False}
 
     def test_both_families_reuse_their_existing_importer_and_hold(self):
