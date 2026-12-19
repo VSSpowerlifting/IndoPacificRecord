@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_records.html" import holdings %}
 {% block title %}Coverage — {{ title }}{% endblock %}
 {% block content %}
 {# Source names for the reader; the identifier stays in every address and id. #}
@@ -20,23 +21,23 @@ cause, and only one of them is healthy.</p>
 <section class="doc-section">
 <h2 id="desks">What is covered</h2>
 <div class="doc-body">
-<p>Coverage is selective. {{ desks.collecting_count }} of {{ desks.declared_count }} declared
-desks {{ 'collects' if desks.collecting_count == 1 else 'collect' }} today, and most of the
-region is not collected at all. A desk that does not collect has no rows further down this
-page; <a href="desks.html">Desks</a> explains why, and it is not shown as a failure.</p>
-{# The desk line the Records and Coverage pages both carry: the declared state
-   of every desk, and a count only where a record exists to count. #}
+<p>Coverage is selective. {{ desks.publishing_count }} of {{ desks.declared_count }} declared
+desks {{ 'has' if desks.publishing_count == 1 else 'have' }} published official material, and {{ desks.collecting_count }} of them {{ 'adds' if desks.collecting_count == 1 else 'add' }}
+archive records. Most of the region is not collected at all. <a href="desks.html">Desks</a> says what each
+desk holds and names any publisher that refuses collection.</p>
+{# Each desk's state and what it has published, counted from the Archive. #}
 <div role="group" aria-label="Desk collection status">
 <dl class="terms desk-ledger">
 {% for desk in desks %}
   <div><dt><a href="{{ desk.route }}">{{ desk.name }}</a></dt>
-  <dd><span class="desk-state desk-state--{{ desk.status }}">{{ desk.status_label }}</span>{% if desk.record_count is not none %}
-  <span class="meta">{{ desk.record_count|count }} records</span>{% endif %}</dd></div>
+  <dd><span class="desk-state desk-state--{{ desk.state }}">{{ desk.status_label }}</span>{% if desk.published_total %}
+  <span class="meta">{{ holdings(desk) }}</span>{% endif %}{% for r in desk.source_restrictions %}
+  <span class="meta">{{ r.source }}: {{ r.label }}</span>{% endfor %}</dd></div>
 {% endfor %}
 </dl>
-<p class="meta">{{ corpus_total|count }} records held as of
-<time datetime="{{ snapshot.date }}">{{ snapshot.date|reader_date }}</time>. A desk without a
-count holds no public records; zero would say the record was checked and found empty.</p>
+<p class="meta">{{ corpus_total|count }} archive records held as of
+<time datetime="{{ snapshot.date }}">{{ snapshot.date|reader_date }}</time>. Official links, machine
+explanations and licensed originals are counted separately and are not part of that total.</p>
 </div>
 </div>
 </section>

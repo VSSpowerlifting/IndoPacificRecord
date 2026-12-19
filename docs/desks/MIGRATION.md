@@ -527,6 +527,12 @@ branch from 1 November 2026 for a publisher-side reason unrelated to this branch
 Daily's migration step inserts the desk/institution/source rows and its render
 republishes.
 
+(19 December 2026: the desk-only Pages writers, including
+`country_research_render_only_release.yml` and
+`us_pacom_pages_file_only_release.yml`, were retired. Every row writer named in
+this file now commits to main and stops; `publish_site.yml` renders and
+publishes the whole site. See `DECISION_LOG.md`, 19 December 2026.)
+
 **USCC narrative path (review candidate, 14 November 2026; built disabled, not
 activated):** the 7 November qualifier now runs inside the shared Daily lifecycle
 as family `us_uscc_press_en` (`core/daily_sources.py`). It is not a separate

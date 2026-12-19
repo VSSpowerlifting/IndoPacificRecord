@@ -17,7 +17,7 @@ on:
         required: true
         type: string
       publish:
-        description: "Commit the regenerated Briefs output to main and deploy it (otherwise preview only)"
+        description: "Commit the regenerated Briefs output to main; Publish site then deploys it (otherwise preview only)"
         required: true
         default: false
         type: boolean
@@ -233,13 +233,3 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "Site: publish reviewed Briefs presentation and No. 17 cover"
           git push origin HEAD:main
-      - name: Publish the exact validated output to GitHub Pages
-        uses: peaceiris/actions-gh-pages@v3
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./output
-          publish_branch: gh-pages
-          cname: indopacificrecord.org
-          user_name: github-actions[bot]
-          user_email: 41898282+github-actions[bot]@users.noreply.github.com
-          commit_message: 'Deploy Briefs presentation: ${{ github.run_id }}'
