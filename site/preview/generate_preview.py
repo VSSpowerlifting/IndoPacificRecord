@@ -3381,8 +3381,9 @@ INDEX_SUPPORT_STYLESHEETS = {"indonesia": "indonesia-shell.css",
 def render_official_link_index(env, desk, rows, **ctx):
     """{route: html} for a desk's official-link hub and month pages.
 
-    Every admitted row appears exactly once, on the page for the month of its
-    official date, in the caller's newest-first order. No rows, no pages.
+    Every admitted row appears exactly once, on a page for the month of its
+    official date, in the caller's newest-first order; a month with more rows
+    than one page lists continues on further pages. No rows, no pages.
     """
     oli = official_link_index_mod
     months = oli.partition(desk.slug, rows)
@@ -3391,7 +3392,8 @@ def render_official_link_index(env, desk, rows, **ctx):
     tmpl = env.get_template("official_link_index.html")
     hub = oli.hub_route(desk.slug)
     entries = [{"month": month, "label": oli.month_label(month),
-                "count": len(items), "route": oli.month_route(desk.slug, month)}
+                "count": len(items), "route": oli.month_route(desk.slug, month),
+                "month_total": sum(len(i) for m, i in months if m[:7] == month[:7])}
                for month, items in months]
     common = dict(ctx, desk=desk, index_desk=desk.slug, index_hub=hub,
                   index_total=len(rows),

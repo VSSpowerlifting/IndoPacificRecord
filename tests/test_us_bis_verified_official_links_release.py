@@ -50,7 +50,7 @@ class VerifiedBISPublicationContracts(unittest.TestCase):
         # official-link index routes (hub and month pages), staged by name.
         self.assertIn("grep -vE '^(pla_watch\\.db|output/us-indopacific\\.html|"
                       "output/us-indopacific-official-links\\.html|"
-                      "output/us-indopacific-official-links/[0-9]{4}-[0-9]{2}\\.html|)$'",self.wf)
+                      "output/us-indopacific-official-links/[0-9]{4}-[0-9]{2}(-[0-9]+)?\\.html|)$'",self.wf)
         self.assertNotIn("gh-pages",self.wf)  # publish_site.yml publishes
         self.assertIn("source-free-release-contracts:",self.wf)
         self.assertIn("genuine-scheduled-source-only:",self.wf)

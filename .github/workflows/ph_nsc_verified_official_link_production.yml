@@ -215,7 +215,7 @@ jobs:
             echo "No new admitted NSC links; nothing to commit"
             exit 0
           fi
-          if echo "$staged" | grep -vE '^(pla_watch\.db|output/philippines\.html|output/philippines-official-links\.html|output/philippines-official-links/[0-9]{4}-[0-9]{2}\.html)$'; then
+          if echo "$staged" | grep -vE '^(pla_watch\.db|output/philippines\.html|output/philippines-official-links\.html|output/philippines-official-links/[0-9]{4}-[0-9]{2}(-[0-9]+)?\.html)$'; then
             echo "::error::Unexpected staged file; full-site publish prohibited"
             exit 1
           fi

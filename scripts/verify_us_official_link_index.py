@@ -172,7 +172,7 @@ def validate_desk(html, groups, rows):
         hidden = [r for r in tagged if r["source_identity"] not in
                   {s["source_identity"] for s in latest}]
         if hidden:
-            month = link_index.day_of(DESK, hidden[0])[:7]
+            month = link_index.month_of(DESK, rows, hidden[0])
             need('<a href="%s">' % link_index.month_route(DESK, month) in html,
                  "desk_older_month_link_missing")
     need(len(parsed) == len(shown),

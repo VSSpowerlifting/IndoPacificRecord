@@ -55,7 +55,7 @@
   <ol class="desk-reference-list" data-official-link-index="{{ index_desk }}"
       data-official-link-total="{{ index_total }}">
     {% for month in index_months %}
-    <li data-official-link-month="{{ month.month }}" data-official-link-month-count="{{ month.count }}"><a href="{{ root }}{{ month.route }}">{{ month.label }}</a> · {{ month.count }} {{ 'link' if month.count == 1 else 'links' }}</li>
+    <li data-official-link-month="{{ month.month }}" data-official-link-month-count="{{ month.count }}"><a href="{{ root }}{{ month.route }}">{{ month.label }}</a> · {{ month.count }}{% if month.month_total > month.count %} of {{ month.month_total }}{% endif %} {{ 'link' if month.month_total == 1 else 'links' }}</li>
     {% endfor %}
   </ol>
   {% if index_desk == 'vietnam' %}
@@ -83,8 +83,8 @@
 {{ breadcrumb([('Desks', root ~ 'desks.html'), (desk.name, root ~ desk.route), ('Official links by month', root ~ index_hub), (index_month.label, none)]) }}
 <header class="page-head">
   <h1 class="page-name">{{ desk.name }} official links · {{ index_month.label }}</h1>
-  <p class="lede">{{ index_month.count }} admitted official-link metadata
-  {{ 'record' if index_month.count == 1 else 'records' }}, newest first.</p>
+  <p class="lede">{% if index_month.month_total > index_month.count %}{{ index_month.count }} of this month's {{ index_month.month_total }}{% else %}{{ index_month.count }}{% endif %} admitted official-link metadata
+  {{ 'record' if index_month.month_total == 1 else 'records' }}, newest first.</p>
 </header>
 <nav class="official-link-month-nav" aria-label="Official-link months">
   <p class="meta">{% if index_newer %}<a href="{{ root }}{{ index_newer.route }}">Newer: {{ index_newer.label }}</a> · {% endif %}<a href="{{ root }}{{ index_hub }}">All months</a>{% if index_older %} · <a href="{{ root }}{{ index_older.route }}">Older: {{ index_older.label }}</a>{% endif %}</p>
