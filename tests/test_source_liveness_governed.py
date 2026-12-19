@@ -747,6 +747,11 @@ class TheLiveCorpusAgrees(unittest.TestCase):
         A literal is suspicious when it equals a live per-source total or the
         grand total AND is not a value configuration declares (a threshold or a
         cadence), which is how 7 and 21 stay legal.
+
+        Only this class reads the live database, so only its literals can
+        freeze a live total. Judging the whole file made Daily depend on a
+        fixture's number: 14 and 15 appear elsewhere here, and a source
+        holding 11 on 19 Dec 2026 would soon have reached them.
         """
         # Zero is a stable empty-source sentinel, not a moving corpus total.
         totals = {total for _slug, _name, total, _seen in self.rows if total > 0}
@@ -761,7 +766,9 @@ class TheLiveCorpusAgrees(unittest.TestCase):
                 if value is not None:
                     configured.add(value)
 
-        tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+        tree = next(node for node in
+                    ast.parse(Path(__file__).read_text(encoding="utf-8")).body
+                    if isinstance(node, ast.ClassDef) and node.name == type(self).__name__)
         # Calendar components (date(2026, 9, 20)) are fixed dates, not
         # counts; a source total reaching 9 must not fail Daily (2026-12-06).
         calendar = {

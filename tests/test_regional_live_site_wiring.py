@@ -263,7 +263,7 @@ class RegionalLiveSiteWiring(unittest.TestCase):
                 self.assertEqual(html.count(
                     '<a href="archive.html?desk=japan&amp;scope=published'
                     '&amp;record_type=official_link">Browse all %d Japan '
-                    'official-link Records in the archive</a>' % count), 1)
+                    'official links in the archive</a>' % count), 1)
                 self.assertEqual("Showing the latest 10 of 23." in html, count == 23)
                 self.assertNotIn('href="archive.html?desk=japan"', html)
 

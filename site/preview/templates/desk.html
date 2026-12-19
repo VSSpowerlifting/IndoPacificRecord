@@ -180,7 +180,7 @@
   <p><a href="archive.html?desk={{ desk.slug }}&amp;scope=published&amp;record_type=official_link">Browse all {{ daily_metadata_records | length }} metadata Records in the archive</a></p>
   {% else %}
   {# That archive view also holds the Ministry of Defense links. #}
-  <p>{% if daily_metadata_records | length > metadata_shown %}Showing the latest {{ metadata_shown }} of {{ daily_metadata_records | length }}. {% endif %}<a href="archive.html?desk=japan&amp;scope=published&amp;record_type=official_link">Browse all {{ daily_metadata_records | length + (official_link_index.total if official_link_index | default(none) else 0) }} Japan official-link Records in the archive</a></p>
+  <p>{% if daily_metadata_records | length > metadata_shown %}Showing the latest {{ metadata_shown }} of {{ daily_metadata_records | length }}. {% endif %}<a href="archive.html?desk=japan&amp;scope=published&amp;record_type=official_link">Browse all {{ daily_metadata_records | length + (official_link_index.total if official_link_index | default(none) else 0) }} Japan official links in the archive</a></p>
   {% endif %}
 </section>
 {% endif -%}

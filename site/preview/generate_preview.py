@@ -2033,7 +2033,8 @@ def desk_front_rows(desks, desk_newest, corpus, machine_records=()):
     desks with nothing published.
 
     A desk leads with the newest item that has words to read: an archive
-    record (the first row of its own desk page), a machine explanation or a
+    record (the first row of its own desk page, unless that page lists a
+    selection and a newer record is held), a machine explanation or a
     licensed original. When an official link is newer than that, the link is
     given as well, so a desk is never shown as older than what it holds.
 
@@ -2054,7 +2055,12 @@ def desk_front_rows(desks, desk_newest, corpus, machine_records=()):
                 record = vietnam[0]
             else:
                 rows = desk_newest.get(desk.slug) or []
-                record = rows[0] if rows else latest.get(desk.slug)
+                record = latest.get(desk.slug)
+                # China's rows are a selection. One leads only while nothing
+                # newer is held, so the desk is never shown as older than it is.
+                if rows and not (record and record["published_date"]
+                                 > rows[0]["published_date"]):
+                    record = rows[0]
         newest = desk.availability.newest
         lead = max((newest[kind] for kind in FRONT_KIND_LABELS
                     if kind in newest), key=lambda r: (r["date"], r["id"]), default=None)
