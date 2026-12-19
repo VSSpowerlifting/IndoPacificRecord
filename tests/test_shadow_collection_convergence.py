@@ -13,7 +13,7 @@ import subprocess
 import tempfile
 import unittest
 from contextlib import closing
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -98,21 +98,27 @@ def kemhan_date(day):
     return "Senin, %d %s %d" % (d.day, MONTHS[d.month], d.year)
 
 
-def kemhan_site(releases):
+def kemhan_site(releases, per_page=None):
     """``releases`` are (day, slug, body) tuples, newest first."""
-    rows, pages = "", {}
+    rows, pages = [], {}
     for day, slug, body in releases:
         url, title = kemhan_url(day, slug), "Judul sintetis " + slug
-        rows += ('<div class="listing-news"><h4><a href="%s">%s</a></h4><small>%s</small>'
-                 '<a href="%s">Berita</a></div>' % (url, title, kemhan_date(day), id_kemhan.LISTING))
+        rows.append('<div class="listing-news"><h4><a href="%s">%s</a></h4><small>%s</small>'
+                    '<a href="%s">Berita</a></div>' % (url, title, kemhan_date(day), id_kemhan.LISTING))
         pages[url] = ('<html><head><link rel="canonical" href="%s"></head><body>'
                       '<div class="def-page article"><h2>%s</h2><small>%s</small><p>%s</p></div>'
                       "</body></html>" % (url, title, kemhan_date(day), body)).encode()
     robots = "https://" + id_kemhan.HOST + "/robots.txt"
-    pages.update({
-        robots: Response(robots, b"", 404, "text/plain"),
-        id_kemhan.LISTING: ("<html><body><h1>KEMENTERIAN PERTAHANAN REPUBLIK INDONESIA</h1>" + rows
-                            + '<ul><li><a class="active">1</a></li></ul></body></html>').encode()})
+    pages[robots] = Response(robots, b"", 404, "text/plain")
+    size = per_page or len(rows)
+    for number, first in enumerate(range(0, len(rows), size), 1):
+        address = id_kemhan.LISTING + ("/page/%d" % number if number > 1 else "")
+        following = ('<li><a href="%s/page/%d">next</a></li>' % (id_kemhan.LISTING, number + 1)
+                     if first + size < len(rows) else "")
+        pages[address] = ("<html><body><h1>KEMENTERIAN PERTAHANAN REPUBLIK INDONESIA</h1>"
+                          + "".join(rows[first:first + size])
+                          + '<ul><li><a class="active">%d</a></li>%s</ul></body></html>'
+                          % (number, following)).encode()
     return pages
 
 
@@ -222,7 +228,7 @@ class JcgChangedOriginal(Case):
 
     def test_a_day_with_no_release_in_the_window_is_healthy_and_empty(self):
         self.go(jcg_site([self.OLD]), "2026-12-09", "r1")
-        entry = self.go(jcg_site([self.OLD]), "2026-12-30", "r2")
+        entry = self.go(jcg_site([self.OLD]), "2027-01-30", "r2")
         self.assertEqual((entry["result"], entry["health"], entry["changed_original_holds"]),
                          (st.OK_NO_PUBLICATIONS, "ok", 0))
 
@@ -435,6 +441,21 @@ class KemhanCap(Case):
         self.assertEqual((entry["inserted"], entry["outstanding_releases"]), (2, {}))
         self.assertIn(left, self.session.calls)
 
+    def test_a_widened_window_past_the_page_cap_keeps_the_days_it_walked(self):
+        self.go(kemhan_site(self.day(1, 1)), "2026-12-01", "r1")
+        # Twelve a day: ten pages of ten end inside 12 December.
+        busy = [item for n in range(20, 1, -1) for item in self.day(n, 12)]
+        entry = self.go(kemhan_site(busy, 10), "2026-12-20", "r2")
+        self.assertEqual((entry["window_start"], entry["lookback_days"], entry["inserted"]),
+                         ("2026-12-13", 7, 40))
+        self.assertEqual((entry["unlisted_days"][0], entry["unlisted_days"][-1]),
+                         ("2026-12-02", "2026-12-12"))
+        # The ordinary window must still be proven in full.
+        busy = [item for n in range(21, 1, -1) for item in self.day(n, 18)]
+        entry = self.go(kemhan_site(busy, 10), "2026-12-21", "r3")
+        self.assertEqual((entry["result"], entry["error_detail"]),
+                         (st.LISTING_FAILURE, "window exceeds listing-page cap"))
+
     def test_a_deferred_release_removed_altogether_stays_named(self):
         listing = self.day(13, 3)
         left, = self.go(kemhan_site(listing), "2026-12-13", "r1", cap=2)["outstanding_releases"]
@@ -526,7 +547,7 @@ class JcgOneBadRelease(Case):
         self.assertEqual((entry["inserted"], entry["listing_report"]["listed_after_window"]), (2, 1))
         self.assertIn("jcg-en:90010", self.rows())
 
-    def test_missed_runs_widen_the_window_back_to_the_last_listing_read(self):
+    def test_missed_runs_widen_the_window_as_far_as_they_would_have_reached(self):
         self.go(jcg_site([self.A]), "2026-12-09", "r1")
         between = (90031, "2026-12-11", {})
         down = jcg_site([between, self.A])
@@ -534,12 +555,55 @@ class JcgOneBadRelease(Case):
         self.go(down, "2026-12-12", "r2")  # read no listing, so it covers nothing
         entry = self.go(jcg_site([between, self.A]), "2026-12-21", "r3")
         self.assertEqual((entry["window_start"], entry["lookback_days"], entry["inserted"]),
-                         ("2026-12-09", 12, 1))
+                         ("2026-12-01", 20, 1))
         entry = self.go(jcg_site([between, self.A]), "2026-12-22", "r4")
         self.assertEqual(entry["lookback_days"], self.lookback)
-        # Bounded: a longer gap must still fit the publisher's listing pages.
-        entry = self.go(jcg_site([between, self.A]), "2027-01-31", "r5")
-        self.assertEqual(entry["lookback_days"], runner.CATCH_UP_LOOKBACK)
+
+    def test_a_release_listed_days_after_its_date_survives_missed_runs(self):
+        late = (90032, "2026-12-08", {})
+        for missed in range(0, 21):
+            with self.subTest(missed=missed), tempfile.TemporaryDirectory() as folder:
+                self.state = Path(folder) / "custody" / "state"
+                self.go(jcg_site([self.A]), "2026-12-09", "r1")
+                target = date(2026, 12, 10) + timedelta(days=missed)
+                self.go(jcg_site([late, self.A]), target.isoformat(), "r2")
+                self.assertIn("jcg-en:90032", self.rows())
+
+    def test_days_out_of_reach_are_named_until_a_run_lists_them(self):
+        self.go(jcg_site([self.A]), "2026-12-09", "r1")
+        lost = (90033, "2026-12-20", {})
+        pages = jcg_site([lost, self.A])
+        entry = self.go(pages, "2027-01-31", "r2")
+        self.assertEqual(entry["lookback_days"], 30)
+        self.assertEqual((entry["unlisted_days"][0], entry["unlisted_days"][-1]),
+                         ("2026-12-10", "2026-12-31"))
+        self.assertNotIn("jcg-en:90033", self.rows())
+        self.assertIn("22 day(s) whose listing was never read, first 2026-12-10, last 2026-12-31",
+                      " ".join(runner.warnings(entry)))
+        # Still named on the next ordinary day, then closed by the manual runs.
+        self.assertEqual(len(self.go(pages, "2027-02-01", "r3")["unlisted_days"]), 22)
+        for number, target in enumerate(("2026-12-19", "2026-12-29", "2026-12-31")):
+            self.go(pages, target, "manual%d" % number)
+        self.assertIn("jcg-en:90033", self.rows())
+        entry = self.go(pages, "2027-02-02", "r4")
+        self.assertEqual((entry["unlisted_days"], runner.warnings(entry)), ([], []))
+
+    def test_a_failed_listing_alone_names_no_day(self):
+        self.go(jcg_site([self.A]), "2026-12-09", "r1")
+        down = jcg_site([self.A])
+        down[jp_jcg_en.LISTING] = Response(jp_jcg_en.LISTING, b"<html></html>", 503)
+        self.assertEqual(self.go(down, "2026-12-10", "r2")["unlisted_days"], [])
+
+    def test_a_target_day_that_has_not_begun_is_refused(self):
+        tomorrow = datetime.now(timezone.utc).date() + timedelta(days=1)
+        err = io.StringIO()
+        with mock.patch.object(runner, "run") as run, contextlib.redirect_stderr(err):
+            code = runner.main(["--desk", "japan_jcg", "--state-dir", str(self.state),
+                                "--target-date", tomorrow.isoformat(),
+                                "--event-name", "workflow_dispatch"])
+        self.assertEqual(code, 2)
+        self.assertIn("has not begun", err.getvalue())
+        run.assert_not_called()
 
     def test_a_refused_page_ends_the_fetching_and_keeps_what_was_fetched(self):
         for label, refusal in (

@@ -209,8 +209,12 @@ batches, over-cap windows and changed releases are covered in
   our own parser or a refusal that later ends. Between weekly requests it no
   longer makes a run `partial`. More than forty releases in a window are
   handled the same way.
-* **Missed runs.** The window reaches back to the last day whose listing was
-  read, up to 14 days. A longer gap needs a manual run for the missing days.
+* **Missed runs.** The window widens by one day for each missed run, up to 14
+  days. If that many releases do not fit the ten listing pages a run may read,
+  it keeps the days it read in full, as long as they cover the ordinary window.
+  The ledger's `unlisted_days` and a warning name any day no run has listed.
+  Run the collector by hand with that `target_date`; this works while the day
+  is still within the publisher's newest 100 releases.
 * **Warnings.** The collector prints `::warning::` lines with public URLs,
   field names and statuses only.
 * **Safe retry.** Re-dispatch the public workflow (no inputs) or the private

@@ -559,7 +559,7 @@ day, so `list_unfinished_days` first lists earlier days again, from the
 preserved ledgers:
 
 - A day is unfinished while no run has listed it, or while it has a release
-  that is neither stored nor out of tries. The first preserved ledger is the
+  that is not stored and is due to be asked for. The first preserved ledger is the
   earliest day considered.
 - A run lists its own day, then at most seven unfinished days, and stops
   listing once it has five releases to fetch. It fetches at most five in all,
@@ -573,23 +573,13 @@ preserved ledgers:
   for that run and keeps what was already read. A refused listing or robots
   file still stops the run before any release is fetched.
 
-A release that keeps failing is held: named on every run, no longer requested.
-Tries are counted in distinct run days, from all preserved ledgers
-(`DapaHistory`). Indonesia and JCG differ here: they ask again once a week.
-
-| Failure | Run days |
-| --- | --- |
-| Refused: 401, 403, challenge, robots | 3 |
-| Answered but cannot be stored: too large, or page and listing disagree | 3 |
-| Gone: 404, 410 | 5 |
-| Server error, timeout, failed connection | 10 |
-
-Except for a refusal, a day counts only if that run stored another release. If
-nothing could be stored, the fault may be in the collector or the portal, so
-the release keeps its tries and a repaired collector asks for it again. The
-private workflow prints a warning for each outstanding release, with its public
-URL and status only. A held release can still be collected by a manual
-`collect_one_day`, if the cause is gone.
+A release that keeps failing follows the same rule as Indonesia and JCG
+(`ReleaseHistory`, counted from all preserved ledgers): it is asked for on its
+own day and for three more failures, then once a week, and is never given up.
+Between tries it is named on every run. The fault may be this parser's or a
+refusal of this client, and either can end later. The private workflow prints a
+warning for each outstanding release, with its public URL and status only. A
+manual `collect_one_day` can still take it sooner.
 
 Stored releases whose link never reached public main are signed again by the
 schedule (`export-unpublished` in `scripts/korea_dapa_signed_metadata_bridge.py`),
@@ -615,8 +605,8 @@ preserved captures; the live pages were not requested again:
 - `156787071` (29 October): its page and document were read before the batch
   failed. It should be fetched anew and stored, link only.
 - `156789687` (18 November): its document exceeded the 2,000,000-byte limit,
-  which is unchanged for DAPA. It should be refused again and held after three
-  counted run days, unless the publisher has replaced the file. Collecting it
+  which is unchanged for DAPA. It should be refused again and then asked for
+  once a week, unless the publisher has replaced the file. Collecting it
   at its present size needs a separate decision on the DAPA limit.
 
 ### Standing original texts: licence check and archive verification

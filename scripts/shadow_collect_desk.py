@@ -72,20 +72,18 @@ CHANGED_ORIGINAL_HOLD_DESKS = frozenset(("indonesia", "japan_jcg"))
 # every run while the window lists it and for RELEASE_TRIES failures after
 # that, then once every RETRY_DAYS. It is never given up, because the fault may
 # be this parser's or a refusal of this client, and either can end later.
+# After missed runs the window widens, at most to the lookback given here, so
+# that every missed day gets what a daily run would have given it. Kemhan lists
+# ten releases a page and the walk stops at ten pages; JCG lists one page.
+# Days that stay out of reach are named in the ledger (unlisted_days).
 # Scheduled DAPA does the same when the workflow asks for carry-over. Its window
-# is one day, so it lists earlier unfinished days again (list_unfinished_days),
-# and it holds a release that keeps failing (DapaHistory).
-RELEASE_BY_RELEASE_DESKS = frozenset(("indonesia", "japan_jcg"))
+# is one day, so it lists earlier unfinished days again (list_unfinished_days).
+CATCH_UP_LOOKBACK = {"indonesia": 13, "japan_jcg": 30}
+RELEASE_BY_RELEASE_DESKS = frozenset(CATCH_UP_LOOKBACK)
 RELEASE_TRIES = 3
 RETRY_DAYS = 7
-# After missed runs the window reaches back to the last day whose listing was
-# read, at most this far. Fourteen days of the busiest Kemhan weeks seen (41
-# releases in seven days) still fit the listing-page cap of 100 rows.
-CATCH_UP_LOOKBACK = 13
 ACCESS_STATUSES = frozenset((st.AUTH_FAILURE, st.ACCESS_CHALLENGED))
 CARRY_OVER_DAYS = 7
-# DAPA counts tries by kind of failure and by distinct run day (dapa_try_kind).
-DAPA_TRIES = {"refused": 3, "unreadable": 3, "gone": 5, "unavailable": 10}
 
 DESKS = {
     "indonesia": ("id_kemhan", KemhanAdapter, "shadow/indonesia-kemhan"),
@@ -345,24 +343,30 @@ def ledgers(state_dir):
             continue
 
 
+def days(first, last):
+    """Every ISO day from first to last, both included."""
+    start = date.fromisoformat(first)
+    return [(start + timedelta(days=n)).isoformat()
+            for n in range((date.fromisoformat(last) - start).days + 1)]
+
+
 class ReleaseHistory:
     """What the preserved ledgers say about releases custody lacks.
 
     Recounted from every ledger on each run, so no run can reset it.
     """
-    NOT_DUE = "weekly_retry"  # the recorded reason when ``due`` says no
 
     def __init__(self, state_dir):
         self.owed = {}           # every release ever left outstanding, by URL
         self.failed = Counter()  # failures, by URL
         self.late = Counter()    # those after the release had left the window
         self.last_late = {}      # logical day of the latest of those
-        self.listed_to = None    # latest logical day whose listing was read
+        self.listed = set()      # every day inside a window whose listing was read
         for past in ledgers(state_dir):
             left, day = past.get("outstanding_releases") or {}, past["target_date"]
             self.owed.update(left)
             if st.is_success(past.get("listing_status")):
-                self.listed_to = max(day, self.listed_to or day)
+                self.listed.update(days(past["window_start"], day))
             for failure in past.get("failures") or ():
                 url = failure["url"]
                 self.failed[url] += 1
@@ -375,61 +379,28 @@ class ReleaseHistory:
         return (self.late[url] < RELEASE_TRIES or
                 (target - date.fromisoformat(self.last_late[url])).days >= RETRY_DAYS)
 
-    def lookback(self, target, lookback):
-        """Widen the window over days that no run has listed yet."""
-        if self.listed_to is None:
+    def lookback(self, target, lookback, limit):
+        """Widen the window as far as the first missed run's would have reached.
+
+        Not only to the last day listed: a publisher may list a release days
+        after its date, and a missed run would still have found it.
+        """
+        if not self.listed:
             return lookback
-        gap = (target - date.fromisoformat(self.listed_to)).days
-        return max(lookback, min(gap, CATCH_UP_LOOKBACK))
+        missed = (target - date.fromisoformat(max(self.listed))).days - 1
+        return max(lookback, min(lookback + missed, limit))
 
-
-def dapa_try_kind(failure, past):
-    """Which DAPA_TRIES limit this failure counts toward, or None for no try.
-
-    A refusal ends the fetching of its run, so it counts on its own. Any other
-    failure counts only where the same run stored another release: otherwise
-    the fault may be in the collector or the whole portal, not in this release.
-    """
-    if failure["status"] in ACCESS_STATUSES:
-        return "refused"
-    if not past.get("inserted"):
-        return None
-    if failure.get("detail") in ("HTTP 404", "HTTP 410"):
-        return "gone"
-    return "unavailable" if failure["status"] in (st.FETCH_FAILURE, st.TIMEOUT) else "unreadable"
-
-
-class DapaHistory(ReleaseHistory):
-    """DAPA holds a release once it is out of tries: named on every run, not requested.
-
-    Tries are distinct run days, by kind of failure (DAPA_TRIES).
-    """
-    NOT_DUE = "tries_used"
-
-    def __init__(self, state_dir):
-        super().__init__(state_dir)
-        tries, self.spent = {}, {}  # spent: last status of each held release, by URL
-        for past in ledgers(state_dir):
-            for failure in past.get("failures") or ():
-                url, kind = failure["url"], dapa_try_kind(failure, past)
-                if kind:
-                    days = tries.setdefault((url, kind), set())
-                    days.add(past["target_date"])
-                    if url in self.spent or len(days) >= DAPA_TRIES[kind]:
-                        self.spent[url] = failure["status"]
-
-    def due(self, url, target):
-        return url not in self.spent
-
-    def lookback(self, target, lookback):
-        return lookback  # always its own day; list_unfinished_days covers the rest
+    def unlisted(self, window_start):
+        """Days before this window, since the first listing, that none covered."""
+        return [day for day in days(min(self.listed, default=window_start), window_start)[:-1]
+                if day not in self.listed]
 
 
 def list_unfinished_days(adapter, state_dir, db_path, target, cap, entry, history):
     """List the scheduled day and earlier unfinished days before fetching anything.
 
     A day is unfinished while no run has listed it, or while it has a release
-    that is neither in custody nor out of tries. Days start at the first
+    that custody lacks and that is due (ReleaseHistory.due). Days start at the first
     preserved ledger. The ones listed least often come first, then the oldest,
     so one stubborn day cannot hold back the others. At most CARRY_OVER_DAYS are
     listed, and no more once there are ``cap`` releases to fetch.
@@ -440,25 +411,30 @@ def list_unfinished_days(adapter, state_dir, db_path, target, cap, entry, histor
     the run. The ledger's ``days`` records each listing; the signed bridge
     accepts a record only for a day listed in the same run.
     """
-    owed, spent, held = history.owed, history.spent, custody_urls(db_path)
-    first, listed, finished = target, Counter(), set()
+    owed, held = history.owed, custody_urls(db_path)
+
+    def wanted():
+        """The day of every release still to be asked for in this run."""
+        return [item["date"] for url, item in owed.items()
+                if url not in held and history.due(url, target)]
+
+    first, listed, finished = target.isoformat(), Counter(), set()
     for past in ledgers(state_dir):
         day = past["target_date"]
-        first = min(first, date.fromisoformat(day))
+        first = min(first, day)
         # A run without ``days`` answers for its own whole day or for nothing.
         for item in past.get("days") or [{"date": day, "listing_status":
                                           st.OK if past["health"] == "ok" else st.LISTING_FAILURE}]:
             listed[item["date"]] += 1
             if st.is_success(item["listing_status"]):
                 finished.add(item["date"])
-    finished -= {item["date"] for url, item in owed.items() if url not in held and url not in spent}
-    days = [(first + timedelta(days=n)).isoformat() for n in range((target - first).days)]
-    days = sorted((day for day in days if day not in finished), key=lambda day: (listed[day], day))
+    finished.difference_update(wanted())
+    unfinished = sorted((day for day in days(first, target.isoformat())[:-1] if day not in finished),
+                        key=lambda day: (listed[day], day))
     entry["days"] = []
     evidence, seen, rules, own, outcome, proven = [], {}, None, [], None, set()
-    for day in [target.isoformat()] + days[:CARRY_OVER_DAYS]:
-        if sum(item["date"] in proven and url not in held and url not in spent
-               for url, item in owed.items()) >= cap:
+    for day in [target.isoformat()] + unfinished[:CARRY_OVER_DAYS]:
+        if sum(when in proven for when in wanted()) >= cap:
             break
         discovery = adapter.discover(CollectionWindow(date.fromisoformat(day), 0))
         # discover() starts its evidence and listing again on every call.
@@ -550,13 +526,10 @@ def name_outstanding(entry, adapter, references, history, target, db_path):
               "failures": history.failed[url] + (url in now),
               "reason": now[url]["status"] if url in now else
                         "not_stored" if url in asked else  # the run failed after reading it
-                        history.NOT_DUE if url not in selected and not history.due(url, target)
+                        "weekly_retry" if url not in selected and not history.due(url, target)
                         else "not_requested"}
         for url, item in sorted(known.items(), key=lambda pair: (pair[1]["date"], pair[0]))
         if url not in held}
-    for url, item in entry["outstanding_releases"].items():
-        if item["reason"] == "tries_used":
-            item["last_status"] = history.spent[url]
 
 
 def store_documents(conn, desk, documents, entry, run_id):
@@ -629,10 +602,13 @@ def warnings(entry):
                   for day in entry.get("days", ())[1:] if not st.is_success(day["listing_status"])]
         if outstanding:
             lines.append("%d listed release(s) not in custody: " % len(outstanding) + "; ".join(
-                "%s (%s%s%s)" % (url, item["reason"],
-                               ", last " + item["last_status"] if "last_status" in item else "",
+                "%s (%s%s)" % (url, item["reason"],
                                ", no longer listed" if item["listed"] is False else "")
                 for url, item in outstanding.items()))
+    unlisted = entry.get("unlisted_days")
+    if unlisted:
+        lines.append("%d day(s) whose listing was never read, first %s, last %s; "
+                     "run the collector by hand for them" % (len(unlisted), unlisted[0], unlisted[-1]))
     return ["::warning::" + entry["desk"] + ": " + line for line in lines]
 
 
@@ -717,9 +693,10 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
     config = load_manifest(REPO_ROOT / "shadow" / name / "manifest.json")
     source = config.sources[0]
     release_by_release = carry_over or (desk in RELEASE_BY_RELEASE_DESKS and not historical_backfill)
-    history = (DapaHistory if carry_over else ReleaseHistory)(state_dir) if release_by_release else None
-    if history:
-        lookback = history.lookback(target, lookback)
+    history = ReleaseHistory(state_dir) if release_by_release else None
+    ordinary = lookback
+    if history and not carry_over:  # DAPA lists single days: list_unfinished_days
+        lookback = history.lookback(target, lookback, CATCH_UP_LOOKBACK[desk])
     entry = {"desk": desk, "run_id": run_id, "collector_commit": commit,
              "collector_identity": USER_AGENT, "started_utc": datetime.now(timezone.utc).isoformat(),
              "target_date": target.isoformat(), "target_date_source": target_source,
@@ -753,7 +730,12 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
             else:
                 if historical_backfill:
                     adapter.PUBLISHER_UTC_OFFSET = None  # exactly the authorized dates
+                if history:
+                    adapter.required_lookback = ordinary
                 discovery = adapter.discover(CollectionWindow(target, lookback))
+                if history and discovery.ok:
+                    entry["window_start"] = adapter.listing_report["window_start"]
+                    entry["lookback_days"] = (target - date.fromisoformat(entry["window_start"])).days
                 entry.update(robots_status=adapter.robots_status, listing_status=discovery.status,
                              listing_report=adapter.listing_report, discovered=len(discovery.references))
                 references = discovery.references
@@ -877,6 +859,8 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
         if conn:
             conn.close()
         keep_evidence(adapter, state_dir, entry)
+    if history and not carry_over:
+        entry["unlisted_days"] = history.unlisted(entry["window_start"])
     if release_by_release and adapter:
         name_outstanding(entry, adapter, references, history, target, db_path)
     return finish(entry, state_dir)
@@ -906,6 +890,10 @@ def main(argv=None):
     try:
         target, provenance = resolve_target_date(datetime.now(timezone.utc), args.event_name,
                                                 args.cron_utc, args.target_date, args.run_attempt)
+        # The ledgers decide what is due next, and a ledger is never edited: one
+        # mistyped future day would stop retries and catch-up until it passed.
+        if args.desk in RELEASE_BY_RELEASE_DESKS and target > datetime.now(timezone.utc).date():
+            raise ValueError("the target day has not begun in UTC")
         if args.desk == "korea_dapa":
             manual_ok = (args.event_name == "workflow_dispatch"
                          and args.approve_one_time_dapa_original_access

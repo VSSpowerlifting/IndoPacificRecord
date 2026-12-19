@@ -227,32 +227,24 @@ class CarryOver(unittest.TestCase):
                 asked.append(day)
         return asked, entry
 
-    def test_each_kind_of_failure_has_its_own_limit_of_run_days(self):
+    def test_a_failing_release_is_asked_for_daily_then_weekly_and_never_given_up(self):
         days = ["2026-11-%02d" % d for d in range(18, 31)]
-        for fault, limit, last in (("oversized", 3, st.OVERSIZED_RESPONSE),
-                                   ("disagrees", 3, st.EXTRACTION_FAILURE),
-                                   ("corrupt", 3, st.EXTRACTION_FAILURE),
-                                   (403, 3, st.AUTH_FAILURE),
-                                   (404, 5, st.FETCH_FAILURE), (410, 5, st.FETCH_FAILURE),
-                                   (503, 10, st.FETCH_FAILURE), ("timeout", 10, st.TIMEOUT)):
+        for fault in ("oversized", "disagrees", "corrupt", 403, 404, 503, "timeout"):
             with self.subTest(fault=fault):
                 self.setUp()
-                asked, entry = self.asked_on(self.busy(fault), days)
-                self.assertEqual(asked, days[:limit])
-                item = entry["outstanding_releases"][release_url(156789001)]
-                self.assertEqual((item["reason"], item["last_status"]), ("tries_used", last))
+                portal = self.busy(fault)
+                asked, entry = self.asked_on(portal, days)
+                # Its own day, three more, then once a week.
+                self.assertEqual(asked, ["2026-11-%d" % d for d in (18, 19, 20, 21, 28)])
+                self.assertEqual(self.left(entry), {156789001: "weekly_retry"})
                 # Every other release was stored on its own day.
                 self.assertEqual(len(self.stored()), 13)
+                portal.faults.clear()
+                asked, entry = self.asked_on(portal, ["2026-12-%02d" % d for d in range(1, 8)])
+                self.assertEqual((asked, entry["outstanding_releases"]), (["2026-12-05"], {}))
 
-    def test_two_runs_on_one_day_use_one_try(self):
-        portal, fetched = self.busy(403), []
-        for day in ("2026-11-18", "2026-11-19", "2026-11-19", "2026-11-20", "2026-11-21"):
-            self.collect(day, portal)
-            fetched.append(156789001 in portal.fetched)
-        self.assertEqual(fetched, [True] * 4 + [False])
-
-    def test_a_fault_that_hits_every_release_uses_no_try(self):
-        """A broken collector or portal is not the release's fault, and a repair retries."""
+    def test_a_repaired_collector_takes_back_every_release_by_itself(self):
+        """A fault that hit every release for two weeks; nobody reruns anything."""
         for fault in ("oversized", "disagrees", 404, 503, "timeout"):
             with self.subTest(fault=fault):
                 self.setUp()
@@ -262,22 +254,21 @@ class CarryOver(unittest.TestCase):
                     entry = self.collect(day, portal)
                     self.assertEqual((entry["result"] in st.SUCCESS_STATUSES, entry["health"]),
                                      (False, "fail"))
-                self.assertNotIn("tries_used", self.left(entry).values())
                 portal.faults.clear()
-                for day in range(16, 24):
+                for day in range(16, 26):
                     self.collect("2026-11-%d" % day, portal)
                 self.assertEqual(len(self.stored()), 15)
 
-    def test_a_held_release_is_named_in_a_warning_on_every_run(self):
+    def test_a_release_that_waits_is_named_in_a_warning_on_every_run(self):
         portal = self.busy("oversized")
         _, entry = self.asked_on(portal, ["2026-11-%d" % d for d in range(18, 23)])
         self.assertEqual((entry["result"], entry["health"]), ("ok", "ok"))
         self.assertEqual(runner.warnings(entry), [
             "::warning::korea_dapa: 1 listed release(s) not in custody: "
-            "%s (tries_used, last oversized_response)" % release_url(156789001)])
+            "%s (weekly_retry)" % release_url(156789001)])
         self.assertNotIn("가상", "".join(runner.warnings(entry)))
 
-    def test_a_held_release_can_still_be_taken_by_one_manual_day(self):
+    def test_a_waiting_release_can_still_be_taken_by_one_manual_day(self):
         portal = self.busy("disagrees")
         self.asked_on(portal, ["2026-11-%d" % d for d in range(18, 23)])
         portal.faults.clear()
@@ -323,18 +314,18 @@ class CarryOver(unittest.TestCase):
         self.assertEqual(portal.fetched, [156791003, 156791004, 156791002])
         self.assertEqual((entry["inserted"], entry["health"]), (2, "partial"))
 
-    def test_a_lone_refused_release_is_held_and_quiet_days_turn_green_again(self):
+    def test_a_lone_refused_release_does_not_keep_quiet_days_red(self):
         portal = Portal({"2026-11-28": [156791001]}, {156791001: 403})
-        results = []
-        for day in range(28, 31):
-            entry = self.collect("2026-11-%d" % day, portal)
-            results.append((entry["result"], entry["health"], portal.fetched))
-        self.assertEqual(results, [(st.AUTH_FAILURE, "fail", [156791001])] * 3)
-        for day in ("2026-12-01", "2026-12-02"):
+        seen = []
+        for day in ["2026-11-28", "2026-11-29", "2026-11-30"] + ["2026-12-%02d" % d for d in range(1, 10)]:
+            if day == "2026-12-09":
+                portal.faults.clear()  # the refusal ended; the next weekly try is not due yet
             entry = self.collect(day, portal)
-            self.assertEqual((entry["result"], entry["health"], portal.listed, portal.fetched),
-                             (st.OK_NO_PUBLICATIONS, "ok", [day], []))
-            self.assertEqual(self.left(entry), {156791001: "tries_used"})
+            seen.append((entry["health"], portal.fetched))
+        asked, quiet = ("fail", [156791001]), ("ok", [])
+        self.assertEqual(seen, [asked] * 4 + [quiet] * 6 + [asked, quiet])
+        self.assertEqual(self.left(entry), {156791001: "weekly_retry"})
+        self.assertEqual(self.collect("2026-12-15", portal)["inserted"], 1)
 
     def test_a_refused_listing_or_robots_file_fetches_nothing_and_loses_nothing(self):
         for key in ("2026-11-29", "2026-11-28", "robots"):
