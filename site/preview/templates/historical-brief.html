@@ -79,7 +79,7 @@
       <p>{{ edition.articles|length }} selected record{{ 's' if edition.articles|length != 1 }} used in this analysis. Original sources remain authoritative.</p>
       <p class="brief-trail-key"><span>In English</span><span>As published</span></p>
       <ol class="historical-source-list">
-        {% for item in edition.articles %}<li>
+        {% for item in edition.articles %}<li id="source-{{ loop.index }}">
           <a class="source-card-title brief-record-title" href="{{ item.url }}" rel="noopener">{{ item.title }}</a>
           {% if item.title_zh %}<span class="source-card-original original"{% if item.title_zh|has_cjk %} lang="zh-Hans"{% endif %}>{{ item.title_zh }}</span>{% endif %}
           <p class="historical-source-meta">{{ item.source }}{% if item.date %} · <time datetime="{{ item.date }}">{{ item.date }}</time>{% endif %}{% if item.is_significant %} · <span class="evidence evidence--model">Model-flagged</span>{% endif %}</p>
