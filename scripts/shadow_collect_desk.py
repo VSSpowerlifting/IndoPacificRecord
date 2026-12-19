@@ -67,11 +67,17 @@ CHANGED_ORIGINAL_HOLD_DESKS = frozenset(("indonesia", "japan_jcg"))
 
 # On these desks one release that cannot be fetched or read never costs the
 # others. Whatever the publisher has listed and custody does not hold is named
-# in the ledger (outstanding_releases) and asked for again on later runs:
-# always while the run's window lists it, and after that until it has used up
-# its tries. Then it stays outstanding by name and is not requested.
+# in the ledger (outstanding_releases) and asked for again on later runs: on
+# every run while the window lists it and for RELEASE_TRIES failures after
+# that, then once every RETRY_DAYS. It is never given up, because the fault may
+# be this parser's or a refusal of this client, and either can end later.
 RELEASE_BY_RELEASE_DESKS = frozenset(("indonesia", "japan_jcg"))
 RELEASE_TRIES = 3
+RETRY_DAYS = 7
+# After missed runs the window reaches back to the last day whose listing was
+# read, at most this far. Fourteen days of the busiest Kemhan weeks seen (41
+# releases in seven days) still fit the listing-page cap of 100 rows.
+CATCH_UP_LOOKBACK = 13
 ACCESS_STATUSES = frozenset((st.AUTH_FAILURE, st.ACCESS_CHALLENGED))
 
 DESKS = {
@@ -135,15 +141,20 @@ def check_existing(state_dir, desk):
     if clock.exists() and json.loads(clock.read_text()).get("desk") != desk:
         raise ValueError("clock belongs to another desk")
     path = state_dir / "shadow.db"
-    if path.exists():
+    if has_rows(path):
         with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as conn:
             if conn.execute("SELECT desk FROM shadow_meta").fetchall() != [(desk,)]:
                 raise ValueError("database belongs to another desk")
 
 
+def has_rows(db_path):
+    """False for no database, and for the empty file a run cut off at once leaves."""
+    return db_path.exists() and db_path.stat().st_size > 0
+
+
 def in_custody(db_path, url):
     """Read-only: is this release already a stored record? Never creates state."""
-    if not db_path.exists():
+    if not has_rows(db_path):
         return False
     conn = sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)
     try:
@@ -308,7 +319,7 @@ def changed_original(conn, doc, changed_fields):
 
 def custody_urls(db_path):
     """Read-only: every release URL already stored. Never creates state."""
-    if not db_path.exists():
+    if not has_rows(db_path):
         return set()
     conn = sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)
     try:
@@ -317,41 +328,49 @@ def custody_urls(db_path):
         conn.close()
 
 
-def uses_a_try(failure, past):
-    """Does this failure in the ledger ``past`` count toward RELEASE_TRIES?
+class ReleaseHistory:
+    """What the preserved ledgers say about releases custody lacks.
 
-    While the window lists the release, only an answer about it does: a timeout
-    or a server error says nothing. After that every failure counts, so that a
-    page which never loads cannot keep the desk "partial" for good.
+    Recounted from every ledger on each run, so no run can reset it. A ledger
+    that cannot be parsed is skipped: it must not end collection.
     """
-    release = (past.get("outstanding_releases") or {}).get(failure["url"])
-    if release and release["date"] < past["window_start"]:
-        return True
-    return failure["status"] != st.TIMEOUT and (
-        failure["status"] != st.FETCH_FAILURE
-        or failure.get("detail") in ("HTTP 404", "HTTP 410"))
+
+    def __init__(self, state_dir):
+        self.owed = {}           # every release ever left outstanding, by URL
+        self.failed = Counter()  # failures, by URL
+        self.late = Counter()    # those after the release had left the window
+        self.last_late = {}      # logical day of the latest of those
+        self.listed_to = None    # latest logical day whose listing was read
+        for path in sorted((state_dir / "ledger").glob("*.json")):
+            try:
+                past = json.loads(path.read_text(encoding="utf-8"))
+            except ValueError:
+                continue
+            left, day = past.get("outstanding_releases") or {}, past["target_date"]
+            self.owed.update(left)
+            if st.is_success(past.get("listing_status")):
+                self.listed_to = max(day, self.listed_to or day)
+            for failure in past.get("failures") or ():
+                url = failure["url"]
+                self.failed[url] += 1
+                if url in left and left[url]["date"] < past["window_start"]:
+                    self.late[url] += 1
+                    self.last_late[url] = max(day, self.last_late.get(url, day))
+
+    def due(self, url, target):
+        """Should a release outside the window be asked for on this logical day?"""
+        return (self.late[url] < RELEASE_TRIES or
+                (target - date.fromisoformat(self.last_late[url])).days >= RETRY_DAYS)
+
+    def lookback(self, target, lookback):
+        """Widen the window over days that no run has listed yet."""
+        if self.listed_to is None:
+            return lookback
+        gap = (target - date.fromisoformat(self.listed_to)).days
+        return max(lookback, min(gap, CATCH_UP_LOOKBACK))
 
 
-def release_history(state_dir):
-    """What the ledgers say: (releases ever left outstanding, failures, tries used).
-
-    Recounted from every preserved ledger on each run, so no run can reset it.
-    A ledger that cannot be parsed is skipped: it must not end collection.
-    """
-    owed, failed, used = {}, Counter(), Counter()
-    for path in sorted((state_dir / "ledger").glob("*.json")):
-        try:
-            past = json.loads(path.read_text(encoding="utf-8"))
-        except ValueError:
-            continue
-        owed.update(past.get("outstanding_releases") or {})
-        for failure in past.get("failures") or ():
-            failed[failure["url"]] += 1
-            used[failure["url"]] += uses_a_try(failure, past)
-    return owed, failed, used
-
-
-def collect_releases(adapter, db_path, references, history, cap, entry):
+def collect_releases(adapter, db_path, references, history, target, cap, entry):
     """Fetch at most ``cap`` releases and return the documents that were read.
 
     ``references`` is what this run's listing selected. Releases custody lacks
@@ -360,12 +379,11 @@ def collect_releases(adapter, db_path, references, history, cap, entry):
     to the ledger and the rest continues, except that a refusal (401, 403, a
     challenge or robots) ends the fetching.
     """
-    owed, failed, used = history
-    held = custody_urls(db_path)
+    failed, held = history.failed, custody_urls(db_path)
     missing = [ref for ref in references if ref.url not in held]
     selected = {ref.url for ref in references}
-    missing += [adapter.readmit(url, adapter.listed.get(url, item)) for url, item in owed.items()
-                if url not in held and url not in selected and used[url] < RELEASE_TRIES]
+    missing += [adapter.readmit(url, adapter.listed.get(url, item)) for url, item in history.owed.items()
+                if url not in held and url not in selected and history.due(url, target)]
     asked = sorted(missing, key=lambda ref: (failed[ref.url], ref.hint_published_date, ref.url))[:cap]
     asked += sorted((ref for ref in references if ref.url in held),
                     key=lambda ref: (ref.hint_published_date, ref.url))[:cap - len(asked)]
@@ -393,15 +411,14 @@ def collect_releases(adapter, db_path, references, history, cap, entry):
     return documents
 
 
-def name_outstanding(entry, adapter, references, history, db_path):
+def name_outstanding(entry, adapter, references, history, target, db_path):
     """Record every listed release custody lacks, now or from an earlier run.
 
     Derived from the ledgers, this listing and custody, so a failed run or a
     publisher that delists a release cannot drop one.
     """
-    owed, failed, used = history
     listed, selected = getattr(adapter, "listed", {}), {ref.url for ref in references}
-    known = {**owed, **{ref.url: {"date": ref.hint_published_date, "title": None}
+    known = {**history.owed, **{ref.url: {"date": ref.hint_published_date, "title": None}
                         for ref in references}}
     known.update({url: listed[url] for url in known if url in listed})
     held = custody_urls(db_path)
@@ -413,10 +430,10 @@ def name_outstanding(entry, adapter, references, history, db_path):
               "listed": True if url in listed else
                         False if st.is_success(entry["listing_status"])
                         and item["date"] >= entry["window_start"] else None,
-              "failures": failed[url] + (url in now),
+              "failures": history.failed[url] + (url in now),
               "reason": now[url]["status"] if url in now else
                         "not_stored" if url in asked else  # the run failed after reading it
-                        "tries_used" if url not in selected and used[url] >= RELEASE_TRIES
+                        "weekly_retry" if url not in selected and not history.due(url, target)
                         else "not_requested"}
         for url, item in sorted(known.items(), key=lambda pair: (pair[1]["date"], pair[0]))
         if url not in held}
@@ -424,12 +441,10 @@ def name_outstanding(entry, adapter, references, history, db_path):
 
 def store_documents(conn, desk, documents, entry, run_id):
     """Insert new releases, count known ones, hold changed ones. The caller commits the rows."""
-    conn.executescript(SCHEMA)
-    if not conn.execute("SELECT desk FROM shadow_meta").fetchone():
-        conn.execute("INSERT INTO shadow_meta VALUES (?)", (desk,))
-        # At once: a first run cut off below must not leave a database that
-        # names no desk, which check_existing refuses on every later run.
-        conn.commit()
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='shadow_meta'").fetchone():
+        # One transaction: a first run cut off here must not leave a database
+        # that names no desk, which check_existing refuses on every later run.
+        conn.executescript("BEGIN;" + SCHEMA + "INSERT INTO shadow_meta VALUES ('" + desk + "'); COMMIT;")
     for doc in documents:
         extra = doc.extra
         previous = conn.execute("SELECT source_identity, url, title_original, text_original, published_date"
@@ -575,6 +590,10 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
     name, cls, _ = DESKS[desk]
     config = load_manifest(REPO_ROOT / "shadow" / name / "manifest.json")
     source = config.sources[0]
+    release_by_release = desk in RELEASE_BY_RELEASE_DESKS and not historical_backfill
+    history = ReleaseHistory(state_dir) if release_by_release else None
+    if history:
+        lookback = history.lookback(target, lookback)
     entry = {"desk": desk, "run_id": run_id, "collector_commit": commit,
              "collector_identity": USER_AGENT, "started_utc": datetime.now(timezone.utc).isoformat(),
              "target_date": target.isoformat(), "target_date_source": target_source,
@@ -589,8 +608,7 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
         entry["attachment_holds"], entry["attachment_hold_items"] = 0, []
     if desk in CHANGED_ORIGINAL_HOLD_DESKS:
         entry["changed_original_holds"], entry["changed_original_items"] = 0, []
-    release_by_release = desk in RELEASE_BY_RELEASE_DESKS and not historical_backfill
-    references, history = [], release_history(state_dir) if release_by_release else None
+    references = []
     if historical_backfill:
         entry["operation"] = "jcg_2026_09_historical_backfill"
         entry["counts_as_qualifying_shadow_day"] = False
@@ -601,6 +619,8 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
             entry.update(result=st.SKIPPED_DISABLED, health="skipped")
         else:
             adapter = adapter or cls(source)
+            if historical_backfill:
+                adapter.PUBLISHER_UTC_OFFSET = None  # exactly the authorized dates
             discovery = adapter.discover(CollectionWindow(target, lookback))
             entry.update(robots_status=adapter.robots_status, listing_status=discovery.status,
                          listing_report=adapter.listing_report, discovered=len(discovery.references))
@@ -624,7 +644,7 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
                 entry.update(result=st.LISTING_FAILURE,
                              error_detail="publisher index differs from exactly five authorized JCG September source URLs/dates; no bodies fetched")
             elif release_by_release:
-                documents = collect_releases(adapter, db_path, references, history, cap, entry)
+                documents = collect_releases(adapter, db_path, references, history, target, cap, entry)
                 entry["extracted"] = len(documents)
                 window = {ref.url for ref in references
                           if ref.hint_published_date <= target.isoformat()}
@@ -726,7 +746,7 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
             conn.close()
         keep_evidence(adapter, state_dir, entry)
     if release_by_release and adapter:
-        name_outstanding(entry, adapter, references, history, db_path)
+        name_outstanding(entry, adapter, references, history, target, db_path)
     return finish(entry, state_dir)
 
 

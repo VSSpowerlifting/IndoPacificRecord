@@ -336,7 +336,7 @@ class KemhanListedAfterWindow(Case):
     def test_other_desks_keep_their_declared_window(self):
         classes = {desk: cls for desk, (_, cls, _) in runner.DESKS.items()}
         self.assertEqual({d: c.PUBLISHER_UTC_OFFSET for d, c in classes.items()},
-                         {"indonesia": 7, "japan_jcg": None, "korea": None, "korea_dapa": None})
+                         {"indonesia": 7, "japan_jcg": 9, "korea": None, "korea_dapa": None})
         self.assertEqual(runner.CHANGED_ORIGINAL_HOLD_DESKS, {"indonesia", "japan_jcg"})
         self.assertEqual(runner.RELEASE_BY_RELEASE_DESKS, {"indonesia", "japan_jcg"})
 
@@ -442,11 +442,11 @@ class KemhanCap(Case):
         pages[left] = Response(left, b"<html></html>", 404)
         entries = [self.go(pages, "2026-12-%d" % n, "r%d" % n) for n in range(14, 30)]
         self.assertEqual([e["outstanding_releases"][left]["failures"] for e in entries],
-                         [1, 2] + [3] * 14)
+                         list(range(1, 10)) + [9] * 6 + [10])
         self.assertEqual([e["outstanding_releases"][left]["reason"] for e in entries],
-                         [st.FETCH_FAILURE] * 3 + ["tries_used"] * 13)
+                         [st.FETCH_FAILURE] * 9 + ["weekly_retry"] * 6 + [st.FETCH_FAILURE])
         self.assertIs(entries[0]["outstanding_releases"][left]["listed"], False)
-        self.assertEqual([e["health"] for e in entries], ["partial"] * 3 + ["ok"] * 13)
+        self.assertEqual([e["health"] for e in entries], ["partial"] * 9 + ["ok"] * 6 + ["partial"])
 
 
 class JcgOneBadRelease(Case):
@@ -487,32 +487,59 @@ class JcgOneBadRelease(Case):
                           entry["outstanding_releases"]), (0, 1, "ok", {}))
         self.assertIn("jcg-en:90001", self.rows())
 
-    def test_tries_are_counted_over_every_ledger_and_never_start_again(self):
-        # 8 to 17 December: in the window, so asked for on every run.
-        for n in (9, 12, 17):
-            self.go(self.broken([self.B, self.A], 90001), "2026-12-%02d" % n, "r%d" % n)
-            self.assertEqual(self.asked([jcg_url(90001)]), [jcg_url(90001)])
-        # Out of the window with its tries used: named, not requested, and the
-        # run is healthy. A quiet day and a failed run in between change nothing.
-        for n in (18, 19, 21):
-            pages = self.broken([self.B, self.A], 90001)
-            if n == 19:
-                pages[jp_jcg_en.LISTING] = Response(jp_jcg_en.LISTING, b"<html></html>", 503)
-            entry = self.go(pages, "2026-12-%d" % n, "r%d" % n)
-            self.assertEqual(self.asked([jcg_url(90001)]), [])
-            self.assertEqual((entry["health"], self.left(entry)),
-                             ("fail" if n == 19 else "ok", {jcg_url(90001): "tries_used"}))
-            self.assertEqual(entry["outstanding_releases"][jcg_url(90001)]["failures"], 3)
+    def test_a_release_is_asked_for_daily_then_weekly_and_never_given_up(self):
+        # In the window through the 17th, three more days after it, then once a
+        # week. A quiet day or a failed listing in between changes nothing.
+        for label, status, body in (("missing", 404, b"<html></html>"),
+                                    ("outage", 503, b"<html></html>"),
+                                    ("refused", 403, b"<html></html>"),
+                                    ("unreadable", 200, b"<html></html>")):
+            with self.subTest(label), tempfile.TemporaryDirectory() as folder:
+                self.state = Path(folder) / "custody" / "state"
+                self.go(jcg_site([self.B]), "2026-12-09", "r0")
+                asked = []
+                for n in range(10, 32):
+                    pages = self.broken([self.B, self.A], 90001, status, body)
+                    if n == 23:
+                        pages[jp_jcg_en.LISTING] = Response(jp_jcg_en.LISTING, body, 503)
+                    entry = self.go(pages, "2026-12-%d" % n, "r%d" % n)
+                    if self.asked([jcg_url(90001)]):
+                        asked.append(n)
+                    elif n != 23:
+                        self.assertEqual((entry["health"], self.left(entry)),
+                                         ("ok", {jcg_url(90001): "weekly_retry"}))
+                self.assertEqual(asked, list(range(10, 21)) + [27])
+                # Whatever the fault was, the release is stored once it ends.
+                entry = self.go(jcg_site([self.B, self.A]), "2027-01-03", "fixed")
+                self.assertEqual((entry["inserted"], entry["outstanding_releases"]), (1, {}))
 
-    def test_an_outage_uses_no_try_in_the_window_and_cannot_last_after_it(self):
-        for n in range(12, 23):
-            entry = self.go(self.broken([self.B, self.A], 90001, 503), "2026-12-%d" % n, "r%d" % n)
-            # In the window through the 17th, then three tries more.
-            self.assertEqual(len(self.asked([jcg_url(90001)])), int(n < 21), n)
-            self.assertEqual((entry["health"], entry["shadow_day"] is None),
-                             ("partial", True) if n < 21 else ("ok", False), n)
-        self.assertEqual(self.left(entry), {jcg_url(90001): "tries_used"})
-        self.assertEqual(entry["outstanding_releases"][jcg_url(90001)]["failures"], 9)
+    def test_a_parser_fixed_after_the_window_still_collects_the_release(self):
+        for n in range(9, 20):
+            self.go(self.broken([self.B, self.A], 90001, 200), "2026-12-%02d" % n, "r%d" % n)
+        entry = self.go(jcg_site([self.B, self.A]), "2026-12-20", "r20")
+        self.assertEqual((entry["discovered"], entry["inserted"], entry["health"]), (0, 1, "ok"))
+
+    def test_a_late_run_takes_the_next_days_release_before_it_is_delisted(self):
+        # Run 48503239064-1 started at 17:18 in Tokyo on the 10th for the 9th.
+        late = (90010, "2026-12-10", {})
+        entry = self.go(jcg_site([late, self.C]), "2026-12-09", "r1", today="2026-12-10")
+        self.assertEqual((entry["inserted"], entry["listing_report"]["listed_after_window"]), (2, 1))
+        self.assertIn("jcg-en:90010", self.rows())
+
+    def test_missed_runs_widen_the_window_back_to_the_last_listing_read(self):
+        self.go(jcg_site([self.A]), "2026-12-09", "r1")
+        between = (90031, "2026-12-11", {})
+        down = jcg_site([between, self.A])
+        down[jp_jcg_en.LISTING] = Response(jp_jcg_en.LISTING, b"<html></html>", 503)
+        self.go(down, "2026-12-12", "r2")  # read no listing, so it covers nothing
+        entry = self.go(jcg_site([between, self.A]), "2026-12-21", "r3")
+        self.assertEqual((entry["window_start"], entry["lookback_days"], entry["inserted"]),
+                         ("2026-12-09", 12, 1))
+        entry = self.go(jcg_site([between, self.A]), "2026-12-22", "r4")
+        self.assertEqual(entry["lookback_days"], self.lookback)
+        # Bounded: a longer gap must still fit the publisher's listing pages.
+        entry = self.go(jcg_site([between, self.A]), "2027-01-31", "r5")
+        self.assertEqual(entry["lookback_days"], runner.CATCH_UP_LOOKBACK)
 
     def test_a_refused_page_ends_the_fetching_and_keeps_what_was_fetched(self):
         for label, refusal in (
@@ -579,6 +606,14 @@ class JcgOneBadRelease(Case):
         self.assertEqual((entry["result"], entry["inserted"], entry["duplicates"]), (st.OK, 2, 0))
         self.assertEqual(sorted((self.state / "captures").iterdir()), kept)
         self.assertEqual(self.go(pages, "2026-12-09", "r3")["duplicates"], 2)
+
+    def test_a_first_run_cut_off_before_any_row_leaves_usable_state(self):
+        def stop(*args):
+            raise KeyboardInterrupt
+        pages = jcg_site([self.B, self.A])
+        with mock.patch.object(runner, "store_documents", stop), self.assertRaises(KeyboardInterrupt):
+            self.go(pages, "2026-12-09", "r1")
+        self.assertEqual(self.go(pages, "2026-12-09", "r2")["inserted"], 2)
 
     def test_an_older_listing_after_a_newer_one_loses_and_repeats_nothing(self):
         self.go(self.broken([self.C, self.B, self.A], 90003), "2026-12-09", "r1")
