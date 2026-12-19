@@ -8,6 +8,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 import io
+import json
 import os
 import re
 import textwrap
@@ -120,19 +121,19 @@ class KoreaLiveMetadataCountTests(unittest.TestCase):
                     os.chdir(previous)
                     (out / "korea.html").write_text(html, encoding="utf-8")
             directory = (out / "desks.html").read_text(encoding="utf-8")
-            self.assertIn(
-                'data-korea-directory-mnd-metadata="%d"' % mnd_count,
-                directory)
-            self.assertIn(
-                'data-korea-directory-scope-count="%d"' % mnd_count,
-                directory)
-            self.assertIn("MND official pages linked", directory)
-            self.assertIn("This is not full coverage of the country", directory)
+            # The directory counts what the Archive holds for the desk, kind by
+            # kind, so its figure cannot drift from the rows a reader can open.
+            archived = json.loads((out / "archive-research-index.json").read_text(
+                encoding="utf-8"))["records"]
+            links = sum(r["record_type"] == "official_link" and "korea" in r["desks"]
+                        for r in archived)
+            self.assertGreaterEqual(links, len(newly_listed))
             korea_card = directory.split('id="desk-korea"', 1)[1].split(
                 '</section>', 1)[0]
             self.assertIn("desk--live", directory.split(
                 'id="desk-korea"', 1)[0][-350:])
             self.assertIn("Live — collecting", korea_card)
+            self.assertIn("<dt>Official links</dt><dd>%d</dd>" % links, korea_card)
             self.assertNotIn("Not admitted", korea_card)
             self.assertIn(
                 'data-korea-production-admitted-count="%d"' % len(all_admitted),
@@ -205,15 +206,6 @@ class KoreaLiveMetadataCountTests(unittest.TestCase):
             self.assertNotIn("summary_english", html)
             self.assertFalse((ROOT / "pla_watch.db-wal").exists())
             self.assertFalse((ROOT / "pla_watch.db-shm").exists())
-
-    def test_actual_writer_runs_on_status_template_changes_but_stays_scoped(self):
-        path = ROOT / ".github/workflows/korea_verified_official_link_production.yml"
-        flow = path.read_text(encoding="utf-8")
-        self.assertIn("- site/preview/generate_preview.py", flow)
-        self.assertIn("- site/preview/templates/desk.html", flow)
-        self.assertIn("git add -- pla_watch.db output/korea.html", flow)
-        self.assertIn("cp ../output/korea.html korea.html", flow)
-        self.assertIn("cmp ../output/korea.html korea.html", flow)
 
 
 if __name__ == "__main__":

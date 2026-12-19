@@ -18,6 +18,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from scripts.verify_us_bis_homepage_receipt import verify
 from scripts.collect_us_bis_homepage_metadata import BISHold
+from scripts.us_listing_observations import observed_day
 
 REPO = "VSSpowerlifting/IndoPacificRecord"
 WORKFLOW = ".github/workflows/us_bis_homepage_metadata_shadow.yml"
@@ -25,6 +26,7 @@ WORKFLOW_NAME = "BIS Official Homepage Press Metadata — Scheduled Shadow"
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 DAY = re.compile(r"20[0-9]{2}-[0-9]{2}-[0-9]{2}\Z")
 MAX_HISTORY = 5000
+IDENTICAL = "PASS_IDENTICAL_SAME_DAY_LISTING_ALREADY_PRESERVED"
 
 class BISAttestationHold(ValueError):
     pass
@@ -93,7 +95,7 @@ def attest(state_dir, run, *, expected_remote_head):
     need(not git(state_dir, "status", "--porcelain", "--untracked-files=all").strip(),
          "source_checkout_dirty")
     # Find the exact Actions run+attempt marker, not a date-only or "green" receipt.
-    matching = []
+    matching, other_attempt = [], False
     history = git(state_dir, "rev-list", "--max-count=" + str(MAX_HISTORY+1),
                   "HEAD").splitlines()
     need(1 <= len(history) <= MAX_HISTORY, "source_commit_history_unbounded")
@@ -105,6 +107,14 @@ def attest(state_dir, run, *, expected_remote_head):
         message = git(state_dir, "show", "-s", "--format=%B", commit)
         if marker in message.splitlines():
             matching.append((commit, message))
+        elif marker.rsplit("/", 1)[0] + "/" in message:
+            other_attempt = True
+    if not matching and not other_attempt and any(
+            (state_dir / "observations" / (day.isoformat() + ".json")).is_file()
+            for day in (created, started)):
+        # The collector commits nothing when the day already holds these bytes.
+        return {"status": IDENTICAL, "source_branch_head": head,
+                "source_run_id": run["id"], "source_run_attempt": run["run_attempt"]}
     need(len(matching) == 1, "scheduled_run_commit_missing_or_replayed")
     commit, message = matching[0]
     title = "BIS: genuine scheduled homepage metadata "
@@ -126,13 +136,13 @@ def attest(state_dir, run, *, expected_remote_head):
     need(len(digests) == 1 and
          re.fullmatch(r"[0-9a-f]{64}", digests[0]) is not None,
          "source_commit_listing_digest_missing")
-    file_path = "observations/" + day + ".json"
     delta = git(state_dir, "diff-tree", "--root", "--no-commit-id",
                 "--name-status", "-r", commit).splitlines()
-    allowed = {"A\t" + file_path, "A\tREADME.md"}
-    need("A\t" + file_path in delta and
-         len(delta) in (1,2) and set(delta).issubset(allowed),
+    added = [line.removeprefix("A\t") for line in delta if line != "A\tREADME.md"]
+    need(len(delta) in (1,2) and len(added) == 1 and
+         added[0].startswith("observations/" + day),
          "source_commit_has_unapproved_mutation")
+    file_path = added[0]
     # A later change or deletion of this once-written day is not admissible.
     touches = git(state_dir, "log", "--format=%H", "HEAD", "--",
                   file_path).splitlines()
@@ -143,7 +153,8 @@ def attest(state_dir, run, *, expected_remote_head):
             stderr=subprocess.DEVNULL, timeout=15)
     except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
         raise BISAttestationHold("source_receipt_unreadable") from None
-    need(0 < len(raw) <= 120000, "source_receipt_size_invalid")
+    need(observed_day(file_path.removeprefix("observations/"), raw) == day,
+         "source_receipt_name_or_size_invalid")
     try:
         packet = json.loads(raw)
         count = verify(packet, expected_day=day)
@@ -159,6 +170,7 @@ def attest(state_dir, run, *, expected_remote_head):
         "source_run_id": run["id"],
         "source_run_attempt": run["run_attempt"],
         "receipt_day": day,
+        "receipt_path": file_path,
         "official_listing_sha256": digests[0],
         "verified_official_link_rows": count,
         "source_html_independently_rehashed": False,

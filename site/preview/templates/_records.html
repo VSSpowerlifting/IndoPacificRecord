@@ -211,10 +211,39 @@
     Expressive Frontend): desk slug -> {id, box} from the generated emblem
     sprite's receipt. A desk the sprite does not draw gets a plain card; no
     emblem is invented for it. The art is decorative and aria-hidden. -#}
+{# What a desk has published, each kind counted from the Archive and named. #}
+{% macro holdings(desk) -%}
+{% for c in desk.availability.components %}{{ '{:,}'.format(c.count) }} {{ c.label }}{{ ', ' if not loop.last }}{% endfor %}
+{%- endmacro %}
+
+{% macro front_date(d) -%}
+{% set months = ['January','February','March','April','May','June','July','August','September','October','November','December'] -%}
+{{ d[8:10] | int }} {{ months[(d[5:7] | int) - 1] }} {{ d[:4] }}
+{%- endmacro %}
+
+{# A newest item that is not an archive record: what it is, and whose. #}
+{% macro front_item(i, lead=false) -%}
+<li class="record-row">
+  <div>
+    <h3><a href="{{ i.route }}">{{ i.title }}</a></h3>
+    {%- if lead and i.summary_lead %}
+    <p class="row-summary"><span class="evidence evidence--model">Machine explanation, first sentence</span> {{ i.summary_lead }}</p>
+    {%- endif %}
+  </div>
+  <p class="row-side"><time datetime="{{ i.date }}">{{ front_date(i.date) }}</time>
+    <span class="row-who">{{ i.issuer }}</span>
+    <span class="row-via">{{ i.kind_label }}</span></p>
+</li>
+{%- endmacro %}
+
+{% macro front_link(l) -%}
+<p class="desk-newest-link">Newest official link: <a href="{{ l.route }}"{% if '://' in l.route %} rel="noopener noreferrer"{% endif %}>{{ l.issuer }}, <time datetime="{{ l.date }}">{{ front_date(l.date) }}</time></a></p>
+{%- endmacro %}
+
 {% macro desk_front(front, key=true, lead=false, emblems=none) -%}
 {% set pair = namespace(found=false) %}
-{% for item in front %}{% set r = item.record %}{% if r.title_english and r.title_original and r.title_original.strip() != r.title_english.strip() %}{% set pair.found = true %}{% endif %}{% endfor %}
-{% if key and pair.found %}{{ records_key(front | map(attribute='record') | list) }}{% endif %}
+{% for item in front if item.record %}{% set r = item.record %}{% if r.title_english and r.title_original and r.title_original.strip() != r.title_english.strip() %}{% set pair.found = true %}{% endif %}{% endfor %}
+{% if key and pair.found %}{{ records_key(front | map(attribute='record') | select | list) }}{% endif %}
 <div class="records-days records-desks">
 {% for item in front %}
   {%- set em = emblems.get(item.desk.slug) if emblems else none %}
@@ -223,10 +252,15 @@
     <svg class="desk-emblem" viewBox="{{ em.box }}" aria-hidden="true" focusable="false"><use href="assets/geo/emblems.svg#{{ em.id }}"/><use href="assets/geo/emblems.svg#{{ em.id }}-seat"/></svg>
     {%- endif %}
     <p class="day-date desk-cell"><a href="{{ item.desk.route }}">{{ item.desk.name }}</a>
-      <span>{{ '{:,}'.format(item.desk.record_count) }} {{ 'record' if item.desk.record_count == 1 else 'records' }}</span></p>
+      <span>{{ holdings(item.desk) }}</span></p>
+    {%- if item.record or item.item %}
     <ul class="record-list">
-      {{ record_row(item.record, none, "", lead=lead, dated=true) }}
+      {{ record_row(item.record, none, "", lead=lead, dated=true) if item.record else front_item(item.item, lead=lead) }}
     </ul>
+    {%- endif %}
+    {%- if item.link %}
+    {{ front_link(item.link) }}
+    {%- endif %}
   </section>
 {% endfor %}
 </div>

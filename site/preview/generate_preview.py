@@ -1504,28 +1504,178 @@ def vietnam_published_rows(corpus):
                   key=lambda r: (r["published_date"], r["id"]), reverse=True)
 
 
-def desk_front_rows(desks, desk_newest, corpus):
-    """Each public-record desk's newest record, as its own desk page lists it
-    first, in registry order; and the desks that hold no public records.
+def desk_official_rows(slug, db_path, machine_records, corpus):
+    """Every admitted official row one desk publishes, and its Archive groups.
 
-    Deterministic: the first row of the desk page's newest list. Nothing is
-    chosen for interest or importance.
+    Gathered before any page is rendered, so the desk page, the Archive and
+    the pages that describe all desks together read one set of rows. Returns
+    (rows by name, the groups `archive_research.build_index` takes).
+    """
+    references = load_public_desk_references(slug)
+    # A separate first-party link index is NOT an independently reviewed
+    # reference, production record, publisher-content copy or source feed.
+    indonesia_official_links = (load_indonesia_official_index()
+                                if slug == "indonesia" else [])
+    indonesia_press_links = (load_indonesia_press_index()
+                             if slug == "indonesia" else [])
+    from core.us_pacom_official_links import load_us_pacom_official_links
+    us_pacom_links = (load_us_pacom_official_links()
+                      if slug == "us-indopacific" else [])
+    # Only actually admitted congressional commission metadata are shown.
+    # PACOM's static index and blocked collector remain distinct.
+    from core.uscc_official_metadata import load_public_links as load_uscc_live_links
+    uscc_links = (load_uscc_live_links(db_path)
+                  if slug == "us-indopacific" else [])
+    # Executive-branch Treasury links are a distinct admitted source family.
+    # No headline, article body, media or topic inference enters this view.
+    from core.us_treasury_official_metadata import load_public_links as load_treasury_live_links
+    treasury_links = (load_treasury_live_links(db_path)
+                      if slug == "us-indopacific" else [])
+    # BIS belongs to Commerce, not Treasury, USCC, PACOM or DVIDS.
+    # Only the separately authenticated scheduled-run metadata table can
+    # appear here; unauthenticated scratch receipts remain inaccessible.
+    from core.us_bis_authenticated_metadata import load_public_links as load_bis_live_links
+    bis_links = (load_bis_live_links(db_path)
+                 if slug == "us-indopacific" else [])
+    # Only already-admitted database metadata, never archived bodies.
+    from core.regional_official_link_render import load_admitted_links
+    from core.daily_machine_records import load as load_daily_machine_records
+    daily_machine_records = ([r for r in load_daily_machine_records(db_path)
+                              if r["desk_id"] == slug]
+                             if slug in ("philippines", "indonesia", "singapore", "japan",
+                                              "us-indopacific") else [])
+    # D3: admitted link-only parents still awaiting an explanation.
+    daily_metadata_records = [r for r in machine_records
+                              if r.get("metadata_only") and r["desk_id"] == slug]
+    # Reuse the admitted corpus and its ordinary record rows. Private
+    # captures and bibliographic references cannot enter this list.
+    vietnam_records = (vietnam_published_rows(corpus)
+                       if slug == "vietnam" else [])
+    vietnam_explained = {r["vietnam"]["source_identity"]: r["record_path"]
+                         for r in vietnam_records}
+    regional_official_links = (
+        load_admitted_links(db_path, slug)
+        if slug in ("philippines", "indonesia", "vietnam", "japan") else [])
+    japan_references = [{"source_url": r["canonical_official_url"],
+        "source_identity": r["source_identity"],
+        "neutral_label": r["label"], "source_name": r["publisher_label"],
+        "published_date": r["publisher_posted_date"], "date_kind": r["date_kind"]}
+        for r in regional_official_links if slug == "japan"]
+    # Formal documents use the same public archive/search projection as
+    # other official links. The subject is metadata, never a document body.
+    document_references = [{"source_url": r["canonical_official_url"],
+        "source_identity": r["source_identity"],
+        "neutral_label": r["label"] + " · " + r["document"]["subject"]
+            + " · " + r["issuer_label"] + " · " + r["document"]["signatory"]
+            + " · " + " · ".join(r["topics"]),
+        "published_date": r["publisher_posted_date"], "source_name": r["publisher_label"],
+        "issuer_label": r["issuer_label"],
+        "date_kind": "document issue date",
+        "processing_note": "Bibliographic subject only; permitted machine explanations are separate published records."
+        } for r in regional_official_links if r.get("document")]
+    # A ministry link with neither a formal document nor a published Record is
+    # still a published link: the desk's month pages list it, so the Archive does.
+    vietnam_references = [{"source_url": r["canonical_official_url"],
+        "source_identity": r["source_identity"],
+        "neutral_label": r["label"], "source_name": r["publisher_label"],
+        "published_date": r["publisher_posted_date"]}
+        for r in regional_official_links if slug == "vietnam"
+        and not r.get("document") and r["source_identity"] not in vietnam_explained]
+    # Reuse the exact public results that render this build's desk pages.
+    groups = [
+        (japan_references, slug, "Japan MOD news RSS", "Japan Ministry of Defense"),
+        (document_references, slug, None, None),
+        (vietnam_references, slug, "Vietnam Ministry of Public Security", "Vietnam Ministry of Public Security"),
+        (references, slug, None, None),
+        (indonesia_official_links, slug, "Kemhan Berita", "Kementerian Pertahanan Republik Indonesia"),
+        (indonesia_press_links, slug, "Kemhan Siaran Pers", "Kementerian Pertahanan Republik Indonesia"),
+        (us_pacom_links, slug, "U.S. Indo-Pacific Command official site", "U.S. Indo-Pacific Command"),
+        (uscc_links, slug, "USCC press releases", "U.S.-China Economic and Security Review Commission"),
+        (treasury_links, slug, "Treasury press releases", "U.S. Department of the Treasury"),
+        (bis_links, slug, "BIS press releases", "U.S. Department of Commerce · Bureau of Industry and Security"),
+    ]
+    return {
+        "references": references,
+        "indonesia_official_links": indonesia_official_links,
+        "indonesia_press_links": indonesia_press_links,
+        "us_pacom_links": us_pacom_links,
+        "uscc_links": uscc_links,
+        "treasury_links": treasury_links,
+        "bis_links": bis_links,
+        "daily_machine_records": daily_machine_records,
+        "daily_metadata_records": daily_metadata_records,
+        "vietnam_records": vietnam_records,
+        "vietnam_explained": vietnam_explained,
+        "regional_official_links": regional_official_links,
+    }, groups
+
+
+#: How a desk's leading item is marked when it is not an archive record: on its
+#: row, and as a heading. Only these kinds may lead; no other has a mark.
+FRONT_KIND_LABELS = {
+    "machine_explanation": ("Machine explanation, not human-reviewed",
+                            "Newest machine explanation"),
+    "preserved_original": ("Licensed original text", "Newest licensed original text"),
+}
+
+
+def desk_front_rows(desks, desk_newest, corpus, machine_records=()):
+    """Each publishing desk's newest material, in registry order; and the
+    desks with nothing published.
+
+    A desk leads with the newest item that has words to read: an archive
+    record (the first row of its own desk page), a machine explanation or a
+    licensed original. When an official link is newer than that, the link is
+    given as well, so a desk is never shown as older than what it holds.
+
+    Deterministic: the newest date of each component in the Archive
+    projection. Nothing is chosen for interest or importance.
     """
     vietnam = vietnam_published_rows(corpus)
     latest = {r["desk_id"]: r for r in reversed(corpus) if r.get("desk_id")}
+    summaries = {r["record_path"]: r.get("summary") for r in machine_records}
     front, empty = [], []
     for desk in desks:
-        if not desk.record_count:
+        if not desk.published_total:
             empty.append(desk)
             continue
-        if desk.slug == "vietnam" and vietnam:
-            row = vietnam[0]
-        else:
-            rows = desk_newest.get(desk.slug) or []
-            row = rows[0] if rows else latest.get(desk.slug)
-        if row is not None:
-            front.append({"desk": desk, "record": row})
+        record = None
+        if desk.record_count:
+            if desk.slug == "vietnam" and vietnam:
+                record = vietnam[0]
+            else:
+                rows = desk_newest.get(desk.slug) or []
+                record = rows[0] if rows else latest.get(desk.slug)
+        newest = desk.availability.newest
+        lead = max((newest[kind] for kind in FRONT_KIND_LABELS
+                    if kind in newest), key=lambda r: (r["date"], r["id"]), default=None)
+        item = None
+        if lead and (record is None or lead["date"] > record["published_date"]):
+            record = None
+            route = front_route(lead)
+            item = {
+                "date": lead["date"], "route": route,
+                "kind_label": FRONT_KIND_LABELS[lead["record_type"]][0],
+                "kind_heading": FRONT_KIND_LABELS[lead["record_type"]][1],
+                "title": (lead["title"] or lead["original_title"]
+                          or "Original text of release " + lead["id"].rsplit(":", 1)[-1]),
+                "issuer": lead["issuer"] or lead["source"],
+                "summary_lead": summary_lead(summaries.get(route))}
+        shown = record["published_date"] if record else item["date"] if item else ""
+        link = newest.get("official_link")
+        front.append({
+            "desk": desk, "record": record, "item": item,
+            "link": {"date": link["date"], "route": front_route(link),
+                     "issuer": link["issuer"] or link["source"]}
+                    if link and link["date"] > shown else None})
     return {"rows": front, "empty": empty}
+
+
+def front_route(record):
+    """The projection record's page here, or the official page it links to."""
+    if record["ipr_url"]:
+        return record["ipr_url"].removeprefix(LIVE_BASE.rstrip("/") + "/")
+    return record["source_url"]
 
 
 #: The home opening's photograph (founder direction, 16 November): one stable
@@ -3202,7 +3352,31 @@ def build(out_dir: Path, title: str, db_path: Path,
         edition_citation=edition_citation, state_labels=STATE_LABELS,
         state_order=STATE_ORDER, language_label=language_label))
     public_analyses.extend(dossier_archive_records(dossiers))
-    archive_official_groups = []
+    from core.daily_machine_records import archive_rows as machine_archive_rows
+    from core.cited_source_records import archive_rows as cited_archive_rows
+    from core.desk_availability import desk_availability
+    desk_rows, archive_official_groups = {}, []
+    for desk in desks:
+        desk_rows[desk.slug], groups = desk_official_rows(
+            desk.slug, db_path, machine_records, data["corpus"])
+        archive_official_groups.extend(groups)
+    archive_official_groups.append((korea_public_rows + korea_additional_rows + korea_auto_official_rows,
+        "korea", "Republic of Korea Policy Briefing", "Republic of Korea Ministry of National Defense"))
+    research_index = build_archive_index(
+        db_path, index, cite_record=record_citation, processing_notes=CITATION_PROCESSING_NOTES,
+        official_groups=archive_official_groups, originals=korea_published_original_rows,
+        machine_records=machine_archive_rows(machine_records),
+        english_publications=korea_english_publication_rows, analyses=public_analyses,
+        cited=cited_archive_rows(cited_records),
+        title_kinds={rec["id"]: rec["title_kind"] for rec in data["corpus"]},
+        korea_records={ident: aid for aid, ident in data["korea_publishable"].items()},
+        english_withheld={aid: ENGLISH_STATUS_LABELS[state]
+                          for aid, state in data["korea_english_held"].items()})
+    # What each desk has actually published, counted from the projection the
+    # Archive lists. Attached here, before any page renders, so no surface can
+    # infer it from a desk's corpus status.
+    desks = desks.with_availability(desk_availability(
+        research_index["records"], [d.slug for d in desks]))
     from core.staff_directory import load_staff, credited_works
     team_members = load_staff(REPO_ROOT / "site/preview/staff.json")
     team_by_name = {member["name"]: member for member in team_members}
@@ -3252,8 +3426,6 @@ def build(out_dir: Path, title: str, db_path: Path,
         # Where each desk's publishing institutions are based, on the atlas.
         "atlas": atlas_view(desks),
         "editorial_published_desks": editorial_published_desks,
-        "live_desk_count": desks.collecting_count,
-        "developing_desk_count": desks.not_collecting_count,
         "metrics": metrics,
         "source_views": source_views,
         "source_contributions": source_contribution_bars(
@@ -3339,10 +3511,9 @@ def build(out_dir: Path, title: str, db_path: Path,
         # Each desk page opens on that desk's own newest records, taken from
         # the same ordered rows as the Records page so the two never disagree.
         "desk_newest": desk_newest_rows(focus["rows"]),
-        # The home page's one row per desk: the first row of each desk page's
-        # newest list, and the desks that hold no public records.
+        # One row per desk with published material, and the desks without any.
         "home_desks": desk_front_rows(desks, desk_newest_rows(focus["rows"]),
-                                      data["corpus"]),
+                                      data["corpus"], machine_records),
         # The large home photograph: the latest Brief's admitted photograph.
         "home_hero": home_hero(),
         "archive_page_size": ARCHIVE_FIRST_PAGE,
@@ -3373,20 +3544,7 @@ def build(out_dir: Path, title: str, db_path: Path,
     for target, template in pages.items():
         if target == "archive.html":
             continue  # Bind the complete current indexes before rendering the finder.
-        # A live, separately governed Korea metadata table is NOT an article
-        # corpus or a full-country source admission. Show its measured count
-        # only on the Desks directory, without reclassifying Korea as 'live'.
-        desk_index_lanes = ({"korea_mnd_live_link_count": (korea_production_link_count - korea_dapa_production_link_count)}
-                            if target == "desks.html" else {})
-        if target == "desks.html":
-            from core.regional_official_link_render import load_admitted_links as ph_links
-            ph_records = [r for r in machine_records
-                          if r["desk_id"] == "philippines" and not r.get("metadata_only")]
-            desk_index_lanes["ph_official_link_count"] = len(ph_links(db_path, "philippines"))
-            desk_index_lanes["ph_machine_explanation_count"] = len(ph_records)
-            desk_index_lanes["ph_original_count"] = sum(bool(r["original_text"]) for r in ph_records)
-        page_html = env.get_template(template).render(
-            page=target, **ctx, **desk_index_lanes)
+        page_html = env.get_template(template).render(page=target, **ctx)
         if target == "desks.html":
             # Trim only indentation at the start of lines whose next token
             # is a tag, to keep the long directory under its raw-size pin.
@@ -3617,81 +3775,20 @@ def build(out_dir: Path, title: str, db_path: Path,
     # Individually approved official-source references are distinct from the
     # production corpus and never change a desk's collection status or counts.
     for desk in desks:
-        references = load_public_desk_references(desk.slug)
         published_research = published_for_desk(desk.slug, editorial_research)
-        # A separate first-party link index is NOT an independently reviewed
-        # reference, production record, publisher-content copy or source feed.
-        indonesia_official_links = (load_indonesia_official_index()
-                                    if desk.slug == "indonesia" else [])
-        indonesia_press_links = (load_indonesia_press_index()
-                                 if desk.slug == "indonesia" else [])
-        from core.us_pacom_official_links import load_us_pacom_official_links
-        us_pacom_links = (load_us_pacom_official_links()
-                          if desk.slug == "us-indopacific" else [])
-        # Only actually admitted congressional commission metadata are shown.
-        # PACOM's static index and blocked collector remain distinct.
-        from core.uscc_official_metadata import load_public_links as load_uscc_live_links
-        uscc_links = (load_uscc_live_links(db_path)
-                      if desk.slug == "us-indopacific" else [])
-        # Executive-branch Treasury links are a distinct admitted source family.
-        # No headline, article body, media or topic inference enters this view.
-        from core.us_treasury_official_metadata import load_public_links as load_treasury_live_links
-        treasury_links = (load_treasury_live_links(db_path)
-                          if desk.slug == "us-indopacific" else [])
-        # BIS belongs to Commerce, not Treasury, USCC, PACOM or DVIDS.
-        # Only the separately authenticated scheduled-run metadata table can
-        # appear here; unauthenticated scratch receipts remain inaccessible.
-        from core.us_bis_authenticated_metadata import load_public_links as load_bis_live_links
-        bis_links = (load_bis_live_links(db_path)
-                     if desk.slug == "us-indopacific" else [])
-        # Only already-admitted database metadata, never archived bodies.
-        from core.regional_official_link_render import load_admitted_links
-        from core.daily_machine_records import load as load_daily_machine_records
-        daily_machine_records = ([r for r in load_daily_machine_records(db_path)
-                                  if r["desk_id"] == desk.slug]
-                                 if desk.slug in ("philippines", "indonesia", "singapore", "japan",
-                                                  "us-indopacific") else [])
-        # D3: admitted link-only parents still awaiting an explanation.
-        daily_metadata_records = [r for r in machine_records
-                                  if r.get("metadata_only") and r["desk_id"] == desk.slug]
-        # Reuse the admitted corpus and its ordinary record rows. Private
-        # captures and bibliographic references cannot enter this list.
-        vietnam_records = (vietnam_published_rows(data["corpus"])
-                           if desk.slug == "vietnam" else [])
-        vietnam_explained = {r["vietnam"]["source_identity"]: r["record_path"]
-                             for r in vietnam_records}
-        regional_official_links = (
-            load_admitted_links(db_path, desk.slug)
-            if desk.slug in ("philippines", "indonesia", "vietnam", "japan") else [])
-        japan_references = [{"source_url": r["canonical_official_url"],
-            "source_identity": r["source_identity"],
-            "neutral_label": r["label"], "source_name": r["publisher_label"],
-            "published_date": r["publisher_posted_date"], "date_kind": r["date_kind"]}
-            for r in regional_official_links if desk.slug == "japan"]
-        # Formal documents use the same public archive/search projection as
-        # other official links. The subject is metadata, never a document body.
-        document_references = [{"source_url": r["canonical_official_url"],
-            "source_identity": r["source_identity"],
-            "neutral_label": r["label"] + " · " + r["document"]["subject"]
-                + " · " + r["issuer_label"] + " · " + r["document"]["signatory"]
-                + " · " + " · ".join(r["topics"]),
-            "published_date": r["publisher_posted_date"], "source_name": r["publisher_label"],
-            "issuer_label": r["issuer_label"],
-            "date_kind": "document issue date",
-            "processing_note": "Bibliographic subject only; permitted machine explanations are separate published records."
-            } for r in regional_official_links if r.get("document")]
-        # Reuse the exact public results that render this build's desk pages.
-        archive_official_groups.extend([
-            (japan_references, desk.slug, "Japan MOD news RSS", "Japan Ministry of Defense"),
-            (document_references, desk.slug, None, None),
-            (references, desk.slug, None, None),
-            (indonesia_official_links, desk.slug, "Kemhan Berita", "Kementerian Pertahanan Republik Indonesia"),
-            (indonesia_press_links, desk.slug, "Kemhan Siaran Pers", "Kementerian Pertahanan Republik Indonesia"),
-            (us_pacom_links, desk.slug, "U.S. Indo-Pacific Command official site", "U.S. Indo-Pacific Command"),
-            (uscc_links, desk.slug, "USCC press releases", "U.S.-China Economic and Security Review Commission"),
-            (treasury_links, desk.slug, "Treasury press releases", "U.S. Department of the Treasury"),
-            (bis_links, desk.slug, "BIS press releases", "U.S. Department of Commerce · Bureau of Industry and Security"),
-        ])
+        rows = desk_rows[desk.slug]
+        references = rows["references"]
+        indonesia_official_links = rows["indonesia_official_links"]
+        indonesia_press_links = rows["indonesia_press_links"]
+        us_pacom_links = rows["us_pacom_links"]
+        uscc_links = rows["uscc_links"]
+        treasury_links = rows["treasury_links"]
+        bis_links = rows["bis_links"]
+        daily_machine_records = rows["daily_machine_records"]
+        daily_metadata_records = rows["daily_metadata_records"]
+        vietnam_records = rows["vietnam_records"]
+        vietnam_explained = rows["vietnam_explained"]
+        regional_official_links = rows["regional_official_links"]
         source_options = sorted({(r["source_slug"], r["source_name"]) for r in references})
         languages = sorted({r["language"] for r in references})
         # Indonesia, Korea, Japan and Vietnam desk pages list only the newest
@@ -3866,8 +3963,7 @@ def build(out_dir: Path, title: str, db_path: Path,
             encoding="utf-8")
         written.append("record/%d.html" % rec["id"])
 
-    from core.daily_machine_records import archive_rows as machine_archive_rows
-    from core.cited_source_records import archive_rows as cited_archive_rows, citation as cited_citation
+    from core.cited_source_records import citation as cited_citation
     machine_paths = {r["record_path"] for r in machine_records}
     for stale in (out_dir / "record").glob("source-*.html"):
         if "record/" + stale.name not in machine_paths:
@@ -3913,18 +4009,6 @@ def build(out_dir: Path, title: str, db_path: Path,
                    separators=(",", ":")) + "\n",
         encoding="utf-8")
     written.append("corpus-index.json")
-    archive_official_groups.append((korea_public_rows + korea_additional_rows + korea_auto_official_rows,
-        "korea", "Republic of Korea Policy Briefing", "Republic of Korea Ministry of National Defense"))
-    research_index = build_archive_index(
-        db_path, index, cite_record=record_citation, processing_notes=CITATION_PROCESSING_NOTES,
-        official_groups=archive_official_groups, originals=korea_published_original_rows,
-        machine_records=machine_archive_rows(machine_records),
-        english_publications=korea_english_publication_rows, analyses=public_analyses,
-        cited=cited_archive_rows(cited_records),
-        title_kinds={rec["id"]: rec["title_kind"] for rec in data["corpus"]},
-        korea_records={ident: aid for aid, ident in data["korea_publishable"].items()},
-        english_withheld={aid: ENGLISH_STATUS_LABELS[state]
-                          for aid, state in data["korea_english_held"].items()})
     (out_dir / "archive-research-index.json").write_bytes(archive_encoded(research_index))
     written.append("archive-research-index.json")
     ctx["archive_research_digest"] = archive_digest(archive_encoded(research_index))

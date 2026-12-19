@@ -467,30 +467,41 @@ class TestReviewedHome(HomeCase):
                       flat(soup.select_one('#home-search-scope')))
         self.assertIn('a link to the original', flat(soup.select_one('dl.home-legend')))
         self.assertIn('Coverage is selective', flat(soup.select_one('.footer-standing')))
-        # Desks with no public records are named once, each with its
-        # registry state verbatim, never drawn as an empty row.
+        # A desk with nothing published is named once, with its registry
+        # state verbatim, never drawn as an empty row. Any published item
+        # (a record, original, explanation or link) takes it off that line.
         empty = soup.select_one('.home-desks-empty')
         from core.desk_registry import load_registry
+        published = self.published_desks()
         for entry in load_registry().public_entries:
-            held = any(r.get('desk_id') == entry.slug for r in self.data['corpus'])
             with self.subTest(desk=entry.slug):
-                if held:
-                    self.assertNotIn(entry.name, flat(empty))
+                if entry.slug in published:
+                    self.assertNotIn(entry.name, flat(empty) if empty else '')
                 else:
                     self.assertIn('%s (%s)' % (entry.name, entry.status_label), flat(empty))
                     self.assertIsNotNone(empty.select_one('a[href="%s"]' % entry.route))
 
+    def published_desks(self):
+        rows = json.loads((self.out / 'archive-research-index.json').read_text('utf-8'))
+        return {slug for r in rows['records'] if r['record_type'] in (
+                    'archive_record', 'preserved_original',
+                    'machine_explanation', 'official_link')
+                for slug in r['desks']}
+
     def test_latest_rows_keep_governed_titles_languages_and_links(self):
         from bs4 import BeautifulSoup
         soup = BeautifulSoup(self.home, 'html.parser')
-        # One row per desk that holds public records, in registry order:
-        # the first row of that desk's own page (desk_front_rows).
-        rows = soup.select('.home-newest .record-row')
-        held = [d for d in self.view.desk_directory() if d.record_count]
-        self.assertEqual(len(rows), len(held))
+        # One row per desk with published material, in registry order. A row
+        # whose newest readable item is an archive record is the first row of
+        # that desk's own page (desk_front_rows).
+        published = self.published_desks()
+        held = [d for d in self.view.desk_directory() if d.slug in published]
         self.assertEqual([c.a.get_text(strip=True) for c in soup.select('.home-newest .desk-cell')],
                          [d.name for d in held])
         by_id = {r['id']: r for r in self.data['corpus']}
+        rows = [r for r in soup.select('.home-newest .record-row')
+                if re.fullmatch(r'record/\d+\.html', r.select_one('h3 a')['href'])]
+        self.assertTrue(rows)
         for row in rows:
             link = row.select_one('h3 a')
             governed = by_id[int(Path(link['href']).stem)]
@@ -537,7 +548,8 @@ class TestReviewedHome(HomeCase):
         # 46578435703: the newest China record was untranslated).
         by_id = {r['id']: r for r in self.data['corpus']}
         listed = [by_id[int(Path(a['href']).stem)]
-                  for a in soup.select('.home-newest .record-row h3 a')]
+                  for a in soup.select('.home-newest .record-row h3 a')
+                  if re.fullmatch(r'record/\d+\.html', a['href'])]
         self.assertTrue(listed)
         owed = any(r['title_english'] and r['title_original']
                    and r['title_original'].strip()

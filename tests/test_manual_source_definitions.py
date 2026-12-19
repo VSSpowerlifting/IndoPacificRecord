@@ -61,9 +61,9 @@ MANUAL_FAMILIES = {
     "uscc_press_official_metadata": "us-indopacific",
     "us_treasury_press_official_metadata": "us-indopacific",
 }
-#: The U.S. reference desk keeps its `access_blocked` registry status (PACOM
-#: is still refused at the edge); every other manual registration is `shadow`.
-MANUAL_DESK_STATUS = {"us-indopacific": "access_blocked"}
+#: Every manual registration sits on a `shadow` desk. Pacific Command's refusal
+#: is a restriction on that publisher, not the U.S. desk's status.
+MANUAL_DESK_STATUS = {}
 
 
 class FakeRegistry:
@@ -535,7 +535,7 @@ class TestUSMetadataGovernedDispatch(unittest.TestCase):
     @staticmethod
     def receipt(new, observations=12):
         return {"source_commit_sha": "a" * 40, "observations": observations,
-                "new_official_metadata_records": new,
+                "new_official_metadata_records": new, "held_identities": [],
                 "source_bodies_copied": False, "publisher_titles_copied": False}
 
     def test_both_families_reuse_their_existing_importer_and_hold(self):

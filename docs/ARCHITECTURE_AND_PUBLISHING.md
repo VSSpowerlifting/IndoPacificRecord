@@ -179,26 +179,31 @@ screenshots at 1280 and 375 widths.
 - `daily_update.yml` — scheduled (five retry windows, one success per NY
   day): verifies reusable full qualification or runs the offline fallback, then
   the pipeline (which renders through
-  `site/render.py`), commits `pla_watch.db` + `output/` to main, deploys
-  `output/` → `gh-pages` (peaceiris/actions-gh-pages@v3,
-  `cname: indopacificrecord.org`). Python 3.13 on the runner — keep the
-  validator and both renderers 3.13-compatible.
-- `deploy_output_only.yml` — manual: validates then publishes the
-  already-committed `output/` from main, with the same CNAME. Use after local
-  re-renders.
+  `site/render.py`), commits `pla_watch.db` + `output/` to main, then runs
+  `scripts/publish_site.py`. Python 3.13 on the runner — keep the validator
+  and both renderers 3.13-compatible.
+- `publish_site.yml` — the same script, started when any workflow that changes
+  published rows completes, every three hours, and by hand. Dispatch it to
+  publish a merged change at once.
 - `pr_offline_checks.yml` — offline checks on pull requests.
 - `singapore_shadow.yml`, `japan_shadow.yml` — daily shadow collection into
   isolated orphan state branches. They publish nothing, deploy nothing, and
   never open `pla_watch.db` or `output/`. See `docs/SHADOW_COLLECTION.md`.
 
-**Both deploy workflows must keep naming `indopacificrecord.org`.** A domain is
-held by one Pages site at a time, and `chinamilwatch.org` is served by a
-separate redirect-only site; a workflow that reclaimed the old domain would
-turn every preserved legacy address back into the predecessor's site. Pinned by
-test.
+**One program writes `gh-pages`: `scripts/publish_site.py`.** Collectors and
+reviewed releases commit to main and stop. The publisher renders the whole of
+the newest main in a separate checkout, runs the release checks, moves
+`gh-pages` forward by one commit (never forced) and reads the live pages back.
+Every page that depends on a row — its Record, desk, month index, Archive,
+search index and sitemap — therefore changes together. A push that loses a
+race starts again from the newer main. A failed site-wide check keeps the last
+good site; a failed check on one desk keeps that desk's last published pages,
+publishes the rest, and turns the run red. `tests/test_publish_site.py` pins
+this, and that no other workflow writes `gh-pages`.
 
-`peaceiris/actions-gh-pages` writes `.nojekyll` at the root of `gh-pages`. It
-is not tracked under `output/`, and it does not need to be.
+**Nothing may reclaim the old domain.** A domain is held by one Pages site at a
+time, and `chinamilwatch.org` is served by a separate redirect-only site. The
+published `CNAME` names `indopacificrecord.org`. Pinned by test.
 
 **A green Actions run is not evidence that the pipeline executed.** Five
 scheduled windows report success each day and a scheduling guard admits one;
@@ -213,13 +218,19 @@ the marker there published the *previous* run's date. The scheduling
 guard's `today_ny` is passed to the pipeline as `PLA_WATCH_DAILY_RUN_DATE`,
 through `site/render.py` into `PublicView.freshness()`, and is used instead.
 The marker itself is unchanged, unwritten during the render, and still
-advances only at `Record successful run`. Builds with no run context
-(local, and every other workflow) keep reading the marker. Pinned by
+advances only at `Record successful run`. The publisher passes the later of
+the marker and the date already in main's `output/index.html`, so the public
+date never steps back. Builds with no run context keep reading the marker.
+Pinned by
 `tests/test_daily_render_freshness.py`.
 
-**Deploys publish what is committed on main.** There is no build step in
-Pages — `output/` must be committed for anything to go live. Nothing blocks
-a hand-commit to main; discipline lives in the validator + review flow.
+**The site is a render of main, not a copy of its `output/`.** The publisher
+renders again from main's database, templates and research files, so committed
+`output/` can lag without readers seeing it. It is still the input for the
+parts `site/render.py` carries forward (The PLA Watch, assets, data). Anything
+merged to main is live within about three hours, or at once by dispatching
+`publish_site.yml`. Nothing blocks a hand-commit to main; discipline lives in
+the checks and the review flow.
 
 ## 5. Commit strategy (approved 2026-07-11; nothing auto-commits from sessions)
 

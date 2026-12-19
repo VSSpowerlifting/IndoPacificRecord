@@ -483,7 +483,10 @@ change; Daily's admission path is unchanged.) Two operational consequences are d
 admission follows Daily's schedule (nominal 12:23–14:23 UTC crons; GitHub
 scheduling delays actual starts by hours) instead of the evening
 crons, so an observation committed after Daily is admitted on the next run
-(the importers are append-only and idempotent); and the retired jobs'
+(the importers are append-only and idempotent; since 19 December 2026 a day
+may hold several captures, read in capture order, and a link listed with a
+different date is held alone as `admitted_source_identity_changed` in the run
+detail while the rest are admitted); and the retired jobs'
 refusal of a moving source branch is replaced by the importer pinning each
 run to the clone's HEAD (`source_commit_sha` in its receipt). BIS is excluded
 on purpose: its release is bound by its owner document and
@@ -526,6 +529,12 @@ branch from 1 November 2026 for a publisher-side reason unrelated to this branch
 `output/` and the tracked `pla_watch.db` are deliberately not committed:
 Daily's migration step inserts the desk/institution/source rows and its render
 republishes.
+
+(19 December 2026: the desk-only Pages writers, including
+`country_research_render_only_release.yml` and
+`us_pacom_pages_file_only_release.yml`, were retired. Every row writer named in
+this file now commits to main and stops; `publish_site.yml` renders and
+publishes the whole site. See `DECISION_LOG.md`, 19 December 2026.)
 
 **USCC narrative path (review candidate, 14 November 2026; built disabled, not
 activated):** the 7 November qualifier now runs inside the shared Daily lifecycle

@@ -151,9 +151,9 @@ class RenderedPermanentResearchContracts(unittest.TestCase):
         # registry label is printed in its own span and the publication chip
         # says outright that it is not collection into the record.
         self.assertIn("separate from collection into the record", directory)
-        self.assertIn('desk-state--{{ d.status }}">{{ d.status_label }}</span>', directory)
+        self.assertIn('desk-state--{{ d.state }}">{{ d.status_label }}</span>', directory)
         self.assertIn('class="desk-pub"', directory)
-        self.assertIn("<dt>Records</dt>", directory)
+        self.assertIn("d.availability.components", directory)
         self.assertIn("editorial_published_desks", directory)
         self.assertIn("editorial_published_desks", renderer)
 
