@@ -60,6 +60,16 @@ def withheld(identity, item):
     return bool(item.get('recovery_exception')) and identity not in RELEASED
 
 
+def link_withheld(identity, item=None):
+    """No official link either: an owner withhold covers the whole item.
+
+    Covers every pinned identity not in RELEASED, attempted or not, so the
+    public side can refuse one by identity alone, without the private ledger.
+    """
+    return ((identity in RECORDS or bool((item or {}).get('recovery_exception')))
+            and identity not in RELEASED)
+
+
 # Repaired reprocessing (5 December retry authority). Two recovery projections
 # failed the 5 December source-to-claim reconciliation and stay withheld. The
 # material repair is vn-qa-2026-12-05.1 (both QA layers read every public

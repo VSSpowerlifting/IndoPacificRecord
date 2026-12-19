@@ -668,7 +668,39 @@ def _run_family(conn: sqlite3.Connection, state_repo, commit: str, family: str, 
         "rights_decision_sha256": source_use.decision_sha256,
         "qa_rubric_version": qa.RUBRIC_VERSION, "second_pass_used": budget.used,
         "counts": counts, "outcomes": outcomes,
+        "links": _held_links(conn, family, packet, ledger, source_use),
     }
+
+
+#: Failures of the machine explanation. The source, its rights and its official
+#: URL already passed, so only the explanation waits.
+_EXPLANATION_HELD = (qa.HELD_REVIEW, qa.HELD_RETRYABLE, qa.HELD_ESCALATED)
+#: Held on the source text itself, or before its relevance was established.
+_NO_LINK_CODES = frozenset({"E_PROMPT_INJECTION", "E_ANALYSIS_INCOMPLETE"})
+
+
+def _held_links(conn, family: str, packet: dict, ledger: dict, source_use: SourceUse) -> List[dict]:
+    """Link metadata of every record whose explanation alone is held.
+
+    Read from the ledger, not from this run's outcomes, so an item settled on
+    an earlier run is offered again until it is explained. Screened-out,
+    rights-held and source-held records are never offered.
+    """
+    from processing.mps_recovery import link_withheld
+    if family != vn.MPS:
+        return []
+    links = []
+    for record in packet["records"]:
+        identity = record["source_identity"]
+        item = ledger["items"].get(identity) or {}
+        if (item.get("content_sha256") == record["content_sha256"]
+                and item.get("outcome") in _EXPLANATION_HELD
+                and not _NO_LINK_CODES.intersection(item.get("failures") or ())
+                and source_use.allows("public_ipr_analysis", identity)
+                and not link_withheld(identity, item)
+                and _existing(conn, identity) is None):
+            links.append(dict(record))
+    return links
 
 
 def run_family(*args, **kwargs):

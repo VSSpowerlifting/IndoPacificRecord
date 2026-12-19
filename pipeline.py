@@ -389,6 +389,27 @@ def _with_collection(base: GovernedOutcome, verdict) -> GovernedOutcome:
                            "; ".join(d for d in (detail, base.error_detail) if d))
 
 
+def _with_links(base: GovernedOutcome, links) -> GovernedOutcome:
+    """base plus the official links this run admitted: {"new": n, "held:code": n}.
+
+    Signers repeat every link each day, so an unchanged link is not news and
+    leaves a quiet day quiet. A new link is new material; a failure stays a
+    failure and keeps the count.
+    """
+    if not isinstance(links, dict):
+        return base
+    new = links.get("new", 0)
+    parts = ["%d new" % new] if new else []
+    parts += ["%d held (%s)" % (n, _vn_code(k[5:])) for k, n in sorted(links.items())
+              if k.startswith("held:")]
+    if not parts:
+        return base
+    status = (collection_status.OK if new and not collection_status.is_failure(base.status)
+              else base.status)
+    return GovernedOutcome(status, base.new_documents + new, base.duplicates, "; ".join(
+        d for d in (base.error_detail, "official links: " + ", ".join(parts)) if d))
+
+
 def _daily_admission(family: str, *, intake=None, clock=None) -> GovernedAdmission:
     from processing.daily_intake import IntakeHold
 
@@ -711,6 +732,8 @@ def _vn_handoff_outcome(family: str, now: datetime) -> GovernedOutcome:
             # status or the admitted/unchanged counts read from by_family.
             outcome = GovernedOutcome(outcome.status, outcome.new_documents, outcome.duplicates,
                                       "; ".join(d for d in (outcome.error_detail, private) if d))
+        links = receipt.get("links_by_family")
+        outcome = _with_links(outcome, links.get(family) if isinstance(links, dict) else None)
     # private vietnam_private_first_collector.yml: cron '17 18 * * *'
     return _with_collection(
         outcome,
