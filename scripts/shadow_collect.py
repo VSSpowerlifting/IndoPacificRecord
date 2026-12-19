@@ -27,7 +27,8 @@ import json
 import os
 import sqlite3
 import sys
-from datetime import date, datetime, timezone
+from collections import Counter
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -44,6 +45,15 @@ MANIFEST = REPO_ROOT / "shadow" / "singapore_mindef" / "manifest.json"
 # Deliberately no constant for the production database or output directory.
 # This module has no reason to name either, and a path it never spells is a
 # path it cannot accidentally open.
+
+#: First release date this custody answers for. Releases to 29 October 2026 are
+#: in the closed public corpus and the archived shadow branch; collecting one
+#: again would publish a second Record for it.
+CUSTODY_START = date(2026, 10, 30)
+
+#: Runs that may ask for a page the ministry refuses (HTTP 403) once it is older
+#: than the lookback. After that it is held by name and not requested again.
+REFUSALS = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS shadow_records (
@@ -120,9 +130,28 @@ def file_sha256(path: Path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def history(state_dir: Path):
+    """What earlier ledgers say: failures per release, refusals per release, and
+    every release once outstanding with its date. A ledger that cannot be read
+    counts as no history; it must not stop collection."""
+    failed, refused, outstanding = Counter(), Counter(), {}
+    for path in (state_dir / "ledger").glob("*.json"):
+        try:
+            past = json.loads(path.read_text(encoding="utf-8"))
+            log = [(f["url"], f["status"]) for f in past.get("failure_log") or ()]
+            left = dict(past.get("outstanding_releases") or {})
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+        failed.update(u for u, _ in log)
+        refused.update(u for u, status in log if status == st.AUTH_FAILURE)
+        outstanding.update(left)
+    return failed, refused, outstanding
+
+
 def run(state_dir: Path, target: date, lookback: int, cap: int,
         run_id: str, commit: str, adapter=None,
-        target_source: str = SOURCE_EXPLICIT) -> dict:
+        target_source: str = SOURCE_EXPLICIT,
+        custody_start: date = CUSTODY_START) -> dict:
     assert_isolated(state_dir)
     state_dir.mkdir(parents=True, exist_ok=True)
     (state_dir / "ledger").mkdir(exist_ok=True)
@@ -149,6 +178,16 @@ def run(state_dir: Path, target: date, lookback: int, cap: int,
         # Bounded source URL + stage diagnostics, never response content.
         # The actual selected source count remains the authoritative total.
         "failure_log": [],
+        # Releases the ministry has listed, now or on an earlier run, that
+        # custody does not hold: {url: date}. A green result does not mean
+        # there are none.
+        "outstanding": None,
+        "oldest_outstanding": None,
+        "outstanding_releases": None,
+        # Outstanding releases the ministry no longer lists, and those it has
+        # refused too often to ask for again. Both are part of the count.
+        "outstanding_delisted": [],
+        "outstanding_refused": [],
         "text_unavailable": 0,
         # Official canonical URLs only, never image bytes or copied bodies.
         "media_only_urls": [],
@@ -161,8 +200,14 @@ def run(state_dir: Path, target: date, lookback: int, cap: int,
     }
 
     src = load_source()
-    adapter = adapter or SGMindefAdapter(src, cap=cap)
-    window = CollectionWindow(target_date=target, lookback_days=lookback)
+    # The listing is read whole, back to the start of custody: what is listed
+    # and not held is what is still to be collected, whatever missed it (an
+    # outage, the cap, or a late listing). The cap bounds the pages requested
+    # below, never what this comparison can see.
+    adapter = adapter or SGMindefAdapter(src, cap=None)
+    window = CollectionWindow(
+        target_date=target,
+        lookback_days=max(lookback, (target - CUSTODY_START).days))
 
     discovery = adapter.discover(window)
     entry["listing_status"] = discovery.status
@@ -180,22 +225,45 @@ def run(state_dir: Path, target: date, lookback: int, cap: int,
         entry.update(result=discovery.status, health="fail",
                      error_detail=discovery.error_detail)
         return _finish(entry, state_dir, db_path)
-    if discovery.status == st.OK_NO_PUBLICATIONS:
-        entry.update(result=st.OK_NO_PUBLICATIONS, health="ok")
-        return _finish(entry, state_dir, db_path)
-
-    entry["selected"] = len(discovery.references)
-
     conn = sqlite3.connect(str(db_path))
     conn.executescript(SCHEMA)
+    held = {r[0] for r in conn.execute("SELECT url FROM shadow_records")}
+    recent = (target - timedelta(days=lookback)).isoformat()
+    references = [r for r in discovery.references
+                  if r.hint_published_date >= custody_start.isoformat()]
+    listed = {r.url for r in references}
+    if held and not held & listed:
+        # The sitemap keeps every release since 2012. One that lists nothing
+        # already held is a broken listing, not a quiet ministry.
+        conn.close()
+        entry.update(result=st.LISTING_FAILURE, health="fail",
+                     error_detail="the listing has none of the releases in custody")
+        return _finish(entry, state_dir, db_path)
 
-    for ref in discovery.references:
+    # A failure inside the lookback fails the run. A red run also stops link
+    # signing and processing for every release, so an older page that will not
+    # load is tried last and stays counted as outstanding, but is not red.
+    failed, refused, outstanding = history(state_dir)
+    missing = [r for r in references if r.url not in held]
+    askable = [r for r in missing if r.hint_published_date >= recent
+               or refused[r.url] < REFUSALS]
+    selected = (sorted(askable, key=lambda r: (r.hint_published_date < recent,
+                                               failed[r.url]))
+                + [r for r in references
+                   if r.url in held and r.hint_published_date >= recent])[:cap]
+    entry["selected"] = len(selected)
+    inserted = set()
+    red = 0
+
+    for ref in selected:
         capture = adapter.fetch(ref)
         if capture.status == st.AUTH_FAILURE:
             entry["access_failures"] += 1
             if len(entry["failure_log"]) < 10:
                 entry["failure_log"].append({
                     "url": ref.url, "stage": "fetch", "status": st.AUTH_FAILURE})
+            refused[ref.url] += 1
+            red += ref.hint_published_date >= recent
             continue
         if not capture.ok:
             # A document that could not be retrieved is not a document that
@@ -205,6 +273,7 @@ def run(state_dir: Path, target: date, lookback: int, cap: int,
             if len(entry["failure_log"]) < 10:
                 entry["failure_log"].append({
                     "url": ref.url, "stage": "fetch", "status": capture.status})
+            red += ref.hint_published_date >= recent
             continue
         entry["retrieved"] += 1
         result = adapter.extract_shadow_structural(capture)
@@ -215,6 +284,7 @@ def run(state_dir: Path, target: date, lookback: int, cap: int,
                     "url": ref.url, "stage": "extract",
                     "status": result.status if result.status != st.OK
                               else st.EXTRACTION_FAILURE})
+            red += ref.hint_published_date >= recent
             continue
         for doc in result.documents:
             if doc.extra.get("content_verdict") == "media_only":
@@ -247,6 +317,7 @@ def run(state_dir: Path, target: date, lookback: int, cap: int,
                  doc.extra.get("capture_sha256"), doc.extra.get("retrieved_at"),
                  run_id, json.dumps(metadata, sort_keys=True)))
             entry["inserted"] += 1
+            inserted.add(doc.url)
             entry["content_hashes"].append(doc.extra["content_sha256"])
     conn.commit()
     entry["stored_total"] = conn.execute(
@@ -255,20 +326,28 @@ def run(state_dir: Path, target: date, lookback: int, cap: int,
                        "FROM shadow_records").fetchone()
     entry["corpus_range"] = list(rng) if rng else [None, None]
     conn.close()
+    outstanding.update((r.url, r.hint_published_date) for r in missing)
+    left = {u: d for u, d in sorted(outstanding.items(), key=lambda x: (x[1], x[0]))
+            if u not in held and u not in inserted}
+    entry.update(outstanding=len(left), outstanding_releases=left,
+                 oldest_outstanding=min(left.values(), default=None),
+                 outstanding_delisted=[u for u in left if u not in listed],
+                 outstanding_refused=[u for u in left if u in listed
+                                      and left[u] < recent and refused[u] >= REFUSALS])
 
     # Result taxonomy — honest distinctions, not one "success".
-    if entry["access_failures"]:
+    if red and entry["access_failures"]:
         entry.update(result=st.AUTH_FAILURE, health="fail",
                      error_detail="%d item(s) returned HTTP 403"
                                   % entry["access_failures"])
-    elif entry["fetch_failures"]:
+    elif red and entry["fetch_failures"]:
         # A successful duplicate or insertion must not conceal another
         # selected document's fetch failure. Do not qualify an incomplete
         # scheduled slot as healthy; the ledger still preserves both counts.
         entry.update(result=st.FETCH_FAILURE, health="fail",
                      error_detail="%d of %d selected item(s) could not be retrieved"
                                   % (entry["fetch_failures"], entry["selected"]))
-    elif entry["extraction_failures"]:
+    elif red:
         # E.g. 2026-10-13: 33 duplicate originals plus one unparsed release
         # were incorrectly classified OK_ALL_DUPLICATES, health=ok. Partial
         # extraction is neither a complete duplicate day nor source silence.
@@ -281,6 +360,10 @@ def run(state_dir: Path, target: date, lookback: int, cap: int,
         entry.update(result=st.OK_ALL_DUPLICATES, health="ok")
     else:
         entry.update(result=st.OK_NO_PUBLICATIONS, health="ok")
+    if entry["health"] == "ok" and entry["failure_log"]:
+        entry.update(health="partial",
+                     error_detail="%d release(s) older than the lookback could not be collected"
+                                  % len(entry["failure_log"]))
     return _finish(entry, state_dir, db_path)
 
 
@@ -365,10 +448,10 @@ def main(argv=None) -> int:
                       "selected", "retrieved", "inserted", "duplicates",
                       "text_unavailable", "fetch_failures", "extraction_failures",
                       "access_failures",
-                      "stored_total", "robots_status"):
+                      "outstanding", "stored_total", "robots_status"):
                 fh.write("| %s | %s |\n" % (k, entry.get(k)))
     # A failing run must fail the job.
-    return 0 if entry["health"] == "ok" else 1
+    return 0 if entry["health"] in ("ok", "partial") else 1
 
 
 if __name__ == "__main__":

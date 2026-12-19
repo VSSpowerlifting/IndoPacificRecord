@@ -41,7 +41,10 @@ class VerifiedBISPublicationContracts(unittest.TestCase):
         self.assertNotIn("shadow/us-treasury-press",self.wf)
 
     def test_only_us_desk_and_live_sqlite_published(self):
-        self.assertIn("group: daily-update",self.wf)
+        # A shared group let each Daily cron cancel the waiting release.
+        self.assertIn("group: us-bis-verified-official-links",self.wf)
+        self.assertNotIn("group: daily-update",self.wf)
+        self.assertIn('test "$(git rev-parse origin/main)" = "$(cat "$RUNNER_TEMP/bis-main-before.sha")"',self.wf)
         self.assertIn("git add -- pla_watch.db output/us-indopacific.html",self.wf)
         # main may receive only the database, the desk and the full U.S.
         # official-link index routes (hub and month pages), staged by name.
