@@ -343,7 +343,7 @@ class KemhanListedAfterWindow(Case):
         classes = {desk: cls for desk, (_, cls, _) in runner.DESKS.items()}
         self.assertEqual({d: c.PUBLISHER_UTC_OFFSET for d, c in classes.items()},
                          {"indonesia": 7, "japan_jcg": 9, "korea": None, "korea_dapa": None})
-        self.assertEqual(runner.CHANGED_ORIGINAL_HOLD_DESKS, {"indonesia", "japan_jcg"})
+        self.assertEqual(runner.CHANGED_ORIGINAL_HOLD_DESKS, {"indonesia", "japan_jcg", "korea"})
         self.assertEqual(runner.RELEASE_BY_RELEASE_DESKS, {"indonesia", "japan_jcg"})
 
 

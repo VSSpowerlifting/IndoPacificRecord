@@ -909,10 +909,11 @@ class Runner(Case):
                          (st.OK, 2, 0))
         before = (self.state / "shadow.db").read_bytes()
         entry, _ = self.korea("hold-2", {held_document: oversized(held_document)})
-        # Failing to re-verify a stored record stays a batch failure, as before.
-        self.assertEqual((entry["result"], entry["health"]), (st.OVERSIZED_RESPONSE, "fail"))
-        self.assertEqual(entry["error_detail"], "incomplete batch; no corpus write")
-        self.assertEqual((entry["attachment_holds"], entry["fetch_failures"]), (0, 1))
+        # Failing to re-verify a stored record is named and costs only itself.
+        self.assertEqual((entry["result"], entry["health"]), (st.OK_ALL_DUPLICATES, "ok"))
+        self.assertEqual([item["status"] for item in entry["nonblocking_failures"]],
+                         [st.OVERSIZED_RESPONSE])
+        self.assertEqual((entry["attachment_holds"], entry["fetch_failures"]), (0, 0))
         self.assertEqual((self.state / "shadow.db").read_bytes(), before)
 
     def test_mnd_held_release_is_stored_normally_once_it_can_be_retrieved(self):
@@ -982,7 +983,7 @@ class Runner(Case):
     def test_attachment_hold_is_scoped_to_the_mnd_desk_by_exact_name(self):
         class Stub:
             """The same held-release adapter state, presented to every desk."""
-            robots_status, listing_report, evidence = "read", {}, []
+            robots_status, listing_report, evidence, listed = "read", {}, [], {}
             url = "https://www.korea.kr/briefing/pressReleaseView.do?newsId=1"
             attachment_refusals = {url: {
                 "status": st.OVERSIZED_RESPONSE, "http_status": 200,
@@ -1026,7 +1027,7 @@ class Runner(Case):
 
         def stub(refusals, page_sha256):
             class Stub:
-                robots_status, listing_report, evidence = "read", {}, []
+                robots_status, listing_report, evidence, listed = "read", {}, [], {}
                 attachment_refusals = refusals
 
                 def discover(self, window):
@@ -1058,12 +1059,13 @@ class Runner(Case):
                 self.assertFalse((state / "shadow.db").exists())
 
     def test_reviewer_reports_releases_a_healthy_attempt_left_out_of_custody(self):
-        (_, _, _), (_, held_document, _) = korea_pair()
+        (_, _, _), (held, held_document, _) = korea_pair()
         self.korea("hold-1", {held_document: oversized(held_document)})
         report = reviewer.review(self.state, "korea", Path(self.tmp.name) / "packet", TARGET)
         self.assertEqual(report["records"], 1)
         self.assertEqual(report["findings"],
-                         ["Size-held releases not in custody in attempt: hold-1"])
+                         ["Size-held releases not in custody in attempt: hold-1",
+                          "Listed release not in custody: " + held])
 
     def test_reviewer_reports_holds_on_a_failed_attempt_too(self):
         # The accepted "held, nothing new" day is a failed attempt; it must
@@ -1160,7 +1162,7 @@ class Runner(Case):
         url = "https://www.korea.kr/briefing/pressReleaseView.do?newsId=1"
 
         class Stub:
-            robots_status, listing_report, evidence = "read", {}, []
+            robots_status, listing_report, evidence, listed = "read", {}, [], {}
             attachment_refusals = {url: {"status": st.EXTRACTION_FAILURE, "http_status": 200,
                                          "content_type": "application/zip",
                                          "declared_content_length": 10}}
@@ -1301,9 +1303,10 @@ class Runner(Case):
         self.assertEqual((first["result"], first["inserted"]), (st.OK, 2))
         before = (self.state / "shadow.db").read_bytes()
         entry, _ = self.korea("multi-2", {held: Response(held, two_hwpx(held_page))})
-        self.assertEqual((entry["result"], entry["health"]), (st.EXTRACTION_FAILURE, "fail"))
-        self.assertEqual(entry["error_detail"], "incomplete batch; no corpus write")
-        self.assertEqual((entry["attachment_holds"], entry["extraction_failures"]), (0, 1))
+        self.assertEqual((entry["result"], entry["health"]), (st.OK_ALL_DUPLICATES, "ok"))
+        self.assertEqual([item["status"] for item in entry["nonblocking_failures"]],
+                         [st.EXTRACTION_FAILURE])
+        self.assertEqual((entry["attachment_holds"], entry["extraction_failures"]), (0, 0))
         self.assertEqual((self.state / "shadow.db").read_bytes(), before)
 
     def test_mnd_multi_hwpx_hold_exit_code_matches_recorded_health(self):
@@ -1323,7 +1326,7 @@ class Runner(Case):
 
         def stub(records, page_sha256="0" * 64, status=st.EXTRACTION_FAILURE):
             class Stub:
-                robots_status, listing_report, evidence = "read", {}, []
+                robots_status, listing_report, evidence, listed = "read", {}, [], {}
                 attachment_ambiguities = records
 
                 def discover(self, window):
@@ -1471,9 +1474,10 @@ class Runner(Case):
         self.assertEqual((first["result"], first["inserted"]), (st.OK, 2))
         before = (self.state / "shadow.db").read_bytes()
         entry, _ = self.korea("nohwpx-2", {held: Response(held, pdf_zip_only(held_page))})
-        self.assertEqual((entry["result"], entry["health"]), (st.EXTRACTION_FAILURE, "fail"))
-        self.assertEqual(entry["error_detail"], "incomplete batch; no corpus write")
-        self.assertEqual((entry["attachment_holds"], entry["extraction_failures"]), (0, 1))
+        self.assertEqual((entry["result"], entry["health"]), (st.OK_ALL_DUPLICATES, "ok"))
+        self.assertEqual([item["status"] for item in entry["nonblocking_failures"]],
+                         [st.EXTRACTION_FAILURE])
+        self.assertEqual((entry["attachment_holds"], entry["extraction_failures"]), (0, 0))
         self.assertEqual((self.state / "shadow.db").read_bytes(), before)
 
     def test_mnd_multi_and_no_hwpx_holds_are_unchanged_together(self):
@@ -1513,7 +1517,7 @@ class Runner(Case):
 
         def stub(records, page_sha256="0" * 64, status=st.EXTRACTION_FAILURE):
             class Stub:
-                robots_status, listing_report, evidence = "read", {}, []
+                robots_status, listing_report, evidence, listed = "read", {}, [], {}
                 attachment_ambiguities = records
 
                 def discover(self, window):

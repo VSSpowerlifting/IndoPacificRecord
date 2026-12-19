@@ -53,7 +53,8 @@ JCG_OUTAGE_STATUSES = frozenset((st.FETCH_FAILURE, st.TIMEOUT, st.AUTH_FAILURE,
 # privately; (4) when its text fails the whole-document Korean extraction
 # rule, the release is held with the archived PDF hash and no body stored.
 # A refused (oversized) PDF is held under class (1) as a pdf_attachment.
-# Every other failure still fails the whole batch.
+# Every other failure of a release in the window that custody lacks still fails
+# the whole batch.
 ATTACHMENT_HOLD_DESKS = frozenset(("korea",))
 ATTACHMENT_HOLD_STATUSES = frozenset((st.OVERSIZED_RESPONSE,))
 ATTACHMENT_HOLD_REASONS = frozenset((MULTIPLE_HWPX_ATTACHMENTS, NO_HWPX_ATTACHMENT,
@@ -62,9 +63,10 @@ ATTACHMENT_HOLD_REASONS = frozenset((MULTIPLE_HWPX_ATTACHMENTS, NO_HWPX_ATTACHME
 # A publisher may edit a release that is already in custody. On these desks the
 # stored row is never altered and the edit is held for human disposition on its
 # own: both captures and their hashes are kept, and the rest of the run is
-# stored. The Korea desks still fail the batch; the DAPA bridge requires every
-# selected release to be inserted or an exact duplicate.
-CHANGED_ORIGINAL_HOLD_DESKS = frozenset(("indonesia", "japan_jcg"))
+# stored. DAPA is left out: its schedule never asks for a stored release again,
+# and its bridge requires every selected release to be inserted or an exact
+# duplicate, so a manual day with an edit still fails and the schedule finishes it.
+CHANGED_ORIGINAL_HOLD_DESKS = frozenset(("indonesia", "japan_jcg", "korea"))
 
 # On these desks one release that cannot be fetched or read never costs the
 # others. Whatever the publisher has listed and custody does not hold is named
@@ -78,8 +80,15 @@ CHANGED_ORIGINAL_HOLD_DESKS = frozenset(("indonesia", "japan_jcg"))
 # Days that stay out of reach are named in the ledger (unlisted_days).
 # Scheduled DAPA does the same when the workflow asks for carry-over. Its window
 # is one day, so it lists earlier unfinished days again (list_unfinished_days).
-CATCH_UP_LOOKBACK = {"indonesia": 13, "japan_jcg": 30}
-RELEASE_BY_RELEASE_DESKS = frozenset(CATCH_UP_LOOKBACK)
+# Korea MND names, retries and catches up in the same way, but its batch stays
+# all or nothing for the window, because its private workflow commits rows only
+# from a run whose health is "ok". Two kinds of release cannot fail that batch:
+# one that has left the window (late_releases) and one already stored. Their
+# failures are listed under ``nonblocking_failures``. A refusal always fails it,
+# so one refused late release holds back every late release for RETRY_DAYS, and
+# late releases are then asked for one a run while a refused one is still owed.
+CATCH_UP_LOOKBACK = {"indonesia": 13, "japan_jcg": 30, "korea": 30}
+RELEASE_BY_RELEASE_DESKS = frozenset(("indonesia", "japan_jcg"))
 RELEASE_TRIES = 3
 RETRY_DAYS = 7
 ACCESS_STATUSES = frozenset((st.AUTH_FAILURE, st.ACCESS_CHALLENGED))
@@ -359,31 +368,50 @@ class ReleaseHistory:
     """What the preserved ledgers say about releases custody lacks.
 
     Recounted from every ledger on each run, so no run can reset it.
+
+    ``named_only``: a ledger written before ``outstanding_releases`` existed may
+    have left a release behind without naming it, so it proves no day.
     """
 
-    def __init__(self, state_dir):
+    def __init__(self, state_dir, named_only=False):
         self.owed = {}           # every release ever left outstanding, by URL
         self.failed = Counter()  # failures, by URL
         self.late = Counter()    # those after the release had left the window
         self.last_late = {}      # logical day of the latest of those
+        self.refused = set()     # every release the publisher has refused, by URL
+        self.late_refusal = None  # logical day a Korea MND late release was last refused
         self.listed = set()      # every day inside a window whose listing was read
         self.first = None        # start of the first such window
+        self.unproven = False    # a listing was read, but its ledger proves no day
         for past in ledgers(state_dir):
             left, day = past.get("outstanding_releases") or {}, past["target_date"]
             self.owed.update(left)
             if st.is_success(past.get("listing_status")):
-                self.listed.update(days(past["window_start"], day))
-                self.first = self.first or past["window_start"]
-            for failure in past.get("failures") or ():
+                if named_only and "outstanding_releases" not in past:
+                    self.unproven = True
+                else:
+                    self.listed.update(days(past["window_start"], day))
+                    self.first = self.first or past["window_start"]
+            aside = past.get("nonblocking_failures") or []
+            for failure in (past.get("failures") or []) + aside + (past.get("attachment_hold_items") or []):
                 url = failure["url"]
                 self.failed[url] += 1
-                if url in left and left[url]["date"] < past["window_start"]:
+                if failure.get("status") in ACCESS_STATUSES:
+                    self.refused.add(url)
+                if failure.get("late"):
+                    self.late_refusal = max(day, self.late_refusal or day)
+                if url in left and (failure in aside or left[url]["date"] < past["window_start"]):
                     self.late[url] += 1
                     self.last_late[url] = max(day, self.last_late.get(url, day))
 
+    def paused(self, target):
+        """Are late releases still waiting because the publisher refused one?"""
+        return (self.late_refusal is not None
+                and (target - date.fromisoformat(self.late_refusal)).days < RETRY_DAYS)
+
     def due(self, url, target):
         """Should a release outside the window be asked for on this logical day?"""
-        return retry_due(self.late[url], self.last_late.get(url), target)
+        return not self.paused(target) and retry_due(self.late[url], self.last_late.get(url), target)
 
     def lookback(self, target, lookback, limit):
         """Widen the window as far as the first missed run's would have reached.
@@ -392,7 +420,7 @@ class ReleaseHistory:
         after its date, and a missed run would still have found it.
         """
         if not self.listed:
-            return lookback
+            return limit if self.unproven else lookback
         missed = (target - date.fromisoformat(max(self.listed))).days - 1
         return max(lookback, min(lookback + missed, limit))
 
@@ -517,6 +545,25 @@ def attempt(step, item):
                                 error_detail=type(error).__name__ + ": " + str(error))
 
 
+def late_releases(adapter, history, stored, references, window_start, target, room):
+    """Korea MND: releases owed from outside the ordinary window, at most ``room``.
+
+    Those an earlier ledger named, and those a widened listing found. One that
+    never failed since its window comes first, then the one that failed longest
+    ago, so that none can hold back the others. While a refused release is
+    owed, a run asks for one only: a refusal drops whatever the run has read.
+    """
+    history.owed.update({url: item for url, item in adapter.listed.items()
+                         if item["date"] < window_start and url not in stored})
+    selected = {ref.url for ref in references}
+    late = [adapter.readmit(url, adapter.listed.get(url, item)) for url, item in history.owed.items()
+            if url not in stored and url not in selected and history.due(url, target)]
+    if history.refused & (set(history.owed) - stored):
+        room = min(room, 1)
+    return sorted(late, key=lambda ref: (history.last_late.get(ref.url, ""), history.failed[ref.url],
+                                         ref.hint_published_date, ref.url))[:room]
+
+
 def collect_releases(adapter, db_path, references, history, target, cap, entry):
     """Fetch at most ``cap`` releases and return the documents that were read.
 
@@ -570,7 +617,8 @@ def name_outstanding(entry, adapter, references, history, target, db_path):
                         for ref in references}}
     known.update({url: listed[url] for url in known if url in listed})
     held = custody_urls(db_path)
-    now = {failure["url"]: failure for failure in entry["failures"]}
+    now = {failure["url"]: failure for failure in entry["failures"]
+           + entry.get("nonblocking_failures", []) + entry.get("attachment_hold_items", [])}
     asked = {request["requested_url"] for request in entry["requests"]}
     entry["outstanding_releases"] = {
         url: {"date": item["date"], "title": item["title"],
@@ -581,6 +629,7 @@ def name_outstanding(entry, adapter, references, history, target, db_path):
               "failures": history.failed[url] + (url in now),
               "reason": now[url]["status"] if url in now else
                         "not_stored" if url in asked else  # the run failed after reading it
+                        "waiting_after_refusal" if url not in selected and history.paused(target) else
                         "weekly_retry" if url not in selected and not history.due(url, target)
                         else "not_requested"}
         for url, item in sorted(known.items(), key=lambda pair: (pair[1]["date"], pair[0]))
@@ -652,7 +701,8 @@ def warnings(entry):
     if "outstanding_releases" in entry:
         outstanding = entry["outstanding_releases"]
         lines += ["stored release could not be checked again: %s (%s)" % (item["url"], item["status"])
-                  for item in entry["failures"] if item["url"] not in outstanding]
+                  for item in entry["failures"] + entry.get("nonblocking_failures", [])
+                  if item["url"] not in outstanding]
         lines += ["earlier day could not be listed: %s (%s)" % (day["date"], day["listing_status"])
                   for day in entry.get("days", ())[1:] if not st.is_success(day["listing_status"])]
         if outstanding:
@@ -751,7 +801,9 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
     config = load_manifest(REPO_ROOT / "shadow" / name / "manifest.json")
     source = config.sources[0]
     release_by_release = carry_over or (desk in RELEASE_BY_RELEASE_DESKS and not historical_backfill)
-    history = ReleaseHistory(state_dir) if release_by_release else None
+    # Korea MND keeps its all-or-nothing batch, but names and retries like the others.
+    history = (ReleaseHistory(state_dir, named_only=desk in ATTACHMENT_HOLD_DESKS)
+               if carry_over or (desk in CATCH_UP_LOOKBACK and not historical_backfill) else None)
     ordinary = lookback
     if history and not carry_over:  # DAPA lists single days: list_unfinished_days
         lookback = history.lookback(target, lookback, CATCH_UP_LOOKBACK[desk])
@@ -767,6 +819,7 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
              "state_sha256_before": sha(db_path), "result": None, "health": "fail"}
     if desk in ATTACHMENT_HOLD_DESKS:
         entry["attachment_holds"], entry["attachment_hold_items"] = 0, []
+        entry["nonblocking_failures"] = []
     if desk in CHANGED_ORIGINAL_HOLD_DESKS:
         entry["changed_original_holds"], entry["changed_original_items"] = 0, []
     references, askable = [], history
@@ -797,6 +850,10 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
                 entry.update(robots_status=adapter.robots_status, listing_status=discovery.status,
                              listing_report=adapter.listing_report, discovered=len(discovery.references))
                 references = discovery.references
+                if history and not release_by_release:
+                    # Older days of a widened window belong to late_releases().
+                    window_start = (target - timedelta(days=ordinary)).isoformat()
+                    references = [ref for ref in references if ref.hint_published_date >= window_start]
             if not discovery.ok:
                 entry.update(result=discovery.status, error_detail=discovery.error_detail)
                 entry["access_failures"] += discovery.status in (st.AUTH_FAILURE, st.ACCESS_CHALLENGED)
@@ -846,12 +903,25 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
                         entry["error_detail"] = "%d release(s) could not be collected" % len(entry["failures"])
             elif len(references) > cap:
                 entry.update(result=st.LISTING_FAILURE, error_detail="window exceeds cap; no bodies fetched",
-                             deferred_urls=[r.url for r in discovery.references])
+                             deferred_urls=[r.url for r in references])
             else:
-                documents = []
-                entry["selected"] = len(references)
-                for ref in references:
-                    capture = adapter.fetch(ref)
+                documents, stored, late = [], set(), []
+                if history:
+                    stored = custody_urls(db_path)
+                    late = late_releases(adapter, history, stored, references, window_start,
+                                         target, cap - len(references))
+                # These cost only themselves. A crash counts as a failure, too.
+                aside = stored | {ref.url for ref in late}
+                entry["selected"] = len(references) + len(late)
+                for ref in list(references) + late:
+                    capture = attempt(adapter.fetch, ref) if ref.url in aside else adapter.fetch(ref)
+                    if capture.status != st.OK and ref.url in aside and capture.status not in ACCESS_STATUSES:
+                        # With the facts a hold would record (declared size, labels).
+                        facts = attachment_hold(desk, adapter, db_path, ref, capture, run_id) or {}
+                        entry["nonblocking_failures"].append(dict(
+                            facts, url=ref.url, stage="fetch", status=capture.status,
+                            detail=capture.error_detail))
+                        continue
                     if capture.status != st.OK:
                         hold_item = attachment_hold(desk, adapter, db_path, ref, capture, run_id)
                         if hold_item:
@@ -867,14 +937,20 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
                         entry["failures"].append({"url": ref.url, "stage": "fetch",
                                                   "status": capture.status, "detail": capture.error_detail})
                         if key == "access_failures":
+                            if ref in late:
+                                entry["failures"][-1]["late"] = True
                             break  # the institution refused this client; stop the run
                         continue
                     entry["retrieved"] += 1
-                    result = adapter.extract(capture)
+                    result = attempt(adapter.extract, capture) if ref.url in aside else adapter.extract(capture)
                     if result.status != st.OK or len(result.documents) != 1:
-                        entry["extraction_failures"] += 1
-                        entry["failures"].append({"url": ref.url, "stage": "extract",
-                                                  "status": result.status, "detail": result.error_detail})
+                        failure = {"url": ref.url, "stage": "extract",
+                                   "status": result.status, "detail": result.error_detail}
+                        if ref.url in aside:
+                            entry["nonblocking_failures"].append(failure)
+                        else:
+                            entry["extraction_failures"] += 1
+                            entry["failures"].append(failure)
                     else:
                         documents.extend(result.documents)
                 entry["extracted"] = len(documents)
@@ -891,6 +967,10 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
                     # Decided before the corpus is opened: nothing is created.
                     entry.update(result=entry["attachment_hold_items"][0]["status"],
                                  error_detail="only " + held_kind + " releases remained; no corpus write")
+                elif references and not documents:
+                    # Every listed release is stored and none could be read again.
+                    entry.update(result=entry["nonblocking_failures"][0]["status"],
+                                 error_detail="no listed release could be read; no corpus write")
                 else:
                     conn = sqlite3.connect(str(db_path))
                     store_documents(conn, desk, documents, entry, run_id)
@@ -919,7 +999,7 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
         keep_evidence(adapter, state_dir, entry)
     if history and not carry_over:
         entry["unlisted_days"] = history.unlisted(entry["window_start"])
-    if release_by_release and adapter:
+    if history and adapter:
         name_outstanding(entry, adapter, references, history, target, db_path)
     return finish(entry, state_dir)
 
@@ -950,7 +1030,7 @@ def main(argv=None):
                                                 args.cron_utc, args.target_date, args.run_attempt)
         # The ledgers decide what is due next, and a ledger is never edited: one
         # mistyped future day would stop retries and catch-up until it passed.
-        if args.desk in RELEASE_BY_RELEASE_DESKS and target > datetime.now(timezone.utc).date():
+        if args.desk in CATCH_UP_LOOKBACK and target > datetime.now(timezone.utc).date():
             raise ValueError("the target day has not begun in UTC")
         if args.desk == "korea_dapa":
             manual_ok = (args.event_name == "workflow_dispatch"

@@ -278,8 +278,8 @@ def main(argv=None):
         print("::error::Korea's latest mature scheduled slot left %d release(s) "
               "out of custody: the collector's own byte cap refused the "
               "attachment. The held identities are in the private ledger; "
-              "they age out of the listing window uncollected unless the cap "
-              "is reviewed."
+              "later runs ask for them again, but an unchanged file stays "
+              "uncollected unless the cap is reviewed."
               % report["attachment_holds_latest_mature_slot"])
         code = 2
     if report["missing_scheduled_dates"]:
