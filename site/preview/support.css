@@ -35,6 +35,8 @@
 .status-panel--access_blocked { border-left-color: var(--warning); background: var(--bg); }
 .status-panel--access_blocked .status-glyph { color: var(--warning); }
 
+/* A right-aligned number would otherwise touch the note beside it. */
+.coverage-results .num + :not(.num) { padding-left: .9rem; }
 @media (max-width: 720px) {
 table.stacking thead { position: absolute; left: -9999px; }
 table.stacking, table.stacking tbody, table.stacking tr, table.stacking td { display: block; width: 100%; }
@@ -42,6 +44,7 @@ table.stacking tr { padding: .6rem 0; border-bottom: 1px solid var(--rule); }
 table.stacking td { border: 0; padding: .15rem 0; }
 table.stacking td[data-label]::before { content: attr(data-label); display: block; font-size: .75rem; color: var(--muted); }
 table.stacking td.num { text-align: left; padding-left: 0; }
+.coverage-results td.num + td:not(.num) { padding-left: 0; }
 table.stacking caption { display: block; }
 }
 .processing-plate {
