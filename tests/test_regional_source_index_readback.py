@@ -386,31 +386,6 @@ class VietnamExplanationReadbackTests(unittest.TestCase):
             verify_vietnam_https(self.db, site,
                                  fetch=lambda url: fetch(url) + b"stale")
 
-    def test_ordinary_daily_checks_vietnam_after_deploy_before_success_marker(self):
-        workflow = (self.db.parent / ".github/workflows/daily_update.yml").read_text()
-        name = "      - name: Reconcile Vietnam SQLite, HTML and Pages"
-        start = workflow.index(name)
-        step = workflow[start:workflow.index("      - name:", start + len(name))]
-        self.assertLess(workflow.index("- name: Deploy to GitHub Pages"), start)
-        self.assertLess(start, workflow.index("- name: Record successful run"))
-        self.assertNotIn("continue-on-error", step)
-        self.assertIn("VIETNAM_DAILY_HANDOFF_ENABLED == 'true'", step)
-        self.assertIn("--deployed-dir", step)
-        self.assertIn("--vietnam-https", step)
-        # The wait must outlast a normal Pages build (22-71 s recorded) yet
-        # stay bounded, and exhausting it must still fail the run.
-        import re
-        loop = re.search(r"for attempt in \$\(seq 1 (\d+)\); do(.*?)\n\s*done", step, re.S)
-        self.assertIsNotNone(loop, "bounded retry loop is required")
-        attempts = int(loop.group(1))
-        pause = int(re.search(r"sleep (\d+)", loop.group(2)).group(1))
-        self.assertGreaterEqual(attempts * pause, 180)
-        self.assertLessEqual(attempts * pause, 600)
-        self.assertNotIn("|| true", step)
-        self.assertTrue(step.rstrip().endswith("exit 1"))
-        self.assertIn("exit 1", step)
-
-
 
 class BoundedVietnamExplanationReadbackTests(VietnamExplanationReadbackTests):
     """The same readback against the bounded desk and its full index.
@@ -436,6 +411,15 @@ class BoundedVietnamExplanationReadbackTests(VietnamExplanationReadbackTests):
             (site / route).parent.mkdir(parents=True, exist_ok=True)
             (site / route).write_text(html, encoding="utf-8")
         return site
+
+    def test_one_desk_can_be_checked_without_judging_another(self):
+        """publish_site.py holds only the desk whose own check fails."""
+        site = self.site_dir()  # Vietnam pages only
+        receipt = verify(self.db, site, only_desk="vietnam")
+        self.assertEqual({f["desk"] for f in receipt["source_families"].values()},
+                         {"vietnam"})
+        with self.assertRaises((ReadbackHold, OSError)):
+            verify(self.db, site, only_desk="indonesia")
 
     def test_bounded_tree_moves_the_binding_and_still_checks_it(self):
         self.assertTrue(self.bounded)

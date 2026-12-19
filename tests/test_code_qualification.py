@@ -504,8 +504,7 @@ class DailyCaller(unittest.TestCase):
         for name in ("Apply database migrations", "Verify database schema and invariants",
                      "Reconciliation contract check", "Run pipeline", "Validate rendered output",
                      "Assert offline tests left the tracked database unchanged",
-                     "Deploy to GitHub Pages", "Reconcile Vietnam SQLite, HTML and Pages",
-                     "Reconcile Japan SQLite, HTML and Pages"):
+                     "Deploy to GitHub Pages"):
             self.assertNotIn("qualification", self.named[name].get("if", ""))
             self.assertNotIn("continue-on-error", self.named[name])
         self.assertEqual(self.doc["permissions"]["actions"], "read")
