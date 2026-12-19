@@ -76,18 +76,22 @@ def unpublished_attempts(checkout, production_db):
     return dict(sorted(attempts.items(), key=lambda item: int(item[0].split("-")[0])))
 
 
-def export_unpublished(args, production_db=ROOT / "pla_watch.db"):
+def export_unpublished(args, production_db=ROOT / "pla_watch.db", today=None):
     """Sign one earlier attempt whose links never reached public main.
 
     The attempt is replayed at its own exact commit in a throwaway clone, by
     the same checks as a manual retry. One packet a run: the public workflow
-    keeps a single waiting dispatch. An attempt that cannot be signed is
-    reported by public URL and the next one is tried.
+    keeps a single waiting dispatch. The starting attempt changes with the day,
+    so one that is signed but refused on the public side cannot block the rest.
+    An attempt that cannot be signed is reported by public URL and the next one
+    is tried.
     """
     checkout = Path(args.private_checkout).resolve(strict=True)
     attempts = unpublished_attempts(checkout, Path(production_db))
     attempts.pop(args.skip_attempt, None)
-    for attempt, urls in attempts.items():
+    waiting = list(attempts.items())
+    start = (today or datetime.now(timezone.utc).date()).toordinal() % max(1, len(waiting))
+    for attempt, urls in waiting[start:] + waiting[:start]:
         try:
             b.need(b.valid_run(attempt), "dapa_private_checkout_or_run_invalid")
             receipt = "state/private_attempts/" + attempt + ".json"

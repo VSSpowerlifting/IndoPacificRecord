@@ -595,7 +595,9 @@ schedule (`export-unpublished` in `scripts/korea_dapa_signed_metadata_bridge.py`
 one earlier attempt a run, from that attempt's exact commit and with every check
 of a manual retry. It needs no new access: the job already reads public main.
 One that cannot be signed is named in a warning. A red collection skips this
-step, and the next green run takes it up.
+step, and the next green run takes it up. Deleting a public DAPA row therefore
+does not withdraw it: the schedule would sign it again. A withdrawal needs a
+refusal in the public admission code.
 
 The signed packet may cover several days, each of which the run must have
 listed. The limit of five, the private signature, the identity and hash checks
@@ -606,9 +608,9 @@ Expected outcome of the releases lost in October and November, from the
 preserved captures; the live pages were not requested again:
 
 - `156787009` (29 October): the listing and the page differ by one space. The
-  30 October title rule (`ec4089e956`, a day after the failure) accepts that, and the preserved
-  listing and page agree under today's code. It should be stored, unless its
-  document, which was never fetched, fails.
+  title rule added after that run (`ec4089e956`, 30 October) accepts that, and
+  the preserved listing and page agree under today's code. It should be stored,
+  unless its document, which was never fetched, fails.
 - `156787071` (29 October): its page and document were read before the batch
   failed. It should be fetched anew and stored, link only.
 - `156789687` (18 November): its document exceeded the 2,000,000-byte limit,

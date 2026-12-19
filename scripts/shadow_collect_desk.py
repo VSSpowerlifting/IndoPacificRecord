@@ -442,7 +442,7 @@ def list_unfinished_days(adapter, state_dir, db_path, target, cap, entry, histor
             break
     adapter.evidence, adapter.listed = evidence, seen
     adapter.references = {ref.url: seen[ref.url] for ref in own}
-    if rules:  # a later robots or listing timeout leaves none behind
+    if rules and adapter.rules is None:  # a later robots timeout leaves none behind
         adapter.rules, adapter.delay = rules
     return outcome, own, ({url: item for url, item in owed.items() if item["date"] in proven},
                           failed, spent)

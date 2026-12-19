@@ -490,14 +490,14 @@ class CarryOver(unittest.TestCase):
         conn = self.public_table(database)
         with tempfile.TemporaryDirectory() as temp, unittest.mock.patch.dict(
                 "os.environ", {"DAPA_BRIDGE_KEY": key}):
-            def catch_up(name):
+            def catch_up(name, day=0):
                 out = Path(temp).resolve() / name
                 out.mkdir()
                 log = io.StringIO()
                 with contextlib.redirect_stdout(log):
                     code = cli.export_unpublished(argparse.Namespace(
                         private_checkout=str(self.root), skip_attempt=runs[-1],
-                        packet_output=str(out / "packet"), mac_output=str(out / "mac")), database)
+                        packet_output=str(out / "packet"), mac_output=str(out / "mac")), database, date.fromordinal(3 * 2 * 100000 + day))
                 self.assertEqual(code, 0)
                 if not (out / "packet").exists():
                     return None, log.getvalue()
@@ -512,7 +512,11 @@ class CarryOver(unittest.TestCase):
             self.assertIn("::warning::stored DAPA release not published: %s "
                           "(dapa_private_run_attempt_not_eligible)" % release_url(156791001), log)
             self.assertNotIn("가상", log)
-            self.assertEqual(catch_up("two")[0], runs[2])
+            # Not admitted: the next day starts with the other attempt.
+            conn.execute("DELETE FROM korea_official_source_records")
+            conn.commit()
+            self.assertEqual([catch_up(name, day)[0] for name, day in (("a", 1), ("b", 2))],
+                             [runs[1], runs[2]])
             # This run's own attempt belongs to export-private.
             self.assertIsNone(catch_up("three")[0])
         self.assertEqual(subprocess.run(
