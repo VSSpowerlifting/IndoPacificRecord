@@ -533,6 +533,20 @@ class RenderedTruth(DeskCase):
                     checked += 1
         self.assertGreater(checked, 8)
 
+    def test_a_selected_list_is_not_called_the_newest_and_home_opens_every_record(self):
+        """China's desk lists a software selection: on 19 Dec 2026 its five
+        rows skipped 58 newer records under the heading "Newest archive
+        records". Home's "All N records" opened that selection too."""
+        china = self.page("china.html")
+        self.assertIn("Newest selected records</h2>", china)
+        self.assertIn("Newer records may not be listed here.", china)
+        self.assertNotIn("Newest archive records</h2>", china)
+        self.assertIn("Newest archive records</h2>", self.page("korea.html"))
+        home = re.search(r'<a href="(archive\.html\?scope=all)">All ([\d,]+) records</a>',
+                         self.page("index.html"))
+        self.assertTrue(home)
+        self.assertEqual(int(home.group(2).replace(",", "")), len(self.data["corpus"]))
+
     def test_source_and_state_links_open_the_records_they_count(self):
         for source in self.index["sources"]:
             page = self.page("source/%s.html" % source["code"])
