@@ -624,13 +624,25 @@
     HWPX files, photographs and embedded media are not mirrored here.
     English translations are linked separately only after bilingual and editorial review.</p>
     <ol class="korea-public-source-list" aria-label="Published licensed Korean original text">
-    {% for item in korea_published_originals -%}
+    {% for item in korea_published_originals[:10] -%}
       <li data-korea-original-text="{{ item.source_identity }}">
         <h4><a href="{{ item.route }}">Read Korean original — release {{ item.news_id }}</a></h4>
         <p class="meta">Source: <a href="{{ item.official_url }}" rel="noopener noreferrer" target="_blank">Official government article</a> · Portal posted: <time datetime="{{ item.publisher_posted_date }}">{{ item.publisher_posted_date }}</time> · KOGL Type 1 text with attribution{% if korea_record_routes and korea_record_routes.get(item.source_identity) %} · <a href="{{ korea_record_routes[item.source_identity] }}" data-korea-record-link="{{ item.source_identity }}">IPR record with machine translation (not human-reviewed)</a>{% endif %}</p>
       </li>
     {% endfor %}
     </ol>
+    {# Every original stays listed here with its official source: the release
+       workflows check both. Older ones take one line, because each full entry
+       is about 590 bytes and a page over its size cap is refused. #}
+    {% if korea_published_originals | length > 10 %}
+    <h4 id="korea-older-originals">Earlier originals</h4>
+    <ol class="korea-older-originals" aria-labelledby="korea-older-originals">
+    {% for item in korea_published_originals[10:] -%}
+    <li data-korea-original-text="{{ item.source_identity }}"><a href="{{ item.route }}">{{ item.publisher_posted_date }} · release {{ item.news_id }}</a> · <a href="{{ item.official_url }}">source</a>{% if korea_record_routes and korea_record_routes.get(item.source_identity) %} · <a href="{{ korea_record_routes[item.source_identity] }}">IPR record</a>{% endif %}</li>
+    {% endfor %}
+    </ol>
+    <p class="meta">Korean text under KOGL Type 1, with attribution. Where an IPR record carries a translation, it is a machine translation that no human has reviewed.</p>
+    {% endif %}
   </section>
   {% endif %}
   <p class="meta">{% if korea_published_originals | default([]) %}The original-text list above is distinct

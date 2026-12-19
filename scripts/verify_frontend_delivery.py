@@ -41,7 +41,7 @@ RECORD_476_HTML_CSS_CAP = 125000
 # official-link list grows (about 510 bytes a link). Raised to 160 KB by the
 # founder on 21 Nov 2026 after the committed page reached 132,857 bytes and
 # failed every desk's Daily offline suite. The desk's new-link rail now lists
-# only the latest 60 (core.official_link_index DESK_LINK_LIMIT); the full index
+# only the latest 30 (core.official_link_index DESK_LINK_LIMITS); the full index
 # is korea-official-links.html and korea-official-links/YYYY-MM.html at the
 # default 120 KB cap, and a month page over it holds its writer. Every other
 # desk, record and nested route keeps its cap.
