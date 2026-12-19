@@ -25,13 +25,13 @@ class DesksDirectoryContract(unittest.TestCase):
 
     def test_registry_drives_state_and_counts(self):
         self.assertIn("d.status_label", self.html)
-        self.assertIn("d.record_count", self.html)
+        self.assertIn("d.availability.components", self.html)
         self.assertIn("d.last_successful_run", self.html)
         self.assertIn("desks.declared_count", self.html)
         self.assertIn("desks.collecting_count", self.html)
-        self.assertIn("desks.not_collecting_count", self.html)
+        self.assertIn("desks.publishing_count", self.html)
         self.assertNotIn("private_originals", self.html)
-        # The state is the registry's label verbatim, never a rewrite of it.
+        # The state is the view model's label verbatim, never a rewrite of it.
         self.assertNotIn("replace('Live", self.html)
         # Operating notes live on each desk page, not in the directory.
         self.assertNotIn("d.status_explanation", self.html)

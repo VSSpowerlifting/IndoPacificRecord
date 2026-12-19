@@ -59,6 +59,14 @@ DESK_STATUS_LABELS = {
     "access_blocked": "Access blocked — not collecting",
 }
 
+#: Why one publisher on a desk is not collected. Separate from the desk's
+#: status, so a refusal by one publisher is never printed as the desk's state.
+#: Worded to follow the publisher's name and a colon.
+SOURCE_RESTRICTION_LABELS = {
+    "access_blocked": "access refused by the publisher",
+    "paused": "paused by IPR",
+}
+
 #: Proximity to an institution's authorized public position.
 #: **Not** a truth, reliability, accuracy, or moral score. A Tier A document is
 #: not more likely to be true than a Tier D one; it is more likely to represent
