@@ -130,6 +130,19 @@ class LeadingItem(unittest.TestCase):
         held = desk_availability([row], [d.slug for d in desks])
         return desk_front_rows(desks.with_availability(held), {}, [])["rows"]
 
+    def test_a_selected_record_leads_only_while_nothing_newer_is_held(self):
+        """China's rows are a selection, so a newer record can be missing from it."""
+        desks = PublicView(TRACKED_DB).desk_directory()
+        held = desks.with_availability(desk_availability(
+            [record("archive_record", "china", "2026-12-20", "3")], [d.slug for d in desks]))
+        older, same, newer = ({"id": i, "desk_id": "china", "published_date": day}
+                              for i, day in ((1, "2026-12-19"), (2, "2026-12-19"),
+                                             (3, "2026-12-20")))
+        for corpus, leads in (([newer, same, older], 3), ([same, older], 1)):
+            with self.subTest(newest=corpus[0]["id"]):
+                front = desk_front_rows(held, {"china": [older]}, corpus)["rows"]
+                self.assertEqual([r["record"]["id"] for r in front], [leads])
+
     def test_a_kind_without_a_reader_mark_never_leads_a_desk(self):
         self.assertEqual(self.front("preserved_original")[0]["item"]["kind_label"],
                          "Licensed original text")

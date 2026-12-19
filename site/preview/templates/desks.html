@@ -90,7 +90,7 @@
   </div>
   <div class="desks-latest">
     {% if r %}
-    <p class="desks-label">Newest record{% if r.published_date %}, <time datetime="{{ r.published_date }}">{{ r.published_date | reader_date }}</time>{% endif %}</p>
+    <p class="desks-label">Newest record{% if r.published_date %}, <time datetime="{{ r.published_date }}">{{ r.published_date | reader_date }}</time>{% endif %}{% if r.state != 'analyzed' %}. {{ r.state_label }}{% endif %}</p>
     <p class="desks-title"{{ title_attrs(r) }}><a href="record/{{ r.id }}.html">{{ r.title_english or r.title_original }}</a></p>
     {{- original_line(r, standalone=true) }}
     {% elif f.item %}

@@ -748,8 +748,8 @@ class TheLiveCorpusAgrees(unittest.TestCase):
         grand total AND is not a value configuration declares (a threshold or a
         cadence), which is how 7 and 21 stay legal.
 
-        Only this class reads the live database, so only its literals can
-        freeze a live total. Judging the whole file made Daily depend on a
+        Only code that reads the live database can freeze a live total, so
+        only this class and the tests naming DEFAULT_DB are judged. Judging the whole file made Daily depend on a
         fixture's number: 14 and 15 appear elsewhere here, and a source
         holding 11 on 19 Dec 2026 would soon have reached them.
         """
@@ -766,9 +766,13 @@ class TheLiveCorpusAgrees(unittest.TestCase):
                 if value is not None:
                     configured.add(value)
 
-        tree = next(node for node in
-                    ast.parse(Path(__file__).read_text(encoding="utf-8")).body
-                    if isinstance(node, ast.ClassDef) and node.name == type(self).__name__)
+        tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+        live = [node for node in ast.walk(tree)
+                if (isinstance(node, ast.ClassDef) and node.name == type(self).__name__)
+                or (isinstance(node, ast.FunctionDef) and any(
+                    getattr(n, "attr", None) == "DEFAULT_DB" for n in ast.walk(node)))]
+        self.assertGreater(len(live), 2)
+        tree = ast.Module(body=live, type_ignores=[])
         # Calendar components (date(2026, 9, 20)) are fixed dates, not
         # counts; a source total reaching 9 must not fail Daily (2026-12-06).
         calendar = {
@@ -778,10 +782,13 @@ class TheLiveCorpusAgrees(unittest.TestCase):
             in {"date", "datetime"}
             for arg in node.args
         }
+        # So are positions such as old[1].
+        position = {id(node.slice) for node in ast.walk(tree)
+                    if isinstance(node, ast.Subscript)}
         literals = {
             node.value for node in ast.walk(tree)
             if isinstance(node, ast.Constant) and isinstance(node.value, int)
-            and not isinstance(node.value, bool) and id(node) not in calendar
+            and not isinstance(node.value, bool) and id(node) not in calendar | position
         }
         frozen = sorted((literals & totals) - configured)
         self.assertEqual(

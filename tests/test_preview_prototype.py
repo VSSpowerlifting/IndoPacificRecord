@@ -1824,7 +1824,8 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
             row["in_trails"] = trails.get(row["url"], [])
         focused = gp.build_focus(data["corpus"])["rows"]
         # Each is the first row that desk's own page lists, which is the desk's
-        # first row of the discovery focus (Vietnam lists its QA-published rows).
+        # first row of the discovery focus (Vietnam lists its QA-published rows),
+        # unless the desk holds a record dated later than that selected one.
         from core.viewmodel import PublicView
         held = [d for d in PublicView(TRACKED_DB).desk_directory() if d.record_count]
         vietnam = gp.vietnam_published_rows(data["corpus"])
@@ -1833,8 +1834,11 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
             if desk.slug == "vietnam" and vietnam:
                 expected[desk.route] = vietnam[0]["id"]
             else:
-                expected[desk.route] = next(r["id"] for r in focused
-                                            if r.get("desk_id") == desk.slug)
+                selected, newest = (next(r for r in rows if r.get("desk_id") == desk.slug)
+                                    for rows in (focused, data["corpus"]))
+                expected[desk.route] = (
+                    newest if newest["published_date"] > selected["published_date"]
+                    else selected)["id"]
         self.assertIn("china.html", cards)
         self.assertEqual({route: rid for route, (rid, _card) in cards.items()},
                          {route: expected[route] for route in cards})
@@ -6038,6 +6042,8 @@ class TestSnapshotScopedCitations(PreviewCase):
                 # An article published in English carries its own wording.
                 rec = next(r for r in self.corpus if r["id"] == first)
                 self.assertIn(markupsafe.escape(gp.processing_note(rec, notes)), html)
+                if state != "analyzed":
+                    self.assertIn(markupsafe.escape(notes[state]), html)
                 # and no other state's note
                 for other, text in notes.items():
                     if other != state:
