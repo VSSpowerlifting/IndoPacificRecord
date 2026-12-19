@@ -37,7 +37,8 @@
 <section class="desk-newest" aria-labelledby="desk-newest-title">
   <div class="desk-sec-head">
     <div>
-      <h2 id="desk-newest-title">{{ 'Newest archive record' if newest | length == 1 else 'Newest archive records' }}</h2></div>
+      <h2 id="desk-newest-title">{{ 'Newest selected records' if desk.slug == 'china' else 'Newest archive record' if newest | length == 1 else 'Newest archive records' }}</h2>
+      {% if desk.slug == 'china' %}<p class="meta">Software selects these from the archive. Newer records may not be listed here.</p>{% endif %}</div>
     <a href="archive.html?desk={{ desk.slug }}&amp;scope=all">All {{ desk.record_count|count }} archive records</a>
   </div>
   {#- Five newest rows carry their stored-summary sentence. Not on the Korea
@@ -175,10 +176,11 @@
     </li>
     {% endfor %}
   </ol>
-  {% if desk.slug == 'japan' %}
-  <p>{% if daily_metadata_records | length > metadata_shown %}Showing the latest {{ metadata_shown }} of {{ daily_metadata_records | length }}. {% endif %}<a href="archive.html?desk=japan&amp;scope=published&amp;record_type=official_link">Browse every Japan official link in the archive</a></p>
-  {% else %}
+  {% if desk.slug != 'japan' %}
   <p><a href="archive.html?desk={{ desk.slug }}&amp;scope=published&amp;record_type=official_link">Browse all {{ daily_metadata_records | length }} metadata Records in the archive</a></p>
+  {% else %}
+  {# That archive view also holds the Ministry of Defense links. #}
+  <p>{% if daily_metadata_records | length > metadata_shown %}Showing the latest {{ metadata_shown }} of {{ daily_metadata_records | length }}. {% endif %}<a href="archive.html?desk=japan&amp;scope=published&amp;record_type=official_link">Browse all {{ daily_metadata_records | length + (official_link_index.total if official_link_index | default(none) else 0) }} Japan official-link Records in the archive</a></p>
   {% endif %}
 </section>
 {% endif -%}

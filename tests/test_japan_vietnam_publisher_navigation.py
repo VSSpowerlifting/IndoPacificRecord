@@ -163,11 +163,11 @@ class CountryPublisherNavigationTests(DeskCase):
             admitted,
         )
         # D3: admitted link-only parents still awaiting an explanation, newest
-        # five, also derived (never pinned) and reconciled by the Japan guard.
+        # ten, also derived (never pinned) and reconciled by the Japan guard.
         from core.daily_machine_records import load_all as load_record_pages
         metadata_list = "Official-link metadata Records"
         awaiting = [r["url"] for r in load_record_pages(TRACKED_DB)
-                    if r["desk_id"] == "japan" and r.get("metadata_only")][:5]
+                    if r["desk_id"] == "japan" and r.get("metadata_only")][:10]
         self.assertEqual(
             [url for url, _, where in parser.targets if where == metadata_list],
             awaiting,

@@ -255,15 +255,15 @@ class RegionalLiveSiteWiring(unittest.TestCase):
                  "metadata_label": "Source metadata %d" % n,
                  "url": "https://www.kaiho.mlit.go.jp/e/topics_archive/article%d.html" % (9800 - n)}
                 for n in range(23)]
-        archive = ('<a href="archive.html?desk=japan&amp;scope=published'
-                   '&amp;record_type=official_link">'
-                   'Browse every Japan official link in the archive</a>')
         for count, shown in ((8, 8), (10, 10), (23, 10)):
             with self.subTest(count):
                 html = html_for("japan", [], daily_metadata_records=rows[:count])
                 self.assertEqual(re.findall(r'data-metadata-source="([^"]+)"', html),
                                  [r["source_identity"] for r in rows[:shown]])
-                self.assertEqual(html.count(archive), 1)
+                self.assertEqual(html.count(
+                    '<a href="archive.html?desk=japan&amp;scope=published'
+                    '&amp;record_type=official_link">Browse all %d Japan '
+                    'official-link Records in the archive</a>' % count), 1)
                 self.assertEqual("Showing the latest 10 of 23." in html, count == 23)
                 self.assertNotIn('href="archive.html?desk=japan"', html)
 
