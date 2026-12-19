@@ -40,6 +40,12 @@ slots or make failed attempts successful.
 | `156787071` | 2026-10-29 | `198579982` / 238,043 | Preserved HWPX in failed `40988894694-1`, absent from source DB. Another item (`156787009`) failed listing/detail agreement, rolling back the batch. Do not admit this orphan by bypassing the failed-batch contract. Its heading also needs variation review. |
 | `156785254` | 2026-10-15 | `198570147` / 230,559 | Separate historical owner-capture/import, not scheduled acquisition. Existing link-only approval does not clear substantive use; retained semantic/rights flags remain false. Useful regression sample. |
 
+19 December 2026, on `156787071`: the failed October run's capture is still not
+admitted. The schedule now lists 29 October again and fetches the release anew,
+so its record rests on a run that listed, fetched and stored it. Only the link
+can publish; English processing still refuses it (`REFUSED_IDENTITIES`). See
+"DAPA carry-over" below.
+
 The recent successful scheduled runs
 [`41372802102`](https://github.com/VSSpowerlifting/ipr-source-evidence-private/actions/runs/41372802102)
 and [`41572372748`](https://github.com/VSSpowerlifting/ipr-source-evidence-private/actions/runs/41572372748)
@@ -448,8 +454,9 @@ or a configured trigger is not verified unattended machine-analysis publication.
   after the 17:47 slot), succeeded: robots read, 10 listed and retrieved, 10
   duplicates, no failures, 17 stored, ledger and independent readback preserved
   at `0fe16d7708`. GitHub cron delay on these repositories is routinely hours.
-- DAPA: private `korea_dapa_private_first_collector.yml`, 22:17 UTC, one logical
-  UTC day, no lookback, at most five complete article/HWPX pairs. Private
+- DAPA: private `korea_dapa_private_first_collector.yml`, 22:17 UTC, at most five
+  complete article/HWPX pairs. Each run lists its own UTC day, then earlier
+  unfinished days (see "DAPA carry-over" below). Private
   `DAPA_DAILY_ORIGINAL_ACCESS_APPROVED` and both repositories'
   `DAPA_METADATA_BRIDGE_ENABLED` were independently read as `true`.
   Both required private secret names exist; values were not read or changed.
@@ -529,12 +536,104 @@ Manual source recovery does not rewrite historical scheduled failures.
 5. After successful private DAPA capture but failed publication, use private
    `retry_verified_metadata` with the exact saved `source_run_attempt` and no
    original-access approval. It rereads existing evidence, without fetching a
-   government original. `scripts/korea_dapa_private_recovery_plan.py` separates
+   government original. The schedule does this by itself, one earlier attempt a
+   run, and takes up a failed or missed DAPA day (see "DAPA carry-over"). `scripts/korea_dapa_private_recovery_plan.py` separates
    this from failed/missing capture. Failed source attempts cannot publish.
 6. After a main commit but failed publication, read the latest `Publish site`
    run; it retries every three hours and can be dispatched. Compare current
    SQLite identities, generated Korea HTML, Pages bytes and HTTPS. A successful
    main commit alone proves no deployment. Preserve concurrent main changes.
+
+### DAPA carry-over
+
+Until 19 December 2026 a DAPA day was collected whole or lost. One release that
+could not be stored discarded the day's others, a day over the limit fetched
+nothing, and no later run returned to either. This lost 156787009, 156787071
+and 156789687, the seven releases of 15 December, and two days (22 October and
+29 November) on which no run left a ledger.
+
+With `--carry-over-unfinished-days`, which only the authorized schedule may
+use, DAPA takes each release on its own, through the same code as Indonesia and
+JCG (`collect_releases` in `scripts/shadow_collect_desk.py`). Its window is one
+day, so `list_unfinished_days` first lists earlier days again, from the
+preserved ledgers:
+
+- A day is unfinished while no run has listed it after it ended in Korea
+  (15:00 UTC), or while it has a release
+  that is not stored and is due to be asked for. The first preserved ledger is the
+  earliest day considered.
+- A run lists its own day, then at most seven unfinished days, and stops
+  listing once it has five releases to fetch. It fetches at most five in all,
+  oldest first; releases that failed before come last. It never fetches one
+  already stored, or one whose day it did not list.
+- Every listed release that is not stored is named in the ledger under
+  `outstanding_releases`, with the reason. A run that left a failed release
+  behind has health `partial` and exits 0. A run whose own day's releases all
+  failed, or that was refused and stored nothing, is red.
+- A refusal (401, 403, a challenge or robots) of one release ends the fetching
+  for that run and keeps what was already read. A refused listing or robots
+  file still stops the run before any release is fetched. An earlier day whose
+  listing keeps being refused is tried on three more runs, then once a week.
+- Once a catch-up has been refused, runs list one earlier day each instead of
+  seven, until none is left. The portal may allow fewer requests than a full
+  catch-up makes, and the same refusal would otherwise repeat on every run.
+- A listing page or document that crashes the parser counts as a failure of that
+  day or release alone, for Indonesia and JCG documents too.
+- Days still waiting to be listed are named under `unlisted_days` and in a
+  warning.
+
+A release that keeps failing follows the same rule as Indonesia and JCG
+(`ReleaseHistory`, counted from all preserved ledgers): it is asked for on its
+own day and for three more failures, then once a week, and is never given up.
+Between tries it is named on every run. The fault may be this parser's or a
+refusal of this client, and either can end later. The private workflow prints a
+warning for each outstanding release, with its public URL and status only. A
+manual `collect_one_day` can still take it sooner.
+
+Stored releases whose link never reached public main are signed again by the
+schedule (`export-unpublished` in `scripts/korea_dapa_signed_metadata_bridge.py`),
+on a run that has nothing new of its own to deliver, one earlier attempt a run, from that attempt's exact commit and with every check
+of a manual retry. It needs no new access: the job already reads public main.
+One that cannot be signed is named in a warning. A red collection skips this
+step, and the next green run takes it up. Deleting a public DAPA row therefore
+does not withdraw it: the schedule would sign it again. A withdrawal needs a
+refusal in the public admission code.
+
+Two limits remain. A release the publisher adds to a day, or moves to it, after
+that day was listed is not seen, unless an earlier run had already named it; a
+named one that has moved to a finished day keeps failing once a week. The bridge
+refuses a ledger over 128,000 bytes, about 400 outstanding releases.
+
+The signed packet may cover several days, each of which the run must have
+listed. The limit of five, the private signature, the identity and hash checks
+and the link-only scope are unchanged. A manual run is still one authorized
+day, all or nothing.
+
+Expected outcome of the releases lost in October and November, from the
+preserved captures; the live pages were not requested again:
+
+- `156787009` (29 October): the listing and the page differ by one space. The
+  title rule added after that run (`ec4089e956`, 30 October) accepts that, and
+  the preserved listing and page agree under today's code. It should be stored,
+  unless its document, which was never fetched, fails.
+- `156787071` (29 October): its page and document were read before the batch
+  failed. It should be fetched anew and stored, link only.
+- `156789687` (18 November): its document exceeded the 2,000,000-byte limit,
+  which is unchanged for DAPA. It should be refused again and then asked for
+  once a week, unless the publisher has replaced the file. Collecting it
+  at its present size needs a separate decision on the DAPA limit.
+
+### Standing original texts: licence check and archive verification
+
+The two policy pages are fetched once per run. A failure names the host and the
+kind of failure, for example
+`official_policy_unavailable_www_kogl_or_kr_connection_closed`, and never a
+body or header. DNS failures, timeouts and closed connections get two more
+attempts, after 5 and 20 seconds. Anything else holds at once. The check stays
+mandatory: without both pages nothing publishes.
+
+The private archive is verified once at the start of a run and again before any
+write. Earlier code rebuilt that stage three times for every published release.
 
 ### MND attachment size hold
 
@@ -556,9 +655,9 @@ an archive becomes an extraction failure, which fails the batch.
 
 Scope:
 
-- Desk `korea` only, matched by exact name. DAPA shares the adapter class and
-  stays all-or-nothing. Indonesia and JCG collect release by release
-  (`RELEASE_BY_RELEASE_DESKS`) and have no attachment hold.
+- Desk `korea` only, matched by exact name. DAPA shares the adapter class but
+  not this hold: a manual DAPA day is all or nothing. Its schedule, Indonesia
+  and JCG collect release by release and have no attachment hold.
 - Only an HTTP 200 document response over the cap, after the release page was
   captured and agreed with the listing. An oversized robots file, listing or
   release page, an oversized error or non-document body, and every other
@@ -650,23 +749,20 @@ and exceptions before releasing eligible future MND text. The private English
 handoff selects published originals without delivered/reviewed English; human
 review controls release. Preserve the three existing reviewed pairs.
 
-MND PDF originals (approved 7 December 2026, `DECISION_LOG.md`; not yet
-implemented): a release with no HWPX is held per item today (#1117). The
-founder approved a narrow extension of this program covering two things.
-First, private-custody retention of that release's single official MND
-release PDF (`[국방부 보도자료]`). Second, accurately extracted PDF text
-satisfying the original-text evidence requirement where no HWPX exists. The
-item-level KOGL Type 1 mark check, the current-terms replay, exact
-source-version binding, extraction integrity, attribution, and the
-third-party and privacy exclusions all still apply. Incomplete or unreliable
-extraction is held. PDF binaries, images and other excluded components are
-never published. The approval adds no model processing or English-publication
-authority, so the English handoff must not take PDF-derived originals unless
-the unchanged rules already would. The implementation, which reuses
-`processing/pdf_text.py`, and the recovery of the PDF-only releases 156792298,
-156791981 and 156791788 by the private collector with an explicit
-`target_date` follow in a separate PR. Until then the writer still requires
-HWPX.
+MND PDF originals (approved 7 December 2026, `DECISION_LOG.md`; collected since
+#1196): where a release publishes no HWPX, its single official MND release PDF
+(`[국방부 보도자료]`) is kept in private custody, and text accurately extracted
+from it satisfies the original-text requirement. The item-level KOGL Type 1
+mark check, the current-terms replay, exact source-version binding, extraction
+integrity, attribution, and the third-party and privacy exclusions all still
+apply. Incomplete or unreliable extraction is held. PDF binaries, images and
+other excluded components are never published. The approval adds no model
+processing or English-publication authority.
+
+The official link does not depend on the format of the original. Since
+migration 0027, `korea_official_source_records` records
+`original_document_format` and keeps a PDF hash in `original_pdf_sha256`, never
+in the HWPX column. The table accepts a PDF for MND only.
 
 DAPA recurring access and link permission do not authorize original text,
 translation, analysis, media or paid models. Its private evidence must receive

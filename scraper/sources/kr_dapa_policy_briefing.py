@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urljoin, urlsplit
 from bs4 import BeautifulSoup
 
 from core.collection.contract import ExtractedDocument
+from core.korea_dapa_private_to_production import MAX_TEXT, MAX_TITLE
 from scraper.sources.desk_shadow_http import MAX_BYTES, Page, ListingShadowAdapter
 from scraper.sources.id_kemhan import one
 from scraper.sources.iso39 import date_py39
@@ -169,6 +170,8 @@ class KoreaDapaPolicyAdapter(KoreaPolicyAdapter):
             raise ValueError("DAPA document was not captured; portal iframe is not original text")
         payload, evidence = self.documents[url]
         original = hwpx_text(payload)
+        if len(title) > MAX_TITLE or len(original) > MAX_TEXT:
+            raise ValueError("DAPA title or text exceeds what the signed bridge accepts")
         news_id = parse_qs(urlsplit(url).query)["newsId"][0]
         return ExtractedDocument(url, self.slug, title, original, published, "ko", {
             "source_identity": IDENTITY_PREFIX + news_id,
