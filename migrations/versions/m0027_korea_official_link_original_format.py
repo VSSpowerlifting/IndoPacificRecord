@@ -14,7 +14,7 @@ from __future__ import annotations
 import sqlite3
 
 from migrations.versions.m0008_korea_official_source_metadata import (
-    EXPECTED_COLUMNS, INDEX, TABLE,
+    COLUMNS_0027, EXPECTED_COLUMNS, INDEX, TABLE,
 )
 from migrations.versions.m0011_korea_dapa_metadata_source_separation import (
     SCHEMA as V11_SCHEMA, TEMP as V11_TEMP, is_already_applied as v11_applied,
@@ -22,7 +22,6 @@ from migrations.versions.m0011_korea_dapa_metadata_source_separation import (
 
 VERSION = "0027"
 NAME = "korea_official_link_original_format"
-NEW_COLUMNS = frozenset(("original_document_format", "original_pdf_sha256"))
 STAGING = "korea_official_source_records_v27"
 
 
@@ -62,9 +61,9 @@ SCHEMA = _replace_once(
 
 def is_already_applied(conn: sqlite3.Connection) -> bool:
     columns = {r[1] for r in conn.execute("PRAGMA table_info(%s)" % TABLE)}
-    if not columns & NEW_COLUMNS:
+    if not columns & COLUMNS_0027:
         return False
-    if columns != EXPECTED_COLUMNS | NEW_COLUMNS:
+    if columns != EXPECTED_COLUMNS | COLUMNS_0027:
         raise ValueError("Korea metadata schema drift: cannot migrate")
     return True
 
