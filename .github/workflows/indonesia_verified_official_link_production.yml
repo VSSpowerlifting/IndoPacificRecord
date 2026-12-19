@@ -21,8 +21,8 @@ on:
       - core/indonesia_kemhan_release_validator.py
       - scripts/admit_indonesia_kemhan_official_links.py
   schedule:
-    # Daily reconciliation/retry: recovers a run that committed main but
-    # failed before Pages, and re-verifies the frozen history. Idempotent.
+    # Daily retry; re-verifies the frozen history. Idempotent. Publication
+    # is publish_site.yml's job: this workflow commits to main and stops.
     - cron: '43 19 * * *'
   workflow_dispatch:
     inputs:
@@ -39,7 +39,7 @@ permissions:
   contents: read
 
 # Own group: a shared daily-update pending slot can be replaced by another
-# desk's push. Cross-desk DB races are caught by the exact main/DB/Pages pins.
+# desk's push. Cross-desk DB races are caught by the exact main/DB pins.
 concurrency:
   group: indonesia-verified-official-link-production
   cancel-in-progress: false
@@ -236,103 +236,3 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "Indonesia: admit verified Kemhan Berita link metadata and update page only"
           git push origin HEAD:main
-      - name: Check out current Pages without uploading other files
-        uses: actions/checkout@v4
-        with:
-          ref: gh-pages
-          path: indonesia-existing-pages
-          fetch-depth: 0
-          persist-credentials: true
-      - name: Publish only Indonesia HTML to existing Pages branch
-        shell: bash
-        run: |
-          set -euo pipefail
-          sha256sum -c "$RUNNER_TEMP/id-prod-page-sha"
-          # Always reconcile Pages, even if an earlier attempt pushed main and
-          # then failed before gh-pages: this is the unattended retry path.
-          git fetch origin main
-          test "$(git rev-parse origin/main)" = "$(git rev-parse HEAD)" || {
-            echo "::error::Main changed since this Indonesia page was rendered"
-            exit 1
-          }
-          git show HEAD:output/indonesia.html | cmp - output/indonesia.html
-          while read -r route; do
-            git show "HEAD:output/$route" | cmp - "output/$route"
-          done < "$RUNNER_TEMP/id-routes"
-          test -z "$(git ls-files --others -- output/indonesia-official-links.html output/indonesia-official-links)"
-          cd indonesia-existing-pages
-          test -z "$(git status --porcelain --untracked-files=all)"
-          pages_old="$(git rev-parse HEAD)"
-          cp ../output/indonesia.html indonesia.html
-          rm -rf indonesia-official-links.html indonesia-official-links
-          if [ -e ../output/indonesia-official-links.html ]; then
-            cp ../output/indonesia-official-links.html indonesia-official-links.html
-            cp -R ../output/indonesia-official-links indonesia-official-links
-          fi
-          while read -r route; do cmp "../output/$route" "$route"; done < "$RUNNER_TEMP/id-routes"
-          git add -- indonesia.html
-          for path in indonesia-official-links.html indonesia-official-links; do
-            if [ -e "$path" ] || [ -n "$(git ls-files -- "$path")" ]; then
-              git add -A -- "$path"
-            fi
-          done
-          staged="$(git diff --cached --name-only)"
-          if [ -n "$staged" ] && echo "$staged" | grep -vE '^(indonesia\.html|indonesia-official-links\.html|indonesia-official-links/[0-9]{4}-[0-9]{2}\.html)$'; then
-            echo "::error::Unexpected staged Pages file; full-site publish prohibited"
-            exit 1
-          fi
-          if [ -n "$staged" ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -m "Indonesia: publish verified Kemhan Berita outbound links only"
-          fi
-          git fetch origin gh-pages
-          test "$(git rev-parse origin/gh-pages)" = "$pages_old" || {
-            echo "::error::Pages moved; never overwrite a concurrent release"
-            exit 1
-          }
-          if [ -n "$staged" ]; then
-            git push origin HEAD:gh-pages
-          fi
-          test -z "$(git status --porcelain --untracked-files=all)"
-      - name: Independent readback of committed and deployed bytes
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          git fetch origin main gh-pages
-          main_sha="$(git show origin/main:output/indonesia.html | sha256sum | cut -d' ' -f1)"
-          pages_sha="$(git show origin/gh-pages:indonesia.html | sha256sum | cut -d' ' -f1)"
-          test "$main_sha" = "$pages_sha" || {
-            echo "::error::main output and gh-pages Indonesia bytes differ"
-            exit 1
-          }
-          echo "PASS: main:output/indonesia.html == gh-pages:indonesia.html ($main_sha)"
-          # The full index: identical month inventory and bytes on both refs.
-          test "$(git ls-tree --name-only origin/main output/indonesia-official-links/ | sed 's|^output/||')" = \
-            "$(git ls-tree --name-only origin/gh-pages indonesia-official-links/)" || {
-            echo "::error::main output and gh-pages Indonesia index months differ"
-            exit 1
-          }
-          while read -r route; do
-            test "$(git show "origin/main:output/$route" | sha256sum)" = \
-              "$(git show "origin/gh-pages:$route" | sha256sum)" || {
-              echo "::error::main output and gh-pages differ for $route"
-              exit 1
-            }
-          done < "$RUNNER_TEMP/id-routes"
-      - name: Independent fixed-origin HTTPS readback of desk and full index
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Pages builds take 22-71 s; bounded wait (24 x 10 s), then fail.
-          for attempt in $(seq 1 24); do
-            if python -m scripts.verify_regional_source_index_readback --db pla_watch.db \
-              --site-dir output --require-desk indonesia --https-desk indonesia; then exit 0; fi
-            sleep 10
-          done
-          exit 1
-
-# Original bytes stay in their preserved source branches and private custody.
-# No source artifact upload, bulk site push, AI request or editor email.

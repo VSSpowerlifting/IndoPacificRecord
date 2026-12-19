@@ -14,9 +14,7 @@ on:
   pull_request:
     paths:
       - scripts/admit_korea_standing_original_texts.py
-      - scripts/verify_korea_standing_noop_parity.py
       - tests/test_korea_standing_original_texts.py
-      - tests/test_korea_standing_noop_parity.py
       - .github/workflows/korea_standing_original_text_production.yml
 
 permissions:
@@ -40,7 +38,7 @@ jobs:
           python-version: '3.13'
       - run: python -m pip install -r requirements.txt
       - name: Validate historical no-backfill, holds, append-only exact source and clean retries
-        run: python -m unittest -v tests.test_korea_standing_original_texts tests.test_korea_standing_noop_parity
+        run: python -m unittest -v tests.test_korea_standing_original_texts
       - name: Confirm neither DB nor public source bodies were modified
         run: |
           set -euo pipefail
@@ -223,57 +221,7 @@ jobs:
           test ! -e pla_watch.db-wal
           test ! -e pla_watch.db-shm
           git diff --exit-code -- pla_watch.db
-      # This branch is read-only: if no Korean publication files changed,
-      # independently prove that the LATEST main Korea routes match gh-pages.
-      # Otherwise retain the existing strict writer CAS and Pages recovery.
-      - name: Verify no-op against current source, main and Pages
-        id: verified_noop
-        env:
-          KOREA_VAULT_READ_TOKEN: ${{ secrets.IPR_KOREA_PRIVATE_READ_TOKEN }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -n "$KOREA_VAULT_READ_TOKEN"
-          auth="$(printf 'x-access-token:%s' "$KOREA_VAULT_READ_TOKEN" | base64 -w0)"
-          if [ -n "$(git status --porcelain -- research/korea_published_original_texts.json research/korea_published_original_texts output/korea.html output/korea-originals output/korea-official-links.html output/korea-official-links)" ]; then
-            echo "Korea publication changes found; retain full source/main/Pages compare-and-swap."
-            echo "verified=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # A new source version can contain a genuinely eligible article.
-          # Never skip an unseen capture merely because this run read old Git.
-          source_now="$(git -C "$RUNNER_TEMP" -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
-            ls-remote https://github.com/VSSpowerlifting/ipr-source-evidence-private.git \
-            refs/heads/archive/korea-policy-briefing | cut -f1)"
-          test -n "$source_now"
-          test "$source_now" = "$(cat "$RUNNER_TEMP/korea-future-text-source-head")"
-          git fetch origin \
-            refs/heads/main:refs/remotes/origin/main \
-            refs/heads/gh-pages:refs/remotes/origin/gh-pages
-          main_before="$(git rev-parse origin/main)"
-          pages_before="$(git rev-parse origin/gh-pages)"
-          # A mismatch (for instance while Pages holds Korea pages for Records
-          # the next Daily deploys) is not a converged no-op: take the full
-          # compare-and-swap path, whose Pages job re-applies its own gate.
-          if ! python -m scripts.verify_korea_standing_noop_parity; then
-            echo "Korea standing parity does not hold; running the full source/main/Pages path."
-            echo "verified=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # Read-only convergence proof must also be stable across refetch.
-          git fetch origin \
-            refs/heads/main:refs/remotes/origin/main \
-            refs/heads/gh-pages:refs/remotes/origin/gh-pages
-          test "$main_before" = "$(git rev-parse origin/main)"
-          test "$pages_before" = "$(git rev-parse origin/gh-pages)"
-          source_now="$(git -C "$RUNNER_TEMP" -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
-            ls-remote https://github.com/VSSpowerlifting/ipr-source-evidence-private.git \
-            refs/heads/archive/korea-policy-briefing | cut -f1)"
-          test "$source_now" = "$(cat "$RUNNER_TEMP/korea-future-text-source-head")"
-          echo "Korea standing no-op: source is unchanged; current main and Pages match."
-          echo "verified=true" >> "$GITHUB_OUTPUT"
       - name: Refuse stale source capture or concurrent main write
-        if: steps.verified_noop.outputs.verified != 'true'
         env:
           KOREA_VAULT_READ_TOKEN: ${{ secrets.IPR_KOREA_PRIVATE_READ_TOKEN }}
         shell: bash
@@ -288,7 +236,6 @@ jobs:
           git fetch origin main
           test "$(git rev-parse origin/main)" = "$(cat "$RUNNER_TEMP/korea-text-auto-main-before")"
       - name: Commit ONLY Korean original-text register, text and HTML on main
-        if: steps.verified_noop.outputs.verified != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -328,125 +275,3 @@ jobs:
             git commit -m "Korea: auto-publish source-pinned KOGL Type 1 Korean originals only"
             git push origin HEAD:main
           fi
-          git rev-parse HEAD > "$RUNNER_TEMP/korea-text-auto-main-after"
-      - name: Checkout live Pages branch without bulk site upload
-        if: steps.verified_noop.outputs.verified != 'true'
-        uses: actions/checkout@v4
-        with:
-          ref: gh-pages
-          path: korea-standing-existing-pages
-          fetch-depth: 0
-          persist-credentials: true
-      - name: Publish only exact Korea Desk and registered original text pages
-        id: korea_std_pages
-        if: steps.verified_noop.outputs.verified != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          git fetch origin main
-          test "$(git rev-parse origin/main)" = "$(cat "$RUNNER_TEMP/korea-text-auto-main-after")"
-          test -z "$(git -C korea-standing-existing-pages status --porcelain --untracked-files=all)"
-          while read -r route; do
-            git show "HEAD:output/$route" | cmp - "output/$route"
-          done < "$RUNNER_TEMP/korea-text-routes"
-          # Never publish a Korea page that links a Record not yet on Pages.
-          # Main has already advanced (it carries what the Daily renders); Pages
-          # keeps its last-good Korea pages and the Daily's full-site deploy
-          # publishes the Records and these pages together.
-          rc=0
-          python -m scripts.guard_korea_record_links_live --output output \
-            --pages-repo korea-standing-existing-pages > "$RUNNER_TEMP/korea-record-guard.txt" || rc=$?
-          cat "$RUNNER_TEMP/korea-record-guard.txt"
-          if [ "$rc" -ne 0 ]; then
-            [ "$rc" -eq 3 ] || exit "$rc"
-            echo "::notice::$(head -n 1 "$RUNNER_TEMP/korea-record-guard.txt")"
-            cat "$RUNNER_TEMP/korea-record-guard.txt" >> "$GITHUB_STEP_SUMMARY"
-            echo "held=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "held=false" >> "$GITHUB_OUTPUT"
-          mkdir -p korea-standing-existing-pages/korea-originals
-          cp output/korea.html korea-standing-existing-pages/korea.html
-          cp output/korea-originals/*.html korea-standing-existing-pages/korea-originals/
-          rm -rf korea-standing-existing-pages/korea-official-links.html \
-            korea-standing-existing-pages/korea-official-links
-          if [ -e output/korea-official-links.html ]; then
-            cp output/korea-official-links.html korea-standing-existing-pages/korea-official-links.html
-            cp -R output/korea-official-links korea-standing-existing-pages/korea-official-links
-          fi
-          # Never publish a desk page whose full-index link would 404 on Pages.
-          if grep -qF 'href="korea-official-links.html"' output/korea.html; then
-            test -f korea-standing-existing-pages/korea-official-links.html || {
-              echo "::error::Korea desk links the official-link index but Pages lacks it"
-              exit 1
-            }
-          fi
-          python -m scripts.verify_korea_official_link_index --db pla_watch.db \
-            --site-dir output --deployed-dir korea-standing-existing-pages
-          python - <<'PY'
-          from pathlib import Path
-          from core.korea_published_originals import read_release_index
-          routes={"korea.html"}|{row["route"] for row in read_release_index()}
-          found={"korea.html"}|{p.relative_to("korea-standing-existing-pages").as_posix()
-                for p in Path("korea-standing-existing-pages/korea-originals").glob("*.html")}
-          assert routes==found, "Pages missing or orphan Korean original text"
-          for route in routes:
-              assert (Path("output")/route).read_bytes()==(
-                  Path("korea-standing-existing-pages")/route).read_bytes()
-          print("Exact Korea Pages file parity:",len(routes))
-          PY
-          cd korea-standing-existing-pages
-          old="$(git rev-parse HEAD)"
-          git add -A -- korea.html korea-originals
-          for path in korea-official-links.html korea-official-links; do
-            if [ -e "$path" ] || [ -n "$(git ls-files -- "$path")" ]; then
-              git add -A -- "$path"
-            fi
-          done
-          PYTHONPATH="$GITHUB_WORKSPACE" python - <<'PY'
-          import os
-          import re
-          import subprocess
-          from pathlib import Path
-          from core.korea_published_originals import read_release_index
-          allowed={"korea.html"}|{row["route"] for row in read_release_index()}
-          allowed|=set(Path(os.environ["RUNNER_TEMP"],"korea-text-routes").read_text().split())
-          changed=set(subprocess.check_output(["git","diff","--cached","--name-only"],
-                                               text=True).splitlines())
-          removed_month=re.compile(r"korea-official-links/[0-9]{4}-[0-9]{2}[.]html\Z")
-          stray={x for x in changed-allowed
-                 if not (removed_month.fullmatch(x) and not Path(x).exists())}
-          assert not stray, "Unexpected foreign Pages file staged"
-          PY
-          if ! git diff --cached --quiet; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -m "Korea: auto-release verified Type 1 original text, Korea Pages only"
-          fi
-          git fetch origin gh-pages
-          test "$(git rev-parse origin/gh-pages)" = "$old"
-          if [ "$(git rev-parse HEAD)" != "$old" ]; then
-            git push origin HEAD:gh-pages
-          fi
-          git fetch origin gh-pages
-          test "$(git rev-parse origin/gh-pages)" = "$(git rev-parse HEAD)"
-      - name: Verify exact public HTTPS byte readback of every Korean source page
-        if: steps.verified_noop.outputs.verified != 'true' && steps.korea_std_pages.outputs.held != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          python -m scripts.verify_korea_original_deployed_readback \
-            --main-checkout . --pages-checkout korea-standing-existing-pages \
-            --require-https-readback --attempts 8
-      - name: Verify exact public HTTPS readback of the Korea official-link index
-        if: steps.verified_noop.outputs.verified != 'true' && steps.korea_std_pages.outputs.held != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Pages builds take 22-71 s; bounded wait (24 x 10 s), then fail.
-          for attempt in $(seq 1 24); do
-            if python -m scripts.verify_korea_official_link_index --db pla_watch.db \
-              --site-dir output --https; then exit 0; fi
-            sleep 10
-          done
-          exit 1
