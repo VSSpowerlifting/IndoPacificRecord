@@ -6033,8 +6033,11 @@ class TestSnapshotScopedCitations(PreviewCase):
                 self.assertIn(expected, notes[state])
                 if not self.state_has_records_or_exact_zero(state):
                     continue
-                html = self.record(self.first_in_state(state))
-                self.assertIn(markupsafe.escape(notes[state]), html)
+                first = self.first_in_state(state)
+                html = self.record(first)
+                # An article published in English carries its own wording.
+                rec = next(r for r in self.corpus if r["id"] == first)
+                self.assertIn(markupsafe.escape(gp.processing_note(rec, notes)), html)
                 # and no other state's note
                 for other, text in notes.items():
                     if other != state:
