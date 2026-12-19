@@ -163,19 +163,23 @@ class DAPABridgeContracts(unittest.TestCase):
             pkt["records"].append(item)
         return pkt
 
-    def test_bounded_sorted_one_day_batch_and_invalid_sizes(self):
+    def test_bounded_sorted_batch_may_span_days_but_not_invalid_sizes(self):
         for n in (1, 2, 5):
             pkt = self.batch(n)
             self.assertEqual(len(b.verify_signed_packet(pkt, b.sign(pkt, KEY), KEY)), n)
         for n in (0, 6):
             with self.assertRaisesRegex(b.DAPABridgeHold, "bounded"):
                 b.sign(self.batch(n), KEY)
+        carried = self.batch(2)
+        carried["records"][1]["publisher_posted_date"] = "2026-10-19"
+        carried["records"][1]["candidate_version_sha256"] = b.version_hash(carried["records"][1])
+        self.assertEqual(len(b.verify_signed_packet(carried, b.sign(carried, KEY), KEY)), 2)
         for broken in ("reverse", "date", "duplicate", "foreign"):
             pkt = self.batch(2)
             if broken == "reverse":
                 pkt["records"].reverse()
             elif broken == "date":
-                pkt["records"][1]["publisher_posted_date"] = "2026-10-19"
+                pkt["records"][1]["publisher_posted_date"] = "2026-10-15"
                 pkt["records"][1]["candidate_version_sha256"] = b.version_hash(pkt["records"][1])
             elif broken == "duplicate":
                 pkt["records"][1] = copy.deepcopy(pkt["records"][0])

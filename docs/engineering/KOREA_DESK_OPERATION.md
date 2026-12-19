@@ -448,8 +448,9 @@ or a configured trigger is not verified unattended machine-analysis publication.
   after the 17:47 slot), succeeded: robots read, 10 listed and retrieved, 10
   duplicates, no failures, 17 stored, ledger and independent readback preserved
   at `0fe16d7708`. GitHub cron delay on these repositories is routinely hours.
-- DAPA: private `korea_dapa_private_first_collector.yml`, 22:17 UTC, one logical
-  UTC day, no lookback, at most five complete article/HWPX pairs. Private
+- DAPA: private `korea_dapa_private_first_collector.yml`, 22:17 UTC, at most five
+  complete article/HWPX pairs. Each run lists its own UTC day, then earlier
+  unfinished days (see "DAPA carry-over" below). Private
   `DAPA_DAILY_ORIGINAL_ACCESS_APPROVED` and both repositories'
   `DAPA_METADATA_BRIDGE_ENABLED` were independently read as `true`.
   Both required private secret names exist; values were not read or changed.
@@ -529,12 +530,54 @@ Manual source recovery does not rewrite historical scheduled failures.
 5. After successful private DAPA capture but failed publication, use private
    `retry_verified_metadata` with the exact saved `source_run_attempt` and no
    original-access approval. It rereads existing evidence, without fetching a
-   government original. `scripts/korea_dapa_private_recovery_plan.py` separates
+   government original. The next scheduled run takes up a failed or missed
+   DAPA day by itself. `scripts/korea_dapa_private_recovery_plan.py` separates
    this from failed/missing capture. Failed source attempts cannot publish.
 6. After a main commit but failed Pages/readback, inspect the existing release
    guards and retry the established publisher. Independently compare current
    SQLite identities, generated Korea HTML, Pages bytes and HTTPS. A successful
    main commit alone proves no deployment. Preserve concurrent main changes.
+
+### DAPA carry-over
+
+Until 19 December 2026 a DAPA day was collected whole or lost. One release that
+could not be stored discarded the day's others, a day over the limit fetched
+nothing, and no later run returned to either. This lost 156787009, 156787071
+and 156789687, the seven releases of 15 December, and two days (22 October and
+29 November) on which no run left a ledger.
+
+With `--carry-over-unfinished-days`, which only the authorized schedule may
+use, `collect_owed` in `scripts/shadow_collect_desk.py` works from the
+preserved ledgers:
+
+- A day is finished once a run has listed it and left nothing behind. Days with
+  no ledger are unfinished. The first preserved ledger is the earliest day
+  considered.
+- A run lists its own day first, then at most seven unfinished days. It skips
+  releases in custody and fetches at most five in all.
+- What it leaves is named in the ledger under `carried`, with the reason.
+- A release that answers but cannot be stored is tried on three runs, then
+  named under `held`. Timeouts and failed fetches do not use up an attempt.
+- A refusal or challenge stops the run without a corpus write, and every day
+  it touched stays unfinished.
+
+The signed packet may therefore cover several days, each of which the run must
+have listed. The limit of five, the private signature, the identity and hash
+checks and the link-only scope are unchanged. A manual run is still one
+authorized day, all or nothing. `156787071` stays refused for English
+processing (`REFUSED_IDENTITIES`) even when its link publishes.
+
+### Standing original texts: licence check and archive verification
+
+The two policy pages are fetched once per run. A failure names the host and the
+kind of failure, for example
+`official_policy_unavailable_www_kogl_or_kr_connection_closed`, and never a
+body or header. DNS failures, timeouts and closed connections get two more
+attempts, after 5 and 20 seconds. Anything else holds at once. The check stays
+mandatory: without both pages nothing publishes.
+
+The private archive is verified once at the start of a run and again before any
+write. Earlier code rebuilt that stage three times for every published release.
 
 ### MND attachment size hold
 
@@ -649,23 +692,20 @@ and exceptions before releasing eligible future MND text. The private English
 handoff selects published originals without delivered/reviewed English; human
 review controls release. Preserve the three existing reviewed pairs.
 
-MND PDF originals (approved 7 December 2026, `DECISION_LOG.md`; not yet
-implemented): a release with no HWPX is held per item today (#1117). The
-founder approved a narrow extension of this program covering two things.
-First, private-custody retention of that release's single official MND
-release PDF (`[국방부 보도자료]`). Second, accurately extracted PDF text
-satisfying the original-text evidence requirement where no HWPX exists. The
-item-level KOGL Type 1 mark check, the current-terms replay, exact
-source-version binding, extraction integrity, attribution, and the
-third-party and privacy exclusions all still apply. Incomplete or unreliable
-extraction is held. PDF binaries, images and other excluded components are
-never published. The approval adds no model processing or English-publication
-authority, so the English handoff must not take PDF-derived originals unless
-the unchanged rules already would. The implementation, which reuses
-`processing/pdf_text.py`, and the recovery of the PDF-only releases 156792298,
-156791981 and 156791788 by the private collector with an explicit
-`target_date` follow in a separate PR. Until then the writer still requires
-HWPX.
+MND PDF originals (approved 7 December 2026, `DECISION_LOG.md`; collected since
+#1196): where a release publishes no HWPX, its single official MND release PDF
+(`[국방부 보도자료]`) is kept in private custody, and text accurately extracted
+from it satisfies the original-text requirement. The item-level KOGL Type 1
+mark check, the current-terms replay, exact source-version binding, extraction
+integrity, attribution, and the third-party and privacy exclusions all still
+apply. Incomplete or unreliable extraction is held. PDF binaries, images and
+other excluded components are never published. The approval adds no model
+processing or English-publication authority.
+
+The official link does not depend on the format of the original. Since
+migration 0027, `korea_official_source_records` records
+`original_document_format` and keeps a PDF hash in `original_pdf_sha256`, never
+in the HWPX column. The table accepts a PDF for MND only.
 
 DAPA recurring access and link permission do not authorize original text,
 translation, analysis, media or paid models. Its private evidence must receive

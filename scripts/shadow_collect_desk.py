@@ -10,6 +10,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -36,8 +37,9 @@ JCG_OUTAGE_STATUSES = frozenset((st.FETCH_FAILURE, st.TIMEOUT, st.AUTH_FAILURE,
                                  st.ACCESS_CHALLENGED))
 
 # Korea MND only, matched by exact desk name. korea_dapa shares the adapter
-# class but has zero lookback and a completeness-gated bridge, so it stays
-# all-or-nothing, as do Indonesia and JCG. Three hold classes only, each after
+# class but not these holds: its manual day stays all-or-nothing, as do
+# Indonesia and JCG, and its schedule carries a failed release forward instead
+# (see collect_owed). Three hold classes only, each after
 # the release page was captured and agreed with the listing: (1) this client's
 # own byte cap refusing the release's single HWPX attachment; (2) the release
 # publishing more than one valid HWPX attachment, recorded by the adapter
@@ -55,6 +57,15 @@ ATTACHMENT_HOLD_DESKS = frozenset(("korea",))
 ATTACHMENT_HOLD_STATUSES = frozenset((st.OVERSIZED_RESPONSE,))
 ATTACHMENT_HOLD_REASONS = frozenset((MULTIPLE_HWPX_ATTACHMENTS, NO_HWPX_ATTACHMENT,
                                      PDF_ORIGINAL_TEXT_HELD))
+
+# Scheduled DAPA carry-over. Each run lists its own day first, then at most
+# this many earlier unfinished days, and fetches at most ``cap`` releases in
+# all. A release that answers but cannot be stored is tried on three runs and
+# then held by name; a timeout or failed fetch never uses up an attempt.
+CARRY_OVER_DAYS = 7
+CARRY_OVER_ATTEMPTS = 3
+CARRY_OVER_FREE_RETRIES = frozenset((st.TIMEOUT, st.FETCH_FAILURE))
+ACCESS_STATUSES = frozenset((st.AUTH_FAILURE, st.ACCESS_CHALLENGED))
 
 DESKS = {
     "indonesia": ("id_kemhan", KemhanAdapter, "shadow/indonesia-kemhan"),
@@ -275,6 +286,119 @@ def pdf_text_hold(record, db_path, ref, capture, run_id):
             "attachments_requested": True, "body_stored": False}
 
 
+def carry_over_history(state_dir, target):
+    """(unfinished days before target, attempts per release) from the ledgers.
+
+    Days are UTC dates from the first preserved ledger on. A day is finished
+    once any run listed it and left nothing behind; a day with no run at all is
+    unfinished. Days listed least often come first, then the oldest, so one
+    stubborn day cannot hold back the others. Ledger order does not matter.
+    """
+    first, finished, listed, attempts = target, set(), Counter(), Counter()
+    for path in (state_dir / "ledger").glob("*.json"):
+        past = json.loads(path.read_text(encoding="utf-8"))
+        day = date.fromisoformat(past["target_date"])
+        first = min(first, day)
+        # Without carry-over a run answers for its own whole day or for nothing.
+        for item in past.get("days", [{"date": day.isoformat(),
+                                       "complete": past["health"] == "ok"}]):
+            listed[item["date"]] += 1
+            if item["complete"]:
+                finished.add(item["date"])
+        for item in past["failures"] + past.get("carried", []):
+            if "stage" in item and item["status"] not in CARRY_OVER_FREE_RETRIES | ACCESS_STATUSES:
+                attempts[item["url"]] += 1
+    owed = [(first + timedelta(days=n)).isoformat() for n in range((target - first).days)]
+    owed = sorted((day for day in owed if day not in finished),
+                  key=lambda day: (listed[day], day))
+    return owed, attempts
+
+
+def collect_owed(adapter, state_dir, db_path, target, cap, entry, evidence):
+    """Collect the scheduled day and earlier unfinished days: (documents, days).
+
+    Returns None when the run must stop without a corpus write: its own day
+    could not be listed, or the publisher refused this client. ``days`` then
+    stays out of the ledger and every day remains owed.
+    """
+    owed, attempts = carry_over_history(state_dir, target)
+    documents, days, entry["carried"] = [], [], []
+    for day in [target.isoformat()] + owed[:CARRY_OVER_DAYS]:
+        if days and entry["selected"] >= cap:
+            break
+        evidence.extend(adapter.evidence)  # discover() starts a new list
+        adapter.evidence = []
+        discovery = adapter.discover(CollectionWindow(date.fromisoformat(day), 0))
+        if not days:
+            entry.update(robots_status=adapter.robots_status, listing_status=discovery.status,
+                         listing_report=adapter.listing_report)
+        record = {"date": day, "listing_status": discovery.status,
+                  "listed": len(discovery.references), "in_custody": 0, "held": [],
+                  "complete": discovery.ok}
+        if not discovery.ok and (not days or discovery.status in ACCESS_STATUSES):
+            entry.update(result=discovery.status, error_detail=discovery.error_detail)
+            entry["access_failures"] += discovery.status in ACCESS_STATUSES
+            return None
+        days.append(record)
+        entry["discovered"] += record["listed"]
+        for ref in sorted(discovery.references, key=lambda item: item.url):
+            if in_custody(db_path, ref.url):
+                record["in_custody"] += 1
+                continue
+            if attempts[ref.url] >= CARRY_OVER_ATTEMPTS:
+                record["held"].append(ref.url)
+                continue
+            carried = {"url": ref.url, "published_date": ref.hint_published_date}
+            if entry["selected"] >= cap:
+                record["complete"] = False
+                entry["carried"].append(dict(carried, reason="over_cap"))
+                continue
+            entry["selected"] += 1
+            result, stage = adapter.fetch(ref), "fetch"
+            if result.status == st.OK:
+                entry["retrieved"] += 1
+                result, stage = adapter.extract(result), "extract"
+                if result.status == st.OK and len(result.documents) == 1:
+                    documents.extend(result.documents)
+                    continue
+            failure = {"url": ref.url, "stage": stage, "status": result.status,
+                       "detail": result.error_detail}
+            if result.status in ACCESS_STATUSES:
+                entry["access_failures"] += 1
+                entry["failures"].append(failure)
+                entry.update(result=result.status,
+                             error_detail="publisher refused this client; no corpus write")
+                return None
+            record["complete"] = False
+            entry["carried"].append(dict(carried, reason="failed", **failure))
+    entry["extracted"] = len(documents)
+    return documents, days
+
+
+def store_documents(conn, desk, documents, entry, run_id):
+    """Insert new releases and count known ones. The caller commits."""
+    conn.executescript(SCHEMA)
+    if not conn.execute("SELECT desk FROM shadow_meta").fetchone():
+        conn.execute("INSERT INTO shadow_meta VALUES (?)", (desk,))
+    for doc in documents:
+        extra = doc.extra
+        previous = conn.execute("SELECT source_identity, url, title_original, text_original, published_date"
+                                " FROM shadow_records WHERE source_identity=? OR url=?",
+                                (extra["source_identity"], doc.url)).fetchall()
+        identity = (extra["source_identity"], doc.url, doc.title_original, doc.text_original, doc.published_date)
+        if previous:
+            if previous != [identity]:
+                raise ValueError("stored identity or original record changed; human disposition required")
+            entry["duplicates"] += 1
+        else:
+            conn.execute("INSERT INTO shadow_records VALUES (?,?,?,?,?,?,?,?,?,?,?)", (
+                extra["source_identity"], doc.url, doc.source_slug, doc.title_original,
+                doc.text_original, doc.published_date, doc.language_tag,
+                json.dumps(extra, ensure_ascii=False, sort_keys=True), extra["content_sha256"],
+                extra["capture_sha256"], run_id))
+            entry["inserted"] += 1
+
+
 def finish(entry, state_dir):
     entry["finished_utc"] = datetime.now(timezone.utc).isoformat()
     entry["state_sha256_after"] = sha(state_dir / "shadow.db")
@@ -298,7 +422,8 @@ def finish(entry, state_dir):
 
 def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unknown",
         adapter=None, target_source=SOURCE_EXPLICIT, historical_backfill=False,
-        dapa_original_access_authorized=False, dapa_recurring_access_authorized=False):
+        dapa_original_access_authorized=False, dapa_recurring_access_authorized=False,
+        carry_over=False):
     if desk == "korea_dapa" and not (dapa_original_access_authorized or dapa_recurring_access_authorized):
         raise ValueError("DAPA article/HWPX collection requires separate one-time owner authorization")
     if desk == "korea_dapa" and not (
@@ -315,6 +440,8 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
         raise ValueError(
             "DAPA source access requires one explicit UTC day, zero lookback, "
             "and a bounded cap of 1–5 originals")
+    if carry_over and not dapa_recurring_access_authorized:
+        raise ValueError("carry-over belongs to the authorized DAPA schedule only")
     if desk not in DESKS or not 1 <= cap <= 40:
         raise ValueError("known desk and 1–40 cap required")
     if historical_backfill:
@@ -368,10 +495,31 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
         entry["operation"] = "jcg_2026_09_historical_backfill"
         entry["counts_as_qualifying_shadow_day"] = False
         entry["backfill_anchor_day_zero_run_id"] = "37828199188-1"
-    conn = None
+    conn, evidence_so_far = None, []
     try:
         if not source.enabled:
             entry.update(result=st.SKIPPED_DISABLED, health="skipped")
+        elif carry_over:
+            adapter = adapter or cls(source)
+            collected = collect_owed(adapter, state_dir, db_path, target, cap, entry,
+                                     evidence_so_far)
+            if collected:
+                documents, days = collected
+                problem = next((item["status"] for item in entry["carried"] if "status" in item),
+                               next((day["listing_status"] for day in days
+                                     if not st.is_success(day["listing_status"])), None))
+                if documents or not problem:
+                    conn = sqlite3.connect(str(db_path))
+                    store_documents(conn, desk, documents, entry, run_id)
+                    conn.commit()
+                    entry["stored_total"] = conn.execute("SELECT COUNT(*) FROM shadow_records").fetchone()[0]
+                    entry.update(result=st.OK if entry["inserted"] else st.OK_ALL_DUPLICATES
+                                 if days[0]["listed"] else st.OK_NO_PUBLICATIONS, health="ok")
+                else:
+                    entry.update(result=problem,
+                                 error_detail="no release could be stored; the rest carries to the next run")
+                # Recorded last: a run that ends in an error finishes no day.
+                entry["days"] = days
         else:
             adapter = adapter or cls(source)
             discovery = adapter.discover(CollectionWindow(target, lookback))
@@ -444,26 +592,7 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
                                  error_detail="only " + held_kind + " releases remained; no corpus write")
                 else:
                     conn = sqlite3.connect(str(db_path))
-                    conn.executescript(SCHEMA)
-                    if not conn.execute("SELECT desk FROM shadow_meta").fetchone():
-                        conn.execute("INSERT INTO shadow_meta VALUES (?)", (desk,))
-                    for doc in documents:
-                        extra = doc.extra
-                        previous = conn.execute("SELECT source_identity, url, title_original, text_original, published_date"
-                                                " FROM shadow_records WHERE source_identity=? OR url=?",
-                                                (extra["source_identity"], doc.url)).fetchall()
-                        identity = (extra["source_identity"], doc.url, doc.title_original, doc.text_original, doc.published_date)
-                        if previous:
-                            if previous != [identity]:
-                                raise ValueError("stored identity or original record changed; human disposition required")
-                            entry["duplicates"] += 1
-                        else:
-                            conn.execute("INSERT INTO shadow_records VALUES (?,?,?,?,?,?,?,?,?,?,?)", (
-                                extra["source_identity"], doc.url, doc.source_slug, doc.title_original,
-                                doc.text_original, doc.published_date, doc.language_tag,
-                                json.dumps(extra, ensure_ascii=False, sort_keys=True), extra["content_sha256"],
-                                extra["capture_sha256"], run_id))
-                            entry["inserted"] += 1
+                    store_documents(conn, desk, documents, entry, run_id)
                     if held and not entry["inserted"]:
                         # A hold never rides on "all duplicates": that result
                         # means everything discovered is stored. With nothing
@@ -483,7 +612,7 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
     finally:
         if conn:
             conn.close()
-        for evidence in getattr(adapter, "evidence", []):
+        for evidence in evidence_so_far + getattr(adapter, "evidence", []):
             payload = evidence["payload"]
             digest = hashlib.sha256(payload).hexdigest()
             if digest != evidence["capture_sha256"]:
@@ -518,6 +647,8 @@ def main(argv=None):
                         help="Explicitly authorize this separate DAPA portal article/HWPX operation")
     parser.add_argument("--approve-recurring-dapa-original-access", action="store_true",
                         help="Private scheduled DAPA collection, only under separately enabled owner approval")
+    parser.add_argument("--carry-over-unfinished-days", action="store_true",
+                        help="scheduled DAPA only: also finish earlier failed, missed or over-cap days, within --cap")
     parser.add_argument("--jcg-september-backfill", action="store_true",
                         help="one-time owner-approved JCG historical content backfill only")
     args = parser.parse_args(argv)
@@ -546,7 +677,8 @@ def main(argv=None):
                     args.run_id, args.commit, target_source=provenance,
                     historical_backfill=args.jcg_september_backfill,
                     dapa_original_access_authorized=args.approve_one_time_dapa_original_access,
-                    dapa_recurring_access_authorized=args.approve_recurring_dapa_original_access)
+                    dapa_recurring_access_authorized=args.approve_recurring_dapa_original_access,
+                    carry_over=args.carry_over_unfinished_days)
     except (ValueError, ScheduleError, sqlite3.Error) as exc:
         print("collection refused: " + str(exc), file=sys.stderr)
         return 2
