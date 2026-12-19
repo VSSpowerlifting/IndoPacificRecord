@@ -30,7 +30,10 @@
 - A Philippine or Indonesian link row also links the release's own Record.
   `verify_regional_source_index_readback` accepts that one extra link only when
   it names that source's Record and the page exists.
-- The Archive's first search field also matches the official web address.
+- The Archive's first search field also matches the official web address when
+  the query has a dot or a slash.
+- Source Trail entries carry the ids that record pages link to. They go live
+  only when `rerender_pla_watch.py --no-covers` regenerates the issue pages.
 - No rights rule, hold, collector, workflow or page budget changed.
 - Pinned by `tests/test_reader_truth.py`.
 

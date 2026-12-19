@@ -902,7 +902,12 @@ class RenderedTruth(DeskCase):
         words = text_of(self.page("archive.html"))
         self.assertIn("Title or web address", words)
         self.assertIn("Source records cannot be found by address.", words)
-        self.assertIn("No records match. A web address finds only links, explanations", words)
+        self.assertIn("No records match. Include a dot or a slash to search by web address. "
+                      "That finds only links, explanations", words)
+        # The field reads an address only when the query has a dot or a slash.
+        self.assertIn("if you include a dot or a slash, as in pacom.mil", words)
+        self.assertNotIn("part of a web address", self.page("archive.html"))
+        self.assertTrue([r for r in self.records if "pacom.mil" in (r["source_url"] or "")])
         # What the help says about source records is what the index holds.
         self.assertFalse([r["id"] for r in self.records
                           if r["record_type"] == "archive_record" and r["source_url"]])

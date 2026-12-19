@@ -140,7 +140,7 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
             # The first list holds source records only. It offers the wider one.
             self.open(page, dict(q=address))
             self.assertTrue(page.locator('#no-results').is_visible())
-            self.assertIn('A web address finds only links', page.locator('#no-results').inner_text())
+            self.assertIn('That finds only links', page.locator('#no-results').inner_text())
             self.assertTrue(page.locator('#no-results button[value=published]').is_visible())
         # Words without a dot or a slash still match titles only.
         self.open(page, dict(scope='published', q='pressReleaseView'))
