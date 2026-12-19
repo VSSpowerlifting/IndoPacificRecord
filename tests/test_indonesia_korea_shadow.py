@@ -1604,11 +1604,13 @@ class Runner(Case):
         self.assertEqual(hwpx_text(path.read_bytes()), hwpx_text(fixture("korea-document-1.bin")))
 
     def test_window_over_cap_fails_before_body_fetch(self):
-        a, session = adapter("indonesia")
-        entry = runner.run("indonesia", self.state, TARGET, 6, 1, adapter=a)
+        # Korea only: Indonesia and JCG carry the excess forward by name.
+        a, session = adapter("korea", {KR_LISTING: two_release_listing()})
+        entry = runner.run("korea", self.state, TARGET, 4, 1, adapter=a)
         self.assertEqual(entry["result"], st.LISTING_FAILURE)
+        self.assertEqual(entry["error_detail"], "window exceeds cap; no bodies fetched")
         self.assertEqual(entry["selected"], 0)
-        self.assertEqual(len(session.calls), 3)
+        self.assertFalse([c for c in session.calls if "pressReleaseView.do" in c[1]])
         self.assertFalse((self.state / "clock.json").exists())
 
     def test_reviewer_exports_originals_read_only_without_human_sign_off(self):

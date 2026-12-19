@@ -166,8 +166,9 @@ scheduled run. Elapsed days are reported, not required.
   carries no title or body.
 
 Collector-level upstream failures (markup loss, missing or repeated pages,
-partial batches, robots timeout, over-cap windows) are already covered in
-`tests/test_indonesia_korea_shadow.py`.
+robots timeout) are covered in `tests/test_indonesia_korea_shadow.py`; partial
+batches, over-cap windows and changed releases are covered in
+`tests/test_shadow_collection_convergence.py`.
 
 ## Operating procedure
 
@@ -190,9 +191,23 @@ partial batches, robots timeout, over-cap windows) are already covered in
   and stores every other release. Accepting the revision stays a human
   disposition in the private archive. A conflicting identity or URL still
   fails the whole run.
-* **Releases dated after the run's logical day.** A delayed run also stores
-  releases the ministry has already listed for the next day, within the
-  forty-record cap. Any left out are named in the ledger (`deferred_urls`).
+* **Releases dated after the run's logical day.** A run also stores releases
+  the ministry has already listed for a later day, up to its own calendar day
+  in Jakarta when the run happens.
+* **A release that cannot be collected.** It never costs the others. The run
+  stores the rest, records the failure by URL and ends with health `partial`
+  and exit code 0, so the stored releases reach the next step. A run that
+  could store nothing new or known still fails. A refused release page (401,
+  403 or a challenge) ends the fetching for that run; a refused listing or
+  robots file still fails it.
+* **Outstanding releases.** The ledger's `outstanding_releases` names every
+  listed release that custody lacks, with its date, its reason and how often
+  it failed. Later runs ask again: always while the window lists it, then
+  until three answers such as a 404 (timeouts and server errors do not count).
+  After that it stays named and is not requested. More than forty releases in
+  a window are handled the same way.
+* **Warnings.** The collector prints `::warning::` lines with public URLs,
+  field names and statuses only.
 * **Safe retry.** Re-dispatch the public workflow (no inputs) or the private
   collector with `collect_after_cutover`. Both are idempotent and never
   create duplicate public rows.

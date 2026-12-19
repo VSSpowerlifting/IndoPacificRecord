@@ -10,6 +10,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -37,9 +38,9 @@ JCG_OUTAGE_STATUSES = frozenset((st.FETCH_FAILURE, st.TIMEOUT, st.AUTH_FAILURE,
 
 # Korea MND only, matched by exact desk name. korea_dapa shares the adapter
 # class but has zero lookback and a completeness-gated bridge, so it stays
-# all-or-nothing, as do Indonesia and JCG apart from the changed-original
-# hold below. Three hold classes only, each after the release page was
-# captured and agreed with the listing: (1) this client's own byte cap
+# all-or-nothing; Indonesia and JCG take each release on its own instead
+# (RELEASE_BY_RELEASE_DESKS below). Three hold classes only, each after the
+# release page was captured and agreed with the listing: (1) this client's own byte cap
 # refusing the release's single HWPX attachment; (2) the release
 # publishing more than one valid HWPX attachment, recorded by the adapter
 # itself. Which variant is the body is an owner decision, so nothing is
@@ -63,6 +64,15 @@ ATTACHMENT_HOLD_REASONS = frozenset((MULTIPLE_HWPX_ATTACHMENTS, NO_HWPX_ATTACHME
 # stored. The Korea desks still fail the batch; the DAPA bridge requires every
 # selected release to be inserted or an exact duplicate.
 CHANGED_ORIGINAL_HOLD_DESKS = frozenset(("indonesia", "japan_jcg"))
+
+# On these desks one release that cannot be fetched or read never costs the
+# others. Whatever the publisher has listed and custody does not hold is named
+# in the ledger (outstanding_releases) and asked for again on later runs:
+# always while the run's window lists it, and after that until it has used up
+# its tries. Then it stays outstanding by name and is not requested.
+RELEASE_BY_RELEASE_DESKS = frozenset(("indonesia", "japan_jcg"))
+RELEASE_TRIES = 3
+ACCESS_STATUSES = frozenset((st.AUTH_FAILURE, st.ACCESS_CHALLENGED))
 
 DESKS = {
     "indonesia": ("id_kemhan", KemhanAdapter, "shadow/indonesia-kemhan"),
@@ -296,6 +306,190 @@ def changed_original(conn, doc, changed_fields):
             "observed_capture_sha256": doc.extra["capture_sha256"]}
 
 
+def custody_urls(db_path):
+    """Read-only: every release URL already stored. Never creates state."""
+    if not db_path.exists():
+        return set()
+    conn = sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)
+    try:
+        return {url for url, in conn.execute("SELECT url FROM shadow_records")}
+    finally:
+        conn.close()
+
+
+def uses_a_try(failure):
+    """Did the publisher answer about this release? An outage is not an answer."""
+    return failure["status"] != st.TIMEOUT and (
+        failure["status"] != st.FETCH_FAILURE
+        or failure.get("detail") in ("HTTP 404", "HTTP 410"))
+
+
+def release_history(state_dir):
+    """What the ledgers say: (releases ever left outstanding, failures, tries used).
+
+    Recounted from every preserved ledger on each run, so no run can reset it.
+    A ledger that cannot be parsed is skipped: it must not end collection.
+    """
+    owed, failed, used = {}, Counter(), Counter()
+    for path in sorted((state_dir / "ledger").glob("*.json")):
+        try:
+            past = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        owed.update(past.get("outstanding_releases") or {})
+        for failure in past.get("failures") or ():
+            failed[failure["url"]] += 1
+            used[failure["url"]] += uses_a_try(failure)
+    return owed, failed, used
+
+
+def collect_releases(adapter, db_path, references, history, cap, entry):
+    """Fetch at most ``cap`` releases and return the documents that were read.
+
+    ``references`` is what this run's listing selected. Releases custody lacks
+    come first: never-failed before failed, then oldest first, then rechecks of
+    stored releases for publisher edits in whatever room is left. Failures go
+    to the ledger and the rest continues, except that a refusal (401, 403, a
+    challenge or robots) ends the fetching.
+    """
+    owed, failed, used = history
+    held = custody_urls(db_path)
+    missing = [ref for ref in references if ref.url not in held]
+    selected = {ref.url for ref in references}
+    missing += [adapter.readmit(url, adapter.listed.get(url, item)) for url, item in owed.items()
+                if url not in held and url not in selected and used[url] < RELEASE_TRIES]
+    asked = sorted(missing, key=lambda ref: (failed[ref.url], ref.hint_published_date, ref.url))[:cap]
+    asked += sorted((ref for ref in references if ref.url in held),
+                    key=lambda ref: (ref.hint_published_date, ref.url))[:cap - len(asked)]
+    # A release that failed before is asked for last, so that a page which is
+    # always refused cannot end the run before the others were fetched.
+    asked.sort(key=lambda ref: ref.url not in held and failed[ref.url])
+    documents = []
+    for ref in asked:
+        entry["selected"] += 1
+        result, stage = adapter.fetch(ref), "fetch"
+        if result.status == st.OK:
+            entry["retrieved"] += 1
+            result, stage = adapter.extract(result), "extract"
+            if result.status == st.OK and len(result.documents) == 1:
+                documents.extend(result.documents)
+                continue
+        status = st.EXTRACTION_FAILURE if result.status == st.OK else result.status
+        entry["failures"].append({"url": ref.url, "stage": stage, "status": status,
+                                  "detail": result.error_detail})
+        entry["access_failures" if status in ACCESS_STATUSES else
+              "extraction_failures" if stage == "extract" or status == st.EXTRACTION_FAILURE
+              else "fetch_failures"] += 1
+        if status in ACCESS_STATUSES:
+            break
+    return documents
+
+
+def name_outstanding(entry, adapter, references, history, db_path):
+    """Record every listed release custody lacks, now or from an earlier run.
+
+    Derived from the ledgers, this listing and custody, so a failed run or a
+    publisher that delists a release cannot drop one.
+    """
+    owed, failed, used = history
+    listed, selected = getattr(adapter, "listed", {}), {ref.url for ref in references}
+    known = {**owed, **{ref.url: {"date": ref.hint_published_date, "title": None}
+                        for ref in references}}
+    known.update({url: listed[url] for url in known if url in listed})
+    held = custody_urls(db_path)
+    now = {failure["url"]: failure for failure in entry["failures"]}
+    asked = {request["requested_url"] for request in entry["requests"]}
+    entry["outstanding_releases"] = {
+        url: {"date": item["date"], "title": item["title"],
+              # False only where this run's listing walk proves the absence.
+              "listed": True if url in listed else
+                        False if st.is_success(entry["listing_status"])
+                        and item["date"] >= entry["window_start"] else None,
+              "failures": failed[url] + (url in now),
+              "reason": now[url]["status"] if url in now else
+                        "not_stored" if url in asked else  # the run failed after reading it
+                        "tries_used" if url not in selected and used[url] >= RELEASE_TRIES
+                        else "not_requested"}
+        for url, item in sorted(known.items(), key=lambda pair: (pair[1]["date"], pair[0]))
+        if url not in held}
+
+
+def store_documents(conn, desk, documents, entry, run_id):
+    """Insert new releases, count known ones, hold changed ones. The caller commits the rows."""
+    conn.executescript(SCHEMA)
+    if not conn.execute("SELECT desk FROM shadow_meta").fetchone():
+        conn.execute("INSERT INTO shadow_meta VALUES (?)", (desk,))
+        # At once: a first run cut off below must not leave a database that
+        # names no desk, which check_existing refuses on every later run.
+        conn.commit()
+    for doc in documents:
+        extra = doc.extra
+        previous = conn.execute("SELECT source_identity, url, title_original, text_original, published_date"
+                                " FROM shadow_records WHERE source_identity=? OR url=?",
+                                (extra["source_identity"], doc.url)).fetchall()
+        identity = (extra["source_identity"], doc.url, doc.title_original, doc.text_original, doc.published_date)
+        if previous:
+            if previous == [identity]:
+                entry["duplicates"] += 1
+            elif (desk in CHANGED_ORIGINAL_HOLD_DESKS and len(previous) == 1
+                  and previous[0][:2] == identity[:2]):
+                entry["changed_original_holds"] += 1
+                entry["changed_original_items"].append(changed_original(conn, doc, [
+                    name for name, stored, observed in zip(
+                        ("title_original", "text_original", "published_date"),
+                        previous[0][2:], identity[2:]) if stored != observed]))
+            else:
+                raise ValueError("stored identity or original record changed; human disposition required")
+        else:
+            conn.execute("INSERT INTO shadow_records VALUES (?,?,?,?,?,?,?,?,?,?,?)", (
+                extra["source_identity"], doc.url, doc.source_slug, doc.title_original,
+                doc.text_original, doc.published_date, doc.language_tag,
+                json.dumps(extra, ensure_ascii=False, sort_keys=True), extra["content_sha256"],
+                extra["capture_sha256"], run_id))
+            entry["inserted"] += 1
+
+
+def keep_evidence(adapter, state_dir, entry):
+    """Write each response not yet kept and list its request in the ledger."""
+    for evidence in getattr(adapter, "evidence", [])[len(entry["requests"]):]:
+        payload = evidence["payload"]
+        digest = hashlib.sha256(payload).hexdigest()
+        if digest != evidence["capture_sha256"]:
+            raise ValueError("transport evidence hash mismatch")
+        path = state_dir / "captures" / (digest + ".bin")
+        if path.exists():
+            if sha(path) != digest:
+                raise ValueError("preserved capture was modified")
+        else:
+            with path.open("xb") as fh:
+                fh.write(payload)
+        request = {k: v for k, v in evidence.items() if k not in ("payload", "headers")}
+        request["content_type"] = evidence["headers"].get("content-type")
+        request["payload_bytes"] = len(payload)
+        entry["requests"].append(request)
+
+
+def warnings(entry):
+    """GitHub warnings for what a green run would hide.
+
+    Public URLs, dates, field names and statuses only; never a title, text or
+    error detail, which can quote the publisher.
+    """
+    lines = ["publisher changed a stored release, stored version kept: %s %s (%s)" % (
+        item["source_identity"], item["url"], ", ".join(item["changed_fields"]))
+             for item in entry.get("changed_original_items", ())]
+    if "outstanding_releases" in entry:
+        outstanding = entry["outstanding_releases"]
+        lines += ["stored release could not be checked again: %s (%s)" % (item["url"], item["status"])
+                  for item in entry["failures"] if item["url"] not in outstanding]
+        if outstanding:
+            lines.append("%d listed release(s) not in custody: " % len(outstanding) + "; ".join(
+                "%s (%s%s)" % (url, item["reason"],
+                               ", no longer listed" if item["listed"] is False else "")
+                for url, item in outstanding.items()))
+    return ["::warning::" + entry["desk"] + ": " + line for line in lines]
+
+
 def finish(entry, state_dir):
     entry["finished_utc"] = datetime.now(timezone.utc).isoformat()
     entry["state_sha256_after"] = sha(state_dir / "shadow.db")
@@ -309,7 +503,7 @@ def finish(entry, state_dir):
     entry["day_zero_utc"] = clock["day_zero_utc"] if clock else None
     entry["shadow_day"] = ((datetime.fromisoformat(entry["finished_utc"]) -
                             datetime.fromisoformat(clock["day_zero_utc"])).days
-                           if clock and st.is_success(entry["result"]) and
+                           if clock and entry["health"] == "ok" and
                            entry.get("counts_as_qualifying_shadow_day") is not False else None)
     stamp = entry["finished_utc"].replace(":", "").replace("-", "")
     with (state_dir / "ledger" / (stamp + "-" + entry["run_id"] + ".json")).open("x", encoding="utf-8") as fh:
@@ -387,6 +581,8 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
         entry["attachment_holds"], entry["attachment_hold_items"] = 0, []
     if desk in CHANGED_ORIGINAL_HOLD_DESKS:
         entry["changed_original_holds"], entry["changed_original_items"] = 0, []
+    release_by_release = desk in RELEASE_BY_RELEASE_DESKS and not historical_backfill
+    references, history = [], release_history(state_dir) if release_by_release else None
     if historical_backfill:
         entry["operation"] = "jcg_2026_09_historical_backfill"
         entry["counts_as_qualifying_shadow_day"] = False
@@ -401,14 +597,6 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
             entry.update(robots_status=adapter.robots_status, listing_status=discovery.status,
                          listing_report=adapter.listing_report, discovered=len(discovery.references))
             references = discovery.references
-            if len(references) > cap:
-                # Releases listed after the logical day only use room the window
-                # leaves. The rest are named here and fall in the next window.
-                later = [r for r in references if (r.hint_published_date or "") > target.isoformat()]
-                left = later[max(0, cap - (len(references) - len(later))):]
-                if left:
-                    references = [r for r in references if r not in left]
-                    entry["deferred_urls"] = [r.url for r in left]
             if not discovery.ok:
                 entry.update(result=discovery.status, error_detail=discovery.error_detail)
                 entry["access_failures"] += discovery.status in (st.AUTH_FAILURE, st.ACCESS_CHALLENGED)
@@ -427,6 +615,35 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
                     {r.url: r.hint_published_date for r in discovery.references} != JCG_BACKFILL_EXPECTED):
                 entry.update(result=st.LISTING_FAILURE,
                              error_detail="publisher index differs from exactly five authorized JCG September source URLs/dates; no bodies fetched")
+            elif release_by_release:
+                documents = collect_releases(adapter, db_path, references, history, cap, entry)
+                entry["extracted"] = len(documents)
+                window = {ref.url for ref in references
+                          if ref.hint_published_date <= target.isoformat()}
+                # A release outside the run's window that will not load does
+                # not fail a quiet day. A refusal, or a window whose releases
+                # yielded nothing, does.
+                problem = next((item["status"] for item in entry["failures"]
+                                if item["url"] in window or item["status"] in ACCESS_STATUSES), None)
+                if problem and not documents:
+                    entry.update(result=problem, error_detail="incomplete batch; no corpus write")
+                else:
+                    # Captures first: a run cut off here leaves evidence without
+                    # a row, never a row without its evidence.
+                    keep_evidence(adapter, state_dir, entry)
+                    conn = sqlite3.connect(str(db_path))
+                    store_documents(conn, desk, documents, entry, run_id)
+                    conn.commit()
+                    entry["stored_total"] = conn.execute("SELECT COUNT(*) FROM shadow_records").fetchone()[0]
+                    # What was stored must reach the next step, so the result is
+                    # a success; "partial" says that something was left behind.
+                    # "All duplicates" would say that nothing was.
+                    entry.update(result=st.OK_NO_PUBLICATIONS if not documents else
+                                 st.OK if entry["inserted"] or entry["failures"] else
+                                 st.OK_ALL_DUPLICATES,
+                                 health="partial" if entry["failures"] else "ok")
+                    if entry["failures"]:
+                        entry["error_detail"] = "%d release(s) could not be collected" % len(entry["failures"])
             elif len(references) > cap:
                 entry.update(result=st.LISTING_FAILURE, error_detail="window exceeds cap; no bodies fetched",
                              deferred_urls=[r.url for r in discovery.references])
@@ -476,34 +693,7 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
                                  error_detail="only " + held_kind + " releases remained; no corpus write")
                 else:
                     conn = sqlite3.connect(str(db_path))
-                    conn.executescript(SCHEMA)
-                    if not conn.execute("SELECT desk FROM shadow_meta").fetchone():
-                        conn.execute("INSERT INTO shadow_meta VALUES (?)", (desk,))
-                    for doc in documents:
-                        extra = doc.extra
-                        previous = conn.execute("SELECT source_identity, url, title_original, text_original, published_date"
-                                                " FROM shadow_records WHERE source_identity=? OR url=?",
-                                                (extra["source_identity"], doc.url)).fetchall()
-                        identity = (extra["source_identity"], doc.url, doc.title_original, doc.text_original, doc.published_date)
-                        if previous:
-                            if previous == [identity]:
-                                entry["duplicates"] += 1
-                            elif (desk in CHANGED_ORIGINAL_HOLD_DESKS and len(previous) == 1
-                                  and previous[0][:2] == identity[:2]):
-                                entry["changed_original_holds"] += 1
-                                entry["changed_original_items"].append(changed_original(conn, doc, [
-                                    name for name, stored, observed in zip(
-                                        ("title_original", "text_original", "published_date"),
-                                        previous[0][2:], identity[2:]) if stored != observed]))
-                            else:
-                                raise ValueError("stored identity or original record changed; human disposition required")
-                        else:
-                            conn.execute("INSERT INTO shadow_records VALUES (?,?,?,?,?,?,?,?,?,?,?)", (
-                                extra["source_identity"], doc.url, doc.source_slug, doc.title_original,
-                                doc.text_original, doc.published_date, doc.language_tag,
-                                json.dumps(extra, ensure_ascii=False, sort_keys=True), extra["content_sha256"],
-                                extra["capture_sha256"], run_id))
-                            entry["inserted"] += 1
+                    store_documents(conn, desk, documents, entry, run_id)
                     if held and not entry["inserted"]:
                         # A hold never rides on "all duplicates": that result
                         # means everything discovered is stored. With nothing
@@ -526,22 +716,9 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
     finally:
         if conn:
             conn.close()
-        for evidence in getattr(adapter, "evidence", []):
-            payload = evidence["payload"]
-            digest = hashlib.sha256(payload).hexdigest()
-            if digest != evidence["capture_sha256"]:
-                raise ValueError("transport evidence hash mismatch")
-            path = state_dir / "captures" / (digest + ".bin")
-            if path.exists():
-                if sha(path) != digest:
-                    raise ValueError("preserved capture was modified")
-            else:
-                with path.open("xb") as fh:
-                    fh.write(payload)
-            request = {k: v for k, v in evidence.items() if k not in ("payload", "headers")}
-            request["content_type"] = evidence["headers"].get("content-type")
-            request["payload_bytes"] = len(payload)
-            entry["requests"].append(request)
+        keep_evidence(adapter, state_dir, entry)
+    if release_by_release and adapter:
+        name_outstanding(entry, adapter, references, history, db_path)
     return finish(entry, state_dir)
 
 
@@ -594,9 +771,11 @@ def main(argv=None):
         print("collection refused: " + str(exc), file=sys.stderr)
         return 2
     print(json.dumps(entry, ensure_ascii=False, indent=2))
+    for line in warnings(entry):
+        print(line)
     if entry.get("jcg_source_outage_hold") is True and args.desk == "japan_jcg":
         return 0
-    return 0 if entry["health"] in ("ok", "skipped") else 1
+    return 0 if entry["health"] in ("ok", "partial", "skipped") else 1
 
 
 if __name__ == "__main__":

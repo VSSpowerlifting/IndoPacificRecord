@@ -103,7 +103,10 @@ def review(state, desk, out, as_of, commit=None, tree=None):
             findings.append("Unexpected historical operation on other desk: " + ledger["run_id"])
         if target <= as_of:
             ledgers.append(ledger)
-        if ledger["health"] != "ok":
+        if ledger["health"] == "partial":
+            # It stored what it could, but its day is not counted as covered.
+            findings.append("Partly collected attempt: " + ledger["run_id"])
+        elif ledger["health"] != "ok":
             findings.append("Failed/skipped attempt: " + ledger["run_id"])
         if ledger.get("attachment_holds"):
             # A healthy attempt can still have left releases out of custody.
@@ -117,6 +120,8 @@ def review(state, desk, out, as_of, commit=None, tree=None):
                 findings.append("Missing or changed request capture: " + digest)
     if not ledgers:
         raise ValueError("no ledgers on or before as-of date")
+    for url in ledgers[-1].get("outstanding_releases") or ():
+        findings.append("Listed release not in custody: " + url)
     # Historical content backfills are NOT successful new collection dates.
     # Reject malformed backfill markers above; even a healthy backfill must not
     # repair a missing logical-day ledger or advance the Day-7/14/30 clock.

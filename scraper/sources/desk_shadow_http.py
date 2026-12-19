@@ -114,9 +114,10 @@ class ListingShadowAdapter(SourceAdapter):
     # listing and release-page HTML always keep their own caps. A subclass
     # may raise this for its own attachments; the default is unchanged.
     ATTACHMENT_MAX_BYTES = MAX_BYTES
-    # A subclass may also select releases the publisher has already listed
-    # with a date after the run's logical day. Every other window is exact.
-    TAKE_LISTED_AFTER_WINDOW = False
+    # Hours from UTC of a publisher that may already list releases dated after
+    # the run's logical day. Those are selected too, up to the publisher's own
+    # calendar day when the run happens. None: the window is exact.
+    PUBLISHER_UTC_OFFSET = None
 
     def __init__(self, source, session=None, sleeper=time.sleep):
         super().__init__(source)
@@ -130,6 +131,7 @@ class ListingShadowAdapter(SourceAdapter):
         self.listing_report = {}
         self.evidence = []
         self.references = {}
+        self.listed = {}  # everything the last listing walk saw, by URL
 
     def accepted_document_types(self):
         """Content types a binary attachment response may carry.
@@ -223,8 +225,21 @@ class ListingShadowAdapter(SourceAdapter):
                 self.session.cookies.clear()
             self.last_request = time.monotonic()
 
+    def publisher_today(self):
+        return (datetime.now(timezone.utc) + timedelta(hours=self.PUBLISHER_UTC_OFFSET)).date()
+
+    def readmit(self, url, listed):
+        """Let a release that an earlier run's listing named be fetched again.
+
+        ``listed`` is the title and date that listing gave. The release page
+        must still agree with both, exactly as on the run that listed it.
+        """
+        self.references[url] = dict(listed, url=url)
+        return CandidateReference(url, self.slug, self.listing, listed["date"])
+
     def discover(self, window):
         self.references, self.evidence, self.listing_report = {}, [], {}
+        self.listed = {}
         self.rules, self.robots_status = None, None
         start = window.target_date - timedelta(days=window.lookback_days)
         try:
@@ -260,14 +275,18 @@ class ListingShadowAdapter(SourceAdapter):
                 request = page.next_request
             else:
                 raise Refused(st.LISTING_FAILURE, "window exceeds listing-page cap")
-            end = window.target_date.isoformat()
-            selected = [i for i in items if start.isoformat() <= i["date"]
-                        and (i["date"] <= end or self.TAKE_LISTED_AFTER_WINDOW)]
+            end = last = window.target_date.isoformat()
+            if self.PUBLISHER_UTC_OFFSET is not None:
+                last = max(end, self.publisher_today().isoformat())
+            selected = [i for i in items if start.isoformat() <= i["date"] <= last]
             self.listing_report = {"pages_walked": number, "items_listed": len(items),
                                    "window_start": start.isoformat(), "window_end": end,
                                    "window_proven": True}
-            if self.TAKE_LISTED_AFTER_WINDOW:
+            if self.PUBLISHER_UTC_OFFSET is not None:
                 self.listing_report["listed_after_window"] = sum(i["date"] > end for i in selected)
+                self.listing_report["dated_in_the_future"] = [i["url"] for i in items
+                                                              if i["date"] > last]
+            self.listed = self.references
             # Only selected references may subsequently be fetched.
             self.references = {i["url"]: i for i in selected}
             refs = [CandidateReference(i["url"], self.slug, self.listing,
