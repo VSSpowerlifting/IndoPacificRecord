@@ -404,11 +404,14 @@ class ReleaseHistory:
                     self.late[url] += 1
                     self.last_late[url] = max(day, self.last_late.get(url, day))
 
+    def paused(self, target):
+        """Are late releases still waiting because the publisher refused one?"""
+        return (self.late_refusal is not None
+                and (target - date.fromisoformat(self.late_refusal)).days < RETRY_DAYS)
+
     def due(self, url, target):
         """Should a release outside the window be asked for on this logical day?"""
-        if self.late_refusal and (target - date.fromisoformat(self.late_refusal)).days < RETRY_DAYS:
-            return False
-        return retry_due(self.late[url], self.last_late.get(url), target)
+        return not self.paused(target) and retry_due(self.late[url], self.last_late.get(url), target)
 
     def lookback(self, target, lookback, limit):
         """Widen the window as far as the first missed run's would have reached.
@@ -626,6 +629,7 @@ def name_outstanding(entry, adapter, references, history, target, db_path):
               "failures": history.failed[url] + (url in now),
               "reason": now[url]["status"] if url in now else
                         "not_stored" if url in asked else  # the run failed after reading it
+                        "waiting_after_refusal" if url not in selected and history.paused(target) else
                         "weekly_retry" if url not in selected and not history.due(url, target)
                         else "not_requested"}
         for url, item in sorted(known.items(), key=lambda pair: (pair[1]["date"], pair[0]))

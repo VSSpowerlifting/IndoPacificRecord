@@ -349,7 +349,9 @@ class EditedRelease(unittest.TestCase):
         self.assertEqual(self.left(entry), {3: st.AUTH_FAILURE, 4: "not_requested", 5: "not_requested",
                                             130: "not_stored"})
         portal.faults.clear()
-        for step in range(31, 40):
+        entry = self.go(portal, after(self.DAY, 31))
+        self.assertEqual(self.left(entry), dict.fromkeys((3, 4, 5), "waiting_after_refusal"))
+        for step in range(32, 40):
             self.go(portal, after(self.DAY, step))
         self.assertEqual(set(self.rows()), set(portal.releases))
 
