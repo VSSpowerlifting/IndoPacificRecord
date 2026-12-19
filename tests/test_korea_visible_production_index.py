@@ -49,7 +49,7 @@ class KoreaLiveMetadataCountTests(unittest.TestCase):
         article_identities = set(article_routes.values())
         newly_listed = [r for r in all_admitted
                         if r["source_identity"] not in frozen | article_identities]
-        # The desk rail shows only the newest DESK_LINK_LIMIT of these; the
+        # The desk rail shows only the newest desk_limit of these; the
         # official-link hub and month pages list every one exactly once.
         shown = link_index.latest("korea", newly_listed)
         shown_ids = {r["source_identity"] for r in shown}
@@ -155,7 +155,7 @@ class KoreaLiveMetadataCountTests(unittest.TestCase):
                 html)
             self.assertEqual(
                 html.count('data-korea-auto-official-link='), len(shown))
-            self.assertEqual(len(shown), min(len(newly_listed), link_index.DESK_LINK_LIMIT))
+            self.assertEqual(len(shown), min(len(newly_listed), link_index.desk_limit("korea")))
             index_pages = [out / route for route in link_index.index_routes("korea", newly_listed)]
             self.assertTrue(all(page.is_file() for page in index_pages))
             indexed = "".join(page.read_text(encoding="utf-8") for page in index_pages)

@@ -361,9 +361,11 @@ class CoreIndexTests(unittest.TestCase):
                                  + [desk + "-official-links/%s.html" % m
                                     for m in ("2026-11", "2026-10", "2026-09")])
         # The shared limit is unchanged for every other index desk.
-        # Philippines lists forty (grouped AFP then NSC; see below).
+        # Philippines lists forty (grouped AFP then NSC; see below), Korea
+        # thirty beside its growing list of originals.
         self.assertEqual(link_index.desk_limit("philippines"), 40)
-        for desk in ("indonesia", "korea", "us-indopacific"):
+        self.assertEqual(link_index.desk_limit("korea"), 30)
+        for desk in ("indonesia", "us-indopacific"):
             self.assertEqual(link_index.desk_limit(desk), link_index.DESK_LINK_LIMIT)
         self.assertEqual(link_index.DESK_LINK_LIMIT, 60)
 
@@ -643,7 +645,7 @@ class RenderedIndexTests(unittest.TestCase):
         self.assertGreater(len(rows), link_index.DESK_LINK_LIMIT)
         desk = self.read("korea.html")
         self.assertEqual([sid for sid, _ in rows_in(desk, "korea")],
-                         [r["source_identity"] for r in rows[:60]])
+                         [r["source_identity"] for r in rows[:30]])
         self.assertEqual(desk.count('href="korea-official-links.html"'), 1)
         union = []
         for route in link_index.index_routes("korea", rows)[1:]:
@@ -653,9 +655,33 @@ class RenderedIndexTests(unittest.TestCase):
         # past the desk bound.
         archive = self.read("archive-research-index.json")
         self.assertTrue(json.loads(archive))
-        for row in rows[60:]:
+        for row in rows[30:]:
             self.assertNotIn('data-korea-auto-official-link="%s"' % row["source_identity"], desk)
             self.assertIn(row["source_url"], archive)
+
+    def test_korea_desk_lists_every_original_and_has_room_for_more(self):
+        """A page over its size cap holds the whole site, so the one Korea list
+        that still grows must stay complete, short per entry and far below it."""
+        from core.korea_published_originals import read_release_index
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import verify_frontend_delivery as budget
+        desk = self.read("korea.html")
+        released = read_release_index()
+        self.assertEqual(re.findall(r'data-korea-original-text="([^"]+)"', desk),
+                         [r["source_identity"] for r in released])
+        section = desk[desk.index('class="korea-published-originals"'):]
+        section = section[:section.index("</section>")]
+        for row in released:
+            self.assertEqual(section.count('<a href="%s">' % row["route"]), 1)
+        older = desk[desk.index('class="korea-older-originals"'):]
+        entries = re.findall(r"<li .*?</li>", older[:older.index("</ol>")])
+        self.assertEqual(len(entries), len(released) - 10)
+        largest = max(len(e.encode("utf-8")) for e in entries) + 5
+        self.assertLess(largest, 320)
+        # Read the page as the publisher's own size check does.
+        with mock.patch.object(budget, "KOREA_HTML_CSS_CAP",
+                               budget.KOREA_HTML_CSS_CAP - 100 * largest):
+            self.assertEqual(budget.verify(self.out, only=["korea.html"])["failures"], [])
 
     def test_philippines_desk_is_bounded_and_index_carries_every_row_once(self):
         desk = self.read("philippines.html")
@@ -1431,7 +1457,7 @@ class RenderedIndexTests(unittest.TestCase):
     def test_korea_readback_accepts_exact_build(self):
         receipt = korea_readback.verify(DB, self.out, rows=self.korea_rows)
         self.assertEqual(receipt["admitted_official_link_count"], len(self.korea_rows))
-        self.assertEqual(receipt["desk_official_link_count"], 60)
+        self.assertEqual(receipt["desk_official_link_count"], 30)
         self.assertEqual(korea_readback.index_routes(DB),
                          ["korea.html"] + link_index.index_routes("korea", self.korea_rows))
         with contextlib.redirect_stdout(io.StringIO()) as out:
@@ -1444,24 +1470,24 @@ class RenderedIndexTests(unittest.TestCase):
         desk = "korea.html"
         index_routes = link_index.index_routes("korea", self.korea_rows)
         last_month = index_routes[-1]
-        row_60 = None
+        older_row = None
         for route in index_routes[1:]:
             for sid, li in rows_in(self.read(route), "korea"):
-                if sid == self.korea_rows[60]["source_identity"]:
-                    row_60 = li
-        self.assertIsNotNone(row_60)
+                if sid == self.korea_rows[30]["source_identity"]:
+                    older_row = li
+        self.assertIsNotNone(older_row)
 
-        def add_61(html):
+        def add_31(html):
             last = rows_in(html, "korea")[-1][1]
-            return html.replace(last, last + row_60, 1)
+            return html.replace(last, last + older_row, 1)
 
         def drop_last(html):
             return html.replace(rows_in(html, "korea")[-1][1], "", 1)
 
         def older_in(html):
-            return html.replace(rows_in(html, "korea")[-1][1], row_60, 1)
+            return html.replace(rows_in(html, "korea")[-1][1], older_row, 1)
 
-        for label, change in (("61 rows", add_61), ("59 rows", drop_last),
+        for label, change in (("31 rows", add_31), ("29 rows", drop_last),
                               ("older row swapped in", older_in)):
             with self.subTest(label), self.mutated(desk, change):
                 self.korea_holds()

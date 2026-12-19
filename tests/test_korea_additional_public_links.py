@@ -101,7 +101,7 @@ class KoreaAdditionalPublicLinkReleaseTests(unittest.TestCase):
             # fixed bibliography and released original exhibits stay intact.
             corpus = set(gp.load_corpus(ROOT / "pla_watch.db")["korea_publishable"].values())
             auto = load_live_korea_official_links(ROOT / "pla_watch.db", exclude=fixed | corpus)
-            # The desk lists the newest DESK_LINK_LIMIT auto rows; the full
+            # The desk lists the newest desk_limit auto rows; the full
             # official-link index lists every one of them.
             from core import official_link_index as link_index
             shown = link_index.latest("korea", auto)

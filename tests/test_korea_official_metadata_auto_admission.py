@@ -215,17 +215,17 @@ class KoreaStandingLinkAdmissionTests(unittest.TestCase):
             "new admitted metadata must add links to the real rendered index")
         self.assertEqual(
             page.count('data-korea-auto-official-link='),
-            min(korea_index_markers(target), link_index.DESK_LINK_LIMIT))
+            min(korea_index_markers(target), link_index.desk_limit("korea")))
         self.assertEqual(
             baseline_page.count('data-korea-auto-official-link='),
-            min(korea_index_markers(baseline), link_index.DESK_LINK_LIMIT))
+            min(korea_index_markers(baseline), link_index.desk_limit("korea")))
         # The desk lists exactly the newest DESK_LINK_LIMIT indexed rows, in
         # index order. Whether a synthetic row dated 2026-10-15 is among them
         # depends on how many real links are newer, so its own rendering is
         # checked where it must always appear: the full index month page.
         indexed = korea_index_identities(target)
         listed = re.findall(r'data-korea-auto-official-link="([^"]+)"', page)
-        self.assertEqual(listed, indexed[:link_index.DESK_LINK_LIMIT])
+        self.assertEqual(listed, indexed[:link_index.desk_limit("korea")])
         month = (target / link_index.month_route("korea", "2026-10")).read_text(
             encoding="utf-8")
         for record in self.packet["records"]:
