@@ -245,6 +245,28 @@ def dequeue_superseded_stub(article_id: int) -> bool:
         return cur.rowcount > 0
 
 
+def mark_blank_bodies(article_ids) -> int:
+    """
+    Record that a queued row's body was never extracted; returns rows changed.
+
+    Writes only `processing_state = 'retriable'` and `processing_reason =
+    'empty_body_unconfirmed'`, and only on an unanalyzed row that has no state
+    yet and whose stored body is blank. No attempt was made, so the attempt
+    count and failure timestamps stay as they are; the row stays queued and is
+    analyzed normally once a body is stored. A body withheld on purpose is not
+    an extraction failure: it is NULL, or a Global Times row.
+    """
+    with get_conn() as conn:
+        return conn.executemany(
+            "UPDATE articles SET processing_state = 'retriable', "
+            "processing_reason = 'empty_body_unconfirmed' "
+            "WHERE id = ? AND processing_state IS NULL AND analyzed_at IS NULL "
+            "AND TRIM(text_original, ' ' || char(9, 10, 13, 160, 12288)) = '' "
+            "AND source_id NOT IN (SELECT id FROM sources WHERE slug = 'global_times_mil')",
+            [(i,) for i in article_ids],
+        ).rowcount if article_ids else 0
+
+
 def get_latest_retirement_date():
     """
     The latest `retired_at` date in the URL retirement ledger

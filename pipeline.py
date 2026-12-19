@@ -1475,19 +1475,24 @@ def run(
     # Check the ACTUAL original body that the model would receive before
     # giving it a paid queue slot. Blank bodies can result from historical
     # extraction/template drift, so this is an *in-run dispatch hold*, not a
-    # terminal verdict, deletion, invented source silence or DB state change.
+    # terminal verdict, deletion or invented source silence. The row records
+    # only that its body is missing; no attempt is counted.
     # Keep all three queue sources distinct for transparent cap accounting.
+    queued = new_queue + pending + unscored
     new_queue, blank_new = hold_blank_original_bodies(new_queue)
     pending, blank_pending = hold_blank_original_bodies(pending)
     unscored, blank_unscored = hold_blank_original_bodies(unscored)
     blank_withheld = blank_new + blank_pending + blank_unscored
     if blank_withheld:
+        ready = {item[0] for item in new_queue + pending + unscored}
+        marked = db.mark_blank_bodies([i[0] for i in queued if i[0] not in ready])
         logger.warning(
             "Withheld %d stored article(s) with blank original bodies from "
             "paid analysis dispatch: %d new, %d pending, %d unscored. "
-            "Rows and processing states were not changed; original text "
-            "requires source/extraction review before analysis.",
-            blank_withheld, blank_new, blank_pending, blank_unscored,
+            "%d newly recorded as empty_body_unconfirmed; no attempt was "
+            "counted. Original text requires source/extraction review "
+            "before analysis.",
+            blank_withheld, blank_new, blank_pending, blank_unscored, marked,
         )
 
     backlog       = pending + unscored

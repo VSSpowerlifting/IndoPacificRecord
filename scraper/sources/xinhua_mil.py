@@ -90,12 +90,18 @@ PERMITTED_HOSTS = ("www.news.cn", "news.cn")
 #: Article path: /milpro/YYYYMMDD/<32 hex>/c.html
 _ARTICLE_PATH_RE = re.compile(r"^/milpro/(\d{8})/([0-9a-f]{32})/c\.html$")
 
-#: Discovery window: the three calendar dates ending on target_date. Xinhua
-#: stamps the path in China Standard Time while this pipeline runs on a UTC
-#: date, so a strict same-day filter drops the tail of the agency's publishing
-#: day on every run. Three days also lets one missed run recover without a
-#: backfill. Re-seeing an item costs nothing: identity is the canonical URL.
+#: Ordinary discovery window: the three calendar dates ending on target_date.
+#: Xinhua stamps the path in China Standard Time while this pipeline runs on a
+#: UTC date, so a strict same-day filter drops the tail of the agency's
+#: publishing day on every run. Three days also lets one missed run recover
+#: without a backfill. Re-seeing an item costs nothing: identity is the
+#: canonical URL.
 _LOOKBACK_DATES = 3
+
+#: A longer gap widens the window to the last successful collection, up to
+#: this many days (`pipeline.production_window`). The single listing page
+#: reached back 12 days when captured on 2026-09-16 and 14 on 2026-12-18.
+MAX_LOOKBACK_DAYS = 7
 
 #: Body paragraphs shorter than this are page furniture — share prompts,
 #: breadcrumb fragments, the "责任编辑" line. Chinese prose carries far more
@@ -144,8 +150,14 @@ def url_date(url: str) -> Optional[date]:
 class XinhuaMilScraper(BaseScraper):
     """Scrapes the Xinhua military desk from its server-rendered listing."""
 
-    def __init__(self, target_date: Optional[date] = None) -> None:
+    PRODUCTION_LOOKBACK_DAYS = _LOOKBACK_DATES - 1
+    PRODUCTION_CATCHUP = True
+    ACCEPTS_LOOKBACK = True
+
+    def __init__(self, target_date: Optional[date] = None,
+                 lookback_days: int = _LOOKBACK_DATES - 1) -> None:
         super().__init__("xinhua_mil", target_date=target_date)
+        self.lookback_days = min(MAX_LOOKBACK_DAYS, max(0, int(lookback_days)))
 
     # ── Listing page ─────────────────────────────────────────────────────────
 
@@ -155,7 +167,7 @@ class XinhuaMilScraper(BaseScraper):
             self.logger.warning("Could not fetch the Xinhua military listing")
             return []
 
-        window_start = self.target_date - timedelta(days=_LOOKBACK_DATES - 1)
+        window_start = self.target_date - timedelta(days=self.lookback_days)
         soup = self.parse(html)
 
         seen: list[str] = []
@@ -174,7 +186,7 @@ class XinhuaMilScraper(BaseScraper):
 
         self.logger.info(
             "xinhua_mil: %s, %d-day window, %d article(s)",
-            self.target_date.isoformat(), _LOOKBACK_DATES, len(seen),
+            self.target_date.isoformat(), self.lookback_days + 1, len(seen),
         )
         return seen
 
