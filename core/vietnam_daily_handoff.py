@@ -6,8 +6,10 @@ to the canonical database is only the projection the bridge wrote for this
 run's PUBLISHED records (the permitted article columns and their provenance),
 MAC'd with VIETNAM_PRIVATE_BRIDGE_KEY, plus a per-family count of this run's
 outcome codes so the Daily row reports held, screened and duplicate items.
-Nothing else crosses: no ledger, no withheld original, no held or screened
-record, no token.
+A record whose explanation alone is held crosses as its verified official-link
+metadata: identity, official URL, publisher date, issuer and hashes. Nothing
+else crosses: no ledger, no withheld original, no held explanation, no screened
+record, no owner-withheld identity, no token.
 
 The public side trusts the MAC for authenticity only. Rights are re-derived
 from the owner-sealed decision committed to public main
@@ -38,7 +40,9 @@ from core import vietnam_official_link_admission as vn
 from core import vietnam_source_use as source_use
 from core.collection import attempts, status as collection_status
 from core.collection.vietnam_sources import PROCESSING_SOURCES as SOURCES
-from processing.mps_recovery import withheld
+from core.regional_official_link_release import RegionalLinkHold, store_verified_links
+from core.retired_article_urls import is_retired
+from processing.mps_recovery import link_withheld, withheld
 
 SCHEMA = "ipr-vietnam-private-daily-articles/1"
 DOMAIN = b"IPR-VIETNAM-PRIVATE-DAILY-ARTICLES-v1\n"
@@ -68,6 +72,8 @@ DISPOSITIONS_INVALID = {"valid": False, "reason": "dispositions_invalid"}
 # The 26 November scheduled Daily ran the compatible reader before this flip.
 # Roll back the signer before reverting the reader or rerunning an older SHA.
 SIGN_DISPOSITIONS = True
+# Same rollback order: stop signing links before reverting the reader.
+SIGN_LINKS = True
 _MAX_DISPOSITION_COUNT = 1_000_000
 
 
@@ -100,7 +106,8 @@ def _check_keys(bridge_key: bytes, review_key: Optional[bytes] = None):
 
 def sign(reports: List[dict], ledgers: Dict[str, dict], *, key: bytes, run_id: str,
          generated_utc: str, collection=None, failed_families=None) -> dict:
-    """The MAC'd envelope of this run's PUBLISHED projections, in stable order."""
+    """The MAC'd envelope of this run's PUBLISHED projections, in stable order,
+    then the official links of records whose explanation is held."""
     _check_keys(key)
     families, size, deferred = [], 2048, 0
     collection = collection or {}
@@ -138,6 +145,12 @@ def sign(reports: List[dict], ledgers: Dict[str, dict], *, key: bytes, run_id: s
                     continue
                 size += cost
                 records.append(article)
+            if SIGN_LINKS:
+                links, left = _links(report, items, MAX_BYTES - size)
+                if links:
+                    extra["links"] = links
+                    size += sum(len(_canonical(row)) for row in links)
+                deferred += left
         families.append({"source_family": family, "source_ref": report["custody"]["source_ref"],
                          "source_git_commit": report["source_git_commit"],
                          "rights_decision_sha256": report["rights_decision_sha256"],
@@ -154,6 +167,23 @@ def sign(reports: List[dict], ledgers: Dict[str, dict], *, key: bytes, run_id: s
     body = {"schema": SCHEMA, "source_repository": vn.PRIVATE_REPO, "run_id": run_id,
             "generated_utc": generated_utc, "families": families, "deferred": deferred}
     return dict(body, mac=_mac(key, body))
+
+
+def _links(report: dict, items: dict, room: int) -> tuple:
+    """(link rows that fit, rows left out), newest first. The bridge offers only
+    links that are not public yet, so a row left out crosses on a later run."""
+    links, left = [], 0
+    for row in sorted(report.get("links", ()), reverse=True,
+                      key=lambda r: (r["publisher_posted_date"], r["source_identity"])):
+        if link_withheld(row["source_identity"], items.get(row["source_identity"])):
+            continue
+        cost = len(_canonical(row))
+        if cost > room:
+            left += 1
+            continue
+        room -= cost
+        links.append(row)
+    return links, left
 
 
 def _dispositions(outcomes) -> Dict[str, int]:
@@ -272,6 +302,15 @@ def _check_record(family: str, entry: dict, policy, article) -> dict:
             "canonical_official_url": prov["canonical_official_url"]}
 
 
+def _check_link(entry: dict, policy, row) -> str:
+    vn.check_metadata_row(row, entry["source_git_commit"])
+    identity = row["source_identity"]
+    _need(not link_withheld(identity), "vietnam_handoff_link_owner_withheld")
+    _need(policy.snapshot(identity)["public_ipr_analysis"],
+          "vietnam_handoff_permissions_mismatch")
+    return identity
+
+
 def verify(envelope, *, bridge_key: bytes, review_key: bytes, as_of: str, desk=None,
            decisions: Optional[Path] = None) -> List[tuple]:
     """Every record to admit as (family, record, row, provenance); refuses the whole
@@ -293,22 +332,25 @@ def verify(envelope, *, bridge_key: bytes, review_key: bytes, as_of: str, desk=N
         # `collection` is an optional signed attestation and `dispositions` an
         # optional signed count of this run's bridge outcomes (the MAC already
         # covers both). A malformed block is reported by collection_by_family or
-        # dispositions_by_family; it never refuses the handoff.
+        # dispositions_by_family; it never refuses the handoff. Optional
+        # `links` are published, so they are checked as strictly as records.
         _need(isinstance(entry, dict)
-              and set(entry) - {"collection", "bridge_status", "dispositions"} == _FAMILY_KEYS
+              and set(entry) - {"collection", "bridge_status", "dispositions", "links"} == _FAMILY_KEYS
               and entry["source_family"] in SOURCES
               and entry["source_family"] not in seen_families
               and entry["source_ref"] == vn.private_ref(entry["source_family"])
               and _valid_collection_pin(entry["source_git_commit"], entry.get("bridge_status"))
-              and isinstance(entry["records"], list), "vietnam_handoff_family_invalid")
-        family = entry["source_family"]
+              and isinstance(entry["records"], list)
+              and isinstance(entry.get("links", []), list), "vietnam_handoff_family_invalid")
+        family, links = entry["source_family"], entry.get("links", [])
         seen_families.add(family)
         if "bridge_status" in entry:
             _need(isinstance(entry["bridge_status"], str)
                   and entry["bridge_status"] in _BRIDGE_FAILURES
-                  and not entry["records"] and entry["rights_decision_sha256"] is None,
+                  and not entry["records"] and not links
+                  and entry["rights_decision_sha256"] is None,
                   "vietnam_handoff_bridge_status_invalid")
-        if not entry["records"]:
+        if not entry["records"] and not links:
             continue
         facts = _bound_collection(entry.get("collection"), family, entry["source_git_commit"])
         _need(not _collection_failed(facts), "vietnam_handoff_collection_failure_has_records")
@@ -330,6 +372,11 @@ def verify(envelope, *, bridge_key: bytes, review_key: bytes, as_of: str, desk=N
             _need(record["source_identity"] not in seen, "vietnam_handoff_record_repeated")
             seen.add(record["source_identity"])
             out.append((family, record, article["row"], article["provenance"]))
+        for row in links:
+            _need(family == vn.MPS, "vietnam_handoff_link_family_invalid")
+            identity = _check_link(entry, policy, row)
+            _need(identity not in seen, "vietnam_handoff_record_repeated")
+            seen.add(identity)
     return out
 
 
@@ -392,12 +439,41 @@ def admit(conn, records: List[tuple], by_family: Optional[dict] = None) -> dict:
     return counts
 
 
+def admit_links(conn, envelope: dict, *, as_of: str) -> Dict[str, dict]:
+    """{family: {outcome: count}} for the links of an already verified handoff.
+
+    Each link is stored on its own, so one conflict never holds an article or
+    another link. An explained record needs no link row, and a stored link is
+    never rewritten: a later observation of the same URL and date is unchanged.
+    """
+    out: Dict[str, dict] = {}
+    for entry in envelope["families"]:
+        tally = out.setdefault(entry["source_family"], {})
+        proof = vn.digest({"mac": envelope["mac"], "run_id": envelope["run_id"],
+                           "rights_decision_sha256": entry["rights_decision_sha256"]})
+        for row in entry.get("links", ()):
+            if bridge._existing(conn, row["source_identity"]) is not None:
+                key = "explained"
+            elif is_retired(conn, row["canonical_official_url"]):
+                key = "held:retired_url"
+            else:
+                try:
+                    stored = store_verified_links(conn, [row], proof, as_of)
+                    key = "new" if stored["new_official_links"] else "unchanged"
+                except RegionalLinkHold as exc:
+                    key = "held:%s" % exc
+            tally[key] = tally.get(key, 0) + 1
+    return out
+
+
 def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def admit_database(db: Path, records: List[tuple], by_family: Optional[dict] = None) -> dict:
-    """admit() on a sibling copy that replaces db only after integrity checks."""
+def admit_database(db: Path, records: List[tuple], by_family: Optional[dict] = None,
+                   envelope: Optional[dict] = None, as_of: str = "") -> tuple:
+    """(article counts, link counts) from admit() and admit_links() on a sibling
+    copy that replaces db only after integrity checks."""
     if any(Path(str(db) + s).exists() for s in ("-wal", "-shm", "-journal")):
         raise HandoffError("database_has_active_sidecars")
     before = _sha(db)
@@ -416,6 +492,7 @@ def admit_database(db: Path, records: List[tuple], by_family: Optional[dict] = N
                 raise HandoffError("unrelated_pending_migrations")
             apply_all(conn, sync_config=False)
             counts = admit(conn, records, by_family)
+            links = admit_links(conn, envelope, as_of=as_of) if envelope else {}
             if (conn.execute("PRAGMA integrity_check").fetchone() != ("ok",)
                     or conn.execute("PRAGMA foreign_key_check").fetchall()):
                 raise HandoffError("vietnam_daily_integrity_failed")
@@ -423,7 +500,7 @@ def admit_database(db: Path, records: List[tuple], by_family: Optional[dict] = N
             raise HandoffError("database_changed_concurrently")
         os.chmod(scratch, db.stat().st_mode & 0o777)
         os.replace(str(scratch), str(db))
-        return counts
+        return counts, links
     finally:
         scratch.unlink(missing_ok=True)
 
@@ -460,9 +537,12 @@ def main(argv=None) -> int:
         # Every family the private runner reported this envelope, even one
         # with nothing published, so a quiet family is told from a missing one.
         by_family = {entry["source_family"]: {} for entry in envelope["families"]}
-        counts = admit_database(db, records, by_family) if records else {}
+        links = {family: {} for family in by_family}
+        counts = {}
+        if records or any(entry.get("links") for entry in envelope["families"]):
+            counts, links = admit_database(db, records, by_family, envelope, as_of)
         print(json.dumps({"status": "OK", "run_id": envelope["run_id"], "counts": counts,
-                          "by_family": by_family,
+                          "by_family": by_family, "links_by_family": links,
                           "bridge_by_family": {entry["source_family"]: entry["bridge_status"]
                                                for entry in envelope["families"]
                                                if "bridge_status" in entry},

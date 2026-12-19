@@ -2,9 +2,15 @@
 
 Replays exact Git originals using the existing ministry reviewer and authenticates
 the source tip/Actions attempt using the existing read-only GitHub attestor.
-Human review is a separately sealed, exact-version metadata-only decision using
-the regional review HMAC convention. No signer, collector or model is invoked.
-MOIT's two source-use holds remain independent and unconditional here.
+admit() and admit_private_projection() take a separately sealed, exact-version
+human decision using the regional review HMAC convention. No signer, collector
+or model is invoked. MOIT's two source-use holds remain independent and
+unconditional here.
+
+An MPS link whose machine explanation is held does not need that seal: founder
+decision D3 of 10 December 2026 publishes verified, permitted link metadata
+without waiting for processing. It crosses in the signed Daily handoff
+(core.vietnam_daily_handoff), which uses check_metadata_row() below.
 """
 from __future__ import annotations
 
@@ -372,6 +378,33 @@ def sign_private_projection(state_repo, commit, public_frozen_tip, sealed, *, ap
         bridge_key, PRIVATE_DOMAIN + _canonical(envelope), hashlib.sha256).hexdigest()}
 
 
+def check_metadata_row(row, source_git_commit):
+    """One MPS link-metadata row exactly as prepare() derives it."""
+    import re
+    need(type(row) is dict and set(row) == ROW_FIELDS
+         and row["source_family"] == MPS and row["desk"] == "vietnam"
+         and row["official_issuer"] == row["official_publisher"] == "vn_mps"
+         and row["official_republisher"] is None
+         and row["source_git_commit"] == source_git_commit, "private_metadata_fields_invalid")
+    exact_url(MPS, row["source_identity"], row["canonical_official_url"])
+    need(type(row["collector_commit"]) is str and re.fullmatch(r"[0-9a-f]{40}", row["collector_commit"])
+         and all(type(row[k]) is str and RUN_ID.fullmatch(row[k])
+                 for k in ("first_seen_run", "version_first_seen_run"))
+         and row["collection_target_source"] in ("schedule-slot", "explicit"),
+         "private_metadata_attempt_invalid")
+    from scripts.attest_vietnam_run_state import utc
+    utc(row["rss_instant_utc"])
+    need(date.fromisoformat(row["publisher_posted_date"]).isoformat() == row["publisher_posted_date"],
+         "private_metadata_date_invalid")
+    for key in ("content_sha256", "capture_sha256", "metadata_version_sha256"):
+        need(type(row[key]) is str and re.fullmatch(r"[0-9a-f]{64}", row[key]) is not None,
+             "private_metadata_digest_invalid")
+    need(row["metadata_version_sha256"] == digest({k: v for k, v in row.items()
+         if k not in ("source_git_commit", "capture_sha256", "version_first_seen_run",
+                      "collector_commit", "collection_target_source", "metadata_version_sha256")}),
+         "private_metadata_version_mismatch")
+
+
 def _projection_shape(envelope):
     import re
     need(type(envelope) is dict and set(envelope) == {
@@ -407,28 +440,7 @@ def _projection_shape(envelope):
         need(type(value) is str and re.fullmatch(r"[0-9a-f]{40}", value) is not None,
              "private_projection_commit_invalid")
     for row in packet["records"]:
-        need(type(row) is dict and set(row) == ROW_FIELDS
-             and row["source_family"] == MPS and row["desk"] == "vietnam"
-             and row["official_issuer"] == row["official_publisher"] == "vn_mps"
-             and row["official_republisher"] is None
-             and row["source_git_commit"] == packet["source_git_commit"], "private_metadata_fields_invalid")
-        exact_url(MPS, row["source_identity"], row["canonical_official_url"])
-        need(type(row["collector_commit"]) is str and re.fullmatch(r"[0-9a-f]{40}", row["collector_commit"])
-             and all(type(row[k]) is str and RUN_ID.fullmatch(row[k])
-                     for k in ("first_seen_run", "version_first_seen_run"))
-             and row["collection_target_source"] in ("schedule-slot", "explicit"),
-             "private_metadata_attempt_invalid")
-        from scripts.attest_vietnam_run_state import utc
-        utc(row["rss_instant_utc"])
-        need(date.fromisoformat(row["publisher_posted_date"]).isoformat() == row["publisher_posted_date"],
-             "private_metadata_date_invalid")
-        for key in ("content_sha256", "capture_sha256", "metadata_version_sha256"):
-            need(type(row[key]) is str and re.fullmatch(r"[0-9a-f]{64}", row[key]) is not None,
-                 "private_metadata_digest_invalid")
-        need(row["metadata_version_sha256"] == digest({k: v for k, v in row.items()
-             if k not in ("source_git_commit", "capture_sha256", "version_first_seen_run",
-                          "collector_commit", "collection_target_source", "metadata_version_sha256")}),
-             "private_metadata_version_mismatch")
+        check_metadata_row(row, packet["source_git_commit"])
 
 
 def admit_private_projection(conn, signed, sealed, *, bridge_key, secret, api,

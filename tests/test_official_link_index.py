@@ -1005,6 +1005,22 @@ class RenderedIndexTests(unittest.TestCase):
             readback.verify_https(DB, self.out, "philippines",
                                   fetch=self.fetch_from({hub: b"<html>stale</html>"}))
 
+    def test_link_lists_say_that_a_listed_release_may_have_a_held_explanation(self):
+        routes = ["vietnam.html", "japan.html", "indonesia.html", "philippines.html"]
+        for desk, rows in (("vietnam", _ORIGINAL_REGIONAL(DB, "vietnam")),
+                           ("japan", _ORIGINAL_REGIONAL(DB, "japan")),
+                           ("indonesia", ID_ROWS), ("philippines", PH_ROWS),
+                           (US_DESK, US_ROWS)):
+            routes += link_index.index_routes(desk, rows)
+        for route in routes:
+            with self.subTest(route):
+                text = " ".join(self.read(route).split())
+                self.assertNotIn("Held records cannot appear", text)
+                self.assertIn(
+                    "A listed release may have no machine explanation, because IPR's checks "
+                    "are holding it or because none was made. A release whose link has "
+                    "not been cleared is not listed.", text.replace("&#39;", "'"))
+
     def test_index_routes_fit_the_default_budget(self):
         sys.path.insert(0, str(ROOT / "scripts"))
         import verify_frontend_delivery as budget

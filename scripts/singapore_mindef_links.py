@@ -13,6 +13,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from core import singapore_mindef_links as links      # noqa: E402
+from core.daily_sources import save_link_receipt       # noqa: E402
 from processing.daily_intake import verified_source   # noqa: E402
 
 
@@ -33,6 +34,15 @@ def main(argv=None) -> int:
     admit.add_argument("--envelope", required=True)
     args = ap.parse_args(argv)
     key = os.environ.get(links.KEY_ENV, "")
+
+    def report(receipt):
+        if args.command == "admit":
+            save_link_receipt(args.envelope, receipt)
+        print(json.dumps(receipt, sort_keys=True))
+
+    if args.command == "admit":
+        # Replaced by the outcome; left in place only if this step dies first.
+        save_link_receipt(args.envelope, {"status": "held", "reason": "link_admission_interrupted"})
     try:
         if args.command == "sign":
             envelope = links.sign_links(links.with_title_hash(verified_source(
@@ -42,22 +52,23 @@ def main(argv=None) -> int:
         else:
             path = Path(args.envelope)
             if not path.exists():
-                print(json.dumps({"status": "no_link_envelope_delivered"}))
+                report({"status": "no_link_envelope_delivered"})
                 return 0
             if path.stat().st_size > links.MAX_ENVELOPE_BYTES:
                 raise links.LinkRefused("singapore_link_envelope_too_large")
             with sqlite3.connect(args.database, timeout=30) as conn:
                 summary = links.admit_signed_links(conn, json.loads(path.read_text()), key=key)
             receipt = {"admitted": len(summary["admitted"]),
+                       "admitted_identities": summary["admitted"],
                        "unchanged": len(summary["unchanged"]),
                        "held": summary["held"], "refused": summary["refused"]}
     except (links.LinkRefused, ValueError) as exc:
         # IntakeHold is a ValueError: fixed reason codes only, never content.
         reason = str(exc) if isinstance(exc, links.LinkRefused) or type(exc).__name__ == "IntakeHold" \
             else "singapore_link_envelope_invalid"
-        print(json.dumps({"status": "held", "reason": reason}))
+        report({"status": "held", "reason": reason})
         return 1
-    print(json.dumps({"status": "ok", **receipt}, sort_keys=True))
+    report({"status": "ok", **receipt})
     return 0
 
 

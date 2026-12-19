@@ -1,5 +1,47 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-19 — Engineering: an MPS link publishes while its explanation is held
+
+**Fault.** Vietnam MPS releases reached the site only as finished machine
+explanations. When a check held the explanation, the official link was held
+with it. On 19 December 22 releases had no public trace for that reason.
+
+**Basis.** Founder decision D3 of 10 December 2026 (below): verified, permitted
+metadata and official links publish without waiting for processing, and a held
+stage holds only that component. D3 covers these links, so the older per-link
+human seal in `core/vietnam_official_link_admission.py` is not required for
+them. No new source right is claimed. Only the identity, official URL,
+publisher date, issuer and hashes cross. Titles, text, translations and held
+explanations stay private.
+
+**Rule.** A link is offered only when every recorded failure comes from a check
+on finished model output (`_OUTPUT_CODES` in `core/vietnam_corpus_bridge.py`).
+A source, rights or relevance hold, a suspected prompt injection, an incomplete
+analysis or an unknown code gets no link. A later accepted explanation takes
+the same identity and URL.
+
+**Withheld items.** Nine identities stay out entirely: every entry in
+`processing/mps_recovery.py` `RECORDS` that is not in `RELEASED`. The signer
+skips them and the public reader refuses them.
+
+**A later withhold.** Adding an identity to `RECORDS` stops its link from being
+signed or admitted. If an envelope signed earlier still names it, the public
+side refuses that whole Vietnam envelope for the run, and the next signing
+clears it. A link that is already public is not removed automatically. Its row
+in `regional_official_source_links` has to be deleted in a reviewed database
+change, after the identity is in `RECORDS`.
+
+**Rollback.** Set `SIGN_LINKS = False` in `core/vietnam_daily_handoff.py` and
+let one private run sign before reverting the reader. Links already public stay.
+
+**In the same change.** Link steps report to the Daily source row. Xinhua reads
+back to its last successful collection, up to seven days. A stored row with no
+body now records why; this does not recover its text. On 19 December 21 China
+rows had none: ten still queued, which need a manual re-extraction, and eleven
+already screened out. The link indexes said that held records cannot appear in
+them. That was untrue on every desk with machine explanations, and they now say
+what is listed.
+
 ## 2026-12-19 — Engineering: one program publishes the site
 
 **Fault.** Fourteen workflows wrote `gh-pages`. Ten of them published only

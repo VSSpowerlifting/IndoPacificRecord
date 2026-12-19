@@ -700,14 +700,20 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(self.lane.rows(), [ident(SLUG_A)])  # kept, withdrawn, not deleted
 
     def test_a_bad_mac_is_refused_and_accepted_state_is_intact(self):
+        from core.collection import status
         self.deliver()
         before = self.lane.reader()
         path = self.lane.public_in / (FAMILY + ".json")
         envelope = json.loads(path.read_text())
         envelope["mac"] = "0" * len(envelope["mac"])
         path.write_text(json.dumps(envelope))
-        with self.assertRaises(d.IntakeHold):
-            self.lane.public_admission()
+        # The links of the run are already admitted, so the refusal is recorded
+        # as this run's failure, with its code, instead of ending the step.
+        outcome = self.lane.public_admission()
+        self.assertEqual((outcome.status, outcome.error_detail),
+                         (status.ADAPTER_ERROR, "daily_intake: daily_envelope_mac_invalid; "
+                          "official_links: 2 new"))
+        self.assertEqual(self.lane.reader(), before)
         links_path = self.lane.public_in / links.LINKS_NAME
         signed = json.loads(links_path.read_text())
         signed["packet"]["links"][0]["publisher_posted_date"] = "2026-07-21"
