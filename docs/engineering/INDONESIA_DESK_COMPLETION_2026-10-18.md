@@ -341,3 +341,6 @@ desk is not complete end to end. Status of the other agreed requirements:
   about 3.3 a day in the 30 days to 18 December 2026, when 191 links were
   public, so the cap would have been reached around the middle of January
   2027. The limit is now 5,000, which lasts more than three years at four a day.
+  That is the record count only. `verify_history` reads every saved capture into
+  memory at once: 35 records had 24 MB of captures, about 680 KB each, so 2,000
+  records would need about 1.4 GB. It will need to read in batches before then.

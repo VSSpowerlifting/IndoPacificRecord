@@ -29,6 +29,7 @@ from datetime import datetime, timezone
 from typing import List, Optional, Tuple
 
 from core.collection import status as st
+from core.collection import unread_pages
 from core.collection.contract import (
     CandidateReference,
     CaptureResult,
@@ -69,22 +70,14 @@ def load_scraper_class(dotted: str):
         )
 
 
-#: Ends the stored result of a run that listed pages it could not read. The
-#: addresses follow, so the next run can tell when one is no longer requested.
-UNREAD_NOTE = "listed page(s) not read, every attempt failed: "
-
-
-def unread_pages(error_detail: Optional[str]) -> List[str]:
-    """The addresses a stored result names as listed but not read."""
-    return (error_detail or "").partition(UNREAD_NOTE)[2].split()
-
-
 class LegacyScraperAdapter(SourceAdapter):
     """Wraps one `BaseScraper` subclass."""
 
-    #: Pages this source's previous run listed but could not read. Set by
+    #: Pages this source's earlier runs could not read, and whether this run
+    #: looks at other dates than the next ordinary run would. Both are set by
     #: `pipeline.run` for a catch-up source; see `_unread_notes`.
-    unread_before: Tuple[str, ...] = ()
+    unread_before: Tuple[unread_pages.UnreadPage, ...] = ()
+    other_dates: bool = False
 
     def __init__(self, source, scraper_class=None) -> None:
         super().__init__(source)
@@ -292,18 +285,20 @@ class LegacyScraperAdapter(SourceAdapter):
             result.error_detail = discovery.error_detail
             if discovery.ok:
                 result.error_detail = "; ".join(
-                    self._unread_notes([], [])) or discovery.error_detail
+                    self._unread_notes(set(), [])) or discovery.error_detail
             result.failed_fetches = len(self.failed_fetches)
             result.completed_at = _now()
             return result, []
 
         documents: List[ExtractedDocument] = []
         extraction_failures = 0
+        raised = 0
         unread: List[str] = []
         for ref in discovery.references:
             capture = self.fetch(ref)
             if not capture.ok:
                 unread.append(ref.url)
+                raised += ref.url not in self.failed_fetches
                 continue
             result.fetched += 1
             extracted = self.extract(capture)
@@ -311,6 +306,7 @@ class LegacyScraperAdapter(SourceAdapter):
                 documents.extend(extracted.documents)
             else:
                 extraction_failures += 1
+                unread.append(ref.url)
 
         # `extracted` counts documents the parser returned a structure for.
         # It is NOT the number of documents that yielded text — those differ
@@ -326,8 +322,7 @@ class LegacyScraperAdapter(SourceAdapter):
                     if not d.has_usable_text and id(d) not in held_ids]
         result.text_unavailable = len(held) + len(unusable)
         # A fetch that raised is not in the scraper's own list.
-        result.failed_fetches = len(self.failed_fetches) + len(
-            set(unread) - set(self.failed_fetches))
+        result.failed_fetches = len(self.failed_fetches) + raised
         result.completed_at = _now()
 
         notes = []
@@ -351,9 +346,9 @@ class LegacyScraperAdapter(SourceAdapter):
                     "%d of %d parsed page(s) carried no usable text; their "
                     "titles, URLs and dates were kept"
                     % (len(unusable), len(documents)))
-            if unread or self.unread_before:
+            if unread or self.unread_before or self.failed_fetches:
                 notes.extend(self._unread_notes(
-                    [r.url for r in discovery.references], unread))
+                    {r.url for r in discovery.references}, unread))
         elif documents:
             # Every document parsed and none carried text. Nothing readable was
             # obtained, so this is a failure — but not `ok_no_publications`,
@@ -378,26 +373,38 @@ class LegacyScraperAdapter(SourceAdapter):
             result.error_detail = "; ".join(notes)
         return result, documents
 
+    def _unread_notes(self, requested: set, unread: List[str]) -> List[str]:
+        """Name the pages this run could not read, and the listed ones an
+        earlier run could not read that no later run will ask for.
 
-    def _unread_notes(self, requested: List[str], unread: List[str]) -> List[str]:
-        """Name the listed pages this run could not read, and those an earlier
-        run could not read that this one did not request again.
-
-        A page leaves the catch-up window after its maximum length, so the
-        second note is where a page that never loaded is recorded as lost. If a
-        listing page failed too, its items are unknown, not gone: they stay in
-        the first note for the next run to check.
+        An ordinary run reaches back to every page still owed, so one it did
+        not request has left the listing or the catch-up window: it is recorded
+        as lost, once. It stays owed instead if a listing page failed, because
+        that page may list it, or if this run looked at other dates.
         """
-        missing = [url for url in self.unread_before if url not in requested]
-        if set(self.failed_fetches) - set(requested):
-            unread, missing = unread + missing, []
+        listings = [url for url in dict.fromkeys(self.failed_fetches)
+                    if url not in requested]
+        keep = self.other_dates or bool(listings)
+        unread, lost = list(unread), []
+        for page in self.unread_before:
+            if page.address in requested or page.address in listings:
+                continue
+            if page.is_listing:
+                if page.owed and self.other_dates:
+                    listings.append(page.address)
+            elif page.owed and keep:
+                unread.append(page.address)
+            else:
+                lost.append(page.address)
         notes = []
-        if missing:
+        if lost:
             notes.append("%d page(s) listed earlier were never read and were "
                          "not requested by this run: %s"
-                         % (len(missing), " ".join(missing)))
-        if unread:                       # last: `unread_pages` reads to the end
-            notes.append("%d %s%s" % (len(unread), UNREAD_NOTE, " ".join(unread)))
+                         % (len(lost), " ".join(lost)))
+        if listings:
+            notes.append(unread_pages.note(unread_pages.LISTINGS, listings))
+        if unread:
+            notes.append(unread_pages.note(unread_pages.ARTICLES, unread))
         return notes
 
 

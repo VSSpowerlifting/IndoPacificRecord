@@ -16,8 +16,9 @@ from unittest.mock import patch
 
 import core.registry as reg
 import pipeline
-from adapters.legacy import LegacyScraperAdapter, unread_pages
+from adapters.legacy import LegacyScraperAdapter
 from core.collection.contract import CollectionWindow
+from core.collection.unread_pages import LISTINGS, UnreadPage, named
 from core.registry import SourceRegistry
 from scraper.sources import china_mil_online as cmo
 from scraper.sources import pla_daily as pd
@@ -34,6 +35,7 @@ def day(n):
 class PLADaily:
     slug, scraper, sections = "pla_daily", pd.PLADailyScraper, (pd, {"yw_208727": "top"})
     listing = pd.listing_page_url("yw_208727", 1)
+    second = ("jw_208551", pd.listing_page_url("jw_208551", 1))
 
     @staticmethod
     def url(n):
@@ -54,6 +56,7 @@ class ChinaMilitaryOnline:
     slug, scraper = "china_mil_online", cmo.ChinaMilOnlineScraper
     sections = (cmo, {"2025xb/H_251454/L_251456": "latest"})
     listing = "http://eng.chinamil.com.cn/2025xb/H_251454/L_251456/index.html"
+    second = ("2025xb/C_251451", "http://eng.chinamil.com.cn/2025xb/C_251451/index.html")
 
     @staticmethod
     def url(n):
@@ -72,7 +75,9 @@ class ChinaMilitaryOnline:
 
 
 class DailyRuns(PipelineRunCase):
-    """One new item a day, plus `extra` ones. `broken` pages fail every attempt."""
+    """One new item a day, plus `extra` ones. `broken` pages fail every attempt,
+    `garbled` ones answer with a page that cannot be parsed. A second section
+    lists only `elsewhere`."""
 
     def setUp(self):
         super().setUp()
@@ -83,8 +88,10 @@ class DailyRuns(PipelineRunCase):
 
     def use(self, site):
         self.site, self.broken, self.extra = site, set(), {}
+        self.garbled, self.elsewhere = set(), {}
         module, sections = site.sections
-        patcher = patch.dict(module._SECTIONS, sections, clear=True)
+        patcher = patch.dict(module._SECTIONS, {**sections, site.second[0]: "second"},
+                             clear=True)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -95,22 +102,27 @@ class DailyRuns(PipelineRunCase):
         con.close()
         return found
 
-    def run_day(self, n, **kwargs):
+    def run_day(self, n, completed=None, **kwargs):
         """The ordinary run of day `n`: (pages requested, stored result)."""
-        site, broken, requested = self.site, self.broken, []
+        site, broken, garbled, requested = self.site, self.broken, self.garbled, []
         listed = {site.url(i): day(i).isoformat() for i in range(-1, n + 1)}
         listed.update({u: day(i).isoformat() for u, i in self.extra.items() if i <= n})
+        second = {u: day(i).isoformat() for u, i in self.elsewhere.items() if i <= n}
+        sections = {site.listing: dict(listed), site.second[1]: second}
+        listed.update(second)
 
         class Offline(site.scraper):
             def fetch(self, url, force_refresh=False):
-                if url == site.listing and url not in broken:
+                if url in sections and url not in broken:
                     return "<html><body>%s</body></html>" % "".join(
-                        site.link(u, when) for u, when in listed.items())
+                        site.link(u, when) for u, when in sections[url].items())
                 if url in listed:
                     requested.append(url)
                 if url in broken:
                     self.failed_fetches.append(url)     # as BaseScraper.fetch does
                     return None
+                if url in garbled:
+                    return "<html><body></body></html>"
                 return site.page(url, listed[url])
 
         class Controlled(SourceRegistry):
@@ -121,7 +133,7 @@ class DailyRuns(PipelineRunCase):
         self.pipeline.run(sources=[site.slug], target_date=day(n), no_analysis=True, **kwargs)
         run = self.sql("SELECT * FROM source_run_results ORDER BY id DESC LIMIT 1")[0]
         self.sql("UPDATE source_run_results SET completed_at = ? WHERE id = ?",
-                 day(n).isoformat() + " 22:00:00", run["id"])
+                 day(n if completed is None else completed).isoformat() + " 22:00:00", run["id"])
         return requested, run
 
     def stored(self):
@@ -141,7 +153,7 @@ class AFailedPageIsStillOwed(DailyRuns):
                     requested, run = self.run_day(n)
                     self.assertIn(owed, requested)
                     self.assertEqual((run["status"], run["failed_fetches"]), ("ok", 1))
-                    self.assertEqual(unread_pages(run["error_detail"]), [owed])
+                    self.assertEqual(named(run["error_detail"]), [owed])
                 # What an analysis stage would already have paid for.
                 self.sql("UPDATE articles SET passed_relevance = 1, analyzed_at = '2026-12-12'")
                 self.broken = set()
@@ -202,6 +214,124 @@ class AFailedPageIsStillOwed(DailyRuns):
             self.assertIn(owed, self.run_day(n)[0])
 
 
+    def test_a_page_that_cannot_be_parsed_twice_is_owed_too(self):
+        self.use(PLADaily)
+        self.run_day(0)
+        owed = PLADaily.url(50)
+        self.extra, self.garbled = {owed: 1}, {owed}
+        for n in (1, 2):
+            requested, run = self.run_day(n)
+            self.assertIn(owed, requested)
+            self.assertEqual((run["status"], run["failed_fetches"]), ("ok", 0))
+            self.assertEqual(named(run["error_detail"]), [owed])
+        self.garbled = set()
+        self.run_day(3)
+        self.assertIn(owed, self.stored())
+
+    def test_a_different_page_failing_each_day_does_not_widen_the_window_further(self):
+        self.use(PLADaily)
+        self.run_day(0)
+        for n in range(1, 13):
+            self.broken = {PLADaily.url(n)}             # read again the next day
+            requested, run = self.run_day(n)
+            self.assertLessEqual(len(requested), 4)     # not a whole week
+            self.assertEqual(named(run["error_detail"]), [PLADaily.url(n)])
+        self.assertTrue({PLADaily.url(n) for n in range(1, 12)} <= set(self.stored()))
+
+    def test_a_stored_page_that_fails_when_read_again_is_not_owed(self):
+        self.use(PLADaily)
+        self.run_day(0)
+        self.broken = {PLADaily.url(0)}                 # stored yesterday
+        self.run_day(1)
+        self.assertEqual(len(self.run_day(2)[0]), 2)
+
+
+class ABrokenListing(DailyRuns):
+    """One of two section listings fails. Its items are unknown meanwhile."""
+
+    def marker(self):
+        return self._dbmod.get_last_successful_collection_date(self.site.slug)
+
+    def test_a_listing_that_returns_within_the_week_loses_nothing(self):
+        for site in (PLADaily, ChinaMilitaryOnline):
+            with self.subTest(site.slug):
+                self.use(site)
+                self.run_day(0)
+                self.elsewhere = {site.url(60 + n): n for n in (1, 2, 3, 4)}
+                self.broken = {site.second[1]}
+                for n in (1, 2, 3):
+                    run = self.run_day(n)[1]
+                    self.assertEqual(named(run["error_detail"], LISTINGS), [site.second[1]])
+                self.broken = set()
+                run = self.run_day(4)[1]
+                self.assertIsNone(run["error_detail"])
+                self.assertTrue(set(self.elsewhere) <= set(self.stored()))
+                self.assertEqual(len(self.run_day(5)[0]), 3)     # two new days, url(64)
+
+    def test_a_listing_that_never_returns_does_not_hold_the_window_open(self):
+        for site in (PLADaily, ChinaMilitaryOnline):
+            with self.subTest(site.slug):
+                self.use(site)
+                self.run_day(0)
+                self.broken = {site.second[1]}
+                asked = {}
+                for n in range(1, 31):
+                    late = site.url(50)
+                    if n in (15, 16):           # an article fails while it is down
+                        self.extra = {late: 15}
+                        self.broken = {site.second[1], late}
+                    else:
+                        self.broken = {site.second[1]}
+                    requested, run = self.run_day(n)
+                    asked[n] = len(requested)
+                    self.assertEqual(run["status"], "ok")
+                    self.assertEqual(named(run["error_detail"], LISTINGS), [site.second[1]])
+                    if n == 17:
+                        self.assertIn(late, requested)
+                        self.assertIn(late, self.stored())
+                self.assertEqual({n for n in asked if asked[n] > 2} - {15, 16, 17},
+                                 {2, 3, 4, 5, 6, 7, 8})
+                self.assertEqual(self.marker(), day(30))
+                problem = self.pipeline.recovery_date_problem
+                self.assertIsNone(problem(site.slug, day(25)))
+
+    def test_an_article_that_never_loads_meanwhile_is_still_recorded_as_lost_once(self):
+        self.use(PLADaily)
+        self.run_day(0)
+        lost = PLADaily.url(50)
+        self.extra, self.broken = {lost: 1}, {lost, PLADaily.second[1]}
+        details = {n: self.run_day(n)[1]["error_detail"] for n in range(1, 16)}
+        self.assertEqual([n for n in details if "never read" in details[n]], [9])
+        self.assertIn(lost, details[9])
+        self.assertEqual([n for n in details if lost in named(details[n])], list(range(1, 9)))
+
+
+class ARunForOtherDates(DailyRuns):
+    """A recovery or a backfill must not write off what is still owed."""
+
+    def test_it_neither_loses_nor_releases_an_owed_page(self):
+        for name, target, kwargs in (("recovery", 0, {"lookback_days": 1}),
+                                     ("backfill", -1, {})):
+            with self.subTest(name):
+                self.use(PLADaily)
+                self.sql("DELETE FROM source_run_results")
+                self.sql("DELETE FROM articles")
+                self.run_day(0)
+                owed, hidden = PLADaily.url(50), PLADaily.url(61)
+                self.extra, self.elsewhere = {owed: 1}, {hidden: 1}
+                self.broken = {owed, PLADaily.second[1]}
+                self.run_day(1)
+                self.run_day(2)
+                self.broken = set()
+                requested, run = self.run_day(target, completed=2, **kwargs)
+                self.assertNotIn(owed, requested)
+                self.assertNotIn("never read", run["error_detail"])
+                self.assertEqual(named(run["error_detail"]), [owed])
+                self.assertEqual(named(run["error_detail"], LISTINGS), [PLADaily.second[1]])
+                self.assertIsNone(self.run_day(3)[1]["error_detail"])
+                self.assertTrue({owed, hidden} <= set(self.stored()))
+
+
 class TheStoredNote(unittest.TestCase):
 
     def collect(self, urls, pages, failed=(), before=(), raising=()):
@@ -216,24 +346,25 @@ class TheStoredNote(unittest.TestCase):
                     raise OSError("reset")
                 return super().fetch(url)
         adapter = LegacyScraperAdapter(SourceRegistry().get_source("pla_daily"), Scraper)
-        adapter.unread_before = before
+        adapter.unread_before = tuple(UnreadPage(u, False, 1, True) for u in before)
         return adapter.collect(CollectionWindow(DAY))[0]
 
     def test_a_fetch_that_raised_counts_as_a_failed_page(self):
         run = self.collect(["u:1", "u:2"], ["u:1"], raising=["u:2"])
         self.assertEqual((run.status, run.failed_fetches), ("ok", 1))
-        self.assertEqual(unread_pages(run.error_detail), ["u:2"])
+        self.assertEqual(named(run.error_detail), ["u:2"])
 
     def test_an_unread_listing_page_does_not_declare_a_page_gone(self):
         run = self.collect(["u:1"], ["u:1"], failed=["u:listing"], before=("u:0",))
-        self.assertEqual(unread_pages(run.error_detail), ["u:0"])
+        self.assertEqual(named(run.error_detail), ["u:0"])
+        self.assertEqual(named(run.error_detail, LISTINGS), ["u:listing"])
         self.assertNotIn("never read", run.error_detail)
 
     def test_a_listing_with_nothing_left_still_records_the_loss(self):
         run = self.collect([], [], before=("u:0",))
         self.assertEqual(run.status, "ok_no_publications")
         self.assertIn("never read and were not requested by this run: u:0", run.error_detail)
-        self.assertEqual(unread_pages(run.error_detail), [])
+        self.assertEqual(named(run.error_detail), [])
 
 
 if __name__ == "__main__":

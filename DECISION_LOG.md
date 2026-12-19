@@ -5,10 +5,12 @@
 - **BIS.** A release address may end in "." or contain one ("plexon-inc.").
   A press-release card that still cannot be used is named in the receipt and
   in the run's warnings. Other teasers are still skipped.
-- **China catch-up.** A run that could not read a listed page no longer counts
-  as complete, so the next run starts from the last complete one. The longest
-  catch-up and the request limits did not change. A page still unread when the
-  window has passed it is named once in the stored result.
+- **China catch-up.** A page a run could not read is named in the stored
+  result, and the next run reaches back to it. This lasts at most seven days
+  from its first failure, for each page on its own. After that an article is
+  named once as lost. A section listing that stays down is named in every
+  result but no longer widens the window. The longest catch-up and the request
+  limits did not change.
 - **Kemhan and AFP links.** One source may hold 5,000 records instead of 300.
   The signed envelope keeps its 48 KiB limit and leaves out records that are
   already public; the public side rebuilds the packet and must match its signed

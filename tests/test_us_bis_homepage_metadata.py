@@ -107,7 +107,7 @@ class BISHomepageContracts(unittest.TestCase):
             with self.subTest(slug=slug):
                 self.assertEqual(bis.canonical("/press-release/" + slug + "/"),
                                  ("https://www.bis.gov/press-release/" + slug, slug))
-        for slug in (".", "..", "plexon..", ".plexon", "plexon-.inc", "plexon.-", "a..b"):
+        for slug in ("fact-sheet.pdf", "order.html", "a.pdf/", ".", "..", "plexon..", ".plexon", "plexon-.inc", "plexon.-", "a..b"):
             with self.subTest(slug=slug):
                 self.assertIsNone(bis.canonical("/press-release/" + slug))
 
@@ -146,7 +146,10 @@ class BISHomepageContracts(unittest.TestCase):
     def test_unrelated_teaser_is_still_skipped_without_a_report(self):
         unusable = []
         rows = bis.extract(html(CARD1 + card("/licensing/guidance", "August 3, 2026")
-                                + card("/press-releases", "No date")),
+                                + card("/press-releases", "No date")
+                                + card("https://www.commerce.gov/news/press-releases/2026/08/case",
+                                       "August 3, 2026")
+                                + card("https://notbis.gov/press-release/Case", "August 3, 2026")),
                            as_of="2026-10-15", unusable=unusable)
         self.assertEqual((len(rows), unusable), (1, []))
 

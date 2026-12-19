@@ -24,8 +24,8 @@ ISSUER = "us_bureau_of_industry_and_security"
 FAMILY = "us_bis_homepage_press_release_teasers"
 MAX_BYTES = 160_000
 MAX_ROWS = 20
-# BIS keeps full stops from a company name: "...-settlement-plexon-inc.".
-RELEASE = re.compile(r"/press-release/(?P<slug>[a-z0-9]+(?:(?:-|\.-?)[a-z0-9]+)*\.?)/?\Z")
+# BIS keeps full stops from a company name: "...-settlement-plexon-inc.". A file is not a release page.
+RELEASE = re.compile(r"/press-release/(?!.*\.(?:pdf|html?|docx?|xlsx?|zip)/?\Z)(?P<slug>[a-z0-9]+(?:(?:-|\.-?)[a-z0-9]+)*\.?)/?\Z")
 # An address that claims to be a press release, whether or not RELEASE takes it.
 CLAIMED = re.compile(r"(?i)press-releases?/[^/?#]")
 UNUSABLE = "unusable_release_cards"
@@ -56,6 +56,16 @@ def canonical(raw):
         return None
     slug = match["slug"]
     return "https://" + HOST + "/press-release/" + slug, slug
+
+def claims_release(raw):
+    """A BIS address that says it is a press release, whether or not it can be used."""
+    if CLAIMED.search(raw) is None:
+        return False
+    try:
+        host = urllib.parse.urlsplit(urllib.parse.urljoin(INDEX, raw)).hostname or ""
+    except ValueError:
+        return True  # Unreadable: report it rather than guess whose it is.
+    return host == "bis.gov" or host.endswith(".bis.gov")
 
 def posted_day(card):
     text = card.get_text(" ", strip=True)
@@ -95,7 +105,7 @@ def extract(html, *, as_of, unusable=None):
         releases = [entry for anchor in card.select("a[href]")
                     if (entry := canonical(anchor["href"])) is not None]
         for listed in sorted({a["href"] for a in card.select("a[href]")
-                              if CLAIMED.search(a["href"]) and canonical(a["href"]) is None}):
+                              if claims_release(a["href"]) and canonical(a["href"]) is None}):
             need(unusable is not None, "unusable_press_release_address")
             unusable.append(unusable_card(card, listed))
         if not releases:
