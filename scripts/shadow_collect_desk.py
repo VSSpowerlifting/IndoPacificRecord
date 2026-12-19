@@ -37,9 +37,10 @@ JCG_OUTAGE_STATUSES = frozenset((st.FETCH_FAILURE, st.TIMEOUT, st.AUTH_FAILURE,
 
 # Korea MND only, matched by exact desk name. korea_dapa shares the adapter
 # class but has zero lookback and a completeness-gated bridge, so it stays
-# all-or-nothing, as do Indonesia and JCG. Three hold classes only, each after
-# the release page was captured and agreed with the listing: (1) this client's
-# own byte cap refusing the release's single HWPX attachment; (2) the release
+# all-or-nothing, as do Indonesia and JCG apart from the changed-original
+# hold below. Three hold classes only, each after the release page was
+# captured and agreed with the listing: (1) this client's own byte cap
+# refusing the release's single HWPX attachment; (2) the release
 # publishing more than one valid HWPX attachment, recorded by the adapter
 # itself. Which variant is the body is an owner decision, so nothing is
 # selected or downloaded; (3) the release publishing valid download links but
@@ -55,6 +56,13 @@ ATTACHMENT_HOLD_DESKS = frozenset(("korea",))
 ATTACHMENT_HOLD_STATUSES = frozenset((st.OVERSIZED_RESPONSE,))
 ATTACHMENT_HOLD_REASONS = frozenset((MULTIPLE_HWPX_ATTACHMENTS, NO_HWPX_ATTACHMENT,
                                      PDF_ORIGINAL_TEXT_HELD))
+
+# A publisher may edit a release that is already in custody. On these desks the
+# stored row is never altered and the edit is held for human disposition on its
+# own: both captures and their hashes are kept, and the rest of the run is
+# stored. The Korea desks still fail the batch; the DAPA bridge requires every
+# selected release to be inserted or an exact duplicate.
+CHANGED_ORIGINAL_HOLD_DESKS = frozenset(("indonesia", "japan_jcg"))
 
 DESKS = {
     "indonesia": ("id_kemhan", KemhanAdapter, "shadow/indonesia-kemhan"),
@@ -275,6 +283,19 @@ def pdf_text_hold(record, db_path, ref, capture, run_id):
             "attachments_requested": True, "body_stored": False}
 
 
+def changed_original(conn, doc, changed_fields):
+    """Ledger record of an edited release: hashes and field names, never text."""
+    content, capture, first_run = conn.execute(
+        "SELECT content_sha256, capture_sha256, first_seen_run FROM shadow_records"
+        " WHERE source_identity=?", (doc.extra["source_identity"],)).fetchone()
+    return {"source_identity": doc.extra["source_identity"], "url": doc.url,
+            "changed_fields": changed_fields,
+            "stored_first_seen_run": first_run, "stored_content_sha256": content,
+            "stored_capture_sha256": capture,
+            "observed_content_sha256": doc.extra["content_sha256"],
+            "observed_capture_sha256": doc.extra["capture_sha256"]}
+
+
 def finish(entry, state_dir):
     entry["finished_utc"] = datetime.now(timezone.utc).isoformat()
     entry["state_sha256_after"] = sha(state_dir / "shadow.db")
@@ -364,6 +385,8 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
              "state_sha256_before": sha(db_path), "result": None, "health": "fail"}
     if desk in ATTACHMENT_HOLD_DESKS:
         entry["attachment_holds"], entry["attachment_hold_items"] = 0, []
+    if desk in CHANGED_ORIGINAL_HOLD_DESKS:
+        entry["changed_original_holds"], entry["changed_original_items"] = 0, []
     if historical_backfill:
         entry["operation"] = "jcg_2026_09_historical_backfill"
         entry["counts_as_qualifying_shadow_day"] = False
@@ -377,6 +400,15 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
             discovery = adapter.discover(CollectionWindow(target, lookback))
             entry.update(robots_status=adapter.robots_status, listing_status=discovery.status,
                          listing_report=adapter.listing_report, discovered=len(discovery.references))
+            references = discovery.references
+            if len(references) > cap:
+                # Releases listed after the logical day only use room the window
+                # leaves. The rest are named here and fall in the next window.
+                later = [r for r in references if (r.hint_published_date or "") > target.isoformat()]
+                left = later[max(0, cap - (len(references) - len(later))):]
+                if left:
+                    references = [r for r in references if r not in left]
+                    entry["deferred_urls"] = [r.url for r in left]
             if not discovery.ok:
                 entry.update(result=discovery.status, error_detail=discovery.error_detail)
                 entry["access_failures"] += discovery.status in (st.AUTH_FAILURE, st.ACCESS_CHALLENGED)
@@ -395,13 +427,13 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
                     {r.url: r.hint_published_date for r in discovery.references} != JCG_BACKFILL_EXPECTED):
                 entry.update(result=st.LISTING_FAILURE,
                              error_detail="publisher index differs from exactly five authorized JCG September source URLs/dates; no bodies fetched")
-            elif len(discovery.references) > cap:
+            elif len(references) > cap:
                 entry.update(result=st.LISTING_FAILURE, error_detail="window exceeds cap; no bodies fetched",
                              deferred_urls=[r.url for r in discovery.references])
             else:
                 documents = []
-                entry["selected"] = len(discovery.references)
-                for ref in discovery.references:
+                entry["selected"] = len(references)
+                for ref in references:
                     capture = adapter.fetch(ref)
                     if capture.status != st.OK:
                         hold_item = attachment_hold(desk, adapter, db_path, ref, capture, run_id)
@@ -454,9 +486,17 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
                                                 (extra["source_identity"], doc.url)).fetchall()
                         identity = (extra["source_identity"], doc.url, doc.title_original, doc.text_original, doc.published_date)
                         if previous:
-                            if previous != [identity]:
+                            if previous == [identity]:
+                                entry["duplicates"] += 1
+                            elif (desk in CHANGED_ORIGINAL_HOLD_DESKS and len(previous) == 1
+                                  and previous[0][:2] == identity[:2]):
+                                entry["changed_original_holds"] += 1
+                                entry["changed_original_items"].append(changed_original(conn, doc, [
+                                    name for name, stored, observed in zip(
+                                        ("title_original", "text_original", "published_date"),
+                                        previous[0][2:], identity[2:]) if stored != observed]))
+                            else:
                                 raise ValueError("stored identity or original record changed; human disposition required")
-                            entry["duplicates"] += 1
                         else:
                             conn.execute("INSERT INTO shadow_records VALUES (?,?,?,?,?,?,?,?,?,?,?)", (
                                 extra["source_identity"], doc.url, doc.source_slug, doc.title_original,
@@ -474,8 +514,11 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
                     else:
                         conn.commit()
                         entry["stored_total"] = conn.execute("SELECT COUNT(*) FROM shadow_records").fetchone()[0]
+                        # A changed original is in custody in its stored version, so
+                        # a run that found nothing else is still all duplicates.
                         entry.update(result=st.OK if entry["inserted"] else st.OK_ALL_DUPLICATES
-                                     if entry["duplicates"] else st.OK_NO_PUBLICATIONS, health="ok")
+                                     if entry["duplicates"] or entry.get("changed_original_holds")
+                                     else st.OK_NO_PUBLICATIONS, health="ok")
     except Exception as exc:
         if conn:
             conn.rollback()

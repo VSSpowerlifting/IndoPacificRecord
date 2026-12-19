@@ -114,6 +114,9 @@ class ListingShadowAdapter(SourceAdapter):
     # listing and release-page HTML always keep their own caps. A subclass
     # may raise this for its own attachments; the default is unchanged.
     ATTACHMENT_MAX_BYTES = MAX_BYTES
+    # A subclass may also select releases the publisher has already listed
+    # with a date after the run's logical day. Every other window is exact.
+    TAKE_LISTED_AFTER_WINDOW = False
 
     def __init__(self, source, session=None, sleeper=time.sleep):
         super().__init__(source)
@@ -257,10 +260,14 @@ class ListingShadowAdapter(SourceAdapter):
                 request = page.next_request
             else:
                 raise Refused(st.LISTING_FAILURE, "window exceeds listing-page cap")
-            selected = [i for i in items if start.isoformat() <= i["date"] <= window.target_date.isoformat()]
+            end = window.target_date.isoformat()
+            selected = [i for i in items if start.isoformat() <= i["date"]
+                        and (i["date"] <= end or self.TAKE_LISTED_AFTER_WINDOW)]
             self.listing_report = {"pages_walked": number, "items_listed": len(items),
-                                   "window_start": start.isoformat(), "window_end": window.target_date.isoformat(),
+                                   "window_start": start.isoformat(), "window_end": end,
                                    "window_proven": True}
+            if self.TAKE_LISTED_AFTER_WINDOW:
+                self.listing_report["listed_after_window"] = sum(i["date"] > end for i in selected)
             # Only selected references may subsequently be fetched.
             self.references = {i["url"]: i for i in selected}
             refs = [CandidateReference(i["url"], self.slug, self.listing,

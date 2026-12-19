@@ -184,10 +184,15 @@ partial batches, robots timeout, over-cap windows) are already covered in
   * `private_reader_refused_source_snapshot` or a staging failure: inspect the
     private run's ledger.
   * `signed_envelope_mac_invalid`: key mismatch between the repositories.
-* **Revised government original.** The collector refuses a changed stored
-  identity with "human disposition required". The attempt and captures are
-  preserved, but new items in that six-day window are not inserted until an
-  operator disposes of the revision in the private archive.
+* **Revised government original.** The stored version is never replaced. The
+  collector holds the changed release on its own, records both versions'
+  hashes in the run's ledger (`changed_original_items`), keeps both captures
+  and stores every other release. Accepting the revision stays a human
+  disposition in the private archive. A conflicting identity or URL still
+  fails the whole run.
+* **Releases dated after the run's logical day.** A delayed run also stores
+  releases the ministry has already listed for the next day, within the
+  forty-record cap. Any left out are named in the ledger (`deferred_urls`).
 * **Safe retry.** Re-dispatch the public workflow (no inputs) or the private
   collector with `collect_after_cutover`. Both are idempotent and never
   create duplicate public rows.

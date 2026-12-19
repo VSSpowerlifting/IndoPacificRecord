@@ -108,6 +108,9 @@ def review(state, desk, out, as_of, commit=None, tree=None):
         if ledger.get("attachment_holds"):
             # A healthy attempt can still have left releases out of custody.
             findings.append("Size-held releases not in custody in attempt: " + ledger["run_id"])
+        for item in ledger.get("changed_original_items") or ():
+            findings.append("Publisher changed a stored release; stored version kept: "
+                            + item["source_identity"] + " in attempt: " + ledger["run_id"])
         for request in ledger["requests"]:
             digest = request["capture_sha256"]
             if before.get("state/captures/" + digest + ".bin") != digest:
