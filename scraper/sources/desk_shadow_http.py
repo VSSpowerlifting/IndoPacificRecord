@@ -118,6 +118,9 @@ class ListingShadowAdapter(SourceAdapter):
     # the run's logical day. Those are selected too, up to the publisher's own
     # calendar day when the run happens. None: the window is exact.
     PUBLISHER_UTC_OFFSET = None
+    # Set by a collector that widened the window after missed runs: the lookback
+    # the listing must prove even if the rest exceeds the page cap. None: all.
+    required_lookback = None
 
     def __init__(self, source, session=None, sleeper=time.sleep):
         super().__init__(source)
@@ -274,7 +277,14 @@ class ListingShadowAdapter(SourceAdapter):
                     break
                 request = page.next_request
             else:
-                raise Refused(st.LISTING_FAILURE, "window exceeds listing-page cap")
+                # A window widened after missed runs may not fit. What was walked
+                # still counts if it covers the desk's ordinary window; it then
+                # starts after the last, possibly incomplete, day.
+                walked = date.fromisoformat(dates[-1]) + timedelta(days=1) if dates else None
+                if (walked is None or self.required_lookback is None or
+                        walked > window.target_date - timedelta(days=self.required_lookback)):
+                    raise Refused(st.LISTING_FAILURE, "window exceeds listing-page cap")
+                start = walked
             end = last = window.target_date.isoformat()
             if self.PUBLISHER_UTC_OFFSET is not None:
                 last = max(end, self.publisher_today().isoformat())
