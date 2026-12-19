@@ -771,7 +771,8 @@ class TheLiveCorpusAgrees(unittest.TestCase):
                 if (isinstance(node, ast.ClassDef) and node.name == type(self).__name__)
                 or (isinstance(node, ast.FunctionDef) and any(
                     getattr(n, "attr", None) == "DEFAULT_DB" for n in ast.walk(node)))]
-        self.assertGreater(len(live), 2)
+        # No number here: this method is judged too.
+        self.assertIn("test_the_live_corpus_never_gets_more_lenient", {n.name for n in live})
         tree = ast.Module(body=live, type_ignores=[])
         # Calendar components (date(2026, 9, 20)) are fixed dates, not
         # counts; a source total reaching 9 must not fail Daily (2026-12-06).
