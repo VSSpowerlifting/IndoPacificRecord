@@ -239,6 +239,19 @@ class CarryOver(unittest.TestCase):
         self.assertEqual(self.left(entry), {156789001: st.OVERSIZED_RESPONSE})
         self.assertEqual(list(self.stored()), [156789002])
 
+    def test_the_schedule_is_untouched_by_an_edit_and_a_manual_day_still_fails(self):
+        portal = Portal({"2026-11-18": [156789001, 156789002]})
+        self.collect("2026-11-18", portal, cap=1)
+        edited = unittest.mock.patch(__name__ + ".document", lambda news_id, make=document: make(
+            news_id + 5 if news_id == 156789001 else news_id))
+        with edited:
+            manual = self.collect("2026-11-18", portal, carry_over=False)
+            self.assertEqual((manual["health"], manual["inserted"]), ("fail", 0))
+            self.assertIn("human disposition required", manual["error_detail"])
+            entry = self.collect("2026-11-19", portal)
+        self.assertEqual((entry["result"], entry["health"], portal.fetched), ("ok", "ok", [156789002]))
+        self.assertEqual(sorted(self.stored()), [156789001, 156789002])
+
     def busy(self, fault):
         """156789001 fails with ``fault`` on every run; each later day brings one good release."""
         days = {"2026-11-18": [156789001, 156789002]}

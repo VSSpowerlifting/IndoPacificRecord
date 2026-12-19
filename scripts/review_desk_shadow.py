@@ -114,6 +114,9 @@ def review(state, desk, out, as_of, commit=None, tree=None):
         for item in ledger.get("changed_original_items") or ():
             findings.append("Publisher changed a stored release; stored version kept: "
                             + item["source_identity"] + " in attempt: " + ledger["run_id"])
+        for item in ledger.get("nonblocking_failures") or ():
+            findings.append("Stored or earlier release could not be read: " + item["url"]
+                            + " in attempt: " + ledger["run_id"])
         for request in ledger["requests"]:
             digest = request["capture_sha256"]
             if before.get("state/captures/" + digest + ".bin") != digest:

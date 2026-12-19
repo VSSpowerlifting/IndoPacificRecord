@@ -520,7 +520,8 @@ Manual source recovery does not rewrite historical scheduled failures.
 2. `ok_no_publications` requires robots and a complete filtered listing.
    `ok_all_duplicates` can also be healthy. Neither should manufacture a signed
    packet or dispatch a publication. Failed/partial retrieval remains failed,
-   with one named MND exception: see "MND attachment size hold" below.
+   with named MND exceptions: see "MND edited, unreadable and late releases"
+   and "MND attachment size hold" below.
 3. The MND repair permits one additional transient request TOTAL across
    listing/article/HWPX per collection, after the existing crawl delay. Its
    separate single robots-timeout retry remains. Denials/challenges, redirects,
@@ -635,6 +636,36 @@ mandatory: without both pages nothing publishes.
 The private archive is verified once at the start of a run and again before any
 write. Earlier code rebuilt that stage three times for every published release.
 
+### MND edited, unreadable and late releases
+
+Until 19 December 2026 one edited stored release failed the whole MND batch on
+every run while it stayed in the six-day window, and a release that left the
+window unstored was never requested again. The rules now match Indonesia and
+JCG, in `scripts/shadow_collect_desk.py`:
+
+- **An edit costs only itself.** The stored record does not change. Both
+  captures are kept, the ledger names the release under
+  `changed_original_items`, and the rest of the batch is stored.
+- **A stored release that cannot be read again** is named under
+  `nonblocking_failures` and costs only itself. The run's result does not show
+  it. If no listed release can be read, the run fails.
+- **Every listed release that custody lacks is named** under
+  `outstanding_releases`. After it leaves the window, ordinary runs request it
+  again: daily until it has failed three times, then once a week. Its failure
+  costs only itself. These requests come after the window's own and share the
+  same `--cap`. The attachment rules and the size cap are unchanged.
+- **After missed runs** the listing window widens, to 30 days at most. The
+  first run under this rule looks back 30 days once, because older ledgers do
+  not name what they left behind. For anything older, use one explicit-date run.
+- **A refusal (HTTP 401/403, a challenge or robots) still fails the run**, ends
+  its requests and stores nothing, whichever release it meets.
+- A release of the current window that custody lacks and that cannot be read
+  still fails the batch, except for the holds below. Health is only `ok` or
+  `fail`, because the private commit step accepts no other.
+
+DAPA keeps its own rule. Its schedule never requests a stored release, so an
+edit cannot stop it, but it does not notice the edit either.
+
 ### MND attachment size hold
 
 One refusal does not fail the whole MND batch. When the collector's own
@@ -662,10 +693,10 @@ Scope:
   captured and agreed with the listing. An oversized robots file, listing or
   release page, an oversized error or non-document body, and every other
   failure still fail the whole batch.
-- A hold never rescues a batch. If any release in the run fails for another
-  reason, the run fails and nothing is written, as before.
-- A release already in custody is never held. Failing to re-verify a stored
-  record stays a batch failure.
+- A hold never rescues a batch. If any other release of the window that custody
+  lacks fails for another reason, the run fails and nothing is written.
+- A release already in custody is never held. Failing to read it again is
+  recorded under `nonblocking_failures`.
 
 What a hold records and does not do:
 
@@ -676,10 +707,10 @@ What a hold records and does not do:
   row. The ledger lists the release under `attachment_holds` and
   `attachment_hold_items`, with the captured release-page hash and the refused
   response's HTTP status, content type and declared length.
-- A hold is neither `retrieved` nor a failure. On a run with no failures,
-  `selected == retrieved + attachment_holds`.
-- For this desk `health: ok` means "no failures". It no longer means every
-  listed release is in custody; read `attachment_holds`.
+- A hold is neither `retrieved` nor a failure. On a run with no failures of
+  either kind, `selected == retrieved + attachment_holds`.
+- For this desk `health: ok` means "nothing failed the batch". It does not mean
+  every listed release is in custody; read `outstanding_releases`.
 - A run with holds is `ok` only when it stored at least one new release. With
   nothing new to store it ends failed with `oversized_response`, and the
   database and clock stay byte-identical. It is never `ok_all_duplicates`.
@@ -728,11 +759,13 @@ Monitoring and recovery:
   private run itself is green on a held `ok` run, so the watchdog is the alarm.
 - Until a held release ages out of the six-day listing window, every run
   requests it again: the release page, then up to the cap of its attachment,
-  which is discarded. While it is outstanding and nothing new is published,
-  the scheduled run fails each day.
-- The cap is unchanged, so a held release stays out of custody. Collecting it
-  needs a separate decision on the cap, then the existing explicit-date
-  recovery within publication date plus six days. A larger cap can also meet
+  which is discarded. While it is in the window and nothing new is published,
+  the scheduled run fails each day. After that it follows the rule for late
+  releases above and no longer counts as a hold of the run, so the slot
+  watchdog stops reporting it. The private ledger and the reviewer still name it.
+- The cap is unchanged, so a held release stays out of custody unless the
+  publisher replaces the file with a smaller one. Otherwise collecting it needs
+  a separate decision on the cap. A larger cap can also meet
   the 10 MB expanded-archive limit in `hwpx_text`, an extraction failure this
   hold does not cover.
 - The Philippines runner records `partial` and exits non-zero for the same

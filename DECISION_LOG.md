@@ -1,5 +1,19 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-19 — Engineering: one edited Korea ministry release costs only itself
+
+- An edit to a stored Korea ministry release no longer discards the batch. The
+  stored version stays, the changed capture is held and named in the ledger.
+- A release that leaves the six-day window unstored is named and requested
+  again: daily until three failures, then weekly. After missed runs the listing
+  looks back 30 days at most. Every release request stays within the existing
+  limit for one run.
+- A refusal by the publisher still fails the run and stores nothing. The size
+  limit and the rule that picks the original attachment did not change.
+- DAPA did not change: its schedule never requests a stored release again.
+- Details: `docs/engineering/KOREA_DESK_OPERATION.md`. Pinned by
+  `tests/test_korea_mnd_edited_release.py`.
+
 ## 2026-12-19 — Engineering: pages state what the record data shows about itself
 
 - A stored run result for a source with its own collector is worded as what
