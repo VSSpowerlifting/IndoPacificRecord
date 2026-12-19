@@ -125,6 +125,8 @@ def review(state, desk, out, as_of, commit=None, tree=None):
         raise ValueError("no ledgers on or before as-of date")
     for url in ledgers[-1].get("outstanding_releases") or ():
         findings.append("Listed release not in custody: " + url)
+    if ledgers[-1].get("unlisted_days"):
+        findings.append("Days whose listing was never read: " + ", ".join(ledgers[-1]["unlisted_days"]))
     # Historical content backfills are NOT successful new collection dates.
     # Reject malformed backfill markers above; even a healthy backfill must not
     # repair a missing logical-day ledger or advance the Day-7/14/30 clock.

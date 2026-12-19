@@ -84,7 +84,9 @@ CHANGED_ORIGINAL_HOLD_DESKS = frozenset(("indonesia", "japan_jcg", "korea"))
 # all or nothing for the window, because its private workflow commits rows only
 # from a run whose health is "ok". Two kinds of release cannot fail that batch:
 # one that has left the window (late_releases) and one already stored. Their
-# failures are listed under ``nonblocking_failures``. A refusal always fails it.
+# failures are listed under ``nonblocking_failures``. A refusal always fails it,
+# so one refused late release holds back every late release for RETRY_DAYS, and
+# late releases are then asked for one a run while a refused one is still owed.
 CATCH_UP_LOOKBACK = {"indonesia": 13, "japan_jcg": 30, "korea": 30}
 RELEASE_BY_RELEASE_DESKS = frozenset(("indonesia", "japan_jcg"))
 RELEASE_TRIES = 3
@@ -376,6 +378,8 @@ class ReleaseHistory:
         self.failed = Counter()  # failures, by URL
         self.late = Counter()    # those after the release had left the window
         self.last_late = {}      # logical day of the latest of those
+        self.refused = set()     # every release the publisher has refused, by URL
+        self.late_refusal = None  # logical day a Korea MND late release was last refused
         self.listed = set()      # every day inside a window whose listing was read
         self.first = None        # start of the first such window
         self.unproven = False    # a listing was read, but its ledger proves no day
@@ -392,12 +396,18 @@ class ReleaseHistory:
             for failure in (past.get("failures") or []) + aside + (past.get("attachment_hold_items") or []):
                 url = failure["url"]
                 self.failed[url] += 1
+                if failure.get("status") in ACCESS_STATUSES:
+                    self.refused.add(url)
+                if failure.get("late"):
+                    self.late_refusal = max(day, self.late_refusal or day)
                 if url in left and (failure in aside or left[url]["date"] < past["window_start"]):
                     self.late[url] += 1
                     self.last_late[url] = max(day, self.last_late.get(url, day))
 
     def due(self, url, target):
         """Should a release outside the window be asked for on this logical day?"""
+        if self.late_refusal and (target - date.fromisoformat(self.late_refusal)).days < RETRY_DAYS:
+            return False
         return retry_due(self.late[url], self.last_late.get(url), target)
 
     def lookback(self, target, lookback, limit):
@@ -533,17 +543,22 @@ def attempt(step, item):
 
 
 def late_releases(adapter, history, stored, references, window_start, target, room):
-    """Korea MND: releases owed from before the ordinary window, at most ``room``.
+    """Korea MND: releases owed from outside the ordinary window, at most ``room``.
 
     Those an earlier ledger named, and those a widened listing found. One that
-    never failed comes first, then the oldest.
+    never failed since its window comes first, then the one that failed longest
+    ago, so that none can hold back the others. While a refused release is
+    owed, a run asks for one only: a refusal drops whatever the run has read.
     """
     history.owed.update({url: item for url, item in adapter.listed.items()
                          if item["date"] < window_start and url not in stored})
     selected = {ref.url for ref in references}
     late = [adapter.readmit(url, adapter.listed.get(url, item)) for url, item in history.owed.items()
             if url not in stored and url not in selected and history.due(url, target)]
-    return sorted(late, key=lambda ref: (history.failed[ref.url], ref.hint_published_date, ref.url))[:room]
+    if history.refused & (set(history.owed) - stored):
+        room = min(room, 1)
+    return sorted(late, key=lambda ref: (history.last_late.get(ref.url, ""), history.failed[ref.url],
+                                         ref.hint_published_date, ref.url))[:room]
 
 
 def collect_releases(adapter, db_path, references, history, target, cap, entry):
@@ -897,9 +912,11 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
                 for ref in list(references) + late:
                     capture = attempt(adapter.fetch, ref) if ref.url in aside else adapter.fetch(ref)
                     if capture.status != st.OK and ref.url in aside and capture.status not in ACCESS_STATUSES:
-                        entry["nonblocking_failures"].append({"url": ref.url, "stage": "fetch",
-                                                              "status": capture.status,
-                                                              "detail": capture.error_detail})
+                        # With the facts a hold would record (declared size, labels).
+                        facts = attachment_hold(desk, adapter, db_path, ref, capture, run_id) or {}
+                        entry["nonblocking_failures"].append(dict(
+                            facts, url=ref.url, stage="fetch", status=capture.status,
+                            detail=capture.error_detail))
                         continue
                     if capture.status != st.OK:
                         hold_item = attachment_hold(desk, adapter, db_path, ref, capture, run_id)
@@ -916,6 +933,8 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
                         entry["failures"].append({"url": ref.url, "stage": "fetch",
                                                   "status": capture.status, "detail": capture.error_detail})
                         if key == "access_failures":
+                            if ref in late:
+                                entry["failures"][-1]["late"] = True
                             break  # the institution refused this client; stop the run
                         continue
                     entry["retrieved"] += 1

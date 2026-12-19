@@ -652,13 +652,18 @@ JCG, in `scripts/shadow_collect_desk.py`:
 - **Every listed release that custody lacks is named** under
   `outstanding_releases`. After it leaves the window, ordinary runs request it
   again: daily until it has failed three times, then once a week. Its failure
-  costs only itself. These requests come after the window's own and share the
-  same `--cap`. The attachment rules and the size cap are unchanged.
+  costs only itself, unless the publisher refuses it. These requests come after
+  the window's own and share the same `--cap`. A manual run for a past day also
+  makes them. The attachment rules and the size cap are unchanged.
 - **After missed runs** the listing window widens, to 30 days at most. The
   first run under this rule looks back 30 days once, because older ledgers do
   not name what they left behind. For anything older, use one explicit-date run.
 - **A refusal (HTTP 401/403, a challenge or robots) still fails the run**, ends
-  its requests and stores nothing, whichever release it meets.
+  its requests and stores nothing, whichever release it meets. If it met a late
+  release, no late release is requested for seven days. While a refused release
+  is still owed, each run requests at most one late release. So late releases
+  can fail one run a week at most, however many of them are refused, and the
+  window's releases from that run are collected by the next one.
 - A release of the current window that custody lacks and that cannot be read
   still fails the batch, except for the holds below. Health is only `ok` or
   `fail`, because the private commit step accepts no other.

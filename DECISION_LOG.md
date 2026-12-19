@@ -8,8 +8,10 @@
   again: daily until three failures, then weekly. After missed runs the listing
   looks back 30 days at most. Every release request stays within the existing
   limit for one run.
-- A refusal by the publisher still fails the run and stores nothing. The size
-  limit and the rule that picks the original attachment did not change.
+- A refusal by the publisher still fails the run and stores nothing. If it
+  refuses a late release, late releases wait seven days. Then they go one a run
+  while a refused one is still owed. The size limit and the rule that picks the
+  original attachment did not change.
 - DAPA did not change: its schedule never requests a stored release again.
 - Details: `docs/engineering/KOREA_DESK_OPERATION.md`. Pinned by
   `tests/test_korea_mnd_edited_release.py`.

@@ -321,7 +321,89 @@ class EditedRelease(unittest.TestCase):
                 self.assertEqual(self.left(entry)[20], "not_stored")
                 portal.faults.clear()
                 self.go(portal, after(self.DAY, 8))
+                # A refused late release waits a week; nothing else does.
+                self.assertEqual(set(portal.releases) - set(self.rows()), {news_id} - {3})
+                self.go(portal, after(self.DAY, 14))
                 self.assertEqual(set(self.rows()), set(portal.releases))
+
+    def test_refused_late_releases_cost_one_run_a_week_in_all(self):
+        portal = Portal({n: self.DAY for n in range(1, 6)})
+        portal.faults.update({n: "oversized" for n in range(1, 6)})
+        for step in range(7):
+            portal.releases[100 + step] = after(self.DAY, step)
+            self.go(portal, after(self.DAY, step))
+        portal.faults = {3: 403, 4: 403, 5: 403}  # 1 and 2 can be read now
+        failed, refused, stored_on = [], [], {}
+        for step in range(7, 31):
+            portal.releases[100 + step] = after(self.DAY, step)
+            entry = self.go(portal, after(self.DAY, step))
+            failed += [step] if entry["health"] == "fail" else []
+            refused += [n for n in portal.fetched if n in portal.faults]
+            stored_on.update({n: step for n in self.rows() if n not in stored_on})
+        # 1 and 2 were read on day 7 too, but the refusal of 3 dropped them. From
+        # then on a run asks for one late release, and for none in the week after a refusal.
+        self.assertEqual((failed, refused), ([7, 16, 23, 30], [3, 4, 5, 3]))
+        self.assertEqual((stored_on[1], stored_on[2]), (14, 15))
+        # A release of the window waits one day at most.
+        self.assertLessEqual(max(stored_on[100 + step] - step for step in range(7, 30)), 1)
+        self.assertEqual(self.left(entry), {3: st.AUTH_FAILURE, 4: "not_requested", 5: "not_requested",
+                                            130: "not_stored"})
+        portal.faults.clear()
+        for step in range(31, 40):
+            self.go(portal, after(self.DAY, step))
+        self.assertEqual(set(self.rows()), set(portal.releases))
+
+    def test_a_late_release_refused_in_a_widened_run_also_waits(self):
+        portal = Portal({1: self.DAY})
+        self.go(portal, self.DAY)
+        portal.releases.update({2: after(self.DAY, 1), 3: after(self.DAY, 12)})
+        portal.faults[2] = 403
+        self.assertEqual(self.go(portal, after(self.DAY, 12))["health"], "fail")
+        self.assertEqual(self.asked_on(portal, 2, after(self.DAY, 13), 6), [])
+        self.assertIn(3, self.rows())
+
+    def test_late_releases_take_turns(self):
+        portal = Portal({1: self.DAY})
+        portal.faults.update({1: "oversized", 2: "oversized"})
+        for step in range(7):
+            if step == 6:
+                portal.releases[2] = self.DAY  # listed on its last day, so it failed once only
+            self.go(portal, after(self.DAY, step))
+        got = []
+        for step in range(7, 12):
+            entry = self.go(portal, after(self.DAY, step), cap=1)
+            got += portal.fetched
+        self.assertEqual(got, [2, 1, 2, 1, 2])
+        self.assertEqual([item["failures"] for item in entry["outstanding_releases"].values()], [9, 4])
+
+    def test_a_widened_run_counts_as_a_late_try(self):
+        portal = Portal({1: self.DAY})
+        self.go(portal, self.DAY)
+        portal.releases[2] = after(self.DAY, 1)
+        portal.faults[2] = "disagrees"
+        self.assertEqual(self.asked_on(portal, 2, after(self.DAY, 12), 10),
+                         [after(self.DAY, n) for n in (12, 13, 14, 21)])
+
+    def test_a_crash_costs_only_its_release(self):
+        for step in ("fetch", "extract"):
+            with self.subTest(step), tempfile.TemporaryDirectory() as folder:
+                self.state = Path(folder).resolve() / "state"
+                portal = Portal({1: self.DAY, 2: after(self.DAY, 6)})
+                portal.faults[1] = "oversized"
+                self.go(portal, after(self.DAY, 6))
+                portal.faults.clear()
+                portal.releases[3] = after(self.DAY, 7)
+                real = getattr(KoreaPolicyAdapter, step)
+
+                def crash(adapter, item):  # 1 is late, 2 is stored
+                    if getattr(item, "reference", item).url in (release_url(1), release_url(2)):
+                        raise RuntimeError("parser fault")
+                    return real(adapter, item)
+
+                with mock.patch.object(KoreaPolicyAdapter, step, crash):
+                    entry = self.go(portal, after(self.DAY, 7))
+                self.assertEqual((entry["health"], entry["inserted"], self.failed(entry)),
+                                 ("ok", 1, {1: st.EXTRACTION_FAILURE, 2: st.EXTRACTION_FAILURE}))
 
     def test_a_refused_listing_asks_for_nothing(self):
         portal = Portal({1: self.DAY})
@@ -379,6 +461,8 @@ class EditedRelease(unittest.TestCase):
                          (st.OK_NO_PUBLICATIONS, "ok", [1]))
         # Not a hold of this window: the slot watchdog must not count it as one.
         self.assertEqual((entry["attachment_holds"], self.failed(entry)), (0, {1: st.EXTRACTION_FAILURE}))
+        # The ledger still shows which files the page offers.
+        self.assertEqual(entry["nonblocking_failures"][0]["observed_download_labels"], ["photo.jpg"])
 
     def test_without_an_edit_the_run_is_as_before(self):
         portal = Portal({1: self.DAY, 2: self.DAY})
@@ -429,6 +513,11 @@ class EditedRelease(unittest.TestCase):
                       "in attempt: r2", findings)
         self.assertIn("Stored or earlier release could not be read: %s in attempt: r2"
                       % release_url(2), findings)
+        self.go(portal, after(self.DAY, 45))  # 30 days back is the limit
+        findings = reviewer.review(self.state, "korea", self.state.parent / "later",
+                                   date.fromisoformat(after(self.DAY, 45)))["findings"]
+        self.assertIn("Days whose listing was never read: "
+                      + ", ".join(after(self.DAY, n) for n in range(2, 15)), findings)
 
 
 if __name__ == "__main__":
