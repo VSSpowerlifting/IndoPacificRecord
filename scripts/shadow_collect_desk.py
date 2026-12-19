@@ -20,7 +20,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from core.collection import status as st
-from core.collection.contract import CollectionWindow
+from core.collection.contract import CollectionWindow, DiscoveryResult, ExtractionResult
 from core.manifests import load_manifest
 from core.shadow_schedule import resolve_target_date, ScheduleError, SOURCE_EXPLICIT, SOURCE_SCHEDULE
 from scraper.sources.desk_shadow_http import DOCUMENT_TYPES, USER_AGENT
@@ -350,6 +350,11 @@ def days(first, last):
             for n in range((date.fromisoformat(last) - start).days + 1)]
 
 
+def retry_due(failures, last, target):
+    """RELEASE_TRIES failures in a row, then once every RETRY_DAYS."""
+    return failures < RELEASE_TRIES or (target - date.fromisoformat(last)).days >= RETRY_DAYS
+
+
 class ReleaseHistory:
     """What the preserved ledgers say about releases custody lacks.
 
@@ -378,8 +383,7 @@ class ReleaseHistory:
 
     def due(self, url, target):
         """Should a release outside the window be asked for on this logical day?"""
-        return (self.late[url] < RELEASE_TRIES or
-                (target - date.fromisoformat(self.last_late[url])).days >= RETRY_DAYS)
+        return retry_due(self.late[url], self.last_late.get(url), target)
 
     def lookback(self, target, lookback, limit):
         """Widen the window as far as the first missed run's would have reached.
@@ -404,11 +408,14 @@ class ReleaseHistory:
 def list_unfinished_days(adapter, state_dir, db_path, target, cap, entry, history):
     """List the scheduled day and earlier unfinished days before fetching anything.
 
-    A day is unfinished while no run has listed it, or while it has a release
-    that custody lacks and that is due (ReleaseHistory.due). Days start at the first
-    preserved ledger. The ones listed least often come first, then the oldest,
-    so one stubborn day cannot hold back the others. At most CARRY_OVER_DAYS are
-    listed, and no more once there are ``cap`` releases to fetch.
+    A day is unfinished while no run has listed it after it ended, or while it
+    has a release that custody lacks and that is due (ReleaseHistory.due). Days
+    start at the first preserved ledger. The ones listed least often come first,
+    then the oldest, so one stubborn day cannot hold back the others. At most
+    CARRY_OVER_DAYS are listed, and no more once there are ``cap`` releases to
+    fetch. An earlier day whose listing is refused follows the same rule as a
+    release that fails: daily, then weekly. Days still waiting to be listed are
+    named in the ledger (``unlisted_days``).
 
     Returns (discovery, releases of the target day, history of the listed days).
     Every listed release custody lacks is added to ``history``, so that the
@@ -423,25 +430,36 @@ def list_unfinished_days(adapter, state_dir, db_path, target, cap, entry, histor
         return [item["date"] for url, item in owed.items()
                 if url not in held and history.due(url, target)]
 
-    first, listed, finished = target.isoformat(), Counter(), set()
+    first, listed, read, refused = target.isoformat(), Counter(), set(), {}
     for past in ledgers(state_dir):
         day = past["target_date"]
         first = min(first, day)
         # A run without ``days`` answers for its own whole day or for nothing.
         for item in past.get("days") or [{"date": day, "listing_status":
                                           st.OK if past["health"] == "ok" else st.LISTING_FAILURE}]:
-            listed[item["date"]] += 1
-            if st.is_success(item["listing_status"]):
-                finished.add(item["date"])
-    finished.difference_update(wanted())
-    unfinished = sorted((day for day in days(first, target.isoformat())[:-1] if day not in finished),
+            when = item["date"]
+            listed[when] += 1
+            # A listing read before the day ended in Korea (15:00 UTC) says
+            # nothing about what was posted afterwards.
+            if st.is_success(item["listing_status"]) and past.get("started_utc", "") >= when + "T15:00":
+                read.add(when)
+            elif when != day and item["listing_status"] in ACCESS_STATUSES:
+                refused.setdefault(when, []).append(day)
+    earlier = days(first, target.isoformat())[:-1]
+    pending = set(wanted())
+    unfinished = sorted((day for day in earlier if (day not in read or day in pending) and
+                         retry_due(len(refused.get(day, ())), max(refused.get(day, [None])), target)),
                         key=lambda day: (listed[day], day))
     entry["days"] = []
     evidence, seen, rules, own, outcome, proven = [], {}, None, [], None, set()
     for day in [target.isoformat()] + unfinished[:CARRY_OVER_DAYS]:
         if sum(when in proven for when in wanted()) >= cap:
             break
-        discovery = adapter.discover(CollectionWindow(date.fromisoformat(day), 0))
+        try:
+            discovery = adapter.discover(CollectionWindow(date.fromisoformat(day), 0))
+        except Exception as error:  # a page that crashes the parser fails its own day only
+            discovery = DiscoveryResult(adapter.slug, st.LISTING_FAILURE,
+                                        error_detail=type(error).__name__ + ": " + str(error))
         # discover() starts its evidence and listing again on every call.
         evidence += adapter.evidence
         entry["days"].append({"date": day, "listing_status": discovery.status,
@@ -458,6 +476,8 @@ def list_unfinished_days(adapter, state_dir, db_path, target, cap, entry, histor
                 own = [ref for ref in discovery.references if ref.url not in held]
         elif outcome is discovery:
             break
+    tried = {item["date"] for item in entry["days"]}
+    entry["unlisted_days"] = [day for day in earlier if day not in read and day not in tried]
     adapter.evidence, adapter.listed = evidence, seen
     adapter.references = {ref.url: seen[ref.url] for ref in own}
     if rules and adapter.rules is None:  # a later robots timeout leaves none behind
@@ -465,6 +485,19 @@ def list_unfinished_days(adapter, state_dir, db_path, target, cap, entry, histor
     askable = copy.copy(history)
     askable.owed = {url: item for url, item in owed.items() if item["date"] in proven}
     return outcome, own, askable
+
+
+def attempt(step, item):
+    """Fetch or extract one release. A crash is that release's own failure.
+
+    Left to end the run it would be counted nowhere, so the same release would
+    be tried first, and would end the run, every day.
+    """
+    try:
+        return step(item)
+    except Exception as error:
+        return ExtractionResult("", st.EXTRACTION_FAILURE,
+                                error_detail=type(error).__name__ + ": " + str(error))
 
 
 def collect_releases(adapter, db_path, references, history, target, cap, entry):
@@ -490,10 +523,10 @@ def collect_releases(adapter, db_path, references, history, target, cap, entry):
     documents = []
     for ref in asked:
         entry["selected"] += 1
-        result, stage = adapter.fetch(ref), "fetch"
+        result, stage = attempt(adapter.fetch, ref), "fetch"
         if result.status == st.OK:
             entry["retrieved"] += 1
-            result, stage = adapter.extract(result), "extract"
+            result, stage = attempt(adapter.extract, result), "extract"
             if result.status == st.OK and len(result.documents) == 1:
                 documents.extend(result.documents)
                 continue
@@ -611,7 +644,10 @@ def warnings(entry):
                                ", no longer listed" if item["listed"] is False else "")
                 for url, item in outstanding.items()))
     unlisted = entry.get("unlisted_days")
-    if unlisted:
+    if unlisted and "days" in entry:
+        lines.append("%d earlier day(s) not listed yet, first %s, last %s; later runs list them"
+                     % (len(unlisted), unlisted[0], unlisted[-1]))
+    elif unlisted:
         lines.append("%d day(s) whose listing was never read, first %s, last %s; "
                      "run the collector by hand for them" % (len(unlisted), unlisted[0], unlisted[-1]))
     return ["::warning::" + entry["desk"] + ": " + line for line in lines]

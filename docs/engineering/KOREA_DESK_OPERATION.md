@@ -558,7 +558,8 @@ JCG (`collect_releases` in `scripts/shadow_collect_desk.py`). Its window is one
 day, so `list_unfinished_days` first lists earlier days again, from the
 preserved ledgers:
 
-- A day is unfinished while no run has listed it, or while it has a release
+- A day is unfinished while no run has listed it after it ended in Korea
+  (15:00 UTC), or while it has a release
   that is not stored and is due to be asked for. The first preserved ledger is the
   earliest day considered.
 - A run lists its own day, then at most seven unfinished days, and stops
@@ -571,7 +572,12 @@ preserved ledgers:
   failed, or that was refused and stored nothing, is red.
 - A refusal (401, 403, a challenge or robots) of one release ends the fetching
   for that run and keeps what was already read. A refused listing or robots
-  file still stops the run before any release is fetched.
+  file still stops the run before any release is fetched. An earlier day whose
+  listing keeps being refused is tried on three more runs, then once a week.
+- A listing page or document that crashes the parser counts as a failure of that
+  day or release alone, for Indonesia and JCG documents too.
+- Days still waiting to be listed are named under `unlisted_days` and in a
+  warning.
 
 A release that keeps failing follows the same rule as Indonesia and JCG
 (`ReleaseHistory`, counted from all preserved ledgers): it is asked for on its
@@ -583,12 +589,17 @@ manual `collect_one_day` can still take it sooner.
 
 Stored releases whose link never reached public main are signed again by the
 schedule (`export-unpublished` in `scripts/korea_dapa_signed_metadata_bridge.py`),
-one earlier attempt a run, from that attempt's exact commit and with every check
+on a run that has nothing new of its own to deliver, one earlier attempt a run, from that attempt's exact commit and with every check
 of a manual retry. It needs no new access: the job already reads public main.
 One that cannot be signed is named in a warning. A red collection skips this
 step, and the next green run takes it up. Deleting a public DAPA row therefore
 does not withdraw it: the schedule would sign it again. A withdrawal needs a
 refusal in the public admission code.
+
+Two limits remain. A release the publisher adds to a day, or moves to it, after
+that day was listed is not seen, unless an earlier run had already named it; a
+named one that has moved to a finished day keeps failing once a week. The bridge
+refuses a ledger over 128,000 bytes, about 400 outstanding releases.
 
 The signed packet may cover several days, each of which the run must have
 listed. The limit of five, the private signature, the identity and hash checks

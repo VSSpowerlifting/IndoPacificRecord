@@ -55,6 +55,17 @@ def corrupt_document():
     return bytes(data)
 
 
+def crashing_document():
+    """Compressed data whose decoder raises OSError, not ValueError."""
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w", zipfile.ZIP_BZIP2) as archive:
+        archive.writestr("Contents/section0.xml", "<root/>" * 50)
+    data = bytearray(stream.getvalue())
+    start = 30 + len("Contents/section0.xml")
+    data[start:start + 6] = b"\xff" * 6
+    return bytes(data)
+
+
 def listing(day, ids):
     rows = "".join(
         '<a href="/briefing/pressReleaseView.do?newsId=%d&pageIndex=1"><span class="source">'
@@ -119,6 +130,8 @@ class Portal:
                 payload = b"x" * 2_000_001
             if self.faults.get(news_id) == "corrupt":
                 payload = corrupt_document()
+            if self.faults.get(news_id) == "crashes":
+                payload = crashing_document()
             return Response(url, payload, "application/zip")
         self.fetched.append(news_id)
         self.fail(news_id)
@@ -144,7 +157,7 @@ class CarryOver(unittest.TestCase):
         self.state = self.root / "state"
         self.runs = 0
 
-    def collect(self, day, portal, **kw):
+    def collect(self, day, portal, started="T22:40:00+00:00", **kw):
         self.runs += 1
         self.run_id = "%d-1" % (40000000000 + self.runs)
         options = dict(lookback=0, cap=5, target_source=SOURCE_SCHEDULE,
@@ -153,8 +166,13 @@ class CarryOver(unittest.TestCase):
         portal.listed, portal.fetched = [], []
         adapter = KoreaDapaPolicyAdapter(load_manifest(MANIFEST).sources[0],
                                          session=portal, sleeper=lambda _: None)
-        return runner.run("korea_dapa", self.state, date.fromisoformat(day),
-                          run_id=self.run_id, adapter=adapter, **options)
+        entry = runner.run("korea_dapa", self.state, date.fromisoformat(day),
+                           run_id=self.run_id, adapter=adapter, **options)
+        # The run's own clock is the real one; give it its slot's.
+        entry["started_utc"] = day + started
+        path, = (self.state / "ledger").glob("*-" + self.run_id + ".json")
+        path.write_text(json.dumps(entry), encoding="utf-8")
+        return entry
 
     def stored(self):
         if not (self.state / "shadow.db").exists():
@@ -229,7 +247,7 @@ class CarryOver(unittest.TestCase):
 
     def test_a_failing_release_is_asked_for_daily_then_weekly_and_never_given_up(self):
         days = ["2026-11-%02d" % d for d in range(18, 31)]
-        for fault in ("oversized", "disagrees", "corrupt", 403, 404, 503, "timeout"):
+        for fault in ("oversized", "disagrees", "corrupt", "crashes", 403, 404, 503, "timeout"):
             with self.subTest(fault=fault):
                 self.setUp()
                 portal = self.busy(fault)
@@ -365,6 +383,74 @@ class CarryOver(unittest.TestCase):
         portal.request = ordinary
         self.assertEqual(self.collect("2026-11-30", portal)["inserted"], 1)
 
+    def test_a_listing_that_crashes_the_parser_fails_only_its_own_day(self):
+        portal = Portal({"2026-11-28": [156791001], "2026-11-29": [156791002],
+                         "2026-11-30": [156791003]})
+        parse = KoreaDapaPolicyAdapter.parse_listing
+
+        def crash(adapter, text, request, number):
+            if request[1]["startDate"] == "2026-11-28":
+                raise RecursionError("PRIVATE-DETAIL")
+            return parse(adapter, text, request, number)
+        with unittest.mock.patch.object(KoreaDapaPolicyAdapter, "parse_listing", crash):
+            first = self.collect("2026-11-28", portal)
+            self.assertEqual((first["result"], first["health"]), (st.LISTING_FAILURE, "fail"))
+            for day, stored in (("2026-11-29", 1), ("2026-11-30", 2)):
+                entry = self.collect(day, portal)
+                self.assertEqual((entry["result"], len(self.stored())), ("ok", stored))
+            warnings = "".join(runner.warnings(entry))
+            self.assertIn("earlier day could not be listed: 2026-11-28 (listing_failure)", warnings)
+            self.assertNotIn("PRIVATE", warnings)
+        self.assertEqual(self.collect("2026-12-01", portal)["inserted"], 1)
+
+    def test_an_earlier_day_that_is_always_refused_is_tried_daily_then_weekly(self):
+        days = {"2026-11-01": [156789500]}
+        days.update({"2026-11-%02d" % d: [156789000 + d] for d in range(2, 26)})
+        portal = Portal(days, {"2026-11-01": 403})
+        refused = []
+        for day in days:
+            entry = self.collect(day, portal)
+            if entry["health"] == "fail":
+                refused.append(day)
+            elif day > "2026-11-05":
+                self.assertEqual(entry["unlisted_days"], ["2026-11-01"])
+        # Its own day, three more, then once a week.
+        self.assertEqual(refused, ["2026-11-%02d" % d for d in (1, 2, 3, 4, 11, 18, 25)])
+        self.assertEqual(len(self.stored()), 23)  # all but the 25th's, refused before any fetch
+        portal.faults.clear()
+        for day in ["2026-11-%d" % d for d in range(26, 31)] + ["2026-12-01", "2026-12-02"]:
+            entry = self.collect(day, portal)
+        self.assertEqual((len(self.stored()), entry["unlisted_days"]), (25, []))
+
+    def test_a_listing_read_before_the_day_ended_does_not_finish_it(self):
+        manual = dict(carry_over=False, target_source=SOURCE_EXPLICIT,
+                      dapa_recurring_access_authorized=False, dapa_original_access_authorized=True)
+        for started, stored in (("T14:59:59+00:00", 3), ("T15:00:00+00:00", 1)):
+            with self.subTest(started=started):
+                self.setUp()
+                portal = Portal({"2026-11-28": [156791001]})
+                self.collect("2026-11-28", portal, started=started, **manual)
+                portal.days["2026-11-28"] = [156791001, 156791002, 156791003]
+                self.collect("2026-11-29", portal)  # the 28th's own scheduled run was missed
+                self.assertEqual(len(self.stored()), stored)
+
+    def test_days_still_waiting_to_be_listed_are_named(self):
+        portal = Portal({})
+        self.collect("2026-11-01", portal)
+        entry = self.collect("2026-11-20", portal)
+        self.assertEqual(entry["unlisted_days"], ["2026-11-%02d" % d for d in range(9, 20)])
+        self.assertEqual(runner.warnings(entry), [
+            "::warning::korea_dapa: 11 earlier day(s) not listed yet, first 2026-11-09, "
+            "last 2026-11-19; later runs list them"])
+
+    def test_a_release_the_bridge_would_refuse_is_not_stored_with_the_others(self):
+        portal = Portal({"2026-11-28": [156791001, 156791002]})
+        with unittest.mock.patch("scraper.sources.kr_dapa_policy_briefing.hwpx_text",
+                                 side_effect=["가" * 200001, "가" * 200000]):
+            entry = self.collect("2026-11-28", portal)
+        self.assertEqual((entry["inserted"], self.left(entry)),
+                         (1, {156791001: st.EXTRACTION_FAILURE}))
+
     def test_every_response_of_every_listed_day_is_kept_as_evidence(self):
         portal = Portal({"2026-11-28": [156791001], "2026-11-29": [156791002]},
                         {156791001: "timeout"})
@@ -456,7 +542,13 @@ class CarryOver(unittest.TestCase):
                        {"health": "ok"}, {"failures": [], "extraction_failures": 0, "fetch_failures": 0},
                        {"fetch_failures": 0, "extraction_failures": 0}, {"outstanding_releases": {}},
                        {"selected": entry["selected"] + 1}, {"access_failures": 1},
-                       {"target_date_source": SOURCE_EXPLICIT}):
+                       {"target_date_source": SOURCE_EXPLICIT},
+                       {"days": [dict(d, listing_status=st.TIMEOUT) if d["date"] == "2026-11-28"
+                                 else d for d in entry["days"]]},
+                       {"outstanding_releases": {url: dict(item, reason="timeout") for url, item
+                                                 in entry["outstanding_releases"].items()}},
+                       {"outstanding_releases": dict(entry["outstanding_releases"], **{
+                           release_url(156791009): {"reason": st.OVERSIZED_RESPONSE}})}):
             with self.subTest(change=change), self.assertRaises(bridge.DAPABridgeHold):
                 self.commit_attempt(dict(entry, **change))
                 bridge.export_from_private_checkout(self.root, self.run_id)

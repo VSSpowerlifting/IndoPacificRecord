@@ -21,6 +21,10 @@ from core.korea_dapa_official_metadata_policy import read_policy
 
 SCHEMA = "ipr-korea-dapa-signed-private-source-metadata/1"
 MAX_DAPA_BATCH = 5  # Per collection run; a later run takes anything beyond it.
+# The collector refuses a release over these, so that it cannot hold the
+# others of its run back from being signed.
+MAX_TITLE = 3000
+MAX_TEXT = 200000
 REPO = "VSSpowerlifting/ipr-source-evidence-private"
 REF = "archive/korea-dapa-policy-briefing"
 ISSUER = "kr_dapa"
@@ -209,6 +213,15 @@ def collection_date_proven(ledger, run_attempt):
         return False
 
 
+def _outstanding_agrees(outstanding, failures):
+    """Every failure is outstanding for its own reason; the rest were not asked for."""
+    failed = {item.get("url"): item.get("status") for item in failures}
+    return set(failed) <= set(outstanding) and all(
+        type(item) is dict and (item.get("reason") == failed[url] if url in failed
+                                else item.get("reason") in ("not_requested", "weekly_retry"))
+        for url, item in outstanding.items())
+
+
 def export_from_private_checkout(checkout, run_attempt):
     """Execute ONLY inside the authenticated private repository workflow.
 
@@ -248,6 +261,7 @@ def export_from_private_checkout(checkout, run_attempt):
     # A scheduled carry-over run may also finish earlier days, and may leave a
     # failed release for a later run. Its ledger names both, in ``days`` and
     # ``failures``. A manual day has neither and is all or nothing.
+    from core.collection.status import is_success
     from core.shadow_schedule import SOURCE_SCHEDULE
     carry_over = "days" in ledger
     failures = ledger.get("failures")
@@ -255,7 +269,7 @@ def export_from_private_checkout(checkout, run_attempt):
          and (not carry_over or (
              ledger.get("target_date_source") == SOURCE_SCHEDULE
              and type(ledger.get("outstanding_releases")) is dict
-             and all(item.get("url") in ledger["outstanding_releases"] for item in failures))),
+             and _outstanding_agrees(ledger["outstanding_releases"], failures))),
          "dapa_private_live_collection_not_proven")
     failed = len(failures) if carry_over else 0
     need(ledger.get("desk") == "korea_dapa"
@@ -310,10 +324,13 @@ def export_from_private_checkout(checkout, run_attempt):
                      and "2026-10-16" <= item["date"] <= ledger["target_date"]
                      for item in ledger["days"]),
              "dapa_private_live_collection_not_proven")
-        days = {item["date"] for item in ledger["days"]}
+        # Only a day whose listing this run read can vouch for a record.
+        days = {item["date"] for item in ledger["days"]
+                if is_success(item.get("listing_status"))}
+        need(ledger["target_date"] in days, "dapa_private_live_collection_not_proven")
     requests = ledger.get("requests")
     need(type(requests) is list
-         and 3 <= len(requests) <= 5 * len(days) + MAX_DAPA_BATCH * 3
+         and 3 <= len(requests) <= 5 * (len(ledger["days"]) if carry_over else 1) + MAX_DAPA_BATCH * 3
          and all(type(q) is dict for q in requests),
          "dapa_original_request_chain_incomplete")
     listing_url = "https://www.korea.kr/briefing/pressReleaseList.do"
@@ -349,8 +366,8 @@ def export_from_private_checkout(checkout, run_attempt):
         except (TypeError, ValueError):
             raise DAPABridgeHold("dapa_private_record_metadata_invalid") from None
         need(type(extra) is dict
-             and type(title) is str and 0 < len(title) <= 3000
-             and type(body) is str and 0 < len(body) <= 200000
+             and type(title) is str and 0 < len(title) <= MAX_TITLE
+             and type(body) is str and 0 < len(body) <= MAX_TEXT
              and digest(body.encode("utf-8")) == bodysha
              and family == "kr_policy_dapa_releases"
              and lang == "ko"
