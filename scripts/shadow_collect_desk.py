@@ -37,8 +37,8 @@ JCG_OUTAGE_STATUSES = frozenset((st.FETCH_FAILURE, st.TIMEOUT, st.AUTH_FAILURE,
                                  st.ACCESS_CHALLENGED))
 
 # Korea MND only, matched by exact desk name. korea_dapa shares the adapter
-# class but has zero lookback and a completeness-gated bridge, so it stays
-# all-or-nothing; Indonesia and JCG take each release on its own instead
+# class but not these holds: its manual day stays all-or-nothing. Its schedule,
+# Indonesia and JCG take each release on its own instead
 # (RELEASE_BY_RELEASE_DESKS below). Three hold classes only, each after the
 # release page was captured and agreed with the listing: (1) this client's own byte cap
 # refusing the release's single HWPX attachment; (2) the release
@@ -70,9 +70,14 @@ CHANGED_ORIGINAL_HOLD_DESKS = frozenset(("indonesia", "japan_jcg"))
 # in the ledger (outstanding_releases) and asked for again on later runs:
 # always while the run's window lists it, and after that until it has used up
 # its tries. Then it stays outstanding by name and is not requested.
+# Scheduled DAPA does the same when the workflow asks for carry-over. Its window
+# is one day, so it lists earlier unfinished days again (list_unfinished_days).
 RELEASE_BY_RELEASE_DESKS = frozenset(("indonesia", "japan_jcg"))
 RELEASE_TRIES = 3
 ACCESS_STATUSES = frozenset((st.AUTH_FAILURE, st.ACCESS_CHALLENGED))
+CARRY_OVER_DAYS = 7
+# DAPA counts tries by kind of failure and by distinct run day (dapa_try_kind).
+DAPA_TRIES = {"refused": 3, "unreadable": 3, "gone": 5, "unavailable": 10}
 
 DESKS = {
     "indonesia": ("id_kemhan", KemhanAdapter, "shadow/indonesia-kemhan"),
@@ -332,13 +337,30 @@ def uses_a_try(failure, past):
         or failure.get("detail") in ("HTTP 404", "HTTP 410"))
 
 
-def release_history(state_dir):
-    """What the ledgers say: (releases ever left outstanding, failures, tries used).
+def dapa_try_kind(failure, past):
+    """Which DAPA_TRIES limit this failure counts toward, or None for no try.
+
+    A refusal ends the fetching of its run, so it counts on its own. Any other
+    failure counts only where the same run stored another release: otherwise
+    the fault may be in the collector or the whole portal, not in this release.
+    """
+    if failure["status"] in ACCESS_STATUSES:
+        return "refused"
+    if not past.get("inserted"):
+        return None
+    if failure.get("detail") in ("HTTP 404", "HTTP 410"):
+        return "gone"
+    return "unavailable" if failure["status"] in (st.FETCH_FAILURE, st.TIMEOUT) else "unreadable"
+
+
+def release_history(state_dir, desk):
+    """What the ledgers say: (releases ever left outstanding, failures, last status of each
+    release out of tries).
 
     Recounted from every preserved ledger on each run, so no run can reset it.
     A ledger that cannot be parsed is skipped: it must not end collection.
     """
-    owed, failed, used = {}, Counter(), Counter()
+    owed, failed, tries, spent = {}, Counter(), {}, {}
     for path in sorted((state_dir / "ledger").glob("*.json")):
         try:
             past = json.loads(path.read_text(encoding="utf-8"))
@@ -346,9 +368,84 @@ def release_history(state_dir):
             continue
         owed.update(past.get("outstanding_releases") or {})
         for failure in past.get("failures") or ():
-            failed[failure["url"]] += 1
-            used[failure["url"]] += uses_a_try(failure, past)
-    return owed, failed, used
+            url = failure["url"]
+            failed[url] += 1
+            if desk == "korea_dapa":
+                kind = dapa_try_kind(failure, past)
+                limit, unit = DAPA_TRIES.get(kind), past["target_date"]
+            else:
+                kind = uses_a_try(failure, past) or None
+                limit, unit = RELEASE_TRIES, path.name
+            if kind:
+                tries.setdefault((url, kind), set()).add(unit)
+                if url in spent or len(tries[url, kind]) >= limit:
+                    spent[url] = failure["status"]
+    return owed, failed, spent
+
+
+def list_unfinished_days(adapter, state_dir, db_path, target, cap, entry, history):
+    """List the scheduled day and earlier unfinished days before fetching anything.
+
+    A day is unfinished while no run has listed it, or while it has a release
+    that is neither in custody nor out of tries. Days start at the first
+    preserved ledger. The ones listed least often come first, then the oldest,
+    so one stubborn day cannot hold back the others. At most CARRY_OVER_DAYS are
+    listed, and no more once there are ``cap`` releases to fetch.
+
+    Returns (discovery, releases of the target day, history of the listed days).
+    Every listed release custody lacks is added to ``history``, so that the
+    ledger names it. A refused listing is returned as the discovery and stops
+    the run. The ledger's ``days`` records each listing; the signed bridge
+    accepts a record only for a day listed in the same run.
+    """
+    owed, failed, spent = history
+    held = custody_urls(db_path)
+    first, listed, finished = target, Counter(), set()
+    for path in sorted((state_dir / "ledger").glob("*.json")):
+        try:
+            past = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        day = past["target_date"]
+        first = min(first, date.fromisoformat(day))
+        # A run without ``days`` answers for its own whole day or for nothing.
+        for item in past.get("days") or [{"date": day, "listing_status":
+                                          st.OK if past["health"] == "ok" else st.LISTING_FAILURE}]:
+            listed[item["date"]] += 1
+            if st.is_success(item["listing_status"]):
+                finished.add(item["date"])
+    finished -= {item["date"] for url, item in owed.items() if url not in held and url not in spent}
+    days = [(first + timedelta(days=n)).isoformat() for n in range((target - first).days)]
+    days = sorted((day for day in days if day not in finished), key=lambda day: (listed[day], day))
+    entry["days"] = []
+    evidence, seen, rules, own, outcome, proven = [], {}, None, [], None, set()
+    for day in [target.isoformat()] + days[:CARRY_OVER_DAYS]:
+        if sum(item["date"] in proven and url not in held and url not in spent
+               for url, item in owed.items()) >= cap:
+            break
+        discovery = adapter.discover(CollectionWindow(date.fromisoformat(day), 0))
+        # discover() starts its evidence and listing again on every call.
+        evidence += adapter.evidence
+        entry["days"].append({"date": day, "listing_status": discovery.status,
+                              "listed": len(discovery.references)})
+        if outcome is None or discovery.status in ACCESS_STATUSES:
+            entry.update(robots_status=adapter.robots_status, listing_report=adapter.listing_report)
+            outcome = discovery
+        if discovery.ok:
+            proven.add(day)
+            rules = adapter.rules, adapter.delay
+            seen.update(adapter.listed)
+            owed.update({url: item for url, item in adapter.listed.items() if url not in held})
+            if day == target.isoformat():
+                own = [ref for ref in discovery.references if ref.url not in held]
+        elif outcome is discovery:
+            break
+    adapter.evidence, adapter.listed = evidence, seen
+    adapter.references = {ref.url: seen[ref.url] for ref in own}
+    if rules:  # a later robots or listing timeout leaves none behind
+        adapter.rules, adapter.delay = rules
+    return outcome, own, ({url: item for url, item in owed.items() if item["date"] in proven},
+                          failed, spent)
 
 
 def collect_releases(adapter, db_path, references, history, cap, entry):
@@ -360,12 +457,12 @@ def collect_releases(adapter, db_path, references, history, cap, entry):
     to the ledger and the rest continues, except that a refusal (401, 403, a
     challenge or robots) ends the fetching.
     """
-    owed, failed, used = history
+    owed, failed, spent = history
     held = custody_urls(db_path)
     missing = [ref for ref in references if ref.url not in held]
     selected = {ref.url for ref in references}
     missing += [adapter.readmit(url, adapter.listed.get(url, item)) for url, item in owed.items()
-                if url not in held and url not in selected and used[url] < RELEASE_TRIES]
+                if url not in held and url not in selected and url not in spent]
     asked = sorted(missing, key=lambda ref: (failed[ref.url], ref.hint_published_date, ref.url))[:cap]
     asked += sorted((ref for ref in references if ref.url in held),
                     key=lambda ref: (ref.hint_published_date, ref.url))[:cap - len(asked)]
@@ -399,7 +496,8 @@ def name_outstanding(entry, adapter, references, history, db_path):
     Derived from the ledgers, this listing and custody, so a failed run or a
     publisher that delists a release cannot drop one.
     """
-    owed, failed, used = history
+    owed, failed, spent = history
+    walked = {day["date"] for day in entry.get("days", ()) if st.is_success(day["listing_status"])}
     listed, selected = getattr(adapter, "listed", {}), {ref.url for ref in references}
     known = {**owed, **{ref.url: {"date": ref.hint_published_date, "title": None}
                         for ref in references}}
@@ -412,14 +510,17 @@ def name_outstanding(entry, adapter, references, history, db_path):
               # False only where this run's listing walk proves the absence.
               "listed": True if url in listed else
                         False if st.is_success(entry["listing_status"])
-                        and item["date"] >= entry["window_start"] else None,
+                        and (item["date"] >= entry["window_start"] or item["date"] in walked) else None,
               "failures": failed[url] + (url in now),
               "reason": now[url]["status"] if url in now else
                         "not_stored" if url in asked else  # the run failed after reading it
-                        "tries_used" if url not in selected and used[url] >= RELEASE_TRIES
+                        "tries_used" if url not in selected and url in spent
                         else "not_requested"}
         for url, item in sorted(known.items(), key=lambda pair: (pair[1]["date"], pair[0]))
         if url not in held}
+    for url, item in entry["outstanding_releases"].items():
+        if item["reason"] == "tries_used":
+            item["last_status"] = spent[url]
 
 
 def store_documents(conn, desk, documents, entry, run_id):
@@ -490,9 +591,12 @@ def warnings(entry):
         outstanding = entry["outstanding_releases"]
         lines += ["stored release could not be checked again: %s (%s)" % (item["url"], item["status"])
                   for item in entry["failures"] if item["url"] not in outstanding]
+        lines += ["earlier day could not be listed: %s (%s)" % (day["date"], day["listing_status"])
+                  for day in entry.get("days", ())[1:] if not st.is_success(day["listing_status"])]
         if outstanding:
             lines.append("%d listed release(s) not in custody: " % len(outstanding) + "; ".join(
-                "%s (%s%s)" % (url, item["reason"],
+                "%s (%s%s%s)" % (url, item["reason"],
+                               ", last " + item["last_status"] if "last_status" in item else "",
                                ", no longer listed" if item["listed"] is False else "")
                 for url, item in outstanding.items()))
     return ["::warning::" + entry["desk"] + ": " + line for line in lines]
@@ -521,7 +625,8 @@ def finish(entry, state_dir):
 
 def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unknown",
         adapter=None, target_source=SOURCE_EXPLICIT, historical_backfill=False,
-        dapa_original_access_authorized=False, dapa_recurring_access_authorized=False):
+        dapa_original_access_authorized=False, dapa_recurring_access_authorized=False,
+        carry_over=False):
     if desk == "korea_dapa" and not (dapa_original_access_authorized or dapa_recurring_access_authorized):
         raise ValueError("DAPA article/HWPX collection requires separate one-time owner authorization")
     if desk == "korea_dapa" and not (
@@ -530,6 +635,8 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
             or (dapa_recurring_access_authorized and not dapa_original_access_authorized
                 and target_source == SOURCE_SCHEDULE)):
         raise ValueError("DAPA access must be separately authorized for exactly one manual day or scheduled slot")
+    if carry_over and not (desk == "korea_dapa" and dapa_recurring_access_authorized):
+        raise ValueError("carry-over belongs to the authorized DAPA schedule only")
     # Defense in depth: a direct CLI or Python import cannot bypass the
     # private workflow's one-date, five-article source-access ceiling.
     if desk == "korea_dapa" and (
@@ -589,8 +696,9 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
         entry["attachment_holds"], entry["attachment_hold_items"] = 0, []
     if desk in CHANGED_ORIGINAL_HOLD_DESKS:
         entry["changed_original_holds"], entry["changed_original_items"] = 0, []
-    release_by_release = desk in RELEASE_BY_RELEASE_DESKS and not historical_backfill
-    references, history = [], release_history(state_dir) if release_by_release else None
+    release_by_release = carry_over or (desk in RELEASE_BY_RELEASE_DESKS and not historical_backfill)
+    references, history = [], release_history(state_dir, desk) if release_by_release else None
+    askable = history
     if historical_backfill:
         entry["operation"] = "jcg_2026_09_historical_backfill"
         entry["counts_as_qualifying_shadow_day"] = False
@@ -601,10 +709,16 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
             entry.update(result=st.SKIPPED_DISABLED, health="skipped")
         else:
             adapter = adapter or cls(source)
-            discovery = adapter.discover(CollectionWindow(target, lookback))
-            entry.update(robots_status=adapter.robots_status, listing_status=discovery.status,
-                         listing_report=adapter.listing_report, discovered=len(discovery.references))
-            references = discovery.references
+            if carry_over:
+                discovery, references, askable = list_unfinished_days(
+                    adapter, state_dir, db_path, target, cap, entry, history)
+                entry.update(listing_status=discovery.status,
+                             discovered=sum(day["listed"] for day in entry["days"]))
+            else:
+                discovery = adapter.discover(CollectionWindow(target, lookback))
+                entry.update(robots_status=adapter.robots_status, listing_status=discovery.status,
+                             listing_report=adapter.listing_report, discovered=len(discovery.references))
+                references = discovery.references
             if not discovery.ok:
                 entry.update(result=discovery.status, error_detail=discovery.error_detail)
                 entry["access_failures"] += discovery.status in (st.AUTH_FAILURE, st.ACCESS_CHALLENGED)
@@ -624,7 +738,7 @@ def run(desk, state_dir, target, lookback=6, cap=40, run_id="local", commit="unk
                 entry.update(result=st.LISTING_FAILURE,
                              error_detail="publisher index differs from exactly five authorized JCG September source URLs/dates; no bodies fetched")
             elif release_by_release:
-                documents = collect_releases(adapter, db_path, references, history, cap, entry)
+                documents = collect_releases(adapter, db_path, references, askable, cap, entry)
                 entry["extracted"] = len(documents)
                 window = {ref.url for ref in references
                           if ref.hint_published_date <= target.isoformat()}
@@ -746,6 +860,8 @@ def main(argv=None):
                         help="Explicitly authorize this separate DAPA portal article/HWPX operation")
     parser.add_argument("--approve-recurring-dapa-original-access", action="store_true",
                         help="Private scheduled DAPA collection, only under separately enabled owner approval")
+    parser.add_argument("--carry-over-unfinished-days", action="store_true",
+                        help="scheduled DAPA only: also finish earlier failed, missed or over-cap days, within --cap")
     parser.add_argument("--jcg-september-backfill", action="store_true",
                         help="one-time owner-approved JCG historical content backfill only")
     args = parser.parse_args(argv)
@@ -774,7 +890,8 @@ def main(argv=None):
                     args.run_id, args.commit, target_source=provenance,
                     historical_backfill=args.jcg_september_backfill,
                     dapa_original_access_authorized=args.approve_one_time_dapa_original_access,
-                    dapa_recurring_access_authorized=args.approve_recurring_dapa_original_access)
+                    dapa_recurring_access_authorized=args.approve_recurring_dapa_original_access,
+                    carry_over=args.carry_over_unfinished_days)
     except (ValueError, ScheduleError, sqlite3.Error) as exc:
         print("collection refused: " + str(exc), file=sys.stderr)
         return 2

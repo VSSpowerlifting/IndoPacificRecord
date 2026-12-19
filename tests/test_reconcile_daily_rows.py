@@ -15,6 +15,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from migrations.versions import (m0008_korea_official_source_metadata as m0008,
+                                 m0011_korea_dapa_metadata_source_separation as m0011)
 from tests.test_reconcile import add_article, add_run, build_legacy_db, digest, migrate, rdb
 
 SHA, GIT = "a" * 64, "b" * 40
@@ -94,6 +96,46 @@ class OvertakenDaily(unittest.TestCase):
         self.assertEqual(problems, [])
         self.assertEqual(before, [digest(p) for p in (self.base, self.origin, self.local)])
         return report
+
+    def test_korea_links_merge_across_the_0027_table_rebuild(self):
+        """One side still has the table from before 0027; the other holds a PDF link."""
+        def link(news_id, issuer, **over):
+            prefix = "korea-policy:" if issuer == "kr_mnd" else "korea-dapa-policy:"
+            return dict(dict(
+                source_identity=prefix + news_id, publisher_posted_date="2026-12-17",
+                canonical_official_url="https://www.korea.kr/briefing/pressReleaseView.do?newsId=" + news_id,
+                source_git_commit=GIT, source_db_sha256=SHA, candidate_version_sha256=SHA,
+                original_title_sha256=SHA, original_text_sha256=SHA, publisher_html_sha256=SHA,
+                original_hwpx_sha256=SHA, official_issuer=issuer, official_republisher="kr_policy_briefing",
+                source_language="ko", authority_tier="B", originality="syndicated",
+                public_scope="official_link_only", admitted_at_utc="2026-12-18T00:00:00Z",
+                released_at_utc="2026-12-18T00:00:00Z"), **over)
+        table = "korea_official_source_records"
+        insert(self.base, table, **link("156790001", "kr_mnd"))
+        self.fork()
+        # Give the base and the published side the 0011 table back.
+        for path in (self.base, self.origin):
+            names = [r[1] for r in run(path, "PRAGMA table_info(%s)" % table)
+                     if r[1] not in m0008.COLUMNS_0027]
+            rows = run(path, "SELECT %s FROM %s" % (",".join(names), table))
+            run(path, "DROP TABLE " + table)
+            run(path, m0011.SCHEMA.replace(m0011.TEMP, table))
+            for row in rows:
+                insert(path, table, **dict(zip(names, row)))
+            run(path, "DELETE FROM schema_migrations WHERE version='0027'")
+        insert(self.origin, table, **link("156790002", "kr_dapa"))
+        insert(self.local, table, **link("156790003", "kr_mnd", original_document_format="pdf",
+                                         original_hwpx_sha256=None, original_pdf_sha256=SHA))
+        merged = [("korea-dapa-policy:156790002", "hwpx", SHA, None),
+                  ("korea-policy:156790001", "hwpx", SHA, None),
+                  ("korea-policy:156790003", "pdf", None, SHA)]
+        for origin, local in ((self.origin, self.local), (self.local, self.origin)):
+            self.origin, self.local = origin, local
+            self.out.unlink(missing_ok=True)
+            self.merge()
+            self.assertEqual(run(self.out, "SELECT source_identity,original_document_format,"
+                                 "original_hwpx_sha256,original_pdf_sha256 FROM %s ORDER BY 1" % table),
+                             merged)
 
     def test_a_link_and_its_paid_explanation_survive_another_writers_commit(self):
         self.fork()

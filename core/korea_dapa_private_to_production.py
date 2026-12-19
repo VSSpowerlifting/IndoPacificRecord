@@ -20,7 +20,7 @@ from pathlib import Path
 from core.korea_dapa_official_metadata_policy import read_policy
 
 SCHEMA = "ipr-korea-dapa-signed-private-source-metadata/1"
-MAX_DAPA_BATCH = 5  # Per collection run; anything beyond it is carried forward by name.
+MAX_DAPA_BATCH = 5  # Per collection run; a later run takes anything beyond it.
 REPO = "VSSpowerlifting/ipr-source-evidence-private"
 REF = "archive/korea-dapa-policy-briefing"
 ISSUER = "kr_dapa"
@@ -245,16 +245,23 @@ def export_from_private_checkout(checkout, run_attempt):
     ledgers = list((state / "ledger").glob("*-" + run_attempt + ".json"))
     need(len(ledgers) == 1, "dapa_private_ledger_missing_or_duplicated")
     ledger = _json(ledgers[0])
-    # A scheduled run may also finish earlier days and leave a failed release
-    # for the next run. Both are named in its ledger; a manual day has neither.
-    carried = ledger.get("carried", [])
-    need(type(carried) is list and all(type(item) is dict for item in carried),
+    # A scheduled carry-over run may also finish earlier days, and may leave a
+    # failed release for a later run. Its ledger names both, in ``days`` and
+    # ``failures``. A manual day has neither and is all or nothing.
+    from core.shadow_schedule import SOURCE_SCHEDULE
+    carry_over = "days" in ledger
+    failures = ledger.get("failures")
+    need(type(failures) is list and all(type(item) is dict for item in failures)
+         and (not carry_over or (
+             ledger.get("target_date_source") == SOURCE_SCHEDULE
+             and type(ledger.get("outstanding_releases")) is dict
+             and all(item.get("url") in ledger["outstanding_releases"] for item in failures))),
          "dapa_private_live_collection_not_proven")
-    failed = sum(item.get("reason") == "failed" for item in carried)
+    failed = len(failures) if carry_over else 0
     need(ledger.get("desk") == "korea_dapa"
          and ledger.get("run_id") == run_attempt
          and ledger.get("result") == "ok"
-         and ledger.get("health") == "ok"
+         and ledger.get("health") == ("partial" if failed else "ok")
          and type(ledger.get("inserted")) is int
          and 1 <= ledger["inserted"] <= MAX_DAPA_BATCH
          and type(ledger.get("duplicates")) is int
@@ -265,10 +272,11 @@ def export_from_private_checkout(checkout, run_attempt):
          and ledger["selected"] - failed == ledger.get("extracted")
          and ledger["selected"] - failed == ledger["inserted"] + ledger["duplicates"]
          and ledger["selected"] <= MAX_DAPA_BATCH
-         and ledger.get("fetch_failures") == 0
-         and ledger.get("extraction_failures") == 0
-         and ledger.get("access_failures") == 0
-         and ledger.get("failures") == []
+         and len(failures) == failed
+         and all(type(ledger.get(name)) is int and ledger[name] >= 0 for name in (
+             "fetch_failures", "extraction_failures", "access_failures"))
+         and (ledger["fetch_failures"] + ledger["extraction_failures"]
+              + ledger["access_failures"]) == failed
          and collection_date_proven(ledger, run_attempt)
          and valid_date(ledger.get("target_date"))
          and ledger.get("target_date") >= "2026-10-16"
@@ -296,10 +304,8 @@ def export_from_private_checkout(checkout, run_attempt):
         raise DAPABridgeHold("dapa_private_database_schema_invalid") from None
     need(len(rows) == ledger["inserted"], "dapa_private_inserted_record_count_mismatch")
     days = {ledger["target_date"]}
-    if "days" in ledger:
-        from core.shadow_schedule import SOURCE_SCHEDULE
-        need(ledger["target_date_source"] == SOURCE_SCHEDULE
-             and type(ledger["days"]) is list
+    if carry_over:
+        need(type(ledger["days"]) is list
              and all(type(item) is dict and valid_date(item.get("date"))
                      and "2026-10-16" <= item["date"] <= ledger["target_date"]
                      for item in ledger["days"]),

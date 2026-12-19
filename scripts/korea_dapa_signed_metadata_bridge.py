@@ -11,7 +11,10 @@ import binascii
 import json
 import os
 import sqlite3
+import subprocess
 import sys
+import tempfile
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -51,6 +54,68 @@ def export(args):
           "no original content exported" % len(packet["records"]))
     return 0
 
+
+def unpublished_attempts(checkout, production_db):
+    """{source attempt: [public URLs]} stored privately but absent from the public table.
+
+    Reads both databases read-only. Oldest attempt first.
+    """
+    def read(path, query):
+        with closing(sqlite3.connect(path.resolve(strict=True).as_uri()
+                                     + "?mode=ro&immutable=1", uri=True)) as conn:
+            return conn.execute(query).fetchall()
+    public = {ident for ident, in read(
+        production_db, "SELECT source_identity FROM korea_official_source_records")}
+    attempts = {}
+    for ident, url, attempt in read(
+            checkout / "state/shadow.db",
+            "SELECT source_identity,url,first_seen_run FROM shadow_records"
+            " ORDER BY first_seen_run,source_identity"):
+        if ident not in public:
+            attempts.setdefault(attempt, []).append(url)
+    return dict(sorted(attempts.items(), key=lambda item: int(item[0].split("-")[0])))
+
+
+def export_unpublished(args, production_db=ROOT / "pla_watch.db"):
+    """Sign one earlier attempt whose links never reached public main.
+
+    The attempt is replayed at its own exact commit in a throwaway clone, by
+    the same checks as a manual retry. One packet a run: the public workflow
+    keeps a single waiting dispatch. An attempt that cannot be signed is
+    reported by public URL and the next one is tried.
+    """
+    checkout = Path(args.private_checkout).resolve(strict=True)
+    attempts = unpublished_attempts(checkout, Path(production_db))
+    attempts.pop(args.skip_attempt, None)
+    for attempt, urls in attempts.items():
+        try:
+            b.need(b.valid_run(attempt), "dapa_private_checkout_or_run_invalid")
+            receipt = "state/private_attempts/" + attempt + ".json"
+            commit = b._git(checkout, "log", "-n", "1", "--format=%H", "--", receipt)
+            b.need(b.valid_commit(commit), "dapa_private_source_commit_not_exact_attempt")
+            with tempfile.TemporaryDirectory() as scratch:
+                replay = Path(scratch).resolve() / "attempt"
+                b._git(checkout, "clone", "--quiet", "--shared", "--branch", b.REF,
+                       str(checkout), str(replay))
+                b._git(replay, "reset", "--quiet", "--hard", commit)
+                collector = b._json(replay / receipt).get("collector_commit")
+                # The collector that stored it must be in this exporter's history.
+                b.need(b.valid_commit(collector), "dapa_private_run_attempt_not_eligible")
+                b._git(ROOT, "merge-base", "--is-ancestor", collector, "HEAD")
+                packet = b.export_from_private_checkout(replay, attempt)
+        except (b.DAPABridgeHold, subprocess.TimeoutExpired) as exc:
+            reason = str(exc) if isinstance(exc, b.DAPABridgeHold) else "dapa_bridge_io_hold"
+            print("::warning::stored DAPA release not published: %s (%s)"
+                  % ("; ".join(urls), reason))
+            continue
+        mac = b.sign(packet, os.getenv("DAPA_BRIDGE_KEY", ""))
+        safe_new(args.packet_output, base64.b64encode(b.canonical(packet)))
+        safe_new(args.mac_output, mac.encode("ascii"))
+        print("DAPA_UNPUBLISHED_ATTEMPT_SIGNED; attempt=%s; attempts_waiting=%d"
+              % (attempt, len(attempts)))
+        return 0
+    print("DAPA_NO_UNPUBLISHED_ATTEMPT_SIGNED; attempts_waiting=%d" % len(attempts))
+    return 0
 
 
 def export_historical(args):
@@ -107,6 +172,12 @@ def main(argv=None):
     exp.add_argument("--run-attempt", required=True)
     exp.add_argument("--packet-output", required=True)
     exp.add_argument("--mac-output", required=True)
+    late = sub.add_parser("export-unpublished")
+    late.add_argument("--private-checkout", required=True)
+    late.add_argument("--skip-attempt", required=True,
+                      help="this run's own attempt, which export-private handles")
+    late.add_argument("--packet-output", required=True)
+    late.add_argument("--mac-output", required=True)
     hist = sub.add_parser("export-owner-historical")
     hist.add_argument("--private-checkout", required=True)
     hist.add_argument("--packet-output", required=True)
@@ -117,10 +188,12 @@ def main(argv=None):
     try:
         if args.mode == "export-private":
             return export(args)
+        if args.mode == "export-unpublished":
+            return export_unpublished(args)
         if args.mode == "export-owner-historical":
             return export_historical(args)
         return admit(args)
-    except (b.DAPABridgeHold, OSError, ValueError) as exc:
+    except (b.DAPABridgeHold, OSError, ValueError, sqlite3.Error) as exc:
         reason = str(exc) if isinstance(exc, b.DAPABridgeHold) else "dapa_bridge_io_hold"
         print(json.dumps({"status": "HOLD", "reason": reason,
                           "production_rows_written": 0,

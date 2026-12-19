@@ -9,6 +9,7 @@ import io
 import re
 import sys
 import zipfile
+import zlib
 from urllib.parse import parse_qs, urljoin, urlsplit
 from xml.etree import ElementTree as ET
 
@@ -154,7 +155,7 @@ def hwpx_text(payload):
             if not paragraphs:
                 raise ValueError("HWPX carries no original text")
             return "\n".join(paragraphs)
-    except (zipfile.BadZipFile, ET.ParseError, RuntimeError, KeyError) as exc:
+    except (zipfile.BadZipFile, zlib.error, ET.ParseError, RuntimeError, KeyError) as exc:
         raise ValueError("invalid HWPX document: " + type(exc).__name__)
 
 

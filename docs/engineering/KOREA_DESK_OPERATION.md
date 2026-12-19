@@ -40,6 +40,12 @@ slots or make failed attempts successful.
 | `156787071` | 2026-10-29 | `198579982` / 238,043 | Preserved HWPX in failed `40988894694-1`, absent from source DB. Another item (`156787009`) failed listing/detail agreement, rolling back the batch. Do not admit this orphan by bypassing the failed-batch contract. Its heading also needs variation review. |
 | `156785254` | 2026-10-15 | `198570147` / 230,559 | Separate historical owner-capture/import, not scheduled acquisition. Existing link-only approval does not clear substantive use; retained semantic/rights flags remain false. Useful regression sample. |
 
+19 December 2026, on `156787071`: the failed October run's capture is still not
+admitted. The schedule now lists 29 October again and fetches the release anew,
+so its record rests on a run that listed, fetched and stored it. Only the link
+can publish; English processing still refuses it (`REFUSED_IDENTITIES`). See
+"DAPA carry-over" below.
+
 The recent successful scheduled runs
 [`41372802102`](https://github.com/VSSpowerlifting/ipr-source-evidence-private/actions/runs/41372802102)
 and [`41572372748`](https://github.com/VSSpowerlifting/ipr-source-evidence-private/actions/runs/41572372748)
@@ -530,8 +536,8 @@ Manual source recovery does not rewrite historical scheduled failures.
 5. After successful private DAPA capture but failed publication, use private
    `retry_verified_metadata` with the exact saved `source_run_attempt` and no
    original-access approval. It rereads existing evidence, without fetching a
-   government original. The next scheduled run takes up a failed or missed
-   DAPA day by itself. `scripts/korea_dapa_private_recovery_plan.py` separates
+   government original. The schedule does this by itself, one earlier attempt a
+   run, and takes up a failed or missed DAPA day (see "DAPA carry-over"). `scripts/korea_dapa_private_recovery_plan.py` separates
    this from failed/missing capture. Failed source attempts cannot publish.
 6. After a main commit but failed publication, read the latest `Publish site`
    run; it retries every three hours and can be dispatched. Compare current
@@ -547,25 +553,68 @@ and 156789687, the seven releases of 15 December, and two days (22 October and
 29 November) on which no run left a ledger.
 
 With `--carry-over-unfinished-days`, which only the authorized schedule may
-use, `collect_owed` in `scripts/shadow_collect_desk.py` works from the
+use, DAPA takes each release on its own, through the same code as Indonesia and
+JCG (`collect_releases` in `scripts/shadow_collect_desk.py`). Its window is one
+day, so `list_unfinished_days` first lists earlier days again, from the
 preserved ledgers:
 
-- A day is finished once a run has listed it and left nothing behind. Days with
-  no ledger are unfinished. The first preserved ledger is the earliest day
-  considered.
-- A run lists its own day first, then at most seven unfinished days. It skips
-  releases in custody and fetches at most five in all.
-- What it leaves is named in the ledger under `carried`, with the reason.
-- A release that answers but cannot be stored is tried on three runs, then
-  named under `held`. Timeouts and failed fetches do not use up an attempt.
-- A refusal or challenge stops the run without a corpus write, and every day
-  it touched stays unfinished.
+- A day is unfinished while no run has listed it, or while it has a release
+  that is neither stored nor out of tries. The first preserved ledger is the
+  earliest day considered.
+- A run lists its own day, then at most seven unfinished days, and stops
+  listing once it has five releases to fetch. It fetches at most five in all,
+  oldest first; releases that failed before come last. It never fetches one
+  already stored, or one whose day it did not list.
+- Every listed release that is not stored is named in the ledger under
+  `outstanding_releases`, with the reason. A run that left a failed release
+  behind has health `partial` and exits 0. A run whose own day's releases all
+  failed, or that was refused and stored nothing, is red.
+- A refusal (401, 403, a challenge or robots) of one release ends the fetching
+  for that run and keeps what was already read. A refused listing or robots
+  file still stops the run before any release is fetched.
 
-The signed packet may therefore cover several days, each of which the run must
-have listed. The limit of five, the private signature, the identity and hash
-checks and the link-only scope are unchanged. A manual run is still one
-authorized day, all or nothing. `156787071` stays refused for English
-processing (`REFUSED_IDENTITIES`) even when its link publishes.
+A release that keeps failing is held: named on every run, no longer requested.
+Tries are counted in distinct run days, from all preserved ledgers.
+
+| Failure | Run days |
+| --- | --- |
+| Refused: 401, 403, challenge, robots | 3 |
+| Answered but cannot be stored: too large, or page and listing disagree | 3 |
+| Gone: 404, 410 | 5 |
+| Server error, timeout, failed connection | 10 |
+
+Except for a refusal, a day counts only if that run stored another release. If
+nothing could be stored, the fault may be in the collector or the portal, so
+the release keeps its tries and a repaired collector asks for it again. The
+private workflow prints a warning for each outstanding release, with its public
+URL and status only. A held release can still be collected by a manual
+`collect_one_day`, if the cause is gone.
+
+Stored releases whose link never reached public main are signed again by the
+schedule (`export-unpublished` in `scripts/korea_dapa_signed_metadata_bridge.py`),
+one earlier attempt a run, from that attempt's exact commit and with every check
+of a manual retry. It needs no new access: the job already reads public main.
+One that cannot be signed is named in a warning. A red collection skips this
+step, and the next green run takes it up.
+
+The signed packet may cover several days, each of which the run must have
+listed. The limit of five, the private signature, the identity and hash checks
+and the link-only scope are unchanged. A manual run is still one authorized
+day, all or nothing.
+
+Expected outcome of the releases lost in October and November, from the
+preserved captures; the live pages were not requested again:
+
+- `156787009` (29 October): the listing and the page differ by one space. The
+  30 October title rule (`ec4089e956`, a day after the failure) accepts that, and the preserved
+  listing and page agree under today's code. It should be stored, unless its
+  document, which was never fetched, fails.
+- `156787071` (29 October): its page and document were read before the batch
+  failed. It should be fetched anew and stored, link only.
+- `156789687` (18 November): its document exceeded the 2,000,000-byte limit,
+  which is unchanged for DAPA. It should be refused again and held after three
+  counted run days, unless the publisher has replaced the file. Collecting it
+  at its present size needs a separate decision on the DAPA limit.
 
 ### Standing original texts: licence check and archive verification
 
@@ -599,9 +648,9 @@ an archive becomes an extraction failure, which fails the batch.
 
 Scope:
 
-- Desk `korea` only, matched by exact name. DAPA shares the adapter class and
-  stays all-or-nothing. Indonesia and JCG collect release by release
-  (`RELEASE_BY_RELEASE_DESKS`) and have no attachment hold.
+- Desk `korea` only, matched by exact name. DAPA shares the adapter class but
+  not this hold: a manual DAPA day is all or nothing. Its schedule, Indonesia
+  and JCG collect release by release and have no attachment hold.
 - Only an HTTP 200 document response over the cap, after the release page was
   captured and agreed with the listing. An oversized robots file, listing or
   release page, an oversized error or non-document body, and every other
