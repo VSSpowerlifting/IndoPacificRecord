@@ -349,6 +349,62 @@ class KoreaStandingAutoTextsTests(unittest.TestCase):
         self.assertNotEqual(sut.CAPACITY_EXIT, 0)
         self.assertNotEqual(sut.CAPACITY_EXIT, 2)
 
+    def run_with_archive(self, policy_replay=policy, reverify=lambda: None):
+        """The production path: no injected packet and no injected adapter."""
+        built, read = [], []
+
+        class Archive:
+            def __init__(inner, checkout):
+                built.append(checkout)
+                inner.packet = self.packet
+                inner.reverify = reverify
+                inner.adapter = lambda checkout, ident: (
+                    read.append(ident), Adapter(checkout, ident))[1]
+        with patch.object(sut, "qualify_standing_text", side_effect=qualify), \
+                patch.object(sut, "AuthenticatedKoreaArchive", Archive), \
+                patch.object(sut.stage, "build",
+                             side_effect=AssertionError("archive rebuilt")):
+            result = sut.admit_eligible(
+                self.root, index=self.index, original_dir=self.texts,
+                context=self.context, exception_type=Exceptions,
+                policy_replay=policy_replay, historical_ids=BASE_IDS,
+                ancestor=lambda *_: True)
+        return result, built, read
+
+    def test_the_archive_is_authenticated_once_however_many_are_published(self):
+        self.seed_published(30)
+        self.add_many(2)
+        calls = []
+        result, built, read = self.run_with_archive(
+            policy_replay=lambda p: (calls.append(p), policy(p))[1])
+        self.assertEqual(result["new_original_texts"], 2)
+        self.assertEqual(len(built), 1)
+        self.assertEqual(len(read), 32)
+        self.assertEqual(len(calls), 1)
+
+    def test_an_archive_that_moved_during_the_run_writes_nothing(self):
+        self.add(NEW)
+        before = self.snapshot()
+
+        def moved():
+            raise sut.MarkHold("original_git_capture_changed")
+        with self.assertRaisesRegex(sut.MarkHold, "original_git_capture_changed"):
+            self.run_with_archive(reverify=moved)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_an_unavailable_policy_publishes_nothing_and_the_next_run_recovers(self):
+        self.add(NEW)
+        before = self.snapshot()
+
+        def down(_):
+            raise sut.PolicyHold("official_policy_unavailable_www_kogl_or_kr_read_timeout")
+        with self.assertRaises(sut.PolicyHold):
+            self.run_with_archive(policy_replay=down)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.run_with_archive()[0]["new_original_texts"], 1)
+        self.assertEqual(self.run_with_archive()[0]["status"],
+                         "NO_NEW_FUTURE_KOREA_ORIGINALS")
+
     def test_untrusted_context_not_authorized(self):
         env = {"GITHUB_REPOSITORY": "VSSpowerlifting/IndoPacificRecord",
                "GITHUB_REF": "refs/heads/main",
@@ -360,7 +416,8 @@ class KoreaStandingAutoTextsTests(unittest.TestCase):
 
     def test_cli_reports_safe_gate_reason_without_private_exception_text(self):
         for error, expected in (
-            (sut.PolicyHold("official_policy_unavailable"), "official_policy_unavailable"),
+            (sut.PolicyHold("official_policy_unavailable_www_kogl_or_kr_read_timeout"),
+             "official_policy_unavailable_www_kogl_or_kr_read_timeout"),
             (OSError("PRIVATE SOURCE CONTENT"), "korea_original_publication_check_failed"),
             (sut.MarkHold("PRIVATE SOURCE CONTENT"), "korea_original_publication_check_failed"),
         ):
