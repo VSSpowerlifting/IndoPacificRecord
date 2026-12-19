@@ -710,8 +710,9 @@ class Lifecycle(unittest.TestCase):
         # The links of the run are already admitted, so the refusal is recorded
         # as this run's failure, with its code, instead of ending the step.
         outcome = self.lane.public_admission()
-        self.assertEqual((outcome.status, outcome.new_documents), (status.ADAPTER_ERROR, 0))
-        self.assertIn("daily_intake: daily_envelope_mac_invalid", outcome.error_detail)
+        self.assertEqual((outcome.status, outcome.error_detail),
+                         (status.ADAPTER_ERROR, "daily_intake: daily_envelope_mac_invalid; "
+                          "official_links: 2 new"))
         self.assertEqual(self.lane.reader(), before)
         links_path = self.lane.public_in / links.LINKS_NAME
         signed = json.loads(links_path.read_text())
