@@ -16,6 +16,25 @@
 - Details: `docs/engineering/KOREA_DESK_OPERATION.md`. Pinned by
   `tests/test_korea_mnd_edited_release.py`.
 
+## 2026-12-19 — Engineering: Korea MND attachment cap raised to 10,000,000 bytes
+
+Internal technical limit, under the standing engineering authority in
+`AGENTS.md` and D6/D7. It supersedes the value in the 7 December entry, not
+its rules.
+
+- **Change.** `KoreaPolicyAdapter.ATTACHMENT_MAX_BYTES` goes from 5,000,000 to
+  10,000,000 bytes and the expanded-archive limit in `hwpx_text()` from
+  10,000,000 to 15,000,000.
+- **Why.** newsId 156793054 (the ministry's Nuclear Consultative Group joint
+  statement of 10 December) declared 8,619,677 bytes and was refused on every
+  run until it left the six-day window, so IPR had no link to it.
+  `audit_korea_source_fidelity` already accepts captures up to 10,000,000
+  bytes. Stored MND files expand by less than 1 MB over their packed size.
+- **Unchanged.** HTML, robots, DAPA, Indonesia and JCG limits; the per-release
+  hold; which attachment is the original; every rights and factual check.
+- **Recovery.** Releases refused under an earlier cap come back through the
+  existing dated manual run of the private collector, at no model cost.
+
 ## 2026-12-19 — Engineering: pages state what the record data shows about itself
 
 - A stored run result for a source with its own collector is worded as what

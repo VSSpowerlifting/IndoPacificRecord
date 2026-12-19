@@ -123,13 +123,19 @@ def article_url(url):
     return "https://" + HOST + parts.path + "?newsId=" + ids[0]
 
 
+# An archive a few times larger than any real release is refused, not read.
+# Stored MND files expand by less than 1 MB over their packed size, so this
+# leaves room above KoreaPolicyAdapter.ATTACHMENT_MAX_BYTES.
+HWPX_EXPANDED_MAX_BYTES = 15_000_000
+
+
 def hwpx_text(payload):
     try:
         with zipfile.ZipFile(io.BytesIO(payload)) as archive:
             entries = archive.infolist()
             if len(entries) > 200 or len({i.filename for i in entries}) != len(entries):
                 raise ValueError("oversized or duplicate-member HWPX archive")
-            if sum(i.file_size for i in entries) > 10_000_000:
+            if sum(i.file_size for i in entries) > HWPX_EXPANDED_MAX_BYTES:
                 raise ValueError("expanded HWPX archive exceeds limit")
             sections = sorted((i for i in entries if re.fullmatch(r"Contents/section[0-9]+\.xml", i.filename)),
                               key=lambda i: int(re.search(r"[0-9]+", i.filename)[0]))
@@ -171,10 +177,11 @@ class KoreaPolicyAdapter(ListingShadowAdapter):
     # MND HWPX attachments only (binary requests). Five ordinary 200
     # application/x-download HWPX responses were refused at the shared
     # 2,000,000-byte cap, declaring 3,290,935-3,924,648 bytes (largest:
-    # newsId 156791068). 5,000,000 is about 27% above the largest observed;
-    # hwpx_text() still bounds the expanded archive at 10,000,000 bytes and
-    # 200 entries. HTML pages, robots and every other desk keep 2,000,000.
-    ATTACHMENT_MAX_BYTES = 5_000_000
+    # newsId 156791068), and a sixth, declaring 8,619,677, at 5,000,000
+    # (newsId 156793054). 10,000,000 is also the largest capture that
+    # audit_korea_source_fidelity reads; hwpx_text() still bounds the expanded
+    # archive. HTML pages, robots and every other desk keep 2,000,000.
+    ATTACHMENT_MAX_BYTES = 10_000_000
     # The PDF lane is for MND (kr_policy_mnd_releases) only. Subclasses for
     # other issuers must keep it off.
     PDF_ORIGINALS = True

@@ -679,14 +679,15 @@ that one release out of custody and stores the complete releases of the same
 run. The 12–15 November 2026 scheduled runs each lost every complete release to
 one or two such attachments (`DECISION_LOG.md`, 16 November 2026 entry).
 
-Attachment cap (7 December 2026, `DECISION_LOG.md`): MND HWPX attachment
-requests (`binary=True`) are capped at 5,000,000 bytes
+Attachment cap (19 December 2026, `DECISION_LOG.md`): MND attachment
+requests (`binary=True`) are capped at 10,000,000 bytes
 (`KoreaPolicyAdapter.ATTACHMENT_MAX_BYTES`). Robots (512,000), listing and
 release-page HTML stay at the shared 2,000,000 (`MAX_BYTES`), and so do the
 DAPA, Indonesia and JCG adapters (DAPA overrides the inherited value
 explicitly). The five refusals observed from 12 November to 6 December
-declared 3,290,935 to 3,924,648 bytes. `hwpx_text()` still refuses an archive
-of more than 200 entries or more than 10,000,000 declared expanded bytes; such
+declared 3,290,935 to 3,924,648 bytes; the sixth, from 10 December, declared
+8,619,677. `hwpx_text()` still refuses an archive
+of more than 200 entries or more than 15,000,000 declared expanded bytes; such
 an archive becomes an extraction failure, which fails the batch.
 
 Scope:
@@ -771,7 +772,7 @@ Monitoring and recovery:
 - The cap is unchanged, so a held release stays out of custody unless the
   publisher replaces the file with a smaller one. Otherwise collecting it needs
   a separate decision on the cap. A larger cap can also meet
-  the 10 MB expanded-archive limit in `hwpx_text`, an extraction failure this
+  the 15 MB expanded-archive limit in `hwpx_text`, an extraction failure this
   hold does not cover.
 - The Philippines runner records `partial` and exits non-zero for the same
   situation. That is not available here: the private Korea commit step refuses
