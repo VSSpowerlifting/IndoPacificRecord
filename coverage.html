@@ -80,7 +80,7 @@ desk holds and names any publisher that refuses collection.</p>
   <div><dt><a href="korea.html">South Korea Desk</a></dt>
   <dd><span class="desk-state desk-state--live">Live — collecting</span>  <span class="meta">52 archive records, 10 licensed original texts, 85 official links</span></dd></div>
   <div><dt><a href="philippines.html">Philippines Desk</a></dt>
-  <dd><span class="desk-state desk-state--publishing">Publishing official links and machine explanations</span>  <span class="meta">13 machine explanations, 94 official links</span></dd></div>
+  <dd><span class="desk-state desk-state--publishing">Publishing official links and machine explanations</span>  <span class="meta">13 machine explanations, 94 official links</span>  <span class="meta">National Security Council: refusing our collector since 18 November 2026</span></dd></div>
   <div><dt><a href="vietnam.html">Vietnam Desk</a></dt>
   <dd><span class="desk-state desk-state--live">Live — collecting</span>  <span class="meta">12 archive records, 12 official links</span></dd></div>
   <div><dt><a href="indonesia.html">Indonesia Desk</a></dt>
@@ -92,7 +92,12 @@ desk holds and names any publisher that refuses collection.</p>
 <time datetime="2026-12-18">18 December 2026</time>. Official links, machine
 explanations and licensed originals are counted separately and are not part of that total.</p>
 </div>
-</div>
+<h3>Links from publishers without a row below</h3>
+<ul>
+  <li data-unlisted-publisher="bis">Bureau of Industry and Security (BIS): 5 official links, taken from the press items on the bis.gov front page, not from its full press list. The newest is dated 16 November 2026. IPR last accepted that front-page list on 14 December 2026.</li>
+  <li data-unlisted-publisher="dapa">Defense Acquisition Program Administration (DAPA): 40 official links, taken from Korea Policy Briefing. The newest is dated 16 December 2026.</li>
+</ul>
+<p>U.S. Indo-Pacific: The Archive lists 89 official links for this desk. IPR collected 82 from USCC, the Treasury and BIS; the Archive lists 2 of them as machine explanations instead. It adds 9 U.S. Pacific Command links from a fixed list, which IPR does not collect.</p></div>
 </section>
 
 <section class="doc-section">
@@ -169,7 +174,8 @@ table, with its own reason.</p>
     <strong>Text read</strong> counts the documents that actually carried readable text. They differ when a
     page was reachable but unreadable: the item's title, link and date are kept, and its text is not.
     Collections recorded before this was measured read <em>not measured</em> rather than a zero they never
-    observed.</td></tr>
+    observed. <strong>Already held</strong> counts only items that this update met again, not everything
+    published from the source. <a href="sources.html#source-directory">Sources</a> gives those totals.</td></tr>
   </tfoot>
   <thead>
     <tr><th scope="col">Source</th><th scope="col">Desk</th><th scope="col">Result</th><th scope="col" class="num">Found</th><th scope="col" class="num">Parsed</th><th scope="col" class="num">Text read</th><th scope="col" class="num">Already held</th><th scope="col" class="num">New</th><th scope="col">Note</th></tr>
@@ -531,29 +537,34 @@ For a source with its own collector, the note beside its result says what that c
 <h2 id="held-back">What is held back</h2>
 <div class="doc-body">
 <p>Some releases have been collected but are held back, by IPR's own checks or because processing did
-not finish. Some numbers are counted from this site's own data. The others are as last reported by each
-source's collector, which says how many are held, not why.</p>
+not finish. Some numbers are counted from this site's own data. The others are releases held by IPR's
+checks, as last reported by each source's collector, which says how many are held, not why. They do not
+count every release that has no machine explanation.</p>
 <dl class="terms">
-  <div data-held-source="kr_policy_mnd_releases" data-held-kind="english" data-held-count="35"><dt><a href="source/kr_policy_mnd_releases.html">Policy Briefing - MND-labeled republished releases</a></dt>
-  <dd>35 records with the Korean original published and no English: 32 English held for QA, 3 English paused.</dd></div>
+  <div data-held-source="kr_policy_mnd_releases" data-held-kind="english" data-held-count="33"><dt><a href="source/kr_policy_mnd_releases.html">Policy Briefing - MND-labeled republished releases</a></dt>
+  <dd>33 records with the Korean original published and no English: 30 English held for QA, 3 English paused.</dd></div>
   <div data-held-source="ph_afp_articles" data-held-kind="release" data-held-count="26"><dt><a href="source/ph_afp_articles.html">AFP website — articles</a></dt>
-  <dd>26 releases with no machine explanation published, as last reported by its collector.</dd></div>
+  <dd>26 releases held by IPR's checks, as last reported by its collector.</dd></div>
   <div data-held-source="id_kemhan_news" data-held-kind="release" data-held-count="7"><dt><a href="source/id_kemhan_news.html">Kemhan — Berita institutional news</a></dt>
-  <dd>7 releases with no machine explanation published, as last reported by its collector.</dd></div>
+  <dd>7 releases held by IPR's checks, as last reported by its collector.</dd></div>
   <div data-held-source="pla_daily" data-held-kind="stuck" data-held-count="6"><dt><a href="source/pla_daily.html">PLA Daily (解放军报)</a></dt>
   <dd>5 records with no captured text, 1 record on which processing has stopped. None has been analyzed.</dd></div>
   <div data-held-source="mod_china" data-held-kind="stuck" data-held-count="5"><dt><a href="source/mod_china.html">MOD China (国防部)</a></dt>
   <dd>5 records with no captured text. None has been analyzed.</dd></div>
   <div data-held-source="sg_mindef_releases" data-held-kind="release" data-held-count="4"><dt><a href="source/sg_mindef_releases.html">MINDEF Singapore — official releases</a></dt>
-  <dd>4 releases with no machine explanation published, as last reported by its collector.</dd></div>
+  <dd>4 releases held by IPR's checks, as last reported by its collector.</dd></div>
   <div data-held-source="vn_mps_foreign_affairs_vi" data-held-kind="link" data-held-count="3"><dt><a href="source/vn_mps_foreign_affairs_vi.html">Ministry of Public Security — Foreign Affairs</a></dt>
   <dd>3 releases published as an official link with no machine explanation. Some may be held back: the results table above gives what its collector last reported.</dd></div>
+  <div data-held-source="kr_policy_mnd_releases" data-held-kind="too_long" data-held-count="2"><dt><a href="source/kr_policy_mnd_releases.html">Policy Briefing - MND-labeled republished releases</a></dt>
+  <dd>2 records with the Korean original published and too long to translate. No translation has been attempted.</dd></div>
   <div data-held-source="jp_jcg_press_en" data-held-kind="release" data-held-count="1"><dt><a href="source/jp_jcg_press_en.html">Japan Coast Guard — English press releases</a></dt>
-  <dd>1 release with no machine explanation published, as last reported by its collector.</dd></div>
+  <dd>1 release held by IPR's checks, as last reported by its collector.</dd></div>
 </dl>
 <p class="meta">This list is incomplete. A source that is missing may still hold releases: some collectors report
 no number, and some delivered no report to the latest collection. The official link to a held release may
 still be listed on its desk.</p>
+<h3>Korean originals</h3>
+<p data-korea-text-missing="35">IPR links to 97 ministry releases. 35 of them have no Korean text on this site yet. The newest text published here is from a release dated 8 December 2026. Before IPR publishes a text, it must confirm the licence terms on the official pages. It tries again each day. 1 of the releases without text is held for the reason given beside the link on the Korea desk. This page cannot say why any other release has no text.</p>
 </div>
 </section>
 
