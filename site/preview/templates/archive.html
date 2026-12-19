@@ -219,7 +219,8 @@ accessible through the week-by-week browse above.</p>
   {% for state in processing_bars %}
     <li>
       <strong class="states-count">{{ state.count|count }}</strong>
-      <a href="archive.html?status={{ state.code }}&amp;scope=all#results-heading">{{ state.label }}</a>
+      {% if state.count %}<a href="archive.html?status={{ state.code }}&amp;scope=all#results-heading">{{ state.label }}</a>
+      {%- else %}<span class="states-label">{{ state.label }}</span>{% endif %}
       <span class="states-track" aria-hidden="true"><span class="states-fill" style="width: {{ state.percent }}%"></span></span>
       <span class="states-share">{{ state.share_label }} of stored records</span>
     </li>

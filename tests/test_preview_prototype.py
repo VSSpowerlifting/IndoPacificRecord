@@ -4003,8 +4003,9 @@ class TestCorpusBrowserMarkup(PreviewCase):
         for state in gp.load_corpus(TRACKED_DB)["state_counts"]:
             with self.subTest(state=state["code"]):
                 self.assertIn(state["label"], figure)
-                self.assertIn(f'archive.html?status={state["code"]}&amp;scope=all#results-heading',
-                              figure)
+                self.assertEqual(
+                    f'archive.html?status={state["code"]}&amp;scope=all#results-heading' in figure,
+                    state["count"] > 0)
 
     def test_the_language_control_names_its_provenance(self):
         html = re.sub(r"\s+", " ", self.page("archive.html"))

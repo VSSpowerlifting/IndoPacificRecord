@@ -129,8 +129,17 @@ class RunReading(unittest.TestCase):
          "nothing new that met the topic filter."),
         # The separate official-link step.
         ("ok_all_filtered", "official_links: 1 held (source_version_changed)", "Held by checks",
-         OWN + ". Nothing new from it was added by this run. 1 official link did "
-         "not pass this run's checks and was not added."),
+         OWN + ". Nothing new from it was added by this run. 1 official link is "
+         "withdrawn because its release changed after it was listed here."),
+        # The machine-explanation step is switched off; only the links failed.
+        ("adapter_error", "owner public switch is off; official_links: mac_bad",
+         "Links not updated",
+         OWN + ". Machine explanations are switched off for it. Its official links "
+         "were not updated by this run, so newer links may be missing here."),
+        ("fetch_failure", "vietnam_daily_handoff: signed handoff not refreshed since "
+         "2026-12-09T20:40Z (run 1-1); official_links: 2 new", "Nothing newer delivered",
+         "The newest results available for this source were prepared on 9 December "
+         "2026. Nothing newer was delivered to this run."),
         ("ok", "private bridge: 66 settled; official_links: 20 new, 1 held (a), 1 held (b)",
          "Collected",
          OWN + ", which passed new items to this run. 2 official links did not "
@@ -167,6 +176,26 @@ class RunReading(unittest.TestCase):
             with self.subTest(status=status, detail=detail):
                 reading = gp.run_reading(status, detail, governed=True)
                 self.assertEqual((reading["label"], reading["note"]), (label, note))
+
+    def test_a_failed_run_that_added_something_never_says_it_added_nothing(self):
+        for status in sorted(gp.collection_status.FAILURE_STATUSES):
+            for detail in ("vietnam_daily_handoff: vietnam_handoff_link_owner_withheld",
+                           "daily_intake: JSONDecodeError; official_links: 2 new",
+                           "no signed envelope delivered this run; official_links: 2 new",
+                           "vietnam_daily_handoff: signed handoff (run 1-1) carried no report "
+                           "for this family",
+                           "signed handoff not refreshed since 2026-12-09T20:40Z (run 1-1)",
+                           self.STALE):
+                with self.subTest(status=status, detail=detail):
+                    reading = gp.run_reading(status, detail, governed=True, new=2)
+                    self.assertNotRegex(reading["label"] + reading["note"],
+                                        "added nothing|Nothing delivered|Nothing was delivered|"
+                                        "did not report on this source|too old")
+        self.assertEqual(gp.run_reading(
+            "adapter_error", "daily_intake: JSONDecodeError; official_links: 1 new",
+            governed=True, new=1), {"label": "Partly delivered", "held": 0, "note":
+            "1 new item from this source was added by this run. Another part of its results "
+            "was not delivered or could not be accepted, so something may be missing here."})
 
     def test_a_directly_collected_source_keeps_the_topic_filter_wording(self):
         self.assertEqual(gp.run_reading("ok_all_filtered", None, governed=False), {
@@ -349,10 +378,13 @@ class RenderedTruth(DeskCase):
                 self.assertEqual(self.in_view(href), source["count"])
         archive = self.page("archive.html")
         for state in self.data["state_counts"]:
-            href = re.search(r'href="(archive\.html\?[^"#]*status=%s[^"#]*)#' % state["code"],
-                             archive).group(1)
+            link = re.search(r'href="(archive\.html\?[^"#]*status=%s[^"#]*)#' % state["code"],
+                             archive)
             with self.subTest(state=state["code"]):
-                self.assertEqual(self.in_view(href), state["count"])
+                # The filter offers no empty state, so such a link would open every record.
+                self.assertEqual(bool(link), state["count"] > 0)
+                if link:
+                    self.assertEqual(self.in_view(link.group(1)), state["count"])
 
     def test_the_archives_first_list_says_what_it_leaves_out(self):
         note = re.search(r'<p class="focus-note">(.*?)</p>', self.page("archive.html"), re.S).group(1)
@@ -439,7 +471,8 @@ class RenderedTruth(DeskCase):
         for slug, row in self.coverage_rows().items():
             stored = results[slug]
             reading = gp.run_reading(stored["status"], stored["error_detail"],
-                                     governed=methods[slug] == "manual")
+                                     governed=methods[slug] == "manual",
+                                     new=stored["new_documents"])
             cells = {td.get("data-label"): re.sub(r"\s+", " ", td.get_text(" ")).strip()
                      for td in row.select("td")}
             with self.subTest(source=slug):

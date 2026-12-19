@@ -380,34 +380,44 @@ _RECORDED_CAUSES = (
     (re.compile(r"no signed envelope delivered this run"), _NOT_DELIVERED,
      "Nothing was delivered to this run for this source. That says nothing "
      "about what the publisher released."),
-    (re.compile(r"signed handoff not refreshed since %sT" % _DAY), _NOT_DELIVERED,
-     "The newest results available for this source were prepared on {0}, too "
-     "old for this run to use."),
+    (re.compile(r"signed handoff not refreshed since %sT" % _DAY),
+     "Nothing newer delivered",
+     "The newest results available for this source were prepared on {0}. "
+     "Nothing newer was delivered to this run."),
     (re.compile(r"signed handoff \(run [^)]*\) carried no report for this family"),
      _NOT_DELIVERED,
      "The results delivered to this run did not report on this source."),
 )
+#: A failed run that still added something. One part of a source's results can
+#: arrive, such as its official links, while another does not.
+_PARTLY_DELIVERED = "Partly delivered"
+#: Why the machine-explanation step was off for a source (`pipeline.py`).
+_RECORDS_OFF = re.compile(r"governed admission awaiting owner activation"
+                          r"|attended pilot gate closed"
+                          r"|source-use policy withholds unattended release"
+                          r"|owner public switch is off")
 _COLLECTED_FOR = re.compile(r"collection [a-z_]+ (?:\(result [a-z_]+\) )?"
                             r"\(run [^)]*, target %s\)" % _DAY)
 _SIGNED_HELD = re.compile(r"(?:\A|; )signed_held: (\d+)(?=;|\Z)")
 #: What the separate official-link step recorded; it says nothing about the
 #: source's other results, so it is read apart from them.
 _LINK_STEP = re.compile(r"(?:\A|; )official_links: ([^;]*)")
-_LINKS_HELD = re.compile(r"(\d+) held \(")
+_LINKS_HELD = re.compile(r"(\d+) held \((?!source_version_changed)")
+_LINKS_WITHDRAWN = re.compile(r"(\d+) held \(source_version_changed\)")
 _LINKS_COUNTED = re.compile(r"\d+ (?:new\Z|new, |held \()")
 #: Codes for items this run's own checks refused, and for an empty topic filter.
 _CHECKS_HELD = re.compile(r"(?:\A|; |: )held: ([^;]+)")
 _OFF_TOPIC = re.compile(r"collection_all_filtered|\d+ first seen outside the subject index")
 _BRIDGE_HELD = re.compile(r"(\d+) held_[a-z]+")
 _NOT_A_FAULT = re.compile(r"(?:[a-z_]+: )?(?:signed_held: |held: |private bridge: "
-                          r"|\d+ first seen outside)")
+                          r"|\d+ first seen outside|%s)" % _RECORDS_OFF.pattern)
 
 
 def _counted(n, one, many) -> str:
     return (one if n == 1 else many).format(n)
 
 
-def _governed_reading(status, detail, label, note) -> tuple:
+def _governed_reading(status, detail, label, note, new) -> tuple:
     """(label, note) for a source with its own collector."""
     link = _LINK_STEP.search(detail)
     records = _LINK_STEP.sub("", detail).removeprefix("; ")
@@ -431,6 +441,14 @@ def _governed_reading(status, detail, label, note) -> tuple:
         elif links_failed and all(map(_NOT_A_FAULT.match, filter(None, records.split("; ")))):
             # Only the link step failed. Nothing is said against the rest.
             label, note = "Links not updated", "This source has its own collector."
+            if _RECORDS_OFF.search(records):
+                note += " Machine explanations are switched off for it."
+    if new and (label == _NOT_DELIVERED or note == GOVERNED_PROSE["adapter_error"]):
+        label = _PARTLY_DELIVERED
+        note = (_counted(new, "{} new item from this source was added by this run.",
+                         "{} new items from this source were added by this run.")
+                + " Another part of its results was not delivered or could not be "
+                  "accepted, so something may be missing here.")
     notes = [note]
     if off_topic:
         notes.append("Its collector found nothing new that met the topic filter.")
@@ -445,23 +463,31 @@ def _governed_reading(status, detail, label, note) -> tuple:
                      "links may be missing here.")
     elif link:
         links_held = sum(map(int, _LINKS_HELD.findall(link.group(1))))
-        held = held or bool(links_held)
+        withdrawn = sum(map(int, _LINKS_WITHDRAWN.findall(link.group(1))))
+        held = held or bool(links_held or withdrawn)
         if links_held:
             notes.append(_counted(
                 links_held, "{} official link did not pass this run's checks and was not added.",
                 "{} official links did not pass this run's checks and were not added."))
+        if withdrawn:
+            notes.append(_counted(
+                withdrawn, "{} official link is withdrawn because its release changed "
+                "after it was listed here.",
+                "{} official links are withdrawn because their releases changed "
+                "after they were listed here."))
     if status == "ok_all_filtered":
         label = ("Held by checks" if held else
                  "Nothing relevant" if off_topic else label)
     return label, " ".join(notes)
 
 
-def run_reading(status, error_detail, governed) -> dict:
+def run_reading(status, error_detail, governed, new=0) -> dict:
     """What one source's stored result says, in a reader's words.
 
-    `held` is how many releases the private side reports as held or paused. A
-    directly collected source keeps its status prose, or the collector's own
-    message when it failed.
+    `new` is how many items the run added, so a failed run that still added some
+    is never said to have added nothing. `held` is how many releases the private
+    side reports as held or paused. A directly collected source keeps its status
+    prose, or the collector's own message when it failed.
     """
     detail = error_detail or ""
     held = _SIGNED_HELD.search(detail)
@@ -471,7 +497,7 @@ def run_reading(status, error_detail, governed) -> dict:
         failed = status in collection_status.FAILURE_STATUSES
         note = detail if failed and detail else note
     else:
-        label, note = _governed_reading(status, detail, label, note)
+        label, note = _governed_reading(status, detail, label, note, new)
     return {"label": label, "note": note, "held": int(held.group(1)) if held else 0}
 
 
@@ -3467,7 +3493,8 @@ def build(out_dir: Path, title: str, db_path: Path,
     source_views = view.source_directory()
     governed = {s.slug for s in source_views if s.access_method == "manual"}
     run_readings = {r.source_slug: run_reading(r.status, r.error_detail,
-                                               r.source_slug in governed)
+                                               r.source_slug in governed,
+                                               r.new_documents)
                     for r in coverage_view.results}
     desk_of_source = {s.slug: s.desk_slug for s in source_views}
     desk_weeks = desk_week_counts(data["corpus"], data["weeks"], desk_of_source)
