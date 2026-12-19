@@ -235,6 +235,57 @@ def production_window(adapter, target_date: date,
     return CollectionWindow(target_date=target_date, lookback_days=lookback)
 
 
+#: Listing pages an explicit recovery may read per section (the scraper's own
+#: hard ceiling is the same value).
+RECOVERY_MAX_LISTING_PAGES = 10
+
+
+def explicit_window(adapter, target_date: date, lookback_days: int,
+                    max_listing_pages: Optional[int] = None,
+                    skip_url: Optional[Callable] = None) -> CollectionWindow:
+    """
+    The window of an explicit recovery run (`--lookback-days`): exactly the
+    requested days, never widened or narrowed by the source's history. Only
+    a catch-up adapter takes one, because only its dedup knows how to treat
+    items dated before the target day.
+    """
+    if getattr(adapter, "production_catchup", False) is not True:
+        raise ValueError("%s does not support a recovery window"
+                         % getattr(adapter, "slug", "source"))
+    if not 0 <= lookback_days <= CATCHUP_MAX_LOOKBACK_DAYS:
+        raise ValueError("lookback must be 0-%d" % CATCHUP_MAX_LOOKBACK_DAYS)
+    if max_listing_pages is not None and not (
+            1 <= max_listing_pages <= RECOVERY_MAX_LISTING_PAGES):
+        raise ValueError("listing pages must be 1-%d"
+                         % RECOVERY_MAX_LISTING_PAGES)
+    return CollectionWindow(target_date=target_date,
+                            lookback_days=lookback_days,
+                            max_listing_pages=max_listing_pages,
+                            skip_url=skip_url)
+
+
+def recovery_date_problem(slug: str, target_date: date) -> Optional[str]:
+    """Why a recovery may not end on this date, or None.
+
+    Days after the last successful collection belong to the ordinary catch-up.
+    Recovering only some of them would move the last-success marker past the
+    others, and the next ordinary window would skip them.
+    """
+    last = db.get_last_successful_collection_date(slug)
+    if last is not None and target_date > last:
+        return ("--date %s is after the last successful collection (%s); run "
+                "the ordinary collection first" % (target_date, last))
+    return None
+
+
+def _stored_article_url(url: str) -> bool:
+    """True when `articles` already holds this exact URL. Retired URLs are
+    not skipped: they are fetched and refused by the usual dedup."""
+    with db.get_conn() as conn:
+        return conn.execute("SELECT 1 FROM articles WHERE url = ?",
+                            (url,)).fetchone() is not None
+
+
 def _store_atomic_batches(kw_passed: list, kw_rejected: list, run_id,
                           atomic_slugs=ATOMIC_BATCH_SLUGS):
     """
@@ -491,8 +542,16 @@ def _daily_admission(family: str, *, intake=None, clock=None) -> GovernedAdmissi
         if links is None:
             return admit_records(run_id)
         reason = records_inactive()
-        base = (GovernedOutcome(collection_status.SKIPPED_DISABLED, error_detail=reason)
-                if reason else admit_records(run_id))
+        try:
+            base = (GovernedOutcome(collection_status.SKIPPED_DISABLED, error_detail=reason)
+                    if reason else admit_records(run_id))
+        except Exception as exc:
+            # This run's links are already public, so a refused record envelope
+            # must not take them out of the row. Fixed codes only, as the
+            # dispatcher reports.
+            code = exc if isinstance(exc, IntakeHold) else _exception_kind(exc)
+            base = GovernedOutcome(collection_status.ADAPTER_ERROR,
+                                   error_detail="daily_intake: %s" % code)
         return _with_link_step(base, links, _explained_in_run(
             family, links.get("admitted_identities")))
 
@@ -767,9 +826,16 @@ def _vn_handoff_outcome(family: str, now: datetime) -> GovernedOutcome:
         return GovernedOutcome(collection_status.ADAPTER_ERROR,
                                error_detail="%s: receipt_unreadable" % _VN_HANDOFF_LANE)
     if now - generated > _VN_HANDOFF_MAX_AGE:
-        return GovernedOutcome(collection_status.FETCH_FAILURE,
-                               error_detail="signed handoff not refreshed since %s (run %s)"
-                               % (generated.strftime("%Y-%m-%dT%H:%MZ"), run))
+        # Still admitted: after missed runs it can hold what an earlier Daily
+        # never received. The run is a failure and keeps what it added.
+        counts = tally if isinstance(tally, dict) else {}
+        links = receipt.get("links_by_family")
+        return _with_links(
+            GovernedOutcome(collection_status.FETCH_FAILURE, counts.get(PUBLISHED, 0),
+                            counts.get(DUPLICATE, 0),
+                            "signed handoff not refreshed since %s (run %s)"
+                            % (generated.strftime("%Y-%m-%dT%H:%MZ"), run)),
+            links.get(family) if isinstance(links, dict) else None)
     if not isinstance(tally, dict):
         return GovernedOutcome(collection_status.FETCH_FAILURE,
                                error_detail="signed handoff (run %s) carried no report "
@@ -1014,6 +1080,8 @@ def run(
     target_date:     date,
     dry_run:         bool = False,
     no_analysis:     bool = False,
+    lookback_days:   Optional[int] = None,
+    max_listing_pages: Optional[int] = None,
 ) -> None:
     # C1 provides only a validated private-mode inspection seam. Collection,
     # analysis and checkpoint lifecycle wiring belongs to separately reviewed
@@ -1047,6 +1115,12 @@ def run(
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     db.init_db()
+    if lookback_days is not None:
+        for slug in sources:
+            problem = recovery_date_problem(slug, target_date)
+            if problem:
+                logger.error("Recovery refused, nothing collected: %s", problem)
+                sys.exit(2)
     run_id = None if dry_run else db.start_scrape_run()
 
     all_scraped: list[dict] = []
@@ -1107,7 +1181,13 @@ def run(
 
         try:
             adapter = registry.get_adapter(slug)
-            window = production_window(adapter, target_date)
+            if lookback_days is not None:
+                # Explicit recovery of a past window (not a scheduled run).
+                window = explicit_window(
+                    adapter, target_date, lookback_days, max_listing_pages,
+                    skip_url=_stored_article_url)
+            else:
+                window = production_window(adapter, target_date)
             base_lookback = getattr(adapter, "production_lookback_days", 0)
             # Only a window actually widened beyond the base lookback makes
             # any item catch-up-only; otherwise this source is deduplicated
@@ -1949,6 +2029,14 @@ def run(
             logger.error("Site generation failed: %s", exc)
             sys.exit(1)
 
+    # An explicit recovery is asked for by hand, so an incomplete one must not
+    # look finished. What it collected is stored and recorded above.
+    if lookback_days is not None and not dry_run and any(
+            r.is_failure or r.failed_fetches for r in source_results):
+        logger.error("Recovery incomplete: a page could not be read. Items "
+                     "already collected are stored; run it again for the rest.")
+        sys.exit(3)
+
 
 # ── LLM usage telemetry ───────────────────────────────────────────────────────
 
@@ -2061,6 +2149,18 @@ def _print_summary(
     print()
 
 
+def _bounded_int(low: int, high: int):
+    def parse(text: str) -> int:
+        try:
+            value = int(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError("not an integer: %r" % text)
+        if not low <= value <= high:
+            raise argparse.ArgumentTypeError("must be %d-%d" % (low, high))
+        return value
+    return parse
+
+
 # ── Entry point ───────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
@@ -2102,7 +2202,42 @@ if __name__ == "__main__":
             "empty value as unset and falls back to .env."
         ),
     )
+    parser.add_argument(
+        "--lookback-days",
+        type=_bounded_int(0, CATCHUP_MAX_LOOKBACK_DAYS),
+        default=None,
+        metavar="N",
+        help=(
+            "Recovery of a past window: collect [--date - N, --date] for "
+            "--source, 0-%d days. Needs --source and --date. Stored items "
+            "are not fetched again. Off by default; scheduled runs never "
+            "set it." % CATCHUP_MAX_LOOKBACK_DAYS),
+    )
+    parser.add_argument(
+        "--max-listing-pages",
+        type=_bounded_int(1, RECOVERY_MAX_LISTING_PAGES),
+        default=None,
+        metavar="N",
+        help="Listing pages read per section in a recovery window (1-%d)."
+             % RECOVERY_MAX_LISTING_PAGES,
+    )
     args = parser.parse_args()
+    if args.max_listing_pages is not None and args.lookback_days is None:
+        parser.error("--max-listing-pages requires --lookback-days")
+    if args.lookback_days is not None:
+        if not args.source or args.date is None:
+            parser.error("--lookback-days requires --source and --date")
+        if args.date > date.today() + timedelta(days=1):
+            parser.error("--date is in the future")
+        if not (args.no_analysis or args.dry_run):
+            parser.error("--lookback-days requires --no-analysis (the "
+                         "ordinary run's backlog drain analyses the rows)")
+        if args.private_daily_source:
+            parser.error("--lookback-days cannot be used with private Daily")
+        if getattr(get_registry().get_adapter(args.source),
+                   "production_catchup", False) is not True:
+            parser.error("--source %s does not support a recovery window"
+                         % args.source)
     if (args.private_daily_no_release or args.private_daily_source_identity) and not args.private_daily_source:
         parser.error("private Daily options require --private-daily-source")
 
@@ -2129,4 +2264,6 @@ if __name__ == "__main__":
         target_date=target,
         dry_run=args.dry_run,
         no_analysis=args.no_analysis,
+        lookback_days=args.lookback_days,
+        max_listing_pages=args.max_listing_pages,
     )

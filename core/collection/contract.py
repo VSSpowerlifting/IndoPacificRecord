@@ -30,7 +30,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from core.collection import status as st
 
@@ -47,6 +47,13 @@ class CollectionWindow:
 
     target_date: date
     lookback_days: int = 0
+    # Set only by an explicit recovery window (pipeline --lookback-days).
+    # A scraper that declares ACCEPTS_RECOVERY_OPTIONS reads them; others
+    # ignore them. `skip_url(url)` true means the URL is already stored, so
+    # it is not fetched again.
+    max_listing_pages: Optional[int] = field(default=None, compare=False)
+    skip_url: Optional[Callable[[str], bool]] = field(default=None,
+                                                      compare=False)
 
     @property
     def is_single_day(self) -> bool:

@@ -12,7 +12,7 @@ from pathlib import Path
 
 from core.daily_sources import SOURCES, attended_only, source_for
 from processing.daily_intake import (
-    admit, bind_admitted_metadata, load_policy, need, process,
+    UnexpectedRecordFailure, admit, bind_admitted_metadata, load_policy, need, process,
     sign_outputs, verified_source,
 )
 
@@ -104,6 +104,20 @@ def private_run(spec, *, public_db, state_path, out_dir, no_analysis=False,
         if no_release:
             readings[identity] = reading
 
+    def save(processed):
+        """Write the private queue atomically; a failed write keeps the old one."""
+        merged = {**state, **processed}
+        for identity in preservation_holds:
+            key = family + ":" + identity
+            merged[key] = {**merged[key], "status": "held",
+                           "reason": "private_reading_preservation_failed"}
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(merged, sort_keys=True))
+        tmp.replace(path)
+        return merged
+
+    selected_state = state
     if pilot or source_identity:
         # A selected one-item run (an attended pilot, or an operator recovery
         # dispatch of a recurring family) must not turn other historical ledger
@@ -111,25 +125,21 @@ def private_run(spec, *, public_db, state_path, out_dir, no_analysis=False,
         # per-identity view, then fold only the chosen entry back into custody.
         selected_key = family + ":" + source_identity
         selected_state = {selected_key: state[selected_key]} if selected_key in state else {}
-        selected_state, usage = process(eligible, selected_state, family=family,
-                                        policy=policy, reading_observer=observe)
-        state.update(selected_state)
-    else:
-        state, usage = process(eligible, state, family=family, policy=policy,
-                               reading_observer=observe)
-    for identity in preservation_holds:
-        state[family + ":" + identity].update(
-            status="held", reason="private_reading_preservation_failed")
+    failure = None
+    try:
+        processed, usage = process(eligible, selected_state, family=family, policy=policy,
+                                   reading_observer=observe, checkpoint=save)
+    except UnexpectedRecordFailure as exc:
+        # One record hit an unexpected error. Save, settle and sign the rest
+        # as usual, then raise it below so the job stays red.
+        failure, processed, usage = exc, exc.state, exc.usage
+    # Before anything else can fail, and before signing.
+    state = save(processed)
     if readings:
         # Explicit private-only verification; supporting source spans never
         # enter the queue, a public envelope, logs or the public checkout.
         path.parent.mkdir(parents=True, exist_ok=True)
         path.with_suffix(".reading.json").write_text(json.dumps(readings, ensure_ascii=False))
-    # Atomic private state write: failed runs preserve the previous queue.
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(state, sort_keys=True))
-    tmp.replace(path)
     if usage:
         from analysis.usage import write_run_record
         write_run_record(usage, str(path.with_suffix(".usage.json")))
@@ -137,6 +147,10 @@ def private_run(spec, *, public_db, state_path, out_dir, no_analysis=False,
         # After the atomic queue write, before signing: a signing hold must not
         # leave the paid run unsettled. Grant identities are audit facts only.
         from processing import spend_aggregates
+        if failure is not None and not failure.cost_known:
+            # The estimate is a lower bound: an entry with an unpriced item is
+            # charged its full reservation.
+            usage = {**usage, "unpriced_models": [*usage["unpriced_models"], "call_cost_unknown"]}
         spend_aggregates.settle(spend_ledger, reservation, usage, grant_identities=[
             k[len(family) + 1:] for k, v in state.items()
             if k.startswith(family + ":") and type(v) is dict and "attempt_grant" in v
@@ -157,7 +171,13 @@ def private_run(spec, *, public_db, state_path, out_dir, no_analysis=False,
             except Exception:
                 from core.collection import attempts
                 collection = attempts.unattested(family, commit, "collection_reader_failed")
-        envelope = sign_outputs(state, family=family, policy=policy,
+        # A record whose free checks raised is not released. One the queue already
+        # holds is still signed as held: this envelope replaces the last one,
+        # whose withdrawal the public side may not have read yet.
+        unchecked = failure.unchecked if failure is not None else ()
+        signable = {k: v for k, v in state.items()
+                    if k not in unchecked or v.get("status") != "complete"}
+        envelope = sign_outputs(signable, family=family, policy=policy,
                                  key=os.environ.get("DAILY_OUTPUT_KEY", ""),
                                  selected_record=eligible[0] if pilot else None,
                                  collection=collection, verified_records=eligible)
@@ -165,7 +185,12 @@ def private_run(spec, *, public_db, state_path, out_dir, no_analysis=False,
             result["collection"] = envelope["packet"]["collection"]
         target = Path(out_dir) / (family + ".json")
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(json.dumps(envelope, sort_keys=True))
+        # Atomic: the private job commits this file even after a cancellation.
+        tmp = target.with_suffix(".tmp")
+        tmp.write_text(json.dumps(envelope, sort_keys=True))
+        tmp.replace(target)
+    if failure is not None:
+        raise failure
     return result
 
 

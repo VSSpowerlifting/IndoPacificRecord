@@ -156,9 +156,16 @@ class VietnamDispatch(unittest.TestCase):
         stale = (NOW - timedelta(hours=37)).strftime("%Y-%m-%dT%H:%M:%SZ")
         self.write(ok_receipt({MPS: {"duplicate": 2}}, generated_utc=stale))
         r, errors = self.dispatch(MPS)
-        self.assertRow(r, st.FETCH_FAILURE, detail="signed handoff not refreshed since "
+        self.assertRow(r, st.FETCH_FAILURE, dups=2, detail="signed handoff not refreshed since "
                        "2026-10-31T22:05Z (run 41399999999-1)")
         self.assertEqual(len(errors), 1)
+        # After a missed Daily as well, it holds releases no run has admitted.
+        late = ok_receipt({MPS: {"published": 1, "duplicate": 2}}, generated_utc=stale)
+        late["links_by_family"] = {MPS: {"new": 2}}
+        self.write(late)
+        self.assertRow(self.dispatch(MPS)[0], st.FETCH_FAILURE, new=3, dups=2,
+                       detail="signed handoff not refreshed since 2026-10-31T22:05Z "
+                       "(run 41399999999-1); official_links: 2 new")
         fresh = (NOW - timedelta(hours=35)).strftime("%Y-%m-%dT%H:%M:%SZ")
         self.write(ok_receipt({MPS: {"duplicate": 2}}, generated_utc=fresh))
         self.assertRow(self.dispatch(MPS)[0], st.OK_ALL_DUPLICATES, dups=2)
@@ -333,7 +340,7 @@ class VietnamDispatch(unittest.TestCase):
         r, errors = self.dispatch(VPCP, report={"status": "ok", "new": 2, "revised": 0,
                                                 "unchanged": 1, "held": 0})
         self.assertEqual((r.status, r.new_documents, r.duplicates),
-                         (st.FETCH_FAILURE, 2, 1))
+                         (st.FETCH_FAILURE, 2, 2))
         self.assertTrue(r.error_detail.startswith(
             "vietnam_daily_handoff: signed handoff not refreshed since"))
         self.assertEqual(len(errors), 1)

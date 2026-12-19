@@ -95,6 +95,25 @@ class LinkOutcomes(Base):
         self.assertEqual(row, (st.FETCH_FAILURE, 2, 0, stale[1] + "; official_links: 2 new"))
         self.assertEqual(len(errors), 1)
 
+    def test_a_refused_record_envelope_keeps_the_links_this_run_added(self):
+        self.admit(self.envelope)
+        for body, code in (('{"packet"', "JSONDecodeError"),
+                           (json.dumps({"packet": {"schema": "x"}, "mac": "0" * 64}), None)):
+            with self.subTest(code=code):
+                (self.intake / (FAMILY + ".json")).write_text(body)
+                errors = []
+                with patch.dict(os.environ, {"IPR_PRIVATE_DAILY_ENABLED": "true",
+                                             "IPR_DAILY_INTAKE_DIR": str(self.intake),
+                                             "DAILY_SG_MINDEF_RELEASES_KEY": KEY}), \
+                        patch.object(pipeline, "DB_PATH", self.db), \
+                        patch("processing.daily_intake.load_policy", return_value=policy(True)):
+                    [row] = pipeline.run_governed_manual_sources(
+                        [FAMILY], 7, SourceRegistry(), errors)
+                self.assertEqual((row.status, row.new_documents, len(errors)),
+                                 (st.ADAPTER_ERROR, 2, 1))
+                self.assertRegex(row.error_detail, r"\Adaily_intake: \w+; official_links: 2 new\Z")
+                self.assertIn(code or "daily_intake: ", row.error_detail)
+
     def test_a_missing_link_envelope_is_missed_not_quiet(self):
         self.assertEqual(self.admit(), (0, {"status": "no_link_envelope_delivered"}))
         row, errors = self.row()
