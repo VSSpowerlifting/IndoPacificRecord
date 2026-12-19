@@ -466,7 +466,7 @@ says which.</p>
 <h2>Where each record stands</h2>
 <div class="table-scroll">
 <table class="corpus-states">
-  <caption>Every record is in exactly one state. The four add up to the total above.</caption>
+  <caption>Every record is in exactly one state. They add up to the total above.</caption>
   <thead>
     <tr><th scope="col">State</th><th scope="col" class="num">Records</th><th scope="col">What it means</th></tr>
   </thead>
@@ -483,13 +483,33 @@ says which.</p>
     </tr>
     <tr>
       <th scope="row">Awaiting screening</th>
-      <td class="c-count num">54<span class="c-unit"> records</span></td>
+      <td class="c-count num">8<span class="c-unit"> records</span></td>
       <td class="c-definition">Stored but not yet screened for machine relevance. No machine screening judgment has been made about this record.</td>
     </tr>
     <tr>
       <th scope="row">Analysis incomplete</th>
       <td class="c-count num">0<span class="c-unit"> records</span></td>
       <td class="c-definition">Passed relevance screening, but analysis did not complete. The original record remains stored; no completed analysis is claimed.</td>
+    </tr>
+    <tr>
+      <th scope="row">Text not captured</th>
+      <td class="c-count num">10<span class="c-unit"> records</span></td>
+      <td class="c-definition">Stored without readable source text, so it has not been analyzed. The title, date and link are kept.</td>
+    </tr>
+    <tr>
+      <th scope="row">Processing stopped</th>
+      <td class="c-count num">1<span class="c-unit"> records</span></td>
+      <td class="c-definition">Automatic processing has stopped for this record without a completed analysis. The original record remains stored; no completed analysis is claimed.</td>
+    </tr>
+    <tr>
+      <th scope="row">English held for QA</th>
+      <td class="c-count num">32<span class="c-unit"> records</span></td>
+      <td class="c-definition">IPR&#39;s translation checks are holding the English for this release, so it is not published. No machine screening result, translation, summary or analysis is published for this record.</td>
+    </tr>
+    <tr>
+      <th scope="row">English paused</th>
+      <td class="c-count num">3<span class="c-unit"> records</span></td>
+      <td class="c-definition">English processing of this release did not complete and is paused. No machine screening result, translation, summary or analysis is published for this record.</td>
     </tr>
   </tbody>
 </table>

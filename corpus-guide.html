@@ -199,7 +199,7 @@ explained in <a href="methodology.html#freshness">Methodology</a>.</p>
 <section class="doc-section">
 <h2 id="states">Processing states</h2>
 <div class="doc-body">
-<p>Every record is in exactly one of four processing states, and the four sum to
+<p>Every record is in exactly one of these processing states, and they sum to
 the total. This matters more than it may appear: reading the corpus as
 though records were simply analyzed or not merges records that were screened and
 deliberately set aside with records that were never screened at all. Those are
@@ -207,8 +207,8 @@ different claims about what is known.</p>
 
 <div class="table-scroll">
 <table class="corpus-states">
-  <caption>The four processing states. Every stored record is
-  in exactly one; the four sum to 3,345.</caption>
+  <caption>The processing states. Every stored record is
+  in exactly one; they sum to 3,345.</caption>
   <thead>
     <tr>
       <th scope="col">State</th>
@@ -229,13 +229,33 @@ different claims about what is known.</p>
     </tr>
     <tr>
       <th scope="row">Awaiting screening</th>
-      <td class="c-count">54<span class="c-unit"> records</span></td>
+      <td class="c-count">8<span class="c-unit"> records</span></td>
       <td class="c-definition">Stored but not yet screened for machine relevance. No machine screening judgment has been made about this record.</td>
     </tr>
     <tr>
       <th scope="row">Analysis incomplete</th>
       <td class="c-count">0<span class="c-unit"> records</span></td>
       <td class="c-definition">Passed relevance screening, but analysis did not complete. The original record remains stored; no completed analysis is claimed.</td>
+    </tr>
+    <tr>
+      <th scope="row">Text not captured</th>
+      <td class="c-count">10<span class="c-unit"> records</span></td>
+      <td class="c-definition">Stored without readable source text, so it has not been analyzed. The title, date and link are kept.</td>
+    </tr>
+    <tr>
+      <th scope="row">Processing stopped</th>
+      <td class="c-count">1<span class="c-unit"> record</span></td>
+      <td class="c-definition">Automatic processing has stopped for this record without a completed analysis. The original record remains stored; no completed analysis is claimed.</td>
+    </tr>
+    <tr>
+      <th scope="row">English held for QA</th>
+      <td class="c-count">32<span class="c-unit"> records</span></td>
+      <td class="c-definition">IPR&#39;s translation checks are holding the English for this release, so it is not published. No machine screening result, translation, summary or analysis is published for this record.</td>
+    </tr>
+    <tr>
+      <th scope="row">English paused</th>
+      <td class="c-count">3<span class="c-unit"> records</span></td>
+      <td class="c-definition">English processing of this release did not complete and is paused. No machine screening result, translation, summary or analysis is published for this record.</td>
     </tr>
   </tbody>
 </table>
@@ -385,9 +405,9 @@ where knowing it helps.</p>
         Processing state
 <code class="fieldname">passed_relevance, analyzed_at</code>      </th>
       <td class="d-origin">Derived</td>
-      <td class="d-meaning"><span class="d-key">What it means. </span>How far a record traveled through screening and analysis. Every record is in exactly one of the four states above.</td>
+      <td class="d-meaning"><span class="d-key">What it means. </span>How far a record traveled through screening and analysis. Every record is in exactly one of the states above.</td>
       <td class="d-absent"><span class="d-key">When absent. </span>Never absent; it is computed for every record.</td>
-      <td class="d-limit"><span class="d-key">Limitation. </span>Processing has four states, not two. Reading the corpus as analyzed-or-not merges records that were screened and set aside with records never screened at all.</td>
+      <td class="d-limit"><span class="d-key">Limitation. </span>Processing has several states, not two. Reading the corpus as analyzed-or-not merges records that were screened and set aside with records never screened at all.</td>
     </tr>
     <tr>
       <th scope="row">
@@ -518,7 +538,7 @@ the latest results and the words used to describe them belong to
   <dt>The interruption cannot be quantified</dt>
   <dd>What those dates would have held is not recoverable from stored data. Run records preserve no target publication date and no source-level outcome, so the volume missed can be neither reconstructed nor estimated. It is not counted, and its absence is not evidence that nothing was published.</dd>
   <dt>A processing backlog</dt>
-  <dd>54 records have not completed analysis and are not settled as out of scope: 54 are awaiting screening and 0 passed screening without a completed analysis.</dd>
+  <dd>54 records have not completed analysis and are not settled as out of scope: 8 are awaiting screening, 0 passed screening without a completed analysis, 10 have no captured text, processing has stopped for 1, and 35 are Korean releases with no English that has passed IPR&#39;s checks.</dd>
   <dt>Most records carry no English rendering</dt>
   <dd>Of 3,345 records, 323 hold no machine-translated title, 1,529 hold no machine summary, and 1,449 hold no analysis-model record. These are not the same records, so no single figure describes English coverage.</dd>
   <dt>Some captures stored no source text</dt>

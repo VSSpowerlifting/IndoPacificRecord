@@ -56,7 +56,7 @@
 </header>
 <noscript><p class="nojs-note">Search and filters need JavaScript. Without it, the newest records are listed below and every record is open <a href="corpus.html">week by week</a>.</p></noscript>
 <div id="browse" data-snapshot-date="2026-12-18"
-     data-snapshot-records="3345" data-focus-records="766" data-archive-digest="a025ba4bb395bbf6291bcf41fb2d03fe3e094f6b5fefa157684af53e38a8b1e0" data-research-digest="4e510c3af41282576449a04f161cfee85fb3e1238dead6573aefa8943f7a500a" hidden>
+     data-snapshot-records="3345" data-focus-records="766" data-archive-digest="aeffa0a206775b6b4d2ee07dd6a1926cf52448b4d8d43755b6c89003c3aadce5" data-research-digest="f34af2967c50d062d8a5e78904a8b6a35f0901c0e306a37adc9a02d7dd37e7d2" hidden>
   <form id="controls" class="finder" role="search" action="archive.html" method="get" hidden>
     <div class="finder-row">
       <div class="finder-field finder-field--q">
@@ -122,7 +122,7 @@
             <label for="f-status">Processing status</label>
             <select id="f-status" name="status">
               <option value="">All processing states</option>
-<option value="analyzed">Analyzed (1,896)</option><option value="not_selected">Not selected for analysis (1,395)</option><option value="awaiting_screening">Awaiting screening (54)</option>            </select>
+<option value="analyzed">Analyzed (1,896)</option><option value="not_selected">Not selected for analysis (1,395)</option><option value="awaiting_screening">Awaiting screening (8)</option><option value="no_text">Text not captured (10)</option><option value="stopped">Processing stopped (1)</option><option value="english_qa_held">English held for QA (32)</option><option value="english_paused">English paused (3)</option>            </select>
           </div>
           <div class="finder-field">
             <label for="f-language">Original language (source attribute)</label>
@@ -166,7 +166,7 @@ accessible through the week-by-week browse above.</p>
 <h2 id="results-heading" class="visually-hidden">Records</h2>
 <p class="result-range" id="result-range" tabindex="-1">The newest 50 of 766 selected records.</p>
 <p class="visually-hidden" id="result-live" role="status" aria-live="polite"></p>
-<p class="focus-note">The list starts with 766 selected records: every record from the other desks, and 600 China Desk records picked by software to spread across its sources and months, without repeated titles. The selection is automatic, not fact-checked or editor-approved. <a href="archive.html?scope=all">Search all 3,345 records</a></p>
+<p class="focus-note">The list starts with 766 selected records: every record from the other desks, and 600 China Desk records picked by software to spread across its sources and months, without repeated titles. The selection is automatic, not fact-checked or editor-approved. <a href="archive.html?scope=all">Search all 3,345 records</a>.<br>Links to official pages, Briefs and most machine explanations are not in this list. <a href="archive.html?scope=published">Show all 4,023 published items</a></p>
 <p class="records-key"><span>In English<span class="key-note">Machine translations of the published titles. Human review is not recorded.</span></span><span>As published</span></p>
 <div id="results">
   <div class="records-days">
@@ -798,27 +798,43 @@ accessible through the week-by-week browse above.</p>
   <ul class="states-list">
     <li>
       <strong class="states-count">1,896</strong>
-      <a href="archive.html?status=analyzed#results-heading">Analyzed</a>
-      <span class="states-track" aria-hidden="true"><span class="states-fill" style="width: 56.682%"></span></span>
+<a href="archive.html?status=analyzed&amp;scope=all#results-heading">Analyzed</a>      <span class="states-track" aria-hidden="true"><span class="states-fill" style="width: 56.682%"></span></span>
       <span class="states-share">56.7% of stored records</span>
     </li>
     <li>
       <strong class="states-count">1,395</strong>
-      <a href="archive.html?status=not_selected#results-heading">Not selected for analysis</a>
-      <span class="states-track" aria-hidden="true"><span class="states-fill" style="width: 41.704%"></span></span>
+<a href="archive.html?status=not_selected&amp;scope=all#results-heading">Not selected for analysis</a>      <span class="states-track" aria-hidden="true"><span class="states-fill" style="width: 41.704%"></span></span>
       <span class="states-share">41.7% of stored records</span>
     </li>
     <li>
-      <strong class="states-count">54</strong>
-      <a href="archive.html?status=awaiting_screening#results-heading">Awaiting screening</a>
-      <span class="states-track" aria-hidden="true"><span class="states-fill" style="width: 1.614%"></span></span>
-      <span class="states-share">1.6% of stored records</span>
+      <strong class="states-count">8</strong>
+<a href="archive.html?status=awaiting_screening&amp;scope=all#results-heading">Awaiting screening</a>      <span class="states-track" aria-hidden="true"><span class="states-fill" style="width: 0.239%"></span></span>
+      <span class="states-share">0.2% of stored records</span>
     </li>
     <li>
       <strong class="states-count">0</strong>
-      <a href="archive.html?status=analysis_incomplete#results-heading">Analysis incomplete</a>
-      <span class="states-track" aria-hidden="true"><span class="states-fill" style="width: 0.0%"></span></span>
+<span class="states-label">Analysis incomplete</span>      <span class="states-track" aria-hidden="true"><span class="states-fill" style="width: 0.0%"></span></span>
       <span class="states-share">0.0% of stored records</span>
+    </li>
+    <li>
+      <strong class="states-count">10</strong>
+<a href="archive.html?status=no_text&amp;scope=all#results-heading">Text not captured</a>      <span class="states-track" aria-hidden="true"><span class="states-fill" style="width: 0.299%"></span></span>
+      <span class="states-share">0.3% of stored records</span>
+    </li>
+    <li>
+      <strong class="states-count">1</strong>
+<a href="archive.html?status=stopped&amp;scope=all#results-heading">Processing stopped</a>      <span class="states-track" aria-hidden="true"><span class="states-fill" style="width: 0.03%"></span></span>
+      <span class="states-share">under 0.1% of stored records</span>
+    </li>
+    <li>
+      <strong class="states-count">32</strong>
+<a href="archive.html?status=english_qa_held&amp;scope=all#results-heading">English held for QA</a>      <span class="states-track" aria-hidden="true"><span class="states-fill" style="width: 0.957%"></span></span>
+      <span class="states-share">1.0% of stored records</span>
+    </li>
+    <li>
+      <strong class="states-count">3</strong>
+<a href="archive.html?status=english_paused&amp;scope=all#results-heading">English paused</a>      <span class="states-track" aria-hidden="true"><span class="states-fill" style="width: 0.09%"></span></span>
+      <span class="states-share">under 0.1% of stored records</span>
     </li>
   </ul>
   <p class="states-note">These are processing states in this selective collection,
