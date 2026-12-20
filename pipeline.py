@@ -860,6 +860,10 @@ _VN_METADATA_LANE = "vpcp_bibliographic_metadata"
 
 def _vn_code(value) -> str:
     """A receipt's reason only when it is a fixed machine code."""
+    # The private repository could not be read: an expired or refused token, or
+    # no answer. scripts/check_credential_expiry.py tells which token it is.
+    if value == "GitHub API unavailable, denied or malformed":
+        return "private_repository_unreadable"
     return value if isinstance(value, str) and _VN_CODE.fullmatch(value) else "unclassified_hold"
 
 
