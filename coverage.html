@@ -168,14 +168,15 @@ table, with its own reason.</p>
 <div class="doc-full">
 <div class="table-scroll">
 <table class="stacking coverage-results">
-  <caption>Every configured source has a result row for this run. A missing row would be a defect. The desk shown is the source's declared desk.</caption>
+  <caption>Every source the daily run handles has a result row. A missing row would be a defect. Publishers whose links IPR collects in a separate process have no row and are listed above. Select a source to see which of its sections IPR reads. The desk shown is the source's declared desk.</caption>
   <tfoot>
     <tr><td colspan="9" class="meta"><strong>Parsed</strong> counts pages a document was returned for.
     <strong>Text read</strong> counts the documents that actually carried readable text. They differ when a
     page was reachable but unreadable: the item's title, link and date are kept, and its text is not.
     Collections recorded before this was measured read <em>not measured</em> rather than a zero they never
     observed. <strong>Already held</strong> counts only items that this update met again, not everything
-    published from the source. <a href="sources.html#source-directory">Sources</a> gives those totals.</td></tr>
+    published from the source. <a href="sources.html#source-directory">Sources</a> gives those totals.
+    <strong>New</strong> counts every record or link added, including records that did not meet the topic filter.</td></tr>
   </tfoot>
   <thead>
     <tr><th scope="col">Source</th><th scope="col">Desk</th><th scope="col">Result</th><th scope="col" class="num">Found</th><th scope="col" class="num">Parsed</th><th scope="col" class="num">Text read</th><th scope="col" class="num">Already held</th><th scope="col" class="num">New</th><th scope="col">Note</th></tr>
@@ -211,7 +212,7 @@ table, with its own reason.</p>
       <td data-label="Text read" class="num">4</td>
       <td data-label="Already held" class="num">4</td>
       <td data-label="New" class="num">0</td>
-      <td data-label="Note">Reached the listing; what it found for the dates it checked was already held or did not meet the topic filter.</td>
+      <td data-label="Note">Reached the listing; what it found for the dates it checked was already held.</td>
     </tr>
     <tr id="run-source-id_kemhan_news">
       <td data-label="Source"><a href="source/id_kemhan_news.html">Kemhan — Berita institutional news</a></td>
@@ -338,8 +339,8 @@ table, with its own reason.</p>
       <td data-label="Parsed" class="num">87</td>
       <td data-label="Text read" class="num">86 <span class="meta">(1 without text)</span></td>
       <td data-label="Already held" class="num">48</td>
-      <td data-label="New" class="num">36</td>
-      <td data-label="Note">Reached the listing and stored new items.</td>
+      <td data-label="New" class="num">39</td>
+      <td data-label="Note">Reached the listing and stored new items. 3 of them did not meet the topic filter, so IPR will not analyze them. Later screening can rule out more.</td>
     </tr>
     <tr id="run-source-sg_mindef_releases">
       <td data-label="Source"><a href="source/sg_mindef_releases.html">MINDEF Singapore — official releases</a></td>
@@ -451,7 +452,7 @@ table, with its own reason.</p>
       <td data-label="Text read" class="num">10</td>
       <td data-label="Already held" class="num">10</td>
       <td data-label="New" class="num">0</td>
-      <td data-label="Note">Reached the listing; what it found for the dates it checked was already held or did not meet the topic filter.</td>
+      <td data-label="Note">Reached the listing; what it found for the dates it checked was already held.</td>
     </tr>
   </tbody>
 </table>
@@ -477,7 +478,7 @@ For a source with its own collector, the note beside its result says what that c
     <tr><td data-label="Result"><strong>Nothing published</strong><br><span class="meta token">ok_no_publications</span></td>
         <td data-label="Meaning">Reached the listing; it carried nothing new. This is healthy.</td></tr>
     <tr><td data-label="Result"><strong>Nothing new</strong><br><span class="meta token">ok_all_duplicates</span></td>
-        <td data-label="Meaning">Reached the listing; what it found for the dates it checked was already held or did not meet the topic filter.</td></tr>
+        <td data-label="Meaning">Reached the listing; what it found for the dates it checked was already held.</td></tr>
     <tr><td data-label="Result"><strong>Nothing added</strong><br><span class="meta token">ok_all_filtered</span></td>
         <td data-label="Meaning">Collection worked, but nothing new was added. Either nothing met the topic filter, or IPR&#39;s checks held what arrived. The note beside the result says which.</td></tr>
     <tr><td data-label="Result"><strong>Not implemented</strong><br><span class="meta token">not_implemented</span></td>
@@ -550,7 +551,7 @@ count every release that has no machine explanation. Items that a publisher's si
   <div data-held-source="ph_afp_articles" data-held-kind="release" data-held-count="28"><dt><a href="source/ph_afp_articles.html">AFP website — articles</a></dt>
   <dd>28 releases held by IPR's checks, as last reported by its collector.</dd></div>
   <div data-held-source="vn_mps_foreign_affairs_vi" data-held-kind="link" data-held-count="25"><dt><a href="source/vn_mps_foreign_affairs_vi.html">Ministry of Public Security — Foreign Affairs</a></dt>
-  <dd>25 releases published as an official link with no machine explanation. Some may be held back: the results table above gives what its collector last reported.</dd></div>
+  <dd>25 releases published as an official link with no machine explanation. Some may be held back by IPR's checks. This page cannot say which.</dd></div>
   <div data-held-source="pla_daily" data-held-kind="stuck" data-held-count="15"><dt><a href="source/pla_daily.html">PLA Daily (解放军报)</a></dt>
   <dd>14 records with no captured text, 1 record on which processing has stopped. None has been analyzed.</dd></div>
   <div data-held-source="id_kemhan_news" data-held-kind="release" data-held-count="7"><dt><a href="source/id_kemhan_news.html">Kemhan — Berita institutional news</a></dt>
@@ -567,7 +568,7 @@ count every release that has no machine explanation. Items that a publisher's si
 <p class="meta">This list is incomplete. A source that is missing may still hold releases: some collectors report
 no number, and some delivered no report to the latest collection. The official link to a held release may
 still be listed on its desk.</p>
-<p data-vietnam-unlisted>Some collected releases are not listed at all. IPR checks Ministry of Public Security releases for relevance before it lists them. A release that the check screens out is not listed, so IPR may hold newer releases than it lists.</p>
+<p data-vietnam-unlisted>Some collected releases are not listed at all. A model scores each Ministry of Public Security release for substantive security cooperation before IPR lists it. It is told to score courtesy calls, commemorations and greetings with no stated outcome low. A release that scores too low is not listed, and is not scored again unless the publisher changes it. Three links, dated 5 and 14 October 2026, are exceptions: they were approved by hand and listed before the model scored them, and it later scored them too low. IPR may therefore hold newer releases than it lists.</p>
 <h3>Korean originals</h3>
 <p data-korea-text-missing="39">IPR links to 101 ministry releases. 39 of them have no Korean text on this site yet. The newest text published here is from a release dated 8 December 2026. Before IPR publishes a text, it must confirm the licence terms on the official pages. It tries again each day. The last Korean text was added on 10 December 2026, and no later attempt has added one. 1 of the releases without text is held for the reason given beside the link on the Korea desk. IPR has not captured the text of 3 linked releases. This page cannot say why any other release has no text.</p>
 </div>
