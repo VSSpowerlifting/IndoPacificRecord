@@ -85,8 +85,16 @@ class CountryPublisherNavigationTests(DeskCase):
         jcg = next(s for s in desk.research["source_families"]
                    if s["name"] == "Japan Coast Guard — English press releases")
         self.assertIn("manual October 8 Day 0", jcg["note"])
-        self.assertIn("repository gate was observed unset or unavailable on October 12", jcg["note"])
-        self.assertIn("No JCG daily qualification", jcg["note"])
+        # The row denied AI use and admission while the desk published both.
+        for denial in ("AI use", "public-record admission"):
+            self.assertNotIn(denial, jcg["note"])
+        self.assertIn("Signed official links are admitted and published here", jcg["note"])
+        self.assertIn("An AI model writes", jcg["note"])
+        self.assertIn("unset or unavailable on October 12, before any link was admitted", jcg["note"])
+        self.assertIn("No daily qualification or human source signoff is recorded", jcg["note"])
+        self.assertNotIn("remains in shadow status", desk.status_explanation)
+        self.assertIn("formal status is still shadow. That means that no Japanese source text "
+                      "enters the archive as a record", desk.status_explanation)
         self.assertIn("per-version rights review", jcg["note"])
         # The JCG Day 0 history lives in the research note above; the desk
         # limit no longer frames JCG as unadmitted now that it publishes.

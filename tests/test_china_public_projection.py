@@ -222,7 +222,8 @@ class RenderedSite(unittest.TestCase):
                                       self.data["run_days"])
         others = sum(1 for r in self.data["corpus"]
                      if r["source_slug"] not in cpp.RESTRICTED_FAMILIES
-                     and not (r.get("text_original") or "").strip())
+                     and not (r.get("text_original") or "").strip()
+                     and not gp.source_text_withheld(r))
         blank_restricted = sum(1 for r in restricted
                                if not (stored[r["id"]] or "").strip())
         self.assertGreaterEqual(blank_restricted, 1)

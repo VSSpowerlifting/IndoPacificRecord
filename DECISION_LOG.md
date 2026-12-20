@@ -138,6 +138,25 @@ catch-up items dated on or before it.
 `MAX_LOOKBACK_DAYS` to 7. Set `UNREAD_RUNS` high to silence the new gate rule. No
 data migration. Pinned by `tests/test_mod_china_outage_recovery.py`.
 
+## 2026-12-19 — Engineering: pages separate withheld, missing and unlisted
+
+- The records guide counts withheld titles and texts by the Record page's rule.
+  Only a capture with no text is called a defect.
+- Vietnam pages and Coverage say that a release the relevance check screens out
+  is not listed. No count: the public data holds only single runs' numbers.
+- The Korea desk and Coverage say when the last Korean text was added, from the
+  release index, once that is more than three days before the latest daily run.
+- The Korea desk names every reason a published Korean text makes no article
+  record, and no longer says that each such release is machine-translated.
+- The Japan desk says what its shadow status means beside what it publishes. No
+  right or sign-off is added.
+- An address search still leaves out archive records. `core/archive_research.py`
+  refuses their addresses, and the China source-use determination relies on
+  that guard. The page now says how else to look.
+- Each Source option in the Archive says what it holds, because one publisher's
+  archive records and links can sit under two names. No stored name changed.
+- Pinned by `tests/test_reader_truth.py`.
+
 ## 2026-12-19 — Engineering: the Japan desk lists its Coast Guard links
 
 - The Japan desk lists its newest 10 Coast Guard links that have no machine

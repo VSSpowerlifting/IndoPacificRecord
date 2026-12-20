@@ -90,8 +90,8 @@
             <label for="f-source">Source</label>
             <select id="f-source" name="source">
               <option value="">All sources</option>
-              {% for s in corpus_facets.source %}<option value="{{ s.key }}">{{ s.label }} ({{ s.count | count }})</option>{% endfor %}
-              {% for source in archive_public_sources %}<option value="{{ source }}">{{ source }} — published material</option>{% endfor %}
+              {% for s in corpus_facets.source %}<option value="{{ s.key }}">{{ s.label }} — {{ s.count | count }} archive {{ 'record' if s.count == 1 else 'records' }}</option>{% endfor %}
+              {% for source in archive_public_sources %}<option value="{{ source.source }}">{{ source.source }} — {{ source.holds }}</option>{% endfor %}
             </select>
           </div>
           <div class="finder-field">
@@ -175,7 +175,7 @@ accessible through the week-by-week browse above.</p>
    first button switches to that scope keeping the query; if not, the second
    keeps the scope and clears the search and filters. archive.css shows only
    the line that fits. #}
-<div id="no-results" class="no-results" hidden><p><b>No records match.</b> Include a dot or a slash to search by web address. That finds only links, explanations and published originals, listed under All published material.</p>
+<div id="no-results" class="no-results" hidden><p><b>No records match.</b> Include a dot or a slash to search by web address. That finds only links, explanations and published originals, listed under All published material. IPR may still hold the item as an archive record, which has no address in this search. To look for it, search in <b>Every record</b> by title, source or date, or <a href="corpus.html">browse every record by week</a>.</p>
 <p class="no-results-wide"><button type="button" value="published"><span>Search all published material (<span id="wider-count"></span> matching)</span></button></p>
 <p class="no-results-clear"><button type="button" value="clear">Clear the search and filters</button></p></div>
 
@@ -235,7 +235,7 @@ accessible through the week-by-week browse above.</p>
 <div class="archive-notes">
 <details class="archive-more" id="search-help"><summary><h2>How search and counts work</h2></summary>
   <p id="research-help"><b>Title or web address</b> matches the English title where one
-  exists and the original title always. A search with a dot or a slash in it also matches the official web
+  exists, and the original title unless a source-use decision withholds it. A search with a dot or a slash in it also matches the official web
   address of links, machine explanations and published originals; choose <b>All published material</b> to see
   them. Source records cannot be found by address. It does not search machine summaries or stored source text.
   <b>Keywords</b>, under More filters, must all appear; put a phrase in quotes to match it exactly. They also read

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_records.html" import holdings %}
-{% from "_source_notes.html" import refusal_note, unlisted_note, us_links_note, korea_text_note %}
+{% from "_source_notes.html" import refusal_note, unlisted_note, us_links_note, korea_text_note, vietnam_unlisted_note %}
 {% block title %}Coverage — {{ title }}{% endblock %}
 {% block content %}
 {# Source names for the reader; the identifier stays in every address and id. #}
@@ -240,6 +240,7 @@ still be listed on its desk.</p>
 <p>No held releases are recorded in the data behind this page. Some collectors report no number, so this is
 not proof that there are none.</p>
 {% endif %}
+<p data-vietnam-unlisted>Some collected releases are not listed at all. {{ vietnam_unlisted_note() }}</p>
 {% if korea_text_gap | default(none) %}
 <h3>Korean originals</h3>
 <p data-korea-text-missing="{{ korea_text_gap.missing }}">{{ korea_text_note(korea_text_gap) }}</p>

@@ -460,6 +460,12 @@ class SourceNotes(unittest.TestCase):
         for note in (behind, level):
             self.assertIn("must confirm the licence terms on the official pages. "
                           "It tries again each day.", note)
+            self.assertNotIn("The last Korean text was added", note)
+        quiet = text_of(str(self.notes.korea_text_note(
+            {"linked": 9, "missing": 1, "held": 0, "newest": "2026-12-08", "added": "2026-12-10"})))
+        self.assertIn("It tries again each day. The last Korean text was added on "
+                      "10 December 2026, and no later attempt has added one.", quiet)
+        for note in (behind, quiet, level):
             self.assertNotRegex(note, "fail|block|stopped")
 
     def test_the_korean_text_gap_counts_ministry_releases_only(self):
@@ -470,14 +476,44 @@ class SourceNotes(unittest.TestCase):
         links = gp.korea_ministry_links(fixed, collected)
         self.assertEqual([r["source_identity"] for r in links],
                          ["korea-policy:1", "korea-policy:4", "korea-policy:2"])
-        originals = [{"source_identity": "korea-policy:1", "publisher_posted_date": "2026-12-01"}]
-        self.assertEqual(gp.korea_text_gap(links, originals),
-                         {"linked": 3, "missing": 2, "held": 1, "uncaptured": 0,
-                          "newest": "2026-12-01"})
+        originals = [{"source_identity": "korea-policy:1", "publisher_posted_date": "2026-12-01",
+                      "released_at_utc": "2026-12-10T09:45:38Z"}]
+        gap = {"linked": 3, "missing": 2, "held": 1, "uncaptured": 0,
+               "newest": "2026-12-01", "added": None}
+        self.assertEqual(gp.korea_text_gap(links, originals, "2026-12-13"), gap)
+        # Several days without a new text, while texts are owed, are stated.
+        self.assertEqual(gp.korea_text_gap(links, originals, "2026-12-14"),
+                         dict(gap, added="2026-12-10"))
+        self.assertIsNone(gp.korea_text_gap(links[:1], originals, "2026-12-30")["added"])
+        self.assertIsNone(gp.korea_text_gap(links, originals, None)["added"])
         # A release whose text later appears is no longer counted as uncaptured.
         marked = [dict(r, text_not_captured=True) for r in links]
-        self.assertEqual(gp.korea_text_gap(marked, originals)["uncaptured"], 2)
-        self.assertIsNone(gp.korea_text_gap([], originals))
+        self.assertEqual(gp.korea_text_gap(marked, originals, None)["uncaptured"], 2)
+        self.assertIsNone(gp.korea_text_gap([], originals, "2026-12-14"))
+
+
+class WithheldOrMissing(unittest.TestCase):
+    """What a source-use decision keeps off a page is not a capture defect."""
+
+    def test_each_kind_of_record_is_counted_as_its_page_describes_it(self):
+        family = "vn_mps_foreign_affairs_vi"
+        vietnam = {"source_slug": family, "url": "https://example.org/1", "title_original": "",
+                   "text_original": "", "vietnam": {
+                       "source_family": family, "canonical_official_url": "https://example.org/1",
+                       "source_identity": "i", "rights_decision_sha256": "d",
+                       "permissions": {"public_title_display": False}, "original_withheld": 1}}
+        for name, rec, title, text in (
+                ("mindef", {"source_slug": "sg_mindef_releases", "title_original": "IPR label",
+                            "text_original": None}, True, True),
+                ("vietnam", vietnam, True, True),
+                ("vietnam without a decision", dict(vietnam, vietnam={}), False, False),
+                ("china body", {"source_slug": "pla_daily", "title_original": "t",
+                                "text_original": None, "china_text_withheld": "notice"}, False, True),
+                ("empty capture", {"source_slug": "pla_daily", "title_original": "t",
+                                   "text_original": " "}, False, False)):
+            with self.subTest(record=name):
+                self.assertIs(gp.original_title_withheld(rec), title)
+                self.assertIs(gp.source_text_withheld(rec), text)
 
 
 class RenderedTruth(DeskCase):
@@ -1047,13 +1083,126 @@ class RenderedTruth(DeskCase):
         for identity in HELD_IDENTITIES:
             self.assertNotIn(str(identity).split(":")[-1], page)
 
+    # Withheld, missing and unlisted -----------------------------------------
+    def test_the_guide_counts_withheld_and_missing_as_the_record_pages_do(self):
+        counts = Counter()
+        for rec in self.data["corpus"]:
+            page = self.page(rec["record_path"])
+            # Only the page's own sentences: a stored text may use the same words.
+            section = page[page.index('id="record-text"'):]
+            said = text_of(" ".join(re.findall(
+                r'<p class="record-lead">.*?</p>', section[:section.index("</section>")], re.S)))
+            cited = re.search(r'id="cite-source-text">(.*?)</p>', page, re.S).group(1)
+            counts["missing"] += "Original text is unavailable in this stored record." in said
+            counts["text"] += bool(re.search("not reproduced (here|on this page)", said))
+            counts["title"] += "Original title withheld under the source-use decision." in cited
+        guide = text_of(self.page("corpus-guide.html"))
+        self.assertIn("{:,} records hold an empty body capture.".format(counts["missing"]), guide)
+        self.assertIn("For {:,} other records these pages do not reproduce the source text"
+                      .format(counts["text"]), guide)
+        self.assertIn("For {:,} of them the original title is withheld too."
+                      .format(counts["title"]), guide)
+        self.assertIn("reaches every record except the {:,} whose original title is withheld."
+                      .format(counts["title"]), guide)
+        # No sentence may promise an original title on every record.
+        for promise in ("present on every record", "Every record has one.",
+                        "Each item keeps its original-language title",
+                        "always quotes the original-language title"):
+            self.assertNotIn(promise, guide)
+        self.assertEqual(guide.count("except where a source-use decision withholds it."), 2)
+        self.assertIn("quotes the original-language title, or says that it is withheld", guide)
+
+    def test_a_desk_that_collects_is_not_told_what_it_needs_to_collect(self):
+        for entry in load_registry().public_entries:
+            if entry.is_collecting:
+                with self.subTest(desk=entry.slug):
+                    self.assertNotIn("before this desk can collect", self.page(entry.route))
+        self.assertNotRegex(text_of(self.page("vietnam.html")),
+                            r"(?i)\b(\d+|two|three|four) metadata-only links")
+
+    def test_every_list_of_ministry_releases_says_what_it_leaves_out(self):
+        from core import vietnam_corpus_bridge as bridge
+        # The rule the sentence states: a screened-out release is offered no link.
+        self.assertNotIn(bridge.qa.SCREENED_OUT, bridge._EXPLANATION_HELD)
+        months = ["vietnam-official-links/" + p.name
+                  for p in (self.out / "vietnam-official-links").glob("*.html")]
+        self.assertTrue(months)
+        for name in ["vietnam.html", "vietnam-official-links.html", "coverage.html"] + months:
+            with self.subTest(page=name):
+                self.assertIn("A release that the check screens out is not listed, so IPR may "
+                              "hold newer releases than it lists.", text_of(self.page(name)))
+        self.assertNotIn("the check screens out", self.page("japan-official-links.html"))
+
+    def test_the_day_of_the_last_korean_text_comes_from_the_release_index(self):
+        from core.korea_published_originals import read_release_index
+        added = max(r["released_at_utc"][:10] for r in read_release_index())
+        waited = (date.fromisoformat(max(self.data["run_days"])) - date.fromisoformat(added)).days
+        for name in ("korea.html", "coverage.html"):
+            page = text_of(self.page(name))
+            owed = int(re.search(r'data-korea-text-missing="(\d+)"', self.page(name)).group(1))
+            with self.subTest(page=name):
+                self.assertEqual("The last Korean text was added on %s, and no later attempt has "
+                                 "added one." % gp.reader_date(added) in page,
+                                 owed > 0 and waited > gp.KOREA_TEXT_QUIET_DAYS)
+
+    def test_the_korea_desk_names_every_reason_a_text_makes_no_record(self):
+        import inspect
+        from core import korea_corpus_bridge as bridge
+        said = {"excluded_pdf_derived_original": "its text was taken from a PDF file",
+                "excluded_reviewed_english": "it has an editor-reviewed English text",
+                "excluded_frozen_baseline": "in the frozen October baseline",
+                "excluded_research_hold": "on research hold",
+                # Not a ministry release, so not one the sentence is about.
+                "excluded_not_mnd_identity": "each MND release"}
+        self.assertEqual(set(re.findall(r'"(excluded_\w+)"', inspect.getsource(bridge)))
+                         - {"excluded_identities"}, set(said))
+        page = text_of(self.page("korea.html"))
+        for code, words in said.items():
+            with self.subTest(code=code):
+                self.assertIn(words, page)
+        self.assertIn("on research hold, or a check holds it. English is shown there", page)
+        self.assertIn("unless the text came from a PDF file, the release has an editor-reviewed "
+                      "English text, it is in the frozen October baseline or on research hold, "
+                      "or a check holds it.", page)
+        # The lead once said that every release with a published text is sent.
+        self.assertNotIn("MND releases with published Korean text are", page)
+        self.assertIn("Not every MND release with published Korean text enters the article "
+                      "record; the reasons are given below.", page)
+
     # Archive search ---------------------------------------------------------
+    def test_each_source_option_says_which_part_it_holds(self):
+        """One publisher can have archive records under one name and links under another."""
+        menu = re.search(r'<select id="f-source".*?</select>', self.page("archive.html"), re.S).group()
+        options = {html_lib.unescape(v): text_of(t) for v, t in
+                   re.findall(r'<option value="([^"]+)">(.*?)</option>', menu)}
+        stored = {s["code"]: s["count"] for s in self.index["sources"]}
+        self.assertTrue(stored)
+        for value, label in options.items():
+            with self.subTest(source=value):
+                if value in stored:
+                    self.assertTrue(label.endswith("— {:,} archive {}".format(
+                        stored[value], "record" if stored[value] == 1 else "records")), label)
+                    continue
+                held = Counter(r["record_type"] for r in self.records if r["source"] == value
+                               and r["record_type"] != "archive_record")
+                named = {k: (one, many) for k, one, many in
+                         gp.COMPONENTS + gp.OTHER_PUBLICATION_KINDS}
+                said = label.rsplit(" — ", 1)[1].split(", ")
+                self.assertEqual(sorted(said), sorted(
+                    "{:,} {}".format(n, named[kind][n != 1]) for kind, n in held.items()))
+        self.assertLessEqual(set(stored), set(options))
+
     def test_the_archive_help_matches_what_the_search_reads(self):
         words = text_of(self.page("archive.html"))
         self.assertIn("Title or web address", words)
         self.assertIn("Source records cannot be found by address.", words)
         self.assertIn("No records match. Include a dot or a slash to search by web address. "
                       "That finds only links, explanations", words)
+        self.assertIn("IPR may still hold the item as an archive record, which has no address in "
+                      "this search. To look for it, search in Every record by title, source or "
+                      "date, or browse every record by week", words)
+        self.assertIn("the original title unless a source-use decision withholds it", words)
+        self.assertNotIn("original title always", words)
         # The field reads an address only when the query has a dot or a slash.
         self.assertIn("if you include a dot or a slash, as in pacom.mil", words)
         self.assertNotIn("part of a web address", self.page("archive.html"))
