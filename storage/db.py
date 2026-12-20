@@ -16,6 +16,7 @@ from typing import Generator, Optional
 from typing import Callable
 
 from config import DB_PATH
+from core.collection.unread_pages import CATCHUP_MAX_LOOKBACK_DAYS
 from core.retired_article_urls import is_retired, next_available_article_id
 
 logger = logging.getLogger(__name__)
@@ -1160,9 +1161,10 @@ def get_source_run_results(run_id: int) -> list:
 CATCHUP_SUCCESS_STATUSES = ("ok", "ok_no_publications", "ok_all_duplicates")
 
 
-def get_unread_pages(source_slug: str) -> list:
+def get_unread_pages(source_slug: str, max_days: int = CATCHUP_MAX_LOOKBACK_DAYS) -> list:
     """Pages this source's latest working run could not read and that are not
-    stored or retired (`core.collection.unread_pages`). Read-only."""
+    stored or retired (`core.collection.unread_pages`). `max_days` is the
+    source's catch-up bound. Read-only."""
     from core.collection.unread_pages import unread_pages
     with get_conn() as conn:
         if not conn.execute(
@@ -1173,11 +1175,12 @@ def get_unread_pages(source_slug: str) -> list:
         pages = unread_pages(conn.execute(
             "SELECT id, completed_at, error_detail FROM source_run_results "
             "WHERE source_slug = ? AND status LIKE 'ok%' "
-            "AND completed_at IS NOT NULL ORDER BY id DESC", (source_slug,)))
+            "AND completed_at IS NOT NULL ORDER BY id DESC", (source_slug,)), max_days)
     return [page for page in pages if not url_exists(page.address)]
 
 
-def get_last_successful_collection_date(source_slug: str):
+def get_last_successful_collection_date(source_slug: str,
+                                        max_days: int = CATCHUP_MAX_LOOKBACK_DAYS):
     """
     The date this source was last collected through, or None when it has no
     successful collection (or no `source_run_results` table). Read-only;
@@ -1196,18 +1199,19 @@ def get_last_successful_collection_date(source_slug: str):
     target date actually collected: a backfill that collected an earlier
     date (or stored nothing) cannot move it, and a run finishing past
     midnight stored nothing dated the next day. Taking the earlier date can
-    only widen the next window (still capped at
-    `pipeline.CATCHUP_MAX_LOOKBACK_DAYS`), never narrow it. With no such
+    only widen the next window (still capped at `max_days`, the source's own
+    catch-up bound), never narrow it. With no such
     dated article the completion date is used as before.
 
     While a page is still owed (`get_unread_pages`), only runs before the one
     that first failed to read it count, so the next window reaches back to it.
-    A page is owed for at most `CATCHUP_MAX_LOOKBACK_DAYS` days; after that it
+    A page is owed for at most `max_days` days; after that it
     no longer holds the marker, whatever it was. If the first run of all failed
     to read it, that run counts.
     """
     from datetime import date as _date
-    owed = [page.first_run_id for page in get_unread_pages(source_slug) if page.owed]
+    owed = [page.first_run_id for page in get_unread_pages(source_slug, max_days)
+            if page.owed]
     with get_conn() as conn:
         if not conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' "

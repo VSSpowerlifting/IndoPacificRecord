@@ -1197,7 +1197,12 @@ class FailureClassesAndAcceptedGaps(unittest.TestCase):
             new = liveness.assess(slug, total, last_seen, today, 7, exp, runs=source_runs,
                                   acceptance=accepted.get(slug))
             with self.subTest(source=slug):
-                if old[0] != "UNHEALTHY" or not exp.manual:
+                if (not exp.manual and new.state == "UNHEALTHY" and new.failure_class):
+                    # A scraped source in an outage today: its runs say so.
+                    self.assertGreaterEqual(max(u[1] for u in source_runs.unread),
+                                            liveness.UNREAD_RUNS)
+                    self.assertTrue(new.detail.startswith(old[2]))
+                elif old[0] != "UNHEALTHY" or not exp.manual:
                     self.assertEqual(liveness.Verdict(*old), new)
                 elif new.state in liveness.NOTICE_STATES:
                     self.assertTrue(new.state == "ACCEPTED_ACCESS_GAP"
@@ -1228,7 +1233,9 @@ class FailureClassesAndAcceptedGaps(unittest.TestCase):
         argv = ["check_source_liveness.py", "--db", str(db), "--today", today]
         env = {k: v for k, v in os.environ.items()
                if k not in ("GITHUB_STEP_SUMMARY", "GITHUB_ACTIONS")}
-        env.update(GITHUB_ACTIONS="true", GITHUB_STEP_SUMMARY=str(summary))
+        self.names = Path(self.tmp.name) / "names"
+        env.update(GITHUB_ACTIONS="true", GITHUB_STEP_SUMMARY=str(summary),
+                   UNHEALTHY_SOURCES_FILE=str(self.names))
         out = io.StringIO()
         with mock.patch.object(sys, "argv", argv), \
                 mock.patch.dict(os.environ, env, clear=True), \
@@ -1247,6 +1254,7 @@ class FailureClassesAndAcceptedGaps(unittest.TestCase):
                       "Governed family:", out)
         self.assertNotIn("::warning", out)
         self.assertIn("ACCEPTED_ACCESS_GAP Governed family", summary)
+        self.assertEqual("", self.names.read_text(encoding="utf-8"))
 
     def test_the_gate_fails_a_stale_gap_and_names_the_class(self):
         code, out, summary = self.run_main((HEALTHY_RUN, gap("2026-11-29")),
@@ -1255,6 +1263,7 @@ class FailureClassesAndAcceptedGaps(unittest.TestCase):
         self.assertIn("UNHEALTHY[collection] Governed family", out)
         self.assertIn("::warning title=Source liveness (collection failure)::", out)
         self.assertIn("Unhealthy by failure class: collection 1", summary)
+        self.assertEqual("Governed family", self.names.read_text(encoding="utf-8"))
 
     def test_the_gate_names_processing_and_reports_a_broken_acceptance_file(self):
         code, out, summary = self.run_main(

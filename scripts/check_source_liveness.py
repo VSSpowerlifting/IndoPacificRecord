@@ -64,6 +64,11 @@ in the detail even when the state is HEALTHY. A run whose Daily has no
 parseable date is ignored. A database without the run tables is judged
 exactly as before.
 
+A scraped source is judged by its newest article, and since 2026-12-19 also by
+its runs: one that failed on UNREAD_RUNS daily runs in a row, or that left the
+same listing page unread on as many, is UNHEALTHY and the page is named. Its
+other sections' articles would otherwise hide a dead section for ever.
+
 Exit codes:
     0  all sources healthy (or only inert ones are quiet)
     1  at least one source is unhealthy
@@ -81,7 +86,7 @@ import os
 import re
 import sqlite3
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, Optional, Tuple
@@ -91,6 +96,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from core.collection import status as st                       # noqa: E402
+from core.collection.unread_pages import LISTINGS, named       # noqa: E402
 from core.registry import get_registry                         # noqa: E402
 from scripts.reconcile_db import read_only                     # noqa: E402
 
@@ -176,6 +182,9 @@ class GovernedRuns:
     #: The latest run's Daily start, "YYYY-MM-DD HH:MM:SS" UTC (SQLite
     #: datetime('now')); used only to place a collection target on its slot.
     latest_started: Optional[str] = None
+    #: What the latest daily runs in a row did not read, as (listing address,
+    #: number of days, first day). The address is None when every run failed.
+    unread: Tuple[Tuple[Optional[str], int, str], ...] = ()
 
 
 #: Run tables present, nothing recorded for this slug.
@@ -329,11 +338,15 @@ def governed_runs(db_path: Path) -> Optional[Dict[str, GovernedRuns]]:
         except sqlite3.OperationalError:
             return None
     out: Dict[str, GovernedRuns] = {}
+    days: Dict[str, Dict[str, list]] = {}
     for slug, day, status, is_failure, detail, started in found:
         if not day:                     # an undated run cannot be judged
             continue
         prior = out.get(slug, NO_GOVERNED_RUNS)
         succeeded = not is_failure and status in st.SUCCESS_STATUSES
+        if is_failure or succeeded:     # a skipped run says nothing
+            days.setdefault(slug, {}).setdefault(day, []).append(
+                None if is_failure else set(named(detail, LISTINGS)))
         out[slug] = GovernedRuns(
             last_healthy=day if succeeded else prior.last_healthy,
             collected=prior.collected or bool(is_failure) or succeeded,
@@ -343,7 +356,35 @@ def governed_runs(db_path: Path) -> Optional[Dict[str, GovernedRuns]]:
             latest_detail=detail,
             latest_started=started,
         )
-    return out
+    return {slug: replace(runs, unread=_unread(days.get(slug, {})))
+            for slug, runs in out.items()}
+
+
+def _unread(days: Dict[str, list]) -> Tuple[Tuple[Optional[str], int, str], ...]:
+    """`GovernedRuns.unread` from {day: [None for a failed run, or the listings
+    that run could not read]}, in day order. One run that read a page settles
+    its day."""
+    missed = []                         # newest first
+    for day in reversed(list(days)):
+        read = [names for names in days[day] if names is not None]
+        missed.append((day, set.intersection(*read) if read else None))
+
+    def streak(address):
+        line = []
+        for day, names in missed:
+            if names is not None and address not in names:
+                break
+            line.append(day)
+        return line
+
+    out = []
+    for address in [None, *sorted(set().union(*(n for _, n in missed if n)))]:
+        line = streak(address)
+        # Failed runs alone are the whole source's outage, not one page's.
+        if line and (address is None or any(
+                names for day, names in missed[:len(line)])):
+            out.append((address, len(line), line[-1]))
+    return tuple(out)
 
 
 def _quote(detail: Optional[str]) -> str:
@@ -452,6 +493,11 @@ def classify(slug: str, total: int, last_seen: str | None,
 # QUIET_VERIFIED and never, on their own, name a class.
 
 COLLECTION, PROCESSING, PUBLICATION = "collection", "processing", "publication"
+#: A scraped source that works except for a listing page it cannot read.
+PARTIAL_LISTING = "partial_listing"
+
+#: Daily runs in a row after which an unread scraped source is UNHEALTHY.
+UNREAD_RUNS = 3
 
 #: States that are reported as a notice and never fail the gate.
 NOTICE_STATES = ("ACCEPTED_ACCESS_GAP", "QUIET_VERIFIED")
@@ -628,13 +674,30 @@ class Verdict:
         return "%s[%s]" % (self.state, self.failure_class) if self.failure_class else self.state
 
 
+def _scraped(verdict: Verdict, runs: GovernedRuns) -> Verdict:
+    """A scraped source's article verdict, or UNHEALTHY when its latest
+    UNREAD_RUNS daily runs all failed or all left one listing page unread."""
+    lasting = [u for u in runs.unread if u[1] >= UNREAD_RUNS]
+    if not lasting:
+        return verdict
+    if lasting[0][0] is None:
+        cls, what = COLLECTION, "every daily run failed on %d days in a row, since %s; %s" % (
+            lasting[0][1], lasting[0][2], _latest(runs))
+    else:
+        cls, what = PARTIAL_LISTING, "; ".join(
+            "listing page unread by %d daily runs in a row, since %s: %s" % (n, first, address)
+            for address, n, first in lasting)
+    return Verdict("UNHEALTHY", verdict.days, "%s; %s" % (verdict.detail, what), cls)
+
+
 def assess(slug: str, total: int, last_seen: Optional[str], today: date,
            max_silent: int, expectation: Expectation = UNDECLARED,
            runs: Optional[GovernedRuns] = None,
            acceptance: Optional[Acceptance] = None) -> Verdict:
     """`classify`, then the class or notice state its UNHEALTHY verdict earns.
 
-    Order: broken adapter, INERT and PAUSED come straight from `classify`;
+    A scraped source is refined by `_scraped` alone. For a governed one the
+    order is: broken adapter, INERT and PAUSED come straight from `classify`;
     then a failed latest run (ACCEPTED_ACCESS_GAP only for exactly an accepted,
     attested, fresh access gap that was already open on the acceptance date;
     otherwise UNHEALTHY[class]); then, for a
@@ -643,6 +706,9 @@ def assess(slug: str, total: int, last_seen: Optional[str], today: date,
     """
     state, days, detail = classify(slug, total, last_seen, today, max_silent,
                                    expectation, runs=runs)
+    if runs is not None and not (expectation.manual or expectation.inert
+                                 or expectation.broken):
+        return _scraped(Verdict(state, days, detail), runs)
     latest = _day(runs.latest_date) if runs is not None else None
     if (state != "UNHEALTHY" or expectation.broken or not expectation.manual
             or runs is None or not runs.collected or latest is None):
@@ -820,6 +886,13 @@ def main() -> int:
             paused.append((name, verdict.detail))
         elif verdict.state in NOTICE_STATES:
             notices.append((verdict.state, name, verdict.detail))
+
+    # One line of display names for the Daily's alert; see its Health gate step.
+    names_file = os.environ.get("UNHEALTHY_SOURCES_FILE")
+    if names_file:
+        Path(names_file).write_text(
+            ", ".join(" ".join(item[0].split()) for item in unhealthy),
+            encoding="utf-8")
 
     print(f"Source liveness — threshold {args.max_silent_days}d, as of {args.today}")
     print("-" * 78)

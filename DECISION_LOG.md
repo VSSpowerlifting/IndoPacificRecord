@@ -81,6 +81,63 @@
 - **Rollback.** Revert the change. No stored record, ledger or retrieval rule
   depends on it. Pinned by `tests/test_japan_not_retrieved.py`.
 
+## 2026-12-19 — Engineering: a MOD China outage is caught up and reported by name
+
+**Fault.** MOD China's six section pages were read with a fixed window of seven
+dates. A section that was refused, moved or timed out while the others answered
+left the run `ok`, and after seven dates its releases were lost. A refusal of
+the whole site lost them too. The Health gate looked only at the newest article,
+so it stayed healthy, and the alert did not say which source was at fault.
+
+**Rule.**
+
+- Each scraper states one catch-up bound. It limits the window, how long an
+  unread page is owed and `--lookback-days`. The default stays seven days.
+- MOD China: 30 days, for one section or the whole site. An ordinary day still
+  reads seven dates. Each section is one page, so a wider window adds no listing
+  request. On the saved pages checked, sections reached back 25 days or more.
+- Xinhua Military: 12 days, the shorter of the two reaches measured for its one
+  page, at about five items a day. This replaces "up to seven days" in "an
+  MPS link publishes while its explanation is held" below.
+- China Military Online stays at seven. Its volume is as low, but about 70% of
+  its stored items come from a section that shows only three or four days.
+- PLA Daily stays at seven. It stores about 25 items a day and up to 47, at about
+  3.3 seconds a page. Thirty days would add 40 minutes or more to a run, and its
+  listing limit does not reach that far.
+- A window is widened once the gap is longer than the dates the source always
+  reads, and then keeps those dates as a margin for late posting. Under a bound
+  above seven, the dates it adds cost only the articles not yet stored. The
+  ordinary dates are read again as on any day. Nothing stored is analyzed again.
+- An article that fails on the day its section returns is owed back to the start
+  of that section's outage, so the next run asks for it again. This holds for
+  every source with a catch-up.
+- One dead article page does not fail a run. If such a widened window leaves
+  nothing else to read, the run reads up to three stored articles: if one loads,
+  the source works and the dead page is named. If two or more articles of the
+  ordinary dates were requested and none could be read, the run failed.
+- A section page with no dated item counts as unread. If at least one section
+  was read, a run with nothing to collect is not a failure.
+- The stored result names a listing that ends inside a widened window, and one
+  that was unread for longer than the bound. PLA Daily only logs the first case.
+- A source whose every run failed, or that left the same listing page unread, on
+  three daily runs in a row is `UNHEALTHY` in the gate and the weekend report.
+  The alert prints the source names. Coverage says "Partly read".
+
+**Limits.** After 30 days a dead section no longer widens the window. It stays
+reported. If it returns later, the ordinary run takes the last seven dates and
+`pipeline.py --source mod_china --lookback-days 30` can collect the rest that is
+still listed. Items that have left a section page are lost. A recovery through
+the Daily's dispatch form is still offered for PLA Daily only.
+
+**Unchanged.** Page caps, the analysis cap, source-use holds, withheld items,
+attempts and the retirement rules. A later retirement of any URL still holds
+catch-up items dated on or before it.
+
+**Rollback.** Remove `PRODUCTION_CATCHUP` from `MODChinaScraper` and
+`PRODUCTION_CATCHUP_MAX_DAYS` from `XinhuaMilScraper`, and set the latter's
+`MAX_LOOKBACK_DAYS` to 7. Set `UNREAD_RUNS` high to silence the new gate rule. No
+data migration. Pinned by `tests/test_mod_china_outage_recovery.py`.
+
 ## 2026-12-19 — Engineering: the Japan desk lists its Coast Guard links
 
 - The Japan desk lists its newest 10 Coast Guard links that have no machine

@@ -156,11 +156,26 @@ The first matching rule decides the verdict:
 Only `UNHEALTHY` fails the gate. The step summary counts the unhealthy sources
 in each failure class.
 
+### Scraped sources: an outage that lasts (2026-12-19)
+
+The rules above refine governed sources. A source IPR reads directly was judged
+only by its newest article, so a refused site looked healthy until its threshold
+and one dead section looked healthy for ever. Its runs now count too:
+
+- every run failed on three daily runs in a row: `UNHEALTHY[collection]`;
+- the same listing page was unread on three daily runs in a row:
+  `UNHEALTHY[partial_listing]`, and the page address is given.
+
+One run that reads the page settles that day. Skipped runs count for nothing. An
+unread article page never turns the gate red, and neither does a quiet source
+whose listing was read. The weekend report uses the same findings, and the
+Daily's "Source health alert" job names the unhealthy sources.
+
 ## What is still missing
 
 - No coverage-completeness metric. `coverage_metrics` is Phase 3.
-- No alerting. The report is pull-only; the existing `check_source_liveness.py`
-  health gate is untouched and still the notifying mechanism.
+- No alerting of its own. The report is pull-only; the `check_source_liveness.py`
+  health gate is the notifying mechanism.
 - No per-desk or per-source collection budget. Not needed with one desk;
   required before a second is activated, so one high-volume country cannot
   consume the run.

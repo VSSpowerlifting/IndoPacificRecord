@@ -390,7 +390,7 @@ class TheWindowRules(unittest.TestCase):
                 pipeline.explicit_window(self.adapter(), date(2026, 11, 29), 3,
                                          pages)
         with self.assertRaises(ValueError):
-            pipeline.explicit_window(self.adapter("mod_china"),
+            pipeline.explicit_window(self.adapter("global_times_mil"),
                                      date(2026, 11, 29), 3)
 
     def test_the_scheduled_window_is_unchanged(self):
@@ -460,8 +460,10 @@ class TheCommandLine(unittest.TestCase):
                      "--no-analysis")                       # no --date
         self.refused("--source", "pla_daily", "--date", "2026-11-29",
                      "--lookback-days", "6")                # would call models
-        self.refused("--source", "mod_china", "--date", "2026-11-29",
+        self.refused("--source", "global_times_mil", "--date", "2026-11-29",
                      "--lookback-days", "6", "--no-analysis")  # no catch-up
+        self.refused("--source", "mod_china", "--date", "2026-11-29",
+                     "--lookback-days", "31", "--no-analysis")  # over its bound
         self.refused("--source", "pla_daily", "--date", "2026-11-29",
                      "--max-listing-pages", "5", "--no-analysis")
 

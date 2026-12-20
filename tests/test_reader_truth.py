@@ -28,6 +28,7 @@ from tests.test_desk_rollout_contract import REPO_ROOT, TRACKED_DB, DeskCase
 sys.path.insert(0, str(REPO_ROOT / "site" / "preview"))
 import generate_preview as gp                                    # noqa: E402
 from core import official_link_index as oli                       # noqa: E402
+from core.collection import unread_pages                        # noqa: E402
 from core.collection.status import ALL_STATUSES, SUCCESS_STATUSES  # noqa: E402
 from core.desk_registry import load_registry                     # noqa: E402
 from core.desk_availability import current_refusal               # noqa: E402
@@ -234,6 +235,26 @@ class RunReading(unittest.TestCase):
         self.assertEqual(gp.run_reading("ok_all_filtered", None, governed=False), {
             "label": "Nothing added",
             "note": "Collected fine; nothing met the topic filter.", "held": 0})
+
+    def test_a_source_whose_listing_was_partly_unread_is_not_called_healthy(self):
+        address = "http://www.mod.gov.cn/gfbw/wzll/hj/index.html"
+        for status in ("ok", "ok_no_publications", "ok_all_duplicates"):
+            for label, words in (
+                    (unread_pages.LISTINGS, "One of this source's listing pages could not be read"),
+                    (unread_pages.SHORT, "older items from then may be missing"),
+                    (unread_pages.CLOSED, "older items from then may be missing")):
+                with self.subTest(status=status, label=label):
+                    reading = gp.run_reading(status, unread_pages.note(label, [address]),
+                                             governed=False)
+                    self.assertEqual(reading["label"], gp.PARTLY_READ[0])
+                    self.assertIn(words, reading["note"])
+                    self.assertIn("missing here", reading["note"])
+                    self.assertNotIn("healthy", reading["note"])
+                    self.assertNotIn("http", reading["note"])
+        # One unread article is not an unread listing.
+        self.assertEqual(
+            gp.run_reading("ok", unread_pages.note(unread_pages.ARTICLES, [address]),
+                           governed=False)["label"], gp.STATUS_PROSE["ok"][0])
 
     def test_the_run_the_site_describes_now(self):
         """Run 239 as stored, worded for its readers."""
@@ -704,6 +725,7 @@ class RenderedTruth(DeskCase):
         labels = {gp.run_reading(status, detail, governed=True, new=new)["label"]
                   for status, detail, _, _ in RunReading.STORED for new in (0, 2)}
         labels |= {label for _, label, _ in gp._RECORDED_CAUSES} | {p[0] for p in gp.STATUS_PROSE.values()}
+        labels.add(gp.PARTLY_READ[0])
         for label in sorted(labels):
             with self.subTest(label=label):
                 self.assertIn(label, key)

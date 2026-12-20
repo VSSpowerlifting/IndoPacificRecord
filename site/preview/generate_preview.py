@@ -78,6 +78,7 @@ from config import SITE_ORIGIN                                    # noqa: E402
 from jinja2 import Environment, FileSystemLoader                    # noqa: E402
 from core.viewmodel import PublicView                               # noqa: E402
 from core.collection import status as collection_status              # noqa: E402
+from core.collection import unread_pages                             # noqa: E402
 from core.title_translation import english_title, receipts, processing_note  # noqa: E402
 from core.china_discovery import build_focus                        # noqa: E402
 from scripts.reconcile_db import _read_only                         # noqa: E402
@@ -579,13 +580,37 @@ def _governed_reading(status, detail, label, note, new) -> tuple:
     return label, " ".join(notes)
 
 
+#: A directly collected source that was read, but not all of it.
+PARTLY_READ = ("Partly read",
+               "The source was reached, but part of its listing could not be read "
+               "by this run or for a time before it, so some items may be missing "
+               "here. The note beside the result says which.")
+
+
+def _partly_read_note(detail) -> str:
+    """The reader's note when a stored success left part of a listing unread,
+    or "". Page addresses stay out of it."""
+    notes = []
+    unread = len(unread_pages.named(detail, unread_pages.LISTINGS))
+    if unread:
+        notes.append(_counted(
+            unread, "One of this source's listing pages could not be read by this run.",
+            "{} of this source's listing pages could not be read by this run.")
+            + " Items listed only there may be missing here.")
+    if unread_pages.SHORT in detail or unread_pages.CLOSED in detail:
+        notes.append("Part of its listing had gone unread for a time, and older items "
+                     "from then may be missing here.")
+    return " ".join(notes)
+
+
 def run_reading(status, error_detail, governed, new=0) -> dict:
     """What one source's stored result says, in a reader's words.
 
     `new` is how many items the run added, so a failed run that still added some
     is never said to have added nothing. `held` is how many releases the private
     side reports as held or paused. A directly collected source keeps its status
-    prose, or the collector's own message when it failed.
+    prose, or the collector's own message when it failed, or says that part of
+    its listing could not be read.
     """
     detail = error_detail or ""
     held = _SIGNED_HELD.search(detail)
@@ -594,6 +619,9 @@ def run_reading(status, error_detail, governed, new=0) -> dict:
     if not governed:
         failed = status in collection_status.FAILURE_STATUSES
         note = detail if failed and detail else note
+        partly = "" if failed else _partly_read_note(detail)
+        if partly:
+            label, note = PARTLY_READ[0], partly
     else:
         label, note = _governed_reading(status, detail, label, note, new)
     return {"label": label, "note": note, "held": int(held.group(1)) if held else 0}
@@ -4048,6 +4076,7 @@ def build(out_dir: Path, title: str, db_path: Path,
         "source_facets": sorted(by_source.items()),
         "status_prose": STATUS_PROSE,
         "governed_labels": GOVERNED_LABELS,
+        "partly_read": PARTLY_READ,
         "editions": editions,
         # Every published edition, cited from its own sidecar values. Built
         # here rather than in the template so an absent title, issue, date or

@@ -183,6 +183,12 @@ def prior_processing_attempts(*stored_queue_lanes) -> dict[int, int]:
 ATOMIC_BATCH_SLUGS = frozenset({"sg_mindef_releases"})
 
 
+def _catchup_max_days(adapter) -> int:
+    """One bound for the window and for how long an unread page is owed."""
+    return getattr(adapter, "production_catchup_max_days",
+                   CATCHUP_MAX_LOOKBACK_DAYS)
+
+
 def production_window(adapter, target_date: date,
                       last_success_lookup: Optional[Callable] = None,
                       ) -> CollectionWindow:
@@ -197,12 +203,12 @@ def production_window(adapter, target_date: date,
     still holds (see `SGMindefAdapter.production_lookback_days`).
 
     An adapter that sets `production_catchup = True` (and only such an
-    adapter) is instead handed max(base, days since its last successful
-    collection), capped at CATCHUP_MAX_LOOKBACK_DAYS. Matching one exact
-    listing date lost every item listed on a day the scheduled run did not
-    collect the source. No history, a lookup error, or a target date at or
-    before the last success (e.g. an explicit `--date` earlier than the last
-    success) keeps the base. A page a run could not read holds the last
+    adapter) is handed more once its last successful collection is further
+    back than its base: the days since then plus the base, capped at its own
+    `production_catchup_max_days`. Matching one exact listing date lost every
+    item listed on a day the scheduled run did not collect the source. No
+    history, a lookup error, or a target date at or before the last success
+    (e.g. an explicit `--date` earlier than the last success) keeps the base. A page a run could not read holds the last
     success at the run before it, so the page is listed again until it is read
     or has been owed for the cap. A past `--date` later than the last success is
     widened like any other run.
@@ -212,7 +218,9 @@ def production_window(adapter, target_date: date,
         return CollectionWindow(target_date=target_date, lookback_days=base)
 
     slug = getattr(adapter, "slug", None)
-    lookup = last_success_lookup or db.get_last_successful_collection_date
+    cap = _catchup_max_days(adapter)
+    lookup = last_success_lookup or (
+        lambda name: db.get_last_successful_collection_date(name, cap))
     try:
         last_success = lookup(slug)
     except Exception as exc:
@@ -223,13 +231,22 @@ def production_window(adapter, target_date: date,
         return CollectionWindow(target_date=target_date, lookback_days=base)
 
     gap = (target_date - last_success).days
-    # The cap bounds the catch-up; it never shrinks a declared base window.
-    lookback = max(base, min(CATCHUP_MAX_LOOKBACK_DAYS, gap))
+    # A base window is the source's margin for items stamped before they were
+    # posted, so it is kept on top of the gap. The cap bounds the catch-up and
+    # never shrinks a declared base window.
+    lookback = max(base, min(cap, gap + base)) if gap > base else base
     if lookback > base:
         logger.info(
             "%s: catch-up window %s..%s (last successful collection %s)",
             slug, (target_date - timedelta(days=lookback)).isoformat(),
             target_date.isoformat(), last_success.isoformat())
+    if lookback > base and cap > CATCHUP_MAX_LOOKBACK_DAYS:
+        # Under a longer bound the added dates cost only what is not stored,
+        # however long one of the source's pages stays owed.
+        return CollectionWindow(
+            target_date=target_date, lookback_days=lookback,
+            skip_url=_stored_article_url,
+            ordinary_from=target_date - timedelta(days=base))
     return CollectionWindow(target_date=target_date, lookback_days=lookback)
 
 
@@ -250,8 +267,9 @@ def explicit_window(adapter, target_date: date, lookback_days: int,
     if getattr(adapter, "production_catchup", False) is not True:
         raise ValueError("%s does not support a recovery window"
                          % getattr(adapter, "slug", "source"))
-    if not 0 <= lookback_days <= CATCHUP_MAX_LOOKBACK_DAYS:
-        raise ValueError("lookback must be 0-%d" % CATCHUP_MAX_LOOKBACK_DAYS)
+    cap = _catchup_max_days(adapter)
+    if not 0 <= lookback_days <= cap:
+        raise ValueError("lookback must be 0-%d" % cap)
     if max_listing_pages is not None and not (
             1 <= max_listing_pages <= RECOVERY_MAX_LISTING_PAGES):
         raise ValueError("listing pages must be 1-%d"
@@ -269,7 +287,8 @@ def recovery_date_problem(slug: str, target_date: date) -> Optional[str]:
     Recovering only some of them would move the last-success marker past the
     others, and the next ordinary window would skip them.
     """
-    last = db.get_last_successful_collection_date(slug)
+    last = db.get_last_successful_collection_date(
+        slug, _catchup_max_days(get_registry().get_adapter(slug)))
     if last is not None and target_date > last:
         return ("--date %s is after the last successful collection (%s); run "
                 "the ordinary collection first" % (target_date, last))
@@ -287,11 +306,11 @@ def _stored_article_url(url: str) -> bool:
 def _note_unread_before(adapter, target_date: date, explicit: bool) -> None:
     """Tell a catch-up adapter what its earlier runs could not read, and
     whether this run is a recovery or backfill of other dates."""
-    slug = adapter.slug
+    slug, cap = adapter.slug, _catchup_max_days(adapter)
     try:
-        adapter.unread_before = tuple(db.get_unread_pages(slug))
+        adapter.unread_before = tuple(db.get_unread_pages(slug, cap))
         if adapter.unread_before:
-            last = db.get_last_successful_collection_date(slug)
+            last = db.get_last_successful_collection_date(slug, cap)
             adapter.other_dates = explicit or (
                 last is not None and target_date <= last)
     except Exception as exc:
@@ -2246,14 +2265,15 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--lookback-days",
-        type=_bounded_int(0, CATCHUP_MAX_LOOKBACK_DAYS),
+        type=int,
         default=None,
         metavar="N",
         help=(
             "Recovery of a past window: collect [--date - N, --date] for "
-            "--source, 0-%d days. Needs --source and --date. Stored items "
-            "are not fetched again. Off by default; scheduled runs never "
-            "set it." % CATCHUP_MAX_LOOKBACK_DAYS),
+            "--source, from 0 up to that source's own catch-up bound (%d "
+            "days unless its scraper declares another). Needs --source and "
+            "--date. Stored items are not fetched again. Off by default; "
+            "scheduled runs never set it." % CATCHUP_MAX_LOOKBACK_DAYS),
     )
     parser.add_argument(
         "--max-listing-pages",
@@ -2276,10 +2296,13 @@ if __name__ == "__main__":
                          "ordinary run's backlog drain analyses the rows)")
         if args.private_daily_source:
             parser.error("--lookback-days cannot be used with private Daily")
-        if getattr(get_registry().get_adapter(args.source),
-                   "production_catchup", False) is not True:
+        adapter = get_registry().get_adapter(args.source)
+        if getattr(adapter, "production_catchup", False) is not True:
             parser.error("--source %s does not support a recovery window"
                          % args.source)
+        if not 0 <= args.lookback_days <= _catchup_max_days(adapter):
+            parser.error("--lookback-days must be 0-%d for %s"
+                         % (_catchup_max_days(adapter), args.source))
     if (args.private_daily_no_release or args.private_daily_source_identity) and not args.private_daily_source:
         parser.error("private Daily options require --private-daily-source")
 
