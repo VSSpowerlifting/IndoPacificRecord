@@ -56,7 +56,7 @@
 </header>
 <noscript><p class="nojs-note">Search and filters need JavaScript. Without it, the newest records are listed below and every record is open <a href="corpus.html">week by week</a>.</p></noscript>
 <div id="browse" data-snapshot-date="2026-12-19"
-     data-snapshot-records="3386" data-focus-records="766" data-archive-digest="7242094de76286c81bc9cd346cb6af0a03b653789d1b42cc634b93c884022e8d" data-research-digest="7ff4d27feef7d57b74e06df21e765047d6e3042377b06eb42f3cb0b1fcf610c9" hidden>
+     data-snapshot-records="3386" data-focus-records="766" data-archive-digest="d142f5afa78a2c39e2ea3020270afb3c16d2834d60ad38a91b909ede0bd83de8" data-research-digest="a8ac82774c3d09a15ea933af5b94b3dfcdefa3d2b64b45a36c4f8913fac93008" hidden>
   <form id="controls" class="finder" role="search" action="archive.html" method="get" hidden>
     <div class="finder-row">
       <div class="finder-field finder-field--q">
@@ -122,7 +122,7 @@
             <label for="f-status">Processing status</label>
             <select id="f-status" name="status">
               <option value="">All processing states</option>
-<option value="analyzed">Analyzed (1,917)</option><option value="not_selected">Not selected for analysis (1,422)</option><option value="awaiting_screening">Awaiting screening (1)</option><option value="no_text">Text not captured (10)</option><option value="stopped">Processing stopped (1)</option><option value="english_qa_held">English held for QA (30)</option><option value="english_paused">English paused (3)</option><option value="english_too_long">Too long to translate (2)</option>            </select>
+<option value="analyzed">Analyzed (1,917)</option><option value="not_selected">Not selected for analysis (1,411)</option><option value="awaiting_screening">Awaiting screening (1)</option><option value="no_text">Text not captured (21)</option><option value="stopped">Processing stopped (1)</option><option value="english_qa_held">English held for QA (30)</option><option value="english_paused">English paused (3)</option><option value="english_too_long">Too long to translate (2)</option>            </select>
           </div>
           <div class="finder-field">
             <label for="f-language">Original language (source attribute)</label>
@@ -792,7 +792,7 @@ accessible through the week-by-week browse above.</p>
   </div>
   </div>
   <p class="week-key"><span><i aria-hidden="true"></i>Records held that week</span>
-<span><i class="k-outage" aria-hidden="true"></i>Known collection interruption</span><span><i class="k-edge" aria-hidden="true"></i>Part week, at either end of the record</span></p>
+<span><i class="k-outage" aria-hidden="true"></i>Known collection interruption, July 2026</span><span><i class="k-edge" aria-hidden="true"></i>Part week, at either end of the record</span>    <a href="coverage.html#collection-gaps">Every day with no run</a></p>
 </figure>
 
 <figure class="processing-plate" aria-labelledby="processing-title">
@@ -808,9 +808,9 @@ accessible through the week-by-week browse above.</p>
       <span class="states-share">56.6% of stored records</span>
     </li>
     <li>
-      <strong class="states-count">1,422</strong>
-<a href="archive.html?status=not_selected&amp;scope=all#results-heading">Not selected for analysis</a>      <span class="states-track" aria-hidden="true"><span class="states-fill" style="width: 41.996%"></span></span>
-      <span class="states-share">42.0% of stored records</span>
+      <strong class="states-count">1,411</strong>
+<a href="archive.html?status=not_selected&amp;scope=all#results-heading">Not selected for analysis</a>      <span class="states-track" aria-hidden="true"><span class="states-fill" style="width: 41.672%"></span></span>
+      <span class="states-share">41.7% of stored records</span>
     </li>
     <li>
       <strong class="states-count">1</strong>
@@ -823,9 +823,9 @@ accessible through the week-by-week browse above.</p>
       <span class="states-share">0.0% of stored records</span>
     </li>
     <li>
-      <strong class="states-count">10</strong>
-<a href="archive.html?status=no_text&amp;scope=all#results-heading">Text not captured</a>      <span class="states-track" aria-hidden="true"><span class="states-fill" style="width: 0.295%"></span></span>
-      <span class="states-share">0.3% of stored records</span>
+      <strong class="states-count">21</strong>
+<a href="archive.html?status=no_text&amp;scope=all#results-heading">Text not captured</a>      <span class="states-track" aria-hidden="true"><span class="states-fill" style="width: 0.62%"></span></span>
+      <span class="states-share">0.6% of stored records</span>
     </li>
     <li>
       <strong class="states-count">1</strong>
@@ -881,7 +881,7 @@ accessible through the week-by-week browse above.</p>
     <li><a href="china.html">China Desk</a>
       <span class="desk-state desk-state--live">Live — collecting</span>      <span class="atlas-spine-count">3,220 records</span></li>
     <li><a href="singapore.html">Singapore Desk</a>
-      <span class="desk-state desk-state--live">Live — collecting</span>      <span class="atlas-spine-count">102 records</span></li>
+      <span class="desk-state desk-state--publishing">Publishing official links and machine explanations</span>      <span class="atlas-spine-count">102 records</span></li>
     <li><a href="japan.html">Japan Desk</a>
       <span class="desk-state desk-state--publishing">Publishing official links and machine explanations</span></li>
     <li><a href="korea.html">South Korea Desk</a>
@@ -1218,9 +1218,10 @@ accessible through the week-by-week browse above.</p>
 <p class="meta">Records in this snapshot, grouped by the publication date stated by each source.
 Counts reflect stored records after de-duplication, not total institutional output, collection
 completeness, system uptime, or military activity. The accompanying run-day figure counts UTC
-calendar dates with at least one recorded pipeline run. Because run records do not preserve
-target publication dates or historical source-level outcomes, it is operational context—not a
-coverage denominator.</p>
+calendar dates with at least one recorded pipeline run. A run date does not show which sources were reached or which publication dates
+were sought, so it is operational context—not a coverage denominator. <a href="coverage.html#collection-gaps">Coverage lists
+the days with no run</a>. Record counts here do not include the 4,400 China Desk records
+that IPR removed on 16 October 2026. <a href="corpus-guide.html#removed-records">What was removed</a>.</p>
 
 <p id="volume-return" class="records-foot"><a href="#results-heading">Back to record search</a></p>  </div>
 </main>

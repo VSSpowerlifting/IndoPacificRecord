@@ -124,7 +124,7 @@ search and filters on the <a href="archive.html">Records page</a>.</p>
 <section class="doc-section">
 <h2 id="scope">Scope and limits</h2>
 <div class="doc-body">
-<p>Four limits shape what any count from this corpus can support.</p>
+<p>These limits shape what any count from this corpus can support.</p>
 
 <h3>The corpus is concentrated in one institution</h3>
 <p>CMC Political Work Department accounts for
@@ -136,6 +136,15 @@ search and filters on the <a href="archive.html">Records page</a>.</p>
 institutions in this corpus is a comparison of very unequal samples, and a
 pattern found here is first a pattern in what this project stored from one
 publisher. It cannot establish the balance of that publisher's output.</p>
+
+<h3 id="removed-records">IPR has removed records</h3>
+<p>On 16 October 2026 IPR removed 4,400 China Desk records from its archive: 3,883 from PLA Daily (解放军报), 391 from China Military Online (EN) and 126 from Global Times — Defense. Their record pages are gone, and their addresses are not collected again. Record counts and weekly bars do not include
+them.</p>
+
+<h3>Some days have no daily run</h3>
+<p>27 UTC days between 8 May 2026 and 19 December 2026 have no recorded daily run. The longest gap is 17 July 2026 to 24 July 2026, 8 days. A later run may have recovered some of what was published
+then, but not reliably all of it. <a href="coverage.html#collection-gaps">Coverage lists
+every missed day</a>.</p>
 
 <h3>Repeats across outlets are stored once</h3>
 <p>When more than one configured outlet carries the same item, duplicate copies
@@ -187,17 +196,15 @@ anyone read it. Because publication dates are stated on the source's calendar
 and collection times are UTC, the two do not align, and a record is
 routinely stored on a later calendar date than the one it carries.</p>
 <p><strong>A date with no recorded run is not a quiet day.</strong> The run
-record shows which UTC dates carried at least one collection run. Where a date
-carries none, nothing was collected, which says nothing at all about what
-sources published. A gap in the run record is a gap in observation and must
+record shows which UTC dates carried at least one daily run. Where a date
+carries none, the daily run collected nothing, which says nothing at all about what
+sources published. Other desks' collectors keep their own schedules. A gap in the run record is a gap in observation and must
 never be read as an observed absence.</p>
 <p><strong>The run record is thinner than it looks.</strong> A run row proves a
-collection run happened. It does not preserve which publication dates were sought,
-and it does not preserve historical per-source outcomes. So a run identifier
-cannot establish which sources were reached on a given day, and this corpus
-cannot support a per-source history of failures. The latest results, and the
-words used to describe them, are on
-<a href="coverage.html">Coverage</a>. The three dates the site reports about itself are
+collection run happened. Per-source results are kept for runs since 14 August 2026. Earlier runs kept none. Since 18 November 2026 some results also name the day the collection was for.
+For earlier runs this corpus cannot show which sources were
+reached on a given day, or support a per-source history of failures. Only the latest results, and
+the words used to describe them, are shown on <a href="coverage.html">Coverage</a>. The three dates the site reports about itself are
 explained in <a href="methodology.html#freshness">Methodology</a>.</p>
 </div>
 </section>
@@ -230,7 +237,7 @@ different claims about what is known.</p>
     </tr>
     <tr>
       <th scope="row">Not selected for analysis</th>
-      <td class="c-count">1,422<span class="c-unit"> records</span></td>
+      <td class="c-count">1,411<span class="c-unit"> records</span></td>
       <td class="c-definition">Screened and not selected for analysis. The original record is stored; no analysis summary was produced.</td>
     </tr>
     <tr>
@@ -245,7 +252,7 @@ different claims about what is known.</p>
     </tr>
     <tr>
       <th scope="row">Text not captured</th>
-      <td class="c-count">10<span class="c-unit"> records</span></td>
+      <td class="c-count">21<span class="c-unit"> records</span></td>
       <td class="c-definition">Stored without readable source text, so it has not been analyzed. The title, date and link are kept.</td>
     </tr>
     <tr>
@@ -463,7 +470,7 @@ where knowing it helps.</p>
       <td class="d-origin">Stored</td>
       <td class="d-meaning"><span class="d-key">What it means. </span>The pipeline run that stored the record, for records the daily pipeline collected.</td>
       <td class="d-absent"><span class="d-key">When absent. </span>Absent for 69 records: 57 Singapore records arrived through a governed shadow promotion; 12 Vietnam records arrived through an authenticated private handoff; 0 other records have no run association.</td>
-      <td class="d-limit"><span class="d-key">Limitation. </span>Run history preserves no target publication date and no historical source-level outcome, so a run identifier does not establish which sources were reached or which dates were sought. A record with no run association was not necessarily uncollected — its provenance may instead be a promotion ledger entry, documented at the record&#39;s own source, or authenticated private-handoff provenance shown on the record page.</td>
+      <td class="d-limit"><span class="d-key">Limitation. </span>Per-source results are kept for runs since 14 August 2026. Earlier runs kept none. Since 18 November 2026 some results also name the day the collection was for. A run identifier alone does not establish which sources were reached or which dates were sought. A record with no run association was not necessarily uncollected — its provenance may instead be a promotion ledger entry, documented at the record&#39;s own source, or authenticated private-handoff provenance shown on the record page.</td>
     </tr>
     <tr>
       <th scope="row">
@@ -504,9 +511,9 @@ one.</p>
 <p>A citation therefore has to carry the snapshot date with it. Citing a record means citing
 two things: the source text as its publisher issued it, and the record as this corpus holds it.
 Those are separate claims with separate evidence.</p>
-<p>The snapshot is dated, not versioned: use the snapshot date. When the corpus
-changes, the date advances and the change is recorded in the changelog
-below.</p>
+<p>The snapshot is dated, not versioned: use the snapshot date. The date advances as newer
+records are added, without a changelog entry. The changelog below gives dated changes to the
+corpus, and says which changes it leaves out.</p>
 
 <h3>Citing the corpus</h3>
 <div class="cite-block">
@@ -535,21 +542,21 @@ keeps ISO dates.</p>
 <section class="doc-section">
 <h2 id="changelog">Corpus changelog</h2>
 <div class="doc-body">
-<p>A hand-written record of what changed in this corpus and what is known to be
-missing from it. It is maintained by the editor, entry by entry. It is not
+<p>A hand-written record of what is known to be missing from this corpus, then of dated changes
+to it. Its counts are taken from the data. It is not a full history: records added by collection,
+later changes to a stored record, and decisions to withhold text have no entry. It is not
 generated from repository history, and it is not a collection-health log:
 the latest results and the words used to describe them belong to
 <a href="coverage.html">Coverage</a>, which this does not duplicate.</p>
 
-<h3 id="entry-2026-08-19">Initial documented snapshot — 2026-12-19</h3>
-<p>The first snapshot of this corpus to be documented for readers. What follows begins with what is missing from it.</p>
+<h3 id="snapshot-limits">What is missing from the current snapshot</h3>
 <dl class="changelog">
   <dt>A recorded collection interruption</dt>
-  <dd>No China Desk pipeline run is recorded on the UTC dates 2026-07-17 through 2026-07-24, and no China Desk record in this snapshot carries a source-stated publication date inside that window.</dd>
+  <dd>No China Desk pipeline run is recorded on the UTC dates 2026-07-17 through 2026-07-24, and no China Desk record in this snapshot carries a source-stated publication date inside that window. Coverage lists the other missed days too.</dd>
   <dt>The interruption cannot be quantified</dt>
-  <dd>What those dates would have held is not recoverable from stored data. Run records preserve no target publication date and no source-level outcome, so the volume missed can be neither reconstructed nor estimated. It is not counted, and its absence is not evidence that nothing was published.</dd>
+  <dd>What those dates would have held is not recoverable from stored data. Runs before 14 August 2026 preserve no target publication date and no source-level outcome, so the volume missed can be neither reconstructed nor estimated. It is not counted, and its absence is not evidence that nothing was published.</dd>
   <dt>A processing backlog</dt>
-  <dd>47 records have not completed analysis and are not settled as out of scope: 1 are awaiting screening, 0 passed screening without a completed analysis, 10 have no captured text, processing has stopped for 1, and 35 are Korean releases with no English that has passed IPR&#39;s checks.</dd>
+  <dd>58 records have no completed analysis and are not in the state “Not selected for analysis”: 1 are awaiting screening, 0 passed screening without a completed analysis, 21 have no captured text, processing has stopped for 1, and 35 are Korean releases with no English that has passed IPR&#39;s checks.</dd>
   <dt>Most records carry no English rendering</dt>
   <dd>Of 3,386 records, 303 hold no machine-translated title, 1,549 hold no machine summary, and 1,469 hold no analysis-model record. These are not the same records, so no single figure describes English coverage.</dd>
   <dt>Some captures stored no source text</dt>
@@ -559,6 +566,13 @@ the latest results and the words used to describe them belong to
   <dt>Snapshot and size</dt>
   <dd>This snapshot is dated 2026-12-19 and holds 3,386 records from 9 outlets and 8 institutions, with source-stated publication dates from 2026-05-07 onward.</dd>
 </dl>
+
+<h3 id="entry-2026-10-16-china">Records removed — 2026-10-16</h3>
+<p>On 16 October 2026 IPR removed 4,400 China Desk records from its archive: 3,883 from PLA Daily (解放军报), 391 from China Military Online (EN) and 126 from Global Times — Defense. Their record pages are gone, and their addresses are not collected again.</p>
+<h3 id="entry-2026-08-19">Initial documented snapshot — 2026-08-26</h3>
+<p>The first snapshot of this corpus to be documented for readers, published on 27 August 2026. The entry described the July 2026 collection interruption, the records not yet analyzed, those with no English text, the empty captures and the repeats across outlets. It changed no record.</p>
+<h3 id="entry-2026-05-10">Duplicate copies removed — 2026-05-10</h3>
+<p>Six PLA Daily records were removed. Each had the same title as another PLA Daily record, which was kept at the time. Three of the six kept records were among those removed on 16 October 2026.</p>
 </div>
 </section>
   </div>

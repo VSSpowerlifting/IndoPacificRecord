@@ -117,8 +117,8 @@ stops, and a single &ldquo;last updated&rdquo; line would have to pick one story
 <dl class="terms">
   <div><dt>Records last collected
     <small>2026-12-19</small></dt>
-  <dd>The newest document actually stored. Collection runs daily and is the part least likely
-  to be interrupted.</dd></div>
+  <dd>The newest document actually stored. Collection is scheduled every day, but some days have
+  no run. <a href="coverage.html#collection-gaps">Coverage lists them</a>.</dd></div>
 
   <div><dt>Analysis last produced
     <small>2026-12-19</small></dt>
@@ -129,9 +129,11 @@ stops, and a single &ldquo;last updated&rdquo; line would have to pick one story
 
   <div><dt>Last full update
     <small>2026-12-19</small></dt>
-  <dd>The last time everything finished, publication included. A collection that fails part-way
-  never records one, so this date can sit behind the other two. When it does, the difference is
-  the outage.</dd></div>
+  <dd>The New York date of the last daily run that saved its updated pages. A run that stops
+  before it saves them records none, so this date can sit behind the other two. A run in which some
+  sources failed still records one, so this date does not mean that every source was reached.
+  <a href="coverage.html#recent-run">Coverage</a> gives each source's latest result. The page
+  footer shows this same date.</dd></div>
 </dl>
 <p>Any of the three may read <em>not measured</em> or <em>not yet recorded</em>. That is a real
 state: older collections did not record it, and it is printed as it is, not filled in with a
@@ -179,7 +181,8 @@ human-controlled analysis. Every page marks the layer the same way.</p>
     <p class="pair-label">A record supports</p>
     <ul>
       <li>That a named institution published a specific item on a specific date.</li>
-      <li>That we retrieved it at a specific time, and what the original text was.</li>
+      <li>That we retrieved it at a specific time and, where this site shows the original text,
+          what that text was.</li>
       <li>Whether a collection reached a configured source, and whether this project stored
           items from it. It cannot establish everything that source published.</li>
     </ul>
@@ -194,6 +197,10 @@ human-controlled analysis. Every page marks the layer the same way.</p>
     </ul>
   </div>
 </div>
+<p>Most records do not show the original text. Of
+3,386 records, 2,814 do not reproduce it, because
+of a source-use decision or the publisher's own notice, and 21 hold no
+captured text. For those, read the official page for the wording.</p>
 </div>
 </section>
 
@@ -205,12 +212,13 @@ It does <strong>not</strong> monitor the Indo-Pacific comprehensively, and no pa
 read as claiming that it does. Coverage is selective, heavily concentrated in one source, and
 regional only in declared scope: most of the region is not collected at all.
 8 of 8 declared
-desks have published official material, and 4 add archive records;
+desks have published official material, and 3 add archive records;
 <a href="desks.html">Desks</a> says what each one holds and which publishers refuse collection.</p>
 <dl class="stat-rows">
   <div class="stat-row"><dt>Records stored</dt><dd>3,386</dd></div>
   <div class="stat-row"><dt>Records with stored original text</dt><dd>3,251</dd></div>
-  <div class="stat-row"><dt>Records with a machine translation of the title</dt><dd>3,083</dd></div>
+  <div class="stat-row"><dt>Records whose page shows the original text</dt><dd>499</dd></div>
+<div class="stat-row"><dt>Records that link to the original text on its own page here</dt><dd>52</dd></div>  <div class="stat-row"><dt>Records with a machine translation of the title</dt><dd>3,083</dd></div>
   <div class="stat-row"><dt>Records with a machine summary</dt><dd>1,837</dd></div>
   <div class="stat-row"><dt>Scheduled collections recorded</dt><dd>242</dd></div>
   <div class="stat-row"><dt>Publishing institutions</dt><dd>15</dd></div>

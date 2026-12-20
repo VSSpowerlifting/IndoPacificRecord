@@ -53,7 +53,7 @@
 <h1 class="page-name">Coverage</h1>
 <p class="lede">What the latest collection returned from each source, and which kind of
 &ldquo;nothing&rdquo; it was when a source returned none. An empty result has more than one
-cause, and only one of them is healthy.</p>
+cause, and some of them are faults.</p>
 </header>
 <nav class="reader-contents" aria-label="On this page">
   <span>On this page</span>
@@ -66,7 +66,7 @@ cause, and only one of them is healthy.</p>
 <h2 id="desks">What is covered</h2>
 <div class="doc-body">
 <p>Coverage is selective. 8 of 8 declared
-desks have published official material, and 4 of them add
+desks have published official material, and 3 of them add
 archive records. Most of the region is not collected at all. <a href="desks.html">Desks</a> says what each
 desk holds and names any publisher that refuses collection.</p>
 <div role="group" aria-label="Desk collection status">
@@ -74,7 +74,7 @@ desk holds and names any publisher that refuses collection.</p>
   <div><dt><a href="china.html">China Desk</a></dt>
   <dd><span class="desk-state desk-state--live">Live — collecting</span>  <span class="meta">3,220 archive records</span></dd></div>
   <div><dt><a href="singapore.html">Singapore Desk</a></dt>
-  <dd><span class="desk-state desk-state--live">Live — collecting</span>  <span class="meta">102 archive records, 11 machine explanations, 35 official links</span></dd></div>
+  <dd><span class="desk-state desk-state--publishing">Publishing official links and machine explanations</span>  <span class="meta">102 archive records, 11 machine explanations, 35 official links</span></dd></div>
   <div><dt><a href="japan.html">Japan Desk</a></dt>
   <dd><span class="desk-state desk-state--publishing">Publishing official links and machine explanations</span>  <span class="meta">2 machine explanations, 23 official links</span></dd></div>
   <div><dt><a href="korea.html">South Korea Desk</a></dt>
@@ -195,7 +195,7 @@ table, with its own reason.</p>
       <td data-label="Text read" class="num">2</td>
       <td data-label="Already held" class="num">2</td>
       <td data-label="New" class="num">0</td>
-      <td data-label="Note">Reached the listing; everything it offered was already in the archive. This is healthy.</td>
+      <td data-label="Note">Reached the listing; what it found for the dates it checked was already held or did not meet the topic filter.</td>
     </tr>
     <tr id="run-source-global_times_mil">
       <td data-label="Source"><a href="source/global_times_mil.html">Global Times — Defense</a></td>
@@ -211,7 +211,7 @@ table, with its own reason.</p>
       <td data-label="Text read" class="num">8</td>
       <td data-label="Already held" class="num">8</td>
       <td data-label="New" class="num">0</td>
-      <td data-label="Note">Reached the listing; everything it offered was already in the archive. This is healthy.</td>
+      <td data-label="Note">Reached the listing; what it found for the dates it checked was already held or did not meet the topic filter.</td>
     </tr>
     <tr id="run-source-id_kemhan_news">
       <td data-label="Source"><a href="source/id_kemhan_news.html">Kemhan — Berita institutional news</a></td>
@@ -291,7 +291,7 @@ table, with its own reason.</p>
       <td data-label="Text read" class="num">17 <span class="meta">(1 without text)</span></td>
       <td data-label="Already held" class="num">18</td>
       <td data-label="New" class="num">0</td>
-      <td data-label="Note">Reached the listing; everything it offered was already in the archive. This is healthy.</td>
+      <td data-label="Note">Reached the listing; what it found for the dates it checked was already held or did not meet the topic filter.</td>
     </tr>
     <tr id="run-source-ph_afp_articles">
       <td data-label="Source"><a href="source/ph_afp_articles.html">AFP website — articles</a></td>
@@ -339,7 +339,7 @@ table, with its own reason.</p>
       <td data-label="Text read" class="num">26</td>
       <td data-label="Already held" class="num">26</td>
       <td data-label="New" class="num">0</td>
-      <td data-label="Note">Reached the listing; everything it offered was already in the archive. This is healthy.</td>
+      <td data-label="Note">Reached the listing; what it found for the dates it checked was already held or did not meet the topic filter.</td>
     </tr>
     <tr id="run-source-sg_mindef_releases">
       <td data-label="Source"><a href="source/sg_mindef_releases.html">MINDEF Singapore — official releases</a></td>
@@ -451,7 +451,7 @@ table, with its own reason.</p>
       <td data-label="Text read" class="num">17</td>
       <td data-label="Already held" class="num">17</td>
       <td data-label="New" class="num">0</td>
-      <td data-label="Note">Reached the listing; everything it offered was already in the archive. This is healthy.</td>
+      <td data-label="Note">Reached the listing; what it found for the dates it checked was already held or did not meet the topic filter.</td>
     </tr>
   </tbody>
 </table>
@@ -477,7 +477,7 @@ For a source with its own collector, the note beside its result says what that c
     <tr><td data-label="Result"><strong>Nothing published</strong><br><span class="meta token">ok_no_publications</span></td>
         <td data-label="Meaning">Reached the listing; it carried nothing new. This is healthy.</td></tr>
     <tr><td data-label="Result"><strong>Nothing new</strong><br><span class="meta token">ok_all_duplicates</span></td>
-        <td data-label="Meaning">Reached the listing; everything it offered was already in the archive. This is healthy.</td></tr>
+        <td data-label="Meaning">Reached the listing; what it found for the dates it checked was already held or did not meet the topic filter.</td></tr>
     <tr><td data-label="Result"><strong>Nothing added</strong><br><span class="meta token">ok_all_filtered</span></td>
         <td data-label="Meaning">Collection worked, but nothing new was added. Either nothing met the topic filter, or IPR&#39;s checks held what arrived. The note beside the result says which.</td></tr>
     <tr><td data-label="Result"><strong>Not implemented</strong><br><span class="meta token">not_implemented</span></td>
@@ -549,14 +549,14 @@ count every release that has no machine explanation.</p>
   <dd>27 releases held by IPR's checks, as last reported by its collector.</dd></div>
   <div data-held-source="vn_mps_foreign_affairs_vi" data-held-kind="link" data-held-count="25"><dt><a href="source/vn_mps_foreign_affairs_vi.html">Ministry of Public Security — Foreign Affairs</a></dt>
   <dd>25 releases published as an official link with no machine explanation. Some may be held back: the results table above gives what its collector last reported.</dd></div>
+  <div data-held-source="pla_daily" data-held-kind="stuck" data-held-count="15"><dt><a href="source/pla_daily.html">PLA Daily (解放军报)</a></dt>
+  <dd>14 records with no captured text, 1 record on which processing has stopped. None has been analyzed.</dd></div>
   <div data-held-source="id_kemhan_news" data-held-kind="release" data-held-count="7"><dt><a href="source/id_kemhan_news.html">Kemhan — Berita institutional news</a></dt>
   <dd>7 releases held by IPR's checks, as last reported by its collector.</dd></div>
-  <div data-held-source="pla_daily" data-held-kind="stuck" data-held-count="6"><dt><a href="source/pla_daily.html">PLA Daily (解放军报)</a></dt>
-  <dd>5 records with no captured text, 1 record on which processing has stopped. None has been analyzed.</dd></div>
+  <div data-held-source="mod_china" data-held-kind="stuck" data-held-count="7"><dt><a href="source/mod_china.html">MOD China (国防部)</a></dt>
+  <dd>7 records with no captured text. None has been analyzed.</dd></div>
   <div data-held-source="sg_mindef_releases" data-held-kind="release" data-held-count="6"><dt><a href="source/sg_mindef_releases.html">MINDEF Singapore — official releases</a></dt>
   <dd>6 releases held by IPR's checks, as last reported by its collector.</dd></div>
-  <div data-held-source="mod_china" data-held-kind="stuck" data-held-count="5"><dt><a href="source/mod_china.html">MOD China (国防部)</a></dt>
-  <dd>5 records with no captured text. None has been analyzed.</dd></div>
   <div data-held-source="kr_policy_mnd_releases" data-held-kind="too_long" data-held-count="2"><dt><a href="source/kr_policy_mnd_releases.html">Policy Briefing - MND-labeled republished releases</a></dt>
   <dd>2 records with the Korean original published and too long to translate. No translation has been attempted.</dd></div>
   <div data-held-source="jp_jcg_press_en" data-held-kind="release" data-held-count="1"><dt><a href="source/jp_jcg_press_en.html">Japan Coast Guard — English press releases</a></dt>
