@@ -1,5 +1,25 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-20 — Engineering: the owner is told before a GitHub token runs out
+
+- **Fault.** The token that reads Vietnam's signed handoff was saved on 20 November
+  2026. GitHub refused it with HTTP 401 on 20 December, 30 days later. The Daily
+  recorded `unclassified_hold` for both Vietnam sources. Its health check allows seven
+  days without a healthy run, so a dead token alone can go unreported for a week.
+  Nothing was lost: the private bridge offers each item again until it is public.
+- **Rule.** `credential_expiry.yml` reads GitHub's own expiry date for each token a
+  running workflow needs. It fails from 14 days before that date until a new token
+  is saved, and names the token, its permissions and what stops. The private
+  repository checks its own token with the same script. No value is printed.
+  For that token, which starts public workflows, only the date can be checked.
+- **Daily.** When GitHub does not give the handoff, the reason is now
+  `private_repository_unreadable`.
+- **Not covered.** The Anthropic API keys, which can also have an expiry date.
+- **Reserved.** Only the owner can create or renew a token. The Vietnam token is not
+  replaced with another that can read the same repository:
+  `docs/engineering/VIETNAM_FULL_OPERATION_2026-10-19.md` forbids that reuse.
+- Pinned by `tests/test_credential_expiry.py`.
+
 ## 2026-12-20 — Engineering: China Military Online and PLA Daily items posted late are found
 
 - **Fault.** China Military Online posts most Training & Exercise items, and some

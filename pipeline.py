@@ -860,6 +860,11 @@ _VN_METADATA_LANE = "vpcp_bibliographic_metadata"
 
 def _vn_code(value) -> str:
     """A receipt's reason only when it is a fixed machine code."""
+    # GitHub did not give the handoff: a refused token, no answer, a missing
+    # file or a malformed answer. The step log prints the HTTP status;
+    # scripts/check_credential_expiry.py names a token that is the cause.
+    if value == "GitHub API unavailable, denied or malformed":
+        return "private_repository_unreadable"
     return value if isinstance(value, str) and _VN_CODE.fullmatch(value) else "unclassified_hold"
 
 

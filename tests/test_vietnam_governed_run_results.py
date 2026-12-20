@@ -17,6 +17,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+import urllib.error
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -130,6 +131,19 @@ class VietnamDispatch(unittest.TestCase):
                     "database_replaced": False})
         r, _ = self.dispatch(MPS)
         self.assertRow(r, st.ADAPTER_ERROR, detail="vietnam_daily_handoff: unclassified_hold")
+
+    def test_an_unreadable_private_repository_is_named(self):
+        # 20 December 2026: the read token had expired. The reason is the one the
+        # reader really raises, so a reworded message cannot lose its name again.
+        from scripts.attest_vietnam_run_state import AttestationHold, GithubRead
+        refused = urllib.error.HTTPError("https://api.github.com/x", 401, "", {}, None)
+        with mock.patch("urllib.request.OpenerDirector.open", side_effect=refused), \
+                mock.patch("sys.stderr"), self.assertRaises(AttestationHold) as hold:
+            GithubRead("fictional").get(GithubRead().prefix + "/contents/x")
+        self.write({"status": "HOLD", "reason": str(hold.exception), "database_replaced": False})
+        r, _ = self.dispatch(MPS)
+        self.assertRow(r, st.ADAPTER_ERROR,
+                       detail="vietnam_daily_handoff: private_repository_unreadable")
 
     def test_no_receipt_from_an_enabled_step_is_a_missed_run(self):
         r, errors = self.dispatch(MPS)
