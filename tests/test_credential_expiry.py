@@ -50,12 +50,13 @@ def refused(code, **headers):
 class Asking(unittest.TestCase):
     def ask(self, *answers):
         opener, waits = Opener(*answers), []
-        return check.ask(check.PRIVATE, "fictional", opener, waits.append), opener, waits
+        return check.ask(check.PRIVATE_READ, "fictional", opener, waits.append), opener, waits
 
     def test_the_expiry_github_states_is_read(self):
         result, opener, waits = self.ask(ok("2027-02-15 03:24:14 UTC"))
         self.assertEqual((result, waits), ((200, "2027-02-15 03:24:14 UTC"), []))
-        self.assertEqual(opener.requests[0].full_url, "https://api.github.com/repos/" + check.PRIVATE)
+        self.assertEqual(opener.requests[0].full_url, "https://api.github.com/repos/" + check.PRIVATE
+                         + "/git/ref/heads/main")
 
     def test_a_refusal_is_an_answer_and_is_not_repeated(self):
         for code in (401, 403, 404, 301):
@@ -72,10 +73,10 @@ class Asking(unittest.TestCase):
 
 
 class Judging(unittest.TestCase):
-    def run_main(self, status, header=None, token="fictional"):
+    def run_main(self, status, header=None, token="fictional", name=NAME):
         out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            code = check.main([NAME], {NAME: token}, lambda _repo, _token: (status, header), NOW)
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = check.main([name], {name: token}, lambda _address, _token: (status, header), NOW)
         self.assertNotIn("fictional", out.getvalue())
         return code, out.getvalue()
 
@@ -88,7 +89,8 @@ class Judging(unittest.TestCase):
             code, text = self.run_main(200, stamp(days=ahead, minutes=1))
             with self.subTest(days=ahead):
                 self.assertEqual(code, 1)
-                for part in (NAME, days, "Contents: read", check.PRIVATE, "new Vietnam links"):
+                for part in (NAME, days, "Contents: read and Actions: read", check.PRIVATE,
+                             "new Ministry of Public Security links"):
                     self.assertIn(part, text)
 
     def test_numeric_offsets_are_read_and_other_text_fails(self):
@@ -99,12 +101,33 @@ class Judging(unittest.TestCase):
     def test_an_expired_missing_or_powerless_token_fails(self):
         for status, token, words in ((401, "fictional", "expired or revoked"),
                                      (200, "", "is not saved"),
-                                     (404, "fictional", "cannot reach"),
+                                     (200, "fictional\n", "stray character"),
+                                     (200, "fictional…", "stray character"),
+                                     (403, "fictional", "lacks a permission"),
+                                     (404, "fictional", "lacks a permission"),
+                                     (301, "fictional", "has moved"),
                                      (None, "fictional", "could not be checked")):
             code, text = self.run_main(status, None, token)
             with self.subTest(status=status, token=token):
                 self.assertEqual(code, 1)
                 self.assertIn(words, text)
+
+    def test_a_private_read_needs_the_permission_the_desk_needs(self):
+        # Repository metadata answers any token that can see the repository.
+        for name, (address, repository, permission, _stops) in check.CREDENTIALS.items():
+            with self.subTest(name=name):
+                if "Contents: read" in permission:
+                    self.assertEqual(address, repository + "/git/ref/heads/main")
+                else:
+                    self.assertIn("not its permission", self.run_main(200, None, name=name)[1])
+
+    def test_one_bad_token_does_not_stop_the_others(self):
+        out, names = io.StringIO(), [NAME, "IPR_KOREA_PRIVATE_READ_TOKEN"]
+        with contextlib.redirect_stdout(out):
+            code = check.main(names, dict(zip(names, ("bad\n", "fictional"))),
+                              lambda _address, _token: (200, None), NOW)
+        self.assertEqual(code, 1)
+        self.assertIn(names[1] + " works", out.getvalue())
 
     def test_an_unknown_or_absent_name_is_refused(self):
         with contextlib.redirect_stderr(io.StringIO()):

@@ -1,8 +1,10 @@
 """Name every GitHub token IPR depends on that has stopped working or soon will.
 
-GitHub states a token's expiry date in the headers of its answers. This asks for
-one repository's metadata with each token, reads that date, and fails from
-WARN_DAYS before it, so the owner hears before a desk stops. On 20 December 2026
+GitHub states a token's expiry date in the headers of its answers. This makes one
+read with each token, takes that date, and fails from WARN_DAYS before it, so the
+owner hears before a desk stops. Where a desk reads a private repository, the read
+needs the same permission the desk does. No read proves the permission to start a
+workflow, so that token's line says only its date was checked. On 20 December 2026
 the token that reads Vietnam's signed handoff ran out 30 days after it was saved,
 and the Daily could only say that the handoff was held.
 
@@ -25,20 +27,23 @@ RETRY_DELAYS = (5, 20, 60)
 EXPIRY = "github-authentication-token-expiration"
 PUBLIC = "VSSpowerlifting/IndoPacificRecord"
 PRIVATE = "VSSpowerlifting/ipr-source-evidence-private"
-#: Secret name -> (repository it must reach, its one permission, what stops without it).
+PRIVATE_READ = PRIVATE + "/git/ref/heads/main"
+#: Secret name -> (address it must read, repository, permissions to give it, what
+#: stops without it). Vietnam's reviewed release also reads private workflow runs.
 CREDENTIALS = {
     "VIETNAM_PRIVATE_PROVENANCE_TOKEN": (
-        PRIVATE, "Contents: read",
-        "new Vietnam links and explanations do not reach the site"),
+        PRIVATE_READ, PRIVATE, "Contents: read and Actions: read",
+        "new Ministry of Public Security links and new Vietnam explanations do not reach "
+        "the site"),
     "IPR_DAILY_OUTPUT_READ_TOKEN": (
-        PRIVATE, "Contents: read",
-        "new machine explanations, and Singapore, Japan Coast Guard, USCC and Global "
-        "Times items, do not reach the site"),
+        PRIVATE_READ, PRIVATE, "Contents: read",
+        "new Singapore, Japan Coast Guard and Global Times items, and new AFP, NSC, Kemhan "
+        "and USCC explanations, do not reach the site"),
     "IPR_KOREA_PRIVATE_READ_TOKEN": (
-        PRIVATE, "Contents: read",
+        PRIVATE_READ, PRIVATE, "Contents: read",
         "new South Korean links and original texts do not reach the site"),
     "IPR_PUBLIC_BRIDGE_TOKEN": (
-        PUBLIC, "Actions: write",
+        PUBLIC, PUBLIC, "Actions: write",
         "new AFP, Kemhan, NSC and DAPA links do not reach the site"),
 }
 
@@ -48,11 +53,11 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def ask(repository, token, opener=None, sleep=time.sleep):
+def ask(address, token, opener=None, sleep=time.sleep):
     """(HTTP status, expiry header or None); (None, reason) when GitHub never answered."""
     opener = opener or urllib.request.build_opener(_NoRedirect)
     request = urllib.request.Request(
-        "https://api.github.com/repos/" + repository,
+        "https://api.github.com/repos/" + address,
         headers={"Accept": "application/vnd.github+json", "Authorization": "Bearer " + token,
                  "User-Agent": "IPR-Credential-Expiry/1", "X-GitHub-Api-Version": "2022-11-28"})
     for delay in (*RETRY_DELAYS, None):
@@ -82,19 +87,25 @@ def expires(header):
 
 def judge(name, status, header, now):
     """(whether it needs the owner, one sentence)."""
-    repository, permission, stops = CREDENTIALS[name]
-    renew = ("Save a new fine-grained token for %s with %s as the secret %s. Until then %s."
-             % (repository, permission, name, stops))
+    address, repository, permission, stops = CREDENTIALS[name]
+    renew = ("Create a fine-grained token for %s with %s, and save it as the secret %s. "
+             "Until then %s." % (repository, permission, name, stops))
     if status is None:
         return True, "%s could not be checked: GitHub did not answer (%s)." % (name, header)
     if status == 0:
-        return True, "%s is not saved. %s" % (name, renew)
+        return True, "%s is not saved, or holds a line break or other stray character. %s" % (
+            name, renew)
     if status == 401:
         return True, "%s no longer works: GitHub refused it as expired or revoked. %s" % (name, renew)
+    if status in (301, 307, 308):
+        return True, "%s could not be checked: %s has moved. Correct its name in this script." % (
+            name, repository)
     if status != 200:
-        return True, "%s cannot reach %s (HTTP %d). %s" % (name, repository, status, renew)
+        return True, ("%s was refused by %s (HTTP %d): it lacks a permission or is not set for "
+                      "that repository. %s" % (name, repository, status, renew))
+    limit = " Only its date was checked, not its permission." if address == PUBLIC else ""
     if not header:
-        return False, "%s works and states no expiry date." % name
+        return False, "%s works and states no expiry date.%s" % (name, limit)
     try:
         end = expires(header)
     except ValueError:
@@ -104,7 +115,8 @@ def judge(name, status, header, now):
         return True, "%s runs out on %s, in %d day(s). %s" % (
             name, end.strftime("%Y-%m-%d %H:%M UTC"), max(days, 0),
             renew.replace("Until then", "After that date"))
-    return False, "%s works until %s, %d days away." % (name, end.strftime("%Y-%m-%d"), days)
+    return False, "%s works until %s, %d days away.%s" % (
+        name, end.strftime("%Y-%m-%d"), days, limit)
 
 
 def main(argv=None, environ=os.environ, ask=ask, now=None) -> int:
@@ -116,7 +128,8 @@ def main(argv=None, environ=os.environ, ask=ask, now=None) -> int:
     failed = False
     for name in names:
         token = environ.get(name, "")
-        status, header = ask(CREDENTIALS[name][0], token) if token else (0, None)
+        usable = token and token.isascii() and token.isprintable() and " " not in token
+        status, header = ask(CREDENTIALS[name][0], token) if usable else (0, None)
         bad, text = judge(name, status, header, now)
         failed = failed or bad
         print(("::error title=GitHub token needs the owner::" if bad else "") + text)
