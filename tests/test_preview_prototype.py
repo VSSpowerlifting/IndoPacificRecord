@@ -4091,7 +4091,7 @@ class TestCorpusBrowserMarkup(PreviewCase):
         js = (REPO_ROOT / "site/preview/browse.source.js").read_text(encoding="utf-8")
         body = js.split("function render(", 1)[1].split("function drawChips(", 1)[0]
         self.assertRegex(body, r'range\.textContent = total \?[^;]*: "";')
-        self.assertIn("none.hidden = total !== 0", body)
+        self.assertIn("none.hidden = !!total", body)
 
     def test_the_live_region_is_polite(self):
         html = self.page("archive.html")
