@@ -88,7 +88,8 @@ and it is marked as a machine translation.</p>
   <div><dt>In English</dt>
   <dd>A machine translation of the title, where one exists. It leads to the record's page.</dd></div>
   <div><dt>As published</dt>
-  <dd>The title as the institution wrote it, in its own script. Every record has one.</dd></div>
+  <dd>The title as the institution wrote it, in its own script. Every record shows one,
+  except where a source-use decision withholds it.</dd></div>
   <div><dt>The date</dt>
   <dd>The publication date the source stated. It is not the date of the event described, and
   not the date the item was collected.</dd></div>
@@ -105,16 +106,16 @@ a source record, machine output and human-controlled analysis are defined once, 
 <p>The corpus holds 3,386 items collected from the
 declared sources of desks that publish into the record, held as they were captured.
 It includes more than one desk; <a href="desks.html">Desks</a> names
-which desks contribute and which do not. Each item keeps its original-language
-title, the address it came from, the date its source stated, and the details of how it was
-collected.</p>
+which desks contribute and which do not. Each item keeps the address it came from,
+the date its source stated, and the details of how it was collected. Its original-language
+title is shown too, except where a source-use decision withholds it.</p>
 <p>It is a record of what these institutions published. It is not a measure of
 what they did, and it is not a census of everything they published. An item is
 here because collection reached it and stored it, which is a narrower claim than
 it may look. Coverage is selective by design and incomplete in practice, and the
 sections below say where.</p>
 <p>Each record has its own page carrying every stored field described under
-<a href="#dictionary">Fields</a>. Records are reachable
+<a href="#dictionary">Fields</a>, except a title or text that is withheld. Records are reachable
 <a href="corpus.html">by publication week</a> without JavaScript, and through
 search and filters on the <a href="archive.html">Records page</a>.</p>
 </div>
@@ -145,11 +146,15 @@ counts are not publication-volume counts, and they should not be read as market
 share, prominence, or emphasis.</p>
 
 <h3>Some captures stored no source text</h3>
-<p>135 records hold an empty body capture. The original
+<p>21 records hold an empty body capture. The original
 title, the source, the date and the original address are all recorded for each; only
 the body is missing. An empty capture is a defect in what was stored, not
 evidence that the source page carried nothing, and consulting the original address
 remains the way to establish what was published.</p>
+<p>Text that is withheld is a different case. For 2,814 other
+records these pages do not reproduce the source text, because of a source-use decision or
+the publisher's own notice. For 114 of them the
+original title is withheld too. Each Record page says so.</p>
 
 <h3>Which records have English titles and summaries</h3>
 <p>Of 3,386 records,
@@ -158,8 +163,9 @@ remains the way to establish what was published.</p>
 1,469 hold no analysis-model record. These are not
 the same records, so no single figure describes English coverage.</p>
 <p>English text is a property of the analyzed subset, not of the corpus, and a
-search over English titles reaches only that subset. The original title is
-present on every record, and searching it reaches all of them.</p>
+search over English titles reaches only that subset. A search over original titles
+reaches every record except the 114 whose
+original title is withheld.</p>
 </div>
 </section>
 
@@ -375,7 +381,7 @@ where knowing it helps.</p>
 <code class="fieldname">title_original</code>      </th>
       <td class="d-origin">Stored</td>
       <td class="d-meaning"><span class="d-key">What it means. </span>The item&#39;s title as published, stored as captured.</td>
-      <td class="d-absent"><span class="d-key">When absent. </span>Withheld for 12 records under their source-use decisions. Other absent titles are missing capture data, not permission to substitute an English headline.</td>
+      <td class="d-absent"><span class="d-key">When absent. </span>Withheld for 114 records under their source-use decisions. Other absent titles are missing capture data, not permission to substitute an English headline.</td>
       <td class="d-limit"><span class="d-key">Limitation. </span>Held as captured and never edited, translated in place, or normalized. It is the authoritative title for this record.</td>
     </tr>
     <tr>
@@ -384,7 +390,7 @@ where knowing it helps.</p>
 <code class="fieldname">text_original</code>      </th>
       <td class="d-origin">Stored</td>
       <td class="d-meaning"><span class="d-key">What it means. </span>Body text captured from the source page.</td>
-      <td class="d-absent"><span class="d-key">When absent. </span>Empty in 135 records.</td>
+      <td class="d-absent"><span class="d-key">When absent. </span>Empty in 21 records. Withheld from these pages in 2,814 others, under a source-use decision or the publisher&#39;s notice.</td>
       <td class="d-limit"><span class="d-key">Limitation. </span>Extraction can omit material or pull in unrelated page furniture, so no capture is a facsimile. An empty capture is a stored defect, not evidence that the page carried nothing.</td>
     </tr>
     <tr>
@@ -513,8 +519,8 @@ below.</p>
 <p>Each record page carries its own citation in two blocks: the source text as
 its publisher issued it, then the record as this corpus holds it. A note follows, stating
 exactly how far that record was processed. The source-text block
-always quotes the original-language title; the machine translation is never
-substituted for it.</p>
+quotes the original-language title, or says that it is withheld; the machine translation
+is never substituted for it.</p>
 
 <h3>Citing an edition</h3>
 <p>Editions of <em>The PLA Watch</em> are published works with their own
@@ -547,7 +553,7 @@ the latest results and the words used to describe them belong to
   <dt>Most records carry no English rendering</dt>
   <dd>Of 3,386 records, 303 hold no machine-translated title, 1,549 hold no machine summary, and 1,469 hold no analysis-model record. These are not the same records, so no single figure describes English coverage.</dd>
   <dt>Some captures stored no source text</dt>
-  <dd>135 records hold an empty body capture. The original URL remains recorded for each; the empty value is a stored capture defect, not evidence that the page was blank.</dd>
+  <dd>21 records hold an empty body capture. The original URL remains recorded for each; the empty value is a stored capture defect, not evidence that the page was blank.</dd>
   <dt>Repeats across outlets are held once</dt>
   <dd>Matching copies from more than one outlet may be consolidated into one stored record with a canonical source. Per-outlet totals count records assigned to a source in this corpus, not how often that outlet published.</dd>
   <dt>Snapshot and size</dt>

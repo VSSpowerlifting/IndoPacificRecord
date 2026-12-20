@@ -68,8 +68,8 @@
   <span class="status-glyph desk-state desk-state--live" aria-hidden="true"></span>
   <div>
     <h2>MND and DAPA official-source archive</h2>
-    <p>The live Korea government-link database contains 145 separately admitted official-link metadata records, and this desk links to 62 licensed Korean original-text releases and 3 editor-approved English translation and source-grounded analysis pairs. Historical references can overlap with production metadata and are counted only once as admitted records. Different content lanes have different permissions: original documents and media are not mirrored automatically, editor-approved English assessments require editorial approval, MND releases with published Korean text are sent for machine translation and summary, and the result is shown only if it passes IPR's checks, labeled as unreviewed machine output, and DAPA original documents and English assessments require separate review. Collection may be incomplete or interrupted.</p>
-    <details class="collection-notes"><summary>Collection notes</summary><p>MND releases republished on Korea Policy Briefing whose KOGL Type 1 Korean text is in the public release index enter the corpus once per source version through a source-pinned bridge, and the shared Daily screens, machine-translates and summarizes them. English appears only where it passes IPR&#39;s checks. It is machine output that no human has reviewed. Releases in the editor-reviewed English path, the frozen October baseline and the research hold are never machine-published. DAPA remains official-link metadata only. Live describes this lane; it does not certify comprehensive Korean defense coverage or direct MND.gov.kr collection.</p></details>
+    <p>The live Korea government-link database contains 145 separately admitted official-link metadata records, and this desk links to 62 licensed Korean original-text releases and 3 editor-approved English translation and source-grounded analysis pairs. Historical references can overlap with production metadata and are counted only once as admitted records. Different content lanes have different permissions: original documents and media are not mirrored automatically, editor-approved English assessments require editorial approval, MND releases that enter the article record are screened for machine translation and summary, with any result shown only if it passes IPR's checks and labeled as unreviewed machine output, and DAPA original documents and English assessments require separate review. Not every MND release with published Korean text enters the article record; the reasons are given below. Collection may be incomplete or interrupted.</p>
+    <details class="collection-notes"><summary>Collection notes</summary><p>MND releases republished on Korea Policy Briefing whose KOGL Type 1 Korean text is in the public release index enter the corpus once per source version through a source-pinned bridge, unless the text came from a PDF file, the release has an editor-reviewed English text, it is in the frozen October baseline or on research hold, or a check holds it. This lane never translates a release that does not enter. The shared Daily screens the others, then machine-translates and summarizes those it selects. English appears only where it passes IPR&#39;s checks. It is machine output that no human has reviewed. DAPA remains official-link metadata only. Live describes this lane; it does not certify comprehensive Korean defense coverage or direct MND.gov.kr collection.</p></details>
   </div>
 </div>
 
@@ -271,7 +271,7 @@
     intentionally not repeated in the new-link list. These are URL, date and
     issuer records—not automatically reproduced documents or analysis.
   </p>
-  <p class="meta" data-korea-text-missing="39">IPR links to 101 ministry releases. 39 of them have no Korean text on this site yet. The newest text published here is from a release dated 8 December 2026. Before IPR publishes a text, it must confirm the licence terms on the official pages. It tries again each day. 1 of the releases without text is held for the reason given beside the link on the Korea desk. IPR has not captured the text of 3 linked releases. This page cannot say why any other release has no text.</p>
+  <p class="meta" data-korea-text-missing="39">IPR links to 101 ministry releases. 39 of them have no Korean text on this site yet. The newest text published here is from a release dated 8 December 2026. Before IPR publishes a text, it must confirm the licence terms on the official pages. It tries again each day. The last Korean text was added on 10 December 2026, and no later attempt has added one. 1 of the releases without text is held for the reason given beside the link on the Korea desk. IPR has not captured the text of 3 linked releases. This page cannot say why any other release has no text.</p>
   <p class="meta">A ministry release marked “Text not captured” is linked although IPR could not use its attachment as the original text. A release may still have no link, for example when the ministry publishes several versions of its original document.</p>
   <section class="korea-automatically-admitted-official-links" aria-labelledby="korea-auto-official-title">
     <p class="eyebrow">Continuously collected · official government links only</p>
@@ -577,7 +577,9 @@ and licensed originals. <a href="corpus-guide.html#states">Read the processing s
 </dl>
 <p class="meta">The MND feed writes official URLs, publisher dates and issuer metadata
 to a separately governed production table. Separately, each MND release whose
-licensed Korean text is published enters the article record once. English is
+licensed Korean text is published enters the article record once, unless its text was
+taken from a PDF file, it has an editor-reviewed English text, it is in the frozen October
+baseline or on research hold, or a check holds it. English is
 shown there only if a machine translation or summary passes IPR's checks, and it
 is labeled as unreviewed machine output. Each record says what English it has. Editor-approved English translations and analyses
 remain a separate, human-reviewed lane.</p>
@@ -694,7 +696,7 @@ source's own outcome is recorded every run.</p>
 
 <p class="meta">The historical bibliography is selective and can overlap production-admitted metadata. Current MND and DAPA counts come from the production database, separately from licensed Korean originals and reviewed English releases. These publications do not establish comprehensive Korean defense coverage.</p>
 
-<h3>What has to be solved before this desk can collect</h3>
+<h3>Conditions and limits that still apply</h3>
 <dl class="blockers">
   <dt><strong>Broader Korean source interpretation and coverage remain incomplete.</strong></dt>
   <dd>Three specifically reviewed English translations and source-grounded analytical releases are publicly registered. Future drafts require source-specific rights and editor approval; DAPA metadata permission alone does not authorize original text, translation or analysis.</dd>
