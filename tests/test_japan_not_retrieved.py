@@ -321,7 +321,7 @@ class RenderedPages(unittest.TestCase):
         (row,) = coverage.select('[data-held-source="%s"]' % FAMILY)
         self.assertEqual((row["data-held-kind"], row["data-held-count"]), ("blocked", "175"))
         self.assertIn(text, self.words(row))
-        self.assertIn("a publisher's site blocks were never collected",
+        self.assertIn("explanation. Items that a publisher's site blocks were never collected",
                       self.words(row.find_parent("section")))
         self.assertIn(text, self.words(self.soup("source/%s.html" % FAMILY)))
         self.assertEqual(self.words(self.soup("japan.html")).count(text), 1)

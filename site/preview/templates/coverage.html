@@ -224,7 +224,7 @@ For a source with its own collector, the note beside its result says what that c
 not finish. Some numbers are counted from this site's own data. The others are releases held by IPR's
 checks, as last reported by each source's collector, which says how many are held, not why. They do not
 count every release that has no machine explanation.{% if held_back | selectattr('kind', 'equalto', 'blocked') | list %}
-Items that a publisher's site blocks were never collected.{% endif %}</p>
+ Items that a publisher's site blocks were never collected.{% endif %}</p>
 <dl class="terms">
 {% for row in held_back %}
   <div data-held-source="{{ row.slug }}" data-held-kind="{{ row.kind }}" data-held-count="{{ row.count }}"><dt><a href="source/{{ row.slug }}.html">{{ names.get(row.slug, row.slug) }}</a></dt>
