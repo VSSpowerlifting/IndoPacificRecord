@@ -337,15 +337,19 @@ def _late_from(adapter, target_date: date) -> Optional[date]:
 
 def _stored_copy(slug: str, titles, listed: date) -> bool:
     """True when an article of that date is stored under one of the texts the
-    listing shows for an item, from a source of at least this one's authority.
+    listing shows for an item, and no fuller text could replace it.
     `set_aside_stored_duplicates` would set the item aside on every run, so it is
-    not fetched. A stored stub is no reason to skip: the item may be its full text."""
+    not fetched. That rule lets a fuller text replace a stub, and any short
+    article of the same source tier that is not analyzed, so those are no reason
+    to skip."""
     wanted = {title_hash(title) for title in titles} - {None, ""}
     own = authority_priority({"source_slug": slug})
     return any(
         title_hash(row["title"]) in wanted
         and row["body_len"] >= STUB_BODY_CHARS
-        and authority_priority({"source_slug": row["slug"]}) >= own
+        and (authority_priority({"source_slug": row["slug"]}) > own
+             or (authority_priority({"source_slug": row["slug"]}) == own
+                 and row["analyzed_at"] is not None))
         for row in db.get_stored_title_rows_for_dates([listed.isoformat()]))
 
 

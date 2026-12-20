@@ -13,18 +13,22 @@
 - **Rule.** Besides its window, a run accepts listed items dated up to 65 days
   back. It reads up to three pages of each China Military Online section, and only
   the pages it already read for PLA Daily. It requests an older item only if its
-  address is not stored and no article of that date, with text and from a source
-  of at least equal standing, has the same title.
+  address is not stored and no article of that date has the same title, unless a
+  fuller text could still replace that article under the duplicate rules.
 - **Unchanged.** The catch-up window and its cap of seven days, which the 19
   December entry on MOD China set for these two sources. The duplicate rules. The
   retirement rule: nothing dated on or before the latest retirement, 16 October
   2026, is requested.
 - **Cost.** About eight more listing requests a day. On the first day about 50
-  articles, then the few posted late. The daily analysis cap does not change.
+  articles. After that, the few posted late, and about 15 that IPR already holds
+  but cannot recognize from the listing alone; they are read and set aside each
+  day while listed. The daily analysis cap does not change.
 - **Limits.** An item posted more than 65 days late, or that has left the pages
   read, is not found. PLA Daily's Top News page shows about two days, so a late
   item there can be missed. A dead late item is asked for and named every day until
-  it is 65 days old. Xinhua and Global Times keep a margin of two days.
+  it is 65 days old, and for its first week it also keeps the catch-up window open,
+  so ordinary days are read again. A copy under a different title is stored twice,
+  as on an ordinary day. Xinhua and Global Times keep a margin of two days.
 - **Rollback.** Set `PRODUCTION_LATE_DAYS` to 0 in either scraper.
 - Pinned by `tests/test_china_late_listings.py`.
 

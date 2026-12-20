@@ -143,11 +143,14 @@ class ARepostAlreadyHeld(DailyRuns):
         self.use(PLADaily)
         self.when = day(-10)
 
-    def hold(self, title, body=BODY, slug="pla_daily", n=1):
+    def hold(self, title, body=BODY, slug="pla_daily", n=1, analyzed=True):
         self.assertIsNotNone(self._dbmod.insert_article(normalize_article({
             "url": "http://example.test/%d" % n, "source_slug": slug,
             "title_original": title, "text_original": body + str(n),
             "published_date": self.when.isoformat()}), None))
+        if analyzed:
+            self.sql("UPDATE articles SET analyzed_at = '2026-12-01' WHERE url = ?",
+                     "http://example.test/%d" % n)
 
     def copy(self, *texts, slug="pla_daily", when=None):
         return self.pipeline._stored_copy(slug, set(texts), when or self.when)
@@ -164,9 +167,12 @@ class ARepostAlreadyHeld(DailyRuns):
     def test_a_stub_or_a_lower_source_is_no_reason_to_skip(self):
         self.hold("海军某潜艇支队开展海上训练", body="一句图片说明。")
         self.assertFalse(self.copy("海军某潜艇支队开展海上训练"))
+        # Short and not analyzed: a fuller text would still replace it.
+        self.hold("战区组织联合演练", n=4, analyzed=False)
+        self.assertFalse(self.copy("战区组织联合演练"))
         self.hold("新华社播发的消息", slug="xinhua_mil", n=2)
         self.assertFalse(self.copy("新华社播发的消息"))
-        self.hold("国防部发布的消息", slug="mod_china", n=3)
+        self.hold("国防部发布的消息", slug="mod_china", n=3, analyzed=False)
         self.assertTrue(self.copy("国防部发布的消息"))
 
     def test_the_daily_run_does_not_request_it(self):
