@@ -15,6 +15,14 @@
   the pages it already read for PLA Daily. It requests an older item only if its
   address is not stored and no article of that date has the same title, unless a
   fuller text could still replace that article under the duplicate rules.
+- **Links without a date.** On PLA Daily, a second link in a listed row ("答记者问")
+  takes the row's date. The three items featured above the Central Military
+  Commission section's list are requested like listed articles until they are
+  stored, and take the date on their own pages. One of them was the only listed copy
+  of the Commission's measures on personnel selection, issued on 3 December, a day
+  with no daily run. One that cannot be read, or prints no date, is named as an
+  unread article each day while featured. Items featured in other sections are
+  mostly photographs and copies of listed articles, and are not read.
 - **Unchanged.** The catch-up window and its cap of seven days, which the 19
   December entry on MOD China set for these two sources. The duplicate rules. The
   retirement rule: nothing dated on or before the latest retirement, 16 October

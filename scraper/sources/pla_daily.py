@@ -23,6 +23,11 @@ run accepts every date in [target - lookback, target] (see
 pages it reads it also accepts older dates down to `late_from`, because the
 section pages post some items weeks after the date they print.
 
+Two kinds of link carry no date. A row can list a second article ("答记者问")
+beside the dated one: it takes the row's date. The three items featured above
+the list of the CMC section print none at all, and one can be the only listed
+copy of a document, so their date is read from their own pages.
+
 Article structure (verified May 2026):
   Title:  <h2> (no class, first h2 on page)
   Date:   <div class="container artichle-info"> → <p> containing "发布：YYYY-MM-DD"
@@ -74,6 +79,10 @@ _PAGE_COUNT = re.compile(r"createPageHTML\(\s*['\"]?(\d+)")
 #: The listing date in an item's link text, e.g. "2026-05-07 06:00".
 _LISTING_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
+#: An item featured above the list of the CMC section. The other sections
+#: feature photographs and copies of listed articles, and are not read.
+_FEATURED_URL = re.compile(r"https?://www\.81\.cn/jw_208551/jdt_\d+/\d+\.html$")
+
 #: The class token both article templates put on the body container.
 _CONTENT_CLASS = "m-t-list"
 
@@ -122,6 +131,8 @@ class PLADailyScraper(BaseScraper):
         self.late_from = late_from
         #: url -> the texts its listing links show, for recognizing a stored copy.
         self.listing_texts: dict[str, set[str]] = {}
+        #: Listed URLs whose date only their own page gives.
+        self.undated: list[str] = []
         # Optional: true for a URL that is already stored (recovery only).
         self._skip_url = skip_url
         self.skipped_stored = 0
@@ -193,6 +204,11 @@ class PLADailyScraper(BaseScraper):
                     full_url = urljoin(listing_url, href)
                     link_text = a.get_text()
 
+                    if _FEATURED_URL.match(full_url):
+                        if self.late_from is not None and full_url not in seen:
+                            seen.add(full_url)
+                            self.undated.append(full_url)
+                        continue
                     if not _is_article_url(full_url):
                         continue
                     stamped = _listed_date(link_text)
@@ -207,6 +223,9 @@ class PLADailyScraper(BaseScraper):
                         a.stripped_strings)
                     if full_url in seen:
                         continue
+                    if stamped is None:
+                        link_text = _row_text(a)
+                        stamped = _listed_date(link_text)
                     listed = next(
                         (d for d, d_str in window if d_str in link_text), None)
                     if (listed is None and self.late_from is not None
@@ -249,7 +268,7 @@ class PLADailyScraper(BaseScraper):
         # Preserve section and on-page order, not Python set/hash iteration.
         # The caller stores and cap-selects fresh documents in discovery order.
         # A set remains only the membership guard for cross-section duplicates.
-        return ordered_urls
+        return ordered_urls + self.undated
 
     # ── Article parsing ───────────────────────────────────────────────────────
 
@@ -262,7 +281,12 @@ class PLADailyScraper(BaseScraper):
             return None
 
         text  = self._extract_text(soup)
-        pub_date = self._extract_date(soup, url)
+        pub_date = self._extract_date(soup, url, url in self.undated)
+        if not pub_date:
+            self.logger.warning("No date in the listing or on the page: %s", url)
+            return None
+        if url in self.undated:
+            self._listing_dates[url] = date.fromisoformat(pub_date)
 
         record = {
             "url":            url,
@@ -327,7 +351,8 @@ class PLADailyScraper(BaseScraper):
         return "\n".join(paragraphs)
 
     def _extract_date(self, soup: BeautifulSoup,
-                      url: Optional[str] = None) -> str:
+                      url: Optional[str] = None,
+                      undated: bool = False) -> str:
         # Primary: <div class="container artichle-info"> → <p> with "发布："
         info_div = soup.find("div", class_=lambda c: c and "artichle-info" in c)
         if info_div:
@@ -342,6 +367,8 @@ class PLADailyScraper(BaseScraper):
             if match:
                 return match.group(1)
 
+        if undated:
+            return ""
         # Nothing on the page says when this was published, so fall back to the
         # date this run is collecting for — never to the wall clock.
         #
@@ -393,6 +420,12 @@ def _listed_date(link_text: str) -> Optional[date]:
         return date.fromisoformat(match.group(0))
     except ValueError:
         return None
+
+
+def _row_text(link) -> str:
+    """The text of the listing row a link stands in, or "" outside one."""
+    row = link.find_parent("li", class_="article")
+    return row.get_text() if row is not None else ""
 
 
 def _is_article_url(url: str) -> bool:
