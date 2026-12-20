@@ -10,7 +10,7 @@
 <h1 class="page-name">Coverage</h1>
 <p class="lede">What the latest collection returned from each source, and which kind of
 &ldquo;nothing&rdquo; it was when a source returned none. An empty result has more than one
-cause, and only one of them is healthy.</p>
+cause, and some of them are faults.</p>
 </header>
 <nav class="reader-contents" aria-label="On this page">
   <span>On this page</span>
@@ -23,7 +23,7 @@ cause, and only one of them is healthy.</p>
 <h2 id="desks">What is covered</h2>
 <div class="doc-body">
 <p>Coverage is selective. {{ desks.publishing_count }} of {{ desks.declared_count }} declared
-desks {{ 'has' if desks.publishing_count == 1 else 'have' }} published official material, and {{ desks.collecting_count }} of them {{ 'adds' if desks.collecting_count == 1 else 'add' }}
+desks {{ 'has' if desks.publishing_count == 1 else 'have' }} published official material, and {{ desks.adding_records_count }} of them {{ 'adds' if desks.adding_records_count == 1 else 'add' }}
 archive records. Most of the region is not collected at all. <a href="desks.html">Desks</a> says what each
 desk holds and names any publisher that refuses collection.</p>
 {# Each desk's state and what it has published, counted from the Archive. #}

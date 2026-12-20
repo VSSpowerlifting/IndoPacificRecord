@@ -45,7 +45,7 @@ _KINDS = frozenset(kind for kind, _one, _many in COMPONENTS)
 REFUSAL_RESULTS = frozenset({"access_challenged", "auth_failure", "disallowed_redirect"})
 
 #: The reader-facing state of a desk that publishes official material without
-#: an article corpus. It is computed, so it is not a registry status.
+#: adding to the article corpus. It is computed, so it is not a registry status.
 PUBLISHING = "publishing"
 
 
@@ -63,6 +63,11 @@ class DeskAvailability:
         return sum(self.counts.values())
 
     @property
+    def beside_records(self) -> int:
+        """Published items that are not archive records."""
+        return self.total - self.counts.get("archive_record", 0)
+
+    @property
     def newest_date(self) -> Optional[str]:
         return max((r["date"] for r in self.newest.values()), default=None)
 
@@ -75,8 +80,13 @@ class DeskAvailability:
 
     @property
     def state_label(self) -> str:
-        """The publishing state in words, naming only components that exist."""
-        names = [many for kind, _one, many in COMPONENTS if self.counts.get(kind)]
+        """The publishing state in words, naming only components that exist.
+
+        Archive records are never named: a desk that still adds them is not in
+        this state, and one that stopped keeps them without publishing more.
+        """
+        names = [many for kind, _one, many in COMPONENTS
+                 if kind != "archive_record" and self.counts.get(kind)]
         if not names:
             raise ValueError("a desk with nothing published has no publishing state")
         # Links first: every explanation is bound to one.

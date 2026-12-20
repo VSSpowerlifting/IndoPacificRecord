@@ -28,7 +28,7 @@ class DesksDirectoryContract(unittest.TestCase):
         self.assertIn("d.availability.components", self.html)
         self.assertIn("d.last_successful_run", self.html)
         self.assertIn("desks.declared_count", self.html)
-        self.assertIn("desks.collecting_count", self.html)
+        self.assertIn("desks.adding_records_count", self.html)
         self.assertIn("desks.publishing_count", self.html)
         self.assertNotIn("private_originals", self.html)
         # The state is the view model's label verbatim, never a rewrite of it.

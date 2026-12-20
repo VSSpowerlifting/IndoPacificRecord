@@ -26,6 +26,13 @@
    the plot scrolls inside its own frame rather than shrinking its targets.
    `scale` is the largest week's count, so every strip on a page shares one
    scale. #}
+{# Where a count could be read as everything IPR ever stored. `week` is the
+   start of the one week a page shows. #}
+{% macro removed_note(removals, week=none, root='') -%}
+{% for r in removals | default([]) if not week or week <= r.date %} Record counts here do not include the {{ r.subject }}
+that IPR removed on {{ r.date | reader_date }}. <a href="{{ root }}corpus-guide.html#removed-records">What was removed</a>.{% endfor %}
+{%- endmacro %}
+
 {% macro week_strip(weeks, scale, root='', current=none, heading='h2', title='Records by publication week', note=none, key=true) -%}
 {% set ordered = weeks | list %}
 {% set months = ['January','February','March','April','May','June','July','August','September','October','November','December'] %}
@@ -56,8 +63,9 @@
   {% if key %}
   {% set notes = ordered | map(attribute='annotation') | list %}
   <p class="week-key"><span><i aria-hidden="true"></i>Records held that week</span>
-    {% if 'Known collection interruption' in notes %}<span><i class="k-outage" aria-hidden="true"></i>Known collection interruption</span>{% endif %}
-    {% if 'Snapshot boundary' in notes %}<span><i class="k-edge" aria-hidden="true"></i>Part week, at either end of the record</span>{% endif %}</p>
+    {% if 'Known collection interruption' in notes %}<span><i class="k-outage" aria-hidden="true"></i>Known collection interruption, July 2026</span>{% endif %}
+    {% if 'Snapshot boundary' in notes %}<span><i class="k-edge" aria-hidden="true"></i>Part week, at either end of the record</span>{% endif %}
+    <a href="{{ root }}coverage.html#collection-gaps">Every day with no run</a></p>
   {% endif %}
 </figure>
 {%- endmacro %}

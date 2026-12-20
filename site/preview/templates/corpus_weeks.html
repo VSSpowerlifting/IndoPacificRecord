@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_atlas.html" import breadcrumb %}
-{% from "_weeks.html" import week_strip %}
+{% from "_weeks.html" import week_strip, removed_note %}
 {% block title %}Records by week — {{ title }}{% endblock %}
 {% block content %}
 {{ breadcrumb([('Records', 'archive.html'), ('Records by week', none)]) }}
@@ -65,7 +65,7 @@ says which.</p>
 <p class="meta">Records in this snapshot, grouped by the publication date stated by each source.
 Counts reflect stored records after de-duplication, not total institutional output, collection
 completeness, system uptime, or military activity. The accompanying run-day figure counts UTC
-calendar dates with at least one recorded pipeline run. Because run records do not preserve
-target publication dates or historical source-level outcomes, it is operational
-context—not a coverage denominator.</p>
+calendar dates with at least one recorded pipeline run. A run date does not show which sources were reached or which publication dates
+were sought, so it is operational context—not a coverage denominator. <a href="coverage.html#collection-gaps">Coverage lists
+the days with no run</a>.{{ removed_note(removals) }}</p>
 {% endblock %}

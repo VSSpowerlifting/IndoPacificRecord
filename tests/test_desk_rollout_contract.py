@@ -402,9 +402,13 @@ class IndonesiaPublicStatusWithoutCorpus(DeskCase):
         tally = {dt.get_text(" ", strip=True): dd.get_text(strip=True)
                  for dt, dd in zip(*[iter(BeautifulSoup(html, "html.parser")
                                           .select(".desks-tally dt, .desks-tally dd"))] * 2)}
+        # Singapore still collects, but its new items are links and
+        # explanations, so it is not counted as adding records.
+        adding = sorted(x.slug for x in load_registry() if x.adds_archive_records)
+        self.assertEqual(adding, ["china", "korea", "vietnam"])
         self.assertEqual(tally, {"Desks": "8",
                                  "With published material": "8",
-                                 "Adding archive records": "4"})
+                                 "Adding archive records": str(len(adding))})
         self.assertEqual(
             sorted(x.slug for x in load_registry() if x.is_collecting),
             ["china", "korea", "singapore", "vietnam"])
