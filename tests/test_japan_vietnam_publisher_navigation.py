@@ -93,7 +93,7 @@ class CountryPublisherNavigationTests(DeskCase):
         self.assertIn("unset or unavailable on October 12, before any link was admitted", jcg["note"])
         self.assertIn("No daily qualification or human source signoff is recorded", jcg["note"])
         self.assertNotIn("remains in shadow status", desk.status_explanation)
-        self.assertIn("formal status is still shadow. That means that no Japanese source text "
+        self.assertIn("No Japanese source text "
                       "enters the archive as a record", desk.status_explanation)
         self.assertIn("per-version rights review", jcg["note"])
         # The JCG Day 0 history lives in the research note above; the desk

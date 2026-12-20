@@ -53,7 +53,7 @@ class DesksDirectoryBrowser(unittest.TestCase):
             raise
         cls.registry = {e.slug: e for e in load_registry().public_entries}
         rows = json.loads((cls.out / "archive-research-index.json").read_text("utf-8"))
-        cls.labels = {slug: a.state_label if a.total and not cls.registry[slug].is_collecting
+        cls.labels = {slug: a.state_label if a.total and not cls.registry[slug].adds_archive_records
                       else cls.registry[slug].status_label for slug, a in
                       desk_availability(rows["records"], cls.registry).items()}
 

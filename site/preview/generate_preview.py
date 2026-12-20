@@ -269,8 +269,9 @@ STATUS_PROSE = {
                            "Reached the listing; it carried nothing new. "
                            "This is healthy."),
     "ok_all_duplicates": ("Nothing new",
-                          "Reached the listing; everything it offered was "
-                          "already in the archive. This is healthy."),
+                          "Reached the listing; what it found for the dates it "
+                          "checked was already held or did not "
+                          "meet the topic filter."),
     "ok_all_filtered": ("Nothing added",
                         "Collection worked, but nothing new was added. Either "
                         "nothing met the topic filter, or IPR's checks held "
@@ -785,13 +786,16 @@ def unfinished_state(rec) -> str:
     """The state of a corpus row once its source's text hold has applied.
 
     A row with no captured text, or one that processing has given up on, is not
-    waiting for a machine. Text IPR withholds is None, not blank, and is not
-    called uncaptured.
+    waiting for a machine. Nor was a row with no captured text screened on what
+    it said, so a stored "not selected" is not its label. Text IPR withholds is
+    None, not blank, and is not called uncaptured.
     """
-    if rec["state"] not in ("awaiting_screening", "analysis_incomplete"):
+    if rec["state"] not in ("awaiting_screening", "analysis_incomplete", "not_selected"):
         return rec["state"]
     if rec["text_original"] is not None and not rec["text_original"].strip():
         return "no_text"
+    if rec["state"] == "not_selected":
+        return rec["state"]
     if rec["processing_state"] in ("paused", "terminal"):
         return "stopped"
     return rec["state"]
@@ -898,6 +902,65 @@ def vietnam_publication(con) -> dict:
         row["qa"] = json.loads(row.pop("qa_json"))
         out[row["article_id"]] = row
     return out
+
+
+def record_removals(con) -> list:
+    """Records IPR took out of the corpus, by day and desk, newest day first.
+
+    Read from `retired_article_urls`, which also keeps each address from being
+    collected again. The table gives no reason, so none is stated.
+    """
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                       "AND name='retired_article_urls'").fetchone():
+        return []
+    removals = {}
+    for row in con.execute(
+            "SELECT substr(t.retired_at,1,10) AS date, s.desk_id AS desk_id, "
+            "       t.source_slug AS slug, "
+            "       COALESCE(s.display_name, t.source_slug) AS name, COUNT(*) AS n "
+            "  FROM retired_article_urls t LEFT JOIN sources s ON s.slug = t.source_slug "
+            " GROUP BY 1, 2, 3 ORDER BY date DESC, desk_id, n DESC, slug").fetchall():
+        removal = removals.setdefault((row["date"], row["desk_id"]), {
+            "date": row["date"], "desk_id": row["desk_id"], "total": 0, "sources": []})
+        removal["total"] += row["n"]
+        removal["sources"].append({"slug": row["slug"], "name": row["name"],
+                                   "count": row["n"]})
+    return list(removals.values())
+
+
+def removal_text(removal: dict) -> str:
+    """One removal in a reader's words: the day, the total and each source."""
+    parts = ["{:,} from {}".format(s["count"], s["name"]) for s in removal["sources"]]
+    listed = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+    one = removal["total"] == 1
+    return ("On {} IPR removed {} from its archive: {}. {}".format(
+        reader_date(removal["date"]), removal_subject(removal), listed,
+        "Its record page is gone, and its address is not collected again." if one else
+        "Their record pages are gone, and their addresses are not collected again."))
+
+
+def removal_subject(removal: dict) -> str:
+    """What was removed, as a counted noun: "4,400 China Desk records"."""
+    desk = load_registry().get(removal["desk_id"])
+    return "{:,} {}{}".format(removal["total"], desk.name + " " if desk else "",
+                              "record" if removal["total"] == 1 else "records")
+
+
+def source_result_history(con) -> dict:
+    """The first run day with per-source results, and with a target date in one.
+
+    A target is the day a collection was for, the last of the publication dates
+    it reads. The run's own start dates both: a result can lack a start time. A
+    stale collection names its last healthy target, which is not its own.
+    """
+    row = con.execute(
+        "SELECT MIN(substr(r.started_at,1,10)) AS since, "
+        "       MIN(CASE WHEN x.error_detail GLOB "
+        "           '*, target 20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]*' "
+        "           THEN substr(r.started_at,1,10) END) AS targets_since "
+        "  FROM source_run_results x JOIN scrape_runs r ON r.id = x.scrape_run_id"
+    ).fetchone()
+    return {"since": row["since"], "targets_since": row["targets_since"]}
 
 
 def load_corpus(db_path: Path) -> dict:
@@ -1035,6 +1098,8 @@ def load_corpus(db_path: Path) -> dict:
             " WHERE " + visible + " "
             " ORDER BY a.published_date DESC, a.id DESC").fetchall()
 
+        removals = record_removals(con)
+        source_results = source_result_history(con)
         title_receipts = receipts(con, metadata=True)
         vietnam = vietnam_publication(con)
         desk_by_source = {s["slug"]: s.get("desk_id") for s in sources}
@@ -1137,6 +1202,7 @@ def load_corpus(db_path: Path) -> dict:
         "sources": sources, "latest_run": latest_run,
         "run_results": run_results, "totals": totals,
         "recent": recent, "run_days": run_days,
+        "removals": removals, "source_results": source_results,
         "collecting_desks": collecting_desks,
         "unmapped_executed": unmapped_executed,
         "institutions": institutions,
@@ -2601,6 +2667,40 @@ def missed_run_days(run_days) -> dict:
             "singles": [g["from"] for g in gaps if g["days"] == 1]}
 
 
+def missed_days_text(run_days) -> str:
+    """The missed days in two sentences, from the list Coverage prints in full."""
+    gaps = collection_gaps(run_days, min_gap=1)
+    if not gaps:
+        return ""
+    days = sorted({d for d in run_days if d})
+    missed = sum(g["days"] for g in gaps)
+    longest = max(gaps, key=lambda g: g["days"])
+    text = _counted(missed, "{} UTC day between %s and %s has no recorded daily run."
+                    % (reader_date(days[0]), reader_date(days[-1])),
+                    "{} UTC days between %s and %s have no recorded daily run."
+                    % (reader_date(days[0]), reader_date(days[-1])))
+    if longest["days"] > 1:
+        text += " The longest gap is {} to {}, {} days.".format(
+            reader_date(longest["from"]), reader_date(longest["to"]), longest["days"])
+    return text
+
+
+def china_gap_limit(corpus, run_days) -> list:
+    """The China Desk's collection gaps as one limit, computed at every build."""
+    from markupsafe import Markup
+    text = missed_days_text(run_days)
+    if not text:
+        return []
+    longest = max(collection_gaps(run_days, min_gap=1), key=lambda g: g["days"])
+    if longest["days"] > 1 and not any(
+            r["desk_id"] == "china" and longest["from"] <= r["published_date"] <= longest["to"]
+            for r in corpus):
+        text += " No China Desk record carries a date inside it."
+    return [Markup('%s A later run may have recovered some of what was published then, '
+                   'but not reliably all of it. '
+                   '<a href="coverage.html#collection-gaps">See every missed day</a>.') % text]
+
+
 #: Corpus Guide data dictionary. Reader-facing labels are primary; `stored` is
 #: the database column, shown in monospace as a secondary aid. Every entry maps
 #: to a real column, and a test proves it.
@@ -2766,10 +2866,9 @@ DICTIONARY_FIELDS = [
                   "{private_handoff_without_run} Vietnam records arrived through "
                   "an authenticated private handoff; {other_without_run} other "
                   "records have no run association.",
-        "limitation": "Run history preserves no target publication date and no "
-                      "historical source-level outcome, so a run identifier "
-                      "does not establish which sources were reached or which "
-                      "dates were sought. A record with no run association was "
+        "limitation": "{source_history} A run identifier alone does not "
+                      "establish which sources were reached or which dates "
+                      "were sought. A record with no run association was "
                       "not necessarily uncollected — its provenance may "
                       "instead be a promotion ledger entry, documented at the "
                       "record's own source, or authenticated private-handoff "
@@ -2829,13 +2928,17 @@ def english_output_sets(corpus: list) -> dict:
     }
 
 
-def corpus_guide_stats(corpus: list, run_days: list) -> dict:
+def corpus_guide_stats(corpus: list, run_days: list, removals=(),
+                       source_results=None) -> dict:
     """Every number the Corpus Guide and its changelog display.
 
     Derived here from the loaded corpus so that no figure is ever typed into
     prose. The changelog is editorial in its wording and arithmetical in its
     numbers: the sentences are written by hand, the counts are not.
     """
+    def shown(record):
+        return not _blank(record.get("text_original")) and not source_text_withheld(record)
+
     states = Counter(r["state"] for r in corpus)
     english_unfinished = sum(n for code, n in states.items()
                              if code.startswith("english_"))
@@ -2896,6 +2999,9 @@ def corpus_guide_stats(corpus: list, run_days: list) -> dict:
             and r.get("desk_id") != "singapore" and not r.get("vietnam")),
         "withheld_original_titles": sum(map(original_title_withheld, corpus)),
         "withheld_text": sum(map(source_text_withheld, corpus)),
+        # A Korean release links to its original, which has a page of its own.
+        "text_on_page": sum(1 for r in corpus if shown(r) and not r.get("korea_identity")),
+        "text_on_linked_page": sum(1 for r in corpus if shown(r) and r.get("korea_identity")),
         # A body withheld from the public site is held, not an empty capture.
         "empty_text": sum(1 for r in corpus if _blank(r.get("text_original"))
                           and not source_text_withheld(r)),
@@ -2911,6 +3017,11 @@ def corpus_guide_stats(corpus: list, run_days: list) -> dict:
         # restated. `None` if it ever stops being derivable, so the changelog
         # cannot keep asserting an outage the data no longer shows.
         "outage": gaps[0] if gaps else None,
+        "missed_days_text": missed_days_text(run_days),
+        "missed_days": sum(g["days"] for g in collection_gaps(run_days, min_gap=1)),
+        "removals": list(removals),
+        "source_results_since": (source_results or {}).get("since"),
+        "target_dates_since": (source_results or {}).get("targets_since"),
         "first_date": min((r["published_date"] for r in corpus), default=None),
         "last_date": max((r["published_date"] for r in corpus), default=None),
     }
@@ -2933,9 +3044,24 @@ def _display_stats(stats: dict) -> dict:
     return out
 
 
+def source_history_text(stats: dict) -> str:
+    """What the stored runs say about each source, and since when."""
+    since, targets = stats["source_results_since"], stats["target_dates_since"]
+    if not since:
+        return ("Run history preserves no target publication date and no "
+                "per-source result.")
+    text = ("Per-source results are kept for runs since %s. Earlier runs kept none."
+            % reader_date(since))
+    if targets:
+        return text + (" Since %s some results also name the day the collection was for."
+                       % reader_date(targets))
+    return text + " No result names the day the collection was for."
+
+
 def dictionary_rows(stats: dict) -> list:
     """The dictionary with its counts filled in from the stats."""
     display = _display_stats(stats)
+    display["source_history"] = source_history_text(stats)
     rows = []
     for field in DICTIONARY_FIELDS:
         rows.append(dict(field,
@@ -2944,20 +3070,24 @@ def dictionary_rows(stats: dict) -> list:
     return rows
 
 
-#: The corpus changelog. MANUALLY EDITORIAL: written by hand, entry by entry.
-#: It is not generated from git history and it is not collection-health
-#: history — Coverage carries the operational result vocabulary and the current
-#: run evidence, and this does not duplicate or summarize it.
+#: What is missing from the current snapshot, stated at the head of the
+#: changelog section. MANUALLY EDITORIAL in its wording. It carries the current
+#: snapshot's date, so it is not a changelog entry: an entry keeps the day of
+#: the change it records (`changelog_entries`).
 #:
 #: Limitations lead. Growth is subordinate, because a first entry that opened
 #: with "3,250 records" would advertise size before disclosing what is missing
 #: from it. Counts are injected from `corpus_guide_stats`; the sentences are
 #: not generated.
-def changelog_entries(stats: dict) -> list:
+def snapshot_limits(stats: dict) -> list:
     identical = stats["english_sets_identical"]
     outage_records_china = stats["outage_records_china"]
+    since, missed_days = stats["source_results_since"], stats["missed_days"]
     stats = _display_stats(stats)
     outage = stats["outage"]
+    run_records = "Run records preserve"
+    if since and outage and outage["to"] < since:
+        run_records = "Runs before %s preserve" % reader_date(since)
     if not outage:
         interruption = ("No collection interruption is derivable from the "
                         "stored run record.")
@@ -2982,6 +3112,8 @@ def changelog_entries(stats: dict) -> list:
             "records with source-stated publication dates inside that "
             "window, collected outside it."
             .format(n="{:,}".format(outage_records_china), **window))
+        if missed_days > outage["days"]:
+            interruption += " Coverage lists the other missed days too."
 
     # One number covers three fields only when the three hold the same record
     # ids. Otherwise each is stated separately rather than averaged into a
@@ -2999,46 +3131,75 @@ def changelog_entries(stats: dict) -> list:
                    "summary, and {no_model} hold no analysis-model record. "
                    "These are not the same records, so no single figure "
                    "describes English coverage.".format(**stats))
-    return [{
+    return [
+        ("A recorded collection interruption", interruption),
+        ("The interruption cannot be quantified",
+         "What those dates would have held is not recoverable from stored "
+         "data. " + run_records + " no target publication date and no "
+         "source-level outcome, so the volume missed can be neither "
+         "reconstructed nor estimated. It is not counted, and its absence "
+         "is not evidence that nothing was published."),
+        ("A processing backlog",
+         "{backlog} records have no completed analysis and are not in the "
+         "state “Not selected for analysis”: {awaiting_screening} are awaiting "
+         "screening, {analysis_incomplete} passed screening without a "
+         "completed analysis, {no_text} have no captured text, processing "
+         "has stopped for {stopped}, and {english_unfinished} are Korean releases "
+         "with no English that has passed IPR's checks.".format(**stats)),
+        ("Most records carry no English rendering", english),
+        ("Some captures stored no source text",
+         "{empty_text} records hold an empty body capture. The original "
+         "URL remains recorded for each; the empty value is a stored "
+         "capture defect, not evidence that the page was "
+         "blank.".format(**stats)),
+        ("Repeats across outlets are held once",
+         "Matching copies from more than one outlet may be consolidated "
+         "into one stored record with a canonical source. Per-outlet "
+         "totals count records assigned to a source in this corpus, "
+         "not how often that outlet published."),
+        ("Snapshot and size",
+         "This snapshot is dated {last_date} and holds {total} records "
+         "from {outlets} outlets and {institutions} institutions, with "
+         "source-stated publication dates from {first_date} "
+         "onward.".format(**stats)),
+    ]
+
+
+#: The corpus changelog. MANUALLY EDITORIAL: written by hand, entry by entry.
+#: It is not generated from git history and it is not collection-health
+#: history — Coverage carries the operational result vocabulary and the current
+#: run evidence, and this does not duplicate or summarize it.
+#:
+#: Each entry keeps the day of its change. Removals are read from the record of
+#: them. The documented snapshot's day and scope are those of the guide as first
+#: published (bbf2699423, 27 August 2026), and the duplicates are those that
+#: 41ce58b71d removed, before removals had a record of their own.
+def changelog_entries(stats: dict) -> list:
+    """Dated changes to the corpus, newest first."""
+    entries = [{
+        "id": "entry-%s%s" % (r["date"], "-" + r["desk_id"] if r["desk_id"] else ""),
+        "title": "Records removed",
+        "date": r["date"],
+        "summary": removal_text(r),
+    } for r in stats["removals"]]
+    entries.append({
         "id": "entry-2026-08-19",
         "title": "Initial documented snapshot",
-        "date": stats["last_date"],
-        "summary": "The first snapshot of this corpus to be documented for "
-                   "readers. What follows begins with what is missing from it.",
-        # Not "items": Jinja resolves `entry.items` to the dict method first.
-        "points": [
-            ("A recorded collection interruption", interruption),
-            ("The interruption cannot be quantified",
-             "What those dates would have held is not recoverable from stored "
-             "data. Run records preserve no target publication date and no "
-             "source-level outcome, so the volume missed can be neither "
-             "reconstructed nor estimated. It is not counted, and its absence "
-             "is not evidence that nothing was published."),
-            ("A processing backlog",
-             "{backlog} records have not completed analysis and are not "
-             "settled as out of scope: {awaiting_screening} are awaiting "
-             "screening, {analysis_incomplete} passed screening without a "
-             "completed analysis, {no_text} have no captured text, processing "
-             "has stopped for {stopped}, and {english_unfinished} are Korean releases "
-             "with no English that has passed IPR's checks.".format(**stats)),
-            ("Most records carry no English rendering", english),
-            ("Some captures stored no source text",
-             "{empty_text} records hold an empty body capture. The original "
-             "URL remains recorded for each; the empty value is a stored "
-             "capture defect, not evidence that the page was "
-             "blank.".format(**stats)),
-            ("Repeats across outlets are held once",
-             "Matching copies from more than one outlet may be consolidated "
-             "into one stored record with a canonical source. Per-outlet "
-             "totals count records assigned to a source in this corpus, "
-             "not how often that outlet published."),
-            ("Snapshot and size",
-             "This snapshot is dated {last_date} and holds {total} records "
-             "from {outlets} outlets and {institutions} institutions, with "
-             "source-stated publication dates from {first_date} "
-             "onward.".format(**stats)),
-        ],
-    }]
+        "date": "2026-08-26",
+        "summary": "The first snapshot of this corpus to be documented for readers, "
+                   "published on 27 August 2026. The entry described the July 2026 collection interruption, the "
+                   "records not yet analyzed, those with no English text, the empty "
+                   "captures and the repeats across outlets. It changed no record.",
+    })
+    entries.append({
+        "id": "entry-2026-05-10",
+        "title": "Duplicate copies removed",
+        "date": "2026-05-10",
+        "summary": "Six PLA Daily records were removed. Each had the same title as "
+                   "another PLA Daily record, which was kept at the time. Three of the "
+                   "six kept records were among those removed on 16 October 2026.",
+    })
+    return sorted(entries, key=lambda entry: entry["date"], reverse=True)
 
 
 # ── Citations ────────────────────────────────────────────────────────────────
@@ -3960,7 +4121,8 @@ def build(out_dir: Path, title: str, db_path: Path,
     # Corpus Guide figures. Derived once, from the same loaded corpus the pages
     # render, so the guide cannot describe a different snapshot than the one
     # `assert_snapshot` just approved.
-    guide_stats = corpus_guide_stats(data["corpus"], data["run_days"])
+    guide_stats = corpus_guide_stats(data["corpus"], data["run_days"],
+                                     data["removals"], data["source_results"])
 
     by_source = Counter(a["source_slug"] for a in data["recent"])
 
@@ -4177,7 +4339,10 @@ def build(out_dir: Path, title: str, db_path: Path,
         "outage_held_note": outage_held_note,
         "guide_stats": guide_stats,
         "dictionary": dictionary_rows(guide_stats),
+        "dictionary_source_history": source_history_text(guide_stats),
+        "snapshot_limits": snapshot_limits(guide_stats),
         "changelog": changelog_entries(guide_stats),
+        "removals": [dict(r, text=removal_text(r), subject=removal_subject(r)) for r in data["removals"]],
         # Bars are scaled to the largest week's RECORD COUNT.
         # Never a run-date normalisation: that would render a
         # rate the data cannot support.
@@ -4533,8 +4698,9 @@ def build(out_dir: Path, title: str, db_path: Path,
                              korea_record_routes=(korea_record_routes if desk.slug == "korea" else {}),
                              korea_translated=(korea_translated if desk.slug == "korea" else ()),
                              korea_english_publications=(korea_english_publication_rows if desk.slug == "korea" else []),
-                             display_limits=public_desk_limits(
-                                 desk, source_views), **ctx)
+                             display_limits=public_desk_limits(desk, source_views)
+                             + (china_gap_limit(data["corpus"], data["run_days"])
+                                if desk.slug == "china" else []), **ctx)
         if desk.slug == "indonesia" and desk_regional_links:
             desk_page = compact_indonesia_admitted(desk_page, len(desk_regional_links))
         elif desk.slug in ("philippines", "us-indopacific") and official_link_index:

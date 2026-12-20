@@ -2200,9 +2200,10 @@ class CorpusCase(unittest.TestCase):
             if rec.get("korea_english_state"):
                 # Its own ledger says what happened; the columns cannot.
                 expected = "english_" + rec["korea_english_state"]
-            elif (rec["passed_relevance"] != 0 and rec["analyzed_at"] is None
+            elif (rec["analyzed_at"] is None
                   and rec["text_original"] is not None
                   and not rec["text_original"].strip()):
+                # Whatever the screen stored: it had no text to read.
                 expected = "no_text"
             elif (rec["passed_relevance"] != 0 and rec["analyzed_at"] is None
                   and rec["processing_state"] in ("paused", "terminal")):
@@ -5437,8 +5438,9 @@ class TestCorpusGuide(PreviewCase):
         super().setUpClass()
         cls.html = cls.page(cls, cls.GUIDE)
         cls.corpus = gp.load_corpus(TRACKED_DB)
-        cls.stats = gp.corpus_guide_stats(cls.corpus["corpus"],
-                                          cls.corpus["run_days"])
+        cls.stats = gp.corpus_guide_stats(
+            cls.corpus["corpus"], cls.corpus["run_days"],
+            cls.corpus["removals"], cls.corpus["source_results"])
         cls.text = re.sub(r"<[^>]+>", " ", cls.html)
 
     def _all_html(self):
@@ -5621,10 +5623,12 @@ class TestCorpusGuide(PreviewCase):
             ("collection-bounded", "it can only fall inside the window"),
             ("missing runs are not quiet days",
              "A gap in the run record is a gap in observation"),
-            ("run history is thin",
-             "does not preserve which publication dates were sought"),
-            ("no source-level history",
-             "does not preserve historical per-source outcomes"),
+            # Both were false from 14 August 2026, when a run began to keep a
+            # result for each source. The limit is now stated with its date.
+            ("per-source history has a first day",
+             gp.source_history_text(self.stats)),
+            ("run history is thin before it",
+             "For earlier runs this corpus cannot show which sources were reached"),
             ("language is a source attribute",
              "It is an attribute of the source, inherited by every record"),
             ("english is unreviewed",
@@ -5738,8 +5742,7 @@ class TestCorpusGuide(PreviewCase):
     # ── Changelog ───────────────────────────────────────────────────────
 
     def test_the_changelog_leads_with_limitations_not_growth(self):
-        entry = gp.changelog_entries(self.stats)[0]
-        headings = [h for h, _ in entry["points"]]
+        headings = [h for h, _ in gp.snapshot_limits(self.stats)]
         self.assertEqual(headings[0], "A recorded collection interruption")
         self.assertEqual(headings[-1], "Snapshot and size")
         body = self.html.split('id="changelog"', 1)[1]
@@ -6487,9 +6490,8 @@ class TestEnglishOutputIsMeasuredPerField(PreviewCase):
         self.assertTrue(old_difference <= new_difference)
         stats = gp.corpus_guide_stats(corpus,
                                       gp.load_corpus(TRACKED_DB)["run_days"])
-        entry = gp.changelog_entries(stats)[0]
-        english = dict(entry["points"])["Most records carry no English "
-                                        "rendering"]
+        english = dict(gp.snapshot_limits(stats))["Most records carry no English "
+                                                  "rendering"]
         self.assertIn("These are not the same records", english)
         self.assertNotIn("the same identifiers", english)
 
@@ -6502,8 +6504,9 @@ class TestInterruptionClaimIsMeasured(PreviewCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.corpus = gp.load_corpus(TRACKED_DB)
-        cls.stats = gp.corpus_guide_stats(cls.corpus["corpus"],
-                                          cls.corpus["run_days"])
+        cls.stats = gp.corpus_guide_stats(
+            cls.corpus["corpus"], cls.corpus["run_days"],
+            cls.corpus["removals"], cls.corpus["source_results"])
         cls.flat = re.sub(r"\s+", " ", re.sub(
             r"<[^>]+>", " ", cls.page(cls, "corpus-guide.html")))
 
@@ -6558,8 +6561,7 @@ class TestInterruptionClaimIsMeasured(PreviewCase):
         """If the window ever holds China Desk records, claiming absence
         would be false."""
         stats = dict(self.stats, outage_records_china=5)
-        entry = gp.changelog_entries(stats)[0]
-        text = dict(entry["points"])["A recorded collection interruption"]
+        text = dict(gp.snapshot_limits(stats))["A recorded collection interruption"]
         self.assertIn("nonetheless holds 5 China Desk records", text)
         self.assertNotIn("and no China Desk record in this snapshot "
                          "carries", text)
@@ -7020,6 +7022,7 @@ class TestShardLedeGrammar(PreviewCase):
             lambda n: "{:,}".format(n) if isinstance(n, int) else n)
         for name in ("status_label", "status_prose", "source_type_label"):
             env.filters[name] = lambda v: v
+        env.filters["reader_date"] = gp.reader_date
         tmpl = env.get_template("corpus_week.html")
 
         def render(page_count, paginated, total):

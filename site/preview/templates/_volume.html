@@ -6,6 +6,7 @@
    picture. Bar length encodes the record count and nothing else — it is never
    normalized by run dates, because dividing stored records by run dates would
    manufacture a rate the data cannot support. #}
+{% from "_weeks.html" import removed_note %}
 <h2 id="volume-heading">Every publication week, in figures</h2>
 
 <div class="table-scroll">
@@ -39,9 +40,9 @@
 <p class="meta">Records in this snapshot, grouped by the publication date stated by each source.
 Counts reflect stored records after de-duplication, not total institutional output, collection
 completeness, system uptime, or military activity. The accompanying run-day figure counts UTC
-calendar dates with at least one recorded pipeline run. Because run records do not preserve
-target publication dates or historical source-level outcomes, it is operational context—not a
-coverage denominator.</p>
+calendar dates with at least one recorded pipeline run. A run date does not show which sources were reached or which publication dates
+were sought, so it is operational context—not a coverage denominator. <a href="coverage.html#collection-gaps">Coverage lists
+the days with no run</a>.{{ removed_note(removals) }}</p>
 
 {# The volume section sits below the result list, which is 50 cards deep. A
    return link keeps it from being a one-way trip on a long mobile page. #}

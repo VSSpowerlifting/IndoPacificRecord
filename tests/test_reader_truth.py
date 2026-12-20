@@ -322,7 +322,11 @@ class StateVocabulary(unittest.TestCase):
                 # Text IPR withholds is None. It was captured.
                 ("awaiting_screening", None, None, "Awaiting screening"),
                 ("awaiting_screening", "text", "retriable", "Awaiting screening"),
-                ("not_selected", "", "paused", "Not selected for analysis"),
+                # Nothing was read, so nothing was screened on what it said.
+                ("not_selected", "", "paused", "Text not captured"),
+                ("not_selected", " \n", None, "Text not captured"),
+                ("not_selected", "text", "paused", "Not selected for analysis"),
+                ("not_selected", None, None, "Not selected for analysis"),
                 ("analyzed", "text", "paused", "Analyzed")):
             with self.subTest(state=state, text=text, processing=processing):
                 self.assertEqual(gp.STATE_LABELS[gp.unfinished_state(
@@ -798,9 +802,10 @@ class RenderedTruth(DeskCase):
             for slug, n in con.execute(
                     "SELECT s.slug, COUNT(*) FROM articles a JOIN sources s ON s.id=a.source_id "
                     "WHERE s.desk_id='china' AND a.analyzed_at IS NULL "
-                    "AND COALESCE(a.passed_relevance, 1)=1 AND a.text_original IS NOT NULL "
+                    "AND a.text_original IS NOT NULL "
                     "AND (TRIM(a.text_original, ' ' || char(9, 10, 13))='' "
-                    "     OR a.processing_state IN ('paused', 'terminal')) GROUP BY 1"):
+                    "     OR COALESCE(a.passed_relevance, 1)=1 "
+                    "        AND a.processing_state IN ('paused', 'terminal')) GROUP BY 1"):
                 expected[slug, "stuck"] = n
             links = con.execute(
                 "SELECT COUNT(*) FROM regional_official_source_links l WHERE "

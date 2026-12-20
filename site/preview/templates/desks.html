@@ -9,7 +9,7 @@
    comes from the desk registry and the record.
 
    Structure: what a desk is, in one sentence; then one row per desk,
-   collecting desks first — its name, its state in reader words, its record
+   desks that add archive records first — its name, its state in reader words, its record
    count and its newest record as parallel text; then what each desk reads,
    a side-by-side table and what each state means. Each row is still a
    `section.desk` — the no-fabricated-coverage guards split this page on it to
@@ -38,7 +38,7 @@
 <dl class="desks-tally" aria-label="Desk totals">
   <div><dt>Desks</dt><dd>{{ desks.declared_count }}</dd></div>
   <div><dt>With published material</dt><dd>{{ desks.publishing_count }}</dd></div>
-  <div><dt>Adding archive records</dt><dd>{{ desks.collecting_count }}</dd></div>
+  <div><dt>Adding archive records</dt><dd>{{ desks.adding_records_count }}</dd></div>
 </dl>
 <p class="desk-count">{{ corpus_total|count }} archive records as of <time datetime="{{ snapshot.date }}">{{ snapshot.date | reader_date }}</time>. Official links, machine explanations and licensed originals are counted separately. <a href="coverage.html">See what each collection returned</a>.</p>
 {{ atlas_figure(atlas) }}
@@ -69,10 +69,10 @@
 </nav>
 
 <div class="deskmap-register" id="desks-list">
-{% set archive = desks | selectattr('is_collecting') | list %}
-{% set links = desks | rejectattr('is_collecting') | selectattr('published_total') | list %}
-{% set none_yet = desks | rejectattr('is_collecting') | rejectattr('published_total') | list %}
-{% for heading, group in [('Archive records', archive), ('Official links and explanations', links), ('Nothing published yet', none_yet)] if group %}
+{% set archive = desks | selectattr('adds_archive_records') | list %}
+{% set links = desks | rejectattr('adds_archive_records') | selectattr('published_total') | list %}
+{% set none_yet = desks | rejectattr('adds_archive_records') | rejectattr('published_total') | list %}
+{% for heading, group in [('Adding archive records', archive), ('Official links and explanations', links), ('Nothing published yet', none_yet)] if group %}
 <h2 class="desks-group">{{ heading }} <span>{{ group | length }}</span></h2>
 {% for d in group %}{% set f = front.get(d.slug, {}) %}{% set r = f.record %}
 <section class="desk desk--{{ d.state }} deskmap-plate" id="desk-{{ d.slug }}" data-desk="{{ d.slug }}">
@@ -158,7 +158,7 @@
     <tr><td data-label="State"><span class="desk-state desk-state--live">Live — collecting</span></td>
         <td data-label="Meaning">The desk's sources are in the collection schedule and what they publish is added to the archive as records, where its rights allow.</td></tr>
     <tr><td data-label="State"><span class="desk-state desk-state--publishing">Publishing official links and machine explanations</span></td>
-        <td data-label="Meaning">IPR publishes verified links to the official pages and, where every check passes, its own short machine explanation. The originals are not copied into the archive, so these items are counted apart from archive records. The label names only what the desk has published.</td></tr>
+        <td data-label="Meaning">IPR publishes verified links to the official pages and, where every check passes, its own short machine explanation. The originals are not copied into the archive, so these items are counted apart from archive records. A desk that added records before keeps them, and they stay in its count. The label names only what the desk has published.</td></tr>
     <tr><td data-label="State"><span class="desk-state desk-state--shadow">Shadow evaluation — not in corpus</span></td>
         <td data-label="Meaning">Trial collection, with nothing published from it yet.</td></tr>
     <tr><td data-label="State"><span class="desk-state desk-state--access_blocked">Access blocked — not collecting</span></td>

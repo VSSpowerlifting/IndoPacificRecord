@@ -75,7 +75,7 @@ search and filters on the <a href="archive.html">Records page</a>.</p>
 <section class="doc-section">
 <h2 id="scope">Scope and limits</h2>
 <div class="doc-body">
-<p>Four limits shape what any count from this corpus can support.</p>
+<p>These limits shape what any count from this corpus can support.</p>
 
 <h3>The corpus is concentrated in one institution</h3>
 <p>{{ guide_stats.top_institution }} accounts for
@@ -87,6 +87,21 @@ search and filters on the <a href="archive.html">Records page</a>.</p>
 institutions in this corpus is a comparison of very unequal samples, and a
 pattern found here is first a pattern in what this project stored from one
 publisher. It cannot establish the balance of that publisher's output.</p>
+
+{% if guide_stats.removals %}
+<h3 id="removed-records">IPR has removed records</h3>
+{% for removal in removals %}
+<p>{{ removal.text }} Record counts and weekly bars do not include
+{{ 'it' if removal.total == 1 else 'them' }}.</p>
+{% endfor %}
+{% endif %}
+
+{% if guide_stats.missed_days_text %}
+<h3>Some days have no daily run</h3>
+<p>{{ guide_stats.missed_days_text }} A later run may have recovered some of what was published
+then, but not reliably all of it. <a href="coverage.html#collection-gaps">Coverage lists
+every missed day</a>.</p>
+{% endif %}
 
 <h3>Repeats across outlets are stored once</h3>
 <p>When more than one configured outlet carries the same item, duplicate copies
@@ -150,17 +165,16 @@ anyone read it. Because publication dates are stated on the source's calendar
 and collection times are UTC, the two do not align, and a record is
 routinely stored on a later calendar date than the one it carries.</p>
 <p><strong>A date with no recorded run is not a quiet day.</strong> The run
-record shows which UTC dates carried at least one collection run. Where a date
-carries none, nothing was collected, which says nothing at all about what
-sources published. A gap in the run record is a gap in observation and must
+record shows which UTC dates carried at least one daily run. Where a date
+carries none, the daily run collected nothing, which says nothing at all about what
+sources published. Other desks' collectors keep their own schedules. A gap in the run record is a gap in observation and must
 never be read as an observed absence.</p>
 <p><strong>The run record is thinner than it looks.</strong> A run row proves a
-collection run happened. It does not preserve which publication dates were sought,
-and it does not preserve historical per-source outcomes. So a run identifier
-cannot establish which sources were reached on a given day, and this corpus
-cannot support a per-source history of failures. The latest results, and the
-words used to describe them, are on
-<a href="coverage.html">Coverage</a>. The three dates the site reports about itself are
+collection run happened. {{ dictionary_source_history }}
+{% if guide_stats.source_results_since %}For earlier runs this corpus cannot show which sources were
+reached on a given day, or support a per-source history of failures.{% else %}So a run identifier
+cannot establish which sources were reached on a given day.{% endif %} Only the latest results, and
+the words used to describe them, are shown on <a href="coverage.html">Coverage</a>. The three dates the site reports about itself are
 explained in <a href="methodology.html#freshness">Methodology</a>.</p>
 </div>
 </section>
@@ -288,9 +302,9 @@ one.</p>
 <p>A citation therefore has to carry the snapshot date with it. Citing a record means citing
 two things: the source text as its publisher issued it, and the record as this corpus holds it.
 Those are separate claims with separate evidence.</p>
-<p>The snapshot is dated, not versioned: use the snapshot date. When the corpus
-changes, the date advances and the change is recorded in the changelog
-below.</p>
+<p>The snapshot is dated, not versioned: use the snapshot date. The date advances as newer
+records are added, without a changelog entry. The changelog below gives dated changes to the
+corpus, and says which changes it leaves out.</p>
 
 <h3>Citing the corpus</h3>
 {# Borderless: plain editorial text, no tinted ground and no accent rule. A
@@ -321,21 +335,24 @@ keeps ISO dates.</p>
 <section class="doc-section">
 <h2 id="changelog">Corpus changelog</h2>
 <div class="doc-body">
-<p>A hand-written record of what changed in this corpus and what is known to be
-missing from it. It is maintained by the editor, entry by entry. It is not
+<p>A hand-written record of what is known to be missing from this corpus, then of dated changes
+to it. Its counts are taken from the data. It is not a full history: records added by collection,
+later changes to a stored record, and decisions to withhold text have no entry. It is not
 generated from repository history, and it is not a collection-health log:
 the latest results and the words used to describe them belong to
 <a href="coverage.html">Coverage</a>, which this does not duplicate.</p>
 
-{% for entry in changelog %}
-<h3 id="{{ entry.id }}">{{ entry.title }} — {{ entry.date }}</h3>
-<p>{{ entry.summary }}</p>
+<h3 id="snapshot-limits">What is missing from the current snapshot</h3>
 <dl class="changelog">
-  {% for heading, body in entry.points %}
+  {% for heading, body in snapshot_limits %}
   <dt>{{ heading }}</dt>
   <dd>{{ body }}</dd>
   {% endfor %}
 </dl>
+
+{% for entry in changelog %}
+<h3 id="{{ entry.id }}">{{ entry.title }} — {{ entry.date }}</h3>
+<p>{{ entry.summary }}</p>
 {% endfor %}
 </div>
 </section>

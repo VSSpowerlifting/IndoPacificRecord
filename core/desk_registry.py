@@ -130,6 +130,9 @@ class DeskEntry:
     #: a fact about that publisher: it never describes the whole desk, whose
     #: other sources may be publishing.
     source_restrictions: List[dict] = field(default_factory=list)
+    #: False on a collecting desk whose new items are published as links and
+    #: explanations only. The records it already holds stay held and counted.
+    new_items_become_records: bool = True
 
     @property
     def status_label(self) -> str:
@@ -139,6 +142,11 @@ class DeskEntry:
     def is_collecting(self) -> bool:
         """True only for a desk whose records reach the public corpus."""
         return self.status in COLLECTING_DESK_STATUSES
+
+    @property
+    def adds_archive_records(self) -> bool:
+        """True only while new items from this desk enter the archive as records."""
+        return self.is_collecting and self.new_items_become_records
 
     @property
     def configured_source_count(self) -> int:
@@ -346,6 +354,15 @@ def load_registry(path: Optional[Path] = None) -> DeskRegistry:
                 "only a collecting desk holds production records"
                 % (where, status))
 
+        # Said only where it changes something: a desk that does not collect
+        # adds no records whatever this field says.
+        new_items_become_records = item.get("new_items_become_records", True)
+        if not isinstance(new_items_become_records, bool) or (
+                "new_items_become_records" in item and status not in COLLECTING_DESK_STATUSES):
+            raise RegistryError(
+                "%s: 'new_items_become_records' is true or false, and only on a "
+                "collecting desk" % where)
+
         restrictions = item.get("source_restrictions") or []
         for restriction in restrictions:
             if (not isinstance(restriction, dict)
@@ -374,6 +391,7 @@ def load_registry(path: Optional[Path] = None) -> DeskRegistry:
             qualification=item.get("qualification"),
             source_restrictions=[
                 dict(r, label=SOURCE_RESTRICTION_LABELS[r["state"]]) for r in restrictions],
+            new_items_become_records=new_items_become_records,
         ))
 
     return DeskRegistry(entries=entries)

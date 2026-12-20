@@ -194,12 +194,14 @@ class DeskView:
     def state(self) -> str:
         """The state a reader is shown.
 
-        The registry status says whether originals enter the article corpus.
-        It is the reader's state only while nothing else is published: a desk
-        with published links or explanations is publishing, whatever its
-        corpus status or any one publisher's refusal.
+        The registry says whether new items enter the article corpus. Its
+        status is the reader's state while they do, or while nothing else is
+        published: a desk with published links or explanations is publishing,
+        whatever its corpus status, the records it already holds or any one
+        publisher's refusal.
         """
-        if self.is_collecting or not self.published_total:
+        if self.adds_archive_records or not (self.availability
+                                             and self.availability.beside_records):
             return self.status
         return PUBLISHING
 
@@ -232,6 +234,10 @@ class DeskView:
     @property
     def is_collecting(self) -> bool:
         return self.entry.is_collecting
+
+    @property
+    def adds_archive_records(self) -> bool:
+        return self.entry.adds_archive_records
 
     @property
     def configured_source_count(self) -> int:
@@ -279,6 +285,11 @@ class DeskDirectory:
     @property
     def collecting_count(self) -> int:
         return len(self.collecting)
+
+    @property
+    def adding_records_count(self) -> int:
+        """Desks whose new items enter the archive as records."""
+        return sum(1 for d in self.desks if d.adds_archive_records)
 
     @property
     def collecting_source_count(self) -> int:

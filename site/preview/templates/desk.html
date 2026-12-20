@@ -932,8 +932,8 @@
   news channel, not an automatically updated Indonesian national defense archive.
   Source ID-05 remains withheld over inconsistent geography
   on its source page. No article body, image, translation or third-party media
-  is reproduced here. Human source review and the Day 7/14/30 collection
-  checkpoints remain separate from the ability to follow these official links.</p>
+  is reproduced here. Human source review remains separate from
+  the ability to follow these official links.</p>
 </section>
 {% endif %}
 {% if indonesia_press_links | default([]) %}
@@ -963,7 +963,7 @@
     releases are from August and March 2026. The press parser is disabled,
     with no active Siaran Pers collector, archive records, continuous coverage
     claim, license to republish content, or publisher images displayed.
-    The Berita shadow-collection checkpoints do not qualify this separate source.</p>
+    Results for the Berita stream say nothing about this separate source.</p>
 </section>
 {% endif %}
 {% endif %}
@@ -1064,10 +1064,14 @@ and licensed originals. <a href="corpus-guide.html#states">Read the processing s
 {% if desk.slug == 'korea' and not korea_preview | default(false) %}{{ korea_production_lanes() }}{% endif %}
 
 {% set dweeks = desk_weeks.get(desk.slug) if desk_weeks else none %}
+{% set desk_removals = removals | default([]) | selectattr('desk_id', 'equalto', desk.slug) | list %}
 {% if dweeks %}
 {# This desk's own weeks, on this desk's own scale: the tallest bar is this
    desk's busiest week in the record, not the corpus's. #}
-{{ week_strip(dweeks, dweeks | map(attribute='count') | max, heading='h2', title=desk.name ~ ' by publication week', note="Records this desk holds per publication week, from the week of its first record. Collection volume, not activity or output; a short bar is a small week in this record, which can mean a quiet source or a collection gap. Each bar opens that week's page, which lists every desk's records.") }}
+{{ week_strip(dweeks, dweeks | map(attribute='count') | max, heading='h2', title=desk.name ~ ' by publication week', note="Records this desk holds per publication week, from the week of its first record. Collection volume, not activity or output; a short bar is a small week in this record, which can mean a quiet source" ~ (", a collection gap or records that IPR removed" if desk_removals else ", a collection gap or releases published only as official links and explanations" if not desk.adds_archive_records else " or a collection gap") ~ ". Each bar opens that week's page, which lists every desk's records.") }}
+{% for removal in desk_removals %}
+<p>{{ removal.text }} These bars do not include {{ 'it' if removal.total == 1 else 'them' }}.</p>
+{% endfor %}
 {% endif %}
 {% else %}
 {% if desk.slug == 'philippines' %}
@@ -1154,7 +1158,7 @@ source's own outcome is recorded every run.</p>
   <div class="stat-row"><dt>Governed checkpoint reviews</dt><dd>{{ desk.qualification.checkpoints }}</dd></div>
 </dl>
 {% if desk.is_collecting %}
-<p class="meta">This desk is live. The record above is retained as historical
+<p class="meta">{% if desk.adds_archive_records %}This desk is live. {% endif %}The record above is retained as historical
 qualification evidence, not a current gate.</p>
 {% else %}
 <p class="meta">No review has been completed and no verdict has been reached.</p>
