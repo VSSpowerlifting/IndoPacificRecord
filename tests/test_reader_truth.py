@@ -719,6 +719,9 @@ class RenderedTruth(DeskCase):
             found = re.search(r"signed_held: (\d+)", r["error_detail"] or "")
             if found:
                 expected[r["source_slug"], "release"] = int(found.group(1))
+            blocked = re.search(r"not_retrieved: (\d+) blocked", r["error_detail"] or "")
+            if blocked and int(blocked.group(1)):
+                expected[r["source_slug"], "blocked"] = int(blocked.group(1))
         korea = [r for r in self.data["corpus"] if r.get("korea_english_state")]
         too_long = self.too_long()
         if len(korea) > len(too_long):

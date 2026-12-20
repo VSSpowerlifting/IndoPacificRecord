@@ -220,7 +220,8 @@
   <p>Japan Ministry of Defense news RSS: successfully retrieved official PDF
   links only, admitted automatically under the standing metadata policy.
   Dates are RSS pubDate values, not independently verified document issue dates.
-  Challenged and unverified items are excluded. The original-text corpus remains
+  Challenged and unverified items are excluded.{% if (not_retrieved | default({})).jp_mod_news_ja %}
+  {{ not_retrieved.jp_mod_news_ja.text }}{% endif %} The original-text corpus remains
   in shadow; Joint Staff, site-update RSS and other Japanese sources are outside
   this production feed. PDF contents, headlines, translations, images and machine
   explanations are not reproduced.</p>

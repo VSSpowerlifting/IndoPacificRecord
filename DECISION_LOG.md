@@ -26,6 +26,7 @@
   attempt that used a range is public, or the old bridge will refuse to sign it.
 - Details: `docs/engineering/KOREA_DESK_OPERATION.md`, "DAPA carry-over". Pinned
   by `tests/test_korea_dapa_carry_over.py`.
+
 ## 2026-12-19 — Engineering: a Korea ministry release keeps its link when IPR cannot use its attachment
 
 - **Fault.** A ministry release whose attachment failed as original text got no
@@ -52,6 +53,33 @@
   code would list them without the "Text not captured" mark, and would hold the
   whole link run once custody stored the text of one. The wider table can stay.
   Details: `docs/engineering/KOREA_DESK_OPERATION.md`.
+
+## 2026-12-19 — Engineering: Coverage counts the Japan MOD items behind the site's block
+
+- The run result of `jp_mod_news_ja` now says how many listed items its
+  collector did not retrieve, how many of those are behind the site's block on
+  automated access, the date of the newest blocked one and the collection that
+  counted them. Coverage, the source page and the Japan desk give it in words.
+- **Why.** Coverage said "Nothing new" while the collector's 19 December ledger
+  listed 328 items as `access_challenged`. That total covers two feeds and one
+  item of unknown feed. This source's own number was 175, the newest dated
+  17 December. All 175 are web pages. The site puts those behind a challenge, so
+  the collector marks them without a request. The pages say so, and do not say
+  that each request was refused. A PDF that the site refuses has the same code.
+- **Basis.** The aggregate uses the RSS date, a field the standing metadata
+  policy permits. No title, address or identity of an unretrieved item is stored.
+- **Rule.** The count comes from the collection that the same run authenticated,
+  and only if it agrees with that ledger's own totals. Without one the result
+  says "unknown", never zero. A count from an earlier collection than the one
+  expected says so. The result's status does not change, and a count that fails
+  for any reason cannot report the admitted links as lost.
+- **Limits.** Not counted: the site-update feed (152 items that day), which has
+  no Coverage row, items whose feed was never recorded (1), and items older than
+  the collector's start. If no document at all is served, the collector's result
+  is `access_challenged`, link admission refuses that ledger as before, and the
+  count reads "unknown" although the ledger holds one.
+- **Rollback.** Revert the change. No stored record, ledger or retrieval rule
+  depends on it. Pinned by `tests/test_japan_not_retrieved.py`.
 
 ## 2026-12-19 — Engineering: the Japan desk lists its Coast Guard links
 

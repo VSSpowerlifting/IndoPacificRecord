@@ -7,16 +7,21 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import sqlite3
 import subprocess
 from contextlib import closing
+from datetime import datetime, timezone
 from pathlib import Path
 
 from core.japan_mod_official_links import (
-    ROOT, SOURCE_REF, SOURCE_REPOSITORY, admit, candidates, require_authorization,
+    ROOT, SOURCE_REF, SOURCE_REPOSITORY, admit, candidates, not_retrieved,
+    require_authorization,
 )
 from core.regional_official_link_release import RegionalLinkHold, need
+
+logger = logging.getLogger(__name__)
 
 
 def github_run(run_id):
@@ -25,7 +30,7 @@ def github_run(run_id):
         stderr=subprocess.DEVNULL))
 
 
-def run(repo, commit, db, *, fetch_run=github_run):
+def run(repo, commit, db, *, fetch_run=github_run, now=None):
     require_authorization()  # Before fetching originals, API calls or DB writes.
     need(Path(db).resolve() != (ROOT / "pla_watch.db").resolve()
          or os.environ.get("JAPAN_MOD_OFFICIAL_LINKS_ENABLED") == "true",
@@ -43,7 +48,13 @@ def run(repo, commit, db, *, fetch_run=github_run):
         result = admit(con, rows, evidence)
         if con.execute("PRAGMA quick_check").fetchone() != ("ok",):
             raise RegionalLinkHold("japan_production_sqlite_invalid")
-    return dict(result, **evidence)
+    try:
+        gaps = not_retrieved(repo, evidence, now=now or datetime.now(timezone.utc))
+    except Exception as exc:
+        # The links above are committed: no failure here may report them as lost.
+        logger.warning("Japan MOD not-retrieved count unavailable: %s", type(exc).__name__)
+        gaps = None  # Reported as unknown.
+    return dict(result, **evidence, not_retrieved=gaps)
 
 
 def main(argv=None):

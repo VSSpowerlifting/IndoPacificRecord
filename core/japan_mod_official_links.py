@@ -12,13 +12,15 @@ import re
 import sqlite3
 import subprocess
 import tempfile
-from datetime import date, datetime, timezone
+from contextlib import closing
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from core.regional_official_link_release import (
     digest, need, read_admitted_link_rows, store_verified_links,
 )
+from core.shadow_schedule import scheduled_slot_date
 
 ROOT = Path(__file__).resolve().parents[1]
 POLICY_PATH = ROOT / "config/japan_mod_official_link_policy.json"
@@ -33,6 +35,14 @@ HASH = re.compile(r"[0-9a-f]{64}\Z")
 URL = re.compile(r"https://www\.mod\.go\.jp/j/press/news/(20[0-9]{2})/([01][0-9])/([0-3][0-9])[a-z]*\.pdf\Z")
 RUN = re.compile(r"([1-9][0-9]*)(?:-([1-9][0-9]*))?\Z")
 FEED = "https://www.mod.go.jp/j/rss/news.xml"
+#: The collector's cron (.github/workflows/japan_shadow.yml), and how long after
+#: a slot its ledger may still be on its way: in December 2026 runs finished up
+#: to 17.5 hours after their slot.
+COLLECTION_CRON_UTC, COLLECTION_GRACE = "22:40", timedelta(hours=24)
+#: The collector's reason for an item behind the publisher's block on automated
+#: access: every web page on that site, marked without a request being sent
+#: (`JPModAdapter.fetch`), and any PDF whose request was refused or challenged.
+BLOCKED = "access_challenged"
 
 
 def verified_rss_day(day, observed_utc):
@@ -174,6 +184,43 @@ def candidates(repo, commit, *, fetch_run):
     return rows, {"source_commit": commit, "latest_run": latest["run_id"],
                   "state_sha256": latest["state_sha256_after"],
                   "eligible_links": len(rows), "date_type": DATE_TYPE}
+
+
+def not_retrieved(repo, evidence, *, now):
+    """How many listed news items the collector knows of and does not hold.
+
+    Read from the collection `candidates` authenticated. Counts and dates only:
+    no address or title of an unretrieved item leaves this function. The
+    ledger's own totals cover every feed, so they check the state rather than
+    supply this source's number. Raises when the two disagree.
+    """
+    commit, run = evidence["source_commit"], evidence["latest_run"]
+    db_bytes = _blob(repo, commit, "state/shadow.db")
+    need(hashlib.sha256(db_bytes).hexdigest() == evidence["state_sha256"],
+         "japan_state_changed_between_reads")
+    paths = [p for p in _git(repo, "ls-tree", "-r", "--name-only", commit, "--",
+                             "state/ledger").decode().splitlines()
+             if p.endswith("+0000-%s.json" % run)]
+    need(len(paths) == 1, "japan_ledger_not_unique")
+    ledger = json.loads(_blob(repo, commit, paths[0]))
+    with tempfile.TemporaryDirectory(prefix="ipr-japan-gaps-") as tmp:
+        path = Path(tmp) / "shadow.db"
+        path.write_bytes(db_bytes)
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as con:
+            gaps = con.execute(
+                "SELECT source_slug, reason, published_date FROM shadow_unretrieved "
+                "WHERE url NOT IN (SELECT url FROM shadow_records)").fetchall()
+    need(len(gaps) == ledger["unretrieved_total"]
+         and sum(g[1] == BLOCKED for g in gaps) == ledger["outstanding_challenged"],
+         "japan_gap_totals_disagree")
+    own = [g for g in gaps if g[0] == FAMILY]
+    blocked = [g[2] for g in own if g[1] == BLOCKED]
+    collected = date.fromisoformat(ledger["target_date"])
+    return {"blocked": len(blocked), "other": len(own) - len(blocked),
+            "newest": max((d for d in blocked if verified_rss_day(d, ledger["finished_utc"])),
+                          default=None),
+            "as_of": collected.isoformat(),
+            "stale": collected < scheduled_slot_date(now - COLLECTION_GRACE, COLLECTION_CRON_UTC)}
 
 
 def admit(conn, rows, evidence):
