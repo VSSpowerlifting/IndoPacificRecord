@@ -116,7 +116,7 @@ class ReadOnlyToolsLeaveNothingBehind(unittest.TestCase):
                     # daily-machine parent capability 0021 and the Singapore MINDEF
                     # official-link parent capability 0022, JCG and USCC parent
                     # capabilities 0023–0024, optional Daily originals 0025, Korea stage accounting 0026
-                    # and the Korea official-link original format 0027
+                    # and the Korea official-link original format 0027–0028
                     # may await separate production application, depending on
                     # this tracked snapshot. Accept exactly those known gaps,
                     # never an arbitrary pending migration or verifier failure.
@@ -127,7 +127,7 @@ class ReadOnlyToolsLeaveNothingBehind(unittest.TestCase):
                         pending = ({m.version for m in discover()}
                                    - applied)
                     self.assertTrue(pending)
-                    self.assertEqual({"0012", "0013", "0014", "0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022", "0023", "0024", "0025", "0026", "0027"} - applied, pending,
+                    self.assertEqual({"0012", "0013", "0014", "0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022", "0023", "0024", "0025", "0026", "0027", "0028"} - applied, pending,
                                      "an unrecognized migration is pending")
                     self.assertIn("database is 'partially_applied'",
                                   proc.stderr)

@@ -317,6 +317,24 @@ class TestFailClosed(BridgeCase):
                       receipt["held"])
         self.assertEqual(self.korea_rows(), [])
 
+    def test_a_link_without_captured_text_never_becomes_a_record(self):
+        held = dict(original_title_sha256=None, original_text_sha256=None,
+                    original_hwpx_sha256=None, original_document_format="not_captured")
+        first = self.records[0]
+        # One release that also has a released text, and one that has none.
+        admit_metadata(self.conn, first, **held)
+        admit_metadata(self.conn, first, source_identity="korea-policy:999999906",
+                       canonical_official_url="https://www.korea.kr/briefing/"
+                       "pressReleaseView.do?newsId=999999906", **held)
+        decisions = {d["source_identity"]: d for d in bridge.plan(
+            self.conn, index=self.index, original_dir=self.dir, excluded={})}
+        self.assertNotIn("korea-policy:999999906", decisions)
+        self.assertEqual((decisions[first["source_identity"]]["action"],
+                          decisions[first["source_identity"]]["reason"]),
+                         ("hold", "korea_original_text_digest_mismatch"))
+        self.run_bridge(excluded={})
+        self.assertEqual(self.korea_rows(), [])
+
     def test_unreleased_metadata_is_held(self):
         activate(self.conn)
         rec = self.records[0]

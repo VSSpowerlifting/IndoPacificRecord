@@ -752,8 +752,9 @@ Scope:
 
 What a hold records and does not do:
 
-- The held release is not stored as a record, so nothing downstream can sign
-  or publish it. Its release-page capture and request row are kept as attempt
+- The held release is not stored as a record, so no text, title, original or
+  English of it can be published. It can still get an official link (see "Link
+  without captured text" below). Its release-page capture and request row are kept as attempt
   evidence on every run that requests it, as for any attempt. The refused
   attachment response is discarded unread: no capture file and no request
   row. The ledger lists the release under `attachment_holds` and
@@ -796,8 +797,37 @@ What a hold records and does not do:
   that gate will hold the publication run after roughly 39 more originals.
   That is the trigger for paginating the original list. The writer
   reads `archive/korea-policy-briefing` directly and does not
-  consult the run ledger or its health. The held release is absent from both,
-  with no public marker.
+  consult the run ledger or its health. The held release is absent from
+  the second. The first links it without any text claim, as described next.
+
+Link without captured text (19 December 2026, `DECISION_LOG.md`):
+
+- `stage.build` reads the holds in every private ledger: `attachment_hold_items`,
+  and the late releases under `nonblocking_failures` that record the same hold
+  facts. A held release that custody lacks gets an ordinary official link when
+  the reason is `no_hwpx_attachment`, `pdf_original_text_held`, or an oversized
+  HWPX or PDF (HTTP 200). Every other reason is refused, including several HWPX
+  variants.
+- The ledger must prove its listing and record no access refusal. The release
+  page it names is hashed and read again with the collector's own reader: the
+  canonical address, issuer link and posting date must agree with the hold, and
+  the attachments on the page must fit its reason. One bad item costs only its
+  own link; the receipt counts refusals by code under `held_releases_refused`.
+- The run's health is not a condition. A run that found only held releases ends
+  `fail`, but the private workflow commits its ledger and captures before it
+  turns red, and the public link workflow runs on its own schedule. Such a run
+  therefore still delivers the link.
+- A release held in many ledgers uses the first item that verifies, so its row
+  never changes from day to day. Migration 0028 stores it with
+  `original_document_format='not_captured'`, the release-page hash, and no
+  title, text or document hash. The private PDF hash is not exported.
+- The desk and month rows say "Text not captured"; the Archive entry and the
+  text count on the desk say the same.
+- When custody later stores the release, its row is updated in place with the
+  verified version. Nothing turns a row with text back into one without.
+- `korea-policy:156785161` stays excluded.
+- A release whose page was never read, or never proved its identity, has no
+  link and is not counted in the receipt. `outstanding_releases` names it.
 
 Monitoring and recovery:
 
@@ -847,7 +877,8 @@ processing or English-publication authority.
 The official link does not depend on the format of the original. Since
 migration 0027, `korea_official_source_records` records
 `original_document_format` and keeps a PDF hash in `original_pdf_sha256`, never
-in the HWPX column. The table accepts a PDF for MND only.
+in the HWPX column. The table accepts a PDF for MND only. Since migration 0028
+a third value, `not_captured`, marks an MND link whose text IPR does not hold.
 
 DAPA recurring access and link permission do not authorize original text,
 translation, analysis, media or paid models. Its private evidence must receive

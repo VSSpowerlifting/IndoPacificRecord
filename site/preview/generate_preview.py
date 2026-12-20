@@ -2006,7 +2006,8 @@ def korea_ministry_links(fixed, collected) -> list:
 def korea_text_gap(ministry_links, originals) -> dict:
     """Linked ministry releases, and how many have no Korean text published.
 
-    `held` are those whose own row on the desk already gives the reason.
+    `held` are those whose own row on the desk already gives the reason, and
+    `uncaptured` those linked although IPR could not capture their text.
     """
     if not ministry_links:
         return None
@@ -2014,6 +2015,7 @@ def korea_text_gap(ministry_links, originals) -> dict:
     missing = [r for r in ministry_links if r["source_identity"] not in shown]
     return {"linked": len(ministry_links), "missing": len(missing),
             "held": sum(bool(r.get("editorial_hold")) for r in missing),
+            "uncaptured": sum(bool(r.get("text_not_captured")) for r in missing),
             "newest": max((r["publisher_posted_date"] for r in originals), default=None)}
 
 

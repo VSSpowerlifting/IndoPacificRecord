@@ -78,6 +78,10 @@ def read_policy(path=POLICY):
 
 
 PDF_TEXT_RULE = "ipr-korean-pdf-text/1"
+#: The row links a release whose text IPR has not captured (migration 0028).
+NOT_CAPTURED = "not_captured"
+PAGE_ONLY_REASONS = ("no_hwpx_attachment", "pdf_original_text_held",
+                     "oversized_response")
 
 
 def _authenticate_pdf_candidate(candidate, ident, date_string):
@@ -128,6 +132,26 @@ def _authenticate_hwpx_candidate(candidate, ident, date_string):
          "candidate_version_cannot_be_authenticated")
 
 
+def _authenticate_page_only(candidate, ident, date_string):
+    """Authenticate a held release whose only evidence is its release page."""
+    need(candidate.get("original_document_format") == NOT_CAPTURED
+         and candidate.get("hold_reason") in PAGE_ONLY_REASONS
+         and not any(k in candidate for k in (
+             "original_title_sha256", "original_text_sha256",
+             "original_hwpx_sha256", "original_pdf_sha256"))
+         and type(candidate.get("publisher_html_sha256")) is str
+         and SHA.fullmatch(candidate["publisher_html_sha256"]),
+         "release_page_provenance_missing")
+    v = hashlib.sha256(canon({
+        "source_identity": ident, "source_url": PREFIX + ident[13:],
+        "published_date": date_string,
+        "publisher_html_sha256": candidate["publisher_html_sha256"],
+        "original_document_format": NOT_CAPTURED,
+    })).hexdigest()
+    need(candidate.get("candidate_version_sha256") == v,
+         "candidate_version_cannot_be_authenticated")
+
+
 def validate(packet, policy):
     need(type(packet) is dict and type(policy) is dict,
          "invalid_verified_packet")
@@ -160,9 +184,13 @@ def validate(packet, policy):
                  "reviewer_identity_authenticated", "per_source_rights_granted"):
         need(packet.get(flag) is False, "source_packet_rights_scope_changed")
 
+    # Absent from a packet made before 0028.
+    page_only = packet.get("page_only_links", [])
+    need(type(page_only) is list and len(page_only) <= 5000,
+         "unverifiable_source_candidate_packet")
     rows = []
     seen = set()
-    for candidate in packet["records"]:
+    for candidate in packet["records"] + page_only:
         need(type(candidate) is dict, "malformed_official_candidate")
         ident = candidate.get("source_identity")
         need(type(ident) is str and IDENT.fullmatch(ident)
@@ -190,6 +218,18 @@ def validate(packet, policy):
              and candidate.get("original_title_included") is False
              and candidate.get("original_media_included") is False,
              "korea_source_or_rights_scope_changed")
+        if len(seen) > len(packet["records"]):
+            _authenticate_page_only(candidate, ident, date_string)
+            if ident not in policy["documented_exception_holds"]:
+                rows.append((
+                    ident, PREFIX + ident[13:], date_string,
+                    packet["source_git_commit"], packet["source_db_sha256"],
+                    candidate["candidate_version_sha256"], None, None,
+                    candidate["publisher_html_sha256"], None,
+                    "kr_mnd", "kr_policy_briefing", "ko", "B", "syndicated",
+                    "official_link_only", NOT_CAPTURED, None,
+                ))
+            continue
         # The link does not depend on the original's file format; the version
         # check does, because each format binds its own hash.
         pdf = "original_hwpx_sha256" not in candidate
@@ -228,7 +268,7 @@ def admit(conn: sqlite3.Connection, packet, policy, *, as_of_utc):
          and "original_document_format" in columns
          and "original_pdf_sha256" in columns,
          "metadata_production_schema_not_migrated")
-    added = unchanged = 0
+    added = unchanged = page_only = upgraded = 0
     # Savepoint allows transaction-level rollback even when the caller owns
     # other pending writes. No SQL ever includes original Korean bodies.
     conn.execute("SAVEPOINT korea_official_metadata_admission")
@@ -236,11 +276,31 @@ def admit(conn: sqlite3.Connection, packet, policy, *, as_of_utc):
         for row in rows:
             old = conn.execute(
                 "SELECT canonical_official_url, publisher_posted_date, "
-                "candidate_version_sha256, original_title_sha256, public_scope "
+                "candidate_version_sha256, original_title_sha256, public_scope, "
+                "original_document_format "
                 "FROM korea_official_source_records WHERE source_identity=?",
                 (row[0],)).fetchone()
+            if old is not None and row[16] == NOT_CAPTURED:
+                # Already linked, with or without its text. Never downgraded.
+                unchanged += 1
+                continue
+            if old is not None and old[5] == NOT_CAPTURED:
+                # The text has arrived. The row keeps its identity, address and
+                # admission time and takes the verified version's facts.
+                need((old[0], old[4]) == (row[1], "official_link_only"),
+                     "reviewed_source_version_or_status_changed")
+                conn.execute(
+                    "UPDATE korea_official_source_records SET "
+                    "publisher_posted_date=?,source_git_commit=?,source_db_sha256=?,"
+                    "candidate_version_sha256=?,original_title_sha256=?,"
+                    "original_text_sha256=?,publisher_html_sha256=?,"
+                    "original_hwpx_sha256=?,original_document_format=?,"
+                    "original_pdf_sha256=? WHERE source_identity=?",
+                    (*row[2:10], row[16], row[17], row[0]))
+                upgraded += 1
+                continue
             if old is not None:
-                need(tuple(old) == (row[1], row[2], row[5], row[6], "official_link_only"),
+                need(tuple(old[:5]) == (row[1], row[2], row[5], row[6], "official_link_only"),
                      "reviewed_source_version_or_status_changed")
                 unchanged += 1
                 continue
@@ -257,6 +317,7 @@ def admit(conn: sqlite3.Connection, packet, policy, *, as_of_utc):
                 (*row, as_of_utc, as_of_utc),
             )
             added += 1
+            page_only += row[16] == NOT_CAPTURED
         need(conn.execute("PRAGMA foreign_key_check").fetchall() == [],
              "korea_metadata_foreign_key_violation")
         conn.execute("RELEASE SAVEPOINT korea_official_metadata_admission")
@@ -269,7 +330,13 @@ def admit(conn: sqlite3.Connection, packet, policy, *, as_of_utc):
         "source_git_commit": packet["source_git_commit"],
         "new_official_links_admitted": added,
         "unchanged_official_links": unchanged,
-        "explicit_exception_held": len(packet["records"]) - len(rows),
+        "explicit_exception_held": len(packet["records"]) - sum(
+            row[16] != NOT_CAPTURED for row in rows),
+        # New links above that claim no text, earlier ones that now have it, and
+        # held releases still without a link, counted by reason code.
+        "new_links_without_captured_text": page_only,
+        "links_upgraded_with_captured_text": upgraded,
+        "held_releases_refused": packet.get("page_only_refused", {}),
         "source_bodies_copied": False, "titles_or_media_copied": False,
         "analysis_or_model_performed": False,
     }

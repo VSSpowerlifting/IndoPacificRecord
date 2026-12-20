@@ -26,6 +26,32 @@
   attempt that used a range is public, or the old bridge will refuse to sign it.
 - Details: `docs/engineering/KOREA_DESK_OPERATION.md`, "DAPA carry-over". Pinned
   by `tests/test_korea_dapa_carry_over.py`.
+## 2026-12-19 — Engineering: a Korea ministry release keeps its link when IPR cannot use its attachment
+
+- **Fault.** A ministry release whose attachment failed as original text got no
+  official link, and no public page named or counted it. Known on 19 December:
+  156794155 (unreliable PDF text), 156794100 and 156793143 (no HWPX and no PDF
+  with the ministry's release label).
+- **Basis.** Founder decision D3 of 10 December 2026 (below): verified, permitted
+  metadata publishes without waiting for processing, and a failed stage holds
+  only its component. The link is already a permitted MND component. The 7
+  December decision on PDF originals governs their text. The 16 November entry,
+  which records the founder's 15 November direction, says a held release is
+  "never stored as a record, signed or published". D3 is later, and this entry
+  applies it to the link only. The line still holds for text, title, original
+  and English.
+- **Rule.** Staging rereads the preserved release page named by the ledger. If
+  address, issuer and date are proven and the hold is for no usable attachment,
+  unreliable PDF text or size, the release is linked and marked "Text not
+  captured". Migration 0028 stores the page's hash and no title, text or
+  document hash. When the text is stored later, the same row is upgraded.
+- **Limits.** No text, title, original or English. Several HWPX variants stay an
+  owner decision. Refusals, unknown reasons and any mismatch get no link. The
+  156785161 chronology hold and the other held notices do not change.
+- **Rollback.** Revert the change and delete the `not_captured` rows. Earlier
+  code would list them without the "Text not captured" mark, and would hold the
+  whole link run once custody stored the text of one. The wider table can stay.
+  Details: `docs/engineering/KOREA_DESK_OPERATION.md`.
 
 ## 2026-12-19 — Engineering: the Japan desk lists its Coast Guard links
 

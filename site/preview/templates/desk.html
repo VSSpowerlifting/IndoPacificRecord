@@ -589,7 +589,7 @@
   {% if korea_text_gap | default(none) %}
   <p class="meta" data-korea-text-missing="{{ korea_text_gap.missing }}">{{ korea_text_note(korea_text_gap) }}</p>
   {% endif %}
-  <p class="meta">A ministry release is not linked here if its attachments do not meet IPR's rule for identifying the original document.</p>
+  <p class="meta">A ministry release marked “Text not captured” is linked although IPR could not use its attachment as the original text. A release may still have no link, for example when the ministry publishes several versions of its original document.</p>
   {% endif %}
   {% if korea_auto_official_links | default([]) %}
   <section class="korea-automatically-admitted-official-links" aria-labelledby="korea-auto-official-title">
@@ -611,7 +611,7 @@
     {% for ref in korea_auto_official_links -%}
       <li data-korea-auto-official-link="{{ ref.source_identity }}">
         <h4><a href="{{ ref.source_url }}" rel="noopener noreferrer" target="_blank">{{ ref.neutral_label }}</a></h4>
-        <p class="meta">Issuer: {{ ref.issuer_label }} ({{ ref.issuer_original_label }}) · Republication: {{ ref.republisher_label }} (대한민국 정책브리핑) · Portal posted: <time datetime="{{ ref.published_date }}">{{ ref.published_date }}</time> · Official link only</p>
+        <p class="meta">Issuer: {{ ref.issuer_label }} ({{ ref.issuer_original_label }}) · Republication: {{ ref.republisher_label }} (대한민국 정책브리핑) · Portal posted: <time datetime="{{ ref.published_date }}">{{ ref.published_date }}</time> · Official link only{% if ref.text_not_captured %} · Text not captured{% endif %}</p>
       </li>
     {% endfor %}
     </ol>

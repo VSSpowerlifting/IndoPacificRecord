@@ -423,6 +423,15 @@ class SourceNotes(unittest.TestCase):
         self.assertIn(reason, held)
         self.assertNotIn("cannot say why", held)
         self.assertNotIn("All of them", held)
+        # A link without captured text says so; the count says how many do.
+        uncaptured = text_of(str(self.notes.korea_text_note(
+            {"linked": 9, "missing": 3, "held": 1, "uncaptured": 2, "newest": "2026-12-20"})))
+        self.assertIn("IPR has not captured the text of 2 linked releases.", uncaptured)
+        self.assertNotIn("cannot say why", uncaptured)
+        mixed = text_of(str(self.notes.korea_text_note(
+            {"linked": 9, "missing": 3, "held": 0, "uncaptured": 1, "newest": "2026-12-20"})))
+        self.assertIn("IPR has not captured the text of 1 linked release.", mixed)
+        self.assertIn("cannot say why any other release has no text", mixed)
         level = text_of(str(self.notes.korea_text_note(
             {"linked": 9, "missing": 0, "held": 0, "newest": "2026-12-20"})))
         self.assertIn("All of them have their Korean text on this site.", level)
@@ -442,7 +451,11 @@ class SourceNotes(unittest.TestCase):
                          ["korea-policy:1", "korea-policy:4", "korea-policy:2"])
         originals = [{"source_identity": "korea-policy:1", "publisher_posted_date": "2026-12-01"}]
         self.assertEqual(gp.korea_text_gap(links, originals),
-                         {"linked": 3, "missing": 2, "held": 1, "newest": "2026-12-01"})
+                         {"linked": 3, "missing": 2, "held": 1, "uncaptured": 0,
+                          "newest": "2026-12-01"})
+        # A release whose text later appears is no longer counted as uncaptured.
+        marked = [dict(r, text_not_captured=True) for r in links]
+        self.assertEqual(gp.korea_text_gap(marked, originals)["uncaptured"], 2)
         self.assertIsNone(gp.korea_text_gap([], originals))
 
 
@@ -788,8 +801,8 @@ class RenderedTruth(DeskCase):
             with self.subTest(record=aid):
                 self.assertEqual("no full English translation" not in label,
                                  int(aid) in translated)
-        self.assertIn("A ministry release is not linked here if its attachments do not meet "
-                      "IPR's rule for identifying the original document.", text_of(page))
+        self.assertIn("A release may still have no link, for example when the ministry "
+                      "publishes several versions of its original document.", text_of(page))
 
     def test_a_korean_link_with_a_stored_date_shows_it(self):
         stored = dict(self.sql("SELECT source_identity, publisher_posted_date "
