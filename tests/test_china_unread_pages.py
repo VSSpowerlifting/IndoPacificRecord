@@ -106,8 +106,10 @@ class DailyRuns(PipelineRunCase):
         con.close()
         return found
 
-    def run_day(self, n, completed=None, **kwargs):
-        """The ordinary run of day `n`: (pages requested, stored result)."""
+    def run_day(self, n, completed=None, target=None, **kwargs):
+        """The ordinary run of day `n`: (pages requested, stored result).
+
+        `target` is an earlier day to collect for, as `--date` gives."""
         site, broken, garbled, requested = self.site, self.broken, self.garbled, []
         listed = {site.url(i): day(i).isoformat() for i in range(-1, n + 1)}
         listed.update({u: day(i).isoformat() for u, i in self.extra.items() if i <= n})
@@ -134,7 +136,8 @@ class DailyRuns(PipelineRunCase):
                 return LegacyScraperAdapter(self.get_source(slug), scraper_class=Offline)
         registry = reg._DEFAULT = Controlled()
         self.pipeline.get_registry = lambda refresh=False: registry
-        self.pipeline.run(sources=[site.slug], target_date=day(n), no_analysis=True, **kwargs)
+        self.pipeline.run(sources=[site.slug], no_analysis=True,
+                          target_date=day(n if target is None else target), **kwargs)
         run = self.sql("SELECT * FROM source_run_results ORDER BY id DESC LIMIT 1")[0]
         self.sql("UPDATE source_run_results SET completed_at = ? WHERE id = ?",
                  day(n if completed is None else completed).isoformat() + " 22:00:00", run["id"])

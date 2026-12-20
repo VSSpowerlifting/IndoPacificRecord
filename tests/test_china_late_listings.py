@@ -390,6 +390,21 @@ class AFeaturedItemDayByDay(DailyRuns):
     def test_one_that_cannot_be_parsed_is_an_unread_article_too(self):
         self.unreadable("garbled")
 
+    def test_one_dated_after_the_run_s_target_waits_for_a_later_run(self):
+        self.start(6)
+        self.run_day(1)
+        # Day 6: a run is asked for day 2, after days without any run.
+        requested, run = self.run_day(6, target=2)
+        self.assertIn(self.url, requested)
+        self.assertEqual(named(run["error_detail"]), [self.url])
+        self.assertNotIn(self.url, self.stored())
+        self.assertLessEqual(
+            self._dbmod.get_last_successful_collection_date("pla_daily"), day(2))
+        requested, run = self.run_day(7)
+        self.assertEqual((run["status"], run["error_detail"]), ("ok", None))
+        self.assertLessEqual({PLADaily.url(n) for n in range(1, 8)} | {self.url},
+                             set(self.stored()))
+
     def test_one_from_the_retired_period_is_not_stored(self):
         from core.retired_article_urls import url_sha256
         self.start(-10)

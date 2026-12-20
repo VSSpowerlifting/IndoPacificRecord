@@ -286,7 +286,14 @@ class PLADailyScraper(BaseScraper):
             self.logger.warning("No date in the listing or on the page: %s", url)
             return None
         if url in self.undated:
-            self._listing_dates[url] = date.fromisoformat(pub_date)
+            listed_for = date.fromisoformat(pub_date)
+            if listed_for > self.target_date:
+                # A run stores nothing dated after its target: the last-success
+                # marker relies on it. Left owed, for the run that reaches it.
+                self.logger.warning("Dated %s, after this run's target %s: %s",
+                                    pub_date, self.target_date, url)
+                return None
+            self._listing_dates[url] = listed_for
 
         record = {
             "url":            url,
