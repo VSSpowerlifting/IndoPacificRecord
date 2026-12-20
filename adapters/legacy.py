@@ -193,15 +193,18 @@ class LegacyScraperAdapter(SourceAdapter):
             return False
         if self._ordinary(window, url):
             return False
+        listed = self._scraper._listing_dates.get(url)
         return window.skip_url(url) or (
-            window.skip_copy is not None and window.skip_copy(
-                self.slug, self._scraper.listing_texts.get(url, ()),
-                self._scraper._listing_dates[url]))
+            window.skip_copy is not None and listed is not None
+            and window.skip_copy(
+                self.slug, self._scraper.listing_texts.get(url, ()), listed))
 
     def _ordinary(self, window: CollectionWindow, url: str) -> bool:
         """Whether a widened production window lists this URL under a date that
         an ordinary day reads too."""
         if window.ordinary_from is None:
+            return False
+        if url in getattr(self._scraper, "undated", ()):
             return False
         listed = getattr(self._scraper, "_listing_dates", {}).get(url)
         return listed is None or listed >= window.ordinary_from

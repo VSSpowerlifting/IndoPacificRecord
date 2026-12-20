@@ -20,7 +20,7 @@ from core.registry import SourceRegistry
 from processing.metadata import normalize_article
 from scraper.sources import china_mil_online as cmo
 from scraper.sources import pla_daily as pd
-from core.collection.unread_pages import LISTINGS, LOST, named
+from core.collection.unread_pages import CLOSED, LISTINGS, LOST, named
 from tests.test_china_unread_pages import (ChinaMilitaryOnline, DailyRuns,
                                            PLADaily, day)
 
@@ -291,6 +291,132 @@ class PLADailyReadsNoFurtherPage(unittest.TestCase):
         self.assertEqual(urls, ["http://www.81.cn/jw_208551/16503193.html"])
         self.assertEqual(scraper._listing_dates[urls[0]], date(2026, 11, 4))
         self.assertEqual(fetch.call_count, 1)
+
+
+ROW = """<li class="article" data-type="multiple-manuscript"><div class="title">
+<a href="/jw_208551/16503195.html">印发《规划》</a>
+<a href="/jw_208551/16503196.html">答记者问</a></div>
+<small><a href="/jw_208551/16503195.html">2026-11-25 09:01</a></small></li>"""
+FEATURED = "http://www.81.cn/jw_208551/jdt_208552/%d.html"
+
+
+class PLADailyLinksWithoutADate(unittest.TestCase):
+    """The CMC section on 20 December 2026. The Q&A, and the only listed copy of
+    a Central Military Commission document, were skipped for want of a date."""
+
+    def read(self, body, pages=(), section="jw_208551", late=date(2026, 10, 17)):
+        scraper = pd.PLADailyScraper(date(2026, 12, 20), 1, late_from=late)
+        listing = "http://www.81.cn/%s/index.html" % section
+        site = {listing: "<html><body>%s</body></html>" % body, **dict(pages)}
+        with patch.dict(pd._SECTIONS, {section: "x"}, clear=True), \
+                patch.object(scraper, "fetch", side_effect=site.get) as fetch:
+            urls = scraper.get_article_urls()
+        return urls, scraper, [c.args[0] for c in fetch.call_args_list][1:]
+
+    def test_a_second_link_takes_the_date_of_its_row(self):
+        loose = '<a href="/jw_208551/16503197.html">无日期</a>'
+        urls, scraper, _ = self.read(ROW + loose)
+        self.assertEqual(urls, ["http://www.81.cn/jw_208551/1650319%d.html" % n
+                                for n in (5, 6)])
+        self.assertEqual(scraper._listing_dates[urls[1]], date(2026, 11, 25))
+
+    def test_a_featured_item_takes_the_date_on_its_own_page(self):
+        page = ('<html><body><h2>印发《若干措施》</h2><div class="container '
+                'artichle-info"><p>%s</p></div></body></html>')
+        link = '<a href="%s"><i></i></a><a href="%s"><span>印发《若干措施》</span></a>'
+        urls, scraper, asked = self.read(link % ((FEATURED % 1,) * 2))
+        self.assertEqual((urls, asked), ([FEATURED % 1], []))
+        record = scraper.parse_article(urls[0], page % "发布：2026-12-03 12:06:57")
+        self.assertEqual((record["published_date"], record["listing_date"]),
+                         ("2026-12-03", "2026-12-03"))
+        self.assertIsNone(scraper.parse_article(urls[0], page % "系统维护"))
+
+    def test_no_other_featured_item_is_requested(self):
+        link = '<a href="/%s/jdt_1/7.html">图片</a>'
+        self.assertEqual(self.read(link % "hj_208557", section="hj_208557")[2], [])
+        # Nor any in a recovery, whose dates the person who started it chose.
+        self.assertEqual(self.read(link % "jw_208551", late=None)[2], [])
+
+
+class AFeaturedItemDayByDay(DailyRuns):
+    """One item stays featured for weeks, so its page is met by many runs."""
+
+    url = FEATURED % 9
+
+    def start(self, when=-10):
+        self.use(PLADaily)
+        self.run_day(0)
+        # Above the list of the CMC section, the harness's second one.
+        self.elsewhere = {self.url: when}
+
+    def days(self, *numbers):
+        out = []
+        for n in numbers:
+            requested, run = self.run_day(n)
+            detail = run["error_detail"]
+            out.append((requested.count(self.url), named(detail, LISTINGS),
+                        named(detail), named(detail, LOST), detail))
+        return out
+
+    def test_it_is_stored_once_and_then_not_requested(self):
+        self.start()
+        self.assertEqual([d[0] for d in self.days(1, 2, 3)], [1, 0, 0])
+        row = self.sql("SELECT published_date AS d FROM articles WHERE url = ?", self.url)
+        self.assertEqual([r["d"][:10] for r in row], [day(-10).isoformat()])
+        # Once stored, a page that dies costs nothing and is not reported.
+        self.broken = {self.url}
+        self.assertEqual([(d[0], d[4]) for d in self.days(4, 5, 6)], [(0, None)] * 3)
+
+    def unreadable(self, fault):
+        from scripts.check_source_liveness import evaluate
+        self.start()
+        setattr(self, fault, {self.url})
+        for found in self.days(*range(1, 12)):
+            self.assertEqual(found[:4], (1, [], [self.url], []))
+        self.assertIn(PLADaily.url(11), self.stored())
+        verdict = next(f.verdict for f in evaluate(self.db_path, day(11))[0]
+                       if f.slug == "pla_daily")
+        self.assertEqual(verdict.state, "HEALTHY", verdict)
+        # Featured no longer: lost, and no listing is said to have been unread.
+        self.elsewhere = {}
+        _, listings, articles, lost, detail = self.days(12)[0]
+        self.assertEqual((listings, articles, lost, named(detail, CLOSED)),
+                         ([], [], [self.url], []))
+        self.assertIsNone(self.days(13)[0][4])
+
+    def test_one_that_never_loads_is_an_unread_article_not_a_listing(self):
+        self.unreadable("broken")
+
+    def test_one_that_cannot_be_parsed_is_an_unread_article_too(self):
+        self.unreadable("garbled")
+
+    def test_one_dated_after_the_run_s_target_waits_for_a_later_run(self):
+        self.start(6)
+        self.run_day(1)
+        # Day 6: a run is asked for day 2, after days without any run.
+        requested, run = self.run_day(6, target=2)
+        self.assertIn(self.url, requested)
+        self.assertEqual(named(run["error_detail"]), [self.url])
+        self.assertNotIn(self.url, self.stored())
+        self.assertLessEqual(
+            self._dbmod.get_last_successful_collection_date("pla_daily"), day(2))
+        requested, run = self.run_day(7)
+        self.assertEqual((run["status"], run["error_detail"]), ("ok", None))
+        self.assertLessEqual({PLADaily.url(n) for n in range(1, 8)} | {self.url},
+                             set(self.stored()))
+
+    def test_one_from_the_retired_period_is_not_stored(self):
+        from core.retired_article_urls import url_sha256
+        self.start(-10)
+        self.sql("INSERT INTO retired_article_urls (url_sha256, "
+                 "original_article_id, source_slug, retired_at, "
+                 "selection_sha256) VALUES (?, 990001, 'pla_daily', ?, ?)",
+                 url_sha256(PLADaily.url(801)), day(-10).isoformat(), "a" * 64)
+        self.days(1)
+        self.assertNotIn(self.url, self.stored())
+        self.elsewhere = {self.url: -9}
+        self.days(2)
+        self.assertIn(self.url, self.stored())
 
 
 if __name__ == "__main__":

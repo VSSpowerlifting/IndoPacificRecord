@@ -15,15 +15,26 @@
   the pages it already read for PLA Daily. It requests an older item only if its
   address is not stored and no article of that date has the same title, unless a
   fuller text could still replace that article under the duplicate rules.
+- **Links without a date.** On PLA Daily, a second link in a listed row ("答记者问")
+  takes the row's date. The three items featured above the Central Military
+  Commission section's list are requested like listed articles until they are
+  stored, and take the date on their own pages. One that IPR already holds under
+  another address is read and set aside each day while featured. One dated after
+  the day being collected waits for a run that reaches its date. One of them was the only listed copy
+  of the Commission's measures on personnel selection, issued on 3 December, a day
+  with no daily run. One that cannot be read, or prints no date, is named as an
+  unread article each day while featured. Items featured in other sections are
+  mostly photographs and copies of listed articles, and are not read.
 - **Unchanged.** The catch-up window and its cap of seven days, which the 19
   December entry on MOD China set for these two sources. The duplicate rules. The
   retirement rule: nothing dated on or before the latest retirement, 16 October
-  2026, is requested.
+  2026, is stored, and no listed item of that age is requested. A featured item's
+  age is known only from its page, so an old one is read and set aside.
 - **Cost.** About eight more listing requests a day. On the first day about 50
   articles. After that, the few posted late, and about 15 that IPR already holds
   but cannot recognize from the listing alone; they are read and set aside each
   day while listed. The daily analysis cap does not change.
-- **Limits.** An item posted more than 65 days late, or that has left the pages
+- **Limits.** A listed item posted more than 65 days late, or that has left the pages
   read, is not found. PLA Daily's Top News page shows about two days, so a late
   item there can be missed. A dead late item is asked for and named every day until
   it is 65 days old, and for its first week it also keeps the catch-up window open,
