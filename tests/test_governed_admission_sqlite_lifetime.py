@@ -183,7 +183,8 @@ class EarlierAdmissionsCloseTheirConnections(GcDisabled):
                 mock.patch.object(japan, "admit", new=admit):
             result = japan.run("owner/repo", "0" * 40, self.db,
                                fetch_run=lambda n: self.fail("fetched"))
-        self.assertEqual(result, {"new_official_links": 0})
+        # No evidence to count from, so the count is unknown (None), not zero.
+        self.assertEqual(result, {"new_official_links": 0, "not_retrieved": None})
         self.assertNoConnectionLeftOpen()
 
 
