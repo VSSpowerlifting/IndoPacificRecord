@@ -1,5 +1,32 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-19 — Engineering: DAPA releases listed late are found
+
+- **Fault.** The Korean Policy Briefing portal adds some DAPA releases to a past
+  day late. Newsids 156785913, 156788399, 156788855, 156791726 and 156792587
+  were absent when their day was read, 10 to 26 hours after it ended. One such
+  listing finished a day, so no run went back.
+- **Basis.** Internal technical limits, under the standing engineering authority
+  in `AGENTS.md`. The same public search form, issuer filter and access
+  approval; about three requests more on a quiet day.
+- **Rule.** A day is finished only by a listing read at least 30 days after it
+  ended. A run lists its own day, then one range from the earliest unfinished
+  day, at most 92 days and the existing ten pages. If the range cannot be read,
+  the run lists days one by one, as before. If it is refused, the run stops and
+  the range is tried daily, then weekly.
+- **Signing.** The bridge accepts a range for a day's listing only when the
+  ledger says it was read and every page of it was preserved. Its limit on
+  requests now counts at most eight days listed alone, plus one range.
+- **Unchanged.** Five originals a run, oldest first; release retries; every
+  identity, hash, rights and link-only check; attempts and ledgers.
+- **Limits.** A release added more than 30 days late is not seen. If the portal
+  refuses every range, late releases are found one day a run and ever later, and
+  one run a week is red: look into it, do not wait.
+- **Rollback.** Revert the collector first. Keep the bridge change until every
+  attempt that used a range is public, or the old bridge will refuse to sign it.
+- Details: `docs/engineering/KOREA_DESK_OPERATION.md`, "DAPA carry-over". Pinned
+  by `tests/test_korea_dapa_carry_over.py`.
+
 ## 2026-12-19 — Engineering: the Japan desk lists its Coast Guard links
 
 - The Japan desk lists its newest 10 Coast Guard links that have no machine

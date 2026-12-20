@@ -80,6 +80,11 @@ CHANGED_ORIGINAL_HOLD_DESKS = frozenset(("indonesia", "japan_jcg", "korea"))
 # Days that stay out of reach are named in the ledger (unlisted_days).
 # Scheduled DAPA does the same when the workflow asks for carry-over. Its window
 # is one day, so it lists earlier unfinished days again (list_unfinished_days).
+# The portal adds some DAPA releases to a past day late, so a day is finished
+# only by a listing read LATE_DAYS after it ended. One ranged listing covers the
+# unfinished days: the portal gives 20 releases a page, and RANGE_DAYS hold at
+# most about 120 at the fastest rate seen, which is 6 of the 10 pages the walk
+# allows.
 # Korea MND names, retries and catches up in the same way, but its batch stays
 # all or nothing for the window, because its private workflow commits rows only
 # from a run whose health is "ok". Two kinds of release cannot fail that batch:
@@ -93,6 +98,8 @@ RELEASE_TRIES = 3
 RETRY_DAYS = 7
 ACCESS_STATUSES = frozenset((st.AUTH_FAILURE, st.ACCESS_CHALLENGED))
 CARRY_OVER_DAYS = 7
+LATE_DAYS = 30
+RANGE_DAYS = 92
 
 DESKS = {
     "indonesia": ("id_kemhan", KemhanAdapter, "shadow/indonesia-kemhan"),
@@ -433,11 +440,11 @@ class ReleaseHistory:
                 if day not in self.listed]
 
 
-def listed_after(past, day):
-    """Whether this ledger's listing was read after ``day`` ended in Korea (15:00 UTC)."""
+def listed_after(past, day, late=0):
+    """Was this ledger's listing read ``late`` days or more after ``day`` ended in Korea (15:00 UTC)?"""
     try:
         return datetime.fromisoformat(past["started_utc"]) >= datetime.fromisoformat(
-            day + "T15:00:00+00:00")
+            day + "T15:00:00+00:00") + timedelta(days=late)
     except (KeyError, TypeError, ValueError):  # no usable time proves nothing
         return False
 
@@ -445,22 +452,37 @@ def listed_after(past, day):
 def list_unfinished_days(adapter, state_dir, db_path, target, cap, entry, history):
     """List the scheduled day and earlier unfinished days before fetching anything.
 
-    A day is unfinished while no run has listed it after it ended, or while it
-    has a release that custody lacks and that is due (ReleaseHistory.due). Days
-    start at the first preserved ledger. The ones listed least often come first,
-    then the oldest, so one stubborn day cannot hold back the others. At most
-    CARRY_OVER_DAYS are listed, and no more once there are ``cap`` releases to
-    fetch. An earlier day whose listing is refused follows the same rule as a
-    release that fails: daily, then weekly. Once a catch-up has been
-    refused, runs list one earlier day each until none is left, because the
+    The publisher adds some releases to a past day late. So a day is finished
+    only when a listing that covers it was read LATE_DAYS after it ended. Days
+    start at the first preserved ledger. After its own day a run makes one
+    ranged listing, from the earliest unfinished day to the day before its own,
+    at most RANGE_DAYS long.
+
+    Then days the range did not cover are listed one by one, at most
+    CARRY_OVER_DAYS of them, and no more once there are ``cap`` releases to
+    fetch. Those are: days that no run has listed after they ended, days with a
+    release that custody lacks and that is due (ReleaseHistory.due), and days
+    that are due their last, late listing. The last kind comes after the others.
+    Within each, the days listed least often come first, then the oldest, so one
+    stubborn day cannot hold back the others; for the last kind only listings
+    read that late are counted, so that newer days do not pass it over. After a
+    range that could not be read, this finds what the range would have, only
+    later. A day that cannot be read on its own either is left out of the next
+    range, which starts after it.
+
+    A refused range, or an earlier day whose listing is refused, follows the
+    same rule as a release that fails: daily, then weekly. Once a catch-up has
+    been refused, runs list one earlier day each until none is left, because the
     publisher may allow fewer requests than a full catch-up makes. Days still
-    waiting to be listed are named in the ledger (``unlisted_days``).
+    waiting to be listed for the first time are named in the ledger
+    (``unlisted_days``).
 
     Returns (discovery, releases of the target day, history of the listed days).
     Every listed release custody lacks is added to ``history``, so that the
     ledger names it. A refused listing is returned as the discovery and stops
-    the run. The ledger's ``days`` records each listing; the signed bridge
-    accepts a record only for a day listed in the same run.
+    the run. The ledger's ``days`` records every day a listing proves, and
+    ``range_listing`` the range; the signed bridge accepts a record only for a
+    day listed in the same run.
     """
     owed, held = history.owed, custody_urls(db_path)
 
@@ -469,58 +491,95 @@ def list_unfinished_days(adapter, state_dir, db_path, target, cap, entry, histor
         return [item["date"] for url, item in owed.items()
                 if url not in held and history.due(url, target)]
 
-    first, listed, read, refused = target.isoformat(), Counter(), set(), {}
+    first, listed, listed_late = target.isoformat(), Counter(), Counter()
+    read, finished = set(), set()
+    refused, range_refused, unreadable = {}, [], set()
     room = CARRY_OVER_DAYS
     for past in ledgers(state_dir):
         day = past["target_date"]
         first = min(first, day)
-        listings = past.get("days") or ()
-        if len(listings) <= 1:  # nothing earlier was left to list
-            room = CARRY_OVER_DAYS
-        elif past.get("access_failures") or any(
-                item["listing_status"] in ACCESS_STATUSES for item in listings):
+        listings, ranged = past.get("days") or (), past.get("range_listing") or {}
+        covered = set()
+        if st.is_success(ranged.get("listing_status")):
+            covered, range_refused = set(days(ranged["start"], ranged["end"])), []
+        elif ranged.get("listing_status") in ACCESS_STATUSES:
+            range_refused.append(day)
+        if (len(listings) > 1 or ranged) and (past.get("access_failures") or any(
+                item["listing_status"] in ACCESS_STATUSES for item in listings)):
             room = 1
+        elif {item["date"] for item in listings} <= covered | {day}:  # nothing else was left to list
+            room = CARRY_OVER_DAYS
         # A run without ``days`` answers for its own whole day or for nothing.
         for item in past.get("days") or [{"date": day, "listing_status":
                                           st.OK if past["health"] == "ok" else st.LISTING_FAILURE}]:
-            when = item["date"]
+            when, success = item["date"], st.is_success(item["listing_status"])
             listed[when] += 1
             # An earlier listing says nothing about what was posted afterwards.
-            if st.is_success(item["listing_status"]) and listed_after(past, when):
+            if success and listed_after(past, when):
                 read.add(when)
             elif when != day and item["listing_status"] in ACCESS_STATUSES:
                 refused.setdefault(when, []).append(day)
+            if listed_after(past, when, LATE_DAYS):
+                listed_late[when] += 1
+                if success:
+                    finished.add(when)
+            if when != day:
+                (unreadable.discard if success else unreadable.add)(when)
     earlier = days(first, target.isoformat())[:-1]
     pending = set(wanted())
-    unfinished = sorted((day for day in earlier if (day not in read or day in pending) and
-                         retry_due(len(refused.get(day, ())), max(refused.get(day, [None])), target)),
-                        key=lambda day: (listed[day], day))
     entry["days"] = []
     evidence, seen, rules, own, outcome, proven = [], {}, None, [], None, set()
-    for day in [target.isoformat()] + unfinished[:room]:
-        if sum(when in proven for when in wanted()) >= cap:
-            break
+
+    def walk(start, end, ranged=False):
+        """List ``start`` to ``end`` with one search. False: the run may not go on."""
+        nonlocal outcome, rules
+        last = date.fromisoformat(end)
         try:
-            discovery = adapter.discover(CollectionWindow(date.fromisoformat(day), 0))
-        except Exception as error:  # a page that crashes the parser fails its own day only
+            discovery = adapter.discover(CollectionWindow(last, (last - date.fromisoformat(start)).days))
+        except Exception as error:  # a page that crashes the parser fails its own listing only
             discovery = DiscoveryResult(adapter.slug, st.LISTING_FAILURE,
                                         error_detail=type(error).__name__ + ": " + str(error))
         # discover() starts its evidence and listing again on every call.
-        evidence += adapter.evidence
-        entry["days"].append({"date": day, "listing_status": discovery.status,
-                              "listed": len(discovery.references)})
+        evidence.extend(adapter.evidence)
+        if ranged:
+            entry["range_listing"] = {"start": start, "end": end, "listing_status": discovery.status,
+                                      "listed": len(discovery.references),
+                                      "pages": adapter.listing_report.get("pages_walked")}
+        if discovery.ok or start == end:  # a range that failed says nothing about any one day
+            posted = Counter(ref.hint_published_date for ref in discovery.references)
+            entry["days"] += [{"date": day, "listed": posted[day], "listing_status":
+                               discovery.status if not discovery.ok else
+                               st.OK if posted[day] else st.OK_NO_PUBLICATIONS}
+                              for day in days(start, end)]
         if outcome is None or discovery.status in ACCESS_STATUSES:
             entry.update(robots_status=adapter.robots_status, listing_report=adapter.listing_report)
             outcome = discovery
         if discovery.ok:
-            proven.add(day)
+            proven.update(days(start, end))
             rules = adapter.rules, adapter.delay
             seen.update(adapter.listed)
             owed.update({url: item for url, item in adapter.listed.items() if url not in held})
-            if day == target.isoformat():
-                own = [ref for ref in discovery.references if ref.url not in held]
-        elif outcome is discovery:
+            if end == target.isoformat():
+                own.extend(ref for ref in discovery.references if ref.url not in held)
+        return discovery.ok or outcome is not discovery
+
+    going = walk(target.isoformat(), target.isoformat())
+    span = [day for day in earlier if day > max(unreadable, default="")]
+    span = span[next((n for n, day in enumerate(span) if day not in finished), len(span)):]
+    if going and span and retry_due(len(range_refused), max(range_refused, default=None), target):
+        going = walk(span[0], span[:RANGE_DAYS][-1], ranged=True)
+    tried = {item["date"] for item in entry["days"]}
+    late = (target - timedelta(days=LATE_DAYS)).isoformat()
+    first_look = {day for day in earlier if day not in read or day in pending}
+    alone = sorted((day for day in earlier if day not in tried and
+                    (day in first_look or (day not in finished and day <= late)) and
+                    retry_due(len(refused.get(day, ())), max(refused.get(day, [None])), target)),
+                   key=lambda day: ((0, listed[day], day) if day in first_look else
+                                    (1, listed_late[day], day)))
+    for day in alone[:room]:
+        if not going or sum(when in proven for when in wanted()) >= cap:
             break
+        going = walk(day, day)
     tried = {item["date"] for item in entry["days"]}
     entry["unlisted_days"] = [day for day in earlier if day not in read and day not in tried]
     adapter.evidence, adapter.listed = evidence, seen
@@ -705,6 +764,10 @@ def warnings(entry):
                   if item["url"] not in outstanding]
         lines += ["earlier day could not be listed: %s (%s)" % (day["date"], day["listing_status"])
                   for day in entry.get("days", ())[1:] if not st.is_success(day["listing_status"])]
+        ranged = entry.get("range_listing")
+        if ranged and ranged["start"] != ranged["end"] and not st.is_success(ranged["listing_status"]):
+            lines.append("earlier days could not be listed together: %s to %s (%s)"
+                         % (ranged["start"], ranged["end"], ranged["listing_status"]))
         if outstanding:
             lines.append("%d listed release(s) not in custody: " % len(outstanding) + "; ".join(
                 "%s (%s%s)" % (url, item["reason"],

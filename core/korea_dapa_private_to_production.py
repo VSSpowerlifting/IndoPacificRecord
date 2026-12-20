@@ -21,6 +21,8 @@ from core.korea_dapa_official_metadata_policy import read_policy
 
 SCHEMA = "ipr-korea-dapa-signed-private-source-metadata/1"
 MAX_DAPA_BATCH = 5  # Per collection run; a later run takes anything beyond it.
+MAX_LISTING_PAGES = 10  # The collector's own limit for one listing walk.
+MAX_DAYS_ALONE = 8  # The run's own day and at most seven earlier ones, one by one.
 # The collector refuses a release over these, so that it cannot hold the
 # others of its run back from being signed.
 MAX_TITLE = 3000
@@ -222,6 +224,22 @@ def _outstanding_agrees(outstanding, failures):
         for url, item in outstanding.items())
 
 
+def _day_listed(ledger, listings, day):
+    """Did this run capture a listing for exactly ``day``, or every page of the
+    one range that its ledger says was read and that covers ``day``?"""
+    from core.collection.status import is_success
+    if any(form.get("startDate") == day == form.get("endDate") for form in listings):
+        return True
+    span = ledger.get("range_listing")
+    return ("days" in ledger and type(span) is dict and is_success(span.get("listing_status"))
+            and valid_date(span.get("start")) and valid_date(span.get("end"))
+            and span["start"] <= day <= span["end"] < ledger["target_date"]
+            and type(span.get("pages")) is int and 1 <= span["pages"] <= MAX_LISTING_PAGES
+            and {str(n) for n in range(1, span["pages"] + 1)} <= {
+                form.get("pageIndex") for form in listings
+                if (form.get("startDate"), form.get("endDate")) == (span["start"], span["end"])})
+
+
 def export_from_private_checkout(checkout, run_attempt):
     """Execute ONLY inside the authenticated private repository workflow.
 
@@ -329,24 +347,27 @@ def export_from_private_checkout(checkout, run_attempt):
                 if is_success(item.get("listing_status"))}
         need(ledger["target_date"] in days, "dapa_private_live_collection_not_proven")
     requests = ledger.get("requests")
+    # A range adds one robots file and its pages, however many days it covers.
+    allowed = 5 * (min(len(ledger["days"]), MAX_DAYS_ALONE) if carry_over else 1) + MAX_DAPA_BATCH * 3
+    if carry_over and "range_listing" in ledger:
+        allowed += 1 + MAX_LISTING_PAGES
     need(type(requests) is list
-         and 3 <= len(requests) <= 5 * (len(ledger["days"]) if carry_over else 1) + MAX_DAPA_BATCH * 3
+         and 3 <= len(requests) <= allowed
          and all(type(q) is dict for q in requests),
          "dapa_original_request_chain_incomplete")
     listing_url = "https://www.korea.kr/briefing/pressReleaseList.do"
     robots_url = "https://www.korea.kr/robots.txt"
+    listings = [q["form"] for q in requests
+                if q.get("requested_url") == listing_url
+                and q.get("http_status") == 200
+                and valid_hash(q.get("capture_sha256"))
+                and type(q.get("form")) is dict
+                and q["form"].get("repCode") == "B00008"]
     need(any(q.get("requested_url") == robots_url
                  and q.get("http_status") == 200
                  and valid_hash(q.get("capture_sha256"))
                  for q in requests)
-         and all(any(q.get("requested_url") == listing_url
-                     and q.get("http_status") == 200
-                     and valid_hash(q.get("capture_sha256"))
-                     and type(q.get("form")) is dict
-                     and q["form"].get("repCode") == "B00008"
-                     and q["form"].get("startDate") == day
-                     and q["form"].get("endDate") == day
-                     for q in requests)
+         and all(_day_listed(ledger, listings, day)
                  for day in {ledger["target_date"]} | {row[5] for row in rows}),
          "dapa_original_request_chain_incomplete")
     for q in requests:

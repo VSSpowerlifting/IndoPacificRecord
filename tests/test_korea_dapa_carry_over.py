@@ -14,7 +14,7 @@ import tempfile
 import unittest
 import unittest.mock
 import zipfile
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import requests
@@ -66,18 +66,27 @@ def crashing_document():
     return bytes(data)
 
 
-def listing(day, ids):
+PAGE = 20  # releases on one page of the portal
+
+
+def listing(start, end, posted, number=1, issuer=lambda news_id: "방위사업청"):
+    """posted: [(day, newsId), ...], newest first. ``number`` is the page asked for."""
     rows = "".join(
-        '<a href="/briefing/pressReleaseView.do?newsId=%d&pageIndex=1"><span class="source">'
-        "<span>%s</span><span>방위사업청</span></span><strong>가상 제목 %d</strong></a>"
-        % (news_id, day.replace("-", "."), news_id) for news_id in ids)
-    body = (rows + '<div class="paging"></div>' if ids
+        '<a href="/briefing/pressReleaseView.do?newsId=%d&pageIndex=%d"><span class="source">'
+        "<span>%s</span><span>%s</span></span><strong>가상 제목 %d</strong></a>"
+        % (news_id, number, day.replace("-", "."), issuer(news_id), news_id)
+        for day, news_id in posted[PAGE * (number - 1):PAGE * number])
+    pages = "".join(
+        '<a class="on" href="#pageLink" onclick="return false;">%d</a>' % n if n == number else
+        '<a href="#pageLink" onclick="pageLink(%d); return false;">%d</a>' % (n, n)
+        for n in range(1, (len(posted) - 1) // PAGE + 2))
+    body = (rows + '<div class="paging">' + pages + "</div>" if rows
             else '<div class="list_type"><p class="no_data"></p></div>')
     return ('<html><form id="mainForm" method="post" action="/briefing/pressReleaseList.do">'
-            '<input name="repCode" value="B00008"><input name="pageIndex" value="1">'
+            '<input name="repCode" value="B00008"><input name="pageIndex" value="%d">'
             '<input name="startDate" value="%s"><input name="endDate" value="%s"></form>'
             '<label for="B00008">방위사업청</label><div class="result"><strong>%d</strong></div>'
-            "%s</html>" % (day, day, len(ids), body))
+            "%s</html>" % (number, start, end, len(posted), body))
 
 
 def article(day, news_id, title):
@@ -104,7 +113,12 @@ class Response:
 
 
 class Portal:
-    """days: {"YYYY-MM-DD": [newsId, ...]}; faults: {newsId, day or "robots": name or HTTP status}."""
+    """days: {"YYYY-MM-DD": [newsId, ...]}; faults: {key: name or HTTP status}.
+
+    A key is a newsId, a day, "robots", "range" (any search over several days)
+    or "page 2". A day's fault hits every search that covers the day.
+    ``listed`` holds one day, or "first..last", for every search answered.
+    """
     trust_env = False
 
     def __init__(self, days, faults=None):
@@ -125,12 +139,20 @@ class Portal:
             self.fail("robots")
             return self.answer("robots", url, b"User-agent: *\nAllow: /\n", "text/plain")
         if url == LISTING:
-            assert method == "POST" and data["startDate"] == data["endDate"]
-            day = data["startDate"]
-            self.listed.append(day)
-            self.fail(day)
-            ids = sorted(self.days.get(day, ()), reverse=True)
-            return self.answer(day, url, listing(day, ids).encode(), "text/html")
+            assert method == "POST"
+            start, end, number = data["startDate"], data["endDate"], int(data["pageIndex"])
+            assert start <= end
+            if number == 1:
+                self.listed.append(start if start == end else start + ".." + end)
+            keys = ["page %d" % number] + ["range"] * (start != end) + [
+                key for key in self.faults if type(key) is str and start <= key <= end]
+            key = next((key for key in keys if key in self.faults), None)
+            self.fail(key)
+            posted = [(day, news_id) for day in sorted(self.days, reverse=True) if start <= day <= end
+                      for news_id in sorted(self.days[day], reverse=True)]
+            bad = self.days.get(key, ()) if self.faults.get(key) == "malformed" else ()
+            return self.answer(key, url, listing(start, end, posted, number, lambda news_id: (
+                "다른 기관" if news_id in bad else "방위사업청")).encode(), "text/html")
         news_id = int("".join(c for c in url.split("&")[0] if c.isdigit()))
         day = next((d for d, ids in self.days.items() if news_id in ids), self.delisted.get(news_id))
         if "download.do" in url:
@@ -210,7 +232,7 @@ class CarryOver(unittest.TestCase):
         self.assertEqual(len(self.stored()), 8)
         third = self.collect("2026-12-17", portal)
         self.assertEqual((third["result"], portal.listed, portal.fetched),
-                         (st.OK_NO_PUBLICATIONS, ["2026-12-17"], []))
+                         (st.OK_NO_PUBLICATIONS, ["2026-12-17", "2026-12-15..2026-12-16"], []))
 
     def test_days_failed_whole_by_the_old_rule_are_collected(self):
         """The exact 15 December and 29 October shapes, written by the old rule."""
@@ -226,7 +248,7 @@ class CarryOver(unittest.TestCase):
             self.collect(day, portal, carry_over=False)
         portal.faults.clear()
         first = self.collect("2026-12-16", portal)
-        self.assertEqual(portal.listed, ["2026-12-16", "2026-10-29", "2026-12-15"])
+        self.assertEqual(portal.listed, ["2026-12-16", "2026-10-29..2026-12-15"])
         self.assertEqual(first["inserted"], 5)
         self.collect("2026-12-17", portal)
         self.assertEqual(sorted(self.stored()), sorted(
@@ -330,7 +352,7 @@ class CarryOver(unittest.TestCase):
         self.assertEqual(len(self.stored()), 3)
         again = self.collect("2026-12-01", portal)
         self.assertEqual((again["inserted"], portal.listed, portal.fetched),
-                         (0, ["2026-12-01"], []))
+                         (0, ["2026-12-01", "2026-11-28..2026-11-30"], []))
 
     def test_a_day_whose_listing_failed_stays_unfinished(self):
         portal = Portal({"2026-11-28": [156791001], "2026-11-29": [156791002]},
@@ -439,27 +461,33 @@ class CarryOver(unittest.TestCase):
                 refused.append(day)
             elif day > "2026-11-05":
                 self.assertEqual(entry["unlisted_days"], ["2026-11-01"])
-        # Its own day, three more, then once a week. The run after a refusal lists
-        # one earlier day only, and the day it left unread comes first.
-        self.assertEqual(refused, ["2026-11-%02d" % d for d in (1, 2, 4, 6, 13, 20)])
-        self.assertEqual(len(self.stored()), 24)  # every other day's release
+        # Its own day, three more, then once a week. Asked for alone, it does not
+        # stop the range, which starts after it.
+        self.assertEqual(refused, ["2026-11-%02d" % d for d in (1, 2, 3, 4, 11, 18, 25)])
+        self.assertEqual(portal.listed, ["2026-11-25", "2026-11-02..2026-11-24", "2026-11-01"])
+        self.assertEqual(len(self.stored()), 23)  # every other day's, but this refused run's own
         portal.faults.clear()
         for day in ["2026-11-%d" % d for d in range(26, 31)] + ["2026-12-01", "2026-12-02"]:
             entry = self.collect(day, portal)
         self.assertEqual((len(self.stored()), entry["unlisted_days"]), (25, []))
 
     def test_a_portal_that_allows_few_requests_does_not_stall_collection(self):
-        """Three missed days need more requests than this portal allows a run."""
+        """Three missed days, listed one by one, need more requests than this portal allows a run."""
         days = {"2026-11-%02d" % d: [156789000 + d] for d in range(1, 31)}
-        portal, health = Portal(days), []
-        for day in days:
-            if day in ("2026-11-02", "2026-11-03", "2026-11-04"):
-                continue
-            portal.allowance = 8
-            health.append(self.collect(day, portal)["health"])
         # One refused catch-up, then a day at a time until nothing is missing.
-        self.assertEqual((health.count("fail"), health[-1]), (1, "ok"))
-        self.assertEqual(len(self.stored()), 30)
+        # A range that answers asks for so little that nothing is refused; one that
+        # never answers costs every run a robots request more.
+        for faults, allowance, failed in (({"range": "timeout"}, 9, 1), ({}, 8, 0)):
+            with self.subTest(faults=faults):
+                self.setUp()
+                portal, health = Portal(days, faults), []
+                for day in days:
+                    if day in ("2026-11-02", "2026-11-03", "2026-11-04"):
+                        continue
+                    portal.allowance = allowance
+                    health.append(self.collect(day, portal)["health"])
+                self.assertEqual((health.count("fail"), health[-1]), (failed, "ok"))
+                self.assertEqual(len(self.stored()), 30)
 
     def test_a_ledger_without_a_usable_time_does_not_finish_its_day(self):
         for started in ("garbage", "", None, "2026-11-28T22:40:00"):
@@ -480,18 +508,22 @@ class CarryOver(unittest.TestCase):
         for started, stored in (("T14:59:59+00:00", 3), ("T15:00:00+00:00", 1)):
             with self.subTest(started=started):
                 self.setUp()
-                portal = Portal({"2026-11-28": [156791001]})
+                # Without a range, only a day nobody has listed since it ended is listed again.
+                portal = Portal({"2026-11-28": [156791001]}, {"range": "timeout"})
+                self.collect("2026-11-27", portal)
                 self.collect("2026-11-28", portal, started=started, **manual)
                 portal.days["2026-11-28"] = [156791001, 156791002, 156791003]
                 self.collect("2026-11-29", portal)  # the 28th's own scheduled run was missed
                 self.assertEqual(len(self.stored()), stored)
 
     def test_days_still_waiting_to_be_listed_are_named(self):
-        portal = Portal({})
+        portal = Portal({}, {"range": "timeout"})
         self.collect("2026-11-01", portal)
         entry = self.collect("2026-11-20", portal)
         self.assertEqual(entry["unlisted_days"], ["2026-11-%02d" % d for d in range(9, 20)])
         self.assertEqual(runner.warnings(entry), [
+            "::warning::korea_dapa: earlier days could not be listed together: "
+            "2026-11-01 to 2026-11-19 (timeout)",
             "::warning::korea_dapa: 11 earlier day(s) not listed yet, first 2026-11-09, "
             "last 2026-11-19; later runs list them"])
 
@@ -510,12 +542,12 @@ class CarryOver(unittest.TestCase):
         self.collect("2026-11-28", portal)
         portal.faults.clear()
         entry = self.collect("2026-11-29", portal)
-        # Robots and listing for both days, then page and document for both releases.
+        # Robots and listing for its own day and for the range, then page and document for both releases.
         self.assertEqual([q["requested_url"].split("/")[-1].split("?")[0] for q in entry["requests"]],
                          ["robots.txt", "pressReleaseList.do"] * 2
                          + ["pressReleaseView.do", "download.do"] * 2)
         self.assertEqual([q["form"]["startDate"] for q in entry["requests"] if q["form"]],
-                         ["2026-11-29", "2026-11-28"])
+                         ["2026-11-29", "2026-11-27"])
         for request in entry["requests"]:
             self.assertTrue((self.state / "captures" / (request["capture_sha256"] + ".bin")).exists())
 
@@ -545,13 +577,270 @@ class CarryOver(unittest.TestCase):
         portal.faults.clear()
         self.assertEqual(self.collect("2026-11-30", portal)["inserted"], 1)
 
-    def test_one_run_lists_at_most_seven_owed_days(self):
-        portal = Portal({})
+    def test_one_run_lists_at_most_seven_owed_days_one_by_one(self):
+        portal = Portal({}, {"range": 503})
         self.collect("2026-11-01", portal)
         self.collect("2026-11-20", portal)
-        self.assertEqual(portal.listed, ["2026-11-20"] + ["2026-11-%02d" % d for d in range(2, 9)])
+        self.assertEqual(portal.listed, ["2026-11-20", "2026-11-01..2026-11-19"]
+                         + ["2026-11-%02d" % d for d in range(2, 9)])
         self.collect("2026-11-21", portal)
-        self.assertEqual(portal.listed, ["2026-11-21"] + ["2026-11-%02d" % d for d in range(9, 16)])
+        self.assertEqual(portal.listed, ["2026-11-21", "2026-11-01..2026-11-20"]
+                         + ["2026-11-%02d" % d for d in range(9, 16)])
+
+    def daily(self, portal, first, last, each=None):
+        """One run a day, first to last. Returns {day: (entry, searches, releases asked for)}."""
+        runs = {}
+        for day in runner.days(first, last):
+            if each:
+                each(day)
+            entry = self.collect(day, portal)
+            runs[day] = entry, portal.listed, portal.fetched
+        return runs
+
+    def test_a_release_listed_up_to_thirty_days_late_is_taken_by_the_next_run(self):
+        for lag, stored in ((1, True), (12, True), (29, True), (30, True), (31, False)):
+            with self.subTest(lag=lag):
+                self.setUp()
+                portal = Portal({"2026-11-05": [156788001]})
+                self.daily(portal, "2026-11-04", (date(2026, 11, 4) + timedelta(lag)).isoformat())
+                portal.days["2026-11-05"] = [156788001, 156788002]
+                found = (date(2026, 11, 5) + timedelta(lag)).isoformat()
+                entry = self.collect(found, portal)
+                self.assertEqual((entry["inserted"], 156788002 in self.stored()), (int(stored), stored))
+
+    def test_quiet_days_cost_one_search_more(self):
+        runs = self.daily(Portal({}), "2026-10-17", "2026-12-05")
+        for day, (entry, searches, fetched) in runs.items():
+            before = (date.fromisoformat(day) - timedelta(1)).isoformat()
+            start = max("2026-10-17", (date.fromisoformat(day) - timedelta(30)).isoformat())
+            expected = [day] + [start if start == before else start + ".." + before] * (day > "2026-10-17")
+            self.assertEqual((searches, fetched, len(entry["requests"])), (expected, [], 2 * len(expected)))
+            self.assertEqual((entry["result"], entry["health"], entry["unlisted_days"],
+                              entry["outstanding_releases"], runner.warnings(entry)),
+                             (st.OK_NO_PUBLICATIONS, "ok", [], {}, []))
+
+    LATE = {"2026-10-20": 156785913, "2026-11-09": 156788399, "2026-11-12": 156788855,
+            "2026-12-01": 156791726, "2026-12-07": 156792587}
+
+    def preserved(self, portal):
+        """The private ledgers of 17 October to 19 December 2026, as they stood
+        when the five late releases were found. Titles are invented."""
+        for day in runner.days("2026-10-17", "2026-12-18"):
+            if day not in ("2026-10-22", "2026-11-29"):  # no run left a ledger
+                after = (date.fromisoformat(day) + timedelta(1)).isoformat()
+                self.collect(day, portal, carry_over=False)
+                path, = (self.state / "ledger").glob("*-" + self.run_id + ".json")
+                entry = json.loads(path.read_text(encoding="utf-8"))
+                path.write_text(json.dumps(dict(entry, started_utc=after + "T01:20:22.106660+00:00")),
+                                encoding="utf-8")
+        portal.days["2026-12-15"] = [156793829, 156793830, 156793831]  # the other four were stored
+        owed = {156787009: ("2026-10-29", 1), 156789687: ("2026-11-18", 1), 156793829: ("2026-12-15", 0),
+                156793830: ("2026-12-15", 0), 156793831: ("2026-12-15", 0)}
+        entry = dict(entry, started_utc="2026-12-20T01:00:15.417892+00:00", target_date="2026-12-19",
+                     window_start="2026-12-19", run_id="50562275683-1", failures=[], unlisted_days=[],
+                     days=[{"date": day, "listing_status": status, "listed": count} for day, status, count in (
+                         ("2026-12-19", st.OK_NO_PUBLICATIONS, 0), ("2026-10-22", st.OK_NO_PUBLICATIONS, 0),
+                         ("2026-11-29", st.OK_NO_PUBLICATIONS, 0), ("2026-10-29", st.OK, 2),
+                         ("2026-11-18", st.OK, 1), ("2026-12-15", st.OK, 7))],
+                     outstanding_releases={release_url(news): {
+                         "date": day, "title": "가상 제목 %d" % news, "listed": True, "failures": failures,
+                         "reason": "not_requested"} for news, (day, failures) in owed.items()})
+        # Ledgers are read in file order, and these carry the stamps of the real clock.
+        path.with_name(path.name.replace(self.run_id, entry["run_id"])).write_text(
+            json.dumps(entry), encoding="utf-8")
+
+    def test_the_five_real_late_releases_are_named_taken_and_signed_by_the_next_run(self):
+        portal = Portal({"2026-10-20": [156785900], "2026-10-29": [156787009],
+                         "2026-11-18": [156789687], "2026-12-01": [156791700],
+                         "2026-12-15": list(range(156793825, 156793832))},
+                        {156787009: "disagrees", 156789687: "oversized"})
+        self.preserved(portal)
+        self.assertEqual(sorted(self.stored()), [156785900, 156791700])
+        for day, news_id in self.LATE.items():
+            portal.days[day] = portal.days.get(day, []) + [news_id]
+        del portal.faults[156787009]  # the title rule was repaired after that run
+        entry = self.collect("2026-12-20", portal)
+        self.assertEqual(portal.listed, ["2026-12-20", "2026-10-17..2026-12-19"])
+        self.assertEqual((entry["health"], entry["inserted"], portal.fetched),
+                         ("ok", 5, sorted(self.LATE.values())))
+        self.assertEqual(self.left(entry), dict.fromkeys(
+            (156787009, 156789687, 156793829, 156793830, 156793831), "not_requested"))
+        self.commit_attempt(entry)
+        packet = bridge.export_from_private_checkout(self.root, self.run_id)
+        self.assertEqual({r["publisher_posted_date"]: int(r["source_identity"].rsplit(":", 1)[1])
+                          for r in packet["records"]}, self.LATE)
+        entry = self.collect("2026-12-21", portal)
+        self.assertEqual(portal.fetched, [156793829, 156793830, 156793831, 156787009, 156789687])
+        self.assertEqual(self.left(entry), {156789687: st.OVERSIZED_RESPONSE})
+
+    def test_more_than_five_late_releases_are_taken_oldest_first_over_two_runs(self):
+        portal = Portal({})
+        self.daily(portal, "2026-11-01", "2026-11-15")
+        portal.days = {"2026-11-%02d" % d: [156788000 + d] for d in range(3, 10)}
+        first = self.collect("2026-11-16", portal)
+        self.assertEqual(portal.fetched, [156788000 + d for d in range(3, 8)])
+        self.assertEqual(self.left(first), {156788008: "not_requested", 156788009: "not_requested"})
+        second = self.collect("2026-11-17", portal)
+        self.assertEqual((portal.fetched, self.left(second)), ([156788008, 156788009], {}))
+
+    def test_a_refused_range_is_asked_for_daily_then_weekly_and_costs_no_release(self):
+        portal = Portal({day: [156788000 + n] for n, day in
+                         enumerate(runner.days("2026-11-01", "2026-12-12"))}, {"range": 403})
+
+        def change(day):
+            if day == "2026-11-10":
+                portal.days["2026-11-02"] = [156788001, 156788500]  # eight days late
+            if day == "2026-12-05":
+                portal.faults.clear()
+        runs = self.daily(portal, "2026-11-01", "2026-12-12", change)
+        red = [day for day, (entry, _, _) in runs.items() if entry["health"] == "fail"]
+        self.assertEqual(red, ["2026-11-%02d" % d for d in (3, 4, 5, 12, 19, 26)] + ["2026-12-03"])
+        for day in red:
+            entry, searches, fetched = runs[day]
+            self.assertEqual((entry["result"], entry["access_failures"], len(searches), fetched),
+                             (st.AUTH_FAILURE, 1, 2, []))
+            self.assertEqual([item["date"] for item in entry["days"]], [day])
+        for day in ("2026-11-06", "2026-11-07", "2026-11-13"):  # one earlier day, no range
+            self.assertEqual((len(runs[day][1]), ".." in "".join(runs[day][1])), (2, False))
+        # Without a range the late release is found by its day's own last listing.
+        self.assertEqual(self.stored()[156788500][:11], "%d" % (40000000000 + 32))
+        self.assertEqual(runs["2026-12-02"][1], ["2026-12-02", "2026-11-02"])
+        # The weekly try succeeds, and the range is back for good.
+        self.assertEqual([day for day, (_, searches, _) in runs.items()
+                          if day > "2026-12-03" and ".." in "".join(searches)],
+                         ["2026-12-10", "2026-12-11", "2026-12-12"])
+        self.assertEqual(len(self.stored()), 43)
+
+    def test_a_day_listed_often_before_still_gets_its_last_listing_while_ranges_are_refused(self):
+        portal = Portal({"2026-11-05": [156788001]}, {"range": 403, 156788001: "timeout"})
+        runs = self.daily(portal, "2026-11-01", "2026-11-19")
+        self.assertGreater(sum("2026-11-05" in searches for _, searches, _ in runs.values()), 3)
+        del portal.faults[156788001]
+        self.daily(portal, "2026-11-20", "2026-11-28")
+        portal.days["2026-11-05"].append(156788501)  # 23 days late
+        runs = self.daily(portal, "2026-11-29", "2027-01-10")
+        self.assertIn(156788501, self.stored())
+        # One day a run, oldest first: none is passed over for a newer one.
+        alone = [day for _, searches, _ in runs.values() for day in searches[1:] if ".." not in day]
+        self.assertEqual(alone, runner.days("2026-11-01", alone[-1]))
+
+    def test_a_malformed_row_costs_only_its_own_day(self):
+        portal = Portal({"2026-11-%02d" % d: [156788000 + d] for d in range(5, 15)})
+        self.daily(portal, "2026-11-05", "2026-11-09")
+        portal.faults["2026-11-10"] = "malformed"
+        self.assertEqual(self.collect("2026-11-10", portal)["result"], st.LISTING_FAILURE)
+        entry = self.collect("2026-11-11", portal)
+        self.assertEqual(portal.listed, ["2026-11-11", "2026-11-05..2026-11-10", "2026-11-10"])
+        self.assertEqual((entry["health"], portal.fetched), ("ok", [156788011]))
+        self.assertIn("::warning::korea_dapa: earlier days could not be listed together: "
+                      "2026-11-05 to 2026-11-10 (listing_failure)", runner.warnings(entry))
+        # The next range starts after the day that cannot be read on its own.
+        portal.days["2026-11-11"] = [156788011, 156788111]
+        self.collect("2026-11-12", portal)
+        self.assertEqual((portal.listed, portal.fetched), (
+            ["2026-11-12", "2026-11-11", "2026-11-10"], [156788111, 156788012]))
+        portal.faults.clear()
+        self.collect("2026-11-13", portal)
+        self.assertEqual(portal.fetched, [156788010, 156788013])
+        self.collect("2026-11-14", portal)
+        self.assertEqual(portal.listed, ["2026-11-14", "2026-11-05..2026-11-13"])
+        self.assertEqual(len(self.stored()), 11)
+
+    def test_a_row_that_turns_malformed_later_delays_late_releases_but_loses_none(self):
+        portal = Portal({day: [156788000 + n] for n, day in
+                         enumerate(runner.days("2026-11-05", "2026-12-08"))})
+
+        def change(day):
+            if day == "2026-11-09":
+                portal.faults["2026-11-06"] = "malformed"
+                portal.days["2026-11-05"] = [156788000, 156788500]
+        runs = self.daily(portal, "2026-11-05", "2026-12-08", change)
+        self.assertEqual({entry["health"] for entry, _, _ in runs.values()}, {"ok"})
+        self.assertIn(156788500, runs["2026-12-05"][2])
+        self.assertEqual(len(self.stored()), 35)
+        self.assertEqual(runs["2026-12-07"][1], ["2026-12-07", "2026-11-07..2026-12-06", "2026-11-06"])
+
+    def test_a_range_of_two_pages_counts_only_when_both_were_read(self):
+        portal = Portal({"2026-11-%02d" % d: [156788000 + d] for d in range(1, 29)})
+        self.daily(portal, "2026-11-01", "2026-11-25")
+        portal.days["2026-11-02"] = [156788002, 156788102]  # on the second page
+        entry = self.collect("2026-11-26", portal)
+        self.assertEqual([q["form"]["pageIndex"] for q in entry["requests"] if q["form"]], ["1", "1", "2"])
+        self.assertEqual(entry["range_listing"], {"start": "2026-11-01", "end": "2026-11-25",
+                                                  "listing_status": "ok", "listed": 26, "pages": 2})
+        self.assertEqual(portal.fetched, [156788102, 156788026])
+        portal.days["2026-11-03"] = [156788003, 156788103]
+        portal.faults["page 2"] = 503
+        entry = self.collect("2026-11-27", portal)
+        self.assertEqual((entry["health"], entry["range_listing"]["listing_status"], portal.fetched),
+                         ("ok", st.FETCH_FAILURE, [156788027]))
+        self.assertEqual([item["date"] for item in entry["days"]], ["2026-11-27"])  # it proves no earlier day
+        portal.faults.clear()
+        self.collect("2026-11-28", portal)
+        self.assertEqual(portal.fetched, [156788103, 156788028])
+
+    def test_a_range_over_the_page_limit_proves_no_day(self):
+        gap = runner.days("2026-11-02", "2026-11-26")
+        posted = {day: [156788000 + 10 * n + k for k in range(9)] for n, day in enumerate(gap)}  # 225
+        portal = Portal({})
+        self.collect("2026-11-01", portal)
+        portal.days = posted
+        entry = self.collect("2026-11-27", portal)
+        pages = [q["form"]["pageIndex"] for q in entry["requests"]
+                 if q["form"] and q["form"]["startDate"] != q["form"]["endDate"]]
+        self.assertEqual(pages, [str(n) for n in range(1, 11)])
+        self.assertEqual(entry["range_listing"]["listing_status"], st.LISTING_FAILURE)
+        # Only the days then listed alone are proven; the rest still wait.
+        self.assertEqual([item["date"] for item in entry["days"]], ["2026-11-27", "2026-11-02"])
+        self.assertEqual((entry["inserted"], entry["unlisted_days"]), (5, gap[1:]))
+
+    def test_a_run_cut_off_while_fetching_is_made_good_by_the_next(self):
+        portal = Portal({"2026-11-05": [156788001]})
+        self.daily(portal, "2026-11-05", "2026-11-07")
+        portal.days = {"2026-11-05": [156788001, 156788002], "2026-11-06": [156788003]}
+        ordinary = portal.request
+
+        def cut_off(method, url, **kw):
+            if url == release_url(156788003):
+                raise KeyboardInterrupt()
+            return ordinary(method, url, **kw)
+        portal.request = cut_off
+        with self.assertRaises(KeyboardInterrupt):
+            self.collect("2026-11-08", portal)
+        self.assertEqual((list(self.stored()), len(list((self.state / "ledger").iterdir()))), ([156788001], 3))
+        portal.request = ordinary
+        entry = self.collect("2026-11-09", portal)
+        self.assertEqual((entry["inserted"], entry["duplicates"], sorted(self.stored())),
+                         (2, 0, [156788001, 156788002, 156788003]))
+
+    def test_a_release_whose_date_moves_is_stored_once_under_the_date_it_was_read_with(self):
+        for fault in (None, "timeout"):  # stored before it moved; only named before it moved
+            with self.subTest(fault=fault):
+                self.setUp()
+                portal = Portal({"2026-11-05": [156788001]}, {156788001: fault})
+                self.daily(portal, "2026-11-05", "2026-11-07")
+                portal.days, portal.faults = {"2026-11-07": [156788001]}, {}
+                entry = self.collect("2026-11-08", portal)
+                self.assertEqual((entry["health"], entry["outstanding_releases"], portal.fetched),
+                                 ("ok", {}, [156788001] if fault else []))
+                conn = sqlite3.connect(self.state / "shadow.db")
+                self.addCleanup(conn.close)
+                self.assertEqual(conn.execute("SELECT published_date FROM shadow_records").fetchall(),
+                                 [("2026-11-07" if fault else "2026-11-05",)])
+
+    def test_a_long_gap_is_taken_in_bounded_ranges_with_a_small_ledger(self):
+        portal = Portal({})
+        self.collect("2026-10-17", portal)
+        gap = runner.days("2026-10-18", "2027-01-24")
+        portal.days = {day: [156788000 + n] for n, day in enumerate(gap) if n % 5}
+        entry = self.collect("2027-01-25", portal)
+        self.assertEqual(portal.listed, ["2027-01-25", "2026-10-17..2027-01-16"])
+        self.assertEqual((len(entry["days"]), entry["range_listing"]["pages"], entry["inserted"]), (93, 4, 5))
+        self.assertEqual(entry["unlisted_days"], gap[-8:])
+        written = json.dumps(entry, indent=2, ensure_ascii=False).encode()
+        self.assertLess(len(written), 64000)  # the bridge reads at most 128,000
+        self.collect("2027-01-26", portal)
+        self.assertEqual(portal.listed[:2], ["2027-01-26", "2026-12-27..2027-01-25"])
 
     def test_carry_over_needs_the_scheduled_authorization(self):
         for kw in ({"target_source": SOURCE_EXPLICIT, "dapa_recurring_access_authorized": False,
@@ -609,6 +898,33 @@ class CarryOver(unittest.TestCase):
         self.commit_attempt(manual)
         with self.assertRaises(bridge.DAPABridgeHold):
             bridge.export_from_private_checkout(self.root, self.run_id)
+
+    def test_a_batch_from_a_two_page_range_a_day_alone_and_its_own_day_is_signed(self):
+        portal = Portal({"2026-11-%02d" % d: [156788000 + 10 * d, 156788001 + 10 * d]
+                         for d in range(8, 27)}, {"2026-11-10": "malformed"})
+        self.daily(portal, "2026-11-08", "2026-11-25")
+        portal.faults.clear()
+        portal.days["2026-11-12"].append(156788129)
+        entry = self.collect("2026-11-26", portal)
+        self.assertEqual(portal.listed, ["2026-11-26", "2026-11-11..2026-11-25", "2026-11-10"])
+        self.assertEqual((entry["inserted"], entry["range_listing"]["pages"]), (5, 2))
+        self.commit_attempt(entry)
+        packet = bridge.export_from_private_checkout(self.root, self.run_id)
+        self.assertEqual([r["publisher_posted_date"] for r in packet["records"]],
+                         ["2026-11-10"] * 2 + ["2026-11-12"] + ["2026-11-26"] * 2)
+        span = entry["range_listing"]
+        for change in ({"range_listing": None}, {"range_listing": dict(span, listing_status=st.TIMEOUT)},
+                       {"range_listing": dict(span, pages=3)}, {"range_listing": dict(span, pages=None)},
+                       {"range_listing": dict(span, start="2026-11-13")},
+                       {"range_listing": dict(span, start="2026-11-12")},  # no such search was made
+                       {"range_listing": dict(span, end="2026-11-26")},
+                       {"requests": [q for q in entry["requests"]
+                                     if (q["form"] or {}).get("pageIndex") != "2"]},
+                       {"requests": entry["requests"] * 4},
+                       {"days": [d for d in entry["days"] if d["date"] != "2026-11-12"]}):
+            with self.subTest(change=str(change)[:90]), self.assertRaises(bridge.DAPABridgeHold):
+                self.commit_attempt(dict(entry, **change))
+                bridge.export_from_private_checkout(self.root, self.run_id)
 
     def test_a_stored_release_missing_from_public_main_is_signed_again(self):
         head = subprocess.run(["git", "-C", str(cli.ROOT), "rev-parse", "HEAD"], check=True,
