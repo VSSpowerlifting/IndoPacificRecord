@@ -1,9 +1,11 @@
 """No-network Phase-0 source-specific Github Action/ledger attestation contracts."""
 import base64
 import copy
+import http.client
 import io
 import json
 import unittest
+import urllib.error
 from contextlib import redirect_stderr
 from datetime import datetime, timezone
 from unittest.mock import patch
@@ -236,6 +238,63 @@ class LiveRunAttestationTests(unittest.TestCase):
                 main(["--as-of", "2026-10-10"])
         self.assertEqual(ex.exception.code, 2)
         getter.assert_not_called()
+
+
+class GithubReadRetries(unittest.TestCase):
+    """One failed read stopped a Vietnam run on 6, 11, 14 and 19 December 2026."""
+    PATH = PREFIX + "/actions/runs/1"
+
+    def read(self, *answers):
+        """(result or hold text, waits, requests made, what was printed)."""
+        answers, asked, waits, err = list(answers), [], [], io.StringIO()
+
+        class Response(io.BytesIO):
+            status = 200
+
+            def geturl(self):
+                return "https://api.github.com" + GithubReadRetries.PATH
+
+        class Opener:
+            def open(self, request, timeout):
+                asked.append(request)
+                answer = answers.pop(0)
+                if isinstance(answer, Exception):
+                    raise answer
+                return Response(answer)
+
+        with patch("urllib.request.build_opener", lambda *_: Opener()), \
+                patch("time.sleep", waits.append), redirect_stderr(err):
+            try:
+                result = GithubRead("secret-token").get(self.PATH)
+            except AttestationHold as hold:
+                result = str(hold)
+        self.assertNotIn("secret-token", err.getvalue())
+        return result, waits, len(asked), err.getvalue()
+
+    @staticmethod
+    def http(code, **headers):
+        return urllib.error.HTTPError("https://api.github.com/", code, "x",
+                                      {k.replace("_", "-"): v for k, v in headers.items()}, None)
+
+    def test_an_unanswered_read_is_repeated_within_its_bound(self):
+        for fault in (self.http(502), self.http(429), self.http(403, retry_after="9"),
+                      self.http(403, x_ratelimit_remaining="0"), TimeoutError(),
+                      urllib.error.URLError("reset"), http.client.IncompleteRead(b"")):
+            with self.subTest(fault=repr(fault)):
+                self.assertEqual(self.read(fault, b'{"id": 1}')[:3], ({"id": 1}, [5], 2))
+        result, waits, asked, printed = self.read(*[self.http(503)] * 9)
+        # The private monitor recognises this exact text.
+        self.assertEqual((result, waits, asked),
+                         ("GitHub API unavailable, denied or malformed", [5, 20, 60], 4))
+        self.assertEqual(printed, "GitHub API read failed: HTTP 503\n" * 4)
+
+    def test_a_denial_or_a_malformed_answer_is_not_repeated(self):
+        for answer in (self.http(403, x_ratelimit_remaining="40"), self.http(401),
+                       self.http(404), self.http(302), b"not json", b"\xff",
+                       b" " * 250001):
+            with self.subTest(answer=repr(answer)[:40]):
+                self.assertEqual(self.read(answer, b"{}")[:3],
+                                 ("GitHub API unavailable, denied or malformed", [], 1))
 
 
 if __name__ == "__main__":

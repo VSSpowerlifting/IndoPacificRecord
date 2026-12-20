@@ -167,8 +167,9 @@ and one dead section looked healthy for ever. Its runs now count too:
   `UNHEALTHY[partial_listing]`, and the page address is given.
 
 One run that reads the page settles that day. Skipped runs count for nothing. An
-unread article page never turns the gate red, and neither does a quiet source
-whose listing was read. The weekend report uses the same findings, and the
+unread article page does not turn the gate red while anything else the source
+lists, new or stored, can still be read. A quiet source whose listing was read
+stays healthy. The weekend report uses the same findings, and the
 Daily's "Source health alert" job names the unhealthy sources.
 
 ## What is still missing

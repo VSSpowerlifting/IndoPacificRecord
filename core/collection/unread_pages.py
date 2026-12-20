@@ -19,7 +19,9 @@ CATCHUP_MAX_LOOKBACK_DAYS = 7
 
 ARTICLES = "listed page(s) could not be read: "
 LISTINGS = "listing page(s) could not be read: "
-#: Older items may be missing for good. Neither note makes a page owed.
+#: Items may be missing for good. None of these notes makes a page owed.
+LOST = ("page(s) listed earlier were never read and were not requested by this "
+        "run: ")
 SHORT = "listing page(s) no longer reached back to the start of the window: "
 CLOSED = ("listing page(s) were unread for longer than the catch-up reaches, so "
           "older items listed meanwhile were not requested: ")

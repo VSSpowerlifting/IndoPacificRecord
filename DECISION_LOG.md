@@ -112,21 +112,26 @@ so it stayed healthy, and the alert did not say which source was at fault.
   of that section's outage, so the next run asks for it again. This holds for
   every source with a catch-up.
 - One dead article page does not fail a run. If such a widened window leaves
-  nothing else to read, the run reads up to three stored articles: if one loads,
-  the source works and the dead page is named. If two or more articles of the
+  nothing else to read, the run reads up to three stored articles: if one gives
+  text, the source works and the dead page is named. If two or more articles of the
   ordinary dates were requested and none could be read, the run failed.
 - A section page with no dated item counts as unread. If at least one section
   was read, a run with nothing to collect is not a failure.
 - The stored result names a listing that ends inside a widened window, and one
   that was unread for longer than the bound. PLA Daily only logs the first case.
+  While an article is also owed, the first case names only a listing that some
+  run marked unread, so after an outage of the whole site it can go unnamed.
 - A source whose every run failed, or that left the same listing page unread, on
   three daily runs in a row is `UNHEALTHY` in the gate and the weekend report.
-  The alert prints the source names. Coverage says "Partly read".
+  The alert prints the source names. Coverage says "Partly read", also when one
+  listed article could not be read.
 
 **Limits.** After 30 days a dead section no longer widens the window. It stays
 reported. If it returns later, the ordinary run takes the last seven dates and
 `pipeline.py --source mod_china --lookback-days 30` can collect the rest that is
-still listed. Items that have left a section page are lost. A recovery through
+still listed. Items that have left a section page are lost. So is an item posted
+under a date before an outage that was no longer than the ordinary dates, because
+only a widened window has the margin for late posting. A recovery through
 the Daily's dispatch form is still offered for PLA Daily only.
 
 **Unchanged.** Page caps, the analysis cap, source-use holds, withheld items,
@@ -137,6 +142,15 @@ catch-up items dated on or before it.
 `PRODUCTION_CATCHUP_MAX_DAYS` from `XinhuaMilScraper`, and set the latter's
 `MAX_LOOKBACK_DAYS` to 7. Set `UNREAD_RUNS` high to silence the new gate rule. No
 data migration. Pinned by `tests/test_mod_china_outage_recovery.py`.
+
+## 2026-12-20 — Engineering: an unanswered GitHub read does not stop a Vietnam run
+
+- One failed GitHub API read stopped a Vietnam run on 6, 11, 14 and 19 December.
+  `GithubRead.get` now repeats a read that got no answer, a 5xx or a rate limit
+  after 5, 20 and 60 seconds, and prints why each attempt failed.
+- A denial, a missing object, a redirect, or an oversized or malformed answer
+  still holds at once. What must be proven before collection is unchanged.
+- Pinned by `tests/test_vietnam_run_state_attestation.py`.
 
 ## 2026-12-19 — Engineering: pages separate withheld, missing and unlisted
 

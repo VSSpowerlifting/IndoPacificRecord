@@ -582,14 +582,14 @@ def _governed_reading(status, detail, label, note, new) -> tuple:
 
 #: A directly collected source that was read, but not all of it.
 PARTLY_READ = ("Partly read",
-               "The source was reached, but part of its listing could not be read "
-               "by this run or for a time before it, so some items may be missing "
-               "here. The note beside the result says which.")
+               "The source was reached, but part of its listing, or an item on it, "
+               "could not be read by this run or for a time before it, so some items "
+               "may be missing here. The note beside the result says which.")
 
 
 def _partly_read_note(detail) -> str:
-    """The reader's note when a stored success left part of a listing unread,
-    or "". Page addresses stay out of it."""
+    """The reader's note when a stored success left part of a listing, or an
+    item on it, unread, or "". Page addresses stay out of it."""
     notes = []
     unread = len(unread_pages.named(detail, unread_pages.LISTINGS))
     if unread:
@@ -600,6 +600,14 @@ def _partly_read_note(detail) -> str:
     if unread_pages.SHORT in detail or unread_pages.CLOSED in detail:
         notes.append("Part of its listing had gone unread for a time, and older items "
                      "from then may be missing here.")
+    items = sum(len(unread_pages.named(detail, label))
+                for label in (unread_pages.ARTICLES, unread_pages.LOST))
+    if items:
+        notes.append(_counted(
+            items, "One item this source listed could not be read, so it may be "
+            "missing here.",
+            "{} items this source listed could not be read, so they may be missing "
+            "here."))
     return " ".join(notes)
 
 
@@ -610,7 +618,7 @@ def run_reading(status, error_detail, governed, new=0) -> dict:
     is never said to have added nothing. `held` is how many releases the private
     side reports as held or paused. A directly collected source keeps its status
     prose, or the collector's own message when it failed, or says that part of
-    its listing could not be read.
+    its listing, or an item on it, could not be read.
     """
     detail = error_detail or ""
     held = _SIGNED_HELD.search(detail)

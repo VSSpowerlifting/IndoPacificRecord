@@ -242,7 +242,9 @@ class RunReading(unittest.TestCase):
             for label, words in (
                     (unread_pages.LISTINGS, "One of this source's listing pages could not be read"),
                     (unread_pages.SHORT, "older items from then may be missing"),
-                    (unread_pages.CLOSED, "older items from then may be missing")):
+                    (unread_pages.CLOSED, "older items from then may be missing"),
+                    (unread_pages.ARTICLES, "One item this source listed could not be read"),
+                    (unread_pages.LOST, "One item this source listed could not be read")):
                 with self.subTest(status=status, label=label):
                     reading = gp.run_reading(status, unread_pages.note(label, [address]),
                                              governed=False)
@@ -251,10 +253,10 @@ class RunReading(unittest.TestCase):
                     self.assertIn("missing here", reading["note"])
                     self.assertNotIn("healthy", reading["note"])
                     self.assertNotIn("http", reading["note"])
-        # One unread article is not an unread listing.
-        self.assertEqual(
-            gp.run_reading("ok", unread_pages.note(unread_pages.ARTICLES, [address]),
-                           governed=False)["label"], gp.STATUS_PROSE["ok"][0])
+        two = "; ".join((unread_pages.note(unread_pages.LOST, [address]),
+                         unread_pages.note(unread_pages.ARTICLES, [address])))
+        self.assertIn("2 items this source listed could not be read",
+                      gp.run_reading("ok", two, governed=False)["note"])
 
     def test_the_run_the_site_describes_now(self):
         """Run 239 as stored, worded for its readers."""
@@ -465,6 +467,11 @@ class SourceNotes(unittest.TestCase):
             {"linked": 9, "missing": 1, "held": 0, "newest": "2026-12-08", "added": "2026-12-10"})))
         self.assertIn("It tries again each day. The last Korean text was added on "
                       "10 December 2026, and no later attempt has added one.", quiet)
+        # With every missing text held or uncaptured, trying again adds none.
+        held = text_of(str(self.notes.korea_text_note(
+            {"linked": 9, "missing": 2, "held": 1, "uncaptured": 1, "newest": "2026-12-08",
+             "added": "2026-12-10"})))
+        self.assertNotIn("The last Korean text was added", held)
         for note in (behind, quiet, level):
             self.assertNotRegex(note, "fail|block|stopped")
 

@@ -423,7 +423,9 @@ class LegacyScraperAdapter(SourceAdapter):
                 self._ordinary(window, r.url) for r in discovery.references) > 1:
             return
         for ref in discovery.already_stored[:STORED_CHECKS]:
-            if documents:
+            # A stored page can be a heading with no text, which settles nothing.
+            if any(d.has_usable_text or (d.extra or {}).get("text_held")
+                   for d in documents):
                 return
             yield ref
 
@@ -455,9 +457,7 @@ class LegacyScraperAdapter(SourceAdapter):
                 lost.append(page.address)
         notes = []
         if lost:
-            notes.append("%d page(s) listed earlier were never read and were "
-                         "not requested by this run: %s"
-                         % (len(lost), " ".join(lost)))
+            notes.append(unread_pages.note(unread_pages.LOST, lost))
         if closed:
             notes.append(unread_pages.note(unread_pages.CLOSED, closed))
         if listings:

@@ -247,6 +247,29 @@ class AnArticleThatDoesNotLoad(Outage):
                 self.assertNotIn(dead, requested)
                 self.assertIsNone(run["error_detail"])
 
+    def test_a_stored_page_without_text_does_not_settle_whether_the_source_works(self):
+        """The first stored item can be a heading with no text, as on the real site."""
+        heading, dead, page = MODChina.url(-1), MODChina.url(950), MODChina.page
+        with patch.object(MODChina, "page", lambda url, when: (
+                "<html><h1>解放军 例行新闻发布</h1></html>" if url == heading
+                else page(url, when))):
+            self.elsewhere = {hj(900): -60}
+            for n in range(0, 3):
+                self.run_day(n)
+            self.extra, self.broken = {dead: 8}, {dead}
+            unlisted, link = {MODChina.url(i) for i in range(3, 60)}, MODChina.link
+            with patch.object(MODChina, "link", lambda url, when:
+                              "" if url in unlisted else link(url, when)):
+                for n in range(3, 8):
+                    self.run_day(n)
+                for n in range(8, 14):
+                    requested, run = self.run_day(n)
+                    self.assertTrue(run["status"].startswith("ok"), (n, run["status"]))
+                    self.assertEqual(named(run["error_detail"]), [dead], n)
+                    self.assertNotIn("markup drift", run["error_detail"])
+                    self.assertEqual(self.finding(n).verdict.failure_class, None, n)
+                self.assertIn(heading, requested)
+
     def test_a_dead_section_is_still_named_when_the_only_new_item_fails(self):
         self.run_day(0)
         self.broken = {HJ}
