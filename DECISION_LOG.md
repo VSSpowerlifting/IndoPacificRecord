@@ -1,5 +1,33 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-20 — Engineering: China Military Online and PLA Daily items posted late are found
+
+- **Fault.** China Military Online posts most Training & Exercise items, and some
+  in other sections, days or weeks after the date it prints on them. The daily run
+  accepted two dates on page 1. On 20 December, 33 items dated 17 October to
+  4 December were listed and not held. No page or check said so. PLA Daily's
+  section pages do it now and then: a document dated 4 November carries an
+  identifier of 1 December.
+- **Basis.** Internal technical limits, under the standing engineering authority
+  in `AGENTS.md`. Same sites, sections, pages and permissions.
+- **Rule.** Besides its window, a run accepts listed items dated up to 65 days
+  back. It reads up to three pages of each China Military Online section, and only
+  the pages it already read for PLA Daily. It requests an older item only if its
+  address is not stored and no article of that date, with text and from a source
+  of at least equal standing, has the same title.
+- **Unchanged.** The catch-up window and its cap of seven days, which the 19
+  December entry on MOD China set for these two sources. The duplicate rules. The
+  retirement rule: nothing dated on or before the latest retirement, 16 October
+  2026, is requested.
+- **Cost.** About eight more listing requests a day. On the first day about 50
+  articles, then the few posted late. The daily analysis cap does not change.
+- **Limits.** An item posted more than 65 days late, or that has left the pages
+  read, is not found. PLA Daily's Top News page shows about two days, so a late
+  item there can be missed. A dead late item is asked for and named every day until
+  it is 65 days old. Xinhua and Global Times keep a margin of two days.
+- **Rollback.** Set `PRODUCTION_LATE_DAYS` to 0 in either scraper.
+- Pinned by `tests/test_china_late_listings.py`.
+
 ## 2026-12-19 — Engineering: DAPA releases listed late are found
 
 - **Fault.** The Korean Policy Briefing portal adds some DAPA releases to a past

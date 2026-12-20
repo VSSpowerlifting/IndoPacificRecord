@@ -19,7 +19,9 @@ Date filtering is done via link text on listing pages, which include
 the publication datetime (e.g. "2026-05-07 06:00").  Since the article
 URL path carries no date, this is the most reliable date filter. A scheduled
 run accepts every date in [target - lookback, target] (see
-`pipeline.production_window`); lookback is zero unless a day was missed.
+`pipeline.production_window`); lookback is zero unless a day was missed. On the
+pages it reads it also accepts older dates down to `late_from`, because the
+section pages post some items weeks after the date they print.
 
 Article structure (verified May 2026):
   Title:  <h2> (no class, first h2 on page)
@@ -55,6 +57,10 @@ _BASE = "http://www.81.cn"
 
 #: Hard ceiling on the listing-date window, whatever the caller asks for.
 MAX_LOOKBACK_DAYS = 7
+
+#: How old the date on a late-posted item may be. On 1 December 2026 the CMC
+#: section posted a document it dated 4 November.
+LATE_DAYS = 65
 
 #: Listing pages a catch-up run may read per section, page 1 included.
 MAX_LISTING_PAGES = 5
@@ -98,11 +104,14 @@ class PLADailyScraper(BaseScraper):
     #: Read by the adapter: an explicit recovery window may set the page cap
     #: and a skip test for URLs that are already stored.
     ACCEPTS_RECOVERY_OPTIONS = True
+    #: Read by the adapter, which then passes `late_from`.
+    PRODUCTION_LATE_DAYS = LATE_DAYS
 
     def __init__(self, target_date: Optional[date] = None,
                  lookback_days: int = 0,
                  max_listing_pages: int = MAX_LISTING_PAGES,
-                 skip_url=None) -> None:
+                 skip_url=None,
+                 late_from: Optional[date] = None) -> None:
         super().__init__("pla_daily", target_date=target_date)
         self.lookback_days = min(MAX_LOOKBACK_DAYS, max(0, int(lookback_days)))
         self.max_listing_pages = min(MAX_LISTING_PAGES_CEILING,
@@ -110,6 +119,9 @@ class PLADailyScraper(BaseScraper):
         # url -> the listing date it was discovered under. Used only as the
         # publication-date fallback for pages that carry no 发布 marker.
         self._listing_dates: dict[str, date] = {}
+        self.late_from = late_from
+        #: url -> the texts its listing links show, for recognizing a stored copy.
+        self.listing_texts: dict[str, set[str]] = {}
         # Optional: true for a URL that is already stored (recovery only).
         self._skip_url = skip_url
         self.skipped_stored = 0
@@ -144,6 +156,9 @@ class PLADailyScraper(BaseScraper):
         * a page that adds no item not already seen in the section;
         * a page whose oldest listed date is before the window's first day,
           or that carries no listed date at all.
+
+        Items dated from `late_from` to the window's first day are accepted on
+        the pages read, and never cause a further page to be read.
 
         Every page goes through `fetch()`, so the politeness delay, retries
         and failure reporting are those of page 1.
@@ -187,10 +202,17 @@ class PLADailyScraper(BaseScraper):
                     if full_url not in section_seen:
                         section_seen.add(full_url)
                         new_on_page += 1
+                    # A section may put title and date in separate links.
+                    self.listing_texts.setdefault(full_url, set()).update(
+                        a.stripped_strings)
                     if full_url in seen:
                         continue
                     listed = next(
                         (d for d, d_str in window if d_str in link_text), None)
+                    if (listed is None and self.late_from is not None
+                            and stamped is not None
+                            and self.late_from <= stamped < window_start):
+                        listed = stamped
                     if listed is None:
                         continue
                     seen.add(full_url)

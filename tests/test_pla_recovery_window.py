@@ -341,8 +341,10 @@ class TheOrdinaryRunAfterwards(RecoveryCase):
             self.go([], target=date(2026, 12, 19))
         self.assertEqual(seen[0].lookback_days, 2)       # as without recovery
         self.assertIsNone(seen[0].max_listing_pages)
-        self.assertIsNone(seen[0].skip_url)
+        # The scraper's own skip stays a recovery option; the adapter leaves out
+        # stored items listed before the ordinary dates.
         self.assertIsNone(self.scrapers[-1]._skip_url)
+        self.assertEqual(seen[0].ordinary_from, date(2026, 12, 17))
 
     def test_the_ordinary_run_is_the_latest_run_and_owns_the_freshness_rows(self):
         self.recover([])
@@ -394,10 +396,10 @@ class TheWindowRules(unittest.TestCase):
                                      date(2026, 11, 29), 3)
 
     def test_the_scheduled_window_is_unchanged(self):
-        w = pipeline.production_window(self.adapter(), date(2026, 12, 19),
-                                       lambda slug: date(2026, 12, 17))
-        self.assertEqual((w.lookback_days, w.max_listing_pages, w.skip_url),
-                         (2, None, None))
+        with patch.object(pipeline.db, "get_latest_retirement_date", lambda: None):
+            w = pipeline.production_window(self.adapter(), date(2026, 12, 19),
+                                           lambda slug: date(2026, 12, 17))
+        self.assertEqual((w.lookback_days, w.max_listing_pages), (2, None))
         w = pipeline.production_window(self.adapter(), date(2026, 12, 19),
                                        lambda slug: None)
         self.assertEqual(w.lookback_days, 0)

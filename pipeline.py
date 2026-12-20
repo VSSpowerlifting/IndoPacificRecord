@@ -44,9 +44,10 @@ from config import (
     DB_PATH, LIVE_BACKLOG_DAYS, OUTPUT_DIR, ANALYSIS_MODEL, RELEVANCE_MODEL,
     TRANSLATION_MODEL, SUMMARY_MODEL, CATEGORIZATION_MODEL, FALLBACK_MODEL,
 )
-from processing.dedup import (catchup_title_key, dedup_articles,
-                              dedup_articles_detailed)
+from processing.dedup import (authority_priority, catchup_title_key,
+                              dedup_articles, dedup_articles_detailed, title_hash)
 from processing.deduplicator import (CHINA_LEGACY_CROSS_RUN_SLUGS,
+                                     STUB_BODY_CHARS,
                                      apply_stub_supersessions, deduplicate,
                                      set_aside_stored_duplicates)
 from processing.metadata import normalize_article
@@ -212,6 +213,13 @@ def production_window(adapter, target_date: date,
     success at the run before it, so the page is listed again until it is read
     or has been owed for the cap. A past `--date` later than the last success is
     widened like any other run.
+
+    A source that posts items under an earlier date also declares
+    `production_late_days`. Its window stays as above, and `late_from` lets its
+    scraper accept older dates on the listing pages; what is stored already is
+    not requested. The reach never passes the latest retirement date, because the
+    duplicate rules hold everything dated on or before it. A `--date` before the
+    last success has no late reach.
     """
     base = getattr(adapter, "production_lookback_days", 0)
     if getattr(adapter, "production_catchup", False) is not True:
@@ -247,6 +255,13 @@ def production_window(adapter, target_date: date,
             target_date=target_date, lookback_days=lookback,
             skip_url=_stored_article_url,
             ordinary_from=target_date - timedelta(days=base))
+    first = target_date - timedelta(days=lookback)
+    late_from = _late_from(adapter, target_date) if gap >= 0 else None
+    if late_from is not None and late_from < first:
+        return CollectionWindow(
+            target_date=target_date, lookback_days=lookback,
+            skip_url=_stored_article_url, skip_copy=_stored_copy,
+            ordinary_from=first, late_from=late_from)
     return CollectionWindow(target_date=target_date, lookback_days=lookback)
 
 
@@ -301,6 +316,37 @@ def _stored_article_url(url: str) -> bool:
     with db.get_conn() as conn:
         return conn.execute("SELECT 1 FROM articles WHERE url = ?",
                             (url,)).fetchone() is not None
+
+
+def _late_from(adapter, target_date: date) -> Optional[date]:
+    """The first date a late-posted item may carry, or None when the source
+    declares no `production_late_days` or the retirement ledger is unreadable."""
+    late = getattr(adapter, "production_late_days", 0)
+    if not late:
+        return None
+    try:
+        retired = db.get_latest_retirement_date()
+    except Exception as exc:
+        logger.warning("%s: retirement ledger unreadable (%s); late-posted items "
+                       "are not requested", getattr(adapter, "slug", None), exc)
+        return None
+    late_from = target_date - timedelta(days=late)
+    return late_from if retired is None else max(
+        late_from, retired + timedelta(days=1))
+
+
+def _stored_copy(slug: str, titles, listed: date) -> bool:
+    """True when an article of that date is stored under one of the texts the
+    listing shows for an item, from a source of at least this one's authority.
+    `set_aside_stored_duplicates` would set the item aside on every run, so it is
+    not fetched. A stored stub is no reason to skip: the item may be its full text."""
+    wanted = {title_hash(title) for title in titles} - {None, ""}
+    own = authority_priority({"source_slug": slug})
+    return any(
+        title_hash(row["title"]) in wanted
+        and row["body_len"] >= STUB_BODY_CHARS
+        and authority_priority({"source_slug": row["slug"]}) >= own
+        for row in db.get_stored_title_rows_for_dates([listed.isoformat()]))
 
 
 def _note_unread_before(adapter, target_date: date, explicit: bool) -> None:
@@ -1247,11 +1293,13 @@ def run(
             else:
                 window = production_window(adapter, target_date)
             base_lookback = getattr(adapter, "production_lookback_days", 0)
-            # Only a window actually widened beyond the base lookback makes
-            # any item catch-up-only; otherwise this source is deduplicated
-            # exactly as before the catch-up window existed.
+            # Only a window actually widened beyond the base lookback, or one
+            # that accepts late-posted items, makes any item catch-up-only;
+            # otherwise this source is deduplicated exactly as before the
+            # catch-up window existed.
             if (getattr(adapter, "production_catchup", False) is True
-                    and window.lookback_days > base_lookback):
+                    and (window.lookback_days > base_lookback
+                         or window.late_from is not None)):
                 catchup_slugs.add(slug)
                 catchup_base_start[slug] = (target_date - timedelta(
                     days=base_lookback)).isoformat()

@@ -180,6 +180,12 @@ def cm_offline(scraper):
 
 class TheCatchUpWindow(unittest.TestCase):
 
+    def setUp(self):
+        # Never the tracked database's ledger.
+        p = patch.object(pipeline.db, "get_latest_retirement_date", lambda: None)
+        p.start()
+        self.addCleanup(p.stop)
+
     def test_only_the_four_china_listings_opt_in(self):
         registry = SourceRegistry()
         opted = {s for s in adapter_sources(registry)
@@ -215,14 +221,18 @@ class TheCatchUpWindow(unittest.TestCase):
                         window_for(slug, T - timedelta(days=gap)),
                         CollectionWindow(T, CAP[slug]))
 
-    def test_only_a_longer_bound_skips_what_is_stored(self):
+    def test_a_longer_bound_skips_what_is_stored(self):
+        """And only before the dates an ordinary day reads anyway."""
         for slug in OPTED_IN:
             with self.subTest(slug=slug):
                 wide = window_for(slug, T - timedelta(days=BASE[slug] + 1))
-                self.assertEqual(wide.skip_url is not None, CAP[slug] > 7)
-                # And only before the dates an ordinary day reads anyway.
-                self.assertEqual(wide.ordinary_from, T - timedelta(days=BASE[slug])
-                                 if CAP[slug] > 7 else None)
+                self.assertIsNotNone(wide.skip_url)
+                if slug in WIDENED:     # it is the late reach that skips
+                    self.assertEqual(wide.ordinary_from, T - timedelta(days=1))
+                    self.assertIsNotNone(wide.late_from)
+                    continue
+                self.assertEqual(wide.ordinary_from, T - timedelta(days=BASE[slug]))
+                self.assertEqual((wide.late_from, wide.skip_copy), (None, None))
                 self.assertIsNone(window_for(slug, T).skip_url)
 
     def test_fallbacks_keep_the_single_day_window(self):
@@ -284,6 +294,8 @@ class PLADailyRecoversAnOutage(unittest.TestCase):
 
     def discover(self, last_success):
         adapter = SourceRegistry().get_adapter("pla_daily")
+        # The catch-up alone; `test_china_late_listings` has the late reach.
+        adapter.production_late_days = 0
         window = pipeline.production_window(
             adapter, T, last_success_lookup=lambda _s: last_success)
         scraper = adapter._get(window)
