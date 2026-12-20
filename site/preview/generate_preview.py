@@ -183,6 +183,7 @@ from core.dossiers import load_dossiers, validate_review_destination
 from core.collection.status import is_success                      # noqa: E402
 from core.desk_availability import COMPONENTS, current_refusal, desk_availability  # noqa: E402
 from core.desk_registry import load_registry                         # noqa: E402
+from core.source_scope import SOURCE_SCOPE                           # noqa: E402
 from scripts.build_atlas import atlas_view, locator_view              # noqa: E402
 from core.reviewed_source_links import load_public_desk_references    # noqa: E402
 from core.public_editorial_research import load_catalog as load_editorial_catalog, published_for_desk
@@ -270,8 +271,7 @@ STATUS_PROSE = {
                            "This is healthy."),
     "ok_all_duplicates": ("Nothing new",
                           "Reached the listing; what it found for the dates it "
-                          "checked was already held or did not "
-                          "meet the topic filter."),
+                          "checked was already held."),
     "ok_all_filtered": ("Nothing added",
                         "Collection worked, but nothing new was added. Either "
                         "nothing met the topic filter, or IPR's checks held "
@@ -612,14 +612,26 @@ def _partly_read_note(detail) -> str:
     return " ".join(notes)
 
 
-def run_reading(status, error_detail, governed, new=0) -> dict:
+def stored_new(result) -> int:
+    """How many items a run stored from a source.
+
+    The stored `new_documents` leaves out items that failed the topic filter,
+    but `pipeline.py` stores those too and each has a page. Only a rolled-back
+    batch stores none of them.
+    """
+    off_topic = 0 if result.status == "storage_failure" else result.relevance_rejected or 0
+    return (result.new_documents or 0) + off_topic
+
+
+def run_reading(status, error_detail, governed, new=0, off_topic=0) -> dict:
     """What one source's stored result says, in a reader's words.
 
     `new` is how many items the run added, so a failed run that still added some
     is never said to have added nothing. `held` is how many releases the private
     side reports as held or paused. A directly collected source keeps its status
     prose, or the collector's own message when it failed, or says that part of
-    its listing, or an item on it, could not be read.
+    its listing, or an item on it, could not be read. `off_topic` is how many
+    items it stored that did not meet the topic filter.
     """
     detail = error_detail or ""
     held = _SIGNED_HELD.search(detail)
@@ -629,6 +641,14 @@ def run_reading(status, error_detail, governed, new=0) -> dict:
         failed = status in collection_status.FAILURE_STATUSES
         note = detail if failed and detail else note
         partly = "" if failed else _partly_read_note(detail)
+        if off_topic and not failed:
+            label, note = STATUS_PROSE["ok"]
+            # Screening comes after collection, so this count is not the final one.
+            note += (_counted(off_topic, " One of them did not meet the topic filter, so "
+                              "IPR will not analyze it.", " {} of them did not meet the topic "
+                              "filter, so IPR will not analyze them.")
+                     + " Later screening can rule out more." if new else
+                     " None of them met the topic filter, so IPR will not analyze them.")
         if partly:
             label, note = PARTLY_READ[0], partly
     else:
@@ -4028,7 +4048,8 @@ def build(out_dir: Path, title: str, db_path: Path,
     governed = {s.slug for s in source_views if s.access_method == "manual"}
     run_readings = {r.source_slug: run_reading(r.status, r.error_detail,
                                                r.source_slug in governed,
-                                               r.new_documents)
+                                               r.new_documents,
+                                               r.relevance_rejected or 0)
                     for r in coverage_view.results}
     gaps_by_source = {r.source_slug: gap for r in coverage_view.results
                       if (gap := not_retrieved(r.error_detail))}
@@ -4179,6 +4200,9 @@ def build(out_dir: Path, title: str, db_path: Path,
         english_publications=korea_english_publication_rows, analyses=public_analyses,
         cited=cited_archive_rows(cited_records),
         title_kinds={rec["id"]: rec["title_kind"] for rec in data["corpus"]},
+        addresses={rec["id"]: rec["url"] for rec in data["corpus"]
+                   if rec["source_slug"] != "sg_mindef_releases"
+                   or rec["mindef_link_allowed"]},
         korea_records={ident: aid for aid, ident in data["korea_publishable"].items()},
         english_withheld={aid: ENGLISH_STATUS_LABELS[state]
                           for aid, state in data["korea_english_held"].items()})
@@ -4311,6 +4335,8 @@ def build(out_dir: Path, title: str, db_path: Path,
         "status_prose": STATUS_PROSE,
         "governed_labels": GOVERNED_LABELS,
         "partly_read": PARTLY_READ,
+        "source_scope": SOURCE_SCOPE,
+        "stored_new": {r.source_slug: stored_new(r) for r in coverage_view.results},
         "editions": editions,
         # Every published edition, cited from its own sidecar values. Built
         # here rather than in the template so an absent title, issue, date or

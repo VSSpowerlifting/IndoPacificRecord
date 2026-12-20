@@ -332,8 +332,8 @@ class RenderedPages(DeskCase):
         label, note = gp.STATUS_PROSE["ok_all_duplicates"]
         self.assertEqual(label, "Nothing new")
         self.assertIn("for the dates it checked", note)
-        # A screened-out item is stored by the run that has this result.
-        self.assertIn("topic filter", note)
+        # An item that fails the filter is stored, and run_reading then counts it.
+        self.assertNotIn("topic filter", note)
         self.assertNotIn("everything it offered", self.text("coverage.html"))
 
 

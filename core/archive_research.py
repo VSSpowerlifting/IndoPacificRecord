@@ -349,14 +349,15 @@ def with_daily_records(records, daily_records, holds):
 def build_index(db_path, compact, *, cite_record, processing_notes,
                 official_groups=(), originals=(), english_publications=(), analyses=(),
                 machine_records=(), cited=(), title_kinds=None, korea_records=None,
-                english_withheld=None):
+                english_withheld=None, addresses=None):
     """One build's selected DB + current public projection/loaders, fail closed.
 
     `title_kinds` maps a corpus record id to generate_preview.title_kind(), so
     the Records page marks a row's English exactly as every other list does.
 
-    Source URLs are read solely for retirement checks on archive rows, never
-    serialized for them. Counts and digests describe public data only.
+    Source URLs are read for retirement checks on archive rows and never enter
+    their exported records. `addresses` adds the official address to the display
+    fields only. Counts and digests describe public data only.
     """
     excluded = Counter()
     with read_only(str(db_path)) as con:
@@ -388,18 +389,21 @@ def build_index(db_path, compact, *, cite_record, processing_notes,
             raise ValueError('archive_bulk_text_prohibited')
     return {'schema': SCHEMA, 'snapshot': compact['snapshot'],
             'archive_sha256': digest(encoded(compact)), 'digest': digest(encoded(records)),
-            'records': records, 'holds': {r['id']: holds[r['id']] for r in records if r['id'] in holds}, 'display': display_records(compact, records, title_kinds),
+            'records': records, 'holds': {r['id']: holds[r['id']] for r in records if r['id'] in holds}, 'display': display_records(compact, records, title_kinds, addresses),
             'days': {day: [int(day[8:10]), calendar.month_name[int(day[5:7])] + ' ' + day[:4],
                            calendar.day_name[date.fromisoformat(day).weekday()]]
                      for day in sorted({r['date'] for r in records if r['date']})}, 'retirement_ledger_entries': count,
             'excluded': dict(sorted(excluded.items()))}
 
 
-def display_records(compact, records, title_kinds=None):
+def display_records(compact, records, title_kinds=None, addresses=None):
     """Reader labels and closed facets from the same six-field public projection.
 
     Kept outside the export records. This avoids a second set of browser-side
     metadata joins and keeps stored state/language codes out of reading labels.
+    `addresses` maps a record id to the official address its page already shows,
+    so a reader holding a publisher's link can find the record. It stays out of
+    the exported record, which carries no address.
     """
     by_id = {r['id']: r for r in records}
     result = {}
@@ -425,6 +429,8 @@ def display_records(compact, records, title_kinds=None):
             state=state['label'] if state['code'] != 'analyzed' else None,
             state_class='state state--' + state['code'],
             trail_label='In an analysis source trail' if ident in compact['trail_ids'] else None)
+        if (addresses or {}).get(ident):
+            result[r['id']]['url'] = addresses[ident]
         # The Records page states once, above the list, that English titles
         # are machine translations; only rows whose English is something
         # else carry a mark. The kind comes from generate_preview.title_kind(),

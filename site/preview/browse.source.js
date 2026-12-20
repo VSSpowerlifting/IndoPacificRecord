@@ -42,7 +42,7 @@
   const li = clone("archive-row"), find = q => li.querySelector(q), meta = display[r.id],
     fields = {...r, hold:research.holds[r.id], ...(meta || {who:r.issuer || r.source, via:r.source, state:r.processing}),
       title:r.title || r.original_title || r.id,
-      original:r.title && r.original_title && r.title.trim() !== r.original_title.trim() ? r.original_title : null,
+      original:r.title && r.original_title && r.title.trim() !== r.original_title.trim() && r.original_title,
       date_info:[r.date_kind,r.date].filter(Boolean).join(" · ")};
   li.querySelectorAll("[data-text]").forEach(e => { const text = fields[e.dataset.text]; if (text) e.textContent = text; else e.remove(); });
   find("h3 a").href = meta ? "record/" + r.id.slice(7) + ".html" : r.ipr_url || r.source_url;
@@ -70,10 +70,11 @@
   return sec;
  }
  // A query with a dot or a slash can also be part of the official web address.
+ // Publishers answer on http and https, so the scheme is left out of the match.
  // `s` is a scope: the empty state also asks whether the widest one has matches.
  function matches(r, s) {
-  const m = display[r.id], q = get("q").toLowerCase();
-  return (!q || [m && !m.english ? "" : r.title, r.original_title, /[./]/.test(q) ? r.source_url : ""].join(" ").toLowerCase().includes(q)) &&
+  const m = display[r.id], q = get("q").toLowerCase().split("://").pop();
+  return [m && !m.english ? "" : r.title, r.original_title, /[./]/.test(q) ? r.source_url || m?.url : ""].join(" ").toLowerCase().includes(q) &&
    (s === "published" || m && (s === "all" || m.focus)) &&
    ["source","status","institution","language"].every(k => !get(k) || get(k) === (m || r)[k]) && (!get("trail") || m && m.trail);
  }
@@ -87,7 +88,7 @@
    (get("scope") === "focus" ? " selected records" : get("scope") === "all" ? " preserved records" : " published items") +
    (filtered() ? " matching filters" : "") : "No records match.";
   range.textContent = total ? msg + (pages > 1 ? " · page " + page + " of " + pages : "") : "";
-  live.textContent = msg; none.hidden = total !== 0;
+  live.textContent = msg; none.hidden = !!total;
   prev.hidden = next.hidden = pages < 2; prev.disabled = page <= 1; next.disabled = page >= pages;
  }
  function again() { go(true, true); F.q.focus(); }
@@ -116,7 +117,7 @@
    const fetchJson = async (path, expected) => {
     const response = await fetch(path + "?s=" + expected, {credentials:"omit"}), raw = await response.text();
     const actual = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw)))].map(x => x.toString(16).padStart(2,"0")).join("");
-    if (!response.ok || actual !== expected) throw Error("index mismatch");
+    if (!response.ok || actual !== expected) throw Error("mismatch");
     return JSON.parse(raw);
    };
    pending = fetchJson("corpus-index.json", root.dataset.archiveDigest)
