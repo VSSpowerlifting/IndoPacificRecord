@@ -33,6 +33,7 @@ from core.collection.status import ALL_STATUSES, SUCCESS_STATUSES  # noqa: E402
 from core.desk_registry import load_registry                     # noqa: E402
 from core.desk_availability import current_refusal               # noqa: E402
 from core.korea_corpus_bridge import ENGLISH_STATUS_LABELS       # noqa: E402
+from core.source_scope import SOURCE_SCOPE                       # noqa: E402
 from core.viewmodel import PublicView                            # noqa: E402
 from scripts.reconcile_db import read_only                       # noqa: E402
 
@@ -281,6 +282,30 @@ class RunReading(unittest.TestCase):
                               ("1_records_held", 0), ("held: signed_held_x", 0)):
             with self.subTest(detail=detail):
                 self.assertEqual(gp.run_reading("ok", detail, governed=True)["held"], count)
+
+
+class StoredItems(unittest.TestCase):
+    """An item that fails the topic filter is stored, so it is never left out."""
+
+    def test_items_off_topic_count_as_new_unless_the_batch_was_rolled_back(self):
+        for status, new, off_topic, total in (("ok", 36, 3, 39), ("ok_all_duplicates", 0, 2, 2),
+                                              ("ok", 5, None, 5), ("storage_failure", 0, 4, 0)):
+            with self.subTest(status=status, new=new):
+                self.assertEqual(gp.stored_new(SimpleNamespace(
+                    status=status, new_documents=new, relevance_rejected=off_topic)), total)
+
+    def test_the_note_says_how_many_were_off_topic(self):
+        read = "Reached the listing and stored new items. "
+        for status, new, off_topic, words in (
+                ("ok", 36, 3, "3 of them did not meet the topic filter, so IPR will not analyze them. "
+                 "Later screening can rule out more."),
+                ("ok", 4, 1, "One of them did not meet the topic filter, so IPR will not analyze it. "
+                 "Later screening can rule out more."),
+                ("ok_all_duplicates", 0, 2, "None of them met the topic filter, so IPR will not analyze them."),
+                ("ok_all_filtered", 0, 1, "None of them met the topic filter, so IPR will not analyze them.")):
+            with self.subTest(status=status, new=new):
+                reading = gp.run_reading(status, None, governed=False, new=new, off_topic=off_topic)
+                self.assertEqual((reading["label"], reading["note"]), ("Collected", read + words))
 
 
 class MissedRuns(unittest.TestCase):
@@ -732,16 +757,17 @@ class RenderedTruth(DeskCase):
             stored = results[slug]
             reading = gp.run_reading(stored["status"], stored["error_detail"],
                                      governed=methods[slug] == "manual",
-                                     new=stored["new_documents"])
+                                     new=stored["new_documents"],
+                                     off_topic=stored["relevance_rejected"])
             cells = {td.get("data-label"): re.sub(r"\s+", " ", td.get_text(" ")).strip()
                      for td in row.select("td")}
             with self.subTest(source=slug):
                 self.assertIn(reading["label"], cells["Result"])
+                note = " ".join(reading["note"].split())
+                self.assertEqual(cells["Note"], note)
+                self.assertIn(note, text_of(self.page("source/%s.html" % slug)))
                 if methods[slug] == "manual":
-                    self.assertEqual(cells["Note"], reading["note"])
                     self.assertNotIn("This is healthy", cells["Note"])
-                    page = text_of(self.page("source/%s.html" % slug))
-                    self.assertIn(reading["note"], page)
 
     # g ------------------------------------------------------------------
     def test_missed_days_name_the_run_that_missed_them(self):
@@ -1141,9 +1167,12 @@ class RenderedTruth(DeskCase):
         self.assertTrue(months)
         for name in ["vietnam.html", "vietnam-official-links.html", "coverage.html"] + months:
             with self.subTest(page=name):
-                self.assertIn("A release that the check screens out is not listed, so IPR may "
-                              "hold newer releases than it lists.", text_of(self.page(name)))
-        self.assertNotIn("the check screens out", self.page("japan-official-links.html"))
+                self.assertIn("A release that scores too low is not listed, and is not scored "
+                              "again unless the publisher changes it. Three links, dated 5 and "
+                              "14 October 2026, are exceptions: they were approved by hand and "
+                              "listed before the model scored them, and it later scored them too "
+                              "low. IPR may therefore hold newer releases than it lists.", text_of(self.page(name)))
+        self.assertNotIn("scores too low", self.page("japan-official-links.html"))
 
     def test_the_day_of_the_last_korean_text_comes_from_the_release_index(self):
         from core.korea_published_originals import read_release_index
@@ -1207,21 +1236,40 @@ class RenderedTruth(DeskCase):
     def test_the_archive_help_matches_what_the_search_reads(self):
         words = text_of(self.page("archive.html"))
         self.assertIn("Title or web address", words)
-        self.assertIn("Source records cannot be found by address.", words)
+        self.assertNotIn("cannot be found by address", words)
         self.assertIn("No records match. Include a dot or a slash to search by web address. "
-                      "That finds only links, explanations", words)
-        self.assertIn("IPR may still hold the item as an archive record, which has no address in "
-                      "this search. To look for it, search in Every record by title, source or "
-                      "date, or browse every record by week", words)
+                      "An item another outlet also carried may be held under that outlet's "
+                      "address, so try its title too. IPR does not read every section of a "
+                      "source: each source's page says what it reads. You can also browse "
+                      "every record by week", words)
         self.assertIn("the original title unless a source-use decision withholds it", words)
         self.assertNotIn("original title always", words)
         # The field reads an address only when the query has a dot or a slash.
         self.assertIn("if you include a dot or a slash, as in pacom.mil", words)
         self.assertNotIn("part of a web address", self.page("archive.html"))
         self.assertTrue([r for r in self.records if "pacom.mil" in (r["source_url"] or "")])
-        # What the help says about source records is what the index holds.
+        # Exported records carry no address; the display fields do, so every
+        # stored record is found by the address its own page shows.
         self.assertFalse([r["id"] for r in self.records
                           if r["record_type"] == "archive_record" and r["source_url"]])
+        display = json.loads((self.out / "archive-research-index.json")
+                             .read_text("utf-8"))["display"]
+        self.assertEqual({k: v["url"] for k, v in display.items()},
+                         {"record:%d" % r["id"]: r["url"] for r in self.data["corpus"]})
+
+    def test_each_source_page_says_what_ipr_reads(self):
+        for slug, scope in SOURCE_SCOPE.items():
+            with self.subTest(source=slug):
+                self.assertIn("What IPR reads " + scope, text_of(self.page("source/%s.html" % slug)))
+
+    def test_new_counts_every_item_a_run_stored(self):
+        results = {r["source_slug"]: r for r in self.data["run_results"]}
+        for slug, row in self.coverage_rows().items():
+            stored = results[slug]
+            with self.subTest(source=slug):
+                self.assertEqual(int(row.select_one('td[data-label="New"]').get_text()),
+                                 gp.stored_new(SimpleNamespace(**{k: stored[k] for k in (
+                                     "status", "new_documents", "relevance_rejected")})))
 
 
 if __name__ == "__main__":

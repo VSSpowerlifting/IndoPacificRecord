@@ -1988,7 +1988,7 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
         is a state the project is trying to leave, not to preserve.
         """
         html = self.page("coverage.html")
-        self.assertIn("Every configured source has a result row for this run.",
+        self.assertIn("Every source the daily run handles has a result row.",
                       html)
         if self.run_status["unimplemented"]:
             self.assertIn("Configured, but no working collector exists.", html)
@@ -4110,7 +4110,7 @@ class TestCorpusBrowserMarkup(PreviewCase):
     def test_search_declares_titles_and_official_addresses_only(self):
         html = re.sub(r"\s+", " ", self.page("archive.html"))
         self.assertIn("Title or web address", html)
-        self.assertIn("Source records cannot be found by address.", html)
+        self.assertIn("also matches the official web address.", html)
         self.assertIn("It does not search machine summaries or stored source "
                       "text.", html)
 

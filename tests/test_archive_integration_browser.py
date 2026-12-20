@@ -140,8 +140,20 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
             # The first list holds source records only. It offers the wider one.
             self.open(page, dict(q=address))
             self.assertTrue(page.locator('#no-results').is_visible())
-            self.assertIn('That finds only links', page.locator('#no-results').inner_text())
+            self.assertIn('Include a dot or a slash to search by web address', page.locator('#no-results').inner_text())
             self.assertTrue(page.locator('#no-results button[value=published]').is_visible())
+        # A stored record is found by the address its own page shows, and neither
+        # the exported record nor a search by title carries that address.
+        held = {k: d['url'] for k, d in self.index['display'].items() if d.get('url')}
+        for ident in (min(held), max(held)):
+            address = held[ident]
+            with self.subTest(record=ident):
+                # Publishers answer on http and https, so either finds the record.
+                for scheme in ('http://', 'https://', ''):
+                    self.open(page, dict(scope='all', q=scheme + address.split('://', 1)[1]))
+                    self.assertIn('record/%s.html' % ident[7:], page.locator('#results h3 a').evaluate_all(
+                        '(xs)=>xs.map(x=>x.getAttribute("href"))'))
+                self.assertIsNone(next(r for r in self.index['records'] if r['id'] == ident)['source_url'])
         # Words without a dot or a slash still match titles only.
         self.open(page, dict(scope='published', q='pressReleaseView'))
         self.assertTrue(page.locator('#no-results').is_visible())

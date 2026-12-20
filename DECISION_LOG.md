@@ -1,5 +1,29 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-20 — Engineering: the site says what each source's collector reads
+
+- **Fault.** An independent reader test looked for recent publisher items on the
+  live site. Where an item was absent because it sits in a section IPR never reads,
+  no page said so, and Coverage showed the source as "Collected". A pasted official
+  address found no stored record, though every record page shows its address.
+  Coverage's "New" left out stored items that did not meet the topic filter.
+- **Source pages.** Each states what IPR reads there and what that leaves out. The
+  text is in `core/source_scope.py`, and `tests/test_source_scope.py` compares it with
+  the sections and addresses the collectors declare.
+- **Archive search.** A search by web address now finds stored records. The address
+  goes only into the index's display fields. The exported record still has none.
+  This replaces the 19 December note that such a search leaves these records out.
+  The China source-use determination lets official links continue, and the guard it
+  relies on, which keeps text out of the index, does not change.
+- **Coverage.** "New" counts every stored item, and the note says how many did not
+  meet the topic filter and that later screening can rule out more. The stored run
+  results do not change.
+- **Vietnam.** The pages say how Ministry of Public Security releases are scored
+  and that a low score keeps one off the site. They name the exception: three links
+  approved on 21 October, before the model scored them. The rule does not change.
+- **Not changed.** No section, source or publisher request is added. Whether to
+  read more sections is a separate scope decision.
+
 ## 2026-12-20 — Engineering: China Military Online and PLA Daily items posted late are found
 
 - **Fault.** China Military Online posts most Training & Exercise items, and some

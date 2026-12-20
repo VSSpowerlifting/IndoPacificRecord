@@ -470,7 +470,7 @@
         {
           "source": "DVIDS",
           "state": "paused",
-          "note": "Its shadow trial is off; nothing from it is published."
+          "note": "Its shadow trial is off; nothing that trial collected is published."
         }
       ],
       "public": true,

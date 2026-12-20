@@ -66,14 +66,14 @@ class USDeskSourceTruthTests(unittest.TestCase):
         self.assertNotIn("press listing;", limits.replace("listings;", ""))
         self.assertIn("Collected official Treasury metadata links", stats)
         self.assertNotIn("Collected official Commerce BIS metadata links", stats)
-        self.assertNotIn("bounded sample", limits)
+        self.assertNotIn("BIS homepage", limits)
 
     def test_bis_rows_add_a_count_and_the_bounded_homepage_scope(self):
         soup, stats, limits = render_panels(uscc=10, treasury=48, bis=5)
         numbers = [dd.get_text(strip=True) for dd in soup.select("dt + dd")]
         self.assertEqual(numbers[:3], ["10", "48", "5"])
         self.assertIn("only from the USCC, Treasury and Commerce BIS press listings;", limits)
-        self.assertIn("bounded sample of current homepage press cards", limits)
+        self.assertIn("on the BIS homepage when IPR read it, not its full press list", limits)
         self.assertIn("None of these feeds collects a PACOM", stats)
 
     def test_the_retired_uscc_only_claim_is_gone(self):

@@ -219,7 +219,9 @@ Other public surfaces were checked rather than re-coded:
 
 - `corpus-index.json` refuses body fields (`INDEX_FORBIDDEN_FIELDS`).
 - `archive-research-index.json` raises `archive_bulk_text_prohibited` on
-  text, summary or source URL.
+  text, summary or source URL in an archive record's exported entry. Since 20
+  December 2026 its separate display fields carry the official address, which
+  the record page already links and §3 lets continue. They carry no text.
 - `data/articles.json` is carried forward and frozen at 633 legacy entries.
 - The feeds are editorial only.
 - `article/*.html` are redirect stubs.

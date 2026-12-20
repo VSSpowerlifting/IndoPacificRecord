@@ -21,6 +21,8 @@ previous `output/corpus-index.json` and no dynamic renderer import in the adapte
 The existing `corpus-index.json` schema and bytes are preserved for the same
 snapshot. A separate `archive-research-index.json` contains only admitted public
 projections. Archive rows have no source URL, captured body or machine summary.
+The display fields, which are not exported, carry the official address that each
+record page links, so that an address search can find the record.
 Only public Korea original/English registers authorize their respective text.
 Neither a staged review pack nor SQLite existence establishes publication.
 Retirement IDs, source-URL hashes, exact identity/deduplication, processing labels,

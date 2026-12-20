@@ -150,21 +150,22 @@ table, with its own reason.</p>
 <div class="doc-full">
 <div class="table-scroll">
 <table class="stacking coverage-results">
-  <caption>Every configured source has a result row for this run. A missing row would be a defect. The desk shown is the source's declared desk.</caption>
+  <caption>Every source the daily run handles has a result row. A missing row would be a defect.{% if unlisted_publishers | default([]) %} Publishers whose links IPR collects in a separate process have no row and are listed above.{% endif %} Select a source to see which of its sections IPR reads. The desk shown is the source's declared desk.</caption>
   <tfoot>
     <tr><td colspan="9" class="meta"><strong>Parsed</strong> counts pages a document was returned for.
     <strong>Text read</strong> counts the documents that actually carried readable text. They differ when a
     page was reachable but unreadable: the item's title, link and date are kept, and its text is not.
     Collections recorded before this was measured read <em>not measured</em> rather than a zero they never
     observed. <strong>Already held</strong> counts only items that this update met again, not everything
-    published from the source. <a href="sources.html#source-directory">Sources</a> gives those totals.</td></tr>
+    published from the source. <a href="sources.html#source-directory">Sources</a> gives those totals.
+    <strong>New</strong> counts every record or link added, including records that did not meet the topic filter.</td></tr>
   </tfoot>
   <thead>
     <tr><th scope="col">Source</th><th scope="col">Desk</th><th scope="col">Result</th><th scope="col" class="num">Found</th><th scope="col" class="num">Parsed</th><th scope="col" class="num">Text read</th><th scope="col" class="num">Already held</th><th scope="col" class="num">New</th><th scope="col">Note</th></tr>
   </thead>
   <tbody>
   {% for r in run_results %}
-    {% set kind = 'fail' if r.is_failure else ('note' if r.status == 'not_implemented' or run_readings[r.source_slug].label == partly_read[0] else ('quiet' if r.new_documents == 0 else 'ok')) %}
+    {% set kind = 'fail' if r.is_failure else ('note' if r.status == 'not_implemented' or run_readings[r.source_slug].label == partly_read[0] else ('quiet' if not stored_new[r.source_slug] else 'ok')) %}
     <tr id="run-source-{{ r.source_slug }}">
       <td data-label="Source"><a href="source/{{ r.source_slug }}.html">{{ names.get(r.source_slug, r.source_slug) }}</a></td>
       <td data-label="Desk">{% if desk_by_source.get(r.source_slug) %}<a href="{{ desk_by_source[r.source_slug].route }}">{{ desk_by_source[r.source_slug].name }}</a>{% else %}—{% endif %}</td>
@@ -178,7 +179,7 @@ table, with its own reason.</p>
       <td data-label="Parsed" class="num">{{ r.extracted }}</td>
       <td data-label="Text read" class="num">{% if r.usable_text is not none %}{{ r.usable_text }}{% if r.text_unavailable %} <span class="meta">({{ r.text_unavailable }} without text)</span>{% endif %}{% else %}<span class="meta">not measured</span>{% endif %}</td>
       <td data-label="Already held" class="num">{{ r.duplicates }}</td>
-      <td data-label="New" class="num">{{ r.new_documents }}</td>
+      <td data-label="New" class="num">{{ stored_new[r.source_slug] }}</td>
       <td data-label="Note">{{ run_readings[r.source_slug].note }}</td>
     </tr>
   {% endfor %}
@@ -230,7 +231,7 @@ count every release that has no machine explanation.{% if held_back | selectattr
 <dl class="terms">
 {% for row in held_back %}
   <div data-held-source="{{ row.slug }}" data-held-kind="{{ row.kind }}" data-held-count="{{ row.count }}"><dt><a href="source/{{ row.slug }}.html">{{ names.get(row.slug, row.slug) }}</a></dt>
-  <dd>{% if row.kind == 'english' %}{{ row.count }} {{ 'record' if row.count == 1 else 'records' }} with the Korean original published and no English: {% for label, n in row.states %}{{ n }} {{ label }}{{ ', ' if not loop.last }}{% endfor %}.{% elif row.kind == 'too_long' %}{{ row.count }} {{ 'record' if row.count == 1 else 'records' }} with the Korean original published and too long to translate. No translation has been attempted.{% elif row.kind == 'stuck' %}{% if row.no_text %}{{ row.no_text }} {{ 'record' if row.no_text == 1 else 'records' }} with no captured text{% endif %}{% if row.no_text and row.stopped %}, {% endif %}{% if row.stopped %}{{ row.stopped }} {{ 'record' if row.stopped == 1 else 'records' }} on which processing has stopped{% endif %}. {{ 'It has' if row.count == 1 else 'None has' }}{{ ' not' if row.count == 1 }} been analyzed.{% elif row.kind == 'blocked' %}{{ row.text }}{% elif row.kind == 'link' %}{{ row.count }} {{ 'release' if row.count == 1 else 'releases' }} published as an official link with no machine explanation. Some may be held back: the results table above gives what its collector last reported.{% else %}{{ row.count }} {{ 'release' if row.count == 1 else 'releases' }} held by IPR's checks, as last reported by its collector.{% endif %}</dd></div>
+  <dd>{% if row.kind == 'english' %}{{ row.count }} {{ 'record' if row.count == 1 else 'records' }} with the Korean original published and no English: {% for label, n in row.states %}{{ n }} {{ label }}{{ ', ' if not loop.last }}{% endfor %}.{% elif row.kind == 'too_long' %}{{ row.count }} {{ 'record' if row.count == 1 else 'records' }} with the Korean original published and too long to translate. No translation has been attempted.{% elif row.kind == 'stuck' %}{% if row.no_text %}{{ row.no_text }} {{ 'record' if row.no_text == 1 else 'records' }} with no captured text{% endif %}{% if row.no_text and row.stopped %}, {% endif %}{% if row.stopped %}{{ row.stopped }} {{ 'record' if row.stopped == 1 else 'records' }} on which processing has stopped{% endif %}. {{ 'It has' if row.count == 1 else 'None has' }}{{ ' not' if row.count == 1 }} been analyzed.{% elif row.kind == 'blocked' %}{{ row.text }}{% elif row.kind == 'link' %}{{ row.count }} {{ 'release' if row.count == 1 else 'releases' }} published as an official link with no machine explanation. Some may be held back by IPR's checks. This page cannot say which.{% else %}{{ row.count }} {{ 'release' if row.count == 1 else 'releases' }} held by IPR's checks, as last reported by its collector.{% endif %}</dd></div>
 {% endfor %}
 </dl>
 <p class="meta">This list is incomplete. A source that is missing may still hold releases: some collectors report
