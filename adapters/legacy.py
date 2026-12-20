@@ -107,6 +107,9 @@ class LegacyScraperAdapter(SourceAdapter):
         self.production_catchup_max_days = int(
             getattr(self._scraper_class, "PRODUCTION_CATCHUP_MAX_DAYS",
                     unread_pages.CATCHUP_MAX_LOOKBACK_DAYS))
+        # How old a listing date may be on an item posted late (0: not asked).
+        self.production_late_days = int(
+            getattr(self._scraper_class, "PRODUCTION_LATE_DAYS", 0))
 
     # ── construction ─────────────────────────────────────────────────────────
 
@@ -126,8 +129,10 @@ class LegacyScraperAdapter(SourceAdapter):
                            False):
                     if window.max_listing_pages is not None:
                         kwargs["max_listing_pages"] = window.max_listing_pages
-                    if window.skip_url is not None:
+                    if window.skip_url is not None and window.late_from is None:
                         kwargs["skip_url"] = window.skip_url
+                if self.production_late_days:
+                    kwargs["late_from"] = window.late_from
             self._scraper = self._scraper_class(**kwargs)
         return self._scraper
 
@@ -179,12 +184,19 @@ class LegacyScraperAdapter(SourceAdapter):
         return DiscoveryResult(self.slug, st.OK_NO_PUBLICATIONS, [])
 
     def _skips(self, window: CollectionWindow, url: str) -> bool:
-        """Whether a listed URL is stored and need not be read again."""
-        # A scraper that takes recovery options skips stored URLs itself.
-        if window.skip_url is None or getattr(
-                self._scraper_class, "ACCEPTS_RECOVERY_OPTIONS", False):
+        """Whether a listed URL, or a late-listed copy, is already stored and need
+        not be read."""
+        # A scraper that takes recovery options skips stored URLs itself in a
+        # recovery, the only window of its that sets `skip_url` alone.
+        if window.skip_url is None or (window.late_from is None and getattr(
+                self._scraper_class, "ACCEPTS_RECOVERY_OPTIONS", False)):
             return False
-        return not self._ordinary(window, url) and window.skip_url(url)
+        if self._ordinary(window, url):
+            return False
+        return window.skip_url(url) or (
+            window.skip_copy is not None and window.skip_copy(
+                self.slug, self._scraper.listing_texts.get(url, ()),
+                self._scraper._listing_dates[url]))
 
     def _ordinary(self, window: CollectionWindow, url: str) -> bool:
         """Whether a widened production window lists this URL under a date that

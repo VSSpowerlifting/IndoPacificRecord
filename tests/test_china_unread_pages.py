@@ -86,7 +86,11 @@ class DailyRuns(PipelineRunCase):
         self.addCleanup(hold.stop)
         self._dbmod.init_db()
 
-    def use(self, site):
+    def use(self, site, late_days=None):
+        if late_days is not None:
+            late = patch.object(site.scraper, "PRODUCTION_LATE_DAYS", late_days)
+            late.start()
+            self.addCleanup(late.stop)
         self.site, self.broken, self.extra = site, set(), {}
         self.garbled, self.elsewhere = set(), {}
         module, sections = site.sections
@@ -173,9 +177,11 @@ class AFailedPageIsStillOwed(DailyRuns):
                 self.assertEqual(sorted(requested), [site.url(3), site.url(4)])
 
     def test_a_page_that_never_loads_ages_out_and_is_recorded_as_lost(self):
+        """Beyond the catch-up alone; a longer late reach goes on asking for it
+        (`test_china_late_listings`)."""
         for site in (PLADaily, ChinaMilitaryOnline):
             with self.subTest(site.slug):
-                self.use(site)
+                self.use(site, late_days=0)
                 self.run_day(0)
                 lost = site.url(50)
                 self.extra, self.broken = {lost: 1}, {lost}
@@ -202,9 +208,12 @@ class AFailedPageIsStillOwed(DailyRuns):
                 self.run_day(0)
                 for n in (1, 2, 3):
                     requested, run = self.run_day(n)
-                    self.assertEqual(sorted(requested), [site.url(n - 1), site.url(n)])
+                    # The first has no history; the second finds what it left.
+                    older = [site.url(-1)] if n == 1 else []
+                    self.assertEqual(sorted(requested),
+                                     older + [site.url(n - 1), site.url(n)])
                     self.assertEqual((run["status"], run["failed_fetches"], run["new_documents"],
-                                      run["error_detail"]), ("ok", 0, 1, None))
+                                      run["error_detail"]), ("ok", 0, 1 + len(older), None))
 
     def test_a_failure_on_the_first_run_ever_is_owed_too(self):
         self.use(PLADaily)
@@ -290,13 +299,13 @@ class ABrokenListing(DailyRuns):
                         self.assertIn(late, requested)
                         self.assertIn(late, self.stored())
                 self.assertEqual({n for n in asked if asked[n] > 2} - {15, 16, 17},
-                                 {2, 3, 4, 5, 6, 7, 8})
+                                 {1, 2, 3, 4, 5, 6, 7, 8})    # 1: url(-1), not stored yet
                 self.assertEqual(self.marker(), day(30))
                 problem = self.pipeline.recovery_date_problem
                 self.assertIsNone(problem(site.slug, day(25)))
 
     def test_an_article_that_never_loads_meanwhile_is_still_recorded_as_lost_once(self):
-        self.use(PLADaily)
+        self.use(PLADaily, late_days=0)
         self.run_day(0)
         lost = PLADaily.url(50)
         self.extra, self.broken = {lost: 1}, {lost, PLADaily.second[1]}

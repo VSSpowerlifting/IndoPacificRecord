@@ -30,7 +30,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from core.collection import status as st
 from core.collection.unread_pages import CATCHUP_MAX_LOOKBACK_DAYS
@@ -60,6 +60,13 @@ class CollectionWindow:
     skip_url: Optional[Callable[[str], bool]] = field(default=None,
                                                       compare=False)
     ordinary_from: Optional[date] = field(default=None, compare=False)
+    # Set for a source that posts items under an earlier date: the first listing
+    # date accepted besides the window. An item listed before `ordinary_from` is
+    # requested only if `skip_url` and `skip_copy(slug, listing texts, date)` are
+    # both false for it.
+    late_from: Optional[date] = field(default=None, compare=False)
+    skip_copy: Optional[Callable[[str, Iterable[str], date], bool]] = field(
+        default=None, compare=False)
 
     @property
     def is_single_day(self) -> bool:
