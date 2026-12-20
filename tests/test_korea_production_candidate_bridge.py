@@ -8,13 +8,27 @@ import sqlite3
 import subprocess
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 
+from bs4 import BeautifulSoup
+
+from core import korea_official_metadata_admission as admission
+from core.korea_official_live_links import load_live_korea_official_links
+from core.manifests import load_manifest
+from scraper.sources.kr_policy_briefing import KoreaPolicyAdapter
 from scripts import stage_korea_production_candidates as stage
+from tests.test_indonesia_korea_shadow import (
+    KR_LISTING, TARGET, Response, adapter, download_links, korea_pair, oversized,
+    pdf_zip_only, runner, two_release_listing,
+)
+from tests.test_korea_mnd_edited_release import MANIFEST, Portal, release_url
+from tests.test_korea_mnd_pdf_originals import mnd_pdf_page, release_pdf, release_title
+from tests.test_korea_official_metadata_auto_admission import migrate
 from tests.test_korea_private_custody_equivalence import fixture, git
 
 
-class KoreaProductionCandidateBridgeTests(unittest.TestCase):
+class BridgeFixture(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -69,6 +83,8 @@ class KoreaProductionCandidateBridgeTests(unittest.TestCase):
         git(self.source, "commit", "-q", "-m", "fictional typed Korea rows")
         self.current_tip = git(self.source, "rev-parse", "HEAD")
 
+
+class KoreaProductionCandidateBridgeTests(BridgeFixture):
     def test_five_realistically_shaped_synthetic_rows_stay_unpublished(self):
         receipt = stage.create(str(self.source), str(self.out),
                                frozen=self.frozen)
@@ -288,6 +304,322 @@ class KoreaProductionCandidateBridgeTests(unittest.TestCase):
         self.assertEqual(korea["status"], "live")
         self.assertEqual(korea["manifest"], "desks/korea/manifest.json")
         self.assertIs(korea["has_production_records"], True)
+
+
+class HeldReleaseLinkTests(BridgeFixture):
+    """A held release keeps its official link: collector -> build() -> admit().
+
+    The ledgers and captures are written by the real collector from public
+    fixture markup. Only the release pages and refusals are synthetic.
+    """
+
+    def setUp(self):
+        super().setUp()
+        (self.first, self.first_hwpx, self.first_page), (
+            self.second, self.second_hwpx, self.second_page) = korea_pair()
+        self.private = self.root / "collector" / "state"
+        self.public = self.root / "public.sqlite"
+        self.db = sqlite3.connect(self.public)
+        self.addCleanup(self.db.close)
+        migrate(self.db)
+
+    def collect(self, run_id, mutations):
+        """One real collector run whose evidence reaches the archive checkout."""
+        source, _ = adapter("korea", dict({KR_LISTING: two_release_listing()}, **mutations))
+        entry = runner.run("korea", self.private, TARGET, 4, run_id=run_id,
+                           commit="collector-sha", adapter=source)
+        self.archive(run_id)
+        return entry
+
+    def archive(self, run_id):
+        for folder in ("captures", "ledger"):
+            for item in (self.private / folder).iterdir():
+                (self.source / "state" / folder / item.name).write_bytes(item.read_bytes())
+        self.commit(run_id)
+
+    def commit(self, message):
+        git(self.source, "add", "-A", "state")
+        git(self.source, "commit", "-q", "-m", message)
+
+    def rewrite_hold(self, change):
+        """Alter the only ledger that has hold items, in the archive checkout."""
+        path, = [p for p in (self.source / "state/ledger").iterdir()
+                 if json.loads(p.read_text(encoding="utf-8")).get("attachment_hold_items")]
+        entry = json.loads(path.read_text(encoding="utf-8"))
+        change(entry)
+        path.write_text(json.dumps(entry, ensure_ascii=False), encoding="utf-8")
+        self.commit("altered ledger")
+
+    def build(self):
+        return stage.build(str(self.source), frozen=self.frozen)
+
+    def admit(self, packet, stamp="2026-12-19T20:00:00Z"):
+        receipt = admission.admit(self.db, packet, admission.read_policy(), as_of_utc=stamp)
+        self.db.commit()
+        return receipt
+
+    def row(self, url):
+        self.db.row_factory = sqlite3.Row
+        return dict(self.db.execute("SELECT * FROM korea_official_source_records "
+                                    "WHERE canonical_official_url=?", (url,)).fetchone())
+
+    def no_hwpx(self, run_id="no-hwpx"):
+        """Both releases held, so nothing new is stored and the run fails."""
+        return self.collect(run_id, {
+            self.first_hwpx: oversized(self.first_hwpx),
+            self.second: Response(self.second, pdf_zip_only(self.second_page))})
+
+    def reasons(self, packet):
+        return {r["canonical_source_url"]: r["hold_reason"] for r in packet["page_only_links"]}
+
+    def test_a_failed_run_of_held_releases_still_delivers_their_links(self):
+        entry = self.no_hwpx()
+        self.assertEqual((entry["health"], entry["listing_status"]), ("fail", "ok"))
+        packet = self.build()
+        self.assertEqual(self.reasons(packet), {self.first: "oversized_response",
+                                                self.second: "no_hwpx_attachment"})
+        self.assertEqual(packet["page_only_refused"], {})
+        # They are no originals: every original count is unchanged.
+        self.assertEqual((packet["source_original_count"], packet["candidate_count"],
+                          len(packet["records"])), (5, 5, 5))
+        receipt = self.admit(packet)
+        self.assertEqual((receipt["new_official_links_admitted"],
+                          receipt["new_links_without_captured_text"],
+                          receipt["explicit_exception_held"]), (7, 2, 0))
+        listed = {i["url"]: i for i in entry["attachment_hold_items"]}
+        for url in (self.first, self.second):
+            row = self.row(url)
+            self.assertEqual(
+                (row["source_identity"], row["publisher_posted_date"], row["official_issuer"],
+                 row["official_republisher"], row["public_scope"], row["publisher_html_sha256"]),
+                ("korea-policy:" + url[-9:], listed[url]["published_date"], "kr_mnd",
+                 "kr_policy_briefing", "official_link_only",
+                 listed[url]["article_capture_sha256"]))
+            self.assertEqual(row["original_document_format"], "not_captured")
+            for claim in ("original_title_sha256", "original_text_sha256",
+                          "original_hwpx_sha256", "original_pdf_sha256"):
+                self.assertIsNone(row[claim], claim)
+
+    def test_a_pdf_whose_text_is_unreliable_gets_a_link_and_no_document_hash(self):
+        page = mnd_pdf_page(self.second_page)
+        pdf_url, _ = download_links(page)
+        title = release_title(page, self.second)
+        pdf = release_pdf(title, unicode={"국": "\ue000"})
+        entry = self.collect("pdf-text", {
+            self.second: Response(self.second, page),
+            pdf_url: Response(pdf_url, pdf, ctype="application/pdf")})
+        self.assertEqual(entry["health"], "ok")
+        packet = self.build()
+        self.assertEqual(self.reasons(packet), {self.second: "pdf_original_text_held"})
+        self.assertEqual(set(packet["page_only_links"][0]) & {
+            "original_title_sha256", "original_text_sha256", "original_hwpx_sha256",
+            "original_pdf_sha256", "title", "detail", "document_url"}, set())
+        blob = stage.canonical(packet).decode("utf-8")
+        self.assertNotIn(title, blob)
+        self.assertNotIn(hashlib.sha256(pdf).hexdigest(), blob)
+        self.admit(packet)
+        self.assertIsNone(self.row(self.second)["original_pdf_sha256"])
+
+    def test_an_oversized_pdf_gets_a_link(self):
+        page = mnd_pdf_page(self.second_page)
+        pdf_url, _ = download_links(page)
+        self.collect("pdf-size", {self.second: Response(self.second, page),
+                                  pdf_url: oversized(pdf_url, "application/pdf")})
+        self.assertEqual(self.reasons(self.build()), {self.second: "oversized_response"})
+
+    def test_a_release_first_read_after_its_window_gets_a_link(self):
+        """Its hold facts are under nonblocking_failures, beside plain failures."""
+        no_file, too_large, silent = 999999901, 999999902, 999999903
+        portal = Portal({n: "2026-12-01" for n in (no_file, too_large, silent)})
+        for day, faults in (("2026-12-01", ("timeout",) * 3),
+                            ("2026-12-09", ("no_hwpx", "oversized", "timeout"))):
+            portal.faults = dict(zip((no_file, too_large, silent), faults))
+            source = KoreaPolicyAdapter(load_manifest(MANIFEST).sources[0],
+                                        session=portal, sleeper=lambda _: None)
+            entry = runner.run("korea", self.private, date.fromisoformat(day), 6,
+                               run_id=day, commit="collector-sha", adapter=source)
+            self.archive(day)
+        self.assertEqual((entry["attachment_hold_items"], len(entry["nonblocking_failures"])),
+                         ([], 3))
+        packet = self.build()
+        self.assertEqual(self.reasons(packet), {release_url(no_file): "no_hwpx_attachment",
+                                                release_url(too_large): "oversized_response"})
+        # A timeout is not a hold: no link, and not counted as a refused one.
+        self.assertEqual(packet["page_only_refused"], {})
+        self.assertEqual(self.admit(packet)["new_links_without_captured_text"], 2)
+        self.assertEqual(self.row(release_url(no_file))["publisher_posted_date"], "2026-12-01")
+
+    def test_several_hwpx_variants_stay_an_owner_decision(self):
+        soup = BeautifulSoup(self.second_page, "html.parser")
+        block = soup.select('a[href*="/common/download.do"]')[0].find_parent("p")
+        second = BeautifulSoup(str(block).replace("fileId=", "fileId=9"), "html.parser")
+        block.insert_after(second)
+        entry = self.collect("variants", {
+            self.second: Response(self.second, str(soup).encode())})
+        self.assertEqual([i["hold_reason"] for i in entry["attachment_hold_items"]],
+                         ["multiple_hwpx_attachments"])
+        packet = self.build()
+        self.assertEqual((packet["page_only_links"], packet["page_only_refused"]),
+                         ([], {"hold_reason_not_admissible": 1}))
+
+    def test_only_an_explicit_attachment_reason_on_proven_evidence_is_linked(self):
+        self.no_hwpx()
+        tip = git(self.source, "rev-parse", "HEAD")
+
+        def held(entry):
+            return next(i for i in entry["attachment_hold_items"] if i["url"] == self.second)
+
+        def item(**change):
+            return lambda entry: held(entry).update(change)
+
+        def request(**change):
+            return lambda entry: next(
+                r for r in entry["requests"]
+                if r["capture_sha256"] == held(entry)["article_capture_sha256"]).update(change)
+
+        identity = "release_page_request_not_recorded"
+        for name, change, code in (
+            ("unknown reason", item(hold_reason="something_new"), "hold_reason_not_admissible"),
+            ("no reason", item(hold_reason=None), "hold_reason_not_admissible"),
+            ("refused release", item(status="auth_failure"), "hold_reason_not_admissible"),
+            ("reason of another component", item(component="pdf_attachment"),
+             "hold_reason_not_admissible"),
+            ("reason the page contradicts", item(
+                hold_reason="pdf_original_text_held", component="pdf_attachment"),
+             "release_page_contradicts_hold_reason"),
+            ("another date", item(published_date="2026-10-01"), "release_page_date_disagrees"),
+            ("no date", item(published_date=None), "invalid_portal_date"),
+            ("another identity", item(source_identity="korea-policy:156799999"),
+             "held_release_identity_invalid"),
+            ("another address", item(url="https://example.invalid/?newsId=156799999"),
+             "held_release_identity_invalid"),
+            ("no address", item(url=["x"]), "held_release_identity_invalid"),
+            ("unlisted capture", item(article_capture_sha256="0" * 64), identity),
+            ("page answered with an error", request(http_status=404), identity),
+            ("page of another release", request(requested_url=self.first), identity),
+            ("redirected page", request(final_url=self.first), identity),
+        ):
+            with self.subTest(name):
+                git(self.source, "reset", "-q", "--hard", tip)
+                self.rewrite_hold(change)
+                packet = self.build()
+                # The other held release is linked all the same.
+                self.assertEqual(list(self.reasons(packet)), [self.first])
+                self.assertEqual(packet["page_only_refused"], {code: 1})
+        for name, change in (("listing not proven", {"listing_status": "timeout"}),
+                             ("publisher refused the run", {"access_failures": 1})):
+            with self.subTest(name):
+                git(self.source, "reset", "-q", "--hard", tip)
+                self.rewrite_hold(lambda entry: entry.update(change))
+                packet = self.build()
+                self.assertEqual((packet["page_only_links"], packet["page_only_refused"]),
+                                 ([], {"listing_not_proven_or_publisher_refused": 2}))
+
+    def test_the_preserved_page_itself_must_prove_issuer_identity_and_date(self):
+        self.no_hwpx()
+        tip = git(self.source, "rev-parse", "HEAD")
+        page = pdf_zip_only(self.second_page).decode("utf-8")
+        for name, old, new, code in (
+            ("issuer", "국방부", "방위사업청", "release_page_identity_or_issuer_unproven"),
+            ("issuer link", "repCode=A00005", "repCode=A00009",
+             "release_page_identity_or_issuer_unproven"),
+            ("canonical release", self.second[-9:], "156799999",
+             "release_page_identity_or_issuer_unproven"),
+            ("a usable HWPX", "synthetic release photos.zip", "synthetic release.hwpx",
+             "release_page_contradicts_hold_reason"),
+        ):
+            with self.subTest(name):
+                git(self.source, "reset", "-q", "--hard", tip)
+                self.assertIn(old, page)
+                raw = page.replace(old, new).encode("utf-8")
+                sha = hashlib.sha256(raw).hexdigest()
+                (self.source / "state/captures" / (sha + ".bin")).write_bytes(raw)
+
+                def point_to_it(entry):
+                    item = next(i for i in entry["attachment_hold_items"]
+                                if i["url"] == self.second)
+                    for request in entry["requests"]:
+                        if request["capture_sha256"] == item["article_capture_sha256"]:
+                            request["capture_sha256"] = sha
+                    item["article_capture_sha256"] = sha
+                self.rewrite_hold(point_to_it)
+                packet = self.build()
+                self.assertEqual(list(self.reasons(packet)), [self.first])
+                self.assertEqual(packet["page_only_refused"], {code: 1})
+
+    def test_a_missing_page_costs_its_link_and_an_altered_one_the_packet(self):
+        entry = self.no_hwpx()
+        sha = next(i["article_capture_sha256"] for i in entry["attachment_hold_items"]
+                   if i["url"] == self.second)
+        capture = self.source / "state/captures" / (sha + ".bin")
+        raw = capture.read_bytes()
+        capture.unlink()
+        self.commit("lost capture")
+        packet = self.build()
+        self.assertEqual(list(self.reasons(packet)), [self.first])
+        self.assertEqual(packet["page_only_refused"], {"release_page_capture_missing": 1})
+        capture.write_bytes(raw + b" ")
+        self.commit("altered capture")
+        with self.assertRaisesRegex(stage.IntakeHold, "korea_source_archive_not_verified"):
+            self.build()
+
+    def test_a_release_held_in_many_ledgers_is_linked_once_and_stays_unchanged(self):
+        self.no_hwpx("run-1")
+        first = self.build()
+        self.admit(first)
+        before = [self.row(url) for url in (self.first, self.second)]
+        # The portal's page differs in every run; the first proven one is kept.
+        page = pdf_zip_only(self.second_page).replace(b"</body>", b"<!-- later --></body>")
+        self.assertNotEqual(page, pdf_zip_only(self.second_page))
+        for n in (2, 3):
+            self.collect("run-%d" % n, {
+                self.first_hwpx: oversized(self.first_hwpx),
+                self.second: Response(self.second, page)})
+        again = self.build()
+        self.assertEqual(again["page_only_links"], first["page_only_links"])
+        receipt = self.admit(again, "2026-12-20T20:00:00Z")
+        self.assertEqual((receipt["new_official_links_admitted"],
+                          receipt["unchanged_official_links"]), (0, 7))
+        self.assertEqual([self.row(url) for url in (self.first, self.second)], before)
+
+    def test_text_that_arrives_later_upgrades_the_same_row(self):
+        self.no_hwpx("held")
+        held = self.build()
+        self.admit(held)
+        before = self.row(self.first)
+        entry = self.collect("stored", {
+            self.second: Response(self.second, pdf_zip_only(self.second_page))})
+        self.assertEqual(entry["inserted"], 1)
+        with sqlite3.connect(self.private / "shadow.db") as private:
+            private.row_factory = sqlite3.Row
+            stored = dict(private.execute("SELECT * FROM shadow_records WHERE url=?",
+                                          (self.first,)).fetchone())
+        with sqlite3.connect(self.source / "state/shadow.db") as archive:
+            names = [r[1] for r in archive.execute("PRAGMA table_info(shadow_records)")]
+            archive.execute("INSERT INTO shadow_records (%s) VALUES (%s)" % (
+                ",".join(names), ",".join("?" * len(names))), [stored[n] for n in names])
+        self.commit("the release is now in custody")
+        packet = self.build()
+        # Its old hold item no longer counts; the other release is still held.
+        self.assertEqual(list(self.reasons(packet)), [self.second])
+        receipt = self.admit(packet, "2026-12-20T20:00:00Z")
+        self.assertEqual((receipt["new_official_links_admitted"],
+                          receipt["links_upgraded_with_captured_text"],
+                          receipt["unchanged_official_links"]), (0, 1, 6))
+        after = self.row(self.first)
+        self.assertEqual((after["original_document_format"], after["original_text_sha256"],
+                          after["publisher_html_sha256"]),
+                         ("hwpx", stored["content_sha256"], stored["capture_sha256"]))
+        for same in ("source_identity", "canonical_official_url", "publisher_posted_date",
+                     "public_scope", "admitted_at_utc", "released_at_utc"):
+            self.assertEqual(after[same], before[same], same)
+        # Replays change nothing, and an older packet cannot take the text away.
+        for replay in (packet, held):
+            self.assertEqual(self.admit(replay)["links_upgraded_with_captured_text"], 0)
+            self.assertEqual(self.row(self.first), after)
+        links = [r["source_identity"] for r in load_live_korea_official_links(self.public)]
+        self.assertEqual(len(links), len(set(links)))
+        self.assertEqual(len(links), 7)
 
 
 if __name__ == "__main__":

@@ -98,7 +98,8 @@ class OvertakenDaily(unittest.TestCase):
         return report
 
     def test_korea_links_merge_across_the_0027_table_rebuild(self):
-        """One side still has the table from before 0027; the other holds a PDF link."""
+        """One side still has the table from before 0027; the other holds a PDF link
+        and one without captured text."""
         def link(news_id, issuer, **over):
             prefix = "korea-policy:" if issuer == "kr_mnd" else "korea-dapa-policy:"
             return dict(dict(
@@ -122,13 +123,17 @@ class OvertakenDaily(unittest.TestCase):
             run(path, m0011.SCHEMA.replace(m0011.TEMP, table))
             for row in rows:
                 insert(path, table, **dict(zip(names, row)))
-            run(path, "DELETE FROM schema_migrations WHERE version='0027'")
+            run(path, "DELETE FROM schema_migrations WHERE version>='0027'")
         insert(self.origin, table, **link("156790002", "kr_dapa"))
         insert(self.local, table, **link("156790003", "kr_mnd", original_document_format="pdf",
                                          original_hwpx_sha256=None, original_pdf_sha256=SHA))
+        insert(self.local, table, **link("156790004", "kr_mnd", original_document_format="not_captured",
+                                         original_title_sha256=None, original_text_sha256=None,
+                                         original_hwpx_sha256=None))
         merged = [("korea-dapa-policy:156790002", "hwpx", SHA, None),
                   ("korea-policy:156790001", "hwpx", SHA, None),
-                  ("korea-policy:156790003", "pdf", None, SHA)]
+                  ("korea-policy:156790003", "pdf", None, SHA),
+                  ("korea-policy:156790004", "not_captured", None, None)]
         for origin, local in ((self.origin, self.local), (self.local, self.origin)):
             self.origin, self.local = origin, local
             self.out.unlink(missing_ok=True)

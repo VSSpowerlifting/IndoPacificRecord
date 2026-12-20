@@ -431,6 +431,10 @@ _RECORDS_OFF = re.compile(r"governed admission awaiting owner activation"
 _COLLECTED_FOR = re.compile(r"collection [a-z_]+ (?:\(result [a-z_]+\) )?"
                             r"\(run [^)]*, target %s\)" % _DAY)
 _SIGNED_HELD = re.compile(r"(?:\A|; )signed_held: (\d+)(?=;|\Z)")
+#: Listed items the source's collector knows of and does not hold (`pipeline.py`).
+_NOT_RETRIEVED = re.compile(r"(?:\A|; )not_retrieved: ([^;]*)")
+_NOT_RETRIEVED_COUNTS = re.compile(
+    r"(\d+) blocked(?:, newest %s)?, (\d+) other, as of %s(, stale)?" % (_DAY, _DAY))
 #: What the separate official-link step recorded; it says nothing about the
 #: source's other results, so it is read apart from them.
 _LINK_STEP = re.compile(r"(?:\A|; )official_links: ([^;]*)")
@@ -448,6 +452,46 @@ _NOT_A_FAULT = re.compile(r"(?:[a-z_]+: )?(?:signed_held: |held: |private bridge
 
 def _counted(n, one, many) -> str:
     return (one if n == 1 else many).format(n)
+
+
+def not_retrieved(error_detail):
+    """{"blocked": n or None, "text": ...} for a result that reports it, else None.
+
+    Anything but the exact stored form reads as unknown, never as zero. Only
+    `jp_mod_news_ja` reports it, and the sentence about web pages is its
+    collector's rule: most blocked items were never requested, so the text must
+    not say that each request was refused.
+    """
+    stored = _NOT_RETRIEVED.search(error_detail or "")
+    if not stored:
+        return None
+    counts = _NOT_RETRIEVED_COUNTS.fullmatch(stored.group(1))
+    if not counts:
+        return {"blocked": None, "text": "How many listed items IPR could not "
+                "retrieve is not known from this run."}
+    blocked, newest, other, as_of, stale = counts.groups()
+    blocked, other = int(blocked), int(other)
+    text = "As of the collection for %s, " % reader_date(as_of)
+    if blocked:
+        text += _counted(blocked, "{} listed item", "{} listed items")
+        if newest:
+            text += (", dated %s," if blocked == 1 else ", the newest dated %s,") % reader_date(newest)
+        text += (" had not been collected because the publisher's site blocks automated access to "
+                 "%s. The site puts its web pages behind a challenge that IPR does not try to pass, "
+                 "so IPR does not request them." % ("it" if blocked == 1 else "them"))
+        if other:
+            text += _counted(other, " {} more was not collected for another reason.",
+                             " {} more were not collected for other reasons.")
+    elif other:
+        text += _counted(other, "{} listed item was not collected. The collector recorded no block "
+                         "by the site.",
+                         "{} listed items were not collected. The collector recorded no block "
+                         "by the site.")
+    else:
+        text += "the collector recorded no listed item that it could not retrieve."
+    if stale:
+        text += " A later collection was expected, so this may be out of date."
+    return {"blocked": blocked, "text": text}
 
 
 def _governed_reading(status, detail, label, note, new) -> tuple:
@@ -526,6 +570,9 @@ def _governed_reading(status, detail, label, note, new) -> tuple:
                 "after it was listed here.",
                 "{} official links are withdrawn because their releases changed "
                 "after they were listed here."))
+    missing = not_retrieved(records)
+    if missing:
+        notes.append(missing["text"])
     if status == "ok_all_filtered":
         label = ("Held by checks" if held else
                  "Nothing relevant" if off_topic else label)
@@ -2006,7 +2053,8 @@ def korea_ministry_links(fixed, collected) -> list:
 def korea_text_gap(ministry_links, originals) -> dict:
     """Linked ministry releases, and how many have no Korean text published.
 
-    `held` are those whose own row on the desk already gives the reason.
+    `held` are those whose own row on the desk already gives the reason, and
+    `uncaptured` those linked although IPR could not capture their text.
     """
     if not ministry_links:
         return None
@@ -2014,6 +2062,7 @@ def korea_text_gap(ministry_links, originals) -> dict:
     missing = [r for r in ministry_links if r["source_identity"] not in shown]
     return {"linked": len(ministry_links), "missing": len(missing),
             "held": sum(bool(r.get("editorial_hold")) for r in missing),
+            "uncaptured": sum(bool(r.get("text_not_captured")) for r in missing),
             "newest": max((r["publisher_posted_date"] for r in originals), default=None)}
 
 
@@ -2426,7 +2475,7 @@ def collection_gaps(run_days, min_gap=2):
     return gaps
 
 
-def held_back_rows(readings, corpus, links_only=()) -> list:
+def held_back_rows(readings, corpus, links_only=(), gaps=()) -> list:
     """How many releases are held back or stuck, by source. Numbers only.
 
     A signer's count covers releases with no machine explanation published; the
@@ -2434,7 +2483,8 @@ def held_back_rows(readings, corpus, links_only=()) -> list:
     where the Korean original is published and only the English is held; a release
     too long to translate was never attempted, so it is a row of its own.
     `links_only` is {slug: n} for a source whose collector reports no number:
-    its releases published as a link with no explanation.
+    its releases published as a link with no explanation. `gaps` is {slug:
+    not_retrieved()}: items a publisher's site blocks, so never collected.
     """
     rows = [{"slug": slug, "count": reading["held"], "kind": "release"}
             for slug, reading in readings.items() if reading["held"]]
@@ -2459,6 +2509,8 @@ def held_back_rows(readings, corpus, links_only=()) -> list:
                 for slug, states in stuck.items())
     rows.extend({"slug": slug, "count": n, "kind": "link"}
                 for slug, n in dict(links_only).items() if n)
+    rows.extend({"slug": slug, "count": gap["blocked"], "kind": "blocked", "text": gap["text"]}
+                for slug, gap in dict(gaps).items() if gap["blocked"])
     return sorted(rows, key=lambda row: (-row["count"], row["slug"]))
 
 
@@ -3719,6 +3771,8 @@ def build(out_dir: Path, title: str, db_path: Path,
                                                r.source_slug in governed,
                                                r.new_documents)
                     for r in coverage_view.results}
+    gaps_by_source = {r.source_slug: gap for r in coverage_view.results
+                      if (gap := not_retrieved(r.error_detail))}
     desk_of_source = {s.slug: s.desk_slug for s in source_views}
     desk_weeks = desk_week_counts(data["corpus"], data["weeks"], desk_of_source)
     outage_held_note = outage_holdings_note(outage_holdings(
@@ -3963,7 +4017,8 @@ def build(out_dir: Path, title: str, db_path: Path,
             if "us-indopacific" in desk_rows else None,
         "held_back": held_back_rows(run_readings, data["corpus"], {
             "vn_mps_foreign_affairs_vi": len(desk_rows["vietnam"]["vietnam_references"])}
-            if "vietnam" in desk_rows else {}),
+            if "vietnam" in desk_rows else {}, gaps_by_source),
+        "not_retrieved": gaps_by_source,
         # Every published Archive item, for the line that says the first list
         # is narrower.
         "archive_total": len(research_index["records"]),

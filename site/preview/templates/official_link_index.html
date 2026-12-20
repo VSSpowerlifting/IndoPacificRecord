@@ -223,7 +223,7 @@
   {% for ref in index_rows -%}
     <li data-korea-auto-official-link="{{ ref.source_identity }}">
       <h3><a href="{{ ref.source_url }}" rel="noopener noreferrer" target="_blank">{{ ref.neutral_label }}</a></h3>
-      <p class="meta">Issuer: {{ ref.issuer_label }} ({{ ref.issuer_original_label }}) · Republication: {{ ref.republisher_label }} (대한민국 정책브리핑) · Portal posted: <time datetime="{{ ref.published_date }}">{{ ref.published_date }}</time> · Official link only</p>
+      <p class="meta">Issuer: {{ ref.issuer_label }} ({{ ref.issuer_original_label }}) · Republication: {{ ref.republisher_label }} (대한민국 정책브리핑) · Portal posted: <time datetime="{{ ref.published_date }}">{{ ref.published_date }}</time> · Official link only{% if ref.text_not_captured %} · Text not captured{% endif %}</p>
     </li>
   {% endfor %}
   </ol>

@@ -3,6 +3,9 @@ import sqlite3
 import unittest
 
 from migrations.versions import m0008_korea_official_source_metadata as schema
+from migrations.versions import m0011_korea_dapa_metadata_source_separation as dapa_schema
+from migrations.versions import m0027_korea_official_link_original_format as format_schema
+from migrations.versions import m0028_korea_official_link_text_not_captured as held_schema
 
 SHA = "a" * 64
 SID = "156799901"
@@ -126,6 +129,99 @@ class KoreaOfficialSourceSchemaTests(unittest.TestCase):
         self.assertEqual(self.db.execute(
             "SELECT id,url FROM articles"
         ).fetchall(), [(2806, "https://existing.example/2806")])
+
+
+class TextNotCapturedMigration(unittest.TestCase):
+    """0028 admits a link without text and changes nothing already stored."""
+
+    TABLE = "korea_official_source_records"
+
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        for step in (schema, dapa_schema, format_schema):
+            step.up(self.db)
+
+    def rows(self, db=None):
+        return (db or self.db).execute("SELECT * FROM %s ORDER BY 1" % self.TABLE).fetchall()
+
+    def columns(self, db):
+        return [tuple(r[:3]) for r in db.execute("PRAGMA table_info(%s)" % self.TABLE)]
+
+    @staticmethod
+    def held(**override):
+        return fields(**{"original_title_sha256": None, "original_text_sha256": None,
+                         "original_hwpx_sha256": None,
+                         "original_document_format": "not_captured", **override})
+
+    def test_stored_rows_survive_and_every_earlier_step_still_recognises_the_table(self):
+        insert(self.db, fields())
+        insert(self.db, fields(source_identity="korea-policy:156799902",
+                               canonical_official_url=URL[:-1] + "2", original_hwpx_sha256=None,
+                               original_document_format="pdf", original_pdf_sha256=SHA))
+        before, columns = self.rows(), self.columns(self.db)
+        for _ in range(2):
+            held_schema.up(self.db)
+            self.assertEqual((self.rows(), self.columns(self.db)), (before, columns))
+            for step in (schema, dapa_schema, format_schema, held_schema):
+                self.assertTrue(step.is_already_applied(self.db))
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='index' "
+            "AND name='idx_korea_official_source_date'").fetchone()[0], 1)
+
+    def test_a_row_claims_either_everything_or_nothing_about_its_text(self):
+        with self.assertRaises(sqlite3.IntegrityError):
+            insert(self.db, self.held())
+        held_schema.up(self.db)
+        insert(self.db, self.held())
+        self.db.execute("DELETE FROM " + self.TABLE)
+        dapa = dict(source_identity="korea-dapa-policy:" + SID, official_issuer="kr_dapa")
+        for name, row in (
+            ("title", self.held(original_title_sha256=SHA)),
+            ("text", self.held(original_text_sha256=SHA)),
+            ("hwpx", self.held(original_hwpx_sha256=SHA)),
+            ("pdf", self.held(original_pdf_sha256=SHA)),
+            ("no page", self.held(publisher_html_sha256=None)),
+            ("DAPA", self.held(**dapa)),
+            ("hwpx without text", fields(original_text_sha256=None)),
+            ("hwpx without title", fields(original_title_sha256=None)),
+            ("hwpx without document", fields(original_hwpx_sha256=None)),
+            ("short text hash", fields(original_text_sha256="short")),
+            ("unknown format", self.held(original_document_format="docx")),
+        ):
+            with self.subTest(name), self.assertRaises(sqlite3.IntegrityError):
+                insert(self.db, row)
+
+    def test_forward_rollback_and_forward_again_on_a_copy_of_the_tracked_database(self):
+        from core.korea_reference_gate import ROOT
+        from migrations.runner import apply_all, verify
+        from scripts.reconcile_db import read_only
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        with read_only(ROOT / "pla_watch.db") as source:
+            source.backup(db)
+        apply_all(db, sync_config=False)
+        # The documented rollback, which also gives a 0027 table to migrate.
+        db.execute("DELETE FROM %s WHERE original_document_format='not_captured'" % self.TABLE)
+        stored, columns = self.rows(db), self.columns(db)
+        self.assertTrue(stored)
+        db.execute("CREATE TEMP TABLE kept AS SELECT * FROM " + self.TABLE)
+        db.execute("DROP TABLE " + self.TABLE)
+        db.execute(format_schema.SCHEMA)
+        db.execute("INSERT INTO %s SELECT * FROM temp.kept" % self.TABLE)
+        db.execute("DROP TABLE temp.kept")
+        db.execute("DELETE FROM schema_migrations WHERE version='0028'")
+        db.commit()
+        others = db.execute("SELECT type,name,sql FROM sqlite_master WHERE tbl_name<>? "
+                            "ORDER BY 1,2", (self.TABLE,)).fetchall()
+        self.assertEqual(apply_all(db, sync_config=False)["applied"], ["0028"])
+        self.assertEqual((self.rows(db), self.columns(db)), (stored, columns))
+        self.assertEqual(db.execute("SELECT type,name,sql FROM sqlite_master WHERE tbl_name<>? "
+                                    "ORDER BY 1,2", (self.TABLE,)).fetchall(), others)
+        self.assertEqual(apply_all(db, sync_config=False)["applied"], [])
+        self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
+        self.assertEqual({k: v for k, v in verify(db)["orphans"].items()
+                          if k.startswith("daily_machine") and v}, {})
 
 
 if __name__ == "__main__":

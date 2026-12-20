@@ -12,17 +12,17 @@ from core.korea_official_live_links import load_live_korea_official_links
 from migrations.versions import m0008_korea_official_source_metadata as schema
 from migrations.versions import m0011_korea_dapa_metadata_source_separation as dapa_schema
 from migrations.versions import m0027_korea_official_link_original_format as format_schema
+from migrations.versions import m0028_korea_official_link_text_not_captured as held_schema
 
 
 def migrate(conn):
     """The Korea link table exactly as the production migrations leave it."""
-    if not format_schema.is_already_applied(conn):
-        for step in (schema, dapa_schema, format_schema):
-            step.up(conn)
+    for step in (schema, dapa_schema, format_schema, held_schema):
+        step.up(conn)
 
 
 def packet(ids=None):
-    ids = ids or [str(156799901 + n) for n in range(5)]
+    ids = ids or [str(999999901 + n) for n in range(5)]
     result = {
         "schema": "ipr-korea-versioned-production-candidates/1",
         "source_original_count": len(ids), "candidate_count": len(ids),
@@ -61,6 +61,25 @@ def packet(ids=None):
                                  else None), **pins
         ))
     return result
+
+
+def page_only(article_id, day="2026-10-15", **change):
+    """A verified packet item for a release whose text IPR could not capture."""
+    identity, link = "korea-policy:" + article_id, admission.PREFIX + article_id
+    version = hashlib.sha256(admission.canon({
+        "source_identity": identity, "source_url": link, "published_date": day,
+        "publisher_html_sha256": "6" * 64, "original_document_format": "not_captured",
+    })).hexdigest()
+    return dict(dict(
+        source_identity=identity, canonical_source_url=link,
+        publisher_posted_date=day, source_slug="kr_policy_mnd_releases",
+        institution_id="kr_mnd", publisher_institution_id="kr_policy_briefing",
+        authority_tier="B", originality="syndicated", language_tag="ko",
+        approved_for_production=False, approved_for_publication=False,
+        approved_for_model_or_email=False, original_text_included=False,
+        original_title_included=False, original_media_included=False,
+        publisher_html_sha256="6" * 64, original_document_format="not_captured",
+        hold_reason="no_hwpx_attachment", candidate_version_sha256=version), **change)
 
 
 def korea_index_markers(site):
@@ -119,12 +138,12 @@ class KoreaStandingLinkAdmissionTests(unittest.TestCase):
         self.assertEqual(self.go()["unchanged_official_links"], 5)
         rows = load_live_korea_official_links(self.path)
         self.assertEqual(len(rows), 5)
-        self.assertEqual(rows[0]["source_identity"], "korea-policy:156799905")
+        self.assertEqual(rows[0]["source_identity"], "korea-policy:999999905")
         self.assertNotIn("title_original", rows[0])
         self.assertNotIn("text_original", rows[0])
         self.assertNotIn("model_id", rows[0])
         self.assertEqual(len(load_live_korea_official_links(
-            self.path, exclude={"korea-policy:156799905"})), 4)
+            self.path, exclude={"korea-policy:999999905"})), 4)
 
     def test_source_version_change_is_held_without_overwrite(self):
         self.go()
@@ -162,13 +181,46 @@ class KoreaStandingLinkAdmissionTests(unittest.TestCase):
         ).fetchone()[0], 0)
 
     def test_known_chronology_dispute_kept_off_site(self):
-        p = packet(["156785161", "156799901", "156799902",
-                    "156799903", "156799904"])
+        p = packet(["156785161", "999999901", "999999902",
+                    "999999903", "999999904"])
         result = self.go(p)
         self.assertEqual(result["explicit_exception_held"], 1)
         self.assertEqual(len(load_live_korea_official_links(self.path)), 4)
         self.assertNotIn("korea-policy:156785161", [
             x["source_identity"] for x in load_live_korea_official_links(self.path)])
+
+    def test_a_held_release_is_linked_only_on_its_authenticated_page(self):
+        for name, item in (
+            ("unknown reason", page_only("999999906", hold_reason="something_new")),
+            ("unbound page", page_only("999999906", publisher_html_sha256="7" * 64)),
+            ("a text hash", page_only("999999906", original_text_sha256="2" * 64)),
+            ("a document hash", page_only("999999906", original_pdf_sha256="4" * 64)),
+            ("another format", page_only("999999906", original_document_format="pdf")),
+            ("another issuer", page_only("999999906", institution_id="kr_dapa")),
+            ("a release already staged with its text", page_only("999999905")),
+        ):
+            with self.subTest(name), self.assertRaises(admission.MetadataHold):
+                self.go(dict(self.packet, page_only_links=[item]))
+            self.assertEqual(load_live_korea_official_links(self.path), [])
+        # The chronology hold stands, whatever its attachment.
+        result = self.go(dict(self.packet, page_only_links=[
+            page_only("156785161"), page_only("999999906")]))
+        self.assertEqual((result["new_official_links_admitted"],
+                          result["new_links_without_captured_text"],
+                          result["explicit_exception_held"]), (6, 1, 0))
+        rows = {r["source_identity"]: r for r in load_live_korea_official_links(self.path)}
+        self.assertNotIn("korea-policy:156785161", rows)
+        self.assertEqual([i for i, r in rows.items() if r.get("text_not_captured")],
+                         ["korea-policy:999999906"])
+
+    def test_text_upgrades_a_link_even_if_the_ministry_moved_the_date(self):
+        self.go(dict(self.packet, page_only_links=[page_only("999999906", "2026-10-14")]))
+        later = packet([str(999999901 + n) for n in range(6)])
+        self.assertEqual(self.go(later)["links_upgraded_with_captured_text"], 1)
+        row, = [r for r in load_live_korea_official_links(self.path)
+                if r["source_identity"] == "korea-policy:999999906"]
+        self.assertEqual(row["published_date"], "2026-10-15")
+        self.assertNotIn("text_not_captured", row)
 
     def test_duplicate_identity_and_boolean_counter_never_publish(self):
         p = copy.deepcopy(self.packet)
@@ -207,8 +259,12 @@ class KoreaStandingLinkAdmissionTests(unittest.TestCase):
         existing = load_live_korea_official_links(copied_db)
         self.assertTrue({r["source_identity"] for r in existing}.isdisjoint(
             {r["source_identity"] for r in self.packet["records"]}))
+        # One release without captured text, newest of all so the desk lists it.
+        held_id = "korea-policy:999999906"
+        day = max(r["published_date"] for r in existing)
         with sqlite3.connect(copied_db) as con:
-            admission.admit(con, self.packet, self.policy, as_of_utc=self.stamp)
+            admission.admit(con, dict(self.packet, page_only_links=[
+                page_only("999999906", day)]), self.policy, as_of_utc=self.stamp)
             con.commit()
         target = Path(self.temp.name) / "site"
         gp.build(target, "Korea automatic official metadata", copied_db,
@@ -220,7 +276,7 @@ class KoreaStandingLinkAdmissionTests(unittest.TestCase):
         from core import official_link_index as link_index
         self.assertEqual(
             korea_index_markers(target) - korea_index_markers(baseline),
-            len(self.packet["records"]),
+            len(self.packet["records"]) + 1,
             "new admitted metadata must add links to the real rendered index")
         self.assertEqual(
             page.count('data-korea-auto-official-link='),
@@ -252,6 +308,36 @@ class KoreaStandingLinkAdmissionTests(unittest.TestCase):
                 else:
                     self.assertNotIn(marker, page)
         self.assertIn("Portal posted:", page)
+        # The release without text is linked and says so, everywhere it appears.
+        held_row = r'<li data-korea-auto-official-link="%s">.*?</li>' % held_id
+        held_month = (target / link_index.month_route("korea", day[:7])).read_text("utf-8")
+        for name, surface in (("desk", page), ("month", held_month)):
+            with self.subTest(surface=name):
+                row, = re.findall(held_row, surface, re.S)
+                self.assertIn(admission.PREFIX + "999999906", row)
+                self.assertIn("Official link only · Text not captured</p>", row)
+                self.assertNotIn("record/", row)
+                self.assertNotIn("korea-originals/", row)
+        for record in self.packet["records"]:
+            row, = re.findall(held_row.replace(held_id, record["source_identity"]), month, re.S)
+            self.assertNotIn("Text not captured", row)
+        self.assertNotIn('data-korea-original-text="%s"' % held_id, page)
+        self.assertFalse((target / "korea-originals/999999906.html").exists())
+        uncaptured = sum(bool(r.get("text_not_captured"))
+                         for r in load_live_korea_official_links(copied_db))
+        for name in ("korea.html", "coverage.html"):
+            before, after = (int(re.search(r'data-korea-text-missing="(\d+)"', (
+                site / name).read_text("utf-8")).group(1)) for site in (baseline, target))
+            self.assertEqual(after - before, len(self.packet["records"]) + 1)
+            self.assertIn("IPR has not captured the text of %d linked" % uncaptured,
+                          (target / name).read_text("utf-8"))
+        research = (target / "archive-research-index.json").read_text("utf-8")
+        self.assertIn("official:" + held_id, research)
+        self.assertIn("IPR has not captured the text of this release", research)
+        self.assertNotIn(held_id, (target / "korea.html").read_text("utf-8").split(
+            "korea-automatically-admitted-official-links")[0])
+        from scripts.verify_korea_official_link_index import verify as verify_index
+        verify_index(str(copied_db), str(target))
         for forbidden in ("summary_english", "text_original", "source_git_commit",
                           "original_title_sha256", "original_hwpx_sha256"):
             self.assertNotIn(forbidden, page)

@@ -20,7 +20,12 @@ from pathlib import Path
 from scripts.verify_korea_private_custody_equivalence import (
     FROZEN_14, CustodyHold, inventory,
 )
+from core.collection import status as st
 from processing.pdf_text import KOREAN_PDF_TEXT_RULE
+from scraper.sources.kr_policy_briefing import (
+    NO_HWPX_ATTACHMENT, PDF_ORIGINAL_TEXT_HELD, KoreaPolicyAdapter, NoHwpxAttachment,
+    mnd_pdf_original,
+)
 from scripts.audit_korea_source_fidelity import source_compare
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -207,6 +212,127 @@ def _rows(state):
     return [dict(row) for row in rows]
 
 
+def _held_reason(item):
+    """Why the collector could not use the attachment, or None if unlisted.
+
+    An oversized hold carries no `hold_reason`; the collector records the status
+    of the refused response instead. Several HWPX variants are not listed here:
+    which of them is the release is an owner decision.
+    """
+    if "hold_reason" in item:
+        reason, component = item["hold_reason"], item.get("component")
+        return reason if item.get("status") == st.EXTRACTION_FAILURE and (
+            reason, component) in ((NO_HWPX_ATTACHMENT, "hwpx_attachment"),
+                                   (PDF_ORIGINAL_TEXT_HELD, "pdf_attachment")) else None
+    return st.OVERSIZED_RESPONSE if (
+        item.get("status") == st.OVERSIZED_RESPONSE
+        and item.get("refused_http_status") == 200
+        and item.get("component") in ("hwpx_attachment", "pdf_attachment")) else None
+
+
+def _page_only(item, ledger, state):
+    """One held release as link facts, reread from its preserved release page."""
+    reason = _held_reason(item)
+    need(reason is not None, "hold_reason_not_admissible")
+    need(ledger.get("listing_status") == st.OK and not ledger.get("access_failures"),
+         "listing_not_proven_or_publisher_refused")
+    url, page = item.get("url"), item.get("article_capture_sha256")
+    sid = url[len(URL):] if type(url) is str and url.startswith(URL) else ""
+    ident = "korea-policy:" + sid
+    need(ARTICLE.fullmatch(ident) and item.get("source_identity", ident) == ident,
+         "held_release_identity_invalid")
+    day = _date(item.get("published_date"))
+    need(type(page) is str and HASH.fullmatch(page)
+         and any(type(r) is dict and r.get("capture_sha256") == page
+                 and r.get("requested_url") == r.get("final_url") == url
+                 and r.get("http_status") == 200
+                 for r in ledger.get("requests") or ()),
+         "release_page_request_not_recorded")
+    try:
+        raw = (state / "captures" / (page + ".bin")).read_bytes()
+    except OSError:
+        raise IntakeHold("release_page_capture_missing") from None
+    need(digest(raw) == page, "release_page_capture_altered")
+    # The collector's own reader checks the canonical address and the issuer
+    # link. It also says what the page offers, which must match the hold.
+    pdf = None
+    try:
+        try:
+            # The reader takes nothing from its adapter instance.
+            _, published, document = KoreaPolicyAdapter.metadata(
+                None, raw.decode("utf-8", "strict"), url)
+        except NoHwpxAttachment as missing:
+            published, document = missing.published, None
+            pdf = mnd_pdf_original(missing.links)
+    except ValueError:
+        raise IntakeHold("release_page_identity_or_issuer_unproven") from None
+    need(published == day, "release_page_date_disagrees")
+    need({NO_HWPX_ATTACHMENT: document is None,
+          PDF_ORIGINAL_TEXT_HELD: pdf is not None and pdf[0] == item.get("document_url"),
+          st.OVERSIZED_RESPONSE: (document if item["component"] == "hwpx_attachment"
+                                  else pdf) is not None}[reason],
+         "release_page_contradicts_hold_reason")
+    return {
+        "candidate_version_sha256": digest(canonical({
+            "source_identity": ident, "source_url": URL + sid,
+            "published_date": day, "publisher_html_sha256": page,
+            "original_document_format": "not_captured",
+        })),
+        "source_identity": ident,
+        "source_slug": SOURCE,
+        "institution_id": "kr_mnd",
+        "publisher_institution_id": "kr_policy_briefing",
+        "authority_tier": "B",
+        "originality": "syndicated",
+        "language_tag": "ko",
+        "canonical_source_url": URL + sid,
+        "publisher_posted_date": day,
+        "publisher_html_sha256": page,
+        "original_document_format": "not_captured",
+        "hold_reason": reason,
+        "original_text_included": False,
+        "original_title_included": False,
+        "original_media_included": False,
+        "approved_for_production": False,
+        "approved_for_publication": False,
+        "approved_for_model_or_email": False,
+    }
+
+
+def _page_only_links(state, stored):
+    """Held releases whose link facts are proven, and refusals counted by code.
+
+    Every ledger counts, whatever its health: a run that found nothing except
+    held releases is recorded as failed, yet it proved its listing and kept each
+    release page. Ledgers never change, so taking the first hold item that
+    verifies gives a release the same version on every later run. One bad item
+    costs only itself.
+
+    A hold met after the release left its window is listed under
+    `nonblocking_failures` with the same facts. The other entries there, such as
+    a timeout, name no release page and are not holds.
+    """
+    found, refused = {}, {}
+    for path in sorted((state / "ledger").iterdir()):
+        ledger = json.loads(path.read_text(encoding="utf-8"))
+        late = [item for item in ledger.get("nonblocking_failures") or ()
+                if type(item) is dict and "article_capture_sha256" in item]
+        for item in (ledger.get("attachment_hold_items") or []) + late:
+            url = item.get("url") if type(item) is dict else None
+            url = url if type(url) is str else None
+            if url in stored or url in found:
+                continue
+            try:
+                need(type(item) is dict, "held_release_identity_invalid")
+                found[url] = _page_only(item, ledger, state)
+                refused.pop(url, None)
+            except IntakeHold as exc:
+                refused[url] = str(exc)
+    codes = list(refused.values())
+    return (sorted(found.values(), key=lambda row: row["source_identity"]),
+            {code: codes.count(code) for code in sorted(set(codes))})
+
+
 def build(source_checkout, *, frozen=FROZEN_14):
     source_contract()
     path = Path(source_checkout).expanduser()
@@ -242,6 +368,8 @@ def build(source_checkout, *, frozen=FROZEN_14):
          "shadow_inventory_count_mismatch")
     ids = [r["source_identity"] for r in normalized]
     need(len(ids) == len(set(ids)), "duplicate_normalized_source_identity")
+    page_only, page_only_refused = _page_only_links(
+        path / "state", {r["canonical_source_url"] for r in normalized})
     # Rehash all captures and the Git state once more to detect a moving
     # checkout while staging. The output contains identities, not raw evidence.
     try:
@@ -257,6 +385,10 @@ def build(source_checkout, *, frozen=FROZEN_14):
         "source_original_count": len(normalized),
         "records": normalized,
         "candidate_count": len(normalized),
+        # Releases held for their attachment. They are no originals, so they
+        # stay outside the counts above.
+        "page_only_links": page_only,
+        "page_only_refused": page_only_refused,
         "approved_count": 0,
         "public_body_count": 0,
         "production_import_enabled": False,

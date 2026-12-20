@@ -1,5 +1,86 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-19 — Engineering: DAPA releases listed late are found
+
+- **Fault.** The Korean Policy Briefing portal adds some DAPA releases to a past
+  day late. Newsids 156785913, 156788399, 156788855, 156791726 and 156792587
+  were absent when their day was read, 10 to 26 hours after it ended. One such
+  listing finished a day, so no run went back.
+- **Basis.** Internal technical limits, under the standing engineering authority
+  in `AGENTS.md`. The same public search form, issuer filter and access
+  approval; about three requests more on a quiet day.
+- **Rule.** A day is finished only by a listing read at least 30 days after it
+  ended. A run lists its own day, then one range from the earliest unfinished
+  day, at most 92 days and the existing ten pages. If the range cannot be read,
+  the run lists days one by one, as before. If it is refused, the run stops and
+  the range is tried daily, then weekly.
+- **Signing.** The bridge accepts a range for a day's listing only when the
+  ledger says it was read and every page of it was preserved. Its limit on
+  requests now counts at most eight days listed alone, plus one range.
+- **Unchanged.** Five originals a run, oldest first; release retries; every
+  identity, hash, rights and link-only check; attempts and ledgers.
+- **Limits.** A release added more than 30 days late is not seen. If the portal
+  refuses every range, late releases are found one day a run and ever later, and
+  one run a week is red: look into it, do not wait.
+- **Rollback.** Revert the collector first. Keep the bridge change until every
+  attempt that used a range is public, or the old bridge will refuse to sign it.
+- Details: `docs/engineering/KOREA_DESK_OPERATION.md`, "DAPA carry-over". Pinned
+  by `tests/test_korea_dapa_carry_over.py`.
+
+## 2026-12-19 — Engineering: a Korea ministry release keeps its link when IPR cannot use its attachment
+
+- **Fault.** A ministry release whose attachment failed as original text got no
+  official link, and no public page named or counted it. Known on 19 December:
+  156794155 (unreliable PDF text), 156794100 and 156793143 (no HWPX and no PDF
+  with the ministry's release label).
+- **Basis.** Founder decision D3 of 10 December 2026 (below): verified, permitted
+  metadata publishes without waiting for processing, and a failed stage holds
+  only its component. The link is already a permitted MND component. The 7
+  December decision on PDF originals governs their text. The 16 November entry,
+  which records the founder's 15 November direction, says a held release is
+  "never stored as a record, signed or published". D3 is later, and this entry
+  applies it to the link only. The line still holds for text, title, original
+  and English.
+- **Rule.** Staging rereads the preserved release page named by the ledger. If
+  address, issuer and date are proven and the hold is for no usable attachment,
+  unreliable PDF text or size, the release is linked and marked "Text not
+  captured". Migration 0028 stores the page's hash and no title, text or
+  document hash. When the text is stored later, the same row is upgraded.
+- **Limits.** No text, title, original or English. Several HWPX variants stay an
+  owner decision. Refusals, unknown reasons and any mismatch get no link. The
+  156785161 chronology hold and the other held notices do not change.
+- **Rollback.** Revert the change and delete the `not_captured` rows. Earlier
+  code would list them without the "Text not captured" mark, and would hold the
+  whole link run once custody stored the text of one. The wider table can stay.
+  Details: `docs/engineering/KOREA_DESK_OPERATION.md`.
+
+## 2026-12-19 — Engineering: Coverage counts the Japan MOD items behind the site's block
+
+- The run result of `jp_mod_news_ja` now says how many listed items its
+  collector did not retrieve, how many of those are behind the site's block on
+  automated access, the date of the newest blocked one and the collection that
+  counted them. Coverage, the source page and the Japan desk give it in words.
+- **Why.** Coverage said "Nothing new" while the collector's 19 December ledger
+  listed 328 items as `access_challenged`. That total covers two feeds and one
+  item of unknown feed. This source's own number was 175, the newest dated
+  17 December. All 175 are web pages. The site puts those behind a challenge, so
+  the collector marks them without a request. The pages say so, and do not say
+  that each request was refused. A PDF that the site refuses has the same code.
+- **Basis.** The aggregate uses the RSS date, a field the standing metadata
+  policy permits. No title, address or identity of an unretrieved item is stored.
+- **Rule.** The count comes from the collection that the same run authenticated,
+  and only if it agrees with that ledger's own totals. Without one the result
+  says "unknown", never zero. A count from an earlier collection than the one
+  expected says so. The result's status does not change, and a count that fails
+  for any reason cannot report the admitted links as lost.
+- **Limits.** Not counted: the site-update feed (152 items that day), which has
+  no Coverage row, items whose feed was never recorded (1), and items older than
+  the collector's start. If no document at all is served, the collector's result
+  is `access_challenged`, link admission refuses that ledger as before, and the
+  count reads "unknown" although the ledger holds one.
+- **Rollback.** Revert the change. No stored record, ledger or retrieval rule
+  depends on it. Pinned by `tests/test_japan_not_retrieved.py`.
+
 ## 2026-12-19 — Engineering: the Japan desk lists its Coast Guard links
 
 - The Japan desk lists its newest 10 Coast Guard links that have no machine

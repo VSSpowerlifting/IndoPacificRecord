@@ -557,31 +557,66 @@ With `--carry-over-unfinished-days`, which only the authorized schedule may
 use, DAPA takes each release on its own, through the same code as Indonesia and
 JCG (`collect_releases` in `scripts/shadow_collect_desk.py`). Its window is one
 day, so `list_unfinished_days` first lists earlier days again, from the
-preserved ledgers:
+preserved ledgers.
 
-- A day is unfinished while no run has listed it after it ended in Korea
-  (15:00 UTC), or while it has a release
-  that is not stored and is due to be asked for. The first preserved ledger is the
-  earliest day considered.
-- A run lists its own day, then at most seven unfinished days, and stops
-  listing once it has five releases to fetch. It fetches at most five in all,
-  oldest first; releases that failed before come last. It never fetches one
-  already stored, or one whose day it did not list.
+The portal adds some releases to a past day late. Five were absent from the
+listing IPR preserved for their day, which was read 10 to 26 hours after that
+day ended in Korea: `156785913` (20 October), `156788399` (9 November),
+`156788855` (12 November), `156791726` (1 December) and `156792587`
+(7 December). One listing after the day ended used to finish it, so nothing
+went back. The rules are now:
+
+- A day is finished only by a listing that covers it and was read at least
+  30 days after it ended in Korea (15:00 UTC). The first preserved ledger
+  (17 October 2026) is the earliest day considered.
+- A run lists its own day. Then it makes one search from the earliest unfinished
+  day to the day before its own, at most 92 days long. In steady state that is
+  30 days. The portal gives 20 releases a page and the walk allows ten pages;
+  DAPA listed 54 releases in the 64 days to 19 December, and 39 in the busiest
+  30 of them. At that rate 92 days hold about 120, or six pages. A range over
+  ten pages counts as one that cannot be read.
+- Then it lists, one by one, at most seven days that the range does not cover
+  and that are due, and stops once it has five releases to fetch. Due are days
+  never listed since they ended and days with a release that is not stored and
+  is due to be asked for; after those, days that are due their last listing
+  30 days on.
+- It fetches at most five releases in all, oldest first; releases that failed
+  before come last. It never fetches one already stored, so a release whose date
+  moves later is not duplicated. It never fetches one whose day it did not list.
+- A range that cannot be read (a malformed row, a page that is missing, more
+  than ten pages, a timeout) proves no day. The same run goes on with the days
+  one by one, as above, so late releases are still found, about 30 days after
+  their day at the latest. The days already older than that when this rule
+  starts are taken seven a run, so their releases come later than that. A day
+  that cannot be read on its own either is left out of the next range, which
+  starts after it, and is listed alone until it can be read.
 - Every listed release that is not stored is named in the ledger under
   `outstanding_releases`, with the reason. A run that left a failed release
   behind has health `partial` and exits 0. A run whose own day's releases all
   failed, or that was refused and stored nothing, is red.
 - A refusal (401, 403, a challenge or robots) of one release ends the fetching
   for that run and keeps what was already read. A refused listing or robots
-  file still stops the run before any release is fetched. An earlier day whose
-  listing keeps being refused is tried on three more runs, then once a week.
+  file still stops the run before any release is fetched. A range that is
+  refused is tried on three runs, then once a week, and an earlier day whose own
+  listing is refused on three more runs, then once a week.
 - Once a catch-up has been refused, runs list one earlier day each instead of
   seven, until none is left. The portal may allow fewer requests than a full
   catch-up makes, and the same refusal would otherwise repeat on every run.
 - A listing page or document that crashes the parser counts as a failure of that
   day or release alone, for Indonesia and JCG documents too.
-- Days still waiting to be listed are named under `unlisted_days` and in a
-  warning.
+- The ledger's `days` names every day that a listing of the run proves, and
+  `range_listing` the range, its status and its pages. A range that fails is
+  named in a warning. Days still waiting to be listed for the first time are
+  named under `unlisted_days` and in a warning.
+
+At worst a run makes 37 requests: two for its own day, eleven for a range of ten
+pages, fourteen for seven days alone and ten for five releases. At the 30-second
+request timeout and the 2-second delay that is about 20 minutes of the job's 30.
+The first run under this rule searches from 17 October to the day before its
+own, about 50 releases on three pages. It should name all five releases above
+and fetch them, because they never failed and are the oldest. Five releases that
+were already owed (`156787009`, `156789687`, `156793829`, `156793830`,
+`156793831`) follow on the next run.
 
 A release that keeps failing follows the same rule as Indonesia and JCG
 (`ReleaseHistory`, counted from all preserved ledgers): it is asked for on its
@@ -600,13 +635,24 @@ step, and the next green run takes it up. Deleting a public DAPA row therefore
 does not withdraw it: the schedule would sign it again. A withdrawal needs a
 refusal in the public admission code.
 
-Two limits remain. A release the publisher adds to a day, or moves to it, after
-that day was listed is not seen, unless an earlier run had already named it; a
-named one that has moved to a finished day keeps failing once a week. The bridge
-refuses a ledger over 128,000 bytes, about 400 outstanding releases.
+These limits remain. A release the publisher adds to a day, or moves to it, more
+than 30 days after that day ended is not seen; a named one that has moved to a
+finished day keeps failing once a week. While the portal refuses every range,
+one run a week is red and fetches nothing, and the others list one earlier day
+each. Seven days a week become due and five or six are listed, so late releases
+are still found, oldest day first, but ever later. In a replay from 20 December
+against a test portal, 13 of the first 75 daily runs were red, and the five
+releases above were taken one at a time from 1 January to 5 March instead of
+on the first run. If the first scheduled runs show a refused range
+(`range_listing` in the ledger), do not wait for it to clear: find out why the
+portal refuses it. A long outage is taken 92 days at a time. The bridge refuses
+a ledger over 128,000 bytes, about 400 outstanding releases; a range of 92 days
+adds about 10,000.
 
 The signed packet may cover several days, each of which the run must have
-listed. The limit of five, the private signature, the identity and hash checks
+listed. The bridge accepts a range in place of a day's own listing only when the
+ledger says that range was read and every page of it is among the preserved
+requests. The limit of five, the private signature, the identity and hash checks
 and the link-only scope are unchanged. A manual run is still one authorized
 day, all or nothing.
 
@@ -706,8 +752,9 @@ Scope:
 
 What a hold records and does not do:
 
-- The held release is not stored as a record, so nothing downstream can sign
-  or publish it. Its release-page capture and request row are kept as attempt
+- The held release is not stored as a record, so no text, title, original or
+  English of it can be published. It can still get an official link (see "Link
+  without captured text" below). Its release-page capture and request row are kept as attempt
   evidence on every run that requests it, as for any attempt. The refused
   attachment response is discarded unread: no capture file and no request
   row. The ledger lists the release under `attachment_holds` and
@@ -750,8 +797,37 @@ What a hold records and does not do:
   that gate will hold the publication run after roughly 39 more originals.
   That is the trigger for paginating the original list. The writer
   reads `archive/korea-policy-briefing` directly and does not
-  consult the run ledger or its health. The held release is absent from both,
-  with no public marker.
+  consult the run ledger or its health. The held release is absent from
+  the second. The first links it without any text claim, as described next.
+
+Link without captured text (19 December 2026, `DECISION_LOG.md`):
+
+- `stage.build` reads the holds in every private ledger: `attachment_hold_items`,
+  and the late releases under `nonblocking_failures` that record the same hold
+  facts. A held release that custody lacks gets an ordinary official link when
+  the reason is `no_hwpx_attachment`, `pdf_original_text_held`, or an oversized
+  HWPX or PDF (HTTP 200). Every other reason is refused, including several HWPX
+  variants.
+- The ledger must prove its listing and record no access refusal. The release
+  page it names is hashed and read again with the collector's own reader: the
+  canonical address, issuer link and posting date must agree with the hold, and
+  the attachments on the page must fit its reason. One bad item costs only its
+  own link; the receipt counts refusals by code under `held_releases_refused`.
+- The run's health is not a condition. A run that found only held releases ends
+  `fail`, but the private workflow commits its ledger and captures before it
+  turns red, and the public link workflow runs on its own schedule. Such a run
+  therefore still delivers the link.
+- A release held in many ledgers uses the first item that verifies, so its row
+  never changes from day to day. Migration 0028 stores it with
+  `original_document_format='not_captured'`, the release-page hash, and no
+  title, text or document hash. The private PDF hash is not exported.
+- The desk and month rows say "Text not captured"; the Archive entry and the
+  text count on the desk say the same.
+- When custody later stores the release, its row is updated in place with the
+  verified version. Nothing turns a row with text back into one without.
+- `korea-policy:156785161` stays excluded.
+- A release whose page was never read, or never proved its identity, has no
+  link and is not counted in the receipt. `outstanding_releases` names it.
 
 Monitoring and recovery:
 
@@ -801,7 +877,8 @@ processing or English-publication authority.
 The official link does not depend on the format of the original. Since
 migration 0027, `korea_official_source_records` records
 `original_document_format` and keeps a PDF hash in `original_pdf_sha256`, never
-in the HWPX column. The table accepts a PDF for MND only.
+in the HWPX column. The table accepts a PDF for MND only. Since migration 0028
+a third value, `not_captured`, marks an MND link whose text IPR does not hold.
 
 DAPA recurring access and link permission do not authorize original text,
 translation, analysis, media or paid models. Its private evidence must receive

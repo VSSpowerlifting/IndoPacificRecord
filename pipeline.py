@@ -623,6 +623,24 @@ def _daily_admission(family: str, *, intake=None, clock=None) -> GovernedAdmissi
 # Japan: verified official link metadata from the isolated shadow collector's
 # branch, under config/japan_mod_official_link_policy.json. No fetch.
 
+def _with_not_retrieved(base: GovernedOutcome, gaps) -> GovernedOutcome:
+    """base plus how many listed items the collector could not retrieve.
+
+    Reporting only, like signed_held: the status never changes. Without a count
+    the detail says so; a missing count is never a zero.
+    """
+    part = "unknown"
+    if gaps:
+        part = "%d blocked" % gaps["blocked"]
+        if gaps["newest"]:
+            part += ", newest %s" % gaps["newest"]
+        part += ", %d other, as of %s" % (gaps["other"], gaps["as_of"])
+        if gaps["stale"]:
+            part += ", stale"
+    return base._replace(error_detail="; ".join(
+        d for d in (base.error_detail, "not_retrieved: " + part) if d))
+
+
 def _japan_admission(*, admit_links=None, resolve_commit=None) -> GovernedAdmission:
     from core.japan_mod_official_links import SOURCE_REF
     from core.regional_official_link_release import RegionalLinkHold
@@ -645,16 +663,25 @@ def _japan_admission(*, admit_links=None, resolve_commit=None) -> GovernedAdmiss
     def admit(run_id):
         commit = (resolve_commit or _resolve_commit)()
         if not commit:
-            return GovernedOutcome(collection_status.LISTING_FAILURE,
-                                   error_detail="japan_mod_source_ref_unavailable")
+            return _with_not_retrieved(
+                GovernedOutcome(collection_status.LISTING_FAILURE,
+                                error_detail="japan_mod_source_ref_unavailable"), None)
         from scripts.admit_japan_mod_official_links import run as _run_links
         from pathlib import Path as _Path
         root = str(_Path(__file__).resolve().parent)
-        receipt = (admit_links or _run_links)(root, commit, DB_PATH)
+        try:
+            receipt = (admit_links or _run_links)(root, commit, DB_PATH)
+        except Exception as exc:
+            # Fixed codes only, as the dispatcher reports.
+            code = exc if isinstance(exc, RegionalLinkHold) else _exception_kind(exc)
+            return _with_not_retrieved(
+                GovernedOutcome(collection_status.ADAPTER_ERROR,
+                                error_detail="japan_mod_official_links: %s" % code), None)
         new, unchanged = receipt["new_official_links"], receipt["unchanged_official_links"]
         logger.info("jp_mod_news_ja: governed admission — %d new official links, "
                     "%d unchanged", new, unchanged)
-        return _receipt_outcome(new, unchanged)
+        return _with_not_retrieved(_receipt_outcome(new, unchanged),
+                                   receipt.get("not_retrieved"))
 
     return GovernedAdmission("japan_mod_official_links", inactive_reason, admit,
                              holds=(RegionalLinkHold,))

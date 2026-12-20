@@ -447,7 +447,8 @@ class TestGovernedDispatch(unittest.TestCase):
             r, errors = self.dispatch("jp_mod_news_ja", self.japan(
                 admit_links=lambda *a: self.fail("ran"), resolve_commit=lambda: None))
         self.assertEqual(r.status, st.LISTING_FAILURE)
-        self.assertEqual(r.error_detail, "japan_mod_source_ref_unavailable")
+        self.assertEqual(r.error_detail,
+                         "japan_mod_source_ref_unavailable; not_retrieved: unknown")
         self.assertEqual(len(errors), 1)
 
     def test_japan_receipt_statuses_and_pinned_commit(self):
@@ -479,7 +480,8 @@ class TestGovernedDispatch(unittest.TestCase):
                 admit_links=admit_links, resolve_commit=lambda: "c" * 40))
         self.assertEqual(r.status, st.ADAPTER_ERROR)
         self.assertEqual(r.error_detail,
-                         "japan_mod_official_links: japan_production_sqlite_invalid")
+                         "japan_mod_official_links: japan_production_sqlite_invalid; "
+                         "not_retrieved: unknown")
         self.assertEqual(len(errors), 1)
 
     # -- Korea gating is unchanged ---------------------------------------

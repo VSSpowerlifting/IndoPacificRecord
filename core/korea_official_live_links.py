@@ -9,12 +9,20 @@ from pathlib import Path
 
 from scripts.reconcile_db import _read_only
 
-from core.korea_official_metadata_admission import PREFIX
+from core.korea_official_metadata_admission import NOT_CAPTURED, PREFIX
 
 SOURCE_FAMILIES = {
     "korea-policy:": ("kr_mnd", "Republic of Korea Ministry of National Defense", "국방부", "MND"),
     "korea-dapa-policy:": ("kr_dapa", "Republic of Korea Defense Acquisition Program Administration", "방위사업청", "DAPA"),
 }
+
+#: Added to a release IPR links without having captured its text.
+TEXT_NOT_CAPTURED = {
+    "text_not_captured": True,
+    "processing_note": "Official-link metadata only; IPR has not captured the text of this "
+                       "release, and this reference includes no independent verification",
+}
+
 
 def load_live_korea_official_links(db_path, *, exclude=()):
     path = Path(db_path)
@@ -32,16 +40,21 @@ def load_live_korea_official_links(db_path, *, exclude=()):
             "AND name='korea_official_source_records'").fetchone():
             # Existing deployed production database, before schema migration.
             return []
+        columns = {r[1] for r in db.execute(
+            "PRAGMA table_info(korea_official_source_records)")}
+        # A table from before 0027 holds only releases with their text.
+        form = ("original_document_format" if "original_document_format" in columns
+                else "'hwpx'")
         rows = db.execute(
             "SELECT source_identity,canonical_official_url,publisher_posted_date, "
-            "official_issuer,official_republisher "
+            "official_issuer,official_republisher," + form + " "
             "FROM korea_official_source_records "
             "WHERE public_scope='official_link_only' "
             "ORDER BY publisher_posted_date DESC,source_identity DESC"
         ).fetchall()
     out = []
     seen = set()
-    for ident, url, day, issuer, republisher in rows:
+    for ident, url, day, issuer, republisher, original in rows:
         if not isinstance(ident, str) or ident in seen:
             raise ValueError("admitted_official_link_provenance_invalid")
         matches = [(prefix, family) for prefix, family in SOURCE_FAMILIES.items()
@@ -63,5 +76,6 @@ def load_live_korea_official_links(db_path, *, exclude=()):
                 "issuer_original_label": korean,
                 "republisher_label": "Republic of Korea Policy Briefing",
                 "neutral_label": short + " official press release " + article_id,
+                **(TEXT_NOT_CAPTURED if original == NOT_CAPTURED else {}),
             })
     return out
