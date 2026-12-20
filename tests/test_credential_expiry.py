@@ -50,7 +50,7 @@ def refused(code, **headers):
 class Asking(unittest.TestCase):
     def ask(self, *answers):
         opener, waits = Opener(*answers), []
-        return check.ask(check.PRIVATE_READ, "fictional", opener, waits.append), opener, waits
+        return check.ask(check.CONTENTS, "fictional", opener, waits.append), opener, waits
 
     def test_the_expiry_github_states_is_read(self):
         result, opener, waits = self.ask(ok("2027-02-15 03:24:14 UTC"))
@@ -114,12 +114,23 @@ class Judging(unittest.TestCase):
 
     def test_a_private_read_needs_the_permission_the_desk_needs(self):
         # Repository metadata answers any token that can see the repository.
-        for name, (address, repository, permission, _stops) in check.CREDENTIALS.items():
+        reads = {"Contents: read": check.PRIVATE + "/git/ref/heads/main",
+                 "Actions: read": check.PRIVATE + "/actions/runs?per_page=1"}
+        for name, (addresses, _repository, permission, _stops) in check.CREDENTIALS.items():
+            needed = tuple(reads[p] for p in permission.split(" and ") if p in reads)
             with self.subTest(name=name):
-                if "Contents: read" in permission:
-                    self.assertEqual(address, repository + "/git/ref/heads/main")
+                if needed:
+                    self.assertEqual(addresses, needed)
                 else:
                     self.assertIn("not its permission", self.run_main(200, None, name=name)[1])
+
+    def test_a_token_without_its_second_permission_fails(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = check.main([NAME], {NAME: "fictional"}, lambda address, _token: (
+                (403, None) if address == check.RUNS else (200, None)), NOW)
+        self.assertEqual(code, 1)
+        self.assertIn("lacks a permission", out.getvalue())
 
     def test_one_bad_token_does_not_stop_the_others(self):
         out, names = io.StringIO(), [NAME, "IPR_KOREA_PRIVATE_READ_TOKEN"]
