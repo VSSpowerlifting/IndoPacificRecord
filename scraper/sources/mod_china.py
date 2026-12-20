@@ -14,8 +14,9 @@ element, <small class="time hidden-xs">, reading "YYYY-MM-DD HH:MM".  That
 element is read directly; only if it is absent does the scraper fall back to
 requiring the same stamp form at the very end of the flattened link text.
 Neither path will accept a date found inside the headline.  A link is kept when
-its stamp falls within the seven calendar dates ending on target_date; see
-_LOOKBACK_DATES, _stamp_node and _parse_listing_date.
+its stamp falls within the seven calendar dates ending on target_date, or
+further back after a missed run or an unread section; see _LOOKBACK_DATES,
+MAX_LOOKBACK_DAYS, _stamp_node and _parse_listing_date.
 
 Article structure (verified May 2026):
   Title:  <h1> (first on page)
@@ -34,7 +35,7 @@ from scraper.base import BaseScraper
 
 _BASE = "http://www.mod.gov.cn"
 
-# Discovery window: the seven calendar dates ending on target_date, i.e.
+# Ordinary discovery window: the seven calendar dates ending on target_date, i.e.
 # [target_date - 6 days, target_date] inclusive.
 #
 # Why a window at all: discovery used to keep a listing link only when the run
@@ -45,14 +46,16 @@ _BASE = "http://www.mod.gov.cn"
 # Confirmed losses: hj/16474422 stamped 2026-07-14 but issued with 07-17's ID
 # block, and hj/16475877 stamped 2026-07-25 but interleaved with 07-26's IDs.
 #
-# Seven dates covers ordinary backdating with margin. It is NOT an outage
-# remedy: the 2026-07-17 → 07-24 pipeline gap is eight days wide and cost ten
-# MOD articles that this window would still miss. Recovering a gap that long
-# requires an explicit bounded backfill, not a wider daily window — widening
-# the daily window to cover arbitrary outages would refetch the whole listing
-# every day to insure against something that should be handled once, on
-# purpose, when it happens.
+# Seven dates covers ordinary backdating with margin. It is not the outage
+# remedy; MAX_LOOKBACK_DAYS below is.
 _LOOKBACK_DATES = 7
+
+#: After missed runs, or while a section could not be read, the window reaches
+#: back to the last complete collection, up to this many days
+#: (`pipeline.production_window`). Each section is one page, so a wider window
+#: costs no listing request, and the dates it adds cost only the items not yet
+#: stored. The pages reached back 25 days or more on every day checked (about 45 on 2026-12-19).
+MAX_LOOKBACK_DAYS = 30
 
 # Sections with highest analytical value.
 # Format: path → display label
@@ -69,13 +72,26 @@ _SECTIONS: dict[str, str] = {
 class MODChinaScraper(BaseScraper):
     """Scrapes articles from the Ministry of National Defense website."""
 
-    def __init__(self, target_date: Optional[date] = None) -> None:
+    PRODUCTION_LOOKBACK_DAYS = _LOOKBACK_DATES - 1
+    PRODUCTION_CATCHUP = True
+    PRODUCTION_CATCHUP_MAX_DAYS = MAX_LOOKBACK_DAYS
+    ACCEPTS_LOOKBACK = True
+
+    def __init__(self, target_date: Optional[date] = None,
+                 lookback_days: int = _LOOKBACK_DATES - 1) -> None:
         super().__init__("mod_china", target_date=target_date)
+        self.lookback_days = min(MAX_LOOKBACK_DAYS, max(0, int(lookback_days)))
+        # Read by `adapters.legacy`: url -> the listing date it was discovered
+        # under, sections read, and those whose oldest item is later than the
+        # start of the window.
+        self._listing_dates: dict[str, date] = {}
+        self.listings_read = 0
+        self.short_listings: list[str] = []
 
     # ── Listing pages ─────────────────────────────────────────────────────────
 
     def get_article_urls(self) -> list[str]:
-        window_start = self.target_date - timedelta(days=_LOOKBACK_DATES - 1)
+        window_start = self.target_date - timedelta(days=self.lookback_days)
         seen: set[str] = set()
         ordered_urls: list[str] = []
 
@@ -88,11 +104,12 @@ class MODChinaScraper(BaseScraper):
 
             soup = self.parse(html)
             count = 0
+            oldest: Optional[date] = None
             for a in soup.find_all("a", href=True):
                 href: str = a["href"]
                 full_url = urljoin(listing_url, href)
 
-                if not _is_article_url(full_url) or full_url in seen:
+                if not _is_article_url(full_url):
                     continue
 
                 published = _anchor_publication_date(a)
@@ -100,6 +117,9 @@ class MODChinaScraper(BaseScraper):
                     # No parseable date, or a date that does not exist
                     # (e.g. 2026-13-45). Never guessed at: an item we cannot
                     # date is an item we cannot window.
+                    continue
+                oldest = published if oldest is None else min(oldest, published)
+                if full_url in seen:
                     continue
                 if published > self.target_date:
                     # Future-stamped. Excluded rather than clamped — a date
@@ -110,7 +130,18 @@ class MODChinaScraper(BaseScraper):
 
                 seen.add(full_url)
                 ordered_urls.append(full_url)
+                self._listing_dates[full_url] = published
                 count += 1
+
+            if oldest is None:
+                # A section page always lists dated items, however old. One
+                # that lists none has moved or changed, and was not read.
+                self.logger.warning("No dated item on section page: %s", label)
+                self.failed_fetches.append(listing_url)
+                continue
+            self.listings_read += 1
+            if oldest > window_start:
+                self.short_listings.append(listing_url)
 
             self.logger.debug(
                 "Section %s: %d articles in %s..%s",
@@ -121,7 +152,7 @@ class MODChinaScraper(BaseScraper):
         self.logger.info(
             "%s: discovery window %s..%s (%d calendar dates) → %d unique URLs",
             self.source_slug, window_start.isoformat(),
-            self.target_date.isoformat(), _LOOKBACK_DATES, len(seen),
+            self.target_date.isoformat(), self.lookback_days + 1, len(seen),
         )
         # Keep first-seen section and listing order; the set only deduplicates.
         return ordered_urls
@@ -137,15 +168,20 @@ class MODChinaScraper(BaseScraper):
             return None
 
         text = self._extract_text(soup)
-        pub_date = self._extract_date(html)
+        listed = self._listing_dates.get(url)
+        pub_date = self._extract_date(html, listed)
 
-        return {
+        record = {
             "url":            url,
             "source_slug":    self.source_slug,
             "title_original": title,
             "text_original":  text,
             "published_date": pub_date,
         }
+        # What discovery selected on; the catch-up dedup judges by it.
+        if listed is not None:
+            record["listing_date"] = listed.isoformat()
+        return record
 
     def _extract_title(self, soup: BeautifulSoup) -> Optional[str]:
         h1 = soup.find("h1")
@@ -180,12 +216,12 @@ class MODChinaScraper(BaseScraper):
         ]
         return "\n".join(paragraphs)
 
-    def _extract_date(self, html: str) -> str:
+    def _extract_date(self, html: str, listed: Optional[date] = None) -> str:
         # Date appears in the article-info area as YYYY-MM-DD
         match = re.search(r"(\d{4}-\d{2}-\d{2})", html)
         if match:
             return match.group(1)
-        return self.target_date.isoformat()
+        return (listed or self.target_date).isoformat()
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -211,9 +247,10 @@ class MODChinaScraper(BaseScraper):
 #
 # Stated ambiguity: if MOD ever starts emitting a date-only stamp, both paths
 # below reject it and those items stop being discovered. That failure is loud
-# rather than silent — discovery drops to zero for the affected sections and the
-# 21-day liveness gate fires — which is the direction to fail in. Widening the
-# pattern should follow evidence of the new form, not anticipate it.
+# rather than silent — a section page left with no dated item counts as unread,
+# and the liveness gate names it after three daily runs — which is the direction
+# to fail in. Widening the pattern should follow evidence of the new form, not
+# anticipate it.
 _LISTING_STAMP_RE = re.compile(
     r"(\d{4})-(\d{2})-(\d{2})\s+\d{1,2}:\d{2}(?::\d{2})?\s*\Z"
 )

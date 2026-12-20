@@ -977,12 +977,17 @@ jobs:
 
           # Source liveness checks both observation and governed-run freshness.
           # The checker writes the individual findings and the step summary.
+          # It leaves the unhealthy sources' display names in a one-line file;
+          # the file stays empty if the checker itself failed.
+          UNHEALTHY_SOURCES_FILE="$(mktemp)"
+          export UNHEALTHY_SOURCES_FILE
           if ! python scripts/check_source_liveness.py; then
+            UNHEALTHY="$(tr -d '\r\n' < "$UNHEALTHY_SOURCES_FILE")"
             echo "::error title=Source liveness::Check the source liveness findings for observation freshness, governed-run failures, or checker errors."
-            note "source liveness"
+            note "source liveness${UNHEALTHY:+: $UNHEALTHY}"
           fi
 
-          # Fixed labels only, one line: consumed by the source-health job.
+          # Fixed labels and source display names, one line: consumed by the source-health job.
           {
             echo "problems=${PROBLEMS}"
             echo "summary=${SUMMARY}"

@@ -39,7 +39,8 @@ and it is marked as a machine translation.</p>
   <div><dt>In English</dt>
   <dd>A machine translation of the title, where one exists. It leads to the record's page.</dd></div>
   <div><dt>As published</dt>
-  <dd>The title as the institution wrote it, in its own script. Every record has one.</dd></div>
+  <dd>The title as the institution wrote it, in its own script. Every record shows one,
+  except where a source-use decision withholds it.</dd></div>
   <div><dt>The date</dt>
   <dd>The publication date the source stated. It is not the date of the event described, and
   not the date the item was collected.</dd></div>
@@ -56,16 +57,16 @@ a source record, machine output and human-controlled analysis are defined once, 
 <p>The corpus holds {{ guide_stats.total | count }} items collected from the
 declared sources of desks that publish into the record, held as they were captured.
 It includes more than one desk; <a href="desks.html">Desks</a> names
-which desks contribute and which do not. Each item keeps its original-language
-title, the address it came from, the date its source stated, and the details of how it was
-collected.</p>
+which desks contribute and which do not. Each item keeps the address it came from,
+the date its source stated, and the details of how it was collected. Its original-language
+title is shown too, except where a source-use decision withholds it.</p>
 <p>It is a record of what these institutions published. It is not a measure of
 what they did, and it is not a census of everything they published. An item is
 here because collection reached it and stored it, which is a narrower claim than
 it may look. Coverage is selective by design and incomplete in practice, and the
 sections below say where.</p>
 <p>Each record has its own page carrying every stored field described under
-<a href="#dictionary">Fields</a>. Records are reachable
+<a href="#dictionary">Fields</a>, except a title or text that is withheld. Records are reachable
 <a href="corpus.html">by publication week</a> without JavaScript, and through
 search and filters on the <a href="archive.html">Records page</a>.</p>
 </div>
@@ -101,6 +102,10 @@ title, the source, the date and the original address are all recorded for each; 
 the body is missing. An empty capture is a defect in what was stored, not
 evidence that the source page carried nothing, and consulting the original address
 remains the way to establish what was published.</p>
+<p>Text that is withheld is a different case. For {{ guide_stats.withheld_text | count }} other
+records these pages do not reproduce the source text, because of a source-use decision or
+the publisher's own notice. For {{ guide_stats.withheld_original_titles | count }} of them the
+original title is withheld too. Each Record page says so.</p>
 
 <h3>Which records have English titles and summaries</h3>
 {# Three fields, measured separately. The combined sentence is rendered only
@@ -121,8 +126,9 @@ state.</p>
 the same records, so no single figure describes English coverage.</p>
 {% endif %}
 <p>English text is a property of the analyzed subset, not of the corpus, and a
-search over English titles reaches only that subset. The original title is
-present on every record, and searching it reaches all of them.</p>
+search over English titles reaches only that subset. A search over original titles
+reaches every record except the {{ guide_stats.withheld_original_titles | count }} whose
+original title is withheld.</p>
 </div>
 </section>
 
@@ -299,8 +305,8 @@ below.</p>
 <p>Each record page carries its own citation in two blocks: the source text as
 its publisher issued it, then the record as this corpus holds it. A note follows, stating
 exactly how far that record was processed. The source-text block
-always quotes the original-language title; the machine translation is never
-substituted for it.</p>
+quotes the original-language title, or says that it is withheld; the machine translation
+is never substituted for it.</p>
 
 <h3>Citing an edition</h3>
 <p>Editions of <em>The PLA Watch</em> are published works with their own

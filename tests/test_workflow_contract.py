@@ -11,13 +11,18 @@ one to the daily collection path to parse a file we only need to check the shape
 of would be the wrong trade. The assertions key off step names, which are stable
 and human-meaningful.
 
-Nothing here executes the workflow, contacts GitHub, or deploys.
+Nothing here contacts GitHub or deploys. Only the Health gate's and the alert's
+own shell is run, in a temporary folder with a stand-in checker.
 """
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 import sys
+import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -372,6 +377,41 @@ class TestSourceHealthAlertIsNotADeployFailure(unittest.TestCase):
         # Outputs reach the shell through env, never interpolated into run:.
         run = self.alert.split("run: |", 1)[1]
         self.assertNotIn("${{", run)
+
+    def shell(self, block, cwd, **env):
+        script = textwrap.dedent(block.split("        run: |\n", 1)[1])
+        (cwd / "bin").mkdir(exist_ok=True)
+        if not (cwd / "bin" / "python").exists():
+            (cwd / "bin" / "python").symlink_to(sys.executable)
+        return subprocess.run(
+            ["bash", "-e", "-c", script], cwd=cwd, capture_output=True, text=True,
+            env=dict(os.environ, TODAY_NY="2026-12-19", SHARED_DAILY_FETCH_FAILURES="0",
+                     GITHUB_OUTPUT=str(cwd / "output"), GITHUB_STEP_SUMMARY=str(cwd / "summary"),
+                     PATH=str(cwd / "bin") + os.pathsep + os.environ["PATH"], **env))
+
+    def test_the_alert_names_the_unhealthy_sources(self):
+        named = ("import os; open(os.environ['UNHEALTHY_SOURCES_FILE'], 'w', encoding='utf-8')"
+                 ".write('MOD China (国防部), Example $(x) source')\n")
+        for checker, problems, summary in (
+                (named + "raise SystemExit(1)\n", "1",
+                 "source liveness: MOD China (国防部), Example $(x) source"),
+                ("raise RuntimeError('broken checker')\n", "1", "source liveness"),
+                ("raise SystemExit(0)\n", "0", "")):
+            with self.subTest(summary=summary), tempfile.TemporaryDirectory() as tmp:
+                cwd = Path(tmp)
+                (cwd / "scripts").mkdir()
+                (cwd / "scripts" / "check_source_liveness.py").write_text(
+                    checker, encoding="utf-8")
+                gate = self.shell(self.gate, cwd)
+                self.assertEqual(gate.returncode, 0, gate.stderr)
+                self.assertEqual((cwd / "output").read_text(encoding="utf-8").splitlines(),
+                                 ["problems=" + problems, "summary=" + summary])
+                if problems == "0":
+                    continue
+                alert = self.shell(dict(step_blocks(self.alert))["Source health alert"], cwd,
+                                   HEALTH_PROBLEMS=problems, HEALTH_SUMMARY=summary)
+                self.assertEqual(alert.returncode, 1)
+                self.assertIn("1 source-health problem(s): %s." % summary, alert.stdout)
 
     def test_only_two_jobs(self):
         jobs = re.findall(r"^  ([A-Za-z_][\w-]*):\s*$", self.text.split("\njobs:\n", 1)[1], re.M)

@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import importlib
 from datetime import datetime, timezone
-from typing import List, Optional, Tuple
+from typing import Iterator, List, Optional, Tuple
 
 from core.collection import status as st
 from core.collection import unread_pages
@@ -70,6 +70,10 @@ def load_scraper_class(dotted: str):
         )
 
 
+#: Stored items a run may read to tell a dead article page from a dead site.
+STORED_CHECKS = 3
+
+
 class LegacyScraperAdapter(SourceAdapter):
     """Wraps one `BaseScraper` subclass."""
 
@@ -99,6 +103,10 @@ class LegacyScraperAdapter(SourceAdapter):
         # source's last successful collection. Undeclared means unchanged.
         self.production_catchup = (
             getattr(self._scraper_class, "PRODUCTION_CATCHUP", False) is True)
+        # How far back that may reach, when the scraper declares its own bound.
+        self.production_catchup_max_days = int(
+            getattr(self._scraper_class, "PRODUCTION_CATCHUP_MAX_DAYS",
+                    unread_pages.CATCHUP_MAX_LOOKBACK_DAYS))
 
     # ── construction ─────────────────────────────────────────────────────────
 
@@ -141,13 +149,20 @@ class LegacyScraperAdapter(SourceAdapter):
                 error_detail="listing traversal raised: %s" % _brief(exc),
             )
 
-        refs = [CandidateReference(url=u, source_slug=self.slug) for u in urls]
+        # True when some listing was read although nothing is left to request:
+        # the unread ones are then named in the result (`_unread_notes`).
+        listing_read = bool(urls) or getattr(scraper, "listings_read", 0) > 0
+        refs, stored = [], []
+        for url in urls:
+            (stored if self._skips(window, url) else refs).append(
+                CandidateReference(url=url, source_slug=self.slug))
 
         if refs:
-            return DiscoveryResult(self.slug, st.OK, refs)
+            return DiscoveryResult(self.slug, st.OK, refs,
+                                   already_stored=stored)
 
         # Zero references. The whole point of this phase is to say which zero.
-        if self.failed_fetches:
+        if self.failed_fetches and not listing_read:
             return DiscoveryResult(
                 self.slug, st.LISTING_FAILURE, [],
                 failed_endpoints=self.failed_fetches,
@@ -162,6 +177,22 @@ class LegacyScraperAdapter(SourceAdapter):
                 error_detail="adapter is a documented stub",
             )
         return DiscoveryResult(self.slug, st.OK_NO_PUBLICATIONS, [])
+
+    def _skips(self, window: CollectionWindow, url: str) -> bool:
+        """Whether a listed URL is stored and need not be read again."""
+        # A scraper that takes recovery options skips stored URLs itself.
+        if window.skip_url is None or getattr(
+                self._scraper_class, "ACCEPTS_RECOVERY_OPTIONS", False):
+            return False
+        return not self._ordinary(window, url) and window.skip_url(url)
+
+    def _ordinary(self, window: CollectionWindow, url: str) -> bool:
+        """Whether a widened production window lists this URL under a date that
+        an ordinary day reads too."""
+        if window.ordinary_from is None:
+            return False
+        listed = getattr(self._scraper, "_listing_dates", {}).get(url)
+        return listed is None or listed >= window.ordinary_from
 
     def fetch(self, reference: CandidateReference) -> CaptureResult:
         scraper = self._get()
@@ -278,14 +309,14 @@ class LegacyScraperAdapter(SourceAdapter):
             return result, []
 
         discovery = self.discover(window)
-        result.references_discovered = len(discovery.references)
 
         if not discovery.ok or not discovery.references:
             result.status = discovery.status
             result.error_detail = discovery.error_detail
             if discovery.ok:
                 result.error_detail = "; ".join(
-                    self._unread_notes(set(), [])) or discovery.error_detail
+                    self._unread_notes(set(), []) + self._short_notes(window)
+                ) or discovery.error_detail
             result.failed_fetches = len(self.failed_fetches)
             result.completed_at = _now()
             return result, []
@@ -293,8 +324,10 @@ class LegacyScraperAdapter(SourceAdapter):
         documents: List[ExtractedDocument] = []
         extraction_failures = 0
         raised = 0
+        requested: List[CandidateReference] = []
         unread: List[str] = []
-        for ref in discovery.references:
+        for ref in self._to_request(window, discovery, documents):
+            requested.append(ref)
             capture = self.fetch(ref)
             if not capture.ok:
                 unread.append(ref.url)
@@ -308,6 +341,7 @@ class LegacyScraperAdapter(SourceAdapter):
                 extraction_failures += 1
                 unread.append(ref.url)
 
+        result.references_discovered = len(requested)
         # `extracted` counts documents the parser returned a structure for.
         # It is NOT the number of documents that yielded text — those differ
         # exactly when a page was reachable but unreadable, and conflating them
@@ -347,8 +381,8 @@ class LegacyScraperAdapter(SourceAdapter):
                     "titles, URLs and dates were kept"
                     % (len(unusable), len(documents)))
             if unread or self.unread_before or self.failed_fetches:
-                notes.extend(self._unread_notes(
-                    {r.url for r in discovery.references}, unread))
+                notes.extend(self._unread_notes({r.url for r in requested}, unread))
+            notes.extend(self._short_notes(window))
         elif documents:
             # Every document parsed and none carried text. Nothing readable was
             # obtained, so this is a failure — but not `ok_no_publications`,
@@ -373,6 +407,28 @@ class LegacyScraperAdapter(SourceAdapter):
             result.error_detail = "; ".join(notes)
         return result, documents
 
+    def _to_request(self, window: CollectionWindow, discovery: DiscoveryResult,
+                    documents: List[ExtractedDocument],
+                    ) -> Iterator[CandidateReference]:
+        """The references, then, while none was read, a few of the stored items
+        a widened production window left out. Without those, one dead article
+        page can be all there is to request; a stored item that still loads
+        shows that the source works, and one that does not, that it is down.
+        `documents` is the caller's growing list.
+
+        An old page cannot vouch for several recent ones: when an ordinary day
+        would also find more than one page and read none, the run failed."""
+        yield from discovery.references
+        if window is None or window.ordinary_from is None or sum(
+                self._ordinary(window, r.url) for r in discovery.references) > 1:
+            return
+        for ref in discovery.already_stored[:STORED_CHECKS]:
+            # A stored page can be a heading with no text, which settles nothing.
+            if any(d.has_usable_text or (d.extra or {}).get("text_held")
+                   for d in documents):
+                return
+            yield ref
+
     def _unread_notes(self, requested: set, unread: List[str]) -> List[str]:
         """Name the pages this run could not read, and the listed ones an
         earlier run could not read that no later run will ask for.
@@ -380,32 +436,45 @@ class LegacyScraperAdapter(SourceAdapter):
         An ordinary run reaches back to every page still owed, so one it did
         not request has left the listing or the catch-up window: it is recorded
         as lost, once. It stays owed instead if a listing page failed, because
-        that page may list it, or if this run looked at other dates.
+        that page may list it, or if this run looked at other dates. A listing
+        page read again only after its bound had passed is recorded once too.
         """
         listings = [url for url in dict.fromkeys(self.failed_fetches)
                     if url not in requested]
         keep = self.other_dates or bool(listings)
-        unread, lost = list(unread), []
+        unread, lost, closed = list(unread), [], []
         for page in self.unread_before:
             if page.address in requested or page.address in listings:
                 continue
             if page.is_listing:
                 if page.owed and self.other_dates:
                     listings.append(page.address)
+                elif not page.owed and not self.other_dates:
+                    closed.append(page.address)
             elif page.owed and keep:
                 unread.append(page.address)
             else:
                 lost.append(page.address)
         notes = []
         if lost:
-            notes.append("%d page(s) listed earlier were never read and were "
-                         "not requested by this run: %s"
-                         % (len(lost), " ".join(lost)))
+            notes.append(unread_pages.note(unread_pages.LOST, lost))
+        if closed:
+            notes.append(unread_pages.note(unread_pages.CLOSED, closed))
         if listings:
             notes.append(unread_pages.note(unread_pages.LISTINGS, listings))
         if unread:
             notes.append(unread_pages.note(unread_pages.ARTICLES, unread))
         return notes
+
+    def _short_notes(self, window: CollectionWindow) -> List[str]:
+        """Name the listings that end inside a widened window. While some page
+        is owed, only one that was itself unread can have lost items."""
+        listings = getattr(self._scraper, "short_listings", [])
+        if not listings or window.lookback_days <= self.production_lookback_days:
+            return []
+        before = {p.address for p in self.unread_before if p.is_listing}
+        short = [u for u in listings if not self.unread_before or u in before]
+        return [unread_pages.note(unread_pages.SHORT, short)] if short else []
 
 
 def _brief(exc: Exception, limit: int = 200) -> str:

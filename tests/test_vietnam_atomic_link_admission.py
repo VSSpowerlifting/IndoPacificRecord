@@ -120,8 +120,11 @@ class AtomicAdmission(unittest.TestCase):
         explained = vietnam_explanations(self.db, rows)
         from tests.preview_filters import with_filters
         # The desk lists the newest rows and links once to its full index.
-        data = with_filters(Environment(autoescape=select_autoescape(default_for_string=True))).from_string(
-            source[start:end]).render(desk=SimpleNamespace(slug='vietnam'),
+        env = with_filters(Environment(autoescape=select_autoescape(default_for_string=True)))
+        notes = env.from_string(Path('site/preview/templates/_source_notes.html').read_text()).module
+        data = env.from_string(source[start:end]).render(
+                                     desk=SimpleNamespace(slug='vietnam'),
+                                     vietnam_unlisted_note=notes.vietnam_unlisted_note,
                                      regional_official_links=link_index.latest('vietnam', rows),
                                      official_link_index=link_index.desk_context('vietnam', rows),
                                      vietnam_explained=explained).encode()

@@ -4,6 +4,7 @@
    headline, body, translation, media or analysis enters these pages. #}
 {% extends "base.html" %}
 {% from "_atlas.html" import breadcrumb %}
+{% from "_source_notes.html" import vietnam_unlisted_note %}
 {% block title %}{% if index_kind == 'hub' %}{{ desk.name }} official links by month{% else %}{{ desk.name }} official links, {{ index_month.label }}{% endif %} — {{ title }}{% endblock %}
 {% block description %}{% if index_kind == 'hub' %}Every admitted {{ desk.name }} official-link metadata record, grouped by month of its official date.{% else %}Admitted {{ desk.name }} official-link metadata records dated {{ index_month.label }}.{% endif %}{% endblock %}
 {% block head_scripts %}<link rel="stylesheet" href="{{ root }}desk-references.css">{% endblock %}
@@ -64,7 +65,7 @@
   metadata, and a published English machine explanation stays linked from its
   source row. A listed release may have
   no machine explanation, because IPR's checks are holding it or because none was made.
-  A release whose link has not been cleared is not listed.</p>
+  A release whose link has not been cleared is not listed. {{ vietnam_unlisted_note() }}</p>
   {% elif index_desk == 'singapore' %}
   <p class="meta">MINDEF titles, article text and media are not reproduced. A
   published machine explanation is linked from its release. A listed release may have
@@ -156,7 +157,7 @@
   <p class="meta">Article bodies, photos, document files,
   translations and automatic analysis are excluded. Formal-document subjects are bibliographic metadata. A listed release may have
   no machine explanation, because IPR's checks are holding it or because none was made.
-  A release whose link has not been cleared is not listed.</p>
+  A release whose link has not been cleared is not listed.{% if index_desk == 'vietnam' %} {{ vietnam_unlisted_note() }}{% endif %}</p>
 </section>
 {% elif index_desk == 'us-indopacific' %}
 {# Each row keeps its own publisher's marker, issuer, date label and

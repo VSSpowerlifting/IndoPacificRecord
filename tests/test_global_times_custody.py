@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from core.collection import status as collection_status
-from core.collection.contract import ExtractedDocument
+from core.collection.contract import DiscoveryResult, ExtractedDocument
 from core.collection.global_times_handoff import FAMILY
 
 URL = "https://www.globaltimes.cn/page/202611/1373365.shtml"
@@ -89,9 +89,8 @@ class DeliberateHold(unittest.TestCase):
                                  adapter=None, language_tag="en")
         adapter = LegacyScraperAdapter(source, scraper_class=type("S", (), {}))
         refs = [object() for _ in docs]
-        adapter.discover = lambda window: SimpleNamespace(
-            ok=True, references=refs, status=collection_status.OK,
-            error_detail=None)
+        adapter.discover = lambda window: DiscoveryResult(
+            FAMILY, collection_status.OK, refs)
         adapter.fetch = lambda ref: SimpleNamespace(ok=True)
         queue = list(docs)
         adapter.extract = lambda capture: SimpleNamespace(

@@ -13,9 +13,12 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import http.client
 import json
 import os
 import re
+import sys
+import time
 import urllib.error
 import urllib.request
 from datetime import date, datetime, timezone
@@ -39,6 +42,9 @@ LEDGER = re.compile(r"[0-9]{8}T[0-9]{6}\+0000-[1-9][0-9]*-[1-9][0-9]*\.json\Z")
 RUN_ID = re.compile(r"([1-9][0-9]*)-([1-9][0-9]*)\Z")
 MAX_API_BYTES = 250000
 MAX_LEDGER_FILES = 100
+#: Waits before a read that GitHub did not answer is tried again. One failed
+#: read stopped a Vietnam run on 6, 11, 14 and 19 December 2026.
+RETRY_DELAYS = (5, 20, 60)
 
 
 class AttestationHold(ValueError):
@@ -66,7 +72,11 @@ def sha_blob(data):
 
 
 class GithubRead:
-    """Fixed GitHub API domain, no redirect, auth token never logged."""
+    """Fixed GitHub API domain, no redirect, auth token never logged.
+
+    A read that GitHub did not answer is repeated within RETRY_DELAYS. A denial,
+    a missing object or a malformed answer is not. Why a read failed is printed.
+    """
     def __init__(self, token=None, repository=REPO):
         require(repository in (REPO, "VSSpowerlifting/ipr-source-evidence-private"),
                 "repository not allowlisted")
@@ -83,19 +93,35 @@ class GithubRead:
                    "X-GitHub-Api-Version": "2022-11-28"}
         if self.token:
             headers["Authorization"] = "Bearer " + self.token
-        req = urllib.request.Request(url, headers=headers, method="GET")
 
         class RejectRedirect(urllib.request.HTTPRedirectHandler):
             def redirect_request(self, request, fp, code, msg, h, redirected):
                 return None
-        try:
-            with urllib.request.build_opener(RejectRedirect).open(req, timeout=15) as resp:
-                require(resp.status == 200 and resp.geturl() == url, "GitHub API denied or redirected")
-                payload = resp.read(MAX_API_BYTES + 1)
-                require(len(payload) <= MAX_API_BYTES, "GitHub API response oversized")
-                return json.loads(payload.decode("utf-8"))
-        except (urllib.error.HTTPError, urllib.error.URLError, OSError, UnicodeError, ValueError):
-            raise AttestationHold("GitHub API unavailable, denied or malformed") from None
+        for delay in (*RETRY_DELAYS, None):
+            req = urllib.request.Request(url, headers=headers, method="GET")
+            try:
+                with urllib.request.build_opener(RejectRedirect).open(req, timeout=15) as resp:
+                    require(resp.status == 200 and resp.geturl() == url, "GitHub API denied or redirected")
+                    payload = resp.read(MAX_API_BYTES + 1)
+                    require(len(payload) <= MAX_API_BYTES, "GitHub API response oversized")
+                    return json.loads(payload.decode("utf-8"))
+            except urllib.error.HTTPError as exc:
+                why, again = "HTTP %d" % exc.code, _unanswered(exc)
+            except (OSError, http.client.HTTPException) as exc:
+                why, again = type(exc).__name__, True
+            except ValueError as exc:
+                why, again = type(exc).__name__, False
+            print("GitHub API read failed: " + why, file=sys.stderr)
+            if not again or delay is None:
+                raise AttestationHold("GitHub API unavailable, denied or malformed") from None
+            time.sleep(delay)
+
+
+def _unanswered(exc):
+    """A GitHub fault or a rate limit, not an answer about the object asked for."""
+    return (exc.code >= 500 or exc.code == 429 or exc.code == 403 and (
+        exc.headers.get("retry-after") is not None
+        or exc.headers.get("x-ratelimit-remaining") == "0"))
 
 
 def encoded_content(api, path, state_sha, *, prefix=PREFIX):

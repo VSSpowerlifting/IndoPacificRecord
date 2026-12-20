@@ -79,9 +79,9 @@
       "slug": "japan",
       "name": "Japan Desk",
       "route": "japan.html",
-      "scope": "Official Japanese-language Ministry of Defense RSS discovery from its news and site-update streams, plus a separate Japan Coast Guard English press-release shadow pilot. Neither covers all Japanese defense or maritime-security publications, and neither MOD feed represents Joint Staff or English MOD releases.",
+      "scope": "Official Japanese-language Ministry of Defense RSS discovery from its news and site-update streams, plus Japan Coast Guard English press releases, collected separately. Neither covers all Japanese defense or maritime-security publications, and neither MOD feed represents Joint Staff or English MOD releases.",
       "status": "shadow",
-      "status_explanation": "The Japan desk remains in shadow status, and public Daily fetches no Japanese source. Two official source families publish here through the shared Daily system. Japan Coast Guard English press releases are collected by a separate private collector; only signed official links and independently written, JCG-attributed machine explanations made from the published HTML text are admitted, and Japan Coast Guard titles, article text, linked documents and media are not republished. The Ministry of Defense Japanese-language news feed supplies official PDF link metadata only: body retrieval is partial, some PDF-published originals yield extractable text while most HTML articles are access-challenged, and the Ministry of Defense original-text corpus remains in shadow. Neither family proves complete Japanese defense or maritime-security coverage.",
+      "status_explanation": "Two official source families publish here through the shared Daily system, but the desk's formal status is still shadow. That means that no Japanese source text enters the archive as a record and that public Daily itself fetches no Japanese site. Japan Coast Guard English press releases are collected by a separate private collector; only signed official links and independently written, JCG-attributed machine explanations made from the published HTML text are admitted, and Japan Coast Guard titles, article text, linked documents and media are not republished. The Ministry of Defense Japanese-language news feed supplies official PDF link metadata only: body retrieval is partial, some PDF-published originals yield extractable text while most HTML articles are access-challenged, and the Ministry of Defense original-text corpus remains in shadow. Neither family proves complete Japanese defense or maritime-security coverage.",
       "public": true,
       "manifest": "desks/japan/manifest.json",
       "has_production_records": false,
@@ -101,8 +101,8 @@
           },
           {
             "name": "Japan Coast Guard — English press releases",
-            "format": "First-party English HTML press-release index; separate guarded shadow pilot, manually authorized Day 0 on 2026-10-08",
-            "note": "The publisher's official index leads to HTML originals and separately linked PDF/media. JCG has an independent shadow branch and manual October 8 Day 0; the repository gate was observed unset or unavailable on October 12, and no later scheduled collecting days qualify. No JCG daily qualification, original-media reuse rights, human source signoff, AI use, or public-record admission is established. The English copyright footer and central PDL1.0 default require per-version rights review.",
+            "format": "First-party English HTML press-release index, read by a separate private collector",
+            "note": "The publisher's official index leads to HTML originals and separately linked PDF/media. Signed official links are admitted and published here. An AI model writes a short explanation from the HTML text, and it is published only if it passes IPR's automatic checks. No human reviews it first. Titles, article text, PDFs and media are not published, and no reuse right in the media is established. Collection began as a shadow pilot with a manual October 8 Day 0; the repository gate was observed unset or unavailable on October 12, before any link was admitted. No daily qualification or human source signoff is recorded. The English copyright footer and central PDL1.0 default require per-version rights review.",
             "publisher_url": "https://www.kaiho.mlit.go.jp/e/topics_archive/index.html"
           },
           {
@@ -170,7 +170,7 @@
       "route": "korea.html",
       "scope": "Source-verified MND and DAPA official-link metadata from Korea Policy Briefing; separately licensed Korean government original text; machine-translated MND releases, labeled as unreviewed machine output; and editor-approved English translation and analysis. Coverage is selective; government claims remain attributed to their issuing institutions.",
       "status": "live",
-      "status_explanation": "MND releases republished on Korea Policy Briefing whose KOGL Type 1 Korean text is in the public release index enter the corpus once per source version through a source-pinned bridge, and the shared Daily screens, machine-translates and summarizes them. English appears only where it passes IPR's checks. It is machine output that no human has reviewed. Releases in the editor-reviewed English path, the frozen October baseline and the research hold are never machine-published. DAPA remains official-link metadata only. Live describes this lane; it does not certify comprehensive Korean defense coverage or direct MND.gov.kr collection.",
+      "status_explanation": "MND releases republished on Korea Policy Briefing whose KOGL Type 1 Korean text is in the public release index enter the corpus once per source version through a source-pinned bridge, unless the text came from a PDF file, the release has an editor-reviewed English text, it is in the frozen October baseline or on research hold, or a check holds it. This lane never translates a release that does not enter. The shared Daily screens the others, then machine-translates and summarizes those it selects. English appears only where it passes IPR's checks. It is machine output that no human has reviewed. DAPA remains official-link metadata only. Live describes this lane; it does not certify comprehensive Korean defense coverage or direct MND.gov.kr collection.",
       "public": true,
       "manifest": "desks/korea/manifest.json",
       "has_production_records": true,
@@ -394,7 +394,7 @@
         ]
       },
       "limits": [
-        "MPS Foreign Affairs and eligible Government Office administrative documents use private custody and the signed shared-Daily handoff under separate source-use decisions. The public corpus count reflects actual admitted articles, not private captures or the three metadata-only links. Both MOIT families remain separate, restricted private research sources; the National Defence Journal has no active collection or production analysis.",
+        "MPS Foreign Affairs and eligible Government Office administrative documents use private custody and the signed shared-Daily handoff under separate source-use decisions. The public corpus count reflects actual admitted articles, not private captures or links without an explanation. Both MOIT families remain separate, restricted private research sources; the National Defence Journal has no active collection or production analysis.",
         "Bounded newsroom and ministry publication families only. No comprehensive Vietnamese defense coverage, no complete ministry archive, no People’s Army Newspaper collection and a bounded Government Office administrative-document family; no complete formal-document archive.",
         "Government News is the Government's newsroom. Its reports are not ministry statements, and a report that names a resolution or quotes a minister remains a newsroom report about it.",
         "Original Vietnamese text is private; qualifying public machine output consists of independent English factual headlines/explanations, explicit publisher attribution and original links, not public source text or complete translations.",

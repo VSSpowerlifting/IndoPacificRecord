@@ -5576,15 +5576,18 @@ class TestCorpusGuide(PreviewCase):
         self.assertIn("promotion ledger", row["limitation"])
 
     def test_original_title_absence_is_measured_and_disclosed(self):
-        withheld = [r for r in self.corpus["corpus"] if not r.get("title_original")]
-        self.assertTrue(withheld)
-        for rec in withheld:
+        blank = [r for r in self.corpus["corpus"] if not r.get("title_original")]
+        self.assertTrue(blank)
+        for rec in blank:
             self.assertIn(rec["source_slug"], ("vn_mps_foreign_affairs_vi", "vn_vpcp_official_documents_vi"))
             self.assertEqual(rec["vietnam"]["source_family"], rec["source_slug"])
             self.assertEqual(rec["vietnam"]["canonical_official_url"], rec["url"])
             self.assertTrue(rec["vietnam"]["source_identity"])
             self.assertRegex(rec["vietnam"]["rights_decision_sha256"], r"^[0-9a-f]{64}$")
             self.assertIs(rec["vietnam"]["permissions"]["public_title_display"], False)
+        # A MINDEF row carries IPR's neutral label, not the publisher's title.
+        withheld = blank + [r for r in self.corpus["corpus"]
+                            if r["source_slug"] == "sg_mindef_releases"]
         self.assertEqual(self.stats["withheld_original_titles"], len(withheld))
         row = {r["label"]: r for r in gp.dictionary_rows(self.stats)}["Original title"]
         self.assertIn("Withheld for %s records" % format(len(withheld), ","), row["absent"])
@@ -5668,11 +5671,12 @@ class TestCorpusGuide(PreviewCase):
         corpus = self.corpus["corpus"]
         expected = {
             "total": len(corpus),
-            # A China body withheld from the public site is held, not an
-            # empty capture; only a non-blank stored body is ever withheld.
+            # A body withheld from the public site is held, not an empty capture.
             "empty_text": sum(1 for r in corpus
                               if not (r.get("text_original") or "").strip()
-                              and not r.get("china_text_withheld")),
+                              and not r.get("china_text_withheld")
+                              and r["source_slug"] != "sg_mindef_releases"
+                              and not (r.get("vietnam") or {}).get("original_withheld")),
             "no_english": sum(1 for r in corpus
                               if not (r.get("title_english") or "").strip()),
             "analyzed": sum(1 for r in corpus if r["state"] == "analyzed"),

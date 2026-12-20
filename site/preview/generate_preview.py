@@ -78,6 +78,7 @@ from config import SITE_ORIGIN                                    # noqa: E402
 from jinja2 import Environment, FileSystemLoader                    # noqa: E402
 from core.viewmodel import PublicView                               # noqa: E402
 from core.collection import status as collection_status              # noqa: E402
+from core.collection import unread_pages                             # noqa: E402
 from core.title_translation import english_title, receipts, processing_note  # noqa: E402
 from core.china_discovery import build_focus                        # noqa: E402
 from scripts.reconcile_db import _read_only                         # noqa: E402
@@ -180,7 +181,7 @@ from core.catalogue_media import (                                   # noqa: E40
 from core.timelines import load_timelines
 from core.dossiers import load_dossiers, validate_review_destination
 from core.collection.status import is_success                      # noqa: E402
-from core.desk_availability import current_refusal, desk_availability  # noqa: E402
+from core.desk_availability import COMPONENTS, current_refusal, desk_availability  # noqa: E402
 from core.desk_registry import load_registry                         # noqa: E402
 from scripts.build_atlas import atlas_view, locator_view              # noqa: E402
 from core.reviewed_source_links import load_public_desk_references    # noqa: E402
@@ -579,13 +580,45 @@ def _governed_reading(status, detail, label, note, new) -> tuple:
     return label, " ".join(notes)
 
 
+#: A directly collected source that was read, but not all of it.
+PARTLY_READ = ("Partly read",
+               "The source was reached, but part of its listing, or an item on it, "
+               "could not be read by this run or for a time before it, so some items "
+               "may be missing here. The note beside the result says which.")
+
+
+def _partly_read_note(detail) -> str:
+    """The reader's note when a stored success left part of a listing, or an
+    item on it, unread, or "". Page addresses stay out of it."""
+    notes = []
+    unread = len(unread_pages.named(detail, unread_pages.LISTINGS))
+    if unread:
+        notes.append(_counted(
+            unread, "One of this source's listing pages could not be read by this run.",
+            "{} of this source's listing pages could not be read by this run.")
+            + " Items listed only there may be missing here.")
+    if unread_pages.SHORT in detail or unread_pages.CLOSED in detail:
+        notes.append("Part of its listing had gone unread for a time, and older items "
+                     "from then may be missing here.")
+    items = sum(len(unread_pages.named(detail, label))
+                for label in (unread_pages.ARTICLES, unread_pages.LOST))
+    if items:
+        notes.append(_counted(
+            items, "One item this source listed could not be read, so it may be "
+            "missing here.",
+            "{} items this source listed could not be read, so they may be missing "
+            "here."))
+    return " ".join(notes)
+
+
 def run_reading(status, error_detail, governed, new=0) -> dict:
     """What one source's stored result says, in a reader's words.
 
     `new` is how many items the run added, so a failed run that still added some
     is never said to have added nothing. `held` is how many releases the private
     side reports as held or paused. A directly collected source keeps its status
-    prose, or the collector's own message when it failed.
+    prose, or the collector's own message when it failed, or says that part of
+    its listing, or an item on it, could not be read.
     """
     detail = error_detail or ""
     held = _SIGNED_HELD.search(detail)
@@ -594,6 +627,9 @@ def run_reading(status, error_detail, governed, new=0) -> dict:
     if not governed:
         failed = status in collection_status.FAILURE_STATUSES
         note = detail if failed and detail else note
+        partly = "" if failed else _partly_read_note(detail)
+        if partly:
+            label, note = PARTLY_READ[0], partly
     else:
         label, note = _governed_reading(status, detail, label, note, new)
     return {"label": label, "note": note, "held": int(held.group(1)) if held else 0}
@@ -1169,6 +1205,37 @@ def corpus_facets(corpus: list) -> dict:
         "language": tally("language_tag", "language_tag"),
         "state": [s for s in corpus_state_counts(corpus) if s["count"]],
     }
+
+
+#: Published items that are not a desk component, for the Source filter.
+OTHER_PUBLICATION_KINDS = (
+    ("independent_link", "independent link", "independent links"),
+    ("reviewed_translation", "reviewed translation", "reviewed translations"),
+    ("reviewed_analysis", "reviewed analysis", "reviewed analyses"),
+    ("living_dossier", "dossier", "dossiers"),
+    ("human_analysis", "human-controlled analysis", "human-controlled analyses"),
+)
+
+
+def public_source_options(records) -> list:
+    """Source filter values outside the archive records, each with what it holds.
+
+    One publisher can have archive records, links and explanations under
+    different names, so the counts say which part a choice opens.
+    """
+    kinds = defaultdict(Counter)
+    for r in records:
+        if r["record_type"] != "archive_record" and r["source"]:
+            kinds[r["source"]][r["record_type"]] += 1
+    named = COMPONENTS + OTHER_PUBLICATION_KINDS
+    options = []
+    for source, found in sorted(kinds.items()):
+        parts = ["{:,} {}".format(found[kind], one if found[kind] == 1 else many)
+                 for kind, one, many in named if found[kind]]
+        if set(found) - {kind for kind, _one, _many in named}:
+            parts.append("other published material" if parts else "published material")
+        options.append({"source": source, "holds": ", ".join(parts)})
+    return options
 
 
 #: Reader-facing names for the stored BCP 47 tags. ONE controlled mapping: the
@@ -2050,19 +2117,32 @@ def korea_ministry_links(fixed, collected) -> list:
                           and not r["source_identity"].startswith(KOREA_DAPA_PREFIX)]
 
 
-def korea_text_gap(ministry_links, originals) -> dict:
+#: A shorter wait for the next Korean text is ordinary and is not remarked on.
+KOREA_TEXT_QUIET_DAYS = 3
+
+
+def korea_text_gap(ministry_links, originals, last_run) -> dict:
     """Linked ministry releases, and how many have no Korean text published.
 
     `held` are those whose own row on the desk already gives the reason, and
     `uncaptured` those linked although IPR could not capture their text.
+    `added` is the day the newest text was added, set only when texts are owed
+    and that day is several days before the latest daily run (`last_run`).
     """
+    from datetime import date
     if not ministry_links:
         return None
     shown = {r["source_identity"] for r in originals}
     missing = [r for r in ministry_links if r["source_identity"] not in shown]
+    added = max((r["released_at_utc"][:10] for r in originals), default=None)
+    if not (missing and added and last_run and
+            (date.fromisoformat(last_run) - date.fromisoformat(added)).days
+            > KOREA_TEXT_QUIET_DAYS):
+        added = None
     return {"linked": len(ministry_links), "missing": len(missing),
             "held": sum(bool(r.get("editorial_hold")) for r in missing),
             "uncaptured": sum(bool(r.get("text_not_captured")) for r in missing),
+            "added": added,
             "newest": max((r["publisher_posted_date"] for r in originals), default=None)}
 
 
@@ -2601,7 +2681,9 @@ DICTIONARY_FIELDS = [
         "label": "Stored source text", "stored": "text_original",
         "origin": "Stored", "check": "text_original",
         "meaning": "Body text captured from the source page.",
-        "absent": "Empty in {empty_text} records.",
+        "absent": "Empty in {empty_text} records. Withheld from these pages in "
+                  "{withheld_text} others, under a source-use decision or the "
+                  "publisher's notice.",
         "limitation": "Extraction can omit material or pull in unrelated page "
                       "furniture, so no capture is a facsimile. An empty "
                       "capture is a stored defect, not evidence that the page "
@@ -2812,13 +2894,11 @@ def corpus_guide_stats(corpus: list, run_days: list) -> dict:
         "other_without_run": sum(
             1 for r in corpus if r.get("scrape_run_id") is None
             and r.get("desk_id") != "singapore" and not r.get("vietnam")),
-        "withheld_original_titles": sum(
-            1 for r in corpus if _blank(r.get("title_original"))
-            and r.get("vietnam", {}).get("permissions", {}).get("public_title_display") is False),
-        # A body withheld from the public site is held, not an empty capture
-        # (only a non-blank stored body is ever withheld).
+        "withheld_original_titles": sum(map(original_title_withheld, corpus)),
+        "withheld_text": sum(map(source_text_withheld, corpus)),
+        # A body withheld from the public site is held, not an empty capture.
         "empty_text": sum(1 for r in corpus if _blank(r.get("text_original"))
-                          and not r.get("china_text_withheld")),
+                          and not source_text_withheld(r)),
         "prompt_version_missing": sum(1 for r in analyzed
                                       if _blank(r.get("prompt_version"))),
         "top_institution": top_institution,
@@ -3068,6 +3148,38 @@ CITATION_PROCESSING_NOTES = {
 }
 
 
+def original_title_withheld(record: dict) -> bool:
+    """A source-use decision keeps this record's original title off the site.
+
+    The approved Vietnam lanes deliberately cannot reproduce it. That is NOT a
+    missing capture and NOT permission to substitute the independent
+    machine-written headline in a citation to the source.
+    """
+    if record.get("source_slug") == "sg_mindef_releases":
+        return True
+    vietnam = record.get("vietnam")
+    return bool(
+        _blank(record.get("title_original"))
+        and record.get("source_slug") in ("vn_mps_foreign_affairs_vi", "vn_vpcp_official_documents_vi")
+        and isinstance(vietnam, dict)
+        and vietnam.get("source_family") == record.get("source_slug")
+        and vietnam.get("canonical_official_url") == record.get("url")
+        and vietnam.get("source_identity")
+        and vietnam.get("rights_decision_sha256")
+        and isinstance(vietnam.get("permissions"), dict)
+        and vietnam["permissions"].get("public_title_display") is False)
+
+
+def source_text_withheld(record: dict) -> bool:
+    """The Record page says the text is not reproduced, not that none was captured.
+
+    The branches of `record.html`, in one place for the counts.
+    """
+    return bool((record.get("vietnam") or {}).get("original_withheld")
+                or record.get("china_text_withheld")
+                or record.get("source_slug") == "sg_mindef_releases")
+
+
 def record_citation(record: dict, title: str, snapshot: dict) -> dict:
     """Two separate claims, kept separate.
 
@@ -3082,27 +3194,13 @@ def record_citation(record: dict, title: str, snapshot: dict) -> dict:
     subject = "record %s" % record.get("id")
     original = record.get("title_original")
     vietnam = record.get("vietnam") or {}
-    # The approved MPS lane deliberately cannot reproduce its original title.
-    # This is NOT a missing capture and NOT permission to substitute the
-    # independent machine-written headline in a citation to the source.
-    withheld_vietnam_title = (
-        not (original or "").strip()
-        and record.get("source_slug") in ("vn_mps_foreign_affairs_vi", "vn_vpcp_official_documents_vi")
-        and isinstance(vietnam, dict)
-        and vietnam.get("source_family") == record.get("source_slug")
-        and vietnam.get("canonical_official_url") == record.get("url")
-        and bool(vietnam.get("source_identity"))
-        and bool(vietnam.get("rights_decision_sha256"))
-        and isinstance(vietnam.get("permissions"), dict)
-        and vietnam["permissions"].get("public_title_display") is False
-    )
     withheld_mindef_title = record.get("source_slug") == "sg_mindef_releases"
     if withheld_mindef_title:
         # The public row carries IPR's neutral label, which is not MINDEF's
         # headline and must never be quoted as the publisher's title.
         source_prefix = "Official source."
         source_title = "Original title withheld under the source-use decision."
-    elif withheld_vietnam_title:
+    elif original_title_withheld(record):
         # Explicitly disclose the omission; still require real issuer, outlet,
         # source-stated date and official URL below. Never insert a fake title.
         document = (vietnam.get("qa") or {}).get("details",{}).get("VPCP_DOCUMENT",{}).get("bibliographic",{})
@@ -4010,7 +4108,9 @@ def build(out_dir: Path, title: str, db_path: Path,
                             for slug, results in run_history.items()},
         "unlisted_publishers": unlisted_publishers(
             db_path, desk_rows, korea_admitted_official_rows),
-        "korea_text_gap": korea_text_gap(ministry_links, korea_published_original_rows),
+        "korea_text_gap": korea_text_gap(
+            ministry_links, korea_published_original_rows,
+            max(data["run_days"], default=None)),
         "us_link_counts": us_link_counts(
             desk_rows["us-indopacific"],
             availability["us-indopacific"].counts.get("official_link", 0))
@@ -4048,6 +4148,7 @@ def build(out_dir: Path, title: str, db_path: Path,
         "source_facets": sorted(by_source.items()),
         "status_prose": STATUS_PROSE,
         "governed_labels": GOVERNED_LABELS,
+        "partly_read": PARTLY_READ,
         "editions": editions,
         # Every published edition, cited from its own sidecar values. Built
         # here rather than in the template so an absent title, issue, date or
@@ -4593,8 +4694,7 @@ def build(out_dir: Path, title: str, db_path: Path,
     written.append("archive-research-index.json")
     ctx["archive_research_digest"] = archive_digest(archive_encoded(research_index))
     ctx["has_machine_explanations"] = any(not r.get("metadata_only") for r in machine_records)
-    ctx["archive_public_sources"] = sorted({r["source"] for r in research_index["records"]
-        if r["record_type"] != "archive_record" and r["source"]})
+    ctx["archive_public_sources"] = public_source_options(research_index["records"])
     ctx["archive_issuers"] = sorted({r["issuer"] for r in research_index["records"] if r["issuer"]})
     (out_dir / "archive.html").write_text(
         env.get_template("archive.html").render(page="archive.html", **ctx), encoding="utf-8")

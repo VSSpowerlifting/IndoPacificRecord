@@ -13,6 +13,7 @@ core/collection/__init__.py
 core/collection/contract.py
 core/collection/host_gate.py
 core/collection/status.py
+core/collection/unread_pages.py
 core/collection/vietnam_government_documents.py
 core/collection/vietnam_identity.py
 core/collection/vietnam_rss_frontier.py

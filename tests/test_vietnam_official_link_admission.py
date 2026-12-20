@@ -110,7 +110,9 @@ class VietnamAdmission(unittest.TestCase):
         source = Path("site/preview/templates/desk.html").read_text()
         start = source.index("{% if desk.slug in ('philippines', 'indonesia', 'vietnam')", source.index("{# Regional official-link index:"))
         end = source.index("{# US: first-party publisher URLs", start)
+        notes = env.from_string(Path("site/preview/templates/_source_notes.html").read_text()).module
         rendered = env.from_string(source[start:end]).render(
+            vietnam_unlisted_note=notes.vietnam_unlisted_note,
             desk=SimpleNamespace(slug="vietnam"), regional_official_links=public)
         self.assertEqual(validate_page(rendered, public), 2)
         self.assertNotIn("Indonesian Ministry", rendered)
