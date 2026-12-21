@@ -2207,11 +2207,16 @@ def korea_ministry_links(fixed, collected) -> list:
 KOREA_TEXT_QUIET_DAYS = 3
 
 
-def korea_text_gap(ministry_links, originals, last_run) -> dict:
+def korea_text_gap(ministry_links, originals, last_run, historical=()) -> dict:
     """Linked ministry releases, and how many have no Korean text published.
 
     `held` are those whose own row on the desk already gives the reason, and
     `uncaptured` those linked although IPR could not capture their text.
+    `historical` counts the rest that are in the desk's fixed historical lists
+    (`historical` identities), which the standing text writer excludes by
+    design (scripts/admit_korea_standing_original_texts.py `baseline`).
+    `waiting` are all the others: their text can be added only by that writer,
+    after its daily check of the official licence terms succeeds.
     `added` is the day the newest text was added, set only when texts are owed
     and that day is several days before the latest daily run (`last_run`).
     """
@@ -2225,9 +2230,14 @@ def korea_text_gap(ministry_links, originals, last_run) -> dict:
             (date.fromisoformat(last_run) - date.fromisoformat(added)).days
             > KOREA_TEXT_QUIET_DAYS):
         added = None
+    fixed = set(historical)
+    held = [r for r in missing if r.get("editorial_hold")]
+    uncaptured = [r for r in missing if r.get("text_not_captured")]
+    old = [r for r in missing if r["source_identity"] in fixed
+           and not r.get("editorial_hold") and not r.get("text_not_captured")]
     return {"linked": len(ministry_links), "missing": len(missing),
-            "held": sum(bool(r.get("editorial_hold")) for r in missing),
-            "uncaptured": sum(bool(r.get("text_not_captured")) for r in missing),
+            "held": len(held), "uncaptured": len(uncaptured), "historical": len(old),
+            "waiting": len(missing) - len(held) - len(uncaptured) - len(old),
             "added": added,
             "newest": max((r["publisher_posted_date"] for r in originals), default=None)}
 
@@ -4296,7 +4306,8 @@ def build(out_dir: Path, title: str, db_path: Path,
             db_path, desk_rows, korea_admitted_official_rows),
         "korea_text_gap": korea_text_gap(
             ministry_links, korea_published_original_rows,
-            max(data["run_days"], default=None)),
+            max(data["run_days"], default=None),
+            {r["source_identity"] for r in korea_public_rows + korea_additional_rows}),
         "us_link_counts": us_link_counts(
             desk_rows["us-indopacific"],
             availability["us-indopacific"].counts.get("official_link", 0))
