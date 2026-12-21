@@ -150,7 +150,8 @@ class CommittedCoverTests(unittest.TestCase):
                                       'dvids-9009505', 'dvids-8834151',
                                       'dvids-8326462', 'dvids-8812914',
                                       'pco-ph-vn-2026-06-01-02',
-                                      'duncan-kirk-tucson-f16v-93-0814'})
+                                      'duncan-kirk-tucson-f16v-93-0814',
+                                      'chainwit-parliament-house-singapore-2025'})
         self.assertIsNotNone(bcv.brief_cover('what-is-being-built-in-laos', ROOT))
         self.assertIsNotNone(bcv.brief_cover(SLUG, ROOT))
 

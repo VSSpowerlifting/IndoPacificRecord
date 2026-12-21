@@ -1660,5 +1660,65 @@
     "built_with": {
       "pillow": "11.3.0"
     }
+  },
+  {
+    "id": "chainwit-parliament-house-singapore-2025",
+    "file": "chainwit-parliament-house-singapore-2025.jpg",
+    "sha256": "7cd1ceabfb0beda44783c78151be5691a0aa356316e726b74a9be1b35e44e0a9",
+    "alt": "Singapore Parliament House behind a white gate, with the national flag above the red-tiled roof.",
+    "caption": "Parliament House in Singapore on 2 March 2025.",
+    "creator": "Chainwit.",
+    "credit": "Chainwit. · CC BY 4.0 · via Wikimedia Commons",
+    "license": "CC BY 4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "license_basis": "Chainwit. identifies the Commons file as their own photograph and licenses it under CC BY 4.0.",
+    "source_page": "https://commons.wikimedia.org/wiki/File:Downtown_Core,_Singapore_-_Parliament_House_of_Singapore_(MAR_2025)_-_img_02.jpg",
+    "source_label": "Wikimedia Commons",
+    "original_url": "https://upload.wikimedia.org/wikipedia/commons/e/e5/Downtown_Core%2C_Singapore_-_Parliament_House_of_Singapore_%28MAR_2025%29_-_img_02.jpg",
+    "commons_sha1": "4161cd19ccc311e6bb34260ff6b13ef49ccb071d",
+    "retrieval": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/e/e5/Downtown_Core%2C_Singapore_-_Parliament_House_of_Singapore_%28MAR_2025%29_-_img_02.jpg",
+      "status": 200,
+      "bytes": 1733565,
+      "etag": "89650b7522635b296d5e8f6f0335f1d5",
+      "retrieved_at": "2026-12-21T18:13:52Z",
+      "user_agent": "IndoPacificRecord/1.0 (editorial verification)"
+    },
+    "date_note": "The photograph shows Parliament House, a context image for the discussion of Singaporean law.",
+    "depicts": "context",
+    "cover_treatment": "photograph",
+    "derivative_builder": "scripts/build_brief_cover.py",
+    "match": {
+      "briefs": [
+        "singapore-rules-on-fighting-abroad"
+      ]
+    },
+    "surfaces": [
+      "article",
+      "catalogue"
+    ],
+    "derivatives": [
+      {
+        "file": "derivatives/chainwit-parliament-house-singapore-2025-1600.jpg",
+        "width": 1600,
+        "height": 1200,
+        "sha256": "34493a88b904492627434752070543a5ea851beef51b9dd7e7de8b2e0775e514"
+      },
+      {
+        "file": "derivatives/chainwit-parliament-house-singapore-2025-800.webp",
+        "width": 800,
+        "height": 600,
+        "sha256": "873b03d07d7c180ef630582c32edadadf1b2215cdf25fb6a0713b408311185e4"
+      },
+      {
+        "file": "derivatives/chainwit-parliament-house-singapore-2025-1600.webp",
+        "width": 1600,
+        "height": 1200,
+        "sha256": "9e302a22f4239ea1c7f4b486239ea7f9324188b5dd64ef7c27d313b7699bf277"
+      }
+    ],
+    "built_with": {
+      "pillow": "11.3.0"
+    }
   }
 ]

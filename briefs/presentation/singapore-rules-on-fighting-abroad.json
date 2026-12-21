@@ -1,0 +1,44 @@
+{
+  "version": "brief-presentation-v1",
+  "article": "singapore-rules-on-fighting-abroad",
+  "manuscript_fingerprint": "108a9e9464f31431d34395a1af4ccc228780954455dc9b48c0c73fac70fc3846",
+  "status": "approved",
+  "sections": [
+    {
+      "id": "reading-introduction",
+      "heading": "Introduction",
+      "start": 1,
+      "end": 2
+    },
+    {
+      "id": "reading-foreign-relations",
+      "heading": "The Foreign Relations of the State",
+      "start": 3,
+      "end": 4
+    },
+    {
+      "id": "reading-foreign-policy",
+      "heading": "The Reach of Singapore’s Foreign Policy",
+      "start": 5,
+      "end": 7
+    },
+    {
+      "id": "reading-enforcement",
+      "heading": "Enforcing the Restrictions",
+      "start": 8,
+      "end": 10
+    }
+  ],
+  "approval": {
+    "reviewed_by": "Benjamin Yang",
+    "reviewed_on": "2026-12-21",
+    "reference": "Owner’s 21 December 2026 release conversation: “I approve the exact source-linked manuscript and rendered presentation, including the December 13–19 reporting window, cover, catalogue crop, and documented source-access limitations. I authorize publication under Dylan Tanzi’s sole byline, with Benjamin Yang credited for editing and research and analysis.”",
+    "fingerprint": "eb2094fc304d5fa2fa78852e9cf3a391bf3f6f825466373a0e32ceef33e5580b",
+    "checks": {
+      "excerpts": true,
+      "headings": true,
+      "media": true,
+      "rendered_page": true
+    }
+  }
+}
