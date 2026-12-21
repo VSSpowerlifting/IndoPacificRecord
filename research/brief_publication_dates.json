@@ -92,6 +92,13 @@
       "first_deploy_commit": "6edfaf17b5da7de3a43be0319b898c326c19153b",
       "first_deploy_utc": "2026-12-21T06:57:52Z",
       "published_on": "2026-12-21"
+    },
+    {
+      "issue": 31,
+      "slug": "singapore-rules-on-fighting-abroad",
+      "first_deploy_commit": "83027c46dac6e420379bf42033a4c167df2de758",
+      "first_deploy_utc": "2026-12-21T19:20:03Z",
+      "published_on": "2026-12-21"
     }
   ]
 }
