@@ -29,8 +29,12 @@ def safe_publisher_url(value):
         return False
     try:
         p = urlsplit(value)
+        # A PDF page locator selects a passage, not a different document.
+        # Permit only this narrow ASCII fragment syntax, never arbitrary anchors.
+        page_locator_ok = ("#" not in value or
+                           re.fullmatch(r"page=[1-9][0-9]*", p.fragment) is not None)
         return (p.scheme == "https" and bool(p.hostname) and p.port is None
-                and not p.username and not p.password and not p.fragment
+                and not p.username and not p.password and page_locator_ok
                 and re.fullmatch(r"[a-zA-Z0-9.-]+", p.hostname) is not None
                 and "." in p.hostname and bool(p.path))
     except ValueError:
@@ -144,8 +148,8 @@ def validate_source_linked(value, *, release=False):
     if not re.fullmatch(r"[a-f0-9]{64}", str(value.get("manuscript_sha256", ""))):
         problems.append("source-linked article requires manuscript SHA-256")
     sources = value.get("publisher_references")
-    if not isinstance(sources, list) or not 1 <= len(sources) <= 20:
-        return problems + ["publisher_references must contain 1–20 sources"]
+    if not isinstance(sources, list) or not sources:
+        return problems + ["publisher_references must contain at least one source"]
     ids, urls = set(), set()
     for source in sources:
         if not isinstance(source, dict) or set(source) != SOURCE_FIELDS:
