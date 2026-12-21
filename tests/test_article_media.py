@@ -67,6 +67,7 @@ EXPECTED = {
     28: am.PHOTOGRAPH,   # Vietnam Defence Expo 2024 entrance context photograph, DVIDS 8812914
     29: am.PHOTOGRAPH,   # 2026 Philippines-Viet Nam state visit context photograph, PCO via Commons
     30: am.PHOTOGRAPH,   # Taiwan F-16V training context photograph, Duncan Kirk via Flickr
+    31: am.PHOTOGRAPH,   # Singapore Parliament House context photograph, Chainwit. via Commons
 }
 
 #: Han, kana and CJK punctuation: script that needs a declared language.
@@ -521,12 +522,13 @@ class ArticleMediaPagesTests(unittest.TestCase):
         self.assertEqual(next23["href"], self.native_auth[24][0]["slug"] + ".html")
         # Issue navigation follows issue numbering (founder decision,
         # 14 December 2026), although No. 29 covers an earlier week than No. 28.
-        for previous, current in ((24, 25), (25, 26), (26, 27), (27, 28), (28, 29), (29, 30)):
+        for previous in range(24, 31):
+            current = previous + 1
             next_link = self.native_auth[previous][2].select_one("nav.brief-issue-nav a[rel=next]")
             self.assertEqual(next_link["href"], self.native_auth[current][0]["slug"] + ".html")
             prev_link = self.native_auth[current][2].select_one("nav.brief-issue-nav a[rel=prev]")
             self.assertEqual(prev_link["href"], self.native_auth[previous][0]["slug"] + ".html")
-        self.assertIsNone(self.native_auth[30][2].select_one("nav.brief-issue-nav a[rel=next]"))
+        self.assertIsNone(self.native_auth[31][2].select_one("nav.brief-issue-nav a[rel=next]"))
 
 
     def test_historical_pages_load_the_shared_nav_and_media_rules(self):
@@ -687,7 +689,7 @@ class CollectionNeighbourTests(unittest.TestCase):
                         slugs.index("philippines-vietnam-military-logistics-memorandum"))
         numbers = [r["entry"]["issue"] for r in bc.catalogue_rows(self.collection.rows)]
         self.assertEqual(numbers, sorted(numbers, reverse=True))
-        self.assertEqual(numbers[:3], [30, 29, 28])
+        self.assertEqual(numbers[:3], [31, 30, 29])
         self.assertEqual(numbers[numbers.index(18) + 1], 14)
         self.assertEqual(len(numbers), len(self.collection.rows))
         nav = bc.adjacent_items(self.collection, "philippines-vietnam-military-logistics-memorandum")
@@ -789,7 +791,7 @@ class CatalogueDatePageTests(unittest.TestCase):
         numbers = [int(c.select_one(".issue-no").get_text(strip=True)[4:])
                    for c in self.soup.select("section.briefs-index article.brief-card")]
         self.assertEqual(numbers, sorted(numbers, reverse=True))
-        self.assertEqual(numbers[:3], [30, 29, 28])
+        self.assertEqual(numbers[:3], [31, 30, 29])
 
     def test_publication_date_leads_and_the_period_is_kept(self):
         self.assertEqual(self.text(29), "No. 29 Published 14 December 2026 "
@@ -810,9 +812,9 @@ class CatalogueDatePageTests(unittest.TestCase):
     def test_the_lead_states_its_publication_date(self):
         label = " ".join(self.soup.select_one(".briefs-lead .catalog-label")
                          .get_text(" ", strip=True).split())
-        self.assertIn("No. 30", label)
+        self.assertIn("No. 31", label)
         self.assertIn("Covers 13 December 2026 – 19 December 2026", label)
-        date = bc.load_publication_dates().get("taiwan-f16-deliveries-costs-of-delay")
+        date = bc.load_publication_dates().get("singapore-rules-on-fighting-abroad")
         if date:
             self.assertIn("Published", label)
             self.assertIsNotNone(self.soup.select_one(

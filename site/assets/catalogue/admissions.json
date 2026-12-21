@@ -804,6 +804,33 @@
       "week_ending": "2026-12-19",
       "creator_native": "",
       "creator_native_lang": ""
+    },
+    {
+      "alt": "Singapore Parliament House behind a white gate, with the national flag above the red-tiled roof.",
+      "caption": "Parliament House in Singapore on 2 March 2025.",
+      "creator": "Chainwit.",
+      "credit": "Chainwit. · CC BY 4.0 · via Wikimedia Commons",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "source_page": "https://commons.wikimedia.org/wiki/File:Downtown_Core,_Singapore_-_Parliament_House_of_Singapore_(MAR_2025)_-_img_02.jpg",
+      "source_label": "Wikimedia Commons",
+      "depicts": "context",
+      "cover_treatment": "photograph",
+      "date_note": "The photograph shows Parliament House, a context image for the discussion of Singaporean law.",
+      "status": "admitted",
+      "creator_native": "",
+      "creator_native_lang": "",
+      "source_file": "site/assets/editorial/derivatives/chainwit-parliament-house-singapore-2025-1600.jpg",
+      "source_manifest_id": "chainwit-parliament-house-singapore-2025",
+      "focal": "50% 40%",
+      "served": "assets/catalogue/media/singapore-rules-on-fighting-abroad.jpg",
+      "change_note": "Cropped and resized by IPR.",
+      "source_sha256": "34493a88b904492627434752070543a5ea851beef51b9dd7e7de8b2e0775e514",
+      "served_sha256": "49448ef06129b742261b70e020ace73407162820d9728daf10a8f7a86b98da65",
+      "width": 720,
+      "height": 480,
+      "issue": 31,
+      "week_ending": "2026-12-19"
     }
   ]
 }

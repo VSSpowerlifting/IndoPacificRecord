@@ -1,5 +1,26 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-21 — Owner approves Brief No. 31 and its cover
+
+Benjamin Yang approved the exact source-linked manuscript and rendered
+presentation of “Singapore’s Rules on Fighting Abroad,” including the
+December 13–19 reporting window, cover, catalogue crop and documented
+source-access limitations. Dylan Tanzi is the sole author. Benjamin Yang
+receives the editing and research and analysis credits. The authoring
+command assigned No. 31 after the editorial and presentation receipts
+were recorded.
+
+The 1931 commentary cited at PDF page 141 was checked against indexed
+text of the original scan after direct retrieval timed out. The
+parliamentary citations use reproduced Hansard. All 25 inline links
+retain their exact destinations. The existing MINDEF citation Record
+hold remains in force.
+
+The owner approved Chainwit.’s CC BY 4.0 photograph of Singapore
+Parliament House for the article and catalogue. It accompanies the
+discussion of Singaporean law. The paired admissions record the credit,
+licence, context and hashes of the photo and the 3:2 catalogue crop.
+
 ## 2026-12-21 — Owner approves Brief No. 30 and its cover
 
 Benjamin Yang approved the exact source-linked manuscript and private
