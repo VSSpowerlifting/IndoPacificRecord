@@ -85,6 +85,13 @@
       "first_deploy_commit": "fef524ca3292b07413e429b1a541f18eb0238486",
       "first_deploy_utc": "2026-12-14T17:27:55Z",
       "published_on": "2026-12-14"
+    },
+    {
+      "issue": 30,
+      "slug": "taiwan-f16-deliveries-costs-of-delay",
+      "first_deploy_commit": "6edfaf17b5da7de3a43be0319b898c326c19153b",
+      "first_deploy_utc": "2026-12-21T06:57:52Z",
+      "published_on": "2026-12-21"
     }
   ]
 }
