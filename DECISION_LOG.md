@@ -1,5 +1,21 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-21 — Owner approves Brief No. 30 and its cover
+
+Benjamin Yang approved the exact source-linked manuscript and private
+presentation of “Taiwan’s F-16 Deliveries and the Costs of Delay,” including
+the December 13–19 reporting window. He confirmed completion of human source
+review and authorized publication under his sole byline. The manuscript and
+presentation receipts bind the approved versions. The locked authoring command
+assigned No. 30.
+
+The owner approved Duncan Kirk’s photograph of F-16V 93-0814 in Tucson,
+Arizona, for the article and catalogue card, with the photograph treatment
+and 3:2 catalogue crop. The cover is training context from the earlier
+Block 20 fleet. The photographer’s Flickr entry and the Commons licence
+review identify CC BY 4.0. The cover and card records retain the credit,
+source and licence links, modification notice, and file hashes.
+
 ## 2026-12-21 — Owner: preserve complete source-linked Brief citations
 
 The owner approved removing the arbitrary 20-publisher-reference ceiling and

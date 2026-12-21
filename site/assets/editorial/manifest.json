@@ -1598,5 +1598,67 @@
     "built_with": {
       "pillow": "11.3.0"
     }
+  },
+  {
+    "id": "duncan-kirk-tucson-f16v-93-0814",
+    "file": "duncan-kirk-tucson-f16v-93-0814.jpg",
+    "sha256": "073e2cf959342f1b54647b98f01968e3423138217bf9dfb701b4cb37ffc6d444",
+    "alt": "Side view of F-16V 93-0814 on the pavement, with a playing-card design on the tail.",
+    "caption": "An upgraded Block 20 F-16V used in Taiwan’s pilot training program, photographed in Tucson, Arizona, on February 6, 2026.",
+    "creator": "Duncan Kirk",
+    "credit": "Duncan Kirk · CC BY 4.0 · via Duncan Kirk on Flickr",
+    "license": "CC BY 4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "license_basis": "The photographer’s Flickr page links to CC BY 4.0. Wikimedia Commons independently confirmed this licence on February 9, 2026: https://commons.wikimedia.org/wiki/File:93-0814_F-16V,_Tucson_02-06-26_(55084269038).jpg",
+    "source_page": "https://www.flickr.com/photos/182528221%40N07/55084269038/",
+    "source_label": "Duncan Kirk on Flickr",
+    "original_url": "https://upload.wikimedia.org/wikipedia/commons/c/cc/93-0814_F-16V%2C_Tucson_02-06-26_%2855084269038%29.jpg",
+    "flickr_id": "55084269038",
+    "source_title": "93-0814 F-16V, Tucson 02-06-26",
+    "retrieval": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/c/cc/93-0814_F-16V%2C_Tucson_02-06-26_%2855084269038%29.jpg",
+      "status": 200,
+      "bytes": 3245188,
+      "etag": "81d671af64dc226becb71e2286bb0c8f",
+      "retrieved_at": "2026-12-21T06:08:29Z",
+      "user_agent": "IndoPacificRecord/1.0 (editorial verification)"
+    },
+    "commons_sha1": "368a7600edae96680507db9ef9bf2dad17bea6f3",
+    "date_note": "The photographer identifies Tucson and February 6, 2026. This is an upgraded Block 20 training aircraft, from an earlier fleet.",
+    "depicts": "context",
+    "cover_treatment": "photograph",
+    "derivative_builder": "scripts/build_brief_cover.py",
+    "match": {
+      "briefs": [
+        "taiwan-f16-deliveries-costs-of-delay"
+      ]
+    },
+    "surfaces": [
+      "article",
+      "catalogue"
+    ],
+    "derivatives": [
+      {
+        "file": "derivatives/duncan-kirk-tucson-f16v-93-0814-1600.jpg",
+        "width": 1600,
+        "height": 1067,
+        "sha256": "f2bcf0d7082fe7752fa399c489110233312ad97fd58ed0fc2f651e5d5cf3be22"
+      },
+      {
+        "file": "derivatives/duncan-kirk-tucson-f16v-93-0814-800.webp",
+        "width": 800,
+        "height": 533,
+        "sha256": "b65f38585dc4fdf147039ed4be100df7b8172b361ceed7cbe7976f195948ff91"
+      },
+      {
+        "file": "derivatives/duncan-kirk-tucson-f16v-93-0814-1600.webp",
+        "width": 1600,
+        "height": 1067,
+        "sha256": "51eaaa6b02f98a9884bc7c988c902dbcc18aec0d7ba48e4b4c3f67e293a489f7"
+      }
+    ],
+    "built_with": {
+      "pillow": "11.3.0"
+    }
   }
 ]
