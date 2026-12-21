@@ -248,6 +248,25 @@ class SourceLinkedTests(unittest.TestCase):
             source["date"] = invalid
             self.assertIn("publisher reference has incorrect chronology", validate_source_linked(value))
 
+    def test_many_publisher_references_and_page_locators_survive_production_template(self):
+        draft = copy.deepcopy(self.value)
+        draft.update(editorial_status="draft", issue_number=None, approval=None)
+        refs = draft["publisher_references"]
+        while len(refs) < 32:
+            ident = "s%d" % (len(refs) + 1)
+            source = copy.deepcopy(refs[0])
+            source.update(id=ident,
+                          url="https://example.org/download?id=%s#page=4" % ident,
+                          original_title="Synthetic fixture " + ident)
+            refs.append(source)
+            draft["body_paragraphs"][0].append({"text": " Fixture reference.", "source": ident})
+            draft["paragraph_support"][0]["sources"].append(ident)
+        self.assertEqual(validate_source_linked(draft), [])
+        self.assertEqual(brief_contract.validate_brief(draft, self.registry), [])
+        rendered = self.render(draft)
+        self.assertEqual(manuscript_html_errors(draft, rendered), [])
+        self.assertIn("https://example.org/download?id=s32#page=4", rendered)
+
     def test_safe_urls_and_escaped_prose(self):
         for url in ("javascript:alert(1)", "data:text/html,x", "https://user:pw@example.org/x",
                     "https://example.org:443/x", "https://example.org/\" onmouseover=\"x",
