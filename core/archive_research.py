@@ -252,8 +252,8 @@ def published_artifacts(originals, english_publications):
                     title, issued, original['publisher_posted_date'], ipr))
 
 
-def analysis_records(collection, catalog, historical, *, edition_citation,
-                     state_labels, state_order, language_label):
+def analysis_records(collection, catalog, historical, *, brief_publication_dates,
+                     edition_citation, state_labels, state_order, language_label):
     from core.brief_collection import brief_view, brief_citation
     from core.edition_identity import resolve_identity
     catalog = {ORIGIN + '/' + r['ipr_page']: r for r in catalog}
@@ -273,6 +273,8 @@ def analysis_records(collection, catalog, historical, *, edition_citation,
         author = e.get('author_name') or (resolve_identity(stored)['author_name'] if stored else None)
         publication = catalog.pop(ipr, None)
         issued = publication['published_on'] if publication else stored.get('published_date')
+        if row['kind'] == 'brief':
+            issued = brief_publication_dates.get(e['slug'], issued)
         yield projection(id='analysis:' + e['slug'], title=e['title'] or None,
             summary=e['dek'] or None, date=issued,
             date_kind='IPR publication' if issued else 'Publication date unrecorded; week ending ' + e['date'],

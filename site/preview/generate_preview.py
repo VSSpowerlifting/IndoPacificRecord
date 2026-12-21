@@ -4203,6 +4203,7 @@ def build(out_dir: Path, title: str, db_path: Path,
         {row["entry"]["slug"]: json.loads((REPO_ROOT / "output/the-pla-watch/posts" /
             (row["entry"]["slug"] + ".json")).read_text(encoding="utf-8"))
          for row in public_archive_collection.rows if row["kind"] == "issue"},
+        brief_publication_dates=catalogue_dates["published_on"],
         edition_citation=edition_citation, state_labels=STATE_LABELS,
         state_order=STATE_ORDER, language_label=language_label))
     public_analyses.extend(dossier_archive_records(dossiers))
