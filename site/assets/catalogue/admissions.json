@@ -777,6 +777,33 @@
       "served_sha256": "0977d2954a57da84f8ddce81cf448defd54ec9c419172bf129714feca0d45c6a",
       "width": 720,
       "height": 480
+    },
+    {
+      "alt": "Side view of F-16V 93-0814 on the pavement, with a playing-card design on the tail.",
+      "caption": "An upgraded Block 20 F-16V used in Taiwan’s pilot training program, photographed in Tucson, Arizona, on February 6, 2026.",
+      "creator": "Duncan Kirk",
+      "credit": "Duncan Kirk · CC BY 4.0 · via Duncan Kirk on Flickr",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "source_page": "https://www.flickr.com/photos/182528221%40N07/55084269038/",
+      "source_label": "Duncan Kirk on Flickr",
+      "depicts": "context",
+      "cover_treatment": "photograph",
+      "date_note": "The photographer identifies Tucson and February 6, 2026. This is an upgraded Block 20 training aircraft, from an earlier fleet.",
+      "status": "admitted",
+      "source_file": "site/assets/editorial/derivatives/duncan-kirk-tucson-f16v-93-0814-1600.jpg",
+      "source_manifest_id": "duncan-kirk-tucson-f16v-93-0814",
+      "focal": "50% 50%",
+      "served": "assets/catalogue/media/taiwan-f16-deliveries-costs-of-delay.jpg",
+      "change_note": "Cropped and resized by IPR.",
+      "source_sha256": "f2bcf0d7082fe7752fa399c489110233312ad97fd58ed0fc2f651e5d5cf3be22",
+      "served_sha256": "99c5267f963be6a13b1fbae063c228530418387d53df3ab1bc65709ba071039b",
+      "width": 720,
+      "height": 480,
+      "issue": 30,
+      "week_ending": "2026-12-19",
+      "creator_native": "",
+      "creator_native_lang": ""
     }
   ]
 }
