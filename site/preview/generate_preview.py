@@ -2207,7 +2207,7 @@ def korea_ministry_links(fixed, collected) -> list:
 KOREA_TEXT_QUIET_DAYS = 3
 
 
-def korea_text_gap(ministry_links, originals, last_run, historical=()) -> dict:
+def korea_text_gap(ministry_links, originals, last_run, historical=(), linked_at=None) -> dict:
     """Linked ministry releases, and how many have no Korean text published.
 
     `held` are those whose own row on the desk already gives the reason, and
@@ -2215,8 +2215,12 @@ def korea_text_gap(ministry_links, originals, last_run, historical=()) -> dict:
     `historical` counts the rest that are in the desk's fixed historical lists
     (`historical` identities), which the standing text writer excludes by
     design (scripts/admit_korea_standing_original_texts.py `baseline`).
-    `waiting` are all the others: their text can be added only by that writer,
-    after its daily check of the official licence terms succeeds.
+    `waiting` counts the others linked (`linked_at`, identity to admission
+    time) after the newest text was released: no standing run has added a
+    text since, and each run confirms the official licence terms before it
+    adds one, so these have not yet met a run whose check succeeded. A release
+    linked earlier was passed over by such a run for a reason the page does
+    not hold, so it is in none of these counts.
     `added` is the day the newest text was added, set only when texts are owed
     and that day is several days before the latest daily run (`last_run`).
     """
@@ -2225,20 +2229,25 @@ def korea_text_gap(ministry_links, originals, last_run, historical=()) -> dict:
         return None
     shown = {r["source_identity"] for r in originals}
     missing = [r for r in ministry_links if r["source_identity"] not in shown]
-    added = max((r["released_at_utc"][:10] for r in originals), default=None)
+    released = max((r["released_at_utc"] for r in originals), default=None)
+    added = released[:10] if released else None
     if not (missing and added and last_run and
             (date.fromisoformat(last_run) - date.fromisoformat(added)).days
             > KOREA_TEXT_QUIET_DAYS):
         added = None
-    fixed = set(historical)
+    fixed, linked_at = set(historical), linked_at or {}
     held = [r for r in missing if r.get("editorial_hold")]
-    uncaptured = [r for r in missing if r.get("text_not_captured")]
-    old = [r for r in missing if r["source_identity"] in fixed
-           and not r.get("editorial_hold") and not r.get("text_not_captured")]
+    uncaptured = [r for r in missing
+                  if r.get("text_not_captured") and not r.get("editorial_hold")]
+    rest = [r for r in missing
+            if not r.get("editorial_hold") and not r.get("text_not_captured")]
+    old = [r for r in rest if r["source_identity"] in fixed]
+    waiting = [r for r in rest if r["source_identity"] not in fixed
+               and linked_at.get(r["source_identity"])
+               and (released is None or linked_at[r["source_identity"]] > released)]
     return {"linked": len(ministry_links), "missing": len(missing),
             "held": len(held), "uncaptured": len(uncaptured), "historical": len(old),
-            "waiting": len(missing) - len(held) - len(uncaptured) - len(old),
-            "added": added,
+            "waiting": len(waiting), "added": added,
             "newest": max((r["publisher_posted_date"] for r in originals), default=None)}
 
 
@@ -3835,6 +3844,7 @@ def build(out_dir: Path, title: str, db_path: Path,
     korea_additional_rows = []
     korea_auto_official_rows = []
     korea_admitted_official_rows = []
+    korea_link_times = {}
     korea_production_link_count = 0
     korea_dapa_production_link_count = 0
     korea_published_original_rows = []
@@ -3870,6 +3880,8 @@ def build(out_dir: Path, title: str, db_path: Path,
             # admissions, suppressing the overlap only in the new-link rail.
             # An empty rail is not evidence that the live feed is empty.
             korea_admitted_official_rows = load_live_korea_official_links(db_path)
+            from core.korea_official_live_links import load_live_korea_link_times
+            korea_link_times = load_live_korea_link_times(db_path)
             korea_production_link_count = len(korea_admitted_official_rows)
             korea_dapa_production_link_count = sum(
                 row["source_identity"].startswith(KOREA_DAPA_PREFIX)
@@ -4307,7 +4319,8 @@ def build(out_dir: Path, title: str, db_path: Path,
         "korea_text_gap": korea_text_gap(
             ministry_links, korea_published_original_rows,
             max(data["run_days"], default=None),
-            {r["source_identity"] for r in korea_public_rows + korea_additional_rows}),
+            {r["source_identity"] for r in korea_public_rows + korea_additional_rows},
+            korea_link_times),
         "us_link_counts": us_link_counts(
             desk_rows["us-indopacific"],
             availability["us-indopacific"].counts.get("official_link", 0))

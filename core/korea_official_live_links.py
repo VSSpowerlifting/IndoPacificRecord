@@ -79,3 +79,27 @@ def load_live_korea_official_links(db_path, *, exclude=()):
                 **(TEXT_NOT_CAPTURED if original == NOT_CAPTURED else {}),
             })
     return out
+
+
+def load_live_korea_link_times(db_path) -> dict:
+    """When each official link was admitted: {source_identity: admitted_at_utc}.
+
+    Read apart from `load_live_korea_official_links`, whose rows feed the
+    public link index and its verifier, so those rows stay unchanged.
+    """
+    path = Path(db_path)
+    if not path.is_file():
+        return {}
+    with _read_only(str(path)) as db:
+        if not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' "
+            "AND name='korea_official_source_records'").fetchone():
+            return {}
+        columns = {r[1] for r in db.execute(
+            "PRAGMA table_info(korea_official_source_records)")}
+        if "admitted_at_utc" not in columns:
+            return {}
+        return {ident: when for ident, when in db.execute(
+            "SELECT source_identity,admitted_at_utc FROM korea_official_source_records "
+            "WHERE public_scope='official_link_only'")
+            if isinstance(ident, str) and isinstance(when, str)}

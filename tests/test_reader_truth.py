@@ -515,7 +515,7 @@ class SourceNotes(unittest.TestCase):
         originals = [{"source_identity": "korea-policy:1", "publisher_posted_date": "2026-12-01",
                       "released_at_utc": "2026-12-10T09:45:38Z"}]
         gap = {"linked": 3, "missing": 2, "held": 1, "uncaptured": 0,
-               "historical": 0, "waiting": 1, "newest": "2026-12-01", "added": None}
+               "historical": 0, "waiting": 0, "newest": "2026-12-01", "added": None}
         self.assertEqual(gp.korea_text_gap(links, originals, "2026-12-13"), gap)
         # Several days without a new text, while texts are owed, are stated.
         self.assertEqual(gp.korea_text_gap(links, originals, "2026-12-14"),
@@ -524,41 +524,56 @@ class SourceNotes(unittest.TestCase):
         self.assertIsNone(gp.korea_text_gap(links, originals, None)["added"])
         # A release whose text later appears is no longer counted as uncaptured.
         marked = [dict(r, text_not_captured=True) for r in links]
-        self.assertEqual(gp.korea_text_gap(marked, originals, None)["uncaptured"], 2)
+        # The held one of the two keeps its hold as its only stated reason.
+        self.assertEqual(gp.korea_text_gap(marked, originals, None)["uncaptured"], 1)
         self.assertIsNone(gp.korea_text_gap([], originals, "2026-12-14"))
         # The fixed historical lists are outside the standing writer; a held
         # or uncaptured release is counted once, under its stated reason.
         fixed += [{"source_identity": "korea-policy:5", "editorial_hold": ""}]
         collected += [{"source_identity": "korea-policy:6", "text_not_captured": True}]
         links = gp.korea_ministry_links(fixed, collected)
-        split = gp.korea_text_gap(links, originals, None,
-                                  {r["source_identity"] for r in fixed})
+        fixed_ids = {r["source_identity"] for r in fixed}
+        split = gp.korea_text_gap(links, originals, None, fixed_ids,
+                                  {"korea-policy:2": "2026-12-11T00:00:00Z"})
         self.assertEqual({k: split[k] for k in
                           ("missing", "held", "uncaptured", "historical", "waiting")},
                          {"missing": 4, "held": 1, "uncaptured": 1, "historical": 1,
                           "waiting": 1})
-        # Without the historical lists nothing is called historical.
-        self.assertEqual(gp.korea_text_gap(links, originals, None)["historical"], 0)
+        # A release linked before the newest text was released has already
+        # been passed over by a run whose licence check succeeded: no reason.
+        early = gp.korea_text_gap(links, originals, None, fixed_ids,
+                                  {"korea-policy:2": "2026-12-01T00:00:00Z"})
+        self.assertEqual(early["waiting"], 0)
+        # Without the historical lists nothing is called historical, and a
+        # release with no recorded link time is never called waiting.
+        bare = gp.korea_text_gap(links, originals, None)
+        self.assertEqual((bare["historical"], bare["waiting"]), (0, 0))
+        # A held release whose text was also not captured is counted once.
+        both = [dict(r, editorial_hold="Two years differ.", text_not_captured=True)
+                for r in links if r["source_identity"] == "korea-policy:2"]
+        twice = gp.korea_text_gap(both, originals, None)
+        self.assertEqual((twice["held"], twice["uncaptured"], twice["waiting"]), (1, 0, 0))
 
     def test_every_korean_text_gap_has_a_stated_reason(self):
         note = text_of(str(self.notes.korea_text_note(
             {"linked": 101, "missing": 39, "held": 1, "uncaptured": 3, "historical": 12,
-             "waiting": 23, "newest": "2026-12-01", "added": "2026-12-10"})))
+             "waiting": 22, "newest": "2026-12-01", "added": "2026-12-10"})))
         self.assertIn("39 of them have no Korean text on this site yet.", note)
         self.assertIn("It tries again each day. The last Korean text was added on "
-                      "10 December 2026, and no later attempt has added one. 23 of the "
+                      "10 December 2026, and no later attempt has added one. 22 of the "
                       "releases without text can have their texts added only after that "
                       "check succeeds.", note)
         self.assertIn("IPR has not captured the text of 3 linked releases.", note)
-        self.assertIn("12 were linked before IPR began adding Korean texts automatically, "
-                      "and are not added automatically.", note)
-        self.assertNotIn("cannot say why", note)
+        self.assertIn("12 of the releases without text were linked before IPR began adding "
+                      "Korean texts automatically, and are not added automatically.", note)
+        # The one release passed over by a successful run has no stated reason.
+        self.assertIn("This page cannot say why any other release has no text.", note)
         self.assertNotRegex(note, "fail|block|stopped|kogl|KOGL")
         # Only historical and held releases left: retrying adds nothing.
         old = text_of(str(self.notes.korea_text_note(
             {"linked": 14, "missing": 13, "held": 1, "uncaptured": 0, "historical": 12,
              "waiting": 0, "newest": "2026-10-01", "added": "2026-12-10"})))
-        self.assertIn("12 were linked before", old)
+        self.assertIn("12 of the releases without text were linked before", old)
         self.assertNotIn("The last Korean text was added", old)
         self.assertNotIn("after that check succeeds", old)
         self.assertNotIn("cannot say why", old)
@@ -567,8 +582,15 @@ class SourceNotes(unittest.TestCase):
              "waiting": 1, "newest": "2026-10-01"})))
         self.assertIn("1 of the releases without text can have its text added only after "
                       "that check succeeds.", one)
-        self.assertIn("1 was linked before IPR began adding Korean texts automatically, "
-                      "and is not added automatically.", one)
+        self.assertIn("1 of the releases without text was linked before IPR began adding "
+                      "Korean texts automatically, and is not added automatically.", one)
+        self.assertNotIn("cannot say why", one)
+        # A negative or absent count is never printed.
+        none = text_of(str(self.notes.korea_text_note(
+            {"linked": 3, "missing": 1, "held": 0, "uncaptured": 0, "historical": 0,
+             "waiting": 0, "newest": "2026-10-01"})))
+        self.assertNotIn("after that check succeeds", none)
+        self.assertIn("cannot say why a particular release has no text", none)
 
 
 class WithheldOrMissing(unittest.TestCase):
