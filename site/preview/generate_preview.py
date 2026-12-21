@@ -2216,11 +2216,15 @@ def korea_text_gap(ministry_links, originals, last_run, historical=(), linked_at
     (`historical` identities), which the standing text writer excludes by
     design (scripts/admit_korea_standing_original_texts.py `baseline`).
     `waiting` counts the others linked (`linked_at`, identity to admission
-    time) after the newest text was released: no standing run has added a
-    text since, and each run confirms the official licence terms before it
-    adds one, so these have not yet met a run whose check succeeded. A release
-    linked earlier was passed over by such a run for a reason the page does
-    not hold, so it is in none of these counts.
+    time) after the newest text was released. Each standing run confirms the
+    official licence terms before it adds a text, so a text for these can come
+    only from a later run whose check succeeds. A release linked earlier was
+    passed over by a run that added texts, for a reason the page does not
+    hold, so it is in none of these counts. Link time only approximates entry
+    to private custody: a waiting release may already have been a candidate
+    and been deferred by the four-per-run cap. If a run ever passes the check
+    yet holds every candidate, this count would overstate; the run receipt
+    does not reach the renderer to tell.
     `added` is the day the newest text was added, set only when texts are owed
     and that day is several days before the latest daily run (`last_run`).
     """
