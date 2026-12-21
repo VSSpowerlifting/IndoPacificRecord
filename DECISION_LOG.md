@@ -1,5 +1,19 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-21 — Owner: preserve complete source-linked Brief citations
+
+The owner approved removing the arbitrary 20-publisher-reference ceiling and
+supporting precise PDF page links after the editorial manuscript required 32
+distinct publisher addresses. A source-linked Brief must still cite at least
+one source and validate each reference, its unique URL and identity, source
+metadata, chronology, all paragraph support, and the exact-version human
+review and policy ruling. Only positive ASCII `#page=N` locators are admitted;
+arbitrary fragments and previously unsafe URLs remain refused. The full
+publisher URL remains bound to the manuscript and rendered link. Citation-only
+Record identity continues to ignore the fragment, preserving one Record per
+document; no source-use permissions, public-source holds, or publication
+authorizations change.
+
 ## 2026-12-20 — Engineering: the site says what each source's collector reads
 
 - **Fault.** An independent reader test looked for recent publisher items on the
