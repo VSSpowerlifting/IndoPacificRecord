@@ -270,3 +270,21 @@ class SnapshotRefreshTests(unittest.TestCase):
         self.assertNotIn('output/', source)
         self.assertNotIn('read_release_index(', source)
         self.assertNotIn('public_registry(', source)
+
+    def test_rendered_archive_uses_verified_brief_publication_dates(self):
+        from core.brief_collection import load_publication_dates
+
+        with tempfile.TemporaryDirectory(prefix='ipr-archive-brief-dates-') as temp:
+            output = Path(temp) / 'site'
+            gp.build(output, gp.PUBLIC_TITLE, gp.TRACKED_DB,
+                     snapshot=gp.snapshot_from_corpus(gp.TRACKED_DB))
+            records = json.loads((output / 'archive-research-index.json').read_text())['records']
+        analyses = {row['id']: row for row in records if row['record_type'] == 'human_analysis'}
+        verified = load_publication_dates()
+        for slug in ('philippines-vietnam-military-logistics-memorandum',
+                     'taiwan-f16-deliveries-costs-of-delay'):
+            with self.subTest(slug=slug):
+                row = analyses['analysis:' + slug]
+                self.assertEqual(row['date'], verified[slug])
+                self.assertEqual(row['date_kind'], 'IPR publication')
+                self.assertEqual(row['ipr_url'], c.ORIGIN + '/briefs/' + slug + '.html')
