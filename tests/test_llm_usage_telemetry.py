@@ -907,11 +907,9 @@ class TestWorkflowStepScope(unittest.TestCase):
     def test_the_tracked_file_is_written_only_inside_the_step_after_the_rebase(self):
         body = self.body
         pull = body.index("git pull --rebase --autostash origin main")
-        verify = body.index("python scripts/verify_db_current.py")
         append = body.index('python scripts/append_llm_usage.py "$RECORD" "$FILE"')
         add = body.index('git add "$FILE"')
-        self.assertLess(pull, verify)
-        self.assertLess(verify, append)
+        self.assertLess(pull, append)
         self.assertLess(append, add)
         # Nothing touches the tracked file before the append: it is clean
         # through the rebase, and the step reads the runtime record instead.
@@ -942,7 +940,7 @@ class TestWorkflowStepScope(unittest.TestCase):
 
     def test_the_markers_and_the_data_commit_keep_their_scope(self):
         d = dict(zip(self.names, self.steps))
-        self.assertIn("git add pla_watch.db output/",
+        self.assertIn("git add -- corpus/ output/",
                       d["Commit updated database and site output"])
         self.assertIn("git add .github/state/last_daily_run_date.txt",
                       d["Record successful run"])

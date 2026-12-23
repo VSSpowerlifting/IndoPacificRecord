@@ -375,7 +375,7 @@ class TestPersistBodyBehaviour(unittest.TestCase):
         rc, out = self.run_body()
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.repo.git("show", "--name-only", "--format=", "origin/main"),
-                         "pla_watch.db")
+                         "corpus/manifest.json\ncorpus/pages/00000.part")
         self.assertIn("analysis incomplete", self.repo.subjects()[0])
         self.assertIn("day", self.repo.published())
 
@@ -701,6 +701,81 @@ class TestTrackedDatabaseIsNotOpenedForWriting(unittest.TestCase):
                 digest(), before,
                 "the tracked database changed while its own tests ran")
 
+
+class TestTheCommitStep(unittest.TestCase):
+    """The Daily's own commit step, run against a main that moves under it."""
+
+    # Rendering and its checks need the whole site; the step's order and its
+    # handling of the database and of Git are what is tested here.
+    STUB = """#!/bin/sh
+case "$1" in
+  site/render.py) echo "$(ls corpus/pages | wc -l) $(cat corpus/manifest.json | grep generation)" > output/index.html; %s; exit 0;;
+  scripts/validate_output.py|scripts/verify_frontend_delivery.py|-m) exit 0;;
+esac
+script="$1"; shift
+case "$script" in scripts/verify_db_current.py) set -- "$@" --db pla_watch.db;; esac
+exec "%s" "%s/$script" "$@"
+"""
+
+    def setUp(self):
+        self.repo = corpus_repo(self)
+        self.other = None
+        self.step = _block_scalar(_step_source("Commit updated database and site output"), "run")
+
+    def run_step(self, during_render=":"):
+        shims = self.repo.tmp / "bin"
+        shims.mkdir(exist_ok=True)
+        (shims / "python").write_text(self.STUB % (during_render, sys.executable, REPO_ROOT))
+        (shims / "python").chmod(0o755)
+        env = {**os.environ, "PATH": "%s%s%s" % (shims, os.pathsep, os.environ["PATH"]),
+               "RUNNER_TEMP": str(self.repo.tmp), "GITHUB_RUN_ID": "77", "GITHUB_RUN_ATTEMPT": "1"}
+        proc = subprocess.run(["bash", "-e", "-c", self.step], cwd=str(self.repo.work), env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        return proc.returncode, proc.stdout.decode("utf-8", "replace")
+
+    def save(self):
+        from scripts import corpus_commit
+        corpus_commit.save(self.repo.tmp / "corpus", self.repo.work)
+
+    def test_a_quiet_day_commits_the_database_and_the_site(self):
+        self.repo.collect("day")
+        self.save()
+        rc, out = self.run_step()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("day", self.repo.published())
+        self.assertIn("Daily update", self.repo.subjects()[0])
+        self.assertIn("output/index.html", self.repo.git("show", "--name-only", "--format=", "origin/main"))
+
+    def test_a_push_lost_to_another_writer_starts_again_and_keeps_both(self):
+        self.repo.collect("day")
+        self.save()
+        # Prepared now, pushed while the first attempt is rendering.
+        push = self.repo.tmp / "race"
+        self.repo.overtake(push=False)
+        push.write_text("")
+        rc, out = self.run_step("if [ -e '%s' ]; then rm '%s'; git -C '%s' push -q origin HEAD:main; fi"
+                                % (push, push, self.repo.other))
+        self.assertEqual(rc, 0, out)
+        self.assertIn("starting again from the new main", out)
+        self.assertEqual(self.repo.published(), {"published": 7000, "other": 7001, "day": 7002})
+        self.assertEqual(len(self.repo.subjects()), 3)
+
+    def test_a_render_that_writes_the_database_is_not_pushed(self):
+        self.repo.collect("day")
+        self.save()
+        rc, out = self.run_step("'%s' -c \"import sqlite3; c=sqlite3.connect('pla_watch.db'); "
+                                "c.execute('UPDATE articles SET summary_english=1'); c.commit()\""
+                                % sys.executable)
+        self.assertNotEqual(rc, 0, out)
+        self.assertEqual(self.repo.subjects(), ["seed"])
+
+    def test_repeating_a_finished_step_adds_nothing(self):
+        self.repo.collect("day")
+        self.save()
+        self.assertEqual(self.run_step()[0], 0)
+        rc, out = self.run_step()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(len(self.repo.subjects()), 2)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

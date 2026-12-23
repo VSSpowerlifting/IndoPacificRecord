@@ -246,7 +246,7 @@ jobs:
         run: |
           set -euo pipefail
           python scripts/corpus_commit.py pack --run "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          git add -A -- corpus/ output/philippines.html
+          git add -- corpus/ output/philippines.html
           # The full official-link index: stage each budget-gated route by
           # name (hub plus month pages); -u records only the removal of a
           # tracked month that no longer has admitted rows. An unlisted new

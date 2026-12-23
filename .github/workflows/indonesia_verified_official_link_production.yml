@@ -218,7 +218,7 @@ jobs:
         run: |
           set -euo pipefail
           python scripts/corpus_commit.py pack --run "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          git add -A -- corpus/ output/indonesia.html
+          git add -- corpus/ output/indonesia.html
           # The full official-link index: hub plus month pages, including the
           # removal of a month that no longer has admitted rows.
           for path in output/indonesia-official-links.html output/indonesia-official-links; do

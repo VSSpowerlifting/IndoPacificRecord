@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -43,6 +44,7 @@ sys.path.insert(0, str(ROOT))
 from core import corpus_store as store  # noqa: E402
 from core.corpus_store import CorpusError  # noqa: E402
 from core.retired_article_urls import has_retired_table, is_retired  # noqa: E402
+from processing.metadata import compute_content_hash, compute_held_content_hash  # noqa: E402
 
 DB = store.DB
 ATTEMPTS = 3
@@ -259,6 +261,21 @@ def pack(root=ROOT, run="local", stage="collected", allow=()):
     # The working file becomes exactly what was stored, with no write-ahead log.
     store.open_corpus(root, discard=True)
     return True
+
+
+def altered_bodies(db):
+    """Articles whose text is not the text their own hash was taken from.
+
+    Part and manifest digests prove storage; this proves the source text. Korean
+    originals are hashed as received, every other desk's with its title. Rows
+    with no public text hash evidence that is held elsewhere.
+    """
+    with contextlib.closing(sqlite3.connect(db)) as con:
+        return [i for i, url, known, title, text in con.execute(
+            "SELECT id, url, content_hash, title_original, text_original FROM articles "
+            "WHERE COALESCE(text_original,'')<>'' ORDER BY id")
+            if known not in (compute_content_hash(title, text), compute_held_content_hash(title, url),
+                             hashlib.sha256(text.encode()).hexdigest())]
 
 
 def refuse(problems):
@@ -597,6 +614,10 @@ def run_command(a, root):
             Path(tmp, "db").write_bytes(store.stored(root))
             manifest = store.parse((root / store.MANIFEST).read_bytes())[0]
             store.verify_snapshot(Path(tmp, "db"), manifest)
+            altered = altered_bodies(Path(tmp, "db"))
+            if altered:
+                raise CorpusError("%d article(s) whose text does not match their own hash: %s" % (
+                    len(altered), ", ".join(map(str, altered[:5]))))
         warning = store.size_warning(manifest["snapshot_bytes"])
         if warning:
             print(f"::warning title=Corpus size::{warning}")

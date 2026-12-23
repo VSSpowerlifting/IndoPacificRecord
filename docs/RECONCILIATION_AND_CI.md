@@ -1,13 +1,58 @@
-# Reconciliation and CI durability
+# The database in Git: storage, merging and recovery
 
-How a diverged `pla_watch.db` is merged, and how CI keeps a regressed database
-from reaching production.
+How the database is stored and merged, how CI keeps a damaged or older one from
+reaching production, and how to go back to an earlier one.
 
-Background: `pla_watch.db` is a binary file committed to git and written by two
-authors — CI on a schedule, and humans on branches. Git can only offer "take
-mine or take theirs", and either choice silently destroys a day of collection
-(DECISION_LOG 2026-08-02). `scripts/reconcile_db.py` merges by content instead,
-and runs as a git merge driver named in `.gitattributes`.
+## How it is stored
+
+Programs read and write one SQLite file, `pla_watch.db`. Git does not track it.
+Git tracks `corpus/`: consecutive 1 MiB slices of that file and a manifest with
+the SHA-256 of each slice and of the whole (`core/corpus_store.py`). A commit
+stores only the slices that changed, and no tracked file grows with the corpus.
+
+`scripts/corpus_commit.py` is the only way in and out:
+
+| Command | Use |
+|---|---|
+| `open` | Make `pla_watch.db` from this checkout. Python tools do this themselves; run it before using the file from a shell. |
+| `pack` | Put changed rows into `corpus/`, then `git add -A corpus` and commit. Refuses to remove or reset anything (see below). |
+| `unchanged` | Fail if the file holds anything `corpus/` does not. |
+| `diff A B` | Rows added, changed and removed between two commits. |
+| `export REF FILE` | The database of any commit, including those before 24 December 2026. |
+
+A checkout, pull or branch switch that brings another corpus is noticed the next
+time the file is read. If the file holds rows that were never packed, reading
+stops with an error; nothing is overwritten.
+
+Never point `git diff`, `git status` or `git add` at `pla_watch.db`: Git ignores
+it, so they always report no change. Use `unchanged`.
+
+**Size.** Every pull request check warns when the corpus passes 70% of 512 MiB,
+the largest size this path has been measured at, and fails above it. That number
+is `LIMIT` in `core/corpus_store.py`; measure opening, merging and rendering at a
+larger size before raising it.
+
+**When both sides changed it**, a rebase or merge always stops on
+`corpus/manifest.json`. Run `python scripts/corpus_commit.py resolve`, then
+continue. This also works for a branch cut before 24 December 2026, whose
+conflict is on `pla_watch.db`.
+
+## Going back to an earlier database
+
+1. Find the commit: `git log --format='%h %ci %s' -- corpus`, and compare with
+   `python scripts/corpus_commit.py diff <commit> origin/main`.
+2. On a new branch from main, run `python scripts/corpus_commit.py restore <commit>`.
+   It returns every existing row to that commit's version, and keeps the rows,
+   attempts and retirements recorded since. It lists anything that would still be
+   lost and stops there, unless `--decision` names the founder's decision.
+   `--exact` drops the later rows too.
+3. Commit `corpus/` with the message line it prints, and open a normal pull
+   request. Pause the Daily first if one is due before it merges: a run that
+   started before a restore refuses to merge, and its database goes to a salvage
+   branch.
+
+If GitHub's copy itself is gone, the private repository holds a daily copy; its
+README has the steps.
 
 ## Reconciliation algorithm
 
@@ -39,16 +84,15 @@ Order matters; each step depends on the one before.
    is carried whole (`merge_edits()`). If both sides changed it, main's version
    is kept and the article is named in the log.
 6. **Merge per-source results** (below).
-7. **Run the gates.** Any failure means the merged database is not used; in
-   driver mode a non-zero exit leaves a normal conflict for a human.
+7. **Run the gates.** Any failure means the merged database is not used.
 
 ### Why the schema is normalized first
 
 Without step 2, a legacy origin blob produced a legacy merged database — no
 `source_run_results`, no `schema_migrations`, and a `scrape_runs` CHECK that
 rejects `'degraded'` — with every gate passing. Worse, a local run whose status
-*was* `'degraded'` could not be inserted at all: the write raised, the driver
-exited non-zero, and CI got a raw binary conflict unattended.
+*was* `'degraded'` could not be inserted at all: the write raised and CI got a
+raw conflict unattended.
 
 Leaving this to `init_db()` on the next pipeline run is not sufficient. By then
 the regressed file has been committed and pushed, and rows the merge dropped are
@@ -152,26 +196,22 @@ Before any collection, after dependency install:
 All carry implicit `success()`, so a failure at any of them stops the pipeline,
 the commits and the deploy — before a single network request or paid model call.
 
-### Post-rebase verification
+### Before anything reaches main
 
-Four steps can rebase before pushing: persist-on-failure, the billing marker,
-the database/output commit, and the success marker. Each verifies the database
-after its rebase and before its push.
+The Daily's commit step starts each attempt from main's newest commit: `land`
+puts the run's rows on top, the site is rendered from the result, `check`
+compares it with main, and the push is an ordinary fast-forward. If main moved,
+the next attempt starts again from the new main, at most three times. If main
+gained a migration meanwhile, `verify_db_current.py --repair` applies it before
+the rows are packed.
 
-**These are ordinarily no-ops**, because the reconciler's output is already
-current. They exist so that a regressed database fails closed instead of
-reaching origin.
+The billing marker, success marker and usage steps commit one state file each
+and assert that nothing else is staged. They cannot carry database changes.
 
-- **Marker-only paths** (billing marker, success marker) verify but never
-  repair. A repair there would put database changes into a commit whose
-  documented responsibility is a single state file. Both also assert that
-  nothing beyond their own marker is staged.
-- **Database-committing paths** (persist-on-failure, the daily commit) may
-  `--repair`, and must then prove the repair is inside the pushed commit: stage
-  it, amend the not-yet-pushed commit, assert the working tree equals `HEAD`,
-  and re-verify with repair disabled before pushing.
+Every other workflow that writes the database stops if main moved after it
+started, and succeeds on its next run.
 
-No force push is used anywhere. Persist-on-failure still commits `pla_watch.db`
+No force push is used anywhere. Persist-on-failure commits `corpus/`
 only — never `output/`, which would route around the validator gate. The health
 gate still runs last and only notifies.
 
@@ -184,20 +224,19 @@ verification.
 `scripts/corpus_commit.py` protects the published database at the last step:
 
 - `save` keeps the run's database and its starting commit when the pipeline ends.
-- `check`, before the Daily's push, refuses a database that would remove or reset
-  anything main holds. An intended retirement or correction is named with
-  `--allow KIND:KEY`.
+- `pack` and `check` refuse a database that would remove or reset anything main
+  holds. Pull request CI runs `check` too. An intended retirement or correction is
+  named: `pack --allow KIND:KEY`, and a line `Corpus-Accept: KIND:KEY` in the last
+  commit message of the pull request.
 - `persist`, after the commit step, runs only when that run did not reach main.
   It merges the saved database with main's current one and commits only
-  `pla_watch.db`.
+  `corpus/`.
 
 **If a run ends on `salvage/<run>`:** its error message gives the reason. Resolve
-it with `reconcile_db.py --base/--origin/--local`, run `check`, open a normal PR,
-then delete the branch once the rows are on main.
+it, then on a branch from main run `git merge origin/salvage/<run>` and
+`corpus_commit.py resolve`, and open a normal PR.
 
 ## Scope
 
-This is Phase 1–2 **durability**: schema and per-source records survive a merge,
-and CI fails closed. It is not Phase 3 **storage separation** — moving the
-database and raw captures out of git, with snapshots and restore drills — which
-remains unstarted and unauthorized.
+This covers the public database and its history in Git. Moving the database or
+raw captures out of Git (issue #342) remains unstarted and unauthorized.

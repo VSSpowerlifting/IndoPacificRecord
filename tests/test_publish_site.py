@@ -42,6 +42,19 @@ raise SystemExit("wrongdesk" in Path("output/korea.html").read_text())
 '''
 
 
+# Stands in for scripts/corpus_commit.py: Git holds corpus/rows, never the database.
+CORPUS = '''
+import sys
+from pathlib import Path
+stored, db = Path("corpus/rows").read_text(), Path("pla_watch.db")
+if sys.argv[1] == "open":
+    if stored == "damaged":
+        raise SystemExit(1)
+    db.write_text(stored)
+raise SystemExit(db.read_text() != stored)
+'''
+
+
 def git(repo, *args):
     return subprocess.run(["git", "-C", str(repo), *args], check=True,
                           capture_output=True, text=True).stdout.strip()
@@ -55,7 +68,8 @@ class Publisher(unittest.TestCase):
         self.remote = self.root / "remote.git"
         subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(self.remote)], check=True)
         self.writer = self.clone("writer")
-        for name, text in {"pla_watch.db": "a b", "site/render.py": RENDERER, "gate.py": GATE,
+        for name, text in {"corpus/rows": "a b", ".gitignore": "/pla_watch.db*\n",
+                           "scripts/corpus_commit.py": CORPUS, "site/render.py": RENDERER, "gate.py": GATE,
                            "desk.py": DESK_GATE, "output/korea.html": "",
                            ps.MARKER: "2026-12-17\n", "output/CNAME": ps.DOMAIN + "\n",
                            "output/.nojekyll": ""}.items():
@@ -91,7 +105,7 @@ class Publisher(unittest.TestCase):
         git(self.writer, "commit", "-q", "-m", message)
 
     def admit(self, rows, **files):
-        (self.writer / "pla_watch.db").write_text(rows)
+        (self.writer / "corpus/rows").write_text(rows)
         for name, text in files.items():
             (self.writer / name).write_text(text)
         self.commit("rows " + rows)
@@ -245,6 +259,16 @@ class Publisher(unittest.TestCase):
         with self.assertRaises(ps.PublishHold):
             self.publish()
         self.assertEqual(self.pages(), before)
+
+
+    def test_a_damaged_corpus_leaves_the_site_as_it_was(self):
+        before = self.pages()
+        self.admit("damaged")
+        with self.assertRaisesRegex(ps.PublishHold, "does not open"):
+            self.publish()
+        self.assertEqual(self.pages(), before)
+        self.admit("a b c")
+        self.assertEqual(self.publish()["state"], "live")
 
 
 class OnePublisher(unittest.TestCase):

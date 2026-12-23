@@ -42,7 +42,13 @@ say `doc["on"]` and mean it.
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -472,7 +478,7 @@ class TestChangeRiskScope(unittest.TestCase):
 
     def test_docs_cannot_silently_bypass_database_preservation(self):
         steps = {s["name"]: s for s in steps_of(load_workflow())}
-        self.assertNotIn("if", steps["Record tracked database baseline"])
+        self.assertNotIn("if", steps["Open the database and record its baseline"])
         self.assertEqual(steps["Assert the tracked database and output are unchanged"]["if"],
                          "${{ !cancelled() && steps.baseline.outcome == 'success' }}")
         self.assertEqual(steps["Install dependencies"]["if"],
@@ -665,7 +671,7 @@ class TestStepOrder(unittest.TestCase):
             self.doc, lambda s: "validate_output.py" in s.get("run", ""))
         self.guard = index_of(
             self.doc,
-            lambda s: "git diff --quiet -- pla_watch.db" in s.get("run", ""))
+            lambda s: "git diff --quiet -- corpus/" in s.get("run", ""))
 
     def test_the_baseline_is_recorded_before_dependencies_are_installed(self):
         """
@@ -871,7 +877,7 @@ class TestItProtectsProductionState(unittest.TestCase):
         doc = load_workflow()
         return steps_of(doc)[index_of(
             doc,
-            lambda s: "git diff --quiet -- pla_watch.db" in s.get("run", ""))]
+            lambda s: "git diff --quiet -- corpus/" in s.get("run", ""))]
 
     def test_it_compares_the_database_by_content_hash(self):
         body = self.guard_step()["run"]
@@ -879,7 +885,7 @@ class TestItProtectsProductionState(unittest.TestCase):
         self.assertIn("steps.baseline.outputs.db", body)
 
     def test_it_asserts_the_tracked_database_is_unchanged(self):
-        self.assertIn("git diff --quiet -- pla_watch.db",
+        self.assertIn("git diff --quiet -- corpus/",
                       self.guard_step()["run"])
 
     def test_it_asserts_output_is_unchanged(self):
@@ -892,7 +898,7 @@ class TestItProtectsProductionState(unittest.TestCase):
         catching.
         """
         self.assertIn(
-            "git status --porcelain --untracked-files=all -- pla_watch.db output/",
+            "git status --porcelain --untracked-files=all -- corpus/ output/",
             self.guard_step()["run"])
 
     def test_it_checks_for_sidecar_residue(self):
@@ -904,8 +910,47 @@ class TestItProtectsProductionState(unittest.TestCase):
         doc = load_workflow()
         baseline = steps_of(doc)[index_of(
             doc, lambda s: s.get("id") == "baseline")]
-        self.assertIn("pla_watch.db-wal", baseline["run"])
+        self.assertIn("git ls-files -- 'pla_watch.db*'", baseline["run"])
         self.assertIn("sha256sum pla_watch.db", baseline["run"])
+
+    def test_the_baseline_is_joined_in_shell_and_matched_to_the_manifest(self):
+        """No code from the pull request takes part in making its own baseline."""
+        doc = load_workflow()
+        body = steps_of(doc)[index_of(doc, lambda s: s.get("id") == "baseline")]["run"]
+        self.assertNotIn("python", body)
+        damaged = subprocess.run(
+            ["bash", "-c", body], cwd=str(self.checkout(b"changed")), text=True,
+            capture_output=True, env={**os.environ, "GITHUB_OUTPUT": os.devnull})
+        self.assertNotEqual(damaged.returncode, 0, damaged.stdout)
+        self.assertIn("Corpus damaged", damaged.stdout)
+        whole = subprocess.run(
+            ["bash", "-c", body], cwd=str(self.checkout(b"")), text=True,
+            capture_output=True, env={**os.environ, "GITHUB_OUTPUT": os.devnull})
+        self.assertEqual(whole.returncode, 0, whole.stdout + whole.stderr)
+
+    def checkout(self, extra):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "corpus/pages").mkdir(parents=True)
+        (root / "corpus/pages/00000.part").write_bytes(b"one" + extra)
+        (root / "corpus/pages/00001.part").write_bytes(b"two")
+        (root / "corpus/manifest.json").write_text(json.dumps(
+            {"snapshot_sha256": hashlib.sha256(b"onetwo").hexdigest()}))
+        # GNU's name for the tool every macOS has under another one.
+        (root / "bin").mkdir()
+        for name, command in (("sha256sum", "shasum -a 256"),):
+            if shutil.which(name) is None:
+                (root / "bin" / name).write_text('#!/bin/sh\nexec %s "$@"\n' % command)
+                (root / "bin" / name).chmod(0o755)
+        subprocess.run(["git", "init", "-q"], cwd=str(root), check=True)
+        return root
+
+    def test_every_lane_checks_the_stored_corpus(self):
+        step = next(s for s in steps_of(load_workflow()) if s["name"] == "Check the stored corpus")
+        self.assertNotIn("if", step)
+        for command in ("open", "verify", "check HEAD^1 HEAD"):
+            self.assertIn("python scripts/corpus_commit.py " + command, step["run"])
 
     GUARD_CONDITION = "${{!cancelled()&&steps.baseline.outcome=='success'}}"
 

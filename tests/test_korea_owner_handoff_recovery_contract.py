@@ -60,7 +60,7 @@ class KoreaPrivateDraftRecoveryContracts(unittest.TestCase):
         self.assertIn("--main-checkout .", gate)
         self.assertIn("--pages-checkout", gate)
         self.assertIn("--require-https-readback --attempts 8", gate)
-        self.assertIn("git diff --exit-code -- pla_watch.db output/", gate)
+        self.assertIn("git diff --exit-code -- corpus/ output/", gate)
         self.assertNotIn("send_korea_english_owner_drafts", gate)
         self.assertNotIn("ANTHROPIC_API_KEY", gate)
         self.assertNotIn("SMTP", gate)
@@ -97,7 +97,7 @@ class KoreaPrivateDraftRecoveryContracts(unittest.TestCase):
         self.assertIn("git add -- research/korea_english_draft_handoff_receipts.json", receipt)
         self.assertNotIn("git add -A", receipt)
         self.assertNotIn("git add -- output/", receipt)
-        self.assertIn("git diff --exit-code -- pla_watch.db output/", receipt)
+        self.assertIn("git diff --exit-code -- corpus/ output/", receipt)
 
     def test_focused_ci_runs_source_https_and_recovery_contracts(self):
         run = self.section(
@@ -151,7 +151,7 @@ class KoreaPrivateDraftRecoveryContracts(unittest.TestCase):
             self.assertNotIn(forbidden, receipt)
         # The post-push database and output immutability checks still close the step.
         self.assertGreater(
-            receipt.index("git diff --exit-code -- pla_watch.db output/"),
+            receipt.index("git diff --exit-code -- corpus/ output/"),
             receipt.index("Receipt push failed after 3 bounded attempts"),
         )
 

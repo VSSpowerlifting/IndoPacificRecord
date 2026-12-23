@@ -323,7 +323,7 @@ jobs:
           git fetch --quiet origin main
           test "$(git rev-parse origin/main)" = "$EXPECTED_MAIN"
           python scripts/corpus_commit.py pack --run "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          git add -A -- corpus/ output/vietnam.html
+          git add -- corpus/ output/vietnam.html
           # Stage each budget-gated index route by name; -u records only the
           # removal of a tracked month that no longer has admitted rows.
           while read -r route; do git add -- "output/$route"; done < "$RUNNER_TEMP/vn-routes"

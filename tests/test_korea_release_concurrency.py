@@ -25,7 +25,7 @@ class KoreaMetadataSchedulerIsolation(unittest.TestCase):
             "korea-prod-source-before",
             "current_source",
             "sha256sum -c",
-            "git add -- pla_watch.db output/korea.html",
+            "git add -- corpus/ output/korea.html",
             "test -z \"$(git status --porcelain --untracked-files=all)\"",
         )
         for protection in required:

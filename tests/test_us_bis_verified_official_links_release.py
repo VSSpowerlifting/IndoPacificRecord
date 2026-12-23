@@ -45,10 +45,10 @@ class VerifiedBISPublicationContracts(unittest.TestCase):
         self.assertIn("group: us-bis-verified-official-links",self.wf)
         self.assertNotIn("group: daily-update",self.wf)
         self.assertIn('test "$(git rev-parse origin/main)" = "$(cat "$RUNNER_TEMP/bis-main-before.sha")"',self.wf)
-        self.assertIn("git add -- pla_watch.db output/us-indopacific.html",self.wf)
+        self.assertIn("git add -- corpus/ output/us-indopacific.html",self.wf)
         # main may receive only the database, the desk and the full U.S.
         # official-link index routes (hub and month pages), staged by name.
-        self.assertIn("grep -vE '^(pla_watch\\.db|output/us-indopacific\\.html|"
+        self.assertIn("grep -vE '^(corpus/(manifest\\.json|pages/[0-9]{5}\\.part)|output/us-indopacific\\.html|"
                       "output/us-indopacific-official-links\\.html|"
                       "output/us-indopacific-official-links/[0-9]{4}-[0-9]{2}(-[0-9]+)?\\.html|)$'",self.wf)
         self.assertNotIn("gh-pages",self.wf)  # publish_site.yml publishes
@@ -78,7 +78,7 @@ class VerifiedBISPublicationContracts(unittest.TestCase):
                              "            --site-dir output")
         routes=self.wf.index('--print-routes > "$RUNNER_TEMP/us-routes"')
         gate=self.wf.index('--receipt "$RUNNER_TEMP/bis-budget.json" "${only[@]}"')
-        stage=self.wf.index("git add -- pla_watch.db output/us-indopacific.html")
+        stage=self.wf.index("git add -- corpus/ output/us-indopacific.html")
         self.assertLess(verify,routes)
         self.assertLess(routes,gate)
         self.assertLess(gate,stage)

@@ -702,7 +702,7 @@ jobs:
               python -m scripts.verify_japan_mod_official_links
             fi
             python scripts/corpus_commit.py unchanged
-            git add -A -- corpus/ output/
+            git add -- corpus/ output/
             if git diff --cached --quiet; then
               echo "Nothing to commit — no new articles today."
               PUSHED=1; break
@@ -779,9 +779,6 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git pull --rebase --autostash origin main
 
-          # Marker-only path: verify, never repair (see the billing-marker step).
-          python scripts/verify_db_current.py
-
           mkdir -p .github/state
           echo "$TODAY_NY" > .github/state/last_daily_run_date.txt
           git add .github/state/last_daily_run_date.txt
@@ -829,8 +826,8 @@ jobs:
       # shows as a failed step with a warning annotation, but it must never turn
       # a published run red, rewrite a marker, or skip the Health gate below.
       #
-      # SCOPE. Verify, never repair, as in the other marker-only steps. Only
-      # the telemetry file may be staged; anything else fails the step.
+      # SCOPE. Only the telemetry file may be staged; anything else fails the
+      # step.
       - name: Commit LLM usage telemetry
         if: >
           always() &&
@@ -862,7 +859,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git pull --rebase --autostash origin main
-          python scripts/verify_db_current.py
 
           python scripts/append_llm_usage.py "$RECORD" "$FILE"
           git add "$FILE"

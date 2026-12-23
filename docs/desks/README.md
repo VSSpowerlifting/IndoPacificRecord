@@ -162,7 +162,7 @@ untrusted PR code with production secrets to manufacture a receipt.
 **Implementation:** Daily's `scripts/code_qualification.py` verifies trusted full
 main-push run/job evidence, equivalent execution inputs and the declared
 environment pins (runner image major, Python, requirements, Playwright and its
-Chromium revision) before omitting the development suite. `pla_watch.db`,
+Chromium revision) before omitting the development suite. `corpus/`,
 `output/**` and `.github/state/**` are data, gated by the fresh-render validator
 and full-route page-budget check before Daily commits. Any unavailable or
 mismatched evidence retains the full-suite fallback. All actual-snapshot runtime

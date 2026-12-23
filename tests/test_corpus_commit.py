@@ -13,12 +13,14 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from core import corpus_store as store
+from processing.metadata import compute_content_hash
 from scripts import corpus_commit as cc
 from tests.test_reconcile import add_article, add_run, build_legacy_db, migrate
 
@@ -88,7 +90,7 @@ class Repo:
         add_article(db, article_id, run_id, tag)
         execute(db, "UPDATE articles SET passed_relevance=1 WHERE id=?", article_id)
 
-    def overtake(self, sql=None):
+    def overtake(self, sql=None, push=True):
         """Another writer publishes first: a colliding article, or `sql`."""
         if not self.other.exists():
             self.clone(self.other)
@@ -99,7 +101,8 @@ class Repo:
         else:
             self.collect("other", at=self.other)
         self.commit("other writer", at=self.other)
-        self.git("push", "-q", "origin", "HEAD:main", at=self.other)
+        if push:
+            self.git("push", "-q", "origin", "HEAD:main", at=self.other)
 
     def commit(self, message, at=None, allow=()):
         at = at or self.work
@@ -308,6 +311,23 @@ class Stored(unittest.TestCase):
                 with self.assertRaisesRegex(store.CorpusError, "corpus/"):
                     store.open_corpus(self.root)
                 self.assertFalse(self.db.exists())
+
+    def test_text_changed_with_every_storage_digest_redone_is_still_caught(self):
+        title, text = "\u6807\u9898", "\u6b63\u6587"
+        execute(self.db, "UPDATE articles SET title_original=?, text_original=?, content_hash=?",
+                title, text, compute_content_hash(title, text))
+        self.assertEqual(self.pack_and_verify(), 0)
+        execute(self.db, "UPDATE articles SET text_original='altered' WHERE id=7000")
+        self.assertEqual(self.pack_and_verify(), 1)
+
+    def pack_and_verify(self):
+        for name, content in store.split(self.db, run_id="t", stage="collected", parent=None).items():
+            (self.root / name).write_bytes(content)
+        run = subprocess.run([sys.executable, str(REPO_ROOT / "scripts/corpus_commit.py"), "verify"],
+                             cwd=str(self.root), text=True, capture_output=True)
+        self.assertEqual("does not match their own hash: 7000" in run.stdout, bool(run.returncode),
+                         run.stdout + run.stderr)
+        return run.returncode
 
     def test_a_pack_killed_midway_is_refused_then_redone(self):
         self.repo.collect("day")
