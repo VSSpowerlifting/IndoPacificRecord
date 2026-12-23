@@ -536,8 +536,13 @@ class DailyCaller(unittest.TestCase):
         self.assertIn("failure()", recovery["if"])
         self.assertIn("steps.pipeline.outcome == 'success'", recovery["if"])
         self.assertIn("steps.pipeline.outcome == 'failure'", recovery["if"])
-        self.assertIn("git add pla_watch.db\n", recovery["run"])
-        self.assertNotIn("git add pla_watch.db output/", recovery["run"])
+        self.assertIn("python scripts/corpus_commit.py persist", recovery["run"])
+        self.assertNotIn("output/", recovery["run"])
+        names = [s["name"] for s in self.steps]
+        self.assertEqual(names.index("Persist scraped articles (if pipeline failed)"),
+                         names.index("Commit updated database and site output") + 1)
+        self.assertLess(names.index("Keep this run's database"),
+                        names.index("Commit billing-failure marker (if the account was blocked)"))
 
     def test_page_budget_checks_the_fresh_render_before_commit(self):
         names = [s["name"] for s in self.steps]

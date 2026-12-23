@@ -582,6 +582,16 @@ jobs:
             python pipeline.py
           fi
 
+      # Kept before any later step touches Git, so a failed rebase or push cannot
+      # cost the run its work (18 November and 10 December 2026).
+      - name: Keep this run's database
+        if: >
+          always() &&
+          steps.timecheck.outputs.should_run == 'true' &&
+          (steps.pipeline.outcome == 'success' ||
+           steps.pipeline.outcome == 'failure')
+        run: python scripts/corpus_commit.py save --dir "${RUNNER_TEMP}/corpus"
+
       # ── 5b. Validate rendered output (blocks deploy on failure) ───────────
       # Runs after the pipeline generates the site. A non-zero exit skips the
       # commit, deploy, and success-marker steps below, so a broken render
@@ -602,83 +612,6 @@ jobs:
         run: >-
           python scripts/verify_frontend_delivery.py --root output
           --receipt "${RUNNER_TEMP}/frontend-delivery.json"
-
-      # ── 6a. Persist scraped articles even when the pipeline failed ────────
-      # Collection and analysis are SEPARATE stages: pipeline.py stores scraped
-      # articles before it makes any LLM call, so an analysis or billing failure
-      # still leaves that day's articles sitting in the runner's database. The
-      # commit step below requires success(), so without this step the runner is
-      # destroyed with those articles inside — which is exactly how 2026-07-17→24
-      # was lost, and how 2026-07-30 would have been lost to a spend limit
-      # (DECISION_LOG 2026-07-30).
-      #
-      # Commits pla_watch.db ONLY. output/ is deliberately excluded: the whole
-      # point of gating the normal commit on success() is that a broken or stale
-      # render must never reach production, and this step must not become a way
-      # around that. Unanalyzed articles keep passed_relevance NULL, so they
-      # re-enter the queue as backlog and drain via BACKLOG_RESERVE_FRACTION.
-      #
-      # GATING (fixed 2026-08-14, DECISION_LOG). `failure()` alone is job-scoped:
-      # it is equally true when migrations, verification, the offline suite, the
-      # reconciliation contract or the tracked-database cleanliness gate failed —
-      # none of which can have produced collection data, because the pipeline was
-      # skipped. On 2026-08-14 run 475 that admitted test residue into a commit
-      # announcing a collection that never happened (483d154). The step now
-      # additionally requires POSITIVE proof the pipeline executed: its outcome
-      # must be `success` or `failure`. A skipped step reports `skipped`, and an
-      # id that never ran reports the empty string — neither satisfies this.
-      #
-      # `success` is deliberately included. The pipeline can succeed and a LATER
-      # step fail (output validation, most plausibly). The day's articles are
-      # then stored and analyzed, the normal commit is gated on success() and
-      # will be skipped, and the runner would be destroyed with the whole day
-      # inside — the 2026-07-17→24 loss mode. Salvaging the database is right;
-      # publishing the unvalidated render is not, which is why output/ stays out.
-      - name: Persist scraped articles (if pipeline failed)
-        if: >
-          failure() &&
-          steps.timecheck.outputs.should_run == 'true' &&
-          (steps.pipeline.outcome == 'success' ||
-           steps.pipeline.outcome == 'failure')
-        env:
-          PIPELINE_OUTCOME: ${{ steps.pipeline.outcome }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # Say what actually happened. "analysis incomplete" is a claim about
-          # the pipeline, and it is false when the pipeline succeeded and a
-          # downstream step failed.
-          if [ "$PIPELINE_OUTCOME" = "success" ]; then
-            WHY="pipeline completed; a later publication step failed"
-          else
-            WHY="analysis incomplete"
-          fi
-          git add pla_watch.db
-          if git diff --cached --quiet; then
-            echo "No newly scraped articles to persist."
-          else
-            git commit -m "Persist collection: $(date -u +%Y-%m-%d) (${WHY})"
-            git pull --rebase --autostash origin main
-
-            # Post-rebase verification. The rebase may have run the reconcile
-            # merge driver, which now migrates its output before merging rows —
-            # so this is ordinarily a no-op. It exists so that a regressed
-            # database fails closed instead of reaching origin. This path
-            # legitimately commits pla_watch.db, so a repair is permitted, but
-            # only if it ends up inside the commit that gets pushed.
-            python scripts/verify_db_current.py --repair
-            if ! git diff --quiet -- pla_watch.db; then
-              echo "::warning title=DB repaired::Post-rebase migration repaired pla_watch.db; amending the unpushed commit so the repair is pushed with it."
-              git add pla_watch.db
-              git commit --amend --no-edit
-            fi
-            # Proof of inclusion: the working tree must now equal HEAD, and HEAD
-            # is what gets pushed. Then re-verify with no repair allowed.
-            git diff --quiet HEAD -- pla_watch.db
-            python scripts/verify_db_current.py
-
-            git push origin main
-          fi
 
       # ── 6b. Commit billing-failure marker (scheduled runs only) ──────────
       # Runs even when the pipeline step fails so the marker reaches origin/main
@@ -761,7 +694,8 @@ jobs:
           if git diff --cached --quiet; then
             echo "Nothing to commit — no new articles today."
           else
-            git commit -m "Daily update: $(date -u +%Y-%m-%d)"
+            git commit -m "Daily update: $(date -u +%Y-%m-%d)" \
+              -m "Daily-Run: ${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
             # main can advance while the Daily runs (an engineering merge that
             # also regenerated output/). Rebase, resolving conflicts that are
             # confined to generated output (scripts/rebase_daily_commit.py),
@@ -783,6 +717,7 @@ jobs:
               fi
               git diff --quiet HEAD -- pla_watch.db
               python scripts/verify_db_current.py
+              python scripts/corpus_commit.py check
 
               # Render from the final DB and code; never deploy pre-rebase HTML
               # against a different DB or renderer.
@@ -804,6 +739,42 @@ jobs:
               exit 1
             fi
           fi
+
+      # ── 6c. Salvage ─────────────────────────────────────────────────────────
+      # Whatever failed since the pipeline ran, its collection and paid analysis
+      # still reach main: the saved database is merged with main's current one,
+      # checked and committed on its own, never with output/. If main cannot
+      # accept it, it is kept on salvage/<run> and this step fails.
+      # Positive proof that the pipeline ran is required: failure() alone is also
+      # true when a gate before it failed (CI run 475).
+      - name: Persist scraped articles (if pipeline failed)
+        if: >
+          failure() &&
+          steps.timecheck.outputs.should_run == 'true' &&
+          (steps.pipeline.outcome == 'success' ||
+           steps.pipeline.outcome == 'failure')
+        env:
+          PIPELINE_OUTCOME: ${{ steps.pipeline.outcome }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # "analysis incomplete" is false when the pipeline succeeded and a
+          # later step failed.
+          if [ "$PIPELINE_OUTCOME" = "success" ]; then
+            WHY="pipeline completed; a later publication step failed"
+          else
+            WHY="analysis incomplete"
+          fi
+          rc=0
+          python scripts/corpus_commit.py persist --dir "${RUNNER_TEMP}/corpus" \
+            --run "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            --subject "Persist collection: $(date -u +%Y-%m-%d) (${WHY})" || rc=$?
+          # Leave the runner on main: a later step pushes the branch, and must not
+          # carry this run's unpublished commit with it.
+          git rebase --abort 2>/dev/null || true
+          git fetch --quiet origin main
+          git reset --quiet --hard origin/main
+          exit "$rc"
 
       # ── 7. Publish the site ───────────────────────────────────────────────
       # The same script publish_site.yml runs: render the newest main in a
