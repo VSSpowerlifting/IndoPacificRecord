@@ -375,7 +375,7 @@ class TestPersistBodyBehaviour(unittest.TestCase):
         rc, out = self.run_body()
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.repo.git("show", "--name-only", "--format=", "origin/main"),
-                         "corpus/manifest.json\ncorpus/pages/00000.part")
+                         "corpus/manifest.json\ncorpus/pages/0-0-0.part")
         self.assertIn("analysis incomplete", self.repo.subjects()[0])
         self.assertIn("day", self.repo.published())
 

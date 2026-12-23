@@ -1863,7 +1863,7 @@ class WriterWorkflowTextTests(unittest.TestCase):
                 for path in ("output/us-indopacific.html", "output/us-indopacific-official-links.html",
                              "output/us-indopacific-official-links/2026-11.html"):
                     self.assertTrue(main.match(path), (name, path))
-                self.assertEqual(bool(main.match("corpus/pages/00034.part")), stages_db, name)
+                self.assertEqual(bool(main.match("corpus/pages/0-3-4.part")), stages_db, name)
                 for path in ("output/index.html", "output/philippines.html", "output/sitemap.xml",
                              "output/us-indopacific-official-links/2026-11.json",
                              "output/us-indopacific-official-links/2026-11xhtml",
@@ -1924,7 +1924,7 @@ class WriterWorkflowTextTests(unittest.TestCase):
             patterns = re.findall(r"grep -vE '(\^\(.*?\)\$)'", self.flow(name))
             self.assertEqual(len(patterns), 1, name)
             main = re.compile(patterns[0])
-            good_main = ["corpus/manifest.json", "corpus/pages/00034.part", "output/%s.html" % desk,
+            good_main = ["corpus/manifest.json", "corpus/pages/0-3-4.part", "output/%s.html" % desk,
                          "output/%s-official-links.html" % desk,
                          "output/%s-official-links/2026-11.html" % desk,
                          "output/%s-official-links/2026-11-2.html" % desk]
@@ -1961,8 +1961,8 @@ class WriterWorkflowTextTests(unittest.TestCase):
         patterns = re.findall(r"grep -vE '(\^\(.*?\)\$)'", job)
         self.assertEqual(len(patterns), 1)
         main = re.compile(patterns[0])
-        for line in ("M  corpus/manifest.json", "A  corpus/pages/00035.part",
-                     "D  corpus/pages/00034.part", "M  output/vietnam.html",
+        for line in ("M  corpus/manifest.json", "A  corpus/pages/0-3-5.part",
+                     "D  corpus/pages/0-3-4.part", "M  output/vietnam.html",
                      "A  output/vietnam-official-links.html",
                      "M  output/vietnam-official-links.html",
                      "A  output/vietnam-official-links/2026-12.html",

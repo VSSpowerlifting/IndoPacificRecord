@@ -48,7 +48,7 @@ class VerifiedBISPublicationContracts(unittest.TestCase):
         self.assertIn("git add -- corpus/ output/us-indopacific.html",self.wf)
         # main may receive only the database, the desk and the full U.S.
         # official-link index routes (hub and month pages), staged by name.
-        self.assertIn("grep -vE '^(corpus/(manifest\\.json|pages/[0-9]{5}\\.part)|output/us-indopacific\\.html|"
+        self.assertIn("grep -vE '^(corpus/(manifest\\.json|pages/[0-9]-[0-9]-[0-9]\\.part)|output/us-indopacific\\.html|"
                       "output/us-indopacific-official-links\\.html|"
                       "output/us-indopacific-official-links/[0-9]{4}-[0-9]{2}(-[0-9]+)?\\.html|)$'",self.wf)
         self.assertNotIn("gh-pages",self.wf)  # publish_site.yml publishes

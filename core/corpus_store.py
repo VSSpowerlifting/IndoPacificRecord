@@ -1,7 +1,7 @@
 """How the database is kept in Git: fixed-size parts and one manifest.
 
 `pla_watch.db` is the working file every program reads and writes. Git does not
-track it. Git tracks `corpus/pages/NNNNN.part`, consecutive 1 MiB slices of a
+track it. Git tracks `corpus/pages/N-N-N.part`, consecutive 1 MiB slices of a
 closed copy of that file, and `corpus/manifest.json`, which names the
 generation, its parent and the SHA-256 of the whole and of each part. No tracked
 file grows with the corpus, and a commit stores only the slices that changed.
@@ -43,7 +43,13 @@ class CorpusError(RuntimeError):
 
 
 def part_name(number):
-    return "%s/pages/%05d.part" % (FOLDER, number)
+    """Part 34 is `0-3-4.part`.
+
+    The dashes matter. Git looks for the earlier version of a file by a hash of
+    its path that confuses numbers written together: past about 200 parts it
+    would send whole parts again, 31 MB for one day at 240 MiB.
+    """
+    return "%s/pages/%s.part" % (FOLDER, "-".join("%03d" % number))
 
 
 def parse(content):

@@ -55,7 +55,7 @@ class QualificationSnapshots(unittest.TestCase):
             ".github/workflows/daily_update.yml": (ROOT / ".github/workflows/daily_update.yml").read_text(),
             ".gitignore": "/pla_watch.db*\n",
             "corpus/manifest.json": "original manifest",
-            "corpus/pages/00000.part": "original part",
+            "corpus/pages/0-0-0.part": "original part",
             "output/index.html": "original render",
             "output/data/articles.json": "[]",
             "docs/NOTE.md": "Synthetic operating note.\n",
@@ -112,7 +112,7 @@ class QualificationSnapshots(unittest.TestCase):
 
     def test_data_growth_and_operational_state_do_not_requalify_code(self):
         before = self.git.inputs(self.current)
-        for path in ("corpus/manifest.json", "corpus/pages/00000.part", "corpus/pages/00001.part",
+        for path in ("corpus/manifest.json", "corpus/pages/0-0-0.part", "corpus/pages/0-0-1.part",
                      "output/index.html", "output/data/articles.json",
                      "output/record/new-98765.html", "output/week-2026-11-02.html",
                      ".github/state/last_daily_run_date.txt", ".github/state/llm_usage.jsonl"):
@@ -330,7 +330,7 @@ class QualificationSnapshots(unittest.TestCase):
             conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         for sidecar in self.root.glob("pla_watch.db-*"):
             sidecar.unlink()
-        self.write("corpus/pages/00000.part", "grown")
+        self.write("corpus/pages/0-0-0.part", "grown")
         self.commit("valid production snapshot growth")
         self.assertTrue(self.decision()["reused"])
         checked = subprocess.run([sys.executable, str(ROOT / "scripts/verify_db_current.py"),
@@ -382,7 +382,7 @@ class QualificationSnapshots(unittest.TestCase):
     def test_qualified_code_does_not_validate_broken_current_database(self):
         with sqlite3.connect(self.root / "pla_watch.db") as db:
             db.execute("CREATE TABLE incorrect (id INTEGER)")
-        self.write("corpus/pages/00000.part", "wrong")
+        self.write("corpus/pages/0-0-0.part", "wrong")
         self.commit("invalid production schema")
         self.assertTrue(self.decision()["reused"])
         result = subprocess.run([sys.executable, str(ROOT / "scripts/verify_db_current.py"),

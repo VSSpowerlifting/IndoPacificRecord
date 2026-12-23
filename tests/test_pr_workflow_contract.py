@@ -933,8 +933,8 @@ class TestItProtectsProductionState(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
         (root / "corpus/pages").mkdir(parents=True)
-        (root / "corpus/pages/00000.part").write_bytes(b"one" + extra)
-        (root / "corpus/pages/00001.part").write_bytes(b"two")
+        (root / "corpus/pages/0-0-0.part").write_bytes(b"one" + extra)
+        (root / "corpus/pages/0-0-1.part").write_bytes(b"two")
         (root / "corpus/manifest.json").write_text(json.dumps(
             {"snapshot_sha256": hashlib.sha256(b"onetwo").hexdigest()}))
         # GNU's name for the tool every macOS has under another one.

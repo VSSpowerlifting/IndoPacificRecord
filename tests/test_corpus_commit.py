@@ -265,6 +265,18 @@ class Stored(unittest.TestCase):
         self.assertLessEqual(max(p.stat().st_size for p in (self.root / "corpus/pages").iterdir()),
                              store.PART)
 
+    def test_git_can_tell_every_part_name_from_the_others(self):
+        """Git's pack_name_hash; a shared value makes a push resend whole parts."""
+        def name_hash(name):
+            value = 0
+            for byte in name.encode():
+                value = ((value >> 2) + (byte << 24)) & 0xFFFFFFFF
+            return value
+        names = [store.part_name(n) for n in range(store.LIMIT // store.PART)]
+        self.assertEqual(names, sorted(set(names)))
+        self.assertEqual(len({name_hash(n) for n in names}), len(names))
+        self.assertLess(len({name_hash("corpus/pages/%05d.part" % n) for n in range(512)}), 512)
+
     def test_reading_or_switching_journal_mode_is_not_a_change(self):
         with contextlib.closing(sqlite3.connect(str(self.db))) as con:
             con.execute("PRAGMA journal_mode=WAL")
@@ -300,7 +312,7 @@ class Stored(unittest.TestCase):
                 ("truncated", lambda: part.write_bytes(whole[:-1])),
                 ("empty", lambda: part.write_bytes(b"")),
                 ("deleted", part.unlink),
-                ("extra", lambda: (part.parent / "00099.part").write_bytes(b"x")),
+                ("extra", lambda: (part.parent / "0-9-9.part").write_bytes(b"x")),
                 ("conflict", lambda: manifest.write_text("<<<<<<< HEAD\n" + manifest.read_text())),
                 ("no manifest digest", lambda: manifest.write_text("{}"))):
             with self.subTest(name):

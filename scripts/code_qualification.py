@@ -41,7 +41,7 @@ ENVIRONMENT_VERSION = 2
 
 DATA_PREFIXES = ("output/", ".github/state/")
 DATA_FILES = {"corpus/manifest.json"}
-DATA_PART = re.compile(r"corpus/pages/[0-9]{5}\.part")
+DATA_PART = re.compile(r"corpus/pages/[0-9]-[0-9]-[0-9]\.part")
 
 DOCUMENT = "document"  # Map value for a non-execution document: presence only.
 
