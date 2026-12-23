@@ -76,7 +76,7 @@ that main has since given up, as after a restore.
 
 ## Going back to an earlier database
 
-1. Find the commit: `git log --format='%h %ci %s' -- corpus`, and compare with
+1. Find the commit: `git log --format='%h %ci %s' -- corpus pla_watch.db`, and compare with
    `python scripts/corpus_commit.py diff <commit> origin/main`.
 2. On a new branch from main, run `python scripts/corpus_commit.py restore <commit>`.
    It puts back every value that commit held. What it did not hold yet stays:
