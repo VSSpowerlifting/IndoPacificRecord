@@ -557,9 +557,8 @@ def save(directory, root=ROOT):
     directory.mkdir(parents=True, exist_ok=True)
     base = git("rev-parse", "HEAD", cwd=root).stdout.strip()
     store.snapshot(Path(root) / DB, directory / "run.db")
-    with contextlib.closing(sqlite3.connect(directory / "run.db")) as con:
-        if con.execute("PRAGMA quick_check").fetchone()[0] != "ok":
-            raise CorpusError(f"{DB} is damaged; this run's database was not saved")
+    if not store.sound(directory / "run.db"):
+        raise CorpusError(f"{DB} is damaged; this run's database was not saved")
     (directory / "run.json").write_text(json.dumps({"base": base}))
     return base
 

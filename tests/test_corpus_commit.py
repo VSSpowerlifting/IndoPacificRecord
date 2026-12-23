@@ -241,6 +241,12 @@ class Persist(unittest.TestCase):
         with self.assertRaisesRegex(cc.CorpusError, "damaged|cannot be read"):
             self.save()
 
+    def test_a_file_sqlite_refuses_to_check_is_damaged(self):
+        """Newer versions raise where older ones return a report."""
+        with mock.patch.object(store.sqlite3, "connect", side_effect=sqlite3.DatabaseError("malformed")):
+            self.assertFalse(store.sound(self.repo.work / "pla_watch.db"))
+        self.assertTrue(store.sound(self.repo.work / "pla_watch.db"))
+
     def test_a_fetch_that_fails_once_is_tried_again(self):
         self.repo.collect("day")
         self.save()

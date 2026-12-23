@@ -156,6 +156,15 @@ def fingerprint(path):
         return _print(Path(tmp, "db").read_bytes())
 
 
+def sound(path):
+    """False for a damaged file. Depending on its version, SQLite reports or raises."""
+    try:
+        with closing(sqlite3.connect(str(path))) as con:
+            return con.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+    except sqlite3.DatabaseError:
+        return False
+
+
 def _print(content):
     """Opening a database in WAL mode rewrites the header's version bytes and
     change counters without changing a row; those bytes are left out."""
@@ -562,12 +571,10 @@ def take(root, source):
             raise CorpusError("%s may hold rows that no commit holds. Run `open --set-aside` first"
                               % " and ".join(map(str, found)))
         with tempfile.TemporaryDirectory(prefix="corpus-take-") as tmp:
-            try:
+            whole = False
+            with contextlib.suppress(CorpusError):
                 snapshot(source, tmp + "/db")
-                with closing(sqlite3.connect(tmp + "/db")) as con:
-                    whole = con.execute("PRAGMA quick_check").fetchone()[0] == "ok"
-            except (sqlite3.Error, CorpusError):
-                whole = False
+                whole = sound(tmp + "/db")
             if not whole:
                 raise CorpusError("%s is not a whole database%s. Nothing was changed" % (
                     source, " together with the log beside it, which may be another file's: move the "
