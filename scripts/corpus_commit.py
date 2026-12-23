@@ -45,7 +45,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from core import corpus_store as store  # noqa: E402
-from core.corpus_store import CorpusError  # noqa: E402
+from core.corpus_store import CorpusError, read_blobs, stored_names, tracked  # noqa: E402
 from core.retired_article_urls import has_retired_table, is_retired  # noqa: E402
 from processing.metadata import compute_content_hash, compute_held_content_hash  # noqa: E402
 
@@ -296,39 +296,6 @@ def _same_rows(a, b):
         return True
 
 
-def read_blobs(ref, names, cwd=None):
-    """{name: bytes} at a commit, in one Git process."""
-    out = git("cat-file", "--batch", cwd=cwd, text=False,
-              stdin="".join(f"{ref}:{n}\n" for n in names).encode()).stdout
-    found, at = {}, 0
-    for name in names:
-        end = out.index(b"\n", at)
-        header = out[at:end].split()
-        if len(header) != 3 or header[1] != b"blob":
-            raise CorpusError(f"{name} is missing at {ref}")
-        size = int(header[2])
-        found[name] = out[end + 1:end + 1 + size]
-        at = end + 2 + size
-    return found
-
-
-def stored_names(ref, cwd=None):
-    out = git("ls-tree", "-r", "--name-only", "-z", ref, "--", store.FOLDER + "/", cwd=cwd).stdout
-    return [n for n in out.split("\0") if n]
-
-
-def tracked(ref, cwd=None):
-    """The database at any commit: the parts, or the single file before them."""
-    names = stored_names(ref, cwd)
-    if not names:
-        return read_blobs(ref, [DB], cwd)[DB]
-    blobs = read_blobs(ref, names, cwd)
-    if store.MANIFEST not in blobs:
-        raise CorpusError(f"{store.MANIFEST} is missing at {ref}")
-    manifest = blobs.pop(store.MANIFEST)
-    return store.join(manifest, blobs, blobs.__getitem__)
-
-
 def export(ref, path, cwd=None):
     Path(path).write_bytes(tracked(ref, cwd))
 
@@ -370,7 +337,11 @@ def pack(root=ROOT, run="local", stage="collected", allow=()):
             lineage = store.generations((root / store.MANIFEST).read_bytes()) if paged else []
             files = files_for(new, lineage, run, stage)
             print(summary(old, new))
+            fresh = [n for n in files if not (root / n).exists()] if paged else []
             store.write_parts(root, files)
+            if fresh:
+                print("New: %s. `git stash` refuses until it is added with `git add -A corpus`."
+                      % ", ".join(fresh))
         # What was packed, not what the file holds by now: a row another program
         # commits while this runs stays in the file and counts as unpacked.
         store.record(root, store.fingerprint(new),
@@ -511,8 +482,9 @@ def merged(base, published, local, out, accept=(), explained=(), unattended=True
         # Main lost what this side started from: it was restored, or damaged.
         # Merging could bring that back. The ledger settles retirements, and a
         # migration newer than this checkout's code is main's own.
+        # So is an original withdrawn by its pin: this checkout has the older pins.
         gone = [l for l in regressions(base, published, explained)
-                if l[0] not in ("retired", "schema")]
+                if l[0] not in ("retired", "schema") and not l[1].startswith("daily_record_originals/")]
         if gone:
             raise CorpusError("main no longer holds what this side started from, so this change must "
                               "be made again on the current main: " + "; ".join(described(gone)))
@@ -739,14 +711,25 @@ def restored(present, earlier, out):
     try:
         con, report = reconcile(present, present, earlier, out, restoring=True)
         con.close()
+        kept = report["both_changed"] + [f"{url}: retired" for url in report["retired_edits"]]
+        with _pair(present, out) as con:
+            back = {f"{f}/{i}" for f, i in con.execute(
+                "SELECT source_family, source_identity FROM main.regional_official_source_links EXCEPT "
+                "SELECT source_family, source_identity FROM pub.regional_official_source_links")
+                } & _withdrawn(con) if "regional_official_source_links" in _tables(con, "pub") else set()
         with contextlib.closing(connect(Path(out))) as con:
+            for link in sorted(back):
+                con.execute("DELETE FROM regional_official_source_links WHERE source_family=? AND "
+                            "source_identity=?", link.split("/", 1))
+                kept.append(f"regional_official_source_links {link}: withdrawn since")
+            con.commit()
             apply_all(con)      # desk settings come from this checkout's files
             problems = currency(con)
             con.execute("PRAGMA journal_mode=DELETE")
     except (ValueError, SystemExit, sqlite3.Error) as exc:
         raise CorpusError(f"the earlier values do not fit the present database: {exc}") from None
     refuse(problems)
-    return report["both_changed"] + [f"{url}: retired" for url in report["retired_edits"]]
+    return kept
 
 
 def restore(ref, exact=False, decision=None, root=ROOT):
@@ -754,6 +737,11 @@ def restore(ref, exact=False, decision=None, root=ROOT):
     root = Path(root)
     store.open_corpus(root)
     refuse_unpacked(root)
+    # A restore that was not committed holds nothing that no commit does.
+    manifest = store.parse((root / store.MANIFEST).read_bytes())[0]
+    if manifest["run_id"] != "restore" and not store.commit_with(root, manifest["generation"]):
+        raise CorpusError("corpus/ holds a packed change that no commit does. Commit it first, so that "
+                          "it can be brought back")
     with tempfile.TemporaryDirectory(prefix="corpus-restore-") as tmp:
         old, earlier, new = (f"{tmp}/{n}.db" for n in ("old", "earlier", "new"))
         Path(old).write_bytes(store.stored(root))
@@ -767,7 +755,7 @@ def restore(ref, exact=False, decision=None, root=ROOT):
         lost = losses(old, new)
         for line in described(lost, show=len(lost)):
             print("LOSES", line)
-        for line in reverted(old, new):
+        for line in reverted(old, new) + added(old, new):
             print("RETURNS", line)
         for line in kept:
             print("STAYS", line)
@@ -816,6 +804,19 @@ def reverted(old, new):
         before, after = (dict(con.execute(sets.format(s))) for s in ("pub", "main"))
         found += [f"articles/{i} to its earlier categories" for i in sorted(before)
                   if i in after and before[i] != after[i]]
+    return found
+
+
+def added(old, new):
+    """A line for every row that only `new` holds."""
+    found = []
+    with _pair(old, new) as con:
+        for table in sorted(_tables(con, "main") & _tables(con, "pub") - {"article_categories"}):
+            key = [_q(r[1]) for r in sorted(_info(con, "pub", table), key=lambda r: r[5]) if r[5]]
+            if key:
+                found += ["%s/%s, removed since" % (table, "/".join(map(str, row))) for row in con.execute(
+                    "SELECT {0} FROM main.{1} EXCEPT SELECT {0} FROM pub.{1}".format(
+                        ", ".join(key), _q(table)))]
     return found
 
 
@@ -869,6 +870,11 @@ def run_command(a, root):
                 store.snapshot(root / DB, f"{tmp}/taken")
                 print(f"{DB} is now {a.source}. Against this checkout's corpus:\n"
                       + summary(f"{tmp}/stored", f"{tmp}/taken"))
+                if not (Path(a.source).parent / "made-from.json").exists():
+                    print("Nothing says which commit it was made on. Every value below replaces this "
+                          "checkout's, also one that main has corrected since:")
+                    print("\n".join("DIFFERS " + line.replace(" to its earlier ", ": ") for line in
+                                    reverted(f"{tmp}/stored", f"{tmp}/taken")[:200]))
             return 0
         print("Opened" if store.open_corpus(root, a.set_aside) else "Already open:", DB,
               store.generation(root)[:12])
@@ -882,6 +888,7 @@ def run_command(a, root):
             raise CorpusError(f"{DB} is not what this checkout's corpus holds")
         print(f"{DB} is unchanged.")
     elif a.command == "verify":
+        store.check_not_merging(root)
         with tempfile.TemporaryDirectory(prefix="corpus-verify-") as tmp:
             Path(tmp, "db").write_bytes(store.stored(root))
             manifest = store.parse((root / store.MANIFEST).read_bytes())[0]

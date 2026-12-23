@@ -55,6 +55,10 @@ class CorpusError(RuntimeError):
     """The stored corpus is incomplete, or opening it would lose local rows."""
 
 
+#: Also takes back staged files, which `git checkout HEAD -- corpus` leaves.
+GO_BACK = "`git restore --source=HEAD --staged --worktree corpus && git clean -fdq corpus`"
+
+
 def part_name(number):
     """Part 34 is `0-3-4.part`.
 
@@ -105,6 +109,40 @@ def join(content, names, read):
     if hashlib.sha256(joined).hexdigest() != manifest["snapshot_sha256"]:
         raise CorpusError("the parts do not make the database the manifest names")
     return joined
+
+
+def read_blobs(ref, names, cwd=None):
+    """{name: bytes} at a commit, in one Git process."""
+    out = subprocess.run(["git", "cat-file", "--batch"], cwd=cwd, check=True, stdout=subprocess.PIPE,
+                         input="".join(f"{ref}:{n}\n" for n in names).encode()).stdout
+    found, at = {}, 0
+    for name in names:
+        end = out.index(b"\n", at)
+        header = out[at:end].split()
+        if len(header) != 3 or header[1] != b"blob":
+            raise CorpusError(f"{name} is missing at {ref}")
+        size = int(header[2])
+        found[name] = out[end + 1:end + 1 + size]
+        at = end + 2 + size
+    return found
+
+
+def stored_names(ref, cwd=None):
+    out = subprocess.run(["git", "ls-tree", "-r", "--name-only", "-z", ref, "--", FOLDER + "/"],
+                         cwd=cwd, check=True, text=True, stdout=subprocess.PIPE).stdout
+    return [n for n in out.split("\0") if n]
+
+
+def tracked(ref, cwd=None):
+    """The database at any commit: the parts, or the single file before them."""
+    names = stored_names(ref, cwd)
+    if not names:
+        return read_blobs(ref, [DB], cwd)[DB]
+    blobs = read_blobs(ref, names, cwd)
+    if MANIFEST not in blobs:
+        raise CorpusError(f"{MANIFEST} is missing at {ref}")
+    manifest = blobs.pop(MANIFEST)
+    return join(manifest, blobs, blobs.__getitem__)
 
 
 def split(database, *, run_id, stage, lineage=()):
@@ -165,6 +203,11 @@ def sound(path):
         return False
 
 
+def has_articles(path):
+    with closing(sqlite3.connect(str(path))) as con:
+        return bool(con.execute("SELECT 1 FROM sqlite_master WHERE name='articles'").fetchone())
+
+
 def _print(content):
     """Opening a database in WAL mode rewrites the header's version bytes and
     change counters without changing a row; those bytes are left out."""
@@ -183,16 +226,17 @@ def stored(root=ROOT):
         return join((root / MANIFEST).read_bytes(), names,
                     lambda name: (root / name).read_bytes())
     except (CorpusError, OSError) as exc:
-        raise CorpusError("%s. `git checkout HEAD -- corpus && git clean -fdq corpus` returns to the "
-                          "committed corpus; rows that were never committed stay in %s"
-                          % (exc, DB)) from None
+        raise CorpusError("%s. %s returns to the committed corpus; rows that were never committed "
+                          "stay in %s. If that changes nothing, the commit itself is incomplete: go to "
+                          "the one before it and run `open --set-aside` there, then `open --from FILE`"
+                          % (exc, GO_BACK, DB)) from None
 
 
 def _manifest(root):
     try:
         return parse((Path(root) / MANIFEST).read_bytes())[0]
     except OSError:
-        raise CorpusError("%s is missing: `git checkout HEAD -- corpus` brings it back" % MANIFEST) from None
+        raise CorpusError("%s is missing: %s brings it back" % (MANIFEST, GO_BACK)) from None
 
 
 def generation(root=ROOT):
@@ -325,7 +369,11 @@ def install(root, content, content_fingerprint, made_from, seen=None):
         stale.unlink()
     temporary = root / ("%s.tmp-%d" % (DB, os.getpid()))
     try:
-        _write(temporary, content)
+        try:
+            _write(temporary, content)
+        except OSError as exc:
+            raise CorpusError("%s cannot be written here (%s). Nothing was changed"
+                              % (DB, exc.strerror)) from None
         # Git may have put another file here while a program still writes to the old one.
         with _alone(_kept(root)), _alone(db) as present:
             if seen is not None and _print(present.read() if present else b"") != seen:
@@ -363,6 +411,9 @@ def write_parts(root, files):
         restore_parts(root)
         for stale in (new, old):
             shutil.rmtree(stale, ignore_errors=True)
+    # Git then knows a new part: `git commit -a` includes it, and `git stash`
+    # refuses instead of leaving it out.
+    _git(root, "add", "--intent-to-add", "--", FOLDER)
 
 
 def restore_parts(root):
@@ -403,25 +454,41 @@ def check_not_merging(root, thorough=False):
         "both sides changed the database: run `python scripts/corpus_commit.py resolve`, or abort the "
         "merge or rebase" if waiting else
         "a stash was applied on top of another database. Git still has the stash: go back with "
-        "`git checkout HEAD -- corpus && git clean -fdq corpus`, then `git stash branch NAME` puts it "
-        "where it was made, to be committed and merged")
+        "%s, then `git stash branch NAME` puts it where it was made, to be committed and merged" % GO_BACK)
 
 
-def _commit(root, looked_for, path):
+def _commits(root, looked_for, path):
     # -m: a merge commit can be the only one that holds what `resolve` made.
-    return _git(root, "log", "--all", "--reflog", "-m", "-1", "--format=%h", looked_for,
-                "--", path).stdout.strip() or None if private(root) else None
+    return list(dict.fromkeys(_git(root, "log", "--all", "--reflog", "-m", "--format=%H", looked_for,
+                                   "--", path).stdout.split())) if private(root) else []
 
 
 def commit_with(root, generation):
-    """The newest commit that brought a generation in, or None."""
-    return _commit(root, "-S" + generation, MANIFEST) if generation else None
+    """A commit whose own database is this generation, with every part of it, or None."""
+    if not generation:
+        return None
+    # HEAD too: a part may have been added after the commit with its manifest.
+    for commit in [*_commits(root, '-S"generation": "%s"' % generation, MANIFEST), "HEAD"]:
+        # A commit may only have replaced or removed it, or may lack a part.
+        with contextlib.suppress(CorpusError, subprocess.CalledProcessError):
+            names = dict.fromkeys(stored_names(commit, root), commit)
+            if _git(root, "rev-parse", "--verify", "--quiet", commit + "^3").stdout:
+                # `git stash -u` keeps new files in a third parent.
+                names = {**dict.fromkeys(stored_names(commit + "^3", root), commit + "^3"), **names}
+            blobs = {}
+            for ref in set(names.values()):
+                blobs.update(read_blobs(ref, [n for n in names if names[n] == ref], root))
+            manifest = blobs.pop(MANIFEST, b"")
+            if parse(manifest)[0]["generation"] == generation:
+                join(manifest, blobs, blobs.__getitem__)
+                return commit[:10]
+    return None
 
 
 def _committed_file(root):
     """True for a whole file from before the change, as some commit holds it."""
     blob = _git(root, "hash-object", "--no-filters", "--", DB).stdout.strip()
-    return bool(blob and _commit(root, "--find-object=" + blob, DB))
+    return bool(blob and _commits(root, "--find-object=" + blob, DB))
 
 
 def _logs(db):
@@ -529,8 +596,9 @@ def _set_aside(root, found):
         logs = _logs(db)
         files = [(name, path) for name, path in (("replaced", kept), ("present", db))
                  if path and _inode(path) and (logs or path in found)]
-        # With two files, nothing says for certain which one a log belongs to.
-        beside = files[0][0] if len(files) == 1 else "log"
+        # Only the log of a file this code left is known to belong to it. Beside
+        # another file it would mix in rows, or damage it.
+        beside = files[0][0] if ours and len(files) == 1 else "log"
         for log in logs:
             (folder / beside).mkdir(parents=True, exist_ok=True)
             shutil.copyfile(log, folder / beside / log.name)
@@ -547,8 +615,10 @@ def _set_aside(root, found):
     if files:
         print("To work on with it: `python scripts/corpus_commit.py open --from FILE`.")
     if logs and beside == "log":
-        print("%s holds the last rows of a file that was replaced. To include them, first copy the "
-              "log beside its file." % (folder / beside))
+        print("%s holds rows a program wrote last, to such a file or to one Git has since removed. "
+              "`open --from FILE` leaves them out. To include them, first copy the log beside FILE, "
+              "and compare the rows it then prints: a log of another file mixes in that file's rows."
+              % (folder / beside))
     print("Delete %s when nothing in it is needed." % folder)
 
 
@@ -571,10 +641,21 @@ def take(root, source):
             raise CorpusError("%s may hold rows that no commit holds. Run `open --set-aside` first"
                               % " and ".join(map(str, found)))
         with tempfile.TemporaryDirectory(prefix="corpus-take-") as tmp:
+            # SQLite writes a log into its file when it closes it, so only a copy is opened.
+            pair = [source, *_logs(source)]
+            try:
+                before = [_identity(path) for path in pair]
+                for path in pair:
+                    shutil.copyfile(path, tmp + "/from" + path.name[len(source.name):])
+                if before != [_identity(path) for path in pair]:
+                    raise CorpusError("another program is writing to %s. Close it and run this again"
+                                      % source)
+            except OSError as exc:
+                raise CorpusError("%s cannot be read (%s)" % (source, exc.strerror)) from None
             whole = False
             with contextlib.suppress(CorpusError):
-                snapshot(source, tmp + "/db")
-                whole = sound(tmp + "/db")
+                snapshot(tmp + "/from", tmp + "/db")
+                whole = sound(tmp + "/db") and has_articles(tmp + "/db")
             if not whole:
                 raise CorpusError("%s is not a whole database%s. Nothing was changed" % (
                     source, " together with the log beside it, which may be another file's: move the "
