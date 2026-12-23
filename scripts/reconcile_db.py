@@ -369,6 +369,8 @@ NOT_ROWS = {"article_categories", "retired_article_urls", "schema_migrations",
 #: thing differ here without disagreeing.
 INTAKE = {"scraped_at", "scrape_run_id", "admitted_at_utc", "released_at_utc", "first_seen_run",
           "first_seen_at_utc", "updated_at_utc", "observed_at_utc", "applied_at", "created_at"}
+#: Values that keep a record from readers, in whichever column says so.
+WITHHELD = {"held", "withdrawn"}
 
 
 def merge_rows(con, run_map, restoring=False):
@@ -402,7 +404,8 @@ def merge_rows(con, run_map, restoring=False):
         """A row as the output would number it, or None when its article is retired."""
         if table not in points_at:
             points_at[table] = {"article_id": "articles", "scrape_run_id": "scrape_runs", **{
-                f[3]: f[2] for f in con.execute(f'PRAGMA main.foreign_key_list("{table}")')}}
+                f[3]: f[2] for f in con.execute(f'PRAGMA main.foreign_key_list("{table}")')
+                if f[4] in (None, "id")}}       # a slug or a URL means the same on both sides
         row = dict(row)
         for col, target in points_at[table].items():
             if row.get(col) is None:
@@ -468,6 +471,15 @@ def merge_rows(con, run_map, restoring=False):
         after, before = differing("loc", "bse"), differing("bse", "loc")
         where = " AND ".join(f'"{k}" IS ?' for k in key)
 
+        def finished_here(row):
+            """True when the article this row belongs to took its decision from the local side."""
+            return table == "korea_corpus_admissions" and con.execute(
+                "SELECT 1 FROM main.articles m JOIN loc.articles l ON l.url=m.url "
+                "LEFT JOIN bse.articles b ON b.url=m.url WHERE m.id=? AND l.passed_relevance IS NOT NULL "
+                "AND m.passed_relevance IS l.passed_relevance AND m.analyzed_at IS l.analyzed_at AND "
+                "(l.passed_relevance IS NOT b.passed_relevance OR l.analyzed_at IS NOT b.analyzed_at)",
+                (row["article_id"],)).fetchone()
+
         def update(changed, row, ident):
             con.execute(f"UPDATE main.{quoted} SET " + ",".join(f'"{c}"=?' for c in changed)
                         + f" WHERE {where}", [row[c] for c in changed] + list(ident))
@@ -492,9 +504,12 @@ def merge_rows(con, run_map, restoring=False):
                 continue
             missing = [c for c in compared if (old is None or mine[c] != old[c])
                        and (now is None or now[c] != mine[c])]
-            if now and old is None:
-                missing = [c for c in missing if c not in INTAKE]
+            if now and old is None:     # nothing here is not another opinion
+                missing = [c for c in missing if c not in INTAKE and mine[c] not in (None, "")]
             if restoring and now:
+                if any(now[c] in WITHHELD and mine[c] not in WITHHELD for c in cols):
+                    both.append(label + ": held or withdrawn since")
+                    continue
                 missing = [c for c in missing if mine[c] not in (None, "")]
                 if table == "articles":
                     skip = {*PROCESSING_COLS, *TITLE_ATTEMPT_COLS} | (
@@ -524,6 +539,10 @@ def merge_rows(con, run_map, restoring=False):
                     update(missing, mine, ident)
                 except sqlite3.IntegrityError as exc:
                     refused_row(table, label, exc)
+            elif now and now.get("state") not in WITHHELD and finished_here(now):
+                # The article's analysis was carried, so the state of that work goes with it.
+                update([c for c in missing if not c.endswith("_attempts") or mine[c] > now[c]],
+                       mine, ident)
             elif now and (old or not counter):
                 both.append(f"{label}: {', '.join(missing)}")
             elif now or table == "articles":
@@ -915,21 +934,35 @@ def reconcile(base_path, origin_path, local_path, out_path, restoring=False):
     # this checkout may be older than main's, so they do not judge main's rows.
     from core import daily_record_originals
     from migrations.versions.m0025_daily_record_originals import FIELDS
-    pins, listing = daily_record_originals.load_pins(), "SELECT %s FROM %s.daily_record_originals"
-    before = {tuple(r) for r in con.execute(listing % (", ".join(FIELDS), "bse"))} if (
-        _has_table(con, "bse", "daily_record_originals")) else set()
-    if _has_table(con, "loc", "daily_record_originals"):
-        for row in con.execute(listing % (", ".join(FIELDS), "loc")).fetchall():
-            if tuple(row) not in before and daily_record_originals.store(
-                    con, dict(zip(FIELDS, row)), pins) == "held":
-                both.append("daily_record_originals %s/%s: not allowed by its record on main"
-                            % tuple(row)[:2])
+    pins = daily_record_originals.load_pins()
     con.execute("PRAGMA secure_delete=ON")     # a withdrawn text leaves the file too
+
+    def originals(schema):
+        return {} if not _has_table(con, schema, "daily_record_originals") else {
+            tuple(r)[:2]: tuple(r) for r in con.execute(
+                f"SELECT {', '.join(FIELDS)} FROM {schema}.daily_record_originals")}
+
+    def drop(ident):
+        con.execute("DELETE FROM main.daily_record_originals WHERE source_family=? AND "
+                    "source_identity=?", ident)
+    before, mine, published = (originals(s) for s in ("bse", "loc", "main"))
+    for ident in sorted(before.keys() | mine.keys()):
+        old, new, now = (side.get(ident) for side in (before, mine, published))
+        if new in (old, now) or restoring and new is None:
+            continue
+        label = "daily_record_originals %s/%s: " % ident
+        if now != old:
+            both.append(label + "changed or withdrawn on main")
+            continue
+        drop(ident)
+        if new and daily_record_originals.store(con, dict(zip(FIELDS, new)), pins) == "held":
+            both.append(label + "not allowed by its record or its pin")
+            if now:
+                con.execute("INSERT INTO main.daily_record_originals VALUES (?,?,?,?,?)", now)
     for family, ident in con.execute(
             "SELECT source_family, source_identity FROM main.daily_record_originals").fetchall():
         if not daily_record_originals.released_parent(con, family, ident):
-            con.execute("DELETE FROM main.daily_record_originals WHERE source_family=? AND "
-                        "source_identity=?", (family, ident))
+            drop((family, ident))
 
     con.commit()
     return con, {"both_changed": both, "retired_edits": retired}

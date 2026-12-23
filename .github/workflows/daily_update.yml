@@ -751,7 +751,7 @@ jobs:
           # carry this run's unpublished commit with it.
           git fetch --quiet origin main
           git reset --quiet --hard origin/main
-          python scripts/corpus_commit.py open --discard || rc=1
+          python scripts/corpus_commit.py open --set-aside || rc=1
           exit "$rc"
 
       # ── 7. Publish the site ───────────────────────────────────────────────

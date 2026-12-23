@@ -2,7 +2,8 @@
 """The one way the database reaches Git, and the one way it comes back.
 
   open      make pla_watch.db from this checkout's corpus/ (automatic for most tools)
-            --recover: bring back unpacked rows that Git replaced; --discard: drop them
+            --set-aside: first move away a file with rows that no commit holds
+            --from FILE: work on with such a file
   pack      write changed rows into corpus/, ready for `git add corpus`
   unchanged fail if pla_watch.db holds anything corpus/ does not
   verify    prove corpus/ is whole and sound
@@ -121,13 +122,14 @@ def _expected(published):
 
 
 def _withdrawn(con):
-    """Vietnam documents whose newer title left the desk's subjects: their link goes."""
+    """Vietnam documents whose newest title left the desk's subjects: their link goes."""
     from core.collection.vietnam_sources import topics
     if "official_document_versions" not in _tables(con, "main"):
         return set()
-    return {f"{family}/{ident}" for family, ident, metadata in con.execute(
-        "SELECT source_family, source_identity, metadata_json FROM main.official_document_versions")
-        if not topics(json.loads(metadata))}
+    newest = {f"{family}/{ident}": metadata for family, ident, metadata in con.execute(
+        "SELECT source_family, source_identity, metadata_json FROM main.official_document_versions "
+        "ORDER BY first_observed_utc")}
+    return {document for document, metadata in newest.items() if not topics(json.loads(metadata))}
 
 
 def losses(published, candidate):
@@ -355,8 +357,8 @@ def pack(root=ROOT, run="local", stage="collected", allow=()):
             store.check_not_merging(root)
             # Settles a pack that was killed after it wrote corpus/.
             if store.open_locked(root):
-                raise CorpusError(f"{DB} was not made from this checkout's corpus and held no "
-                                  "unpacked rows. It has been opened again; nothing was packed")
+                raise CorpusError(f"{DB} was another commit's database, with nothing in it that no "
+                                  "commit holds. This checkout's was opened; nothing was packed")
         new, old = f"{tmp}/new.db", f"{tmp}/old.db"
         store.snapshot(root / DB, new)
         Path(old).write_bytes(store.stored(root) if paged else tracked("HEAD", root))
@@ -371,7 +373,8 @@ def pack(root=ROOT, run="local", stage="collected", allow=()):
             store.write_parts(root, files)
         # What was packed, not what the file holds by now: a row another program
         # commits while this runs stays in the file and counts as unpacked.
-        store.record(root, store.fingerprint(new), store.generation(root))
+        store.record(root, store.fingerprint(new),
+                     store.generations((root / store.MANIFEST).read_bytes()))
     with contextlib.suppress(sqlite3.OperationalError), \
             contextlib.closing(sqlite3.connect(str(root / DB), timeout=1)) as con:
         con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -598,7 +601,8 @@ def land(directory, run, root=ROOT, remote="origin"):
         git("clean", "-fdq", "--", "output", store.FOLDER, cwd=root)
         for name, content in keep.items():
             (root / name).write_bytes(content)
-        store.install(root, out.read_bytes(), "", store.generation(root))
+        store.install(root, out.read_bytes(), "",
+                      store.generations((root / store.MANIFEST).read_bytes()))
     pack(root, run, "analyzed")
     return 0
 
@@ -696,10 +700,11 @@ def _waiting(root):
 
 
 def refuse_unpacked(root):
-    rows = store.unpacked(root)
-    if rows:
-        raise CorpusError(f"{rows} holds unpacked rows. Leave any merge or rebase with --abort, run "
-                          "`open --recover` if the file was replaced, pack them, and start again")
+    found, _ = store.loose(root)
+    if found:
+        raise CorpusError(" and ".join(map(str, found)) + " may hold rows that no commit holds. Leave "
+                          "any merge or rebase with --abort, commit them or run `open --set-aside`, "
+                          "and start again")
 
 
 def resolve(root=ROOT, keep_main=False):
@@ -723,7 +728,7 @@ def resolve(root=ROOT, keep_main=False):
         store.write_parts(root, files)
         git("rm", "--quiet", "--cached", "--force", "--ignore-unmatch", "--", DB, cwd=root)
         git("add", "-A", "--", store.FOLDER, cwd=root)
-        store.open_locked(root, discard=True)
+        store.open_locked(root)
     print("Rows merged and staged. Continue the rebase or merge.")
 
 
@@ -778,7 +783,7 @@ def restore(ref, exact=False, decision=None, root=ROOT):
         with store.locked(root):
             refuse_unpacked(root)
             store.write_parts(root, files)
-            store.open_locked(root, discard=True)
+            store.open_locked(root)
     if lost:
         print(f"Commit corpus/ with this line in the message:\n{ACCEPT}: restore {decision}")
     if exact:
@@ -825,8 +830,9 @@ def main(argv=None):
             c.add_argument(*flags, **options)
     run = (("--run",), {"required": True})
     folder = (("--dir",), {"required": True})
-    command("open", (("--discard",), {"action": "store_true", "help": "drop unpacked rows"}),
-            (("--recover",), {"action": "store_true", "help": "bring back rows Git replaced"}))
+    command("open", (("--set-aside",), {"action": "store_true",
+                     "help": "first move away a file with rows that no commit holds"}),
+            (("--from",), {"metavar": "FILE", "dest": "source", "help": "work on with a file set aside"}))
     command("pack", (("--run",), {"default": "local"}),
             (("--allow",), {"action": "append", "default": [], "metavar": "KIND:KEY"}))
     command("unchanged")
@@ -857,7 +863,15 @@ def main(argv=None):
 
 def run_command(a, root):
     if a.command == "open":
-        print("Opened" if store.open_corpus(root, a.discard, a.recover) else "Already open:", DB,
+        if a.source:
+            store.take(root, a.source)
+            with tempfile.TemporaryDirectory(prefix="corpus-take-") as tmp:
+                Path(tmp, "stored").write_bytes(store.stored(root))
+                store.snapshot(root / DB, f"{tmp}/taken")
+                print(f"{DB} is now {a.source}. Against this checkout's corpus:\n"
+                      + summary(f"{tmp}/stored", f"{tmp}/taken"))
+            return 0
+        print("Opened" if store.open_corpus(root, a.set_aside) else "Already open:", DB,
               store.generation(root)[:12])
     elif a.command == "pack":
         pack(root, a.run, allow=a.allow)

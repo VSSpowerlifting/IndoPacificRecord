@@ -105,7 +105,7 @@ def checkout(repo, worktree, commit):
     else:
         git(repo, "worktree", "add", "--quiet", "--detach", str(worktree), commit)
     # Git leaves pla_watch.db alone, so an earlier attempt's copy is replaced here.
-    if not passes(worktree, CORPUS + ["open", "--discard"], os.environ):
+    if not passes(worktree, CORPUS + ["open", "--set-aside"], os.environ):
         raise PublishHold("held: main's corpus does not open; the published site is unchanged")
 
 

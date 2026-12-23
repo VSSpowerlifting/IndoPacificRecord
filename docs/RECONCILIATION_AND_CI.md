@@ -21,21 +21,29 @@ stores only the slices that changed, and no tracked file grows with the corpus.
 | `export REF FILE` | The database of any commit, including those before 24 December 2026. |
 
 A checkout, pull or branch switch that brings another corpus is noticed the next
-time the file is read. If the file holds rows that were never packed, reading
-stops with an error; nothing is overwritten.
+time the file is read. The file is then replaced, but only if a commit holds all
+its rows and no other program has it open. Otherwise reading stops and nothing is
+changed. That covers rows that were never packed, rows packed but never
+committed, and a file that came from somewhere else. Then either
+
+- go back to the commit the rows were made on, `pack` and commit, or
+- run `open --set-aside`. It moves the file into Git's own folder, prints where,
+  and opens this checkout's database. `open --from FILE` puts such a file back to
+  work on; it says so if the file belongs on another commit.
 
 Commits from before 24 December 2026 track `pla_watch.db` itself, and Git
 replaces an ignored file without asking when it visits one. `git clean -x`
-deletes it. If the file held unpacked rows, the next reader stops and says so:
-the rows are still in Git's own folder. Go back to the commit they were made on
-and run `open --recover`, or drop them with `open --discard`. A file of unknown
-origin under that name is refused too, and never read.
+deletes it. A second link in Git's folder keeps the file for the next reader, who
+is stopped in the same way.
 
-Three things do lose unpacked rows, so pack and commit first: removing a
-worktree; `git clean -x` while a program still has the file open or after one was
-killed, because its last rows may be only in `pla_watch.db-wal`; and `git clean -x`
-in a worktree on another disk, where the second copy lies in the same folder. The
-last one is announced.
+Three things do lose rows that were never committed: removing a worktree;
+`git clean -x` while a program still has the file open or after one was killed,
+because its last rows may be only in `pla_watch.db-wal`; and `git clean -x` in a
+worktree on another disk, where the second link lies in the same folder. The last
+one is announced.
+
+Commit before pulling. A stash of `corpus/` cannot be applied on top of another
+database; the error then says how to put it on a branch of its own.
 
 Never point `git diff`, `git status` or `git add` at `pla_watch.db`: Git ignores
 it, so they always report no change. Use `unchanged`.
@@ -72,7 +80,8 @@ that main has since given up, as after a restore.
    `python scripts/corpus_commit.py diff <commit> origin/main`.
 2. On a new branch from main, run `python scripts/corpus_commit.py restore <commit>`.
    It puts back every value that commit held. What it did not hold yet stays:
-   later rows, attempts, retirements, and summaries or decisions made since. It
+   later rows, attempts, retirements, holds, withdrawals, and summaries or
+   decisions made since. It
    prints each value that goes back (`RETURNS`), each it leaves (`STAYS`) and each
    that would be lost (`LOSES`), and stops at a loss unless `--decision` names the
    founder's decision. Desk settings come from the checkout, not the old copy.
@@ -93,10 +102,15 @@ Then, with `<merge>` the merge commit of pull request 1270:
 git fetch origin && git switch -c undo-stored-parts origin/main
 python scripts/corpus_commit.py export HEAD /tmp/pla_watch.db
 git revert -m 1 --no-commit <merge>      # stops on corpus/, as expected
+git checkout HEAD -- output DECISION_LOG.md
 git rm -rqf corpus && rm -f pla_watch.db.*
 cp /tmp/pla_watch.db pla_watch.db && git add -f pla_watch.db
 git commit -m "Store the database as one file again"
 ```
+
+The pages stay as main has them; the next Daily renders them again. If the revert
+names any other file, settle that one by hand before the commit. Add an entry to
+DECISION_LOG.md.
 
 If GitHub's copy itself is gone, the private repository holds a daily copy; its
 README has the steps.
@@ -128,7 +142,8 @@ Order matters; each step depends on the one before.
    (`merge_articles()`). A group only the local side changed since the merge base
    is carried whole; a group origin changed stays as origin has it. A rejection
    counts as a decision (DECISION_LOG 2026-08-04). Attempts go with the analysis
-   that ended them, and the higher count stands.
+   that ended them. Where both sides tried, main's count stands; if this side's
+   is higher, it is reported.
 6. **Merge per-source results** (below), then **every other table** by the same
    three-way rule (`merge_rows()`). It reads the tables from the database, so a
    new one is covered without being listed. A local change that ends up nowhere
@@ -296,8 +311,8 @@ verification.
   `corpus/`.
 
 **If a run ends on `salvage/<run>`:** its error message gives the reason. Resolve
-it, then on a branch from main run `git merge origin/salvage/<run>` and
-`corpus_commit.py resolve`, and open a normal PR.
+it, then on a branch from main run `git merge origin/salvage/<run>`. If the merge
+stops on `corpus/`, run `corpus_commit.py resolve` and commit. Open a normal PR.
 
 ## Scope
 

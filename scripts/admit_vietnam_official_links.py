@@ -55,8 +55,7 @@ def admit_atomic(db, state_repo, commit, sealed, *, api, secret, as_of_utc,
                  expected_db_sha256, private_projection=None, bridge_key=None, private_api=None):
     db = Path(db)
     ensure(db)
-    vn.need(db.is_file() and not db.is_symlink() and db.stat().st_nlink == 1,
-            "unsafe_admission_database")
+    vn.need(db.is_file() and not db.is_symlink(), "unsafe_admission_database")
     vn.need(not any(Path(str(db) + suffix).exists() for suffix in ("-wal", "-shm", "-journal")),
             "database_has_active_sidecars")
     vn.need(sha(db) == expected_db_sha256, "database_preimage_changed")

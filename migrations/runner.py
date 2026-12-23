@@ -339,6 +339,10 @@ def verify(conn: sqlite3.Connection) -> Dict[str, object]:
         for key, missing, parent, family_sql in checks:
             # An absent parent table leaves every row of that kind orphaned.
             where = missing("m") if table_exists(parent) else family_sql
+            if parent in (m22.TABLE, m23.TABLE, m24.TABLE) and table_exists(parent):
+                # A revised publication holds its parent, which takes the row from readers.
+                where += (" AND NOT EXISTS (SELECT 1 FROM %s h WHERE h.source_identity="
+                          "m.source_identity AND h.public_scope='held')" % parent)
             orphans[key] = scalar(
                 "SELECT COUNT(*) FROM %s m WHERE %s" % (m21.TABLE, where))
     out["orphans"] = orphans

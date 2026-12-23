@@ -542,6 +542,108 @@ class OvertakenDaily(unittest.TestCase):
             self.merge()
             self.assertEqual(run(self.out, "SELECT COUNT(*) FROM daily_record_originals"), [(0,)])
 
+    def pinned_original(self, text="first"):
+        """A released AFP record with one original, and the pins that allow `text`."""
+        from core import daily_record_originals as originals
+        insert(self.base, "regional_official_source_links", **afp(9001))
+        insert(self.base, "daily_machine_records", **dict(
+            machine("afp:9001"), source_family=originals.AFP, summary="The AFP said a synthetic thing."))
+        insert(self.base, "daily_record_originals", source_family=originals.AFP,
+               source_identity="afp:9001", capture_sha256=SHA, title_original="T", text_original="first")
+        self.fork()
+        insert(self.origin, "regional_official_source_links", **afp(9002))
+        pin = dict.fromkeys(originals.VERSION_FIELDS, SHA)
+        pin.update(title_sha256=originals.text_hash("T"), public_text_sha256=originals.text_hash(text))
+        return unittest.mock.patch.object(originals, "load_pins",
+                                          return_value={originals.AFP: {"afp:9001": pin}})
+
+    def test_an_original_withdrawn_or_corrected_here_is_carried_when_main_moved(self):
+        with self.pinned_original("corrected"):
+            for change, left in (("DELETE FROM daily_record_originals", []),
+                                 ("UPDATE daily_record_originals SET text_original='corrected'",
+                                  [("corrected",)])):
+                shutil.copyfile(self.base, self.local)
+                self.out.unlink(missing_ok=True)
+                run(self.local, change)
+                self.assertEqual(self.merge()["both_changed"], [])
+                self.assertEqual(run(self.out, "SELECT text_original FROM daily_record_originals"), left)
+
+    def test_an_original_changed_without_its_pin_is_named_and_mains_stays(self):
+        with self.pinned_original():
+            run(self.local, "UPDATE daily_record_originals SET text_original='unpinned'")
+            self.assertIn("not allowed by its record or its pin", self.merge()["both_changed"][0])
+            self.assertEqual(run(self.out, "SELECT text_original FROM daily_record_originals"), [("first",)])
+
+    def test_a_korean_ledger_row_goes_with_its_articles_analysis(self):
+        """Two runs tried one record; only this one finished it."""
+        add_run(self.base, 60)
+        add_article(self.base, 7000, 60, "korea")
+        insert(self.base, "korea_corpus_admissions", **korea(7000))
+        analysed = ("UPDATE articles SET passed_relevance=1, analyzed_at='t', summary_english='s' "
+                    "WHERE id=7000")
+        for finished, other in ((self.local, self.origin), (self.origin, self.local)):
+            self.fork()
+            self.out.unlink(missing_ok=True)
+            run(finished, analysed)
+            run(finished, "UPDATE korea_corpus_admissions SET processing_state='processed', "
+                          "processing_attempts=1, qa_version='q'")
+            run(other, "UPDATE korea_corpus_admissions SET processing_state='retryable', "
+                       "processing_attempts=2, processing_reason='failed'")
+            self.merge()
+            self.assertEqual(run(self.out, "SELECT processing_state, qa_version FROM "
+                                           "korea_corpus_admissions"), [("processed", "q")])
+            self.assertEqual(run(self.out, "SELECT summary_english FROM articles WHERE id=7000"), [("s",)])
+
+    def test_a_record_main_withdrew_stays_withdrawn_when_this_side_finished_it(self):
+        add_run(self.base, 60)
+        add_article(self.base, 7000, 60, "korea")
+        insert(self.base, "korea_corpus_admissions", **korea(7000))
+        self.fork()
+        run(self.local, "UPDATE articles SET passed_relevance=1, analyzed_at='t' WHERE id=7000")
+        run(self.local, "UPDATE korea_corpus_admissions SET processing_state='processed'")
+        run(self.origin, "UPDATE korea_corpus_admissions SET state='withdrawn', processing_state='paused'")
+        self.assertEqual(len(self.merge()["both_changed"]), 1)
+        self.assertEqual(run(self.out, "SELECT state, processing_state FROM korea_corpus_admissions"),
+                         [("withdrawn", "paused")])
+
+    def test_a_revised_publication_that_was_explained_does_not_stop_the_run(self):
+        """Its parent is held, which takes the explanation from readers."""
+        from migrations.runner import connect
+        from scripts.verify_db_current import check
+        insert(self.base, "singapore_mindef_source_records", **mindef("16dec26-nr"))
+        insert(self.base, "daily_machine_records", **machine("16dec26-nr"))
+        for change, orphaned in (("UPDATE singapore_mindef_source_records SET public_scope='held'", False),
+                                 ("DELETE FROM singapore_mindef_source_records", True)):
+            run(self.base, change)
+            with contextlib.closing(connect(self.base)) as con:
+                self.assertEqual("orphan" in " ".join(check(con)), orphaned)
+
+    def test_what_this_side_never_decided_is_not_a_conflict(self):
+        self.fork()
+        for path in (self.origin, self.local):
+            add_run(path, 60)
+            add_article(path, 7000, 60, "both")
+            run(path, "UPDATE articles SET passed_relevance=NULL, relevance_reasoning=NULL, "
+                      "relevance_score=NULL WHERE id=7000")
+        run(self.origin, "UPDATE articles SET passed_relevance=1, relevance_reasoning='main' WHERE id=7000")
+        self.assertEqual(self.merge()["both_changed"], [])
+
+    def test_a_reference_by_slug_or_url_is_copied_as_it_is(self):
+        run(self.base, "CREATE TABLE rel (name TEXT PRIMARY KEY, slug TEXT REFERENCES sources(slug))")
+        self.fork()
+        insert(self.origin, "regional_official_source_links", **afp(9001))
+        insert(self.local, "rel", name="n", slug="pla_daily")
+        self.merge()
+        self.assertEqual(run(self.out, "SELECT slug FROM rel"), [("pla_daily",)])
+
+    def test_no_table_points_at_a_number_the_merge_does_not_translate(self):
+        with contextlib.closing(sqlite3.connect(str(self.base))) as con:
+            for table, in con.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall():
+                for key in con.execute('PRAGMA foreign_key_list("%s")' % table).fetchall():
+                    target, column = key[2], key[4] or "id"
+                    self.assertTrue(column != "id" or target in ("articles", "sources", "scrape_runs")
+                                    or table == "article_categories", (table, key))
+
     def test_a_corrected_result_of_an_earlier_run_is_carried(self):
         add_run(self.base, 60)
         for slug in ("pla_daily", "mod_china"):
