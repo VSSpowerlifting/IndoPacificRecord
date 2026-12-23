@@ -23,6 +23,9 @@ import sys
 
 # Only source-neutral Markdown is docs-only. A new data file, schema, policy
 # implementation, workflow or executable at any path is always full CI.
+# Markdown under .claude/ is included, as in scripts/code_qualification.py;
+# settings, hooks and scripts there are not. The drift guard in
+# tests/test_code_qualification.py fails if executed code starts naming one.
 ROOT_DOCS = {
     "AGENTS.md", "CLAUDE.md", "PROJECT_STATE.md", "DECISION_LOG.md",
     "EDITORIAL_QA_CHECKLIST.md", "README.md", "CONTRIBUTING.md",
@@ -127,7 +130,8 @@ class Scope:
 def is_doc(path: str) -> bool:
     if path in DOCS_READ:
         return False
-    return path in ROOT_DOCS or (path.startswith("docs/") and path.endswith(".md"))
+    return path in ROOT_DOCS or (
+        path.startswith(("docs/", ".claude/")) and path.endswith(".md"))
 
 
 def is_timeline_presentation(path: str) -> bool:

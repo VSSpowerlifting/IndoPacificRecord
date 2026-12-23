@@ -16,6 +16,10 @@ from unittest import mock
 
 from scripts import private_vault_encrypted_bundle as backup
 
+# gpg-agent can place its socket inside the GnuPG home, and a Unix socket path
+# is short, so fixture homes do not inherit a long TMPDIR.
+GPG_BASE = "/tmp" if os.name == "posix" else None
+
 
 def run(*args):
     return subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -25,7 +29,8 @@ def run(*args):
 class EncryptedVaultBackupTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.secure = tempfile.TemporaryDirectory(prefix="ipr-fictional-gpg-")
+        cls.secure = tempfile.TemporaryDirectory(prefix="ipr-fictional-gpg-",
+                                                 dir=GPG_BASE)
         cls.gpg_home = Path(cls.secure.name) / "keyring"
         cls.gpg_home.mkdir(mode=0o700)
         run("gpg", "--homedir", str(cls.gpg_home), "--batch", "--pinentry-mode",
@@ -256,7 +261,7 @@ class EncryptedVaultBackupTests(unittest.TestCase):
 
     def test_wrong_private_key_does_not_leave_plaintext(self):
         data = self.create()
-        empty = self.root / "no-key"
+        empty = Path(self.secure.name) / "no-key"
         empty.mkdir(mode=0o700)
         with self.assertRaisesRegex(
                 backup.BackupHold, "decrypt_failed_or_key_unavailable"):

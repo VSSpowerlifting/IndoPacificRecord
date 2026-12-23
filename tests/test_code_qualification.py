@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from scripts import code_qualification as q
 from scripts import pr_ci_scope
 from scripts.validate_output import validate
+from tests.test_pr_ci_scope import add, mod, raw
 from tests.test_pr_workflow_contract import _parse
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -586,6 +587,53 @@ class DailyCaller(unittest.TestCase):
                       "Run pipeline"):
             self.assertLess(launch, names.index(later))
         self.assertNotIn("continue-on-error", self.named["Verify Chromium launches"])
+
+
+class ClaudeMarkdownLane(unittest.TestCase):
+    """PR lanes treat plain Markdown under .claude/ as documentation. These
+    cases live here because the drift guard below does not scan this module."""
+
+    AGENT = ".claude/agents/reviewer.md"
+
+    def scope(self, *records):
+        return pr_ci_scope.classify_entries(pr_ci_scope.parse_raw(raw(*records)))
+
+    def test_plain_added_or_modified_markdown_is_documentation(self):
+        for path in (self.AGENT, ".claude/commands/release.md",
+                     ".claude/skills/review/references/notes.md", ".claude/NOTES.md"):
+            for record in (add(path), mod(path)):
+                with self.subTest(record=record):
+                    self.assertTrue(q.documentation(path))
+                    self.assertEqual(self.scope(record),
+                                     pr_ci_scope.Scope("docs", False, False))
+                    self.assertEqual(self.scope(record, mod("CLAUDE.md")).mode, "docs")
+
+    def test_settings_hooks_scripts_and_other_files_stay_full(self):
+        for path in (".claude/settings.json", ".claude/settings.local.json",
+                     ".claude/hooks/guard.sh", ".claude/hooks/guard.py",
+                     ".claude/scripts/build.py", ".claude/skills/review/run.sh",
+                     ".claude/skills/review", ".claudex/agents/reviewer.md",
+                     "site/.claude/agents/reviewer.md"):
+            for records in ((add(path),), (mod(path),), (add(self.AGENT), mod(path))):
+                with self.subTest(records=records):
+                    self.assertEqual(self.scope(*records).mode, "full")
+
+    def test_unsafe_markdown_shapes_stay_full(self):
+        deleted = ("100644", "000000", "D", self.AGENT)
+        cases = {
+            "deletion": (deleted,),
+            # --no-renames reports a rename as a deletion plus an addition.
+            "rename": (deleted, add(".claude/agents/renamed.md")),
+            "added symlink": (add(self.AGENT, mode="120000"),),
+            "became a symlink": (("100644", "120000", "T", self.AGENT),),
+            "added executable": (add(self.AGENT, mode="100755"),),
+            "made executable": (mod(self.AGENT, new="100755"),),
+            "lost executable bit": (mod(self.AGENT, old="100755"),),
+        }
+        for name, records in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.scope(*records).mode, "full")
+                self.assertEqual(self.scope(mod("docs/ROADMAP.md"), *records).mode, "full")
 
 
 class DocumentReaders(unittest.TestCase):
