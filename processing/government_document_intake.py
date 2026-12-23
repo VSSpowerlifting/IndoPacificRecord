@@ -12,7 +12,7 @@ from pathlib import Path
 
 from core.collection.vietnam_government_documents import (FAMILY, ISSUER, PUBLISHER,
     METADATA_FIELDS, TYPES, canonical_url, digest, identity, need)
-from core.government_document_topics import topics
+from core.collection.vietnam_sources import topics
 from core.regional_official_link_release import store_verified_links
 
 POLICY = Path(__file__).resolve().parents[1] / "config/vietnam_vpcp_metadata_policy.json"

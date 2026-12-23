@@ -122,7 +122,7 @@ def _expected(published):
 
 def _withdrawn(con):
     """Vietnam documents whose newer title left the desk's subjects: their link goes."""
-    from core.government_document_topics import topics
+    from core.collection.vietnam_sources import topics
     if "official_document_versions" not in _tables(con, "main"):
         return set()
     return {f"{family}/{ident}" for family, ident, metadata in con.execute(

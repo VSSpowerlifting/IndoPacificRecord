@@ -96,3 +96,16 @@ PROCESSING_SOURCES = dict(SOURCES, **{VPCP: GovernmentDocumentSource(
     'Văn phòng Chính phủ', 'Government Office administrative documents',
     'vpcp-pdf-pages-v1', 'shadow/vietnam-vpcp',
     publication_kind='Government Office administrative document')})
+
+
+def topics(metadata):
+    """Which desk subjects a government document's title names: routing, not a relevance claim."""
+    subject = metadata["subject"].casefold()
+    groups = {
+        "Energy security": ("bảo đảm cung ứng điện", "an ninh năng lượng", "phát triển năng lượng", "kinh doanh xăng dầu"),
+        "Aviation security": ("an ninh hàng không",),
+        "Defense and maritime security": ("quốc phòng", "an ninh quốc gia", "biển đông", "an ninh biển"),
+        "Strategic infrastructure": ("cảng biển", "đường sắt", "công trình trọng điểm quốc gia"),
+        "Strategic industry": ("khoáng sản", "bán dẫn", "đất hiếm"),
+    }
+    return [name for name, phrases in groups.items() if any(p in subject for p in phrases)]
