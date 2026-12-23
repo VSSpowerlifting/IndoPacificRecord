@@ -279,7 +279,7 @@ def merge_articles(con, restoring=False):
             local, before, published = (values[i * count:(i + 1) * count] for i in range(3))
             if local == published:
                 continue
-            if restoring and _unfilled(dict(zip(cols, local))):
+            if restoring and _unfinished(dict(zip(cols, local)), dict(zip(cols, published))):
                 kept.add(row["url"])
                 continue
             if published != before and not (
@@ -309,6 +309,13 @@ def _unfilled(values):
     if "passed_relevance" in values:
         return values["passed_relevance"] is None and values.get("analyzed_at") is None
     return all(v in (None, "") for v in values.values())
+
+
+def _unfinished(then, now):
+    """True when nobody had filled a group then, or its analysis was finished since."""
+    return _unfilled(then) or (
+        then.get("passed_relevance") == 1 and then.get("analyzed_at") is None
+        and now.get("analyzed_at") is not None)
 
 
 def _categories(con, schema):
@@ -425,6 +432,16 @@ def merge_rows(con, run_map, restoring=False):
             row["id"] = run_map.get(row["id"], row["id"])
         return row
 
+    def write(rows):
+        """Carry these out; returns the refused ones with what refused them."""
+        refused = []
+        for row in rows:
+            try:
+                con.execute(row[2], row[3])
+            except sqlite3.IntegrityError as exc:
+                refused.append((row, exc))
+        return refused
+
     ours, theirs, before_all = tables("main"), tables("loc"), tables("bse")
     waiting = []
     # Runs and sources first: other rows point at them.
@@ -476,13 +493,14 @@ def merge_rows(con, run_map, restoring=False):
             return table == "korea_corpus_admissions" and con.execute(
                 "SELECT 1 FROM main.articles m JOIN loc.articles l ON l.url=m.url "
                 "LEFT JOIN bse.articles b ON b.url=m.url WHERE m.id=? AND l.passed_relevance IS NOT NULL "
+                "AND m.text_english IS l.text_english AND m.summary_english IS l.summary_english "
                 "AND m.passed_relevance IS l.passed_relevance AND m.analyzed_at IS l.analyzed_at AND "
                 "(l.passed_relevance IS NOT b.passed_relevance OR l.analyzed_at IS NOT b.analyzed_at)",
                 (row["article_id"],)).fetchone()
 
         def update(changed, row, ident):
-            con.execute(f"UPDATE main.{quoted} SET " + ",".join(f'"{c}"=?' for c in changed)
-                        + f" WHERE {where}", [row[c] for c in changed] + list(ident))
+            return (f"UPDATE main.{quoted} SET " + ",".join(f'"{c}"=?' for c in changed)
+                    + f" WHERE {where}", [row[c] for c in changed] + list(ident))
 
         for ident in list(before) + [k for k in after if k not in before]:
             mine, old = (side.get(ident, (None, None))[0] for side in (after, before))
@@ -513,7 +531,7 @@ def merge_rows(con, run_map, restoring=False):
                 missing = [c for c in missing if mine[c] not in (None, "")]
                 if table == "articles":
                     skip = {*PROCESSING_COLS, *TITLE_ATTEMPT_COLS} | (
-                        set(ANALYSIS_COLS) if _unfilled(mine) else set())
+                        set(ANALYSIS_COLS) if _unfinished(mine, now) else set())
                     missing = [c for c in missing if c not in skip]
                 elif any((now[c] or 0) > (mine[c] or 0) for c in cols if c.endswith("_attempts")):
                     both.append(label + ": attempts made since")
@@ -530,19 +548,16 @@ def merge_rows(con, run_map, restoring=False):
                                    or not c.endswith(("_attempts", "_at"))]
                 alone = [c for c in missing if old and now[c] == old[c] and c not in GROUPED]
                 if alone:
-                    update(alone, mine, ident)
+                    con.execute(*update(alone, mine, ident))
                     missing = [c for c in missing if c not in alone]
             if not missing:
                 continue
             if now and table != "articles" and old and all(now[c] == old[c] for c in missing):
-                try:
-                    update(missing, mine, ident)
-                except sqlite3.IntegrityError as exc:
-                    refused_row(table, label, exc)
+                waiting.append((label, table, *update(missing, mine, ident)))
             elif now and now.get("state") not in WITHHELD and finished_here(now):
                 # The article's analysis was carried, so the state of that work goes with it.
-                update([c for c in missing if not c.endswith("_attempts") or mine[c] > now[c]],
-                       mine, ident)
+                con.execute(*update([c for c in missing if not c.endswith("_attempts")
+                                     or mine[c] > now[c]], mine, ident))
             elif now and (old or not counter):
                 both.append(f"{label}: {', '.join(missing)}")
             elif now or table == "articles":
@@ -552,22 +567,20 @@ def merge_rows(con, run_map, restoring=False):
             else:
                 free = numbered and con.execute(f"SELECT 1 FROM main.{quoted} WHERE id=?",
                                                 (after[ident][1]["id"],)).fetchone() is None
-                waiting.append((label, quoted, {c: mine[c] for c in cols if c in compared or free}))
+                row = {c: mine[c] for c in cols if c in compared or free}
+                waiting.append((label, table, "INSERT INTO main.%s (%s) VALUES (%s)" % (
+                    quoted, ",".join(f'"{c}"' for c in row), ",".join("?" * len(row))),
+                    list(row.values())))
+        # Triggers refuse a row whose parent is not there or not open yet, so it waits.
+        waiting = [w for w, _ in write(waiting)]
 
-    # Triggers refuse a row whose parent is not there yet, so a refused row waits.
     while waiting:
-        refused = []
-        for label, quoted, row in waiting:
-            try:
-                con.execute(f"INSERT INTO main.{quoted} ({','.join(chr(34) + c + chr(34) for c in row)}) "
-                            f"VALUES ({','.join('?' * len(row))})", list(row.values()))
-            except sqlite3.IntegrityError as exc:
-                refused.append((label, quoted, row, exc))
+        refused = write(waiting)
         if len(refused) == len(waiting):
-            for label, quoted, _, exc in refused:
-                refused_row(quoted.strip('"'), label, exc)
+            for (label, table, _, _), exc in refused:
+                refused_row(table, label, exc)
             break
-        waiting = [r[:3] for r in refused]
+        waiting = [w for w, _ in refused]
 
     base, local, output = (_categories(con, s) for s in ("bse", "loc", "main"))
     for url in sorted(base.keys() | local.keys()):

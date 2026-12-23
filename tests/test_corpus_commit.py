@@ -55,6 +55,15 @@ def execute(path, sql, *args):
         return rows
 
 
+def vietnam(ident, number):
+    return dict(source_family="vn_vpcp_official_documents_vi", source_identity=ident, desk="vietnam",
+                canonical_official_url="https://vanban.chinhphu.vn/?pageid=27160&docid=%d" % number,
+                publisher_posted_date="2026-12-18", official_issuer="vn_vpcp",
+                official_publisher="vn_government_portal", source_git_commit=GIT,
+                metadata_version_sha256=SHA, first_seen_run="1-1", release_scope="official_link_only",
+                release_proof_sha256=SHA, released_at_utc="x")
+
+
 def aside(root):
     """`open --set-aside`; returns the files it moved away, the replaced one first."""
     with contextlib.redirect_stdout(io.StringIO()):
@@ -409,6 +418,20 @@ class Land(unittest.TestCase):
         self.repo.git("push", "-q", "origin", "HEAD:main", at=self.repo.other)
         with self.assertRaisesRegex(cc.CorpusError, "no longer holds"):
             self.land()
+
+
+    def test_an_original_withdrawn_by_its_pin_meanwhile_does_not_stop_the_run(self):
+        """This checkout has the older pins, so only main's own check judges it."""
+        self.repo.collect("day")
+        cc.save(self.saved, self.repo.work)
+        self.repo.overtake()
+        gone = ("row", "daily_record_originals/ph_afp_articles/afp:1", "pinned original(s) missing")
+        real = cc.losses
+
+        def losses(published, candidate):
+            return real(published, candidate) + [gone] * (Path(published).name == "base.db")
+        with mock.patch.object(cc, "losses", losses):
+            self.assertEqual(self.land(), 0)
 
 
 class Stored(unittest.TestCase):
@@ -889,10 +912,10 @@ class Stored(unittest.TestCase):
                 store.open_corpus(self.root, attempt)
         program.communicate("\n")
         found = aside(self.root)[0]
-        with self.assertRaisesRegex(store.CorpusError, "which is in commit"):
-            store.take(self.root, found)
-        self.repo.git("checkout", "-q", "HEAD~1")
-        store.take(self.root, found)
+        # The row is in a log, and nothing proves which file that belongs to.
+        for log in found.parents[1].glob("log/*"):
+            shutil.copyfile(log, str(found) + log.name[len("pla_watch.db"):])
+        self.follow(found)
         self.assertEqual(self.summary(), "late")
 
     def test_a_replaced_file_a_program_still_writes_to_is_not_set_aside(self):
@@ -924,6 +947,140 @@ class Stored(unittest.TestCase):
                 self.assertRaisesRegex(store.CorpusError, "wrote to pla_watch.db meanwhile"):
             store.open_corpus(self.root)
         self.assertEqual(self.summary(), "meanwhile")
+
+    def follow(self, found):
+        """Go to the commit that the refusal names, and take the file there."""
+        with self.assertRaisesRegex(store.CorpusError, "which is in commit") as refused:
+            store.take(self.root, found)
+        self.repo.git("checkout", "-q", re.search("in commit ([0-9a-f]+)", str(refused.exception))[1])
+        store.take(self.root, found)
+
+    def test_a_file_is_sent_back_to_the_commit_it_was_made_on(self):
+        """Later manifests name that generation too, as the one they were made from."""
+        for later in range(1, 4):
+            with self.subTest(later=later):
+                start = self.repo.git("rev-parse", "HEAD")
+                self.unpack("mine")
+                for n in range(later):
+                    self.repo.overtake("UPDATE articles SET significance_reasoning='%d-%d' WHERE id=7000"
+                                       % (later, n))
+                self.repo.git("pull", "-q", "origin", "main")
+                self.follow(aside(self.root)[0])
+                self.assertEqual(self.repo.git("rev-parse", "HEAD"), start)
+                self.assertEqual(self.summary(), "mine")
+                aside(self.root)
+                self.repo.git("checkout", "-q", "origin/main")
+                store.open_corpus(self.root)
+
+    def grow(self):
+        """Pack rows that need one more part."""
+        self.unpack(os.urandom(store.PART * 2 // 3).hex())
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            cc.pack(self.root)
+        self.assertIn("`git add -A corpus` includes it", said.getvalue())
+        self.assertIn("??", self.repo.git("status", "--porcelain", "corpus"))
+        return self.summary()
+
+    def go_back(self, reader=store.open_corpus):
+        """Run the command that the refusal prints, word for word."""
+        with self.assertRaises(store.CorpusError) as refused:
+            reader(self.root)
+        command = str(refused.exception).split("`")[1]
+        subprocess.run(command, shell=True, cwd=str(self.root), check=True)
+
+    def test_a_commit_or_stash_without_a_new_part_does_not_count_as_holding_it(self):
+        for name, leave in (("stash", [("stash", "-q")]), ("stash all", [("stash", "-q", "-u")]), ("commit", [
+                ("switch", "-qc", "work"), ("commit", "-qam", "work"), ("switch", "-q", "main")])):
+            with self.subTest(name):
+                grown = self.grow()
+                for step in leave:
+                    self.repo.git(*step)
+                if name == "stash all":
+                    store.open_corpus(self.root)
+                    self.repo.git("stash", "pop", "-q")
+                    store.open_corpus(self.root)
+                else:
+                    self.go_back()
+                    with self.assertRaisesRegex(store.CorpusError, "no commit holds"):
+                        store.open_corpus(self.root)
+                    regain(self.root)
+                self.assertEqual(self.summary(), grown)
+                self.repo.git("reset", "-q", "--hard")
+                self.repo.git("clean", "-fdq", "corpus")
+                aside(self.root)
+
+    def test_the_way_back_also_clears_a_staged_new_part(self):
+        self.grow()
+        self.repo.git("add", "-A", "corpus")
+        (self.root / "corpus/pages/stray.part").write_bytes(b"x")
+        self.go_back(store.stored)
+        self.assertEqual(self.repo.git("status", "--porcelain", "corpus"), "")
+        store.stored(self.root)
+
+    def test_a_stash_with_a_new_part_can_be_put_where_it_was_made(self):
+        grown = self.grow()
+        self.repo.git("add", "-A", "corpus")
+        self.repo.git("stash", "-q")
+        self.repo.overtake("UPDATE articles SET summary_english='theirs' WHERE id=7000")
+        self.repo.git("pull", "-q", "origin", "main")
+        subprocess.run(["git", "stash", "pop", "-q"], cwd=str(self.root), stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL)
+        self.go_back()
+        self.repo.git("stash", "branch", "mine")
+        store.open_corpus(self.root)
+        self.assertEqual(self.summary(), grown)
+
+    def test_a_wrong_log_never_changes_the_file_it_was_put_beside(self):
+        self.unpack("mine")
+        found = aside(self.root)[0]
+        execute(self.db, "DELETE FROM article_categories")
+        con = sqlite3.connect(str(self.db))
+        con.execute("PRAGMA journal_mode=WAL")
+        con.execute("CREATE TABLE other AS SELECT * FROM articles")
+        con.commit()
+        shutil.copyfile(str(self.db) + "-wal", str(found) + "-wal")
+        con.close()
+        aside(self.root)
+        before = {p.name: p.read_bytes() for p in found.parent.iterdir()}
+        with contextlib.suppress(store.CorpusError):
+            store.take(self.root, found)
+        self.assertEqual({p.name: p.read_bytes() for p in found.parent.iterdir()}, before)
+        aside(self.root)
+        Path(str(found) + "-wal").unlink()
+        store.take(self.root, found)
+        self.assertEqual(self.summary(), "mine")
+
+    def test_a_log_git_left_behind_is_kept_apart_from_the_file(self):
+        """It may be of the database of the commit that was visited in between."""
+        self.unpack("mine")
+        self.db.unlink()
+        Path(str(self.db) + "-wal").write_bytes(b"another database's log")
+        found = aside(self.root)[0]
+        self.assertEqual([p.name for p in found.parents[1].glob("log/*")], ["pla_watch.db-wal"])
+        self.assertFalse(Path(str(found) + "-wal").exists())
+        store.take(self.root, found)
+        self.assertEqual(self.summary(), "mine")
+
+    def test_a_file_of_unknown_origin_names_every_value_it_replaces(self):
+        copy = self.root / "copy.db"
+        shutil.copyfile(self.db, copy)
+        said = io.StringIO()
+        execute(copy, "UPDATE articles SET summary_english='older' WHERE id=7000")
+        here = os.getcwd()
+        self.addCleanup(os.chdir, here)
+        os.chdir(self.root)
+        with contextlib.redirect_stdout(said):
+            self.assertEqual(cc.main(["open", "--from", "copy.db"]), 0)
+        self.assertIn("DIFFERS articles/7000: summary_english", said.getvalue())
+
+    def test_a_disk_that_cannot_take_the_file_is_named(self):
+        self.repo.overtake()
+        self.repo.git("pull", "-q", "origin", "main")
+        with mock.patch.object(store, "_write", side_effect=OSError(28, "No space left on device")), \
+                self.assertRaisesRegex(store.CorpusError, "No space left on device.*Nothing was changed"):
+            store.open_corpus(self.root)
+        self.assertTrue(store.open_corpus(self.root))
 
     def test_taking_a_file_does_not_replace_other_loose_rows(self):
         self.unpack("first")
@@ -990,7 +1147,7 @@ class Stored(unittest.TestCase):
 
     def test_a_missing_manifest_is_named(self):
         (self.root / store.MANIFEST).unlink()
-        with self.assertRaisesRegex(store.CorpusError, "git checkout HEAD -- corpus"):
+        with self.assertRaisesRegex(store.CorpusError, "git restore --source=HEAD"):
             store.open_corpus(self.root)
         with mock.patch.object(store, "ROOT", self.root), self.assertRaises(store.CorpusError):
             store.ensure(self.db)
@@ -1448,6 +1605,42 @@ class Restore(unittest.TestCase):
         self.assertIn("No row changed", self.restore())
         self.assertEqual(execute(self.db, "SELECT summary_english FROM articles WHERE id=7000"), [("good",)])
 
+    def test_a_packed_change_is_committed_before_a_restore_replaces_it(self):
+        execute(self.db, "UPDATE articles SET summary_english='only here' WHERE id=7000")
+        with contextlib.redirect_stdout(io.StringIO()):
+            cc.pack(self.root)
+        for exact in (False, True):
+            with self.assertRaisesRegex(cc.CorpusError, "no commit does"):
+                self.restore(exact=exact, decision="test")
+        self.assertEqual(execute(self.db, "SELECT summary_english FROM articles WHERE id=7000"),
+                         [("only here",)])
+
+    def test_an_analysis_finished_since_is_kept(self):
+        """Screening had already accepted the article then."""
+        add_article(self.db, 7002, 60, "pending")
+        execute(self.db, "UPDATE articles SET passed_relevance=1 WHERE id=7002")
+        self.repo.commit("accepted")
+        execute(self.db, "UPDATE articles SET analyzed_at='t', summary_english='since' WHERE id=7002")
+        execute(self.db, "INSERT INTO article_categories VALUES (7002, 1)")
+        self.repo.commit("analysed")
+        self.assertNotIn("LOSES", self.restore())
+        self.assertEqual(execute(self.db, "SELECT summary_english, analyzed_at FROM articles "
+                                          "WHERE id=7002"), [("since", "t")])
+
+    def test_a_row_removed_since_is_named_and_a_withdrawn_link_stays_away(self):
+        for n, ident in ((1, "d-1"), (2, "d-2")):
+            insert(self.db, "regional_official_source_links", **vietnam(ident, n))
+        self.repo.commit("links")
+        execute(self.db, "DELETE FROM regional_official_source_links")
+        self.repo.commit("removed", allow=[
+            "row:regional_official_source_links/vn_vpcp_official_documents_vi/d-%d" % n for n in (1, 2)])
+        with mock.patch.object(cc, "_withdrawn", return_value={"vn_vpcp_official_documents_vi/d-1"}):
+            out = self.restore()
+        self.assertIn("STAYS regional_official_source_links vn_vpcp_official_documents_vi/d-1: withdrawn", out)
+        self.assertIn("RETURNS regional_official_source_links/vn_vpcp_official_documents_vi/d-2, removed", out)
+        self.assertEqual(execute(self.db, "SELECT source_identity FROM regional_official_source_links"),
+                         [("d-2",)])
+
     def test_every_value_that_goes_back_is_named(self):
         self.assertIn("RETURNS articles/7000 to its earlier summary_english", self.restore())
 
@@ -1608,12 +1801,7 @@ class Regressions(unittest.TestCase):
                    metadata_sha256=sha, metadata_json=json.dumps({"subject": subject}),
                    capture_sha256=SHA, first_observed_utc="x", source_run="1-1", collector_commit=GIT)
         version(self.old, "quốc phòng", SHA)
-        insert(self.old, "regional_official_source_links", source_family=family, source_identity=ident,
-               desk="vietnam", canonical_official_url="https://vanban.chinhphu.vn/?pageid=27160&docid=1",
-               publisher_posted_date="2026-12-18", official_issuer="vn_vpcp",
-               official_publisher="vn_government_portal", source_git_commit=GIT,
-               metadata_version_sha256=SHA, first_seen_run="1-1", release_scope="official_link_only",
-               release_proof_sha256=SHA, released_at_utc="x")
+        insert(self.old, "regional_official_source_links", **vietnam(ident, 1))
         shutil.copyfile(self.old, self.new)
         self.assertIn("row(s) missing", self.after("DELETE FROM regional_official_source_links")[0])
         version(self.new, "lễ hội", "c" * 64)

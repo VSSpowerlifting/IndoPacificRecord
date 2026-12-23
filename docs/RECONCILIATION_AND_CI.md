@@ -29,7 +29,8 @@ committed, and a file that came from somewhere else. Then either
 - go back to the commit the rows were made on, `pack` and commit, or
 - run `open --set-aside`. It moves the file into Git's own folder, prints where,
   and opens this checkout's database. `open --from FILE` puts such a file back to
-  work on; it says so if the file belongs on another commit.
+  work on, and never changes the file it reads. It says so if the file belongs on
+  another commit, and lists every value that differs if nothing tells which.
 
 Commits from before 24 December 2026 track `pla_watch.db` itself, and Git
 replaces an ignored file without asking when it visits one. `git clean -x`
@@ -41,6 +42,10 @@ Three things do lose rows that were never committed: removing a worktree;
 because its last rows may be only in `pla_watch.db-wal`; and `git clean -x` in a
 worktree on another disk, where the second link lies in the same folder. The last
 one is announced.
+
+Always add with `git add -A corpus`. When the database has grown into a new part,
+`git commit -a` and a plain `git stash` leave that file out, and such a commit
+does not count as holding the rows. `pack` says when there is one.
 
 Commit before pulling. A stash of `corpus/` cannot be applied on top of another
 database; the error then says how to put it on a branch of its own.
@@ -81,9 +86,9 @@ that main has since given up, as after a restore.
 2. On a new branch from main, run `python scripts/corpus_commit.py restore <commit>`.
    It puts back every value that commit held. What it did not hold yet stays:
    later rows, attempts, retirements, holds, withdrawals, and summaries or
-   decisions made since. It
-   prints each value that goes back (`RETURNS`), each it leaves (`STAYS`) and each
-   that would be lost (`LOSES`), and stops at a loss unless `--decision` names the
+   decisions made since. It prints each value that goes back and each row removed
+   since that returns (`RETURNS`), each it leaves (`STAYS`) and each that would be
+   lost (`LOSES`), and stops at a loss unless `--decision` names the
    founder's decision. Desk settings come from the checkout, not the old copy.
    It cannot reach back past 29 October 2026, when the MINDEF text was withheld.
    `--exact` takes the old database as it was and drops everything since. New

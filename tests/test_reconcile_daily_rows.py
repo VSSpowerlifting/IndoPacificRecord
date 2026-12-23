@@ -606,6 +606,39 @@ class OvertakenDaily(unittest.TestCase):
                                            "korea_corpus_admissions"), [("processed", "q")])
             self.assertEqual(run(self.out, "SELECT summary_english FROM articles WHERE id=7000"), [("s",)])
 
+    def test_a_korean_ledger_row_stays_with_the_text_main_kept(self):
+        """Both runs translated it. Main's summary is held, so nothing pays for another."""
+        add_run(self.base, 60)
+        add_article(self.base, 7000, 60, "korea")
+        insert(self.base, "korea_corpus_admissions", **korea(7000))
+        self.fork()
+        for side, text, state in ((self.origin, "main", "qa_held"), (self.local, "here", "retryable")):
+            run(side, "UPDATE articles SET passed_relevance=1, text_english=? WHERE id=7000", text)
+            run(side, "UPDATE korea_corpus_admissions SET processing_state=?, processing_attempts=1", state)
+        both = self.merge()["both_changed"]
+        self.assertIn("korea_corpus_admissions", " ".join(both))
+        self.assertEqual(run(self.out, "SELECT processing_state FROM korea_corpus_admissions"),
+                         [("qa_held",)])
+        self.assertEqual(run(self.out, "SELECT text_english FROM articles WHERE id=7000"), [("main",)])
+
+    def test_a_review_that_opens_a_parent_and_holds_its_explanation_is_carried_whole(self):
+        """The trigger refuses the explanation's change until its parent is open."""
+        from migrations.versions import m0022_singapore_mindef_source_records as m0022
+        for name, event in m0022.BOUNDARY_TRIGGERS:
+            run(self.base, "DROP TRIGGER IF EXISTS " + name)
+            run(self.base, m0022._boundary_trigger(name, event))
+        insert(self.base, "singapore_mindef_source_records", **mindef("16dec26-nr"))
+        insert(self.base, "daily_machine_records", **machine("16dec26-nr"))
+        opened = run(self.base, "SELECT public_scope FROM singapore_mindef_source_records")
+        run(self.base, "UPDATE singapore_mindef_source_records SET public_scope='held'")
+        self.fork()
+        run(self.local, "UPDATE singapore_mindef_source_records SET public_scope=?", *opened[0])
+        run(self.local, "UPDATE daily_machine_records SET publication_state='held'")
+        insert(self.origin, "regional_official_source_links", **afp(9001))
+        self.assertEqual(self.merge()["both_changed"], [])
+        self.assertEqual(run(self.out, "SELECT public_scope FROM singapore_mindef_source_records"), opened)
+        self.assertEqual(run(self.out, "SELECT publication_state FROM daily_machine_records"), [("held",)])
+
     def test_a_record_main_withdrew_stays_withdrawn_when_this_side_finished_it(self):
         add_run(self.base, 60)
         add_article(self.base, 7000, 60, "korea")
