@@ -25,24 +25,27 @@ Checks, in order:
      `coverage_by_desk`; their absence is not a defect;
    - dossiers and timelines: the evidence their own contracts require
      (`core/dossier_contract.py`, `core/timelines.py`).
-2. **Original-language text verbatim**: every string in 中文 or any other
-   source language (titles, issuers, terms, quotations, glyph motifs) matches
-   its stored original exactly — diff strings, do not eyeball. Flag any such
-   text with no traceable origin as CRITICAL.
-   - Only two things confirm a string: a database row that holds the original
-     text, or a stored capture of the publisher's own content. Either must be
-     for the same publication (same URL or record ID). Nothing else confirms
-     it, including any sidecar, citation catalogues such as
-     `research/approved_desk_research.json`, research packets without a
-     capture, review and release files, and rendered output. Rendered text must
-     also match its sidecar, but that is only a consistency check.
-   - If nothing confirms the string, list it as unchecked with its URL. It is
-     CRITICAL if no source reference covers it or a stored original
-     contradicts it.
+2. **Original-language text verbatim**: check every string in 中文 or any other
+   source language (titles, issuers, terms, quotations, glyph motifs) against
+   its original. Diff strings, do not eyeball.
+   - Text from a cited publication is confirmed only by a stored original of
+     that publication (same URL or record ID): a database row that holds the
+     original text, or a capture of the publisher's own content. Sidecars,
+     citation catalogues such as `research/approved_desk_research.json`,
+     packets without a capture, review and release files, and rendered output
+     do not confirm it.
+   - If the original title or full text is stored and does not contain the
+     exact string, that is CRITICAL. If it is not stored, list the string as
+     unchecked with its URL.
+   - Names of sources, desks and institutions are confirmed by the `sources`
+     and `institutions` tables or the desk manifest.
+   - Any other original-language string with no traceable origin is CRITICAL.
    - An original may be absent only where a governing decision that you can
      locate withholds it. List an English rendering in its place as unchecked.
      Report any other null original as unchecked, or as CRITICAL if nothing
      supports it. Never supply, guess, translate or "correct" the original.
+   - Rendered text also matches its sidecar. That is a consistency check, not
+     confirmation.
 3. **Evidence vs inference**: evidence renders neutral, analyst judgment is
    distinguishable; intent language ("Beijing intends") flagged; banned
    superlatives (unprecedented/historic/largest/first/turning point) flagged
