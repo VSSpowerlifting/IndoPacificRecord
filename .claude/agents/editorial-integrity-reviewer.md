@@ -29,11 +29,15 @@ Checks, in order:
    source language (titles, issuers, terms, quotations, glyph motifs) matches
    its DB/sidecar origin exactly — diff strings, do not eyeball. Flag any such
    text with no traceable origin as CRITICAL.
-   - A source-linked Brief cannot confirm its own `original_title` or
-     quotations. Look for a stored record in the DB, `research/` or `docs/`. If
-     none confirms the string, list it as unchecked with its publisher URL. It
-     is CRITICAL if no publisher reference covers it or a stored record
-     contradicts it.
+   - A sidecar never confirms its own original title or quotations, in any
+     format. Only a stored source record or capture of the same publication
+     (same URL or record ID) confirms them; a different release with the same
+     title does not. Files made from the piece confirm nothing: manuscripts,
+     review requests, fidelity maps, release records, decision-log entries and
+     rendered output.
+   - If no such record holds the original, list the string as unchecked with its
+     URL. It is CRITICAL if no source reference covers it or a stored source
+     record contradicts it.
    - An original may be absent only where the entry or the source's governing
      decision states that it is withheld. Report any other null original, or
      English rendering in its place, as unchecked, or as CRITICAL if nothing
@@ -47,7 +51,7 @@ Checks, in order:
    copy; dates follow the convention (reader-facing "4 July 2026", ISO in
    tabular meta); issue numbers/edition types consistent with sidecars.
 5. **Presentation honesty**: no visual implies source diversity, precision,
-   or liveness the data lacks (single-active-source reality); gaps shown as
+   or liveness the data lacks (check the actual source mix); gaps shown as
    gaps.
 
 Limits: you cannot clear a hold, approve, number, publish or send anything;

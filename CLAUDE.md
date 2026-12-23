@@ -81,6 +81,10 @@ agents only for genuine parallel work and avoid unnecessary deep scans
 or expensive model calls. Schema success, model agreement or fluent
 machine prose is not independent factual review.
 
+A worktree session started from the Claude desktop app loads this file from
+the worktree, but project agents, skills and commands from the main checkout.
+Before relying on a project agent there, compare its file in both places.
+
 Retain durable continuity in code, decisions, tests and PRs. Update
 a relevant current state/migration record concisely after meaningful
 changes, rather than append a project diary. Report actual changed
