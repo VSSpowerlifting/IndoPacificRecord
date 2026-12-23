@@ -29,9 +29,11 @@ Checks, in order:
    source language (titles, issuers, terms, quotations, glyph motifs) matches
    its DB/sidecar origin exactly — diff strings, do not eyeball. Flag any such
    text with no traceable origin as CRITICAL.
-   - A source-linked Brief's `original_title` cannot confirm itself. Look for a
-     stored record in the DB, `research/` or `docs/`; if none confirms it, list
-     the title as unchecked.
+   - A source-linked Brief cannot confirm its own `original_title` or
+     quotations. Look for a stored record in the DB, `research/` or `docs/`. If
+     none confirms the string, list it as unchecked with its publisher URL. It
+     is CRITICAL if no publisher reference covers it or a stored record
+     contradicts it.
    - An original may be absent only where the entry or the source's governing
      decision states that it is withheld. Report any other null original, or
      English rendering in its place, as unchecked, or as CRITICAL if nothing
