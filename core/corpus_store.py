@@ -502,7 +502,7 @@ def open_locked(root, set_aside=False):
             % " and ".join(map(str, found)))
     if found:
         _set_aside(root, found)
-        seen = None
+        seen = seen if _inode(db) else None
     if seen == wanted:
         record(root, wanted, made_from)
         return False

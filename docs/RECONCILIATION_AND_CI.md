@@ -103,7 +103,7 @@ git fetch origin && git switch -c undo-stored-parts origin/main
 python scripts/corpus_commit.py export HEAD /tmp/pla_watch.db
 git revert -m 1 --no-commit <merge>      # stops on corpus/, as expected
 git checkout HEAD -- output DECISION_LOG.md
-git rm -rqf corpus && rm -f pla_watch.db.*
+git rm -rqf --ignore-unmatch corpus && rm -f pla_watch.db.*
 cp /tmp/pla_watch.db pla_watch.db && git add -f pla_watch.db
 git commit -m "Store the database as one file again"
 ```
