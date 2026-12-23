@@ -143,7 +143,7 @@ def main():
             retired = put(work, c, ["retired:200"])
             run([PY, TOOLS / "compare_db.py", c, work / "pla_watch.db"])
             git("reset", "-q", "--hard", "origin/main", cwd=work)
-            run([*CC, "open", "--discard"], work, quiet=True)
+            run([*CC, "open", "--set-aside"], work, quiet=True)
             for f in (s, b, c, OUT / "s2.db"): f.unlink()
             report = dict(size=size, largest_mib=round(first, 2), next_day=day, next_day_with_retirement=retired, **timings(work))
             git("repack", "-adfq", cwd=OUT / "s.git")
