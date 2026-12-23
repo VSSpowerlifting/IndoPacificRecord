@@ -79,6 +79,17 @@ def projection(**values):
     return result
 
 
+def as_held_citation(work, ident, collected_at, analyzed_at):
+    """How a reader cites the record as IPR holds it.
+
+    Only this record's own stored dates. A sitewide date or count here would
+    rewrite every Record page whenever any record changed.
+    """
+    dates = [label + str(value)[:10] for label, value in
+             (('collected ', collected_at), ('analyzed ', analyzed_at)) if value]
+    return ', '.join(['As held. %s, Record %d' % (work, ident), *dates]) + '.'
+
+
 def archive_projection(index, con, cite_record, processing_notes, excluded,
                        english_withheld=None):
     """Intersection of existing public metadata, exact current rows and tombstones.
@@ -95,7 +106,8 @@ def archive_projection(index, con, cite_record, processing_notes, excluded,
     # Explicit metadata select; never SELECT *, source bodies or model summaries.
     current = {r[0]: r for r in con.execute(
         'SELECT a.id, a.url, a.published_date, a.title_english, a.title_original, '
-        's.slug FROM articles a JOIN sources s ON s.id=a.source_id')}
+        's.slug, a.scraped_at, a.analyzed_at '
+        'FROM articles a JOIN sources s ON s.id=a.source_id')}
     # A Record shown only for its released original publishes no English:
     # its stored machine title is withheld here exactly as on the Record, and
     # its honest English status ({article id: label}) replaces the note.
@@ -103,7 +115,7 @@ def archive_projection(index, con, cite_record, processing_notes, excluded,
     for ident in english_withheld:
         if ident in current:
             row = current[ident]
-            current[ident] = (row[0], row[1], row[2], None, row[4], row[5])
+            current[ident] = (*row[:3], None, *row[4:])
     title_receipts = receipts(con, metadata=True)
     source_columns = {r[1] for r in con.execute('PRAGMA table_info(sources)')}
     languages = ({r[0]: (r[1], r[2]) for r in con.execute(
@@ -145,8 +157,8 @@ def archive_projection(index, con, cite_record, processing_notes, excluded,
         ipr = ORIGIN + '/record/%d.html' % ident
         # Reuse only the helper's As-held block; its source-text block is NOT a
         # permitted bulk export. Sparse records retain a precise record locator.
-        citation = 'As held. Indo-Pacific Record, Record %d, archive snapshot of %s (%s records).' % (
-            ident, index['snapshot']['date'], format(index['snapshot']['records'], ','))
+        analyzed_at = stored[7] if state['code'] == 'analyzed' else None
+        citation = as_held_citation('Indo-Pacific Record', ident, stored[6], analyzed_at)
         title = english or original or None
         if mindef:
             # A label is not a publisher headline: no quoted original title, no
@@ -155,9 +167,9 @@ def archive_projection(index, con, cite_record, processing_notes, excluded,
         if original and day and issuer and source.get('label'):
             citation = cite_record({'id': ident, 'institution': issuer,
                 'title_original': original, 'source_name': source['label'],
-                'published_date': day, 'url': stored[1], 'state': state['code']},
-                'Indo-Pacific Record', {'date': index['snapshot']['date'],
-                                      'expected_records': index['snapshot']['records']})['as_held']
+                'published_date': day, 'url': stored[1], 'state': state['code'],
+                'scraped_at': stored[6], 'analyzed_at': analyzed_at},
+                'Indo-Pacific Record')['as_held']
         yield projection(id='record:%d' % ident, title=title,
             original_title=original or None, date=day or None, date_kind=('document issue date' if source['code']=='vn_vpcp_official_documents_vi' else 'source-stated publication'),
             desks=[desk['code']] if desk.get('code') else [], source=source['label'], issuer=issuer,
