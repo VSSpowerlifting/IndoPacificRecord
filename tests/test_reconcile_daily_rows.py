@@ -568,6 +568,18 @@ class OvertakenDaily(unittest.TestCase):
                 self.assertEqual(self.merge()["both_changed"], [])
                 self.assertEqual(run(self.out, "SELECT text_original FROM daily_record_originals"), left)
 
+    def test_an_original_both_sides_changed_is_named_and_mains_stays(self):
+        with self.pinned_original("corrected"):
+            for change in ("DELETE FROM daily_record_originals",
+                           "UPDATE daily_record_originals SET text_original='corrected'"):
+                shutil.copyfile(self.base, self.local)
+                self.out.unlink(missing_ok=True)
+                run(self.origin, "UPDATE daily_record_originals SET text_original='main'")
+                run(self.local, change)
+                self.assertIn("changed or withdrawn on main", self.merge()["both_changed"][0])
+                self.assertEqual(run(self.out, "SELECT text_original FROM daily_record_originals"),
+                                 [("main",)])
+
     def test_an_original_changed_without_its_pin_is_named_and_mains_stays(self):
         with self.pinned_original():
             run(self.local, "UPDATE daily_record_originals SET text_original='unpinned'")

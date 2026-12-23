@@ -889,6 +889,44 @@ class Stored(unittest.TestCase):
         store.take(self.root, found)
         self.assertEqual(self.summary(), "late")
 
+    def test_a_replaced_file_a_program_still_writes_to_is_not_set_aside(self):
+        program = subprocess.Popen([sys.executable, "-c", (
+            "import sqlite3, sys\n"
+            "con = sqlite3.connect('pla_watch.db')\n"
+            "con.execute('PRAGMA journal_mode=WAL')\n"
+            "con.execute(\"UPDATE articles SET summary_english='early' WHERE id=7000\")\n"
+            "con.commit(); con.execute('PRAGMA wal_checkpoint(TRUNCATE)')\n"
+            "print('ready', flush=True); sys.stdin.readline(); con.close()\n")],
+            cwd=str(self.root), text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        program.stdout.readline()
+        self.db.unlink()
+        with self.assertRaisesRegex(store.CorpusError, "another program is using"):
+            store.open_corpus(self.root, set_aside=True)
+        program.communicate("\n")
+        regain(self.root)
+        self.assertEqual(self.summary(), "early")
+
+    def test_a_row_written_after_the_file_was_judged_stops_its_replacement(self):
+        self.repo.overtake()
+        self.repo.git("pull", "-q", "origin", "main")
+        real = store._write
+
+        def meanwhile(*args):
+            self.unpack("meanwhile")
+            real(*args)
+        with mock.patch.object(store, "_write", meanwhile), \
+                self.assertRaisesRegex(store.CorpusError, "wrote to pla_watch.db meanwhile"):
+            store.open_corpus(self.root)
+        self.assertEqual(self.summary(), "meanwhile")
+
+    def test_taking_a_file_does_not_replace_other_loose_rows(self):
+        self.unpack("first")
+        found = aside(self.root)[0]
+        self.unpack("second")
+        with self.assertRaisesRegex(store.CorpusError, "no commit holds"):
+            store.take(self.root, found)
+        self.assertEqual(self.summary(), "second")
+
     def test_a_copied_checkout_opens(self):
         for with_git in (True, False):
             for unpacked in (False, True):
@@ -964,6 +1002,7 @@ class Stored(unittest.TestCase):
                 self.assertRaisesRegex(cc.CorpusError, "no commit holds"):
             cc.restore("HEAD~1", decision="test", root=self.root)
         self.assertEqual(self.summary(), "meanwhile")
+        self.assertEqual(self.repo.git("status", "--porcelain", "corpus"), "")
 
     def test_a_reader_that_names_the_file_through_a_link_opens_it_too(self):
         link = self.repo.tmp / "link"
@@ -1083,12 +1122,14 @@ class Stored(unittest.TestCase):
         def meanwhile(*args, **kwargs):
             execute(repo.work / "pla_watch.db", "UPDATE articles SET summary_english='late' WHERE id=7000")
             return real(*args, **kwargs)
+        before = (repo.work / store.MANIFEST).read_bytes()
         with contextlib.redirect_stdout(io.StringIO()), \
                 mock.patch.object(cc, "files_for", meanwhile), \
                 self.assertRaisesRegex(cc.CorpusError, "no commit holds"):
             cc.resolve(repo.work)
         self.assertEqual(execute(repo.work / "pla_watch.db", "SELECT summary_english FROM articles "
                                                              "WHERE id=7000"), [("late",)])
+        self.assertEqual((repo.work / store.MANIFEST).read_bytes(), before)
 
     def test_resolve_does_not_guess_which_side_is_mains(self):
         repo = self.stop("merge")
