@@ -2,7 +2,7 @@
 
 # Indo-Pacific Record — Claude-specific operating notes
 
-**Read [AGENTS.md](AGENTS.md) first.** It is the canonical entrypoint for
+**[AGENTS.md](AGENTS.md), imported above, comes first.** It is the canonical entrypoint for
 mission-based work admission, authority, evidence and source safeguards,
 engineering scope, stop conditions and definitions of completion. This file
 adds tool-specific implementation notes rather than duplicating those rules.
@@ -32,7 +32,7 @@ Never describe IPR as an OSINT tool or intelligence agency.
 
 ## Start and stop a coherent work phase
 
-1. Read `AGENTS.md`. For any desk task, also read the binding
+1. Follow `AGENTS.md` (imported above; read it if it did not load). For any desk task, also read the binding
    `docs/desks/README.md` and relevant live migration boundary in
    `docs/desks/MIGRATION.md`, then the actual source-specific decisions.
 2. Check the current repository, live evidence and PR state; the retired
