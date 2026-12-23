@@ -2,9 +2,12 @@
 
 Offline: synthetic GitHub API payloads only, no network and no gh call.
 """
+import contextlib
 import importlib.util
+import io
 import unittest
 from pathlib import Path
+from unittest import mock
 
 spec = importlib.util.spec_from_file_location(
     "merge_when_green", Path(__file__).resolve().parents[1] / "scripts/merge_when_green.py")
@@ -27,6 +30,32 @@ def run(name, status="completed", conclusion="success", id=1):
 
 GREEN = [run("offline-checks", id=10), run("retry-budget-offline", id=11),
          run("path-filtered", conclusion="skipped", id=12)]
+LISTED = "VSSpowerlifting/IndoPacificRecord"
+UNLISTED = "example/unlisted"
+
+
+def call_main(argv, runs=GREEN):
+    """Run main() against a fake API; return (exit code, output, API calls)."""
+    calls = []
+
+    def gh_json(*args):
+        calls.append(args)
+        if "PUT" in args:
+            return {"merged": True, "sha": "c" * 40}
+        if "check-runs" in args[-1]:
+            return [{"check_runs": runs}]
+        if args[-1].endswith("/status"):
+            return {"statuses": []}
+        return pr(title="Synthetic change")
+
+    out = io.StringIO()
+    with mock.patch.object(m, "gh_json", gh_json), contextlib.redirect_stdout(out):
+        code = m.main(argv)
+    return code, out.getvalue(), calls
+
+
+def merged(calls):
+    return any("PUT" in args for args in calls)
 
 
 class Verdict(unittest.TestCase):
@@ -74,8 +103,52 @@ class Verdict(unittest.TestCase):
                           m.verdict(pr(), GREEN, [{"state": state, "context": "deploy"}], SHA, REQ))
         self.assertEqual(m.verdict(pr(), GREEN, [{"state": "success", "context": "d"}], SHA, REQ), [])
 
+    def test_no_named_required_check_refuses(self):
+        for required in ([], [""], ["  "], ["", ""]):
+            with self.subTest(required=required):
+                self.assertIn("no_required_checks_configured",
+                              m.verdict(pr(), GREEN, [], SHA, required))
+
     def test_the_public_repo_requires_offline_checks_by_default(self):
         self.assertEqual(m.DEFAULT_REQUIRED["VSSpowerlifting/IndoPacificRecord"], REQ)
+
+
+class RequiredCheckConfiguration(unittest.TestCase):
+    def assert_refused(self, argv, reason, runs=GREEN):
+        code, out, calls = call_main(argv, runs)
+        self.assertEqual(code, 1, out)
+        self.assertTrue(out.startswith("REFUSED"), out)
+        self.assertIn(reason, out)
+        self.assertFalse(merged(calls))
+
+    def test_an_unlisted_repository_without_require_is_refused(self):
+        self.assert_refused(["--repo", UNLISTED, "7", SHA], "no_required_checks_configured")
+
+    def test_a_blank_require_does_not_bypass_the_refusal(self):
+        for repo in (UNLISTED, LISTED):
+            for blank in ("", "   "):
+                with self.subTest(repo=repo, blank=blank):
+                    self.assert_refused(["--repo", repo, "7", SHA, "--require", blank],
+                                        "no_required_checks_configured")
+
+    def test_require_still_works_for_an_unlisted_repository(self):
+        argv = ["--repo", UNLISTED, "7", SHA, "--require", "offline-checks"]
+        code, out, calls = call_main(argv)
+        self.assertEqual(code, 0, out)
+        self.assertTrue(merged(calls))
+
+    def test_a_named_check_must_still_exist_and_succeed(self):
+        argv = ["--repo", UNLISTED, "7", SHA, "--require", "offline-checks"]
+        self.assert_refused(argv, "required_missing:offline-checks", GREEN[1:])
+        failed = [run("offline-checks", conclusion="failure", id=10)] + GREEN[1:]
+        self.assert_refused(argv, "check_failed:offline-checks:failure", failed)
+        skipped = [run("offline-checks", conclusion="skipped", id=10)] + GREEN[1:]
+        self.assert_refused(argv, "required_not_success:offline-checks:skipped", skipped)
+
+    def test_a_listed_repository_needs_no_flag(self):
+        code, out, calls = call_main(["--repo", LISTED, "7", SHA])
+        self.assertEqual(code, 0, out)
+        self.assertTrue(merged(calls))
 
 
 if __name__ == "__main__":

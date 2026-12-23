@@ -17,7 +17,9 @@ pinned to that head (`sha`; GitHub answers 409 if the head moved):
   * none failed, was cancelled, timed out or needs action (the latest run of
     each name counts, so a successful re-run supersedes an older failure);
   * every required check exists and succeeded. A skipped required check is
-    not evidence: `offline-checks` skips on drafts.
+    not evidence: `offline-checks` skips on drafts;
+  * at least one required check is named. A repository that is not listed in
+    DEFAULT_REQUIRED needs --require NAME, and a blank NAME does not count.
 
 It refuses (exit 1) rather than waiting. It never polls. Re-run it once the
 checks have finished.
@@ -49,6 +51,8 @@ def verdict(pr, check_runs, statuses, head_sha, required):
             latest[name] = run
     if not latest:
         reasons.append("no_checks_on_head")
+    if not any(name.strip() for name in required):
+        reasons.append("no_required_checks_configured")
     for name, run in sorted(latest.items()):
         if run.get("status") != "completed":
             reasons.append("check_incomplete:" + name)
