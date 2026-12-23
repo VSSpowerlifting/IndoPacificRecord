@@ -77,6 +77,7 @@ from config import SITE_ORIGIN                                    # noqa: E402
 
 from jinja2 import Environment, FileSystemLoader                    # noqa: E402
 from core.viewmodel import PublicView                               # noqa: E402
+from core.archive_research import as_held_citation                   # noqa: E402
 from core.collection import status as collection_status              # noqa: E402
 from core.collection import unread_pages                             # noqa: E402
 from core.title_translation import english_title, receipts, processing_note  # noqa: E402
@@ -3384,7 +3385,7 @@ def source_text_withheld(record: dict) -> bool:
                 or record.get("source_slug") == "sg_mindef_releases")
 
 
-def record_citation(record: dict, title: str, snapshot: dict) -> dict:
+def record_citation(record: dict, title: str) -> dict:
     """Two separate claims, kept separate.
 
     "Source text" cites the item as its publisher issued it; "As held" cites
@@ -3426,13 +3427,10 @@ def record_citation(record: dict, title: str, snapshot: dict) -> dict:
                 date=_require(record.get("published_date"),
                               "source-stated publication date", subject),
                 url=_require(record.get("url"), "original URL", subject)),
-        "as_held":
-            "As held. {work}, Record {id}, archive snapshot of {date} "
-            "({records:,} records).".format(
-                work=title,
-                id=_require(record.get("id"), "record id", subject),
-                date=snapshot["date"],
-                records=snapshot["expected_records"]),
+        "as_held": as_held_citation(
+            title, _require(record.get("id"), "record id", subject),
+            record.get("scraped_at"),
+            record.get("analyzed_at") if record.get("state") == "analyzed" else None),
         "note": ("Historical processing status only. This record's title, source text, "
                  "translation, summary and reasoning are not published."
                  if withheld_mindef_title else
@@ -4540,7 +4538,7 @@ def build(out_dir: Path, title: str, db_path: Path,
                 page="gallery.html",
                 specimen_records=specimens,
                 specimen_cite=record_citation(
-                    specimens[0], title, snapshot)["source_text"]
+                    specimens[0], title)["source_text"]
                     if specimens else "",
                 states=data["state_counts"],
                 desk_statuses=[(code, DESK_STATUS_LABELS[code])
@@ -4860,7 +4858,7 @@ def build(out_dir: Path, title: str, db_path: Path,
             record_tmpl.render(page="archive.html", record=rec,
                                state_definition=definitions[rec["state"]],
                                record_desk=desk_by_source.get(rec["source_slug"]),
-                               cite=record_citation(rec, title, snapshot),
+                               cite=record_citation(rec, title),
                                **ctx),
             encoding="utf-8")
         written.append("record/%d.html" % rec["id"])

@@ -4916,9 +4916,9 @@ class TestAuthoredProseStaysGuarded(PreviewCase):
         # line wrap inside the paragraph cannot break the guard.
         flat = re.sub(r"\s+", " ", authored)
         self.assertIn("The record number and this record path are locators "
-                      "inside the %s snapshot, not a DOI, accession number, "
-                      "permanent identifier, public permalink, or published "
-                      "route." % self.corpus_edge, flat)
+                      "inside IPR's records archive, not a DOI, accession "
+                      "number, permanent identifier, public permalink, or "
+                      "published route.", flat.replace("&#39;", "'"))
 
     def test_shard_and_index_headings_and_captions_stay_guarded(self):
         week = self.corpus["weeks"][0]
@@ -4944,7 +4944,7 @@ class TestAuthoredProseStaysGuarded(PreviewCase):
         # here is that chrome still carries authored prose at all.
         for fragment in ("Skip to content", "Methodology", "Coverage",
                          "independent research project", "Benjamin Yang",
-                         "Records last collected", "Coverage is selective."):
+                         "Independent publication", "Coverage is selective."):
             with self.subTest(fragment=fragment):
                 self.assertIn(fragment, authored)
 
@@ -5918,7 +5918,7 @@ class TestSnapshotScopedCitations(PreviewCase):
         """Not a sample: every stored record, every required field."""
         wrong = []
         for rec in self.corpus:
-            cite = gp.record_citation(rec, "Test Title", self.snapshot)
+            cite = gp.record_citation(rec, "Test Title")
             for value in (rec["institution"], rec["source_name"],
                           rec["published_date"], rec["url"]):
                 if str(value) not in cite["source_text"]:
@@ -5953,7 +5953,7 @@ class TestSnapshotScopedCitations(PreviewCase):
         for rec in self.corpus:
             original = rec["title_original"]
             english = (rec.get("title_english") or "").strip()
-            cite = gp.record_citation(rec, "Test Title", gp.DECLARED_SNAPSHOT)
+            cite = gp.record_citation(rec, "Test Title")
             with self.subTest(record=rec["id"]):
                 if rec["source_slug"] == MINDEF_SOURCE_SLUG:
                     self.assertIn("Original title withheld under the source-use decision.",
@@ -6017,14 +6017,24 @@ class TestSnapshotScopedCitations(PreviewCase):
                 self.assertIn("Historical processing status only.", html)
                 self.assertNotIn("machine-generated and have not been reviewed", html)
 
-    def test_all_record_pages_carry_the_snapshot_date_and_count(self):
-        expected = ("snapshot of %s (%s records)"
-                    % (self.snapshot["date"],
-                       "{:,}".format(self.snapshot["expected_records"])))
-        missing = [p.name for p in sorted((self.out / "record").glob("*.html"))
-                   if p.stem.isdigit()
-                   and expected not in p.read_text(encoding="utf-8")]
-        self.assertEqual(missing, [])
+    def test_all_record_pages_cite_their_own_dates_and_no_sitewide_figure(self):
+        """A sitewide date or count would rewrite every Record in every Daily
+        (DECISION_LOG 2026-12-23)."""
+        sitewide = ("{:,} records".format(self.snapshot["expected_records"]),
+                    "publication-freshness", "archive snapshot of")
+        wrong = []
+        for page in sorted((self.out / "record").glob("*.html")):
+            if not page.stem.isdigit():
+                continue
+            html = page.read_text(encoding="utf-8")
+            rec = self.by_id[int(page.stem)]
+            held = "As held. Test Title, Record %d, collected %s" % (
+                rec["id"], rec["scraped_at"][:10])
+            if rec["state"] == "analyzed":
+                held += ", analyzed %s" % rec["analyzed_at"][:10]
+            if held + "." not in html or any(s in html for s in sitewide):
+                wrong.append(page.name)
+        self.assertEqual(wrong[:10], [])
         self.assertEqual(len([p for p in (self.out / "record").glob("*.html")
                               if p.stem.isdigit()]), self.corpus_size)
 
@@ -6157,8 +6167,7 @@ class TestSnapshotScopedCitations(PreviewCase):
             rec = (self.by_id[self.first_in_state(state)]
                    if self.state_has_records_or_exact_zero(state)
                    else _fake_record(state=state))
-            cite = gp.record_citation(rec, "Test Title",
-                                      gp.DECLARED_SNAPSHOT)
+            cite = gp.record_citation(rec, "Test Title")
             texts += [cite["source_text"], cite["as_held"], cite["note"]]
         for text in texts:
             for pattern, what in FORBIDDEN_IN_CITATIONS:
@@ -6185,7 +6194,7 @@ class TestSnapshotScopedCitations(PreviewCase):
             record = _fake_record(state="analyzed", **{field: None})
             with self.subTest(field=field):
                 with self.assertRaises(gp.CitationDataMissing) as caught:
-                    gp.record_citation(record, "Work", gp.DECLARED_SNAPSHOT)
+                    gp.record_citation(record, "Work")
                 self.assertIn(label, str(caught.exception))
 
     def test_a_missing_edition_value_fails_the_build(self):
