@@ -243,6 +243,7 @@ jobs:
           assert len(os.environ['VIETNAM_LINK_REVIEW_KEY'].encode())>=32
           PY
           test -z "$(git status --porcelain --untracked-files=all)"
+          python3 scripts/corpus_commit.py unchanged
           sha256sum pla_watch.db > "$RUNNER_TEMP/vn-db.sha"
       - run: pip install -r requirements.txt
       - name: Accept only the exact permitted private metadata projection

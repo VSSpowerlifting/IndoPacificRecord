@@ -18,6 +18,9 @@ June 2027. From then on no Daily could have been saved.
   attempts and originals that it would remove. An intended loss is named in the
   commit; restoring an earlier database needs a founder decision for whatever it
   drops.
+- Every merge accounts for each row both sides changed, in every table. Where
+  both changed one value, main's stays: a person must accept that, and a Daily
+  reports it. Before, such a change could disappear without a word.
 - The publisher may read back files up to 100 MB. It stopped at 25 MB, which the
   archive index would have reached in summer 2027.
 

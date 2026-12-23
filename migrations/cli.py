@@ -26,6 +26,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from config import DB_PATH                                       # noqa: E402
+from core.corpus_store import ensure                             # noqa: E402
 from migrations.runner import (                                  # noqa: E402
     apply_all, applied_versions, connect, discover, verify,
 )
@@ -85,6 +86,7 @@ def main() -> int:
                     help="with --apply, report without writing")
     args = ap.parse_args()
 
+    ensure(args.db)
     if not Path(args.db).exists():
         print("database not found: %s" % args.db, file=sys.stderr)
         return 2

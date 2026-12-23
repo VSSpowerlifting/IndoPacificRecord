@@ -89,6 +89,7 @@ jobs:
           test "$GITHUB_REF" = refs/heads/main
           test "$KOREA_APPROVED" = true
           test -z "$(git status --porcelain --untracked-files=all)"
+          python3 scripts/corpus_commit.py unchanged
           git rev-parse HEAD > "$RUNNER_TEMP/korea-original-base"
           sha256sum pla_watch.db > "$RUNNER_TEMP/korea-original-db-before"
       - name: Install existing site and original-source dependencies

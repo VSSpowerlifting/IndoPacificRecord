@@ -224,6 +224,7 @@ jobs:
           git add -- research/korea_english_draft_handoff_receipts.json
           staged="$(git diff --cached --name-only)"
           test -z "$staged" || test "$staged" = "research/korea_english_draft_handoff_receipts.json"
+          python scripts/corpus_commit.py unchanged
           if [ -n "$staged" ]; then
             # The owner email is already sent. If unrelated commits land on
             # main during the run, replay ONLY this receipt commit on top
@@ -277,7 +278,8 @@ jobs:
               exit 1
             }
           fi
-          python scripts/corpus_commit.py unchanged
+          # The replay may have moved to a newer main; its database comes with it.
+          python scripts/corpus_commit.py open
           git diff --exit-code -- corpus/ output/ research/korea_english_publications.json
           test ! -e pla_watch.db-wal
           test ! -e pla_watch.db-shm

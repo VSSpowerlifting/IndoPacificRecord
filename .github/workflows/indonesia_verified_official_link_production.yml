@@ -70,6 +70,7 @@ jobs:
           set -euo pipefail
           git rev-parse HEAD > "$RUNNER_TEMP/id-prod-main-before"
           test -z "$(git status --porcelain --untracked-files=all)"
+          python3 scripts/corpus_commit.py unchanged
           test ! -e pla_watch.db-wal
           test ! -e pla_watch.db-shm
       - name: Install existing source and site dependencies

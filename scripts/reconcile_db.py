@@ -25,14 +25,13 @@ Merge rules
   3. Local analysis is applied to shared rows still pending in origin. Rows
      already analyzed in origin are never overwritten.
 
-Nothing is written to the working tree. To inspect a merge by hand, export the
-three databases with `corpus_commit.py export`, then:
+  4. `account()` then compares every table, listed here or not, with what the
+     local side changed. It carries what is missing where origin left the row
+     alone, reports rows both sides changed, and stops on anything else.
 
-    .venv/bin/python scripts/reconcile_db.py \
-        --base B.db --origin O.db --local L.db --out M.db
+Nothing is written to the working tree.
 """
 
-import argparse
 import contextlib
 import logging
 import os
@@ -42,8 +41,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-# Run as "python scripts/reconcile_db.py", Python puts scripts/, not the
-# repository root, on sys.path.
+# When a script beside this one runs, Python puts scripts/, not the repository
+# root, on sys.path.
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
@@ -353,7 +352,7 @@ def merge_edits(con):
     Until 23 December 2026 a correction to an article main had already decided
     was dropped with every gate green, and git then discarded the whole commit
     as already applied. Where the published side changed the same group too, it
-    keeps its own, as before, and the article is reported.
+    keeps its own, as before, and account() reports the article.
     Returns (groups carried, urls whose local edit the published side overrode).
     """
     shared = (set(_attached_columns(con, "loc", "articles"))
@@ -458,17 +457,19 @@ def merge_keyed_tables(con):
             base_cols = []
 
         def rows(schema, names):
-            ids = {}
+            urls = {}
             if "article_id" in names and schema != "main":
-                ids = {i: published.get(url) for i, url in con.execute(
-                    f"SELECT id, url FROM {schema}.articles")}
+                urls = dict(con.execute(f"SELECT id, url FROM {schema}.articles"))
             found = {}
             for r in con.execute(f"SELECT {','.join(names)} FROM {schema}.{table}"):
                 row = dict(zip(names, r))
                 if row.get("source_family") in OWN_RULE_FAMILIES and "article_id" not in row:
                     continue
                 if schema != "main" and row.get("article_id") is not None:
-                    row["article_id"] = ids.get(row["article_id"])
+                    url = urls.get(row["article_id"])
+                    row["article_id"] = published.get(url)
+                    if row["article_id"] is None and url and is_retired(con, url):
+                        continue    # its article is retired on the published side
                     if row["article_id"] is None:
                         raise ValueError(f"{table}_article_unresolved")
                 found[tuple(row[k] for k in keys)] = row
@@ -499,6 +500,168 @@ def merge_keyed_tables(con):
                             f"WHERE {where}", [after[c] for c in cols] + list(key))
             merged[table] = merged.get(table, 0) + 1
     return merged
+
+
+#: What identifies a row when its number is only a local counter.
+NATURAL_KEYS = {"articles": ("url",), "sources": ("slug",), "categories": ("slug",),
+                "source_run_results": ("scrape_run_id", "source_slug")}
+#: Columns that move only with their group.
+GROUPED = {c for g in (*EDIT_GROUPS, PROCESSING_COLS, TITLE_ATTEMPT_COLS, TITLE_RECEIPT_COLS)
+           for c in g}
+#: Checked as a set for each article, below.
+ARTICLE_CATEGORIES = "article_categories"
+
+
+def account(con, run_map, pins):
+    """Prove that everything the local side changed is in the output.
+
+    Runs last and trusts none of the rules above: it reads what differs between
+    the base and the local side in every table there is, so a table or a rule
+    added later is covered without being listed. Returns
+    (what both sides changed, where the published version stays;
+    local edits to articles the published side retired).
+    """
+    both, retired, lost = [], [], []
+    out_ids = dict(con.execute("SELECT url, id FROM main.articles"))
+    out_sources = dict(con.execute("SELECT slug, id FROM main.sources"))
+    urls = {s: dict(con.execute(f"SELECT id, url FROM {s}.articles")) for s in ("bse", "loc")}
+    slugs = {s: dict(con.execute(f"SELECT id, slug FROM {s}.sources")) for s in ("bse", "loc")}
+
+    def tables(schema):
+        return {r[0] for r in con.execute(f"SELECT name FROM {schema}.sqlite_master WHERE "
+                                          "type='table' AND name NOT LIKE 'sqlite_%'")}
+
+    def translated(table, row, schema):
+        """A row as the output would number it, or None when its article is retired."""
+        row = dict(row)
+        if table == "articles":
+            row["source_id"] = out_sources.get(slugs[schema].get(row["source_id"]))
+        elif "article_id" in row:
+            url = urls[schema].get(row["article_id"])
+            if url not in out_ids and url and is_retired(con, url):
+                return None
+            row["article_id"] = out_ids.get(url)
+        if row.get("scrape_run_id") in run_map:
+            row["scrape_run_id"] = run_map[row["scrape_run_id"]]
+        if table == "scrape_runs":
+            row["id"] = run_map.get(row["id"], row["id"])
+        return row
+
+    for table in sorted(tables("loc") | (tables("bse") & tables("main"))):
+        if table in (ARTICLE_CATEGORIES, "retired_article_urls"):
+            continue
+        if table not in tables("main") or table not in tables("loc"):
+            lost.append(f"table {table}")
+            continue
+        if table == "schema_migrations":
+            lost += [f"migration {v}" for v, in con.execute(
+                "SELECT version FROM loc.schema_migrations EXCEPT "
+                "SELECT version FROM main.schema_migrations")]
+            continue
+        info = con.execute(f"PRAGMA main.table_info({table})").fetchall()
+        local_cols = _attached_columns(con, "loc", table)
+        unknown = set(local_cols) - {c[1] for c in info}
+        if unknown:
+            lost += [f"column {table}.{c}" for c in sorted(unknown)]
+            continue
+        cols = [c[1] for c in info if c[1] in local_cols]
+        numbered = NATURAL_KEYS.get(table)
+        key = numbered or tuple(c[1] for c in info if c[5]) or tuple(cols)
+        # Two sides give the same number to different rows of such a table.
+        counter = not numbered and len(key) == 1 and [
+            c[2].upper() for c in info if c[1] == key[0]] == ["INTEGER"] and key != ("article_id",)
+        compared = [c for c in cols if not (numbered and c == "id")]
+        names, base_cols = ",".join(cols), _attached_columns(con, "bse", table)
+
+        def differing(ours, theirs):
+            if not base_cols:
+                query = f"SELECT {names} FROM loc.{table}" if ours == "loc" else None
+            else:
+                known = ",".join(c if c in base_cols else f"NULL AS {c}" for c in cols)
+                pick = {"loc": names, "bse": known}
+                query = (f"SELECT {pick[ours]} FROM {ours}.{table} EXCEPT "
+                         f"SELECT {pick[theirs]} FROM {theirs}.{table}")
+            found = {}
+            for values in con.execute(query).fetchall() if query else ():
+                original = dict(zip(cols, values))
+                row = translated(table, original, ours)
+                if row is not None:
+                    found[tuple(row[k] for k in key)] = (row, original)
+            return found
+
+        after, before = differing("loc", "bse"), differing("bse", "loc")
+        where = " AND ".join(f"{k} IS ?" for k in key)
+        for ident in list(before) + [k for k in after if k not in before]:
+            mine, old = (side.get(ident, (None, None))[0] for side in (after, before))
+            label = f"{table} {'/'.join(map(str, ident))}"
+            if table == "daily_record_originals" and mine and (
+                    mine["source_identity"] not in pins.get(mine["source_family"], {})):
+                continue    # its pin was withdrawn; prune() removes it everywhere
+            stored = con.execute(f"SELECT {names} FROM main.{table} WHERE {where}", ident).fetchone()
+            now = dict(zip(cols, stored)) if stored else None
+            if table == "articles" and now is None and is_retired(con, ident[0]):
+                if old:
+                    retired.append(ident[0])
+                continue
+            if mine is None:
+                if now is None:
+                    continue
+                if table == "articles" or any(now[c] != old[c] for c in compared):
+                    lost.append(label + " (deleted here)")
+                else:
+                    con.execute(f"DELETE FROM main.{table} WHERE {where}", ident)
+                continue
+            missing = [c for c in compared if (old is None or mine[c] != old[c])
+                       and (now is None or now[c] != mine[c])]
+            if not missing:
+                continue
+            if table == "articles" and now:
+                # Collected by both sides: when and in which run is not a decision.
+                missing = [c for c in missing if old or c not in ("scraped_at", "scrape_run_id")]
+                for group, count in ((PROCESSING_COLS, "processing_attempts"),
+                                     (TITLE_ATTEMPT_COLS, "title_translation_attempts")):
+                    # Both tried it: the higher count stands, unless it is done.
+                    if now.get("analyzed_at") or (now.get(count) or 0) >= (mine.get(count) or 0):
+                        missing = [c for c in missing if c not in group]
+                alone = [c for c in missing if old and now[c] == old[c] and c not in GROUPED]
+                if alone:
+                    con.execute(f"UPDATE main.articles SET {','.join(c + '=?' for c in alone)} "
+                                "WHERE id=?", [mine[c] for c in alone] + [now["id"]])
+                    missing = [c for c in missing if c not in alone]
+                if missing:
+                    both.append(f"article {now['id']}: {', '.join(missing)}")
+            elif now and old and all(now[c] == old[c] for c in missing):
+                con.execute(f"UPDATE main.{table} SET {','.join(c + '=?' for c in missing)} "
+                            f"WHERE {where}", [mine[c] for c in missing] + list(ident))
+            elif now and (old or not counter):
+                both.append(f"{label}: {', '.join(missing)}")
+            elif now or old or table == "articles":
+                lost.append(label)
+            else:
+                original = after[ident][1]
+                free = numbered and con.execute(f"SELECT 1 FROM main.{table} WHERE id=?",
+                                                (original["id"],)).fetchone() is None
+                fields = [c for c in cols if c in compared or free]
+                con.execute(f"INSERT INTO main.{table} ({','.join(fields)}) VALUES "
+                            f"({','.join('?' * len(fields))})", [mine[c] for c in fields])
+
+    def categories(schema):
+        found = {}
+        for url, slug in con.execute(
+                f"SELECT a.url, k.slug FROM {schema}.article_categories c "
+                f"JOIN {schema}.articles a ON a.id=c.article_id "
+                f"JOIN {schema}.categories k ON k.id=c.category_id"):
+            found.setdefault(url, set()).add(slug)
+        return found
+    base, local, output = (categories(s) for s in ("bse", "loc", "main"))
+    for url in sorted(base.keys() | local.keys()):
+        mine = local.get(url)
+        if mine != base.get(url) and mine != output.get(url) and url in out_ids:
+            both.append(f"article {out_ids[url]}: categories")
+    if lost:
+        raise ValueError("the merge would lose %d change(s) made here: %s" % (
+            len(lost), ", ".join(lost[:20])))
+    return both, sorted(set(retired))
 
 
 def normalize_schema(out_path):
@@ -760,10 +923,6 @@ def reconcile(base_path, origin_path, local_path, out_path):
         )
     report["analysis_backfilled"] = len(pending_shared)
     report["edits_carried"], report["edits_overridden"] = merge_edits(con)
-    if report["edits_overridden"]:
-        logger.warning("reconcile-db: main also changed %d article(s) edited here; main's "
-                       "version is kept: %s", len(report["edits_overridden"]),
-                       ", ".join(report["edits_overridden"][:5]))
     from storage.title_translation import reconcile_titles
     reconcile_titles(con)
     report["attempts_carried"] = merge_attempts(con)
@@ -964,6 +1123,7 @@ def reconcile(base_path, origin_path, local_path, out_path):
                 if daily_record_originals.store(con, component, pins) == "held":
                     raise ValueError("daily_original_component_reconciliation_held")
 
+    report["both_changed"], report["retired_edits"] = account(con, run_map, pins)
     report["source_results_merged"] = srr_merged
     report["source_results_origin_won"] = srr_conflicts
 
@@ -1360,40 +1520,3 @@ def gates(con, origin_path, local_path, out_path):
         )
 
     return problems
-
-
-def main():
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--base", required=True)
-    ap.add_argument("--origin", required=True)
-    ap.add_argument("--local", required=True)
-    ap.add_argument("--out", required=True)
-    args = ap.parse_args()
-    base, origin, local = args.base, args.origin, args.local
-
-    con, report = reconcile(base, origin, local, args.out)
-
-    logger.info("--- reconcile report ---")
-    for k, v in report.items():
-        logger.info("%-26s %s", k, v)
-    totals = con.execute(
-        "SELECT COUNT(*), SUM(analyzed_at IS NOT NULL), MAX(id) FROM articles"
-    ).fetchone()
-    logger.info("%-26s %s rows, %s analyzed, max id %s", "merged", *totals)
-
-    problems = gates(con, origin, local, args.out)
-    con.close()
-
-    logger.info("--- gates ---")
-    if problems:
-        for p in problems:
-            logger.error("FAIL: %s", p)
-        raise SystemExit(1)
-    logger.info("PASS: fk, integrity, duplicate urls, id drift, url loss (both sides)")
-    logger.info("merged database written to %s — not landed", args.out)
-
-
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
-    main()

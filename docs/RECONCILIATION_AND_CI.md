@@ -15,7 +15,7 @@ stores only the slices that changed, and no tracked file grows with the corpus.
 | Command | Use |
 |---|---|
 | `open` | Make `pla_watch.db` from this checkout. Python tools do this themselves; run it before using the file from a shell. |
-| `pack` | Put changed rows into `corpus/`, then `git add -A corpus` and commit. Refuses to remove or reset anything (see below). |
+| `pack` | Put changed rows into `corpus/`, then `git add -A corpus` and commit. Refuses the losses listed below. |
 | `unchanged` | Fail if the file holds anything `corpus/` does not. |
 | `diff A B` | Rows added, changed and removed between two commits. |
 | `export REF FILE` | The database of any commit, including those before 24 December 2026. |
@@ -23,6 +23,11 @@ stores only the slices that changed, and no tracked file grows with the corpus.
 A checkout, pull or branch switch that brings another corpus is noticed the next
 time the file is read. If the file holds rows that were never packed, reading
 stops with an error; nothing is overwritten.
+
+Commits from before 24 December 2026 track `pla_watch.db` itself, and Git
+replaces an ignored file without asking when it visits one. The rows are kept in
+Git's own folder and come back the next time the file is read on the commit they
+belong to. Removing a worktree does delete unpacked rows: pack and commit first.
 
 Never point `git diff`, `git status` or `git add` at `pla_watch.db`: Git ignores
 it, so they always report no change. Use `unchanged`.
@@ -37,6 +42,14 @@ larger size before raising it.
 continue. This also works for a branch cut before 24 December 2026, whose
 conflict is on `pla_watch.db`.
 
+`resolve` compares every table and stops, naming the rows, if anything your side
+changed would be missing. If both sides changed the same value it stops too: put
+main's value on your side where main is right, or use `--keep-main` to take
+main's for all of them. A Daily cannot ask, so it keeps main's value, lands
+everything else and names each one in a warning on the run. A branch with several
+database commits should be merged, not rebased: a rebase replays each commit, and
+article numbers given out in the first can clash in the next.
+
 ## Going back to an earlier database
 
 1. Find the commit: `git log --format='%h %ci %s' -- corpus`, and compare with
@@ -44,12 +57,20 @@ conflict is on `pla_watch.db`.
 2. On a new branch from main, run `python scripts/corpus_commit.py restore <commit>`.
    It returns every existing row to that commit's version, and keeps the rows,
    attempts and retirements recorded since. It lists anything that would still be
-   lost and stops there, unless `--decision` names the founder's decision.
-   `--exact` drops the later rows too.
+   lost and stops there, unless `--decision` names the founder's decision. It
+   also names every article whose values go back.
+   `--exact` drops the later rows too. An exact copy from late October 2026 fails
+   `verify`, because the text of 56 MINDEF rows did not match their hashes then.
 3. Commit `corpus/` with the message line it prints, and open a normal pull
    request. Pause the Daily first if one is due before it merges: a run that
    started before a restore refuses to merge, and its database goes to a salvage
    branch.
+
+**Undoing the change of 24 December itself.** While nothing writes to main, run
+`corpus_commit.py export origin/main /tmp/pla_watch.db`, revert the merge commit,
+copy that file over `pla_watch.db` and commit it with the revert. A Daily that
+was running at either moment ends on neither form, so check first that none is
+running or queued.
 
 If GitHub's copy itself is gone, the private repository holds a daily copy; its
 README has the steps.
@@ -177,11 +198,9 @@ and deliberately tampered outputs that each gate must reject.
 ## Failed merges
 
 When reconciliation fails — a malformed input, unprovable lineage, failed
-accounting, or any gate — the driver exits non-zero and git's conflict is left
-exactly as it was. The merge target is never replaced or partially modified, and
-the temporary `.reconciled` database and its `-wal`/`-shm` sidecars are removed
-so a failed unattended merge leaves no litter. Base, origin, local and the merge
-target itself are never deleted, and cleanup cannot mask the original error.
+accounting, or any gate — `corpus_commit.py` exits non-zero and leaves `corpus/`,
+`pla_watch.db` and Git's conflict exactly as they were. The merge happens in a
+temporary folder. A Daily's own database goes to a salvage branch.
 
 ## CI ordering
 
@@ -191,7 +210,7 @@ Before any collection, after dependency install:
 2. `python scripts/verify_db_current.py`
 3. `python -m unittest discover -s tests -t .`
 4. `python -m unittest tests.test_reconcile` (re-run alone for a clearer failure)
-5. assert the suite left the tracked `pla_watch.db` clean
+5. assert the suite left `pla_watch.db` unchanged
 
 All carry implicit `success()`, so a failure at any of them stops the pipeline,
 the commits and the deploy — before a single network request or paid model call.
@@ -224,8 +243,12 @@ verification.
 `scripts/corpus_commit.py` protects the published database at the last step:
 
 - `save` keeps the run's database and its starting commit when the pipeline ends.
-- `pack` and `check` refuse a database that would remove or reset anything main
-  holds. Pull request CI runs `check` too. An intended retirement or correction is
+- `pack` and `check` refuse a database that lacks a table, column, row, trigger or
+  index main has; that empties or reverses a decision, attempt, summary,
+  translation or an article's categories; or that changes an article's number,
+  source or original text. `check` also refuses a database main has already replaced. Other
+  corrections pass, and the row counts are printed. Pull request CI runs `check`
+  too. An intended retirement or correction is
   named: `pack --allow KIND:KEY`, and a line `Corpus-Accept: KIND:KEY` in the last
   commit message of the pull request.
 - `persist`, after the commit step, runs only when that run did not reach main.

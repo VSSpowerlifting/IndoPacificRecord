@@ -262,9 +262,9 @@ class OvertakenDaily(unittest.TestCase):
         run(self.origin, "UPDATE articles SET summary_english='theirs' WHERE id=7000")
         run(self.local, "UPDATE articles SET summary_english='mine', title_english='Kept' "
                         "WHERE id=7000")
-        with self.assertLogs("reconcile_db", "WARNING"):
-            report = self.merge()
+        report = self.merge()
         self.assertEqual(report["edits_overridden"], ["http://www.81.cn/x/both.html"])
+        self.assertEqual(report["both_changed"], ["article 7000: summary_english"])
         # The headline was edited on one side only, so it is not part of the conflict.
         self.assertEqual(run(self.out, "SELECT summary_english, title_english FROM articles "
                                        "WHERE id=7000"), [("theirs", "Kept")])
@@ -277,6 +277,72 @@ class OvertakenDaily(unittest.TestCase):
         problems = rdb.gates(con, *map(str, (self.origin, self.local, self.out)))
         con.close()
         self.assertTrue(any("lost in the merge" in p for p in problems), problems)
+
+    def test_a_table_no_rule_names_is_carried(self):
+        """The next migration's table, and the small ones nobody listed."""
+        run(self.base, "CREATE TABLE added_next_year (name TEXT PRIMARY KEY, value TEXT)")
+        for name in ("changed", "removed", "theirs"):
+            insert(self.base, "added_next_year", name=name, value="old")
+        self.fork()
+        run(self.origin, "UPDATE added_next_year SET value='main' WHERE name='theirs'")
+        run(self.local, "UPDATE added_next_year SET value='new' WHERE name='changed'")
+        run(self.local, "DELETE FROM added_next_year WHERE name='removed'")
+        insert(self.local, "added_next_year", name="added", value="new")
+        insert(self.local, "categories", slug="new-topic", display_name="New topic")
+        run(self.local, "UPDATE sources SET notes='moved' WHERE slug='pla_daily'")
+        self.assertEqual(self.merge()["both_changed"], [])
+        self.assertEqual(run(self.out, "SELECT name, value FROM added_next_year ORDER BY name"),
+                         [("added", "new"), ("changed", "new"), ("theirs", "main")])
+        self.assertEqual(run(self.out, "SELECT COUNT(*) FROM categories WHERE slug='new-topic'"), [(1,)])
+        self.assertEqual(run(self.out, "SELECT notes FROM sources WHERE slug='pla_daily'"), [("moved",)])
+
+    def test_a_row_both_sides_changed_in_such_a_table_is_named(self):
+        run(self.base, "CREATE TABLE added_next_year (name TEXT PRIMARY KEY, value TEXT)")
+        insert(self.base, "added_next_year", name="n", value="old")
+        self.fork()
+        run(self.origin, "UPDATE added_next_year SET value='main'")
+        run(self.local, "UPDATE added_next_year SET value='mine'")
+        self.assertEqual(self.merge()["both_changed"], ["added_next_year n: value"])
+        self.assertEqual(run(self.out, "SELECT value FROM added_next_year"), [("main",)])
+
+    def test_one_number_given_to_two_different_rows_stops_the_merge(self):
+        run(self.base, "CREATE TABLE counted (id INTEGER PRIMARY KEY, value TEXT)")
+        self.fork()
+        insert(self.origin, "counted", id=1, value="main")
+        insert(self.local, "counted", id=1, value="mine")
+        with self.assertRaisesRegex(ValueError, "would lose 1 change.*counted 1"):
+            self.merge()
+
+    def test_an_article_deleted_without_a_retirement_stops_the_merge(self):
+        self.decided("kept")
+        run(self.local, "DELETE FROM article_categories WHERE article_id=7000")
+        run(self.local, "DELETE FROM articles WHERE id=7000")
+        with self.assertRaisesRegex(ValueError, "would lose 1 change.*deleted here"):
+            self.merge()
+
+    def test_attempts_on_both_sides_are_not_a_conflict_for_a_person(self):
+        self.decided("tried")
+        run(self.base, "UPDATE articles SET analyzed_at=NULL WHERE id=7000")
+        self.fork()
+        run(self.origin, "UPDATE articles SET processing_attempts=2, processing_state='retriable' WHERE id=7000")
+        run(self.local, "UPDATE articles SET processing_attempts=1, processing_state='pending' WHERE id=7000")
+        self.assertEqual(self.merge()["both_changed"], [])
+
+    def test_an_article_retired_on_main_takes_its_child_rows_along(self):
+        from core.retired_article_urls import url_sha256
+        self.decided("gone")
+        run(self.base, "CREATE TABLE child (article_id INTEGER PRIMARY KEY, note TEXT)")
+        self.fork()
+        url = run(self.base, "SELECT url FROM articles WHERE id=7000")[0][0]
+        run(self.origin, "DELETE FROM article_categories WHERE article_id=7000")
+        run(self.origin, "DELETE FROM articles WHERE id=7000")
+        insert(self.origin, "retired_article_urls", url_sha256=url_sha256(url),
+               original_article_id=7000, source_slug="pla_daily", retired_at="x", selection_sha256=SHA)
+        insert(self.local, "child", article_id=7000, note="late")
+        run(self.local, "UPDATE articles SET summary_english='corrected' WHERE id=7000")
+        report = self.merge()
+        self.assertEqual(report["retired_edits"], [url])
+        self.assertEqual(run(self.out, "SELECT COUNT(*) FROM child"), [(0,)])
 
     def test_the_first_failure_time_is_kept(self):
         self.decided("failed")

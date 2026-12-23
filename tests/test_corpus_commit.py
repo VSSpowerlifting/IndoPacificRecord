@@ -23,6 +23,7 @@ from core import corpus_store as store
 from processing.metadata import compute_content_hash
 from scripts import corpus_commit as cc
 from tests.test_reconcile import add_article, add_run, build_legacy_db, migrate
+from tests.test_reconcile_daily_rows import insert, machine, mindef
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 _SEED = {}
@@ -197,6 +198,21 @@ class Persist(unittest.TestCase):
         self.assertIn("day", self.repo.published("origin/salvage/9-1"))
 
 
+    def test_a_fetch_that_fails_once_is_tried_again(self):
+        self.repo.collect("day")
+        self.save()
+        real, calls = cc._tip, []
+
+        def once(*args):
+            calls.append(args)
+            if len(calls) == 1:
+                raise subprocess.CalledProcessError(128, "git fetch")
+            return real(*args)
+        with mock.patch.object(cc, "_tip", once), mock.patch.object(cc.time, "sleep"):
+            self.assertEqual(self.persist(), 0)
+        self.assertIn("day", self.repo.published())
+
+
 class Land(unittest.TestCase):
     """The Daily's ordinary commit, on whatever main has become."""
 
@@ -225,6 +241,32 @@ class Land(unittest.TestCase):
         self.assertEqual(execute(self.db, "SELECT summary_english FROM articles WHERE id=7000"),
                          [("later",)])
         self.assertFalse(state.exists())
+
+    def test_a_run_that_changed_no_row_ends_clean(self):
+        cc.save(self.saved, self.repo.work)
+        self.assertEqual(self.land(), 0)
+        self.assertFalse(store.changed(self.repo.work))
+        self.assertEqual(self.repo.git("status", "--porcelain"), "")
+
+    def test_a_correction_main_overrode_is_named_and_the_rest_lands(self):
+        execute(self.db, "UPDATE articles SET summary_english='mine' WHERE id=7000")
+        self.repo.collect("day")
+        cc.save(self.saved, self.repo.work)
+        self.repo.overtake("UPDATE articles SET summary_english='main' WHERE id=7000")
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            self.assertEqual(self.land(), 0)
+        self.assertIn("::warning title=Main's version kept::1: article 7000", said.getvalue())
+        self.assertEqual(len(execute(self.db, "SELECT 1 FROM articles WHERE id=7001")), 1)
+
+    def test_a_run_from_before_a_migration_still_lands(self):
+        self.repo.collect("day")
+        insert(self.db, "source_run_results", scrape_run_id=61, source_slug="pla_daily", status="ok")
+        cc.save(self.saved, self.repo.work)
+        self.repo.overtake("ALTER TABLE source_run_results ADD COLUMN later INTEGER")
+        self.assertEqual(self.land(), 0)
+        self.assertEqual(execute(self.db, "SELECT source_slug, later FROM source_run_results"),
+                         [("pla_daily", None)])
 
     def test_a_run_already_on_main_is_reported(self):
         self.repo.collect("day")
@@ -341,22 +383,86 @@ class Stored(unittest.TestCase):
                          run.stdout + run.stderr)
         return run.returncode
 
-    def test_a_pack_killed_midway_is_refused_then_redone(self):
+    def test_a_killed_pack_leaves_a_whole_corpus_and_every_row(self):
+        """At each of the two moments the folder is moved, in a real process."""
         self.repo.collect("day")
-        real, calls = store.write, []
-
-        def killed(path, content, beside=None):
-            calls.append(path)
-            if len(calls) == 2 or str(path).endswith("manifest.json"):
-                raise KeyboardInterrupt
-            real(path, content, beside)
-        with mock.patch.object(store, "write", killed), self.assertRaises(KeyboardInterrupt):
-            cc.pack(self.root, "test")
-        with self.assertRaisesRegex(store.CorpusError, "git checkout -- corpus"):
-            store.stored(self.root)
-        self.repo.git("checkout", "-q", "--", "corpus")
+        for step in (1, 2):
+            with self.subTest(step):
+                killed = subprocess.run([sys.executable, "-c", (
+                    "import os, sys; sys.path.insert(0, %r)\n"
+                    "from scripts import corpus_commit as cc\n"
+                    "real, seen = os.rename, []\n"
+                    "def rename(a, b):\n"
+                    "    if 'pla_watch.db.corpus-' in str(a) + str(b):\n"
+                    "        seen.append(a)\n"
+                    "        if len(seen) == %d: os._exit(9)\n"
+                    "    real(a, b)\n"
+                    "os.rename = rename\n"
+                    "cc.pack('.', 'test')\n") % (str(REPO_ROOT), step)],
+                    cwd=str(self.root), capture_output=True, text=True)
+                self.assertEqual(killed.returncode, 9, killed.stderr)
+                self.assertEqual((self.root / "corpus").exists(), step == 1)
+                self.assertFalse(store.open_corpus(self.root))
+                store.stored(self.root)
         self.repo.commit("day")
-        self.assertEqual(len(execute(self.db, "SELECT 1 FROM articles WHERE id=7001")), 1)
+        self.assertEqual(self.repo.published("HEAD"), {"published": 7000, "day": 7001})
+
+    def test_a_dropped_transaction_is_not_packed(self):
+        """A writer killed before it committed leaves a hot rollback journal."""
+        subprocess.run([sys.executable, "-c", (
+            "import os, sqlite3\n"
+            "con = sqlite3.connect('pla_watch.db', isolation_level=None)\n"
+            "con.execute('PRAGMA cache_size=1')\n"
+            "con.execute('BEGIN')\n"
+            "con.execute(\"UPDATE articles SET summary_english='half' || hex(zeroblob(20000))\")\n"
+            "con.execute(\"CREATE TABLE filler AS SELECT hex(zeroblob(3000000)) AS x\")\n"
+            "os._exit(9)\n")], cwd=str(self.root))
+        self.assertTrue((self.root / "pla_watch.db-journal").exists())
+        self.assertFalse(cc.pack(self.root, "test"))
+
+    def test_rows_another_program_adds_while_packing_stay_unpacked(self):
+        self.repo.collect("day")
+        real = cc.files_for
+
+        def meanwhile(*args, **kwargs):
+            self.repo.collect("late", 7002, 62)
+            return real(*args, **kwargs)
+        with mock.patch.object(cc, "files_for", meanwhile), contextlib.redirect_stdout(io.StringIO()):
+            cc.pack(self.root, "test")
+        self.assertTrue(store.changed(self.root))
+        self.repo.commit("both")
+        self.assertEqual(self.repo.published("HEAD"), {"published": 7000, "day": 7001, "late": 7002})
+
+    def test_compacting_the_file_is_not_a_change(self):
+        execute(self.db, "VACUUM")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertFalse(cc.pack(self.root, "test"))
+        self.assertFalse(store.changed(self.root))
+
+    def test_a_desktop_file_among_the_parts_is_ignored(self):
+        (self.root / "corpus/pages/.DS_Store").write_bytes(b"x")
+        store.stored(self.root)
+
+    def test_unsaved_rows_survive_a_visit_to_a_commit_from_before(self):
+        """Git ignores the working file, so it overwrites it without a word."""
+        repo = self.repo
+        now = repo.git("rev-parse", "HEAD")
+        repo.git("checkout", "-q", "--orphan", "before")
+        repo.git("rm", "-rq", "--cached", ".")
+        repo.git("add", "-f", "pla_watch.db")
+        repo.git("commit", "-qm", "old form")
+        old = repo.git("rev-parse", "HEAD")
+        repo.git("checkout", "-qf", now)
+        store.open_corpus(self.root)
+        repo.collect("unsaved")
+        repo.git("checkout", "-qf", old)
+        self.assertEqual(execute(self.db, "SELECT COUNT(*) FROM articles WHERE id=7001"), [(0,)])
+        repo.git("checkout", "-qf", now)
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            self.assertTrue(store.open_corpus(self.root))
+        self.assertIn("brought back", said.getvalue())
+        self.assertEqual(execute(self.db, "SELECT COUNT(*) FROM articles WHERE id=7001"), [(1,)])
+        self.assertTrue(store.changed(self.root))
 
     def test_the_size_limit_warns_first_then_refuses(self):
         self.assertIsNone(store.size_warning(store.LIMIT // 2))
@@ -384,6 +490,82 @@ class Stored(unittest.TestCase):
                     repo.git("commit", "-qm", "merge")
                 self.assertEqual(repo.published("HEAD"), {"published": 7000, "other": 7001, "mine": 7002})
                 self.assertFalse(store.open_corpus(repo.work))
+
+    def stop(self, command, mine=None, theirs=None):
+        """A repository where `command` stopped on two different databases."""
+        repo = corpus_repo(self)
+        if mine:
+            execute(repo.work / "pla_watch.db", mine)
+        else:
+            repo.collect("mine")
+        repo.commit("mine")
+        repo.overtake(theirs)
+        repo.git("fetch", "-q")
+        subprocess.run(["git", command, "origin/main"], cwd=str(repo.work),
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return repo
+
+    def test_a_merge_after_a_finished_rebase_uses_the_merge(self):
+        """Git leaves REBASE_HEAD behind, naming a commit long since rebased."""
+        repo = self.stop("rebase")
+        with contextlib.redirect_stdout(io.StringIO()):
+            cc.resolve(repo.work)
+        subprocess.run(["git", "-c", "core.editor=true", "rebase", "--continue"],
+                       cwd=str(repo.work), check=True, stdout=subprocess.DEVNULL)
+        repo.git("update-ref", "--no-deref", "REBASE_HEAD", "HEAD")
+        repo.collect("second", 7003, 63)
+        repo.commit("second")
+        self.assertRaisesRegex(cc.CorpusError, "no rebase or merge", cc.resolve, repo.work)
+        repo.overtake("UPDATE articles SET summary_english='later' WHERE id=7000")
+        repo.git("fetch", "-q")
+        subprocess.run(["git", "merge", "origin/main"], cwd=str(repo.work),
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        with contextlib.redirect_stdout(io.StringIO()):
+            cc.resolve(repo.work)
+        repo.git("commit", "-qm", "merge")
+        self.assertEqual(repo.published("HEAD"),
+                         {"published": 7000, "other": 7001, "mine": 7002, "second": 7003})
+
+    def test_a_value_both_sides_changed_needs_a_person(self):
+        change = "UPDATE articles SET summary_english='%s' WHERE id=7000"
+        repo = self.stop("merge", change % "mine", change % "main")
+        with self.assertRaisesRegex(cc.CorpusError, "article 7000: summary_english.*--keep-main"):
+            cc.resolve(repo.work)
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            cc.resolve(repo.work, keep_main=True)
+        self.assertIn("Main's version kept::1: article 7000", said.getvalue())
+        self.assertEqual(execute(repo.work / "pla_watch.db", "SELECT summary_english FROM articles "
+                                                             "WHERE id=7000"), [("main",)])
+
+    def test_an_aborted_merge_leaves_the_branch_and_its_database(self):
+        repo = self.stop("merge")
+        with contextlib.redirect_stdout(io.StringIO()):
+            cc.resolve(repo.work)
+        repo.git("merge", "--abort")
+        store.open_corpus(repo.work, discard=True)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertFalse(cc.pack(repo.work))
+        self.assertEqual(repo.published("HEAD"), {"published": 7000, "mine": 7001})
+
+    def test_a_salvage_branch_merges_into_a_branch_with_its_own_commit(self):
+        repo = corpus_repo(self)
+        repo.git("checkout", "-qb", "salvage")
+        repo.collect("day")
+        repo.commit("salvaged")
+        repo.git("checkout", "-q", "main")
+        repo.overtake()
+        repo.git("pull", "-q", "origin", "main")
+        store.open_corpus(repo.work)
+        (repo.work / "note").write_text("x")
+        repo.git("add", "note")
+        repo.git("commit", "-qm", "note")
+        subprocess.run(["git", "merge", "salvage"], cwd=str(repo.work),
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        with contextlib.redirect_stdout(io.StringIO()):
+            cc.resolve(repo.work)
+        repo.git("commit", "-qm", "merge")
+        self.assertEqual(repo.published("HEAD"), {"published": 7000, "other": 7001, "day": 7002})
 
     def test_a_branch_from_before_the_change_can_still_be_merged(self):
         """Its rows are in a tracked pla_watch.db, which main no longer has."""
@@ -419,6 +601,41 @@ class Stored(unittest.TestCase):
         repo.git("commit", "-qm", "merge")
         self.assertEqual(repo.published("HEAD"), {"published": 7000, "main": 7001, "branch": 7002})
         self.assertEqual(repo.git("ls-files", "pla_watch.db"), "")
+
+
+class Check(unittest.TestCase):
+    """What a pull request may do to the database."""
+
+    def setUp(self):
+        self.repo = corpus_repo(self)
+        self.root, self.db = self.repo.work, self.repo.work / "pla_watch.db"
+
+    def test_an_earlier_database_committed_again_is_refused(self):
+        """Nothing is missing from it but corrections, which no row count shows."""
+        execute(self.db, "UPDATE articles SET summary_english='first' WHERE id=7000")
+        self.repo.commit("first")
+        execute(self.db, "UPDATE articles SET summary_english='corrected' WHERE id=7000")
+        self.repo.commit("correction")
+        self.repo.collect("day")
+        self.repo.commit("day")
+        self.repo.git("checkout", "-q", "HEAD~1", "--", "corpus")
+        self.repo.git("commit", "-qm", "stale")
+        self.assertIn("already replaced", cc.check("HEAD~1", "HEAD", self.root)[0])
+        self.repo.git("checkout", "-q", "HEAD~3", "--", "corpus")
+        self.repo.git("commit", "-q", "--amend", "-m", "staler")
+        self.assertIn("already replaced", cc.check("HEAD~1", "HEAD", self.root)[0])
+
+    def test_an_accepted_loss_is_printed(self):
+        execute(self.db, "UPDATE articles SET summary_english='x' WHERE id=7000")
+        self.repo.commit("summary")
+        execute(self.db, "UPDATE articles SET summary_english=NULL WHERE id=7000")
+        with self.assertRaisesRegex(cc.CorpusError, "summary_english is now empty: 7000"):
+            cc.pack(self.root, "test")
+        self.repo.commit("wipe\n\nCorpus-Accept: erased:7000", allow=["erased:7000"])
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            self.assertEqual(cc.check("HEAD~1", "HEAD", self.root), [])
+        self.assertIn("ACCEPTED LOSS 1 article(s) whose summary_english", said.getvalue())
 
 
 class Restore(unittest.TestCase):
@@ -458,6 +675,19 @@ class Restore(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             cc.restore("HEAD~2", root=self.root)
         self.assertEqual(execute(self.db, "SELECT id FROM articles WHERE id>=7000"), [(7001,)])
+
+    def test_later_machine_records_return_with_their_parents(self):
+        """Their trigger refuses a row whose parent is not there yet."""
+        insert(self.db, "singapore_mindef_source_records", **mindef("release"))
+        insert(self.db, "daily_machine_records", **machine("release"))
+        self.repo.commit("machine record")
+        with contextlib.redirect_stdout(io.StringIO()):
+            cc.restore("HEAD~2", root=self.root)
+        self.assertEqual(execute(self.db, "SELECT source_identity FROM daily_machine_records"),
+                         [("release",)])
+
+    def test_every_value_that_goes_back_is_named(self):
+        self.assertIn("RETURNS article 7000 to its earlier summary_english", self.restore())
 
     def test_an_exact_restore_names_each_loss_and_needs_a_decision(self):
         with self.assertRaisesRegex(cc.CorpusError, "--decision"):
@@ -500,6 +730,18 @@ class EveryReader(unittest.TestCase):
             cwd=str(REPO_ROOT), text=True, stdout=subprocess.PIPE).stdout.splitlines()
         self.assertEqual([l for l in found if "git ls-files -- 'pla_watch.db*'" not in l], [])
 
+    def test_a_clean_checkout_pin_also_asks_about_the_database(self):
+        """`git status` cannot see the ignored file."""
+        pin = 'test -z "$(git status --porcelain --untracked-files=all)"'
+        for path in sorted((REPO_ROOT / ".github/workflows").glob("*.yml")):
+            for job in re.split(r"^  (?=[\w-]+:\s*$)", path.read_text(encoding="utf-8"), flags=re.M):
+                for found in re.finditer(re.escape(pin), job):
+                    opened = job.rfind("corpus_commit.py open", 0, found.start())
+                    if opened >= 0:
+                        with self.subTest(path.name):
+                            near = job[max(0, found.start() - 700):found.end() + 300]
+                            self.assertIn("corpus_commit.py unchanged", near)
+
     def test_every_job_whose_shell_uses_the_database_opens_it(self):
         for path in sorted((REPO_ROOT / ".github/workflows").glob("*.yml")):
             for job in re.split(r"^  (?=[\w-]+:\s*$)", path.read_text(encoding="utf-8"), flags=re.M):
@@ -521,6 +763,7 @@ class Regressions(unittest.TestCase):
         self.old, self.new = Path(tmp.name) / "old.db", Path(tmp.name) / "new.db"
         shutil.copyfile(_seed(), self.old)
         execute(self.old, "UPDATE articles SET processing_attempts=2 WHERE id=1")
+        execute(self.old, "INSERT OR IGNORE INTO article_categories VALUES (7000, 1)")
         shutil.copyfile(self.old, self.new)
 
     def after(self, sql, *args, allow=()):
@@ -543,6 +786,9 @@ class Regressions(unittest.TestCase):
                 ("UPDATE articles SET text_original='x' WHERE id=7000", "text_original"),
                 ("UPDATE articles SET processing_attempts=0 WHERE id=1", "recorded attempts"),
                 ("DELETE FROM scrape_runs WHERE id=60", "scrape_runs/60"),
+                ("DROP TRIGGER guard_retired_article_id_reuse", "guard_retired_article_id_reuse"),
+                ("UPDATE articles SET passed_relevance=0 WHERE id=7000", "opposite relevance"),
+                ("DELETE FROM article_categories", "no category left"),
                 ("DROP TABLE official_document_versions", "official_document_versions"),
                 ("ALTER TABLE articles DROP COLUMN processing_reason", "processing_reason")):
             with self.subTest(sql):

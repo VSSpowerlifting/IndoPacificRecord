@@ -1,4 +1,4 @@
-"""The reconciler runs as a script, where Python puts scripts/ on sys.path.
+"""The corpus command runs as a script, where Python puts scripts/ on sys.path.
 
 Importing it in the suite would hide a missing project-root bootstrap.
 """
@@ -11,7 +11,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "scripts" / "reconcile_db.py"
+SCRIPT = ROOT / "scripts" / "corpus_commit.py"
 
 
 class DailyReconcilerEntrypointContracts(unittest.TestCase):
@@ -23,7 +23,7 @@ class DailyReconcilerEntrypointContracts(unittest.TestCase):
                 env={**os.environ, "PYTHONPATH": ""},
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
-            self.assertIn("--origin", proc.stdout)
+            self.assertIn("resolve", proc.stdout)
             self.assertNotIn("ModuleNotFoundError", proc.stderr)
 
 

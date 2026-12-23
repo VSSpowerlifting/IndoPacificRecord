@@ -20,6 +20,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from config import DB_PATH, LIVE_BACKLOG_DAYS
+from core.corpus_store import ensure
 from processing.screening import profile_for_desk
 from scripts.reconcile_db import read_only
 
@@ -210,6 +211,7 @@ def main(argv=None):
     p.add_argument("--db", type=Path, default=Path(DB_PATH),
                    help="local pinned SQLite file; never opened for writing")
     args = p.parse_args(argv)
+    ensure(args.db)
     try:
         print(json.dumps(snapshot(args.db), indent=2, sort_keys=True))
     except (QueueAuditError, sqlite3.Error, OSError, TypeError,

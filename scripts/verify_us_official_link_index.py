@@ -17,6 +17,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from core import official_link_index as link_index
+from core.corpus_store import ensure
 from scripts.verify_regional_source_index_readback import (
     ReadbackHold, hub_link_count, https_exact, index_partition, need, read_page,
     verify_index,
@@ -245,6 +246,7 @@ def main(argv=None):
                    help="Print the desk and index routes the DB requires, one per line")
     args = p.parse_args(argv)
     try:
+        ensure(args.db)
         if args.print_routes:
             print("\n".join(index_routes(args.db)))
             return 0
