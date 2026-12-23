@@ -1,5 +1,35 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-23 — Engineering: one owner request per Brief, and agent rules kept in one place
+
+No approval, rights, publication or release authority changes.
+
+Brief approvals could be requested piece by piece, instruction files repeated
+each other and held stale facts, and the merge and CI tools had gaps that could
+let an unchecked or unrun job read as acceptable.
+
+- A Brief now gets one consolidated owner request. The reply names the article
+  fingerprint and presentation digest, confirms each source and presentation
+  check by name and rules on the listed points. The same receipts are recorded
+  from it, and a check the reply does not give stays unrecorded.
+- A new binding constraint: an agent never originates a reviewer, approver,
+  ruling or human-check field. It only transcribes a real decision with its
+  reference.
+- The editorial checklist states the 14 December reporting-period rule, records
+  gaps in the edition's issue or PR and names agents that exist. The release
+  check points to `AGENTS.md` for release authority.
+- `CLAUDE.md` imports `AGENTS.md` and no longer repeats its rules. The
+  editorial reviewer also checks source-linked Briefs, and only a stored
+  original of the same publication confirms its original-language text.
+- `scripts/merge_when_green.py` refuses when no required check is named, and
+  lists skipped and neutral checks apart from successes.
+- The two retired-source jobs have different check names, and a test requires
+  pull-request job names to be unique.
+- Added or modified Markdown under `.claude/` takes the documentation CI lane.
+  Settings, hooks, scripts, deletions, renames and symlinks stay full.
+- The private-vault tests create their fixture GPG homes under `/tmp`, so a
+  long temporary directory no longer stops them from running.
+
 ## 2026-12-23 — Engineering: a Record page changes only when its own record does
 
 Supersedes the as-held citation wording in the 2026-11-13 entry (item 3).
