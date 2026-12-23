@@ -11,7 +11,9 @@ let an unchecked or unrun job read as acceptable.
 - A Brief now gets one consolidated owner request. The reply names the article
   fingerprint and presentation digest, confirms each source and presentation
   check by name and rules on the listed points. The same receipts are recorded
-  from it, and a check the reply does not give stays unrecorded.
+  from it, and a check the reply does not give stays unrecorded. The request
+  also asks who checked each item the reviewer left unchecked, and whether the
+  approval covers merging and publishing. Without that statement it does not.
 - A new binding constraint: an agent never originates a reviewer, approver,
   ruling or human-check field. It only transcribes a real decision with its
   reference.
@@ -22,7 +24,9 @@ let an unchecked or unrun job read as acceptable.
   states. The editorial reviewer also checks source-linked Briefs, and only a stored
   original of the same publication confirms its original-language text.
 - `scripts/merge_when_green.py` refuses when no required check is named, and
-  lists skipped and neutral checks apart from successes.
+  lists skipped and neutral checks apart from successes. `--require` adds to the
+  repository's default check and never replaces it, and an incomplete list of
+  commit statuses is refused.
 - The two retired-source jobs have different check names, and a test requires
   pull-request job names to be unique.
 - Added or modified Markdown under `.claude/` takes the documentation CI lane.

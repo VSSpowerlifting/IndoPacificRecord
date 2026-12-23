@@ -52,7 +52,10 @@ prose remain human-controlled.
 ## Source-to-claim (`editorial-integrity-reviewer`)
 
 - [ ] Every named event, unit, rank, quotation, and date in the prose traces
-      to a specific source-trail record. No claim rests on memory or vibes.
+      to a specific source-trail record (a corpus-derived Brief may also cite a
+      validated `external_evidence` entry) or, in a source-linked Brief, to a
+      publisher reference that `paragraph_support` names for that paragraph.
+      No claim rests on memory or vibes.
 - [ ] Chinese terms, titles, and translations come from the source records —
       never composed at edit time. If the original wording is unavailable,
       say less, not more. The same holds in every source language.

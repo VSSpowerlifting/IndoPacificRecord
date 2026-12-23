@@ -50,7 +50,9 @@ Checks, in order:
    distinguishable; intent language ("Beijing intends") flagged; banned
    superlatives (unprecedented/historic/largest/first/turning point) flagged
    unless data explicitly supports them; official claims stay attributed to
-   their issuer.
+   their issuer. A statement also stays with the person who made it: when one
+   government's outlet relays another side's words, flag prose that presents
+   them as the outlet's or both governments' own.
 4. **Labels and metadata**: "model-flagged" never "significant" in public
    copy; dates follow the convention (reader-facing "4 July 2026", ISO in
    tabular meta); issue numbers/edition types consistent with sidecars.

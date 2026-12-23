@@ -38,25 +38,39 @@ addresses and attribution; no new issue is authored as The PLA Watch.
    and credit, because neither value above binds them. It asks the owner, in one
    reply that names those identifiers, to:
    - approve the text, and any presentation and cover, as identified;
-   - confirm each source check actually made, listed one by one: original
-     language, claim support, chronology, limited source use, authorship,
-     manuscript fidelity and rendered review;
+   - confirm each source check actually made, and who made it, listed one by
+     one: original language, claim support, chronology, limited source use,
+     authorship, manuscript fidelity and rendered review;
    - for a source-linked Brief, confirm each presentation check, also listed
      one by one: headings, excerpts, media and rendered page;
-   - rule on each source-handling point, listed with its evidence and a
-     recommendation, and decide any other open item such as credits or a
-     rights determination.
+   - see each item the reviewer listed as unchecked, with its URL, and say
+     whether a named person has checked it against the original or, where the
+     original cannot be reached, against which copy, and whether that limit is
+     accepted;
+   - for a source-linked Brief, give the evidence ruling on that fingerprint,
+     which the release requires even when no point is in doubt, and rule on
+     each source-handling point, listed with its evidence and a recommendation;
+   - decide any other open item, such as credits or a rights determination;
+   - say whether the approval also covers merging and publishing. Without that
+     statement it covers only the text, presentation and cover identified above.
 
-   The model's sample reply confirms the source checks in one phrase. Ask for
-   each check by name instead.
+   The model's sample reply confirms the source checks in one phrase, omits the
+   four presentation checks, and does not say whether it covers merging and
+   publishing. Ask for each of these by name instead. The model's steps after
+   approval apply only as far as the reply covers them.
 6. For a source-linked Brief, record `editorial_review`, `policy_ruling` and
-   the presentation approval from that reply. Each carries the person, the date,
-   the fingerprint or digest, and a `reference` that quotes the relevant words
-   and says where the reply was made. A check or ruling the reply does not give
-   is not recorded, and the release waits for it. A record-backed Brief uses the
-   same single request and has none of these three receipts. A change to the
-   text, references, credits, presentation, or the cover file or its strings
-   needs a new confirmation.
+   the presentation approval from that reply. Each carries the person the reply
+   names for that check, ruling or approval, the date, the fingerprint or
+   digest, and a `reference` that quotes the relevant words and says where the
+   reply was made. A check or ruling the reply does not give is not recorded,
+   and the release waits for it. An unchecked item that the reply does not
+   address stays unchecked. The source check it belongs to is recorded only
+   once the owner says who checked the item, the claim is changed or removed,
+   or, where the original cannot be reached, the owner also names the copy that
+   was checked and accepts that limit; the reference then quotes both. A
+   record-backed Brief uses the same single request and has none of these three
+   receipts. A change to the text, references, credits, presentation, or the
+   cover file or its strings needs a new confirmation.
 7. With explicit approval, run `author_brief.py approve` with approving human,
    actual date and approval reference. It assigns the next number from the
    whole collection; repeat execution with identical evidence is unchanged.
