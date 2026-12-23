@@ -1,3 +1,5 @@
+@AGENTS.md
+
 # Indo-Pacific Record — Claude-specific operating notes
 
 **Read [AGENTS.md](AGENTS.md) first.** It is the canonical entrypoint for
