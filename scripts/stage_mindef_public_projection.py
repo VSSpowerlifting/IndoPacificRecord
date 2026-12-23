@@ -20,6 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+from core.corpus_store import replace
 from core.mindef_permissions import MINDEF_SOURCE_SLUG
 from core.mindef_public_boundary import (RESTRICTED_COLUMNS, table_digests,
     expression_probes, assert_no_expression_bytes, project, assert_projected)
@@ -229,7 +230,7 @@ def install_candidate(source, candidate, staged_receipt, restored, restore_recei
                 any(Path(str(source) + suffix).exists()
                     for suffix in ("-wal", "-shm", "-journal"))):
             raise ValueError("baseline changed during cutover; no overwrite")
-        os.replace(temporary, source)
+        replace(temporary, source)
         directory = os.open(str(source.parent), os.O_RDONLY)
         try:
             os.fsync(directory)

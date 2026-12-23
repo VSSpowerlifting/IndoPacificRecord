@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from core import vietnam_official_link_admission as vn
-from core.corpus_store import ensure
+from core.corpus_store import ensure, replace
 from core.regional_official_link_render import read_live_links
 from migrations.runner import applied_versions, apply_all, discover
 from scripts.attest_vietnam_run_state import GithubRead
@@ -98,7 +98,7 @@ def admit_atomic(db, state_repo, commit, sealed, *, api, secret, as_of_utc,
         vn.need(not any(Path(str(db) + suffix).exists() for suffix in ("-wal", "-shm", "-journal")),
                 "database_has_active_sidecars")
         os.chmod(scratch, db.stat().st_mode & 0o777)
-        os.replace(str(scratch), str(db))
+        replace(str(scratch), str(db))
         return result
     finally:
         scratch.unlink(missing_ok=True)

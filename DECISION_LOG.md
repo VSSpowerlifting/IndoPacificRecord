@@ -15,12 +15,16 @@ June 2027. From then on no Daily could have been saved.
   it. The seven workflows that write the database use it. The Git merge driver
   and the Daily's rebase script are removed.
 - Every pull request and every database push is checked for rows, decisions,
-  attempts and originals that it would remove. An intended loss is named in the
+  values, attempts, originals and write guards that it would remove, and must
+  carry a database made from main's present one. An intended loss is named in the
   commit; restoring an earlier database needs a founder decision for whatever it
-  drops.
-- Every merge accounts for each row both sides changed, in every table. Where
-  both changed one value, main's stays: a person must accept that, and a Daily
-  reports it. Before, such a change could disappear without a word.
+  drops. Run over all 493 database changes since May, the rules stop no routine
+  run after 1 November. Those they stop earlier had lost something, such as 117
+  analyses on 3 August and the MINDEF write guards on 29 October.
+- Every table is merged three ways from the commit both sides started from, and
+  a local change that ends up nowhere stops the merge. Where both changed one
+  value, main's stays: a person must accept that, and a Daily reports it. Before,
+  a Daily could undo a correction made on main while it ran.
 - The publisher may read back files up to 100 MB. It stopped at 25 MB, which the
   archive index would have reached in summer 2027.
 

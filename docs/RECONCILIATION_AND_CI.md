@@ -25,9 +25,11 @@ time the file is read. If the file holds rows that were never packed, reading
 stops with an error; nothing is overwritten.
 
 Commits from before 24 December 2026 track `pla_watch.db` itself, and Git
-replaces an ignored file without asking when it visits one. The rows are kept in
-Git's own folder and come back the next time the file is read on the commit they
-belong to. Removing a worktree does delete unpacked rows: pack and commit first.
+replaces an ignored file without asking when it visits one. `git clean -x`
+deletes it. If the file held unpacked rows, the next reader stops and says so:
+the rows are still in Git's own folder. Go back to the commit they were made on
+and run `open --recover`, or drop them with `open --discard`. Removing a worktree
+does delete unpacked rows: pack and commit first.
 
 Never point `git diff`, `git status` or `git add` at `pla_watch.db`: Git ignores
 it, so they always report no change. Use `unchanged`.
@@ -37,10 +39,12 @@ the largest size this path has been measured at, and fails above it. That number
 is `LIMIT` in `core/corpus_store.py`; measure opening, merging and rendering at a
 larger size before raising it.
 
-**When both sides changed it**, a rebase or merge always stops on
-`corpus/manifest.json`. Run `python scripts/corpus_commit.py resolve`, then
-continue. This also works for a branch cut before 24 December 2026, whose
-conflict is on `pla_watch.db`.
+**When both sides changed it**, a rebase, merge or cherry-pick always stops on
+`corpus/manifest.json`, and nothing reads or packs the database until it is
+settled. Run `git fetch origin main`, then `python scripts/corpus_commit.py
+resolve`, then continue. This also works for a branch cut before 24 December
+2026, whose conflict is on `pla_watch.db`. Taking one side's `corpus/` by hand
+does not pass the pull request check: a database must be made from main's.
 
 `resolve` compares every table and stops, naming the rows, if anything your side
 changed would be missing. If both sides changed the same value it stops too: put
@@ -50,27 +54,41 @@ everything else and names each one in a warning on the run. A branch with severa
 database commits should be merged, not rebased: a rebase replays each commit, and
 article numbers given out in the first can clash in the next.
 
+Some changes cannot be merged and must be made again on a branch from the
+current main: a retirement, a deletion of articles, and anything based on rows
+that main has since given up, as after a restore.
+
 ## Going back to an earlier database
 
 1. Find the commit: `git log --format='%h %ci %s' -- corpus`, and compare with
    `python scripts/corpus_commit.py diff <commit> origin/main`.
 2. On a new branch from main, run `python scripts/corpus_commit.py restore <commit>`.
-   It returns every existing row to that commit's version, and keeps the rows,
-   attempts and retirements recorded since. It lists anything that would still be
-   lost and stops there, unless `--decision` names the founder's decision. It
-   also names every article whose values go back.
-   `--exact` drops the later rows too. An exact copy from late October 2026 fails
-   `verify`, because the text of 56 MINDEF rows did not match their hashes then.
+   It puts back every value that commit held. What it did not hold yet stays:
+   later rows, attempts, retirements, and summaries or decisions made since. It
+   prints each value that goes back (`RETURNS`), each it leaves (`STAYS`) and each
+   that would be lost (`LOSES`), and stops at a loss unless `--decision` names the
+   founder's decision. Desk settings come from the checkout, not the old copy.
+   It cannot reach back past 29 October 2026, when the MINDEF text was withheld.
+   `--exact` takes the old database as it was and drops everything since. New
+   articles then take numbers the dropped ones had, so an old link can show
+   another article.
 3. Commit `corpus/` with the message line it prints, and open a normal pull
    request. Pause the Daily first if one is due before it merges: a run that
    started before a restore refuses to merge, and its database goes to a salvage
    branch.
 
-**Undoing the change of 24 December itself.** While nothing writes to main, run
-`corpus_commit.py export origin/main /tmp/pla_watch.db`, revert the merge commit,
-copy that file over `pla_watch.db` and commit it with the revert. A Daily that
-was running at either moment ends on neither form, so check first that none is
-running or queued.
+**Undoing the change of 24 December itself.** Check that no Daily or desk writer
+is running or queued: one that was running at that moment ends on neither form.
+Then, with `<merge>` the merge commit of pull request 1270:
+
+```bash
+git fetch origin && git switch -c undo-stored-parts origin/main
+python scripts/corpus_commit.py export HEAD /tmp/pla_watch.db
+git revert -m 1 --no-commit <merge>      # stops on corpus/, as expected
+git rm -rqf corpus && rm -f pla_watch.db.*
+cp /tmp/pla_watch.db pla_watch.db && git add -f pla_watch.db
+git commit -m "Store the database as one file again"
+```
 
 If GitHub's copy itself is gone, the private repository holds a daily copy; its
 README has the steps.
@@ -98,13 +116,15 @@ Order matters; each step depends on the one before.
 4. **Merge local-only articles**, matched by `url` (the table's UNIQUE key),
    never by id. Inserted with fresh ids; categories and `scrape_run_id` follow
    the remap.
-5. **Backfill analysis onto shared rows** still undecided in origin. Gated on
-   `passed_relevance`, not `analyzed_at`: a rejection is a decision that cost a
-   paid call (DECISION_LOG 2026-08-04).
-   A field group that only the local side changed on an article both sides hold
-   is carried whole (`merge_edits()`). If both sides changed it, main's version
-   is kept and the article is named in the log.
-6. **Merge per-source results** (below).
+5. **Merge shared articles three ways**, one field group at a time
+   (`merge_articles()`). A group only the local side changed since the merge base
+   is carried whole; a group origin changed stays as origin has it. A rejection
+   counts as a decision (DECISION_LOG 2026-08-04). Attempts go with the analysis
+   that ended them, and the higher count stands.
+6. **Merge per-source results** (below), then **every other table** by the same
+   three-way rule (`merge_rows()`). It reads the tables from the database, so a
+   new one is covered without being listed. A local change that ends up nowhere
+   stops the merge; a value both sides changed is reported.
 7. **Run the gates.** Any failure means the merged database is not used.
 
 ### Why the schema is normalized first
@@ -243,14 +263,24 @@ verification.
 `scripts/corpus_commit.py` protects the published database at the last step:
 
 - `save` keeps the run's database and its starting commit when the pipeline ends.
-- `pack` and `check` refuse a database that lacks a table, column, row, trigger or
-  index main has; that empties or reverses a decision, attempt, summary,
-  translation or an article's categories; or that changes an article's number,
-  source or original text. `check` also refuses a database main has already replaced. Other
-  corrections pass, and the row counts are printed. Pull request CI runs `check`
-  too. An intended retirement or correction is
-  named: `pack --allow KIND:KEY`, and a line `Corpus-Accept: KIND:KEY` in the last
-  commit message of the pull request.
+- `pack` and `check` refuse a database that takes something from main's, and
+  print the exact key that would accept it:
+
+  | Key | Loss |
+  |---|---|
+  | `article:ID`, `row:TABLE/KEY` | A missing article or row |
+  | `table:`, `column:`, `schema:NAME` | A missing table or column; a table, trigger, index or view dropped or altered other than by a migration |
+  | `decision:ID` | A screening decision emptied or reversed, or an analysis undone |
+  | `erased:ID`, `erased:TABLE/KEY` | A value that is now empty |
+  | `attempts:ID`, `attempts:TABLE/KEY` | A lower attempt count |
+  | `categories:ID`, `attribution:ID`, `original:ID` | No category left; another source; a changed original title, text or hash |
+  | `retired:COUNT` | A retirement of that many articles |
+
+  An intended one is named twice: `pack --allow KEY`, and a line
+  `Corpus-Accept: KEY` in the last commit message of the pull request. Other
+  corrections pass, and the row counts are printed. `check` also refuses a
+  database that was not made from the one main holds; the manifest names the last
+  64 generations behind it.
 - `persist`, after the commit step, runs only when that run did not reach main.
   It merges the saved database with main's current one and commits only
   `corpus/`.

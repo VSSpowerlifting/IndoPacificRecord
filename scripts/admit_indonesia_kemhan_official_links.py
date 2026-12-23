@@ -38,7 +38,7 @@ from core.crossdesk_official_metadata_candidates import IntakeHold  # noqa: E402
 from core.regional_official_link_release import (  # noqa: E402
     TABLE, RegionalLinkHold, admit,
 )
-from core.corpus_store import ensure  # noqa: E402
+from core.corpus_store import ensure, replace  # noqa: E402
 from scripts.reconcile_db import read_only  # noqa: E402
 
 PRODUCTION_DB = ROOT / "pla_watch.db"
@@ -211,7 +211,7 @@ def admit_validated(db_path, validations, *, as_of_utc, fail_after_insert=None,
         validator.need(validator.HELD_IDENTITY not in stored, "semantic_hold_admitted")
         validator.need(_sha256(db_path) == before, "production_database_changed_concurrently")
         os.chmod(tmp, db_path.stat().st_mode & 0o777)
-        os.replace(tmp, db_path)
+        replace(tmp, db_path)
         return receipts, len(stored)
     finally:
         if tmp.exists():

@@ -878,12 +878,15 @@ def main() -> int:
     db_path = output_dir.parent / "pla_watch.db"
     if db_path.is_file():
         from core import daily_record_originals
+        from core.mindef_public_boundary import missing_guards
         from scripts.reconcile_db import read_only
         with read_only(db_path) as con:
             if daily_record_originals.withdrawn_components(con, daily_record_originals.load_pins()):
                 errors.append("Daily original components include a withdrawn or unbound version")
             projected = con.execute("SELECT 1 FROM sqlite_master WHERE type='trigger' "
                 "AND name='mindef_public_no_expression_insert'").fetchone()
+            for guard in missing_guards(con):
+                errors.append("MINDEF write guard missing from the database: " + guard)
         if projected:
             from scripts.audit_mindef_public_surfaces import audit
             report = audit(db_path, output_dir)

@@ -47,7 +47,7 @@ from pathlib import Path
 from core import vietnam_corpus_bridge as bridge
 from core import vietnam_official_link_admission as vn
 from core import vietnam_source_use as source_use
-from core.corpus_store import ensure
+from core.corpus_store import ensure, replace
 from core.collection.vietnam_sources import PROCESSING_SOURCES as SOURCES
 from migrations.runner import applied_versions, apply_all, discover
 from scripts.attest_vietnam_run_state import GithubRead
@@ -171,7 +171,7 @@ def run(db, state_repo, commits, policies, *, ledger_dir, run_id, expected_db_sh
         if _sha(db) != expected_db_sha256:
             raise bridge.BridgeError("database_changed_concurrently")
         os.chmod(scratch, db.stat().st_mode & 0o777)
-        os.replace(str(scratch), str(db))
+        replace(str(scratch), str(db))
         for staged in sorted(staging.iterdir()):
             os.replace(str(staged), str(ledger_dir / staged.name))
         return reports

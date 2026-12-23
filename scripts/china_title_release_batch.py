@@ -19,6 +19,7 @@ from analysis.analyzer import Analyzer
 from analysis.pricing import estimate_usage_cost_usd
 from config import ANALYSIS_MODEL, ANTHROPIC_API_KEY
 from core.title_translation import MAX_TOKENS, SYSTEM, TOOL
+from core.corpus_store import changed
 from migrations.runner import apply_all, applied_versions, connect, discover
 from scripts.corpus_commit import pack
 from scripts.reconcile_db import read_only
@@ -154,7 +155,7 @@ def main():
     args = ap.parse_args()
     if not 1 <= args.limit <= 20:
         ap.error("Only 1–20 titles per reviewed batch")
-    if git("branch", "--show-current") != BRANCH or git("status", "--porcelain"):
+    if git("branch", "--show-current") != BRANCH or git("status", "--porcelain") or changed():
         ap.error("Requires clean designated checkpoint branch")
     if not ANTHROPIC_API_KEY or ANALYSIS_MODEL != "claude-sonnet-4-6":
         ap.error("Requires existing credential and pinned Sonnet 4.6 model")

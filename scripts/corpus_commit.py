@@ -2,6 +2,7 @@
 """The one way the database reaches Git, and the one way it comes back.
 
   open      make pla_watch.db from this checkout's corpus/ (automatic for most tools)
+            --recover: bring back unpacked rows that Git replaced; --discard: drop them
   pack      write changed rows into corpus/, ready for `git add corpus`
   unchanged fail if pla_watch.db holds anything corpus/ does not
   verify    prove corpus/ is whole and sound
@@ -9,7 +10,7 @@
   diff      count the rows added, changed and removed between two refs
   export    write the database of any commit to a file, whichever form it used
   resolve   settle a rebase or merge that stopped on corpus/
-  restore   go back to an earlier generation, keeping what was added since
+  restore   put an earlier generation's values back, keeping what was added since
 
 A Daily also uses:
 
@@ -72,7 +73,7 @@ def _pair(published, candidate):
     """Both databases, copied, as `pub` and `main` on one connection."""
     with tempfile.TemporaryDirectory(prefix="corpus-check-") as tmp:
         for name, source in (("pub", published), ("new", candidate)):
-            store.copy(source, f"{tmp}/{name}")
+            store.snapshot(source, f"{tmp}/{name}")
         con = sqlite3.connect(f"{tmp}/new")
         try:
             con.execute("ATTACH ? AS pub", (f"{tmp}/pub",))
@@ -81,30 +82,50 @@ def _pair(published, candidate):
             con.close()
 
 
+def _q(name):
+    return '"%s"' % name.replace('"', '""')
+
+
 def _tables(con, schema):
     return {r[0] for r in con.execute(
         f"SELECT name FROM {schema}.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
 
 
 def _info(con, schema, table):
-    return con.execute(f"PRAGMA {schema}.table_info({table})").fetchall()
+    return con.execute(f"PRAGMA {schema}.table_info({_q(table)})").fetchall()
 
 
 def _objects(con, schema):
     return {(kind, name): sql for kind, name, sql in con.execute(
-        f"SELECT type, name, sql FROM {schema}.sqlite_master "
-        "WHERE type IN ('trigger','index','view') AND name NOT LIKE 'sqlite_%'")}
+        f"SELECT type, name, sql FROM {schema}.sqlite_master WHERE name NOT LIKE 'sqlite_%'")}
 
 
-def _declared():
-    """The triggers, indexes and views this checkout's own migrations make."""
+def _extended(con, table, before, after):
+    """True when a table only gained columns: SQLite writes them after the last one."""
+    before, after = ("".join(sql.split()) for sql in (before, after))
+    start = len(os.path.commonprefix([before, after]))
+    return after.endswith(before[start:]) and len(_info(con, "main", table)) > len(
+        _info(con, "pub", table))
+
+
+def _expected(published):
+    """What the schema becomes when this checkout's pending migrations are applied."""
     from migrations.runner import apply_all, connect
     with tempfile.TemporaryDirectory(prefix="corpus-schema-") as tmp:
-        with contextlib.closing(sqlite3.connect(f"{tmp}/db")) as con:
-            con.executescript((ROOT / "storage/schema.sql").read_text(encoding="utf-8"))
+        store.snapshot(published, f"{tmp}/db")
         with contextlib.closing(connect(f"{tmp}/db")) as con:
-            apply_all(con)
+            apply_all(con, sync_config=False)
             return _objects(con, "main")
+
+
+def _withdrawn(con):
+    """Vietnam documents whose newer title left the desk's subjects: their link goes."""
+    from processing.government_document_intake import topics
+    if "official_document_versions" not in _tables(con, "main"):
+        return set()
+    return {f"{family}/{ident}" for family, ident, metadata in con.execute(
+        "SELECT source_family, source_identity, metadata_json FROM main.official_document_versions")
+        if not topics(json.loads(metadata))}
 
 
 def losses(published, candidate):
@@ -124,12 +145,12 @@ def losses(published, candidate):
         if not {"articles", "sources"} <= ours & theirs:
             return found or [("table", "articles", "table(s) missing")]
         before, after = _objects(con, "pub"), _objects(con, "main")
-        moved = [k for k in before if after.get(k) != before[k]]
+        moved = [k for k in before if after.get(k) != before[k] and not (
+            k[0] == "table" and (k not in after or _extended(con, k[1], before[k], after[k])))]
         if moved:
-            # A migration may replace one; then this checkout's migrations say so.
-            declared = _declared()
-            lost("schema", [k[1] for k in moved if after.get(k) != declared.get(k)],
-                 "trigger(s), index(es) or view(s) missing or altered")
+            expected = _expected(published)     # a migration may replace one
+            lost("schema", sorted(k[1] for k in moved if after.get(k) != expected.get(k)),
+                 "table(s), trigger(s), index(es) or view(s) dropped or altered")
 
         gone = con.execute("SELECT p.id, p.url FROM pub.articles p LEFT JOIN main.articles m "
                            "ON m.id=p.id AND m.url=p.url WHERE m.id IS NULL").fetchall()
@@ -145,19 +166,38 @@ def losses(published, candidate):
 
         for table in sorted(theirs & ours - OWN_RULE):
             info = _info(con, "pub", table)
+            names = {r[1] for r in info}
             key = [r[1] for r in sorted(info, key=lambda r: r[5]) if r[5]]
-            missing = {r[1] for r in info} - {r[1] for r in _info(con, "main", table)}
+            missing = names - {r[1] for r in _info(con, "main", table)}
             lost("column", sorted(f"{table}.{c}" for c in missing), "column(s) missing")
             if not key:
                 lost("table", [table], "table(s) with no primary key, so rows cannot be checked")
-            elif not set(key) & missing:
-                # What hangs on a retired article goes with it.
-                spared = (" AND p.article_id NOT IN (SELECT id FROM retired_here)"
-                          if "article_id" in {r[1] for r in info} else "")
-                lost("row", [table + "/" + "/".join(map(str, r)) for r in con.execute(
-                    f"SELECT {','.join('p.' + c for c in key)} FROM pub.{table} p WHERE NOT EXISTS "
-                    f"(SELECT 1 FROM main.{table} m WHERE "
-                    + " AND ".join(f"m.{c} IS p.{c}" for c in key) + ")" + spared)], "row(s) missing")
+            if not key or set(key) & missing:
+                continue
+            ident, t = ",".join("p." + _q(c) for c in key), _q(table)
+            same = " AND ".join(f"m.{_q(c)} IS p.{_q(c)}" for c in key)
+            # What hangs on a retired article goes with it.
+            spared = (" AND p.article_id NOT IN (SELECT id FROM retired_here)"
+                      if "article_id" in names else "")
+            rows = ["/".join(map(str, r)) for r in con.execute(
+                f"SELECT {ident} FROM pub.{t} p WHERE NOT EXISTS (SELECT 1 FROM main.{t} m "
+                f"WHERE {same})" + spared)]
+            if table == "regional_official_source_links" and rows:
+                rows = sorted(set(rows) - _withdrawn(con))
+            lost("row", [f"{table}/{r}" for r in rows], "row(s) missing")
+            for col in sorted(names - missing - set(key)):
+                def changed(kind, where, what):
+                    lost(kind, [f"{table}/{'/'.join(map(str, r))}" for r in con.execute(
+                        f"SELECT {ident} FROM pub.{t} p JOIN main.{t} m ON {same} WHERE {where}")],
+                        what)
+                if col.endswith("_reason"):
+                    continue    # it explains a hold, and ends with it
+                c = _q(col)
+                changed("erased", f"COALESCE(p.{c},'')<>'' AND COALESCE(m.{c},'')=''",
+                        f"row(s) of {table} whose {col} is now empty")
+                if col.endswith("_attempts"):
+                    changed("attempts", f"COALESCE(m.{c},0) < COALESCE(p.{c},0)",
+                            f"row(s) of {table} with fewer {col}")
         if "daily_record_originals" in ours & theirs:
             from core.daily_record_originals import load_pins
             pins = load_pins()
@@ -177,7 +217,9 @@ def losses(published, candidate):
             if col in cols:
                 articles("decision", f"p.{col} IS NOT NULL AND m.{col} IS NULL",
                          f"article(s) lost {col}")
-        articles("decision", "p.passed_relevance <> m.passed_relevance",
+        # One accepted by screening may still be turned down before its analysis.
+        articles("decision", "p.passed_relevance <> m.passed_relevance AND "
+                 "NOT (p.passed_relevance=1 AND p.analyzed_at IS NULL)",
                  "article(s) with the opposite relevance decision")
         for col in FILLED:
             if col in cols:
@@ -207,31 +249,38 @@ def losses(published, candidate):
 
 
 def described(found, show=5):
-    """One line for each kind of loss, naming the first few."""
+    """One line for each kind of loss. A key is what accepts it: `pack --allow KEY`."""
     groups = {}
-    for _, key, what in found:
-        groups.setdefault(what, []).append(key)
-    return [f"{len(keys)} {what}: {', '.join(keys[:show])}" for what, keys in groups.items()]
+    for kind, key, what in found:
+        groups.setdefault(what, []).append(f"{kind}:{key}")
+    return [f"{len(keys)} {what}: {', '.join(keys[:show])}" + (", ..." if len(keys) > show else "")
+            for what, keys in groups.items()]
 
 
 def regressions(published, candidate, allow=()):
-    """The losses nobody accepted. `allow` names accepted ones as `kind:key`; a
-    retirement needs `retired:<count>`, and `restore` accepts all."""
-    if "restore" in allow:
-        return []
-    return described([l for l in losses(published, candidate) if f"{l[0]}:{l[1]}" not in set(allow)])
+    """The losses that `allow` does not name as `kind:key`; `retired:<count>` for a retirement."""
+    return [l for l in losses(published, candidate) if f"{l[0]}:{l[1]}" not in set(allow)]
+
+
+def refuse_losses(found):
+    """Print each loss in full, then stop with the short version."""
+    for line in described(found, show=len(found)):
+        print("LOSS", line)
+    refuse(described(found))
 
 
 def _same_rows(a, b):
     """True when both files hold the same schema and the same rows."""
     with _pair(a, b) as con:
-        listing = "SELECT type,name,sql FROM {}.sqlite_master ORDER BY 1,2"
-        if con.execute(listing.format("main")).fetchall() != con.execute(
-                listing.format("pub")).fetchall():
+        if _objects(con, "main") != _objects(con, "pub"):
             return False
-        return not any(con.execute(
-            f"SELECT 1 FROM (SELECT rowid,* FROM {x}.{t} EXCEPT SELECT rowid,* FROM {y}.{t}) LIMIT 1"
-        ).fetchone() for t in _tables(con, "main") for x, y in (("main", "pub"), ("pub", "main")))
+        for table in map(_q, _tables(con, "main")):
+            both = [f"SELECT * FROM {schema}.{table}" for schema in ("main", "pub")]
+            count = "SELECT (SELECT COUNT(*) FROM main.{0}) <> (SELECT COUNT(*) FROM pub.{0})"
+            if con.execute(count.format(table)).fetchone()[0] or any(
+                    con.execute(f"{x} EXCEPT {y} LIMIT 1").fetchone() for x, y in (both, both[::-1])):
+                return False
+        return True
 
 
 def read_blobs(ref, names, cwd=None):
@@ -271,30 +320,32 @@ def export(ref, path, cwd=None):
     Path(path).write_bytes(tracked(ref, cwd))
 
 
-def generation_at(ref, cwd=None):
-    """The generation at a commit, or None before the corpus was paged."""
+def generations_at(ref, cwd=None):
+    """The generation at a commit and those it was made from; none before the parts."""
     if not stored_names(ref, cwd):
-        return None
-    return store.parse(read_blobs(ref, [store.MANIFEST], cwd)[store.MANIFEST])[0]["generation"]
+        return []
+    return store.generations(read_blobs(ref, [store.MANIFEST], cwd)[store.MANIFEST])
 
 
-def files_for(db, parent, run, stage="collected"):
+def files_for(db, lineage, run, stage="collected"):
     """What a commit stores for `db`; refuses a corpus over the measured limit."""
     warning = store.size_warning(os.path.getsize(db))
     if warning:
         print(f"::warning title=Corpus size::{warning}")
-    return store.split(db, run_id=run, stage=stage, parent=parent)
+    return store.split(db, run_id=run, stage=stage, lineage=lineage)
 
 
 def pack(root=ROOT, run="local", stage="collected", allow=()):
     """Write the working file's changes into corpus/. True when anything changed."""
     root = Path(root)
-    store.restore_parts(root)
     with store.locked(root), tempfile.TemporaryDirectory(prefix="corpus-pack-") as tmp:
         paged = (root / store.MANIFEST).exists()
-        current = store.generation(root) if paged else None
-        if paged and store.state(root).get("generation") != current:
-            raise CorpusError(f"{DB} was not made from this checkout's corpus; nothing was packed")
+        if paged:
+            store.check_not_merging(root)
+            # Settles a pack that was killed after it wrote corpus/.
+            if store.open_locked(root):
+                raise CorpusError(f"{DB} was not made from this checkout's corpus and held no "
+                                  "unpacked rows. It has been opened again; nothing was packed")
         new, old = f"{tmp}/new.db", f"{tmp}/old.db"
         store.snapshot(root / DB, new)
         Path(old).write_bytes(store.stored(root) if paged else tracked("HEAD", root))
@@ -302,8 +353,9 @@ def pack(root=ROOT, run="local", stage="collected", allow=()):
         if same:
             print("No row changed; corpus/ is as it was.")
         else:
-            refuse(regressions(old, new, allow))
-            files = files_for(new, current, run, stage)
+            refuse_losses(regressions(old, new, allow))
+            lineage = store.generations((root / store.MANIFEST).read_bytes()) if paged else []
+            files = files_for(new, lineage, run, stage)
             print(summary(old, new))
             store.write_parts(root, files)
         # What was packed, not what the file holds by now: a row another program
@@ -344,18 +396,18 @@ def differences(old, new):
         for table in sorted(ours | theirs):
             if table not in ours or table not in theirs:
                 schema = "main" if table in ours else "pub"
-                count = con.execute(f"SELECT COUNT(*) FROM {schema}.{table}").fetchone()[0]
+                count = con.execute(f"SELECT COUNT(*) FROM {schema}.{_q(table)}").fetchone()[0]
                 found[table] = (count, 0, 0) if table in ours else (0, 0, count)
                 continue
             info = _info(con, "main", table)
             shared = [r[1] for r in info if r[1] in {c[1] for c in _info(con, "pub", table)}]
             key = [r[1] for r in info if r[5]] or shared
-            match = " AND ".join(f"a.{c} IS b.{c}" for c in key)
+            t, match = _q(table), " AND ".join(f"a.{_q(c)} IS b.{_q(c)}" for c in key)
             only = "SELECT COUNT(*) FROM {}.%s a WHERE NOT EXISTS (SELECT 1 FROM {}.%s b WHERE %s)" % (
-                table, table, match)
-            changed = " OR ".join(f"a.{c} IS NOT b.{c}" for c in shared)
+                t, t, match)
+            changed = " OR ".join(f"a.{_q(c)} IS NOT b.{_q(c)}" for c in shared)
             row = (con.execute(only.format("main", "pub")).fetchone()[0],
-                   con.execute(f"SELECT COUNT(*) FROM main.{table} a JOIN pub.{table} b ON {match} "
+                   con.execute(f"SELECT COUNT(*) FROM main.{t} a JOIN pub.{t} b ON {match} "
                                f"WHERE {changed}").fetchone()[0],
                    con.execute(only.format("pub", "main")).fetchone()[0])
             if any(row):
@@ -368,7 +420,8 @@ def summary(old, new):
     with _pair(old, new) as con:
         before, after = _objects(con, "pub"), _objects(con, "main")
     rows += [f"{kind} {name} changed" for kind, name in sorted(before.keys() | after.keys())
-             if before.get((kind, name)) != after.get((kind, name))]
+             if before.get((kind, name)) != after.get((kind, name))
+             and (kind != "table" or (kind, name) in before.keys() & after.keys())]
     return "Rows: " + ("; ".join(rows) or "none changed")
 
 
@@ -394,7 +447,7 @@ def _align(path, newer):
             have = {r[1] for r in _info(con, "main", table)}
             for _, name, kind, required, default, key in _info(con, "pub", table):
                 if name not in have and not key:
-                    con.execute(f"ALTER TABLE main.{table} ADD COLUMN {name} {kind}"
+                    con.execute(f"ALTER TABLE main.{_q(table)} ADD COLUMN {_q(name)} {kind}"
                                 + (" NOT NULL" if required else "")
                                 + (f" DEFAULT {default}" if default is not None else ""))
         con.commit()
@@ -421,12 +474,19 @@ def _unbound(path):
     return found
 
 
-def merged(base, published, local, out, accept=(), unattended=True):
+def accepted(commits, root):
+    """The losses that these commits' messages accept by name."""
+    messages = git("log", "--format=%B", commits, cwd=root).stdout
+    return set(re.findall(rf"^{ACCEPT}: (\S+)", messages, re.M))
+
+
+def merged(base, published, local, out, accept=(), explained=(), unattended=True):
     """`local`'s changes since `base`, brought onto `published`.
 
     Refuses when anything `local` changed would be missing from the result.
     Where both sides changed one value main's stays: an unattended run names it
     in its log, and a person must accept it first (`resolve --keep-main`).
+    `accept` names what `local` may remove, `explained` what main's commits did.
     """
     from migrations.runner import connect
     from scripts.reconcile_db import gates, reconcile
@@ -434,12 +494,14 @@ def merged(base, published, local, out, accept=(), unattended=True):
     if Path(base).read_bytes() == Path(published).read_bytes():
         shutil.copyfile(local, out)
     else:
-        # Rows this side started from are gone from main: it was restored, or
-        # damaged. Merging would quietly bring them back.
-        gone = [l for l in losses(base, published) if l[0] in ("table", "article", "row")]
+        # Main lost what this side started from: it was restored, or damaged.
+        # Merging could bring that back. The ledger settles retirements, and a
+        # migration newer than this checkout's code is main's own.
+        gone = [l for l in regressions(base, published, explained)
+                if l[0] not in ("retired", "schema")]
         if gone:
-            raise CorpusError("main no longer holds what this side started from: "
-                              + "; ".join(described(gone)))
+            raise CorpusError("main no longer holds what this side started from, so this change must "
+                              "be made again on the current main: " + "; ".join(described(gone)))
         with tempfile.TemporaryDirectory(prefix="corpus-merge-") as tmp:
             before, mine = f"{tmp}/base.db", f"{tmp}/local.db"
             store.snapshot(base, before)
@@ -467,14 +529,14 @@ def merged(base, published, local, out, accept=(), unattended=True):
     with contextlib.closing(connect(Path(out))) as con:
         problems = currency(con)
         con.execute("PRAGMA journal_mode=DELETE")
-    refuse(problems + regressions(published, out, accept))
+    refuse(problems + described(regressions(published, out, accept)))
 
 
 # -- a Daily's three steps ----------------------------------------------------
 
 def save(directory, root=ROOT):
-    if store.state(root).get("generation") != store.generation(root):
-        raise CorpusError(f"{DB} was not made from this checkout's corpus")
+    if store.open_corpus(root):
+        raise CorpusError(f"{DB} was not this run's database; there is nothing to save")
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     base = git("rev-parse", "HEAD", cwd=root).stdout.strip()
@@ -512,7 +574,8 @@ def land(directory, run, root=ROOT, remote="origin"):
         old, published, out = (Path(tmp) / n for n in ("base.db", "published.db", "out.db"))
         export(base, old, root)
         export(tip, published, root)
-        merged(old, published, Path(directory) / "run.db", out)
+        merged(old, published, Path(directory) / "run.db", out,
+               explained=accepted(f"{base}..{tip}", root))
         # The site is rendered again from the result, so only small state files
         # the pipeline wrote are carried across.
         keep = {n: (root / n).read_bytes() for n in git(
@@ -552,8 +615,8 @@ def persist(directory, run, subject, root=ROOT, remote="origin"):
                 continue
             try:
                 export(tip, published, root)
-                merged(old, published, local, out)
-                files = files_for(out, generation_at(tip, root), run, "analyzed")
+                merged(old, published, local, out, explained=accepted(f"{base}..{tip}", root))
+                files = files_for(out, generations_at(tip, root), run, "analyzed")
             except (Exception, SystemExit) as exc:  # noqa: BLE001 - every refusal is salvaged
                 reason = f"{type(exc).__name__}: {exc}"
                 break
@@ -562,7 +625,7 @@ def persist(directory, run, subject, root=ROOT, remote="origin"):
                 print(f"::warning title=Run persisted::{subject} ({commit[:10]})")
                 return 0
         branch = f"salvage/{run}"
-        files = store.split(local, run_id=run, stage="analyzed", parent=generation_at(base, root))
+        files = store.split(local, run_id=run, stage="analyzed", lineage=generations_at(base, root))
         commit = commit_tree(base, files, message, root)
         kept = git("push", remote, f"{commit}:refs/heads/{branch}", cwd=root, check=False)
         where = f"kept on {branch}" if kept.returncode == 0 else "NOT kept: " + kept.stderr.strip()
@@ -578,39 +641,33 @@ def check(base, head="HEAD", root=ROOT):
             "ls-tree", head, "--", store.FOLDER, DB, cwd=root).stdout:
         print("The corpus is the same at both commits.")
         return []
-    messages = git("log", "--format=%B", f"{base}..{head}", cwd=root).stdout
-    allow = set(re.findall(rf"^{ACCEPT}: (\S+)", messages, re.M))
-    if "restore" not in allow and _replaced(base, head, root):
-        return [f"{head} holds a database that {base} has already replaced; use `restore`"]
+    current = generations_at(base, root)
+    if current and current[0] not in generations_at(head, root):
+        return [("lineage", current[0][:12], f"generation(s) of {base} that the database at {head} was "
+                 "not made from. Merge main and run `resolve`, or go back with `restore`")]
+    allow = accepted(f"{base}..{head}", root)
     with tempfile.TemporaryDirectory(prefix="corpus-check-") as tmp:
         for name, ref in (("old", base), ("new", head)):
             export(ref, f"{tmp}/{name}", root)
         print(summary(f"{tmp}/old", f"{tmp}/new"))
         found = losses(f"{tmp}/old", f"{tmp}/new")
-    accepted = [l for l in found if "restore" in allow or f"{l[0]}:{l[1]}" in allow]
-    for line in described(accepted, show=50):
+    agreed = [l for l in found if "restore" in allow or f"{l[0]}:{l[1]}" in allow]
+    for line in described(agreed, show=50):
         print("ACCEPTED LOSS", line)
-    return described([l for l in found if l not in accepted])
-
-
-def _replaced(base, head, root):
-    """True when `head` holds a database `base` had before its present one."""
-    new, now = (generation_at(ref, root) for ref in (head, base))
-    if None in (new, now) or new == now:
-        return False
-    blob = git("rev-parse", f"{head}:{store.MANIFEST}", cwd=root).stdout.strip()
-    parent = store.parse(read_blobs(base, [store.MANIFEST], root)[store.MANIFEST])[0]["parent"]
-    return new == parent or bool(git("log", "-1", "--format=%H", f"--find-object={blob}", base,
-                                     "--", store.MANIFEST, cwd=root).stdout.strip())
+    return [l for l in found if l not in agreed]
 
 
 def _waiting(root):
-    """(base, published, local) of the merge or rebase that stopped here."""
-    folder = store.private(root)
+    """(base, published, local) of the merge, rebase or cherry-pick that stopped here."""
+    folder = store.private(root) or Path("/nonexistent")
     # REBASE_HEAD outlives the rebase that wrote it, so it proves nothing alone.
-    if folder and store.rebasing(folder):
+    if (folder / "rebase-merge").exists() or (folder / "rebase-apply").exists():
         return "REBASE_HEAD^", "HEAD", "REBASE_HEAD"
-    if not folder or not (folder / "MERGE_HEAD").exists():
+    if (folder / "CHERRY_PICK_HEAD").exists():
+        return "CHERRY_PICK_HEAD^", "HEAD", "CHERRY_PICK_HEAD"
+    if (folder / "REVERT_HEAD").exists():
+        raise CorpusError("abort the revert; `restore` undoes a change to the database")
+    if not (folder / "MERGE_HEAD").exists():
         raise CorpusError("no rebase or merge is waiting in this checkout")
     if len((folder / "MERGE_HEAD").read_text().split()) != 1:
         raise CorpusError("merge one branch at a time")
@@ -618,7 +675,9 @@ def _waiting(root):
     # Published ids win, so the side holding more of main is the published one.
     def behind(ref):
         run = git("rev-list", "--count", f"{ref}..origin/main", cwd=root, check=False)
-        return int(run.stdout) if run.returncode == 0 else 0
+        if run.returncode:
+            raise CorpusError("which side is main's cannot be told without `git fetch origin main`")
+        return int(run.stdout)
     sides = ("HEAD", "MERGE_HEAD") if behind("HEAD") <= behind("MERGE_HEAD") else ("MERGE_HEAD", "HEAD")
     return (git("merge-base", "HEAD", "MERGE_HEAD", cwd=root).stdout.strip(), *sides)
 
@@ -627,10 +686,10 @@ def resolve(root=ROOT, keep_main=False):
     """During a stopped rebase or merge, merge the rows and stage the result."""
     root = Path(root)
     base, published, local = _waiting(root)
-    kept = store.left_behind(root)
-    if kept:
-        raise CorpusError(f"{DB} held unsaved rows when this started, now in {kept}. Abort, run any "
-                          "command that opens the database to have them again, and pack them first")
+    rows = store.unpacked(root)
+    if rows:
+        raise CorpusError(f"{rows} holds unpacked rows. Abort the merge or rebase, run `open "
+                          "--recover` if Git replaced the file, pack them, and start again")
     print("Merging", git("log", "-1", "--format=%h %s", local, cwd=root).stdout.strip())
     with tempfile.TemporaryDirectory(prefix="corpus-resolve-") as tmp:
         paths = [Path(tmp) / n for n in ("base.db", "published.db", "local.db", "out.db")]
@@ -639,60 +698,33 @@ def resolve(root=ROOT, keep_main=False):
         # The branch accepted its own losses when it was packed; main's check
         # reads them again from its commit messages.
         accept = {f"{kind}:{key}" for kind, key, _ in losses(paths[0], paths[2])}
-        merged(*paths, accept=accept, unattended=keep_main)
-        files = files_for(paths[3], generation_at(published, root), "resolved")
-        # Safe to replace only if the working file is one of the three sides.
-        sides = {store.digest_file(path) for path in paths[:3]}
-        known = (not (root / DB).exists() or store.digest_file(root / DB) in sides
-                 or not store.changed(root))
-    if not known:
-        raise CorpusError(f"{DB} holds unsaved rows; pack or discard them before merging")
-    # From here an aborted merge must not take the file for this checkout's own.
-    (root / store.STATE).unlink(missing_ok=True)
-    store.write_parts(root, files)
-    git("rm", "--quiet", "--cached", "--force", "--ignore-unmatch", "--", DB, cwd=root)
-    git("add", "-A", "--", store.FOLDER, cwd=root)
-    store.open_corpus(root, discard=True)
+        merged(*paths, accept=accept, explained=accepted(f"{base}..{published}", root),
+               unattended=keep_main)
+        files = files_for(paths[3], generations_at(published, root), "resolved")
+    with store.locked(root):
+        store.write_parts(root, files)
+        git("rm", "--quiet", "--cached", "--force", "--ignore-unmatch", "--", DB, cwd=root)
+        git("add", "-A", "--", store.FOLDER, cwd=root)
+        store.open_locked(root, discard=True)
     print("Rows merged and staged. Continue the rebase or merge.")
 
 
-def carry(current, target):
-    """Add to `target` every row, attempt and retirement recorded since it."""
-    from scripts.reconcile_db import normalize_schema
-    normalize_schema(target)
-    with contextlib.closing(sqlite3.connect(target)) as con:
-        con.execute("ATTACH ? AS cur", (current,))
-        shared = _tables(con, "main") & _tables(con, "cur")
-        if "retired_article_urls" in shared:
-            con.execute("INSERT OR IGNORE INTO retired_article_urls SELECT * FROM cur.retired_article_urls")
-            retired = [i for i, url in con.execute("SELECT id, url FROM articles").fetchall()
-                       if is_retired(con, url)]
-            children = [t for t in sorted(_tables(con, "main"))
-                        if "article_id" in {c[1] for c in _info(con, "main", t)}]
-            for ident in retired:
-                for table in children:
-                    con.execute(f"DELETE FROM {table} WHERE article_id=?", (ident,))
-                con.execute("DELETE FROM articles WHERE id=?", (ident,))
-        # Triggers refuse a row whose parent is not there yet, so a table that
-        # fails waits for the others.
-        waiting = sorted(shared - {"retired_article_urls"})
-        while waiting:
-            refused = {}
-            for table in waiting:
-                names = {c[1] for c in _info(con, "cur", table)}
-                cols = ",".join(c[1] for c in _info(con, "main", table) if c[1] in names)
-                try:
-                    con.execute(
-                        f"INSERT OR IGNORE INTO main.{table} ({cols}) SELECT {cols} FROM cur.{table}")
-                except sqlite3.IntegrityError as exc:
-                    refused[table] = exc
-            if len(refused) == len(waiting):
-                raise next(iter(refused.values()))
-            waiting = sorted(refused)
-        for col in ("processing_attempts", "title_translation_attempts"):
-            con.execute(f"UPDATE articles SET {col}=c.{col} FROM cur.articles c WHERE c.id=articles.id "
-                        f"AND c.url=articles.url AND COALESCE(c.{col},0)>COALESCE(articles.{col},0)")
-        con.commit()
+def restored(present, earlier, out):
+    """`present` with every value `earlier` held. Returns what stays as it is now."""
+    from migrations.runner import apply_all, connect
+    from scripts.reconcile_db import reconcile
+    from scripts.verify_db_current import check as currency
+    try:
+        con, report = reconcile(present, present, earlier, out, restoring=True)
+        con.close()
+        with contextlib.closing(connect(Path(out))) as con:
+            apply_all(con)      # desk settings come from this checkout's files
+            problems = currency(con)
+            con.execute("PRAGMA journal_mode=DELETE")
+    except (ValueError, SystemExit, sqlite3.Error) as exc:
+        raise CorpusError(f"the earlier values do not fit the present database: {exc}") from None
+    refuse(problems)
+    return report["both_changed"] + [f"{url}: retired" for url in report["retired_edits"]]
 
 
 def restore(ref, exact=False, decision=None, root=ROOT):
@@ -702,41 +734,67 @@ def restore(ref, exact=False, decision=None, root=ROOT):
     if store.changed(root):
         raise CorpusError(f"{DB} holds unpacked rows; pack or discard them first")
     with tempfile.TemporaryDirectory(prefix="corpus-restore-") as tmp:
-        old, new = f"{tmp}/old.db", f"{tmp}/new.db"
+        old, earlier, new = (f"{tmp}/{n}.db" for n in ("old", "earlier", "new"))
         Path(old).write_bytes(store.stored(root))
-        export(ref, new, root)
-        if not exact:
-            try:
-                carry(old, new)
-            except sqlite3.Error as exc:
-                raise CorpusError(f"later rows do not fit the earlier database ({exc})") from None
+        export(ref, earlier, root)
+        kept = []
+        if exact:
+            shutil.copyfile(earlier, new)
+        else:
+            kept = restored(old, earlier, new)
         print(summary(old, new))
         lost = losses(old, new)
-        for loss in described(lost, show=len(lost)):
-            print("LOSES", loss)
-        for ident, cols in reverted(old, new).items():
-            print(f"RETURNS article {ident} to its earlier {', '.join(cols)}")
+        for line in described(lost, show=len(lost)):
+            print("LOSES", line)
+        for line in reverted(old, new):
+            print("RETURNS", line)
+        for line in kept:
+            print("STAYS", line)
         if lost and not decision:
             raise CorpusError("this restore loses what main holds; name the founder's decision "
                               "with --decision")
-        store.write(root / DB, Path(new).read_bytes())
-    pack(root, "restore", "collected", ["restore"] if lost else [])
+        if _same_rows(old, new):
+            print("No row changed; corpus/ is as it was.")
+            return
+        lineage = store.generations((root / store.MANIFEST).read_bytes())
+        files = files_for(new, lineage, "restore")
+        with store.locked(root):
+            store.write_parts(root, files)
+            store.open_locked(root, discard=True)
     if lost:
         print(f"Commit corpus/ with this line in the message:\n{ACCEPT}: restore {decision}")
     if exact:
-        print("Then run `python scripts/verify_db_current.py --repair` and pack again if it "
+        print("New articles will take numbers that dropped ones had, so an old link can show another "
+              "article.\nRun `python scripts/verify_db_current.py --repair` and pack again if it "
               "applies a migration this earlier database lacks.")
 
 
 def reverted(old, new):
-    """{article id: columns} for every article both hold with different values."""
+    """A line for every row both hold with different values, naming the columns."""
+    found = []
     with _pair(old, new) as con:
-        held = {r[1] for r in _info(con, "main", "articles")}
-        cols = [r[1] for r in _info(con, "pub", "articles") if r[1] in held]
-        differs = [f"p.{c} IS NOT m.{c}" for c in cols]
-        return {row[0]: [c for c, d in zip(cols, row[1:]) if d] for row in con.execute(
-            f"SELECT p.id, {', '.join(differs)} FROM pub.articles p JOIN main.articles m "
-            f"ON m.id=p.id AND m.url=p.url WHERE {' OR '.join(differs)}")}
+        for table in sorted(_tables(con, "main") & _tables(con, "pub")):
+            info = _info(con, "pub", table)
+            held = {r[1] for r in _info(con, "main", table)}
+            key = [r[1] for r in sorted(info, key=lambda r: r[5]) if r[5] and r[1] in held]
+            cols = [r[1] for r in info if r[1] in held and r[1] not in key]
+            if not key or not cols:
+                continue
+            differs = [f"p.{_q(c)} IS NOT m.{_q(c)}" for c in cols]
+            for row in con.execute(
+                    f"SELECT {', '.join('p.' + _q(c) for c in key)}, {', '.join(differs)} "
+                    f"FROM pub.{_q(table)} p JOIN main.{_q(table)} m ON "
+                    + " AND ".join(f"m.{_q(c)} IS p.{_q(c)}" for c in key)
+                    + f" WHERE {' OR '.join(differs)}"):
+                ident = "/".join(map(str, row[:len(key)]))
+                names = ", ".join(c for c, d in zip(cols, row[len(key):]) if d)
+                found.append(f"{table}/{ident} to its earlier {names}")
+        sets = "SELECT article_id, GROUP_CONCAT(category_id) FROM (SELECT * FROM {}.article_categories " \
+               "ORDER BY 1, 2) GROUP BY 1"
+        before, after = (dict(con.execute(sets.format(s))) for s in ("pub", "main"))
+        found += [f"articles/{i} to its earlier categories" for i in sorted(before)
+                  if i in after and before[i] != after[i]]
+    return found
 
 
 def main(argv=None):
@@ -749,7 +807,8 @@ def main(argv=None):
             c.add_argument(*flags, **options)
     run = (("--run",), {"required": True})
     folder = (("--dir",), {"required": True})
-    command("open", (("--discard",), {"action": "store_true"}))
+    command("open", (("--discard",), {"action": "store_true", "help": "drop unpacked rows"}),
+            (("--recover",), {"action": "store_true", "help": "bring back rows Git replaced"}))
     command("pack", (("--run",), {"default": "local"}),
             (("--allow",), {"action": "append", "default": [], "metavar": "KIND:KEY"}))
     command("unchanged")
@@ -780,13 +839,14 @@ def main(argv=None):
 
 def run_command(a, root):
     if a.command == "open":
-        print("Opened" if store.open_corpus(root, a.discard) else "Already open:", DB,
+        print("Opened" if store.open_corpus(root, a.discard, a.recover) else "Already open:", DB,
               store.generation(root)[:12])
     elif a.command == "pack":
         pack(root, a.run, allow=a.allow)
         for item in a.allow:
             print(f"Commit with this line in the message:\n{ACCEPT}: {item}")
     elif a.command == "unchanged":
+        store.check_not_merging(root)
         if store.state(root).get("generation") != store.generation(root) or store.changed(root):
             raise CorpusError(f"{DB} is not what this checkout's corpus holds")
         print(f"{DB} is unchanged.")
@@ -806,7 +866,7 @@ def run_command(a, root):
             manifest["article_count"], manifest["snapshot_bytes"] / store.PART,
             manifest["generation"][:12]))
     elif a.command == "check":
-        refuse(check(a.base, a.head, root))
+        refuse_losses(check(a.base, a.head, root))
         print("OK: no loss that a commit message does not accept.")
     elif a.command == "diff":
         with tempfile.TemporaryDirectory(prefix="corpus-diff-") as tmp:

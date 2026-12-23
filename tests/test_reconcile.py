@@ -178,7 +178,6 @@ class TestLegacyOriginCurrentLocal(ReconcileCase):
         rows = srr_rows(out)
         slugs = {r[1] for r in rows}
         self.assertEqual(slugs, {"pla_daily", "mod_china"})
-        self.assertEqual(report["source_results_merged"], 2)
         self.assertEqual(problems, [])
 
     def test_structured_status_and_counts_preserved(self):
@@ -271,7 +270,6 @@ class TestBothCurrentWithCollidingRunIds(ReconcileCase):
         self.assertEqual(problems, [])
         slugs = sorted(r[1] for r in srr_rows(out))
         self.assertEqual(slugs, ["china_mil_online", "mod_china", "pla_daily"])
-        self.assertEqual(report["source_results_merged"], 2)
 
     def test_local_results_follow_the_run_remap(self):
         """A renumbered local run must carry its results to the new id."""
@@ -321,7 +319,7 @@ class TestNaturalKeyConflict(ReconcileCase):
         self.assertEqual(len(row), 1, "conflict must not duplicate the key")
         self.assertEqual(row[0][0], "ok", "published/origin must win")
         self.assertEqual(row[0][1], 34)
-        self.assertEqual(report["source_results_origin_won"], 1)
+        self.assertEqual(len(report["both_changed"]), 1)
 
     def test_nonconflicting_local_row_still_merges(self):
         out, _, _ = self.run_reconcile()

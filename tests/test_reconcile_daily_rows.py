@@ -164,7 +164,16 @@ class OvertakenDaily(unittest.TestCase):
         self.merge()
         shutil.copyfile(self.out, self.origin)
         self.out.unlink()
-        self.assertEqual(self.merge()["keyed_rows_merged"], {})
+        merged = digest(self.origin)
+        self.merge()
+        with contextlib.closing(sqlite3.connect(str(self.out))) as con:
+            con.execute("PRAGMA journal_mode=DELETE")
+            con.execute("ATTACH ? AS before", (str(self.origin),))
+            for table, in con.execute("SELECT name FROM before.sqlite_master WHERE type='table' "
+                                      "AND name NOT LIKE 'sqlite_%'").fetchall():
+                self.assertEqual(con.execute(f"SELECT * FROM {table} EXCEPT SELECT * FROM "
+                                             f"before.{table}").fetchall(), [], table)
+        self.assertEqual(digest(self.origin), merged)
 
     def test_a_withdrawal_on_either_side_is_kept(self):
         insert(self.base, "singapore_mindef_source_records", **mindef("16dec26-nr"))
@@ -191,13 +200,30 @@ class OvertakenDaily(unittest.TestCase):
                                        "daily_machine_records ORDER BY 1"),
                          [("16dec26-nr", "held"), ("17dec26-nr", "held")])
 
-    def test_a_row_changed_differently_on_both_sides_stops_the_merge(self):
+    def test_a_row_changed_differently_on_both_sides_is_named_and_mains_stays(self):
         insert(self.base, "regional_official_source_links", **afp(9001))
         self.fork()
-        for path, seen in ((self.origin, "2-1"), (self.local, "3-1")):
-            run(path, "UPDATE regional_official_source_links SET first_seen_run=?", seen)
-        with self.assertRaisesRegex(ValueError, "changed_on_both_sides"):
-            self.merge()
+        for path, day in ((self.origin, "2026-12-01"), (self.local, "2026-12-02")):
+            run(path, "UPDATE regional_official_source_links SET publisher_posted_date=?", day)
+        self.assertEqual(self.merge()["both_changed"], [
+            "regional_official_source_links ph_afp_articles/afp:9001: publisher_posted_date"])
+        self.assertEqual(run(self.out, "SELECT publisher_posted_date FROM "
+                                       "regional_official_source_links"), [("2026-12-01",)])
+
+    def test_two_runs_that_admit_the_same_link_do_not_conflict(self):
+        """A failed Daily and its retry differ in when, not in what."""
+        self.fork()
+        for path, seen in ((self.origin, "1-1"), (self.local, "2-1")):
+            insert(path, "regional_official_source_links", **dict(
+                afp(9001, seen), released_at_utc="2026-12-18T0%s:00:00Z" % seen[0]))
+        self.assertEqual(self.merge()["both_changed"], [])
+
+    def test_a_link_main_withdrew_does_not_stop_a_run_that_explained_it(self):
+        insert(self.base, "singapore_mindef_source_records", **mindef("16dec26-nr"))
+        self.fork()
+        run(self.origin, "DELETE FROM singapore_mindef_source_records")
+        insert(self.local, "daily_machine_records", **machine("16dec26-nr"))
+        self.assertIn("parent_missing", self.merge()["both_changed"][0])
 
     def test_korea_attempts_follow_the_article_to_its_published_id(self):
         self.fork()
@@ -247,7 +273,7 @@ class OvertakenDaily(unittest.TestCase):
                         "title_english='Headline' WHERE id=7001")
         run(self.local, "UPDATE article_categories SET category_id=2 WHERE article_id=7002")
         report = self.merge()
-        self.assertEqual(report["edits_overridden"], [])
+        self.assertEqual(report["both_changed"], [])
         self.assertEqual(
             run(self.out, "SELECT summary_english, model_id, text_original, title_english, "
                           "(SELECT group_concat(category_id) FROM article_categories WHERE article_id=a.id) "
@@ -263,7 +289,6 @@ class OvertakenDaily(unittest.TestCase):
         run(self.local, "UPDATE articles SET summary_english='mine', title_english='Kept' "
                         "WHERE id=7000")
         report = self.merge()
-        self.assertEqual(report["edits_overridden"], ["http://www.81.cn/x/both.html"])
         self.assertEqual(report["both_changed"], ["article 7000: summary_english"])
         # The headline was edited on one side only, so it is not part of the conflict.
         self.assertEqual(run(self.out, "SELECT summary_english, title_english FROM articles "
@@ -272,7 +297,7 @@ class OvertakenDaily(unittest.TestCase):
     def test_the_gate_catches_a_dropped_edit(self):
         self.decided("summary")
         run(self.local, "UPDATE articles SET summary_english='corrected' WHERE id=7000")
-        with unittest.mock.patch.object(rdb, "merge_edits", return_value=(0, [])):
+        with unittest.mock.patch.object(rdb, "merge_articles"):
             con, _ = rdb.reconcile(*map(str, (self.base, self.origin, self.local, self.out)))
         problems = rdb.gates(con, *map(str, (self.origin, self.local, self.out)))
         con.close()
@@ -324,9 +349,73 @@ class OvertakenDaily(unittest.TestCase):
         self.decided("tried")
         run(self.base, "UPDATE articles SET analyzed_at=NULL WHERE id=7000")
         self.fork()
-        run(self.origin, "UPDATE articles SET processing_attempts=2, processing_state='retriable' WHERE id=7000")
-        run(self.local, "UPDATE articles SET processing_attempts=1, processing_state='pending' WHERE id=7000")
+        for path, count in ((self.origin, 2), (self.local, 1)):
+            run(path, "UPDATE articles SET processing_attempts=?, processing_state='retriable', "
+                      "processing_last_failed_at=? WHERE id=7000", count, "t%d" % count)
         self.assertEqual(self.merge()["both_changed"], [])
+
+    def test_a_hold_is_not_lost_to_an_attempt_on_the_other_side(self):
+        self.decided("held")
+        run(self.base, "UPDATE articles SET analyzed_at=NULL WHERE id=7000")
+        self.fork()
+        run(self.origin, "UPDATE articles SET processing_attempts=2, processing_state='retriable' WHERE id=7000")
+        run(self.local, "UPDATE articles SET processing_state='paused', "
+                        "processing_reason='retry_budget_exhausted' WHERE id=7000")
+        self.assertEqual(self.merge()["both_changed"],
+                         ["article 7000: processing_state, processing_reason"])
+
+    def pending(self, **origin):
+        """An article awaiting its summary: the run finishes it, and main changes it too."""
+        self.decided("pending")
+        run(self.base, "UPDATE articles SET analyzed_at=NULL, summary_english=NULL, "
+                       "text_english='old', processing_attempts=1 WHERE id=7000")
+        self.fork()
+        run(self.local, "UPDATE articles SET analyzed_at='now', summary_english='made', "
+                        "processing_attempts=NULL WHERE id=7000")
+        run(self.origin, "UPDATE articles SET %s WHERE id=7000" % ",".join(
+            c + "=?" for c in origin), *origin.values())
+        return self.merge()["both_changed"], run(
+            self.out, "SELECT text_english, summary_english, passed_relevance, processing_attempts "
+                      "FROM articles WHERE id=7000")[0]
+
+    def test_a_finished_analysis_does_not_undo_a_correction_on_main(self):
+        both, row = self.pending(text_english="corrected")
+        self.assertEqual(row, ("corrected", None, 1, 1))
+        self.assertIn("summary_english", both[0])
+
+    def test_a_rejection_on_main_does_not_stop_the_run_that_accepted_it(self):
+        both, row = self.pending(passed_relevance=0)
+        self.assertEqual(row, ("old", None, 0, 1))
+        self.assertIn("summary_english", both[0])
+
+    def test_a_finished_analysis_ends_the_attempts_main_recorded(self):
+        both, row = self.pending(processing_attempts=2)
+        self.assertEqual((both, row), ([], ("old", "made", 1, None)))
+
+    def test_main_keeps_the_desk_settings_it_changed_during_a_run(self):
+        self.fork()
+        run(self.origin, "UPDATE desks SET public_status='paused' WHERE desk_id='philippines'")
+        self.assertEqual(self.merge()["both_changed"], [])
+        self.assertEqual(run(self.out, "SELECT public_status FROM desks WHERE desk_id='philippines'"),
+                         [("paused",)])
+
+    def test_a_retirement_taken_back_stops_the_merge(self):
+        insert(self.base, "retired_article_urls", url_sha256=SHA, original_article_id=6999,
+               source_slug="pla_daily", retired_at="x", selection_sha256=SHA)
+        self.fork()
+        run(self.local, "DELETE FROM retired_article_urls")
+        with self.assertRaisesRegex(ValueError, "retirement a+ .removed or changed here"):
+            self.merge()
+
+    def test_the_gate_catches_a_published_value_the_merge_changed(self):
+        self.decided("kept")
+        run(self.origin, "UPDATE articles SET summary_english='main' WHERE id=7000")
+        con, _ = rdb.reconcile(*map(str, (self.base, self.origin, self.local, self.out)))
+        con.execute("UPDATE main.articles SET summary_english='first' WHERE id=7000")
+        con.commit()
+        problems = rdb.gates(con, *map(str, (self.origin, self.local, self.out)))
+        con.close()
+        self.assertIn("1 published value(s) of summary_english changed by the merge", problems)
 
     def test_an_article_retired_on_main_takes_its_child_rows_along(self):
         from core.retired_article_urls import url_sha256
