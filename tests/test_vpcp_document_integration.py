@@ -373,7 +373,7 @@ class SharedBridge(unittest.TestCase):
                 import generate_preview as gp
                 citation_record={'id':1,'title_original':None,'source_slug':VPCP,'vietnam':dict(article['provenance'],permissions=approved.snapshot(),qa=json.loads(article['provenance']['qa_json'])),
                     'institution':'Government Office of Vietnam','source_name':'Government Office','published_date':m['issue_date'],'url':m['official_url'],'state':'analyzed'}
-                citation=gp.record_citation(citation_record,'Synthetic IPR fixture',{'date':'2026-10-23','expected_records':1})
+                citation=gp.record_citation(citation_record,'Synthetic IPR fixture')
                 self.assertIn('10790/VPCP-CN',citation['source_text'])
                 self.assertNotIn('Synthetic Government Office instruction',citation['source_text'])
                 import shutil,sqlite3

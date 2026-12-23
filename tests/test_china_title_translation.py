@@ -205,7 +205,7 @@ class TitlePresentationTests(unittest.TestCase):
             desk_id='china',language_tag='zh-Hans',state='not_selected',
             institution='Synthetic issuer',source_name='Synthetic source',
             published_date='2026-01-01',url='https://example.org/title/1')
-        c=gp.record_citation(row,'Indo-Pacific Record',{'date':'2026-01-01','expected_records':1})
+        c=gp.record_citation(row,'Indo-Pacific Record')
         self.assertIn('测试标题',c['source_text']); self.assertNotIn('Synthetic English',c['source_text'])
         self.assertIn('machine-translated',c['note']); self.assertNotIn('no translation',c['note'].lower())
 

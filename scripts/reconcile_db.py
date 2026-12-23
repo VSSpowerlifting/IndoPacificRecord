@@ -94,13 +94,23 @@ ANALYSIS_COLS = [
 # What has been tried on an article, and the receipt of a paid headline. Losing
 # them on a merge would repeat the same model calls.
 PROCESSING_COLS = ("processing_state", "processing_reason", "processing_attempts",
-                   "processing_last_failed_at", "prompt_version")
+                   "processing_first_failed_at", "processing_last_failed_at", "prompt_version")
 TITLE_ATTEMPT_COLS = ("title_translation_attempts", "title_translation_attempt_source",
                       "title_translation_state", "title_translation_claim",
                       "title_translation_claimed_at")
 TITLE_RECEIPT_COLS = ("title_translation_source_sha256", "title_translation_value_sha256",
                       "title_translation_model", "title_translation_prompt",
                       "title_translated_at")
+
+
+# What a person or a later stage may correct on an article the published side
+# already holds. Each group moves whole: a summary never leaves its model id, nor
+# a body its hash.
+EDIT_GROUPS = (
+    ("title_original", "text_original", "content_hash", "published_date", "scraped_at"),
+    ("title_english",),
+    tuple(c for c in ANALYSIS_COLS if c != "title_english"),
+)
 
 
 def _git(*args) -> bytes:
@@ -482,9 +492,70 @@ KEYED_TABLES = (
     ("korea_corpus_admissions", ("source_identity",)),
     ("vietnam_article_provenance", ("source_identity",)),
     ("mindef_private_record_bindings", ("article_id",)),
+    ("shadow_promotions", ("url",)),
 )
 #: Merged by their own stricter rules above.
 OWN_RULE_FAMILIES = ("vn_vpcp_official_documents_vi", "jp_mod_news_ja")
+
+
+def merge_edits(con):
+    """Carry what only the local side changed on an article both sides hold.
+
+    Until 23 December 2026 a correction to an article main had already decided
+    was dropped with every gate green, and git then discarded the whole commit
+    as already applied. Where the published side changed the same group too, it
+    keeps its own, as before, and the article is reported.
+    Returns (groups carried, urls whose local edit the published side overrode).
+    """
+    shared = (set(_attached_columns(con, "loc", "articles"))
+              & set(_attached_columns(con, "bse", "articles")) & set(columns(con, "articles")))
+    carried, overridden = 0, set()
+    for names in EDIT_GROUPS:
+        cols = [c for c in names if c in shared]
+        if not cols:
+            continue
+        count = len(cols)
+        for row in con.execute(
+                "SELECT m.id, m.url, " + ", ".join(
+                    f"{side}.{c}" for side in ("l", "b", "m") for c in cols) +
+                " FROM main.articles m JOIN loc.articles l ON l.url=m.url "
+                "JOIN bse.articles b ON b.url=m.url WHERE " +
+                " OR ".join(f"l.{c} IS NOT b.{c}" for c in cols)).fetchall():
+            values = tuple(row)[2:]
+            local, before, published = (values[i * count:(i + 1) * count] for i in range(3))
+            if local == published:
+                continue
+            if published != before:
+                overridden.add(row["url"])
+                continue
+            con.execute("UPDATE main.articles SET " + ", ".join(c + "=?" for c in cols)
+                        + " WHERE id=?", [*local, row["id"]])
+            carried += 1
+
+    def categories(schema):
+        found = {}
+        for url, category in con.execute(
+                f"SELECT a.url, c.category_id FROM {schema}.article_categories c "
+                f"JOIN {schema}.articles a ON a.id=c.article_id"):
+            found.setdefault(url, set()).add(category)
+        return found
+
+    local, before, published = (categories(s) for s in ("loc", "bse", "main"))
+    ids = dict(con.execute("SELECT a.url, a.id FROM main.articles a JOIN bse.articles b "
+                           "ON b.url=a.url JOIN loc.articles l ON l.url=a.url"))
+    none = set()
+    for url, article_id in ids.items():
+        mine, base, theirs = (side.get(url, none) for side in (local, before, published))
+        if mine == base or mine == theirs:
+            continue
+        if theirs != base:
+            overridden.add(url)
+            continue
+        con.execute("DELETE FROM main.article_categories WHERE article_id=?", (article_id,))
+        con.executemany("INSERT INTO main.article_categories (article_id, category_id) "
+                        "VALUES (?,?)", [(article_id, c) for c in sorted(mine)])
+        carried += 1
+    return carried, sorted(overridden)
 
 
 def merge_attempts(con):
@@ -840,6 +911,11 @@ def reconcile(base_path, origin_path, local_path, out_path):
             values + [r["url"]],
         )
     report["analysis_backfilled"] = len(pending_shared)
+    report["edits_carried"], report["edits_overridden"] = merge_edits(con)
+    if report["edits_overridden"]:
+        logger.warning("reconcile-db: main also changed %d article(s) edited here; main's "
+                       "version is kept: %s", len(report["edits_overridden"]),
+                       ", ".join(report["edits_overridden"][:5]))
     from storage.title_translation import reconcile_titles
     reconcile_titles(con)
     report["attempts_carried"] = merge_attempts(con)
@@ -1280,6 +1356,30 @@ def gates(con, origin_path, local_path, out_path):
             problems.append(
                 f"{dropped} {label} relevance decision(s) lost in the merge"
             )
+
+    # An edit only the local side made must be in the output. Asked of the three
+    # inputs directly, so a rule missing from the merge cannot pass its own gate.
+    con.execute("ATTACH ? AS pub", (origin_path,))
+    try:
+        shared = set(columns(con, "articles"))
+        for schema in ("loc", "bse", "pub"):
+            shared &= set(_attached_columns(con, schema, "articles"))
+        for names in (*EDIT_GROUPS, PROCESSING_COLS):
+            cols = [c for c in names if c in shared]
+            if not cols:
+                continue
+
+            def differs(a, b):
+                return "(" + " OR ".join(f"{a}.{c} IS NOT {b}.{c}" for c in cols) + ")"
+            dropped = con.execute(
+                "SELECT COUNT(*) FROM main.articles m JOIN loc.articles l ON l.url=m.url "
+                "JOIN bse.articles b ON b.url=m.url JOIN pub.articles p ON p.url=m.url "
+                f"WHERE {differs('l', 'b')} AND NOT {differs('p', 'b')} "
+                f"AND {differs('m', 'l')}").fetchone()[0]
+            if dropped:
+                problems.append(f"{dropped} local edit(s) to {cols[0]} lost in the merge")
+    finally:
+        con.execute("DETACH pub")
 
     # ── per-source results survive from both sides ────────────────────────
     # Counting articles and decisions is not enough: local per-source rows were

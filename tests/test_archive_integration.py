@@ -38,9 +38,9 @@ class CorpusBoundaryTests(unittest.TestCase):
         self.addCleanup(self.con.close)
         self.con.executescript('''CREATE TABLE sources(id INTEGER,slug TEXT);
           INSERT INTO sources VALUES(1,'fixture');
-          CREATE TABLE articles(id INTEGER,url TEXT,published_date TEXT,title_english TEXT,title_original TEXT,source_id INTEGER);
-          INSERT INTO articles VALUES(1,'https://example.org/a','2026-01-01','Public title','Original fixture',1);
-          INSERT INTO articles VALUES(2,'https://example.org/private','2026-01-01','Private needle','Private fixture',1);
+          CREATE TABLE articles(id INTEGER,url TEXT,published_date TEXT,title_english TEXT,title_original TEXT,source_id INTEGER,scraped_at TEXT,analyzed_at TEXT);
+          INSERT INTO articles VALUES(1,'https://example.org/a','2026-01-01','Public title','Original fixture',1,'2026-01-02 03:04:05','2026-01-03T00:00:00');
+          INSERT INTO articles VALUES(2,'https://example.org/private','2026-01-01','Private needle','Private fixture',1,NULL,NULL);
           CREATE TABLE retired_article_urls(original_article_id INTEGER,url_sha256 TEXT);''')
         self.index = {'fields':['id','date','source','state','title_en','title_orig'],
             'snapshot':{'date':'2026-01-01','records':1},
@@ -64,7 +64,7 @@ class CorpusBoundaryTests(unittest.TestCase):
         self.assertIsNone(result[0]['summary'])
         self.assertIsNone(result[0]['source_url'])
         self.assertEqual(self.excluded['active_not_in_public_projection'], 1)
-        self.assertIn('As held.', result[0]['citation'])
+        self.assertIn('Record 1, collected 2026-01-02, analyzed 2026-01-03.', result[0]['citation'])
         self.assertIn('Record 1', result[0]['citation'])
 
     def test_retired_id_cannot_resurrect_at_alternate_url(self):

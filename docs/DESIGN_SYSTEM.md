@@ -112,7 +112,9 @@ and the marks survive grayscale and print:
 **Shell.** One navy masthead (`--band`) and one navy colophon on every page,
 including earlier Briefs, with plain paper between them. The masthead carries
 the ivory mark, the name on one line and a dateline that states the record
-count and the snapshot date. The colophon opens on the standing qualification:
+count and the snapshot date. A Record page omits that count and date, and the
+site's update dates: it states only its own, so it changes only when the record
+does. The colophon opens on the standing qualification:
 coverage is selective, and a record shows what an institution published, not
 whether its claims are true. Navigation is Records, Briefs, Timelines (when
 any exist), Desks, Methodology, About.

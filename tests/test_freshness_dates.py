@@ -154,14 +154,12 @@ class TestTheRenderedPageShowsAllThree(RenderedCase):
         self.assertTrue(pages, "current active corpus must render record pages")
         return pages[0].read_text(encoding="utf-8")
 
-    def test_the_labels_appear_on_a_nested_page_too(self):
-        record = self.surviving_nested_record()
-        self.assertIn("Records last collected", self.flat(record))
-
-    def test_the_methodology_link_resolves_from_a_nested_page(self):
-        record = self.surviving_nested_record()
-        if "methodology.html#freshness" in record:
-            self.assertIn("../methodology.html#freshness", record)
+    def test_a_record_page_states_its_own_dates_not_the_sites(self):
+        """A Record says when it was collected. The site's three dates stay on
+        the pages that describe the site (DECISION_LOG 2026-12-23)."""
+        text = self.flat(self.surviving_nested_record())
+        self.assertRegex(text, r"Collected\s*\d{4}-\d{2}-\d{2}")
+        self.assertNotIn("Records last collected", text)
 
     def test_the_methodology_defines_each_term(self):
         text = self.flat(self.method)

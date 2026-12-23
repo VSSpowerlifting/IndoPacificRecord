@@ -193,6 +193,19 @@ class TestTheDailyRenderFollowsTheCorpus(unittest.TestCase):
         totals = rendered_totals(self.out)
         self.assertNotIn(self.declared["expected_records"], totals)
 
+    def test_a_record_page_does_not_change_when_other_records_do(self):
+        """Every Record used to carry the sitewide count and date, so one new
+        record rewrote about 4,000 pages in every Daily."""
+        full, database = self.tmp / "full", self.tmp / "full.db"
+        shutil.copy2(TRACKED_DB, database)
+        self.render.render_site(output_dir=full, db_path=database, environ={},
+                                site_origin=TEST_ORIGIN)
+        kept = sorted(self.after_ids)
+        same = sum((full / "record" / ("%d.html" % i)).read_bytes()
+                   == (self.out / "record" / ("%d.html" % i)).read_bytes() for i in kept)
+        # A page may still name a neighbour, or a source total, that changed.
+        self.assertGreater(same / len(kept), 0.9)
+
     def test_the_derived_identity_is_not_the_declared_one(self):
         derived = self.gp.snapshot_from_corpus(self.db)
         self.assertNotEqual(derived["logical_sha256"],

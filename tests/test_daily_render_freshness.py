@@ -773,7 +773,7 @@ class TestSurroundingSemanticsAreIntact(WorkflowCase):
         self.assertIn("failure()", persist)
         self.assertIn("steps.pipeline.outcome == 'success'", persist)
         self.assertIn("steps.pipeline.outcome == 'failure'", persist)
-        self.assertIn("git add pla_watch.db", persist)
+        self.assertIn("python scripts/corpus_commit.py persist", persist)
         self.assertNotIn("output/", persist.split("run: |", 1)[-1])
 
     def test_the_billing_marker_step_still_runs_always(self):
@@ -785,12 +785,13 @@ class TestSurroundingSemanticsAreIntact(WorkflowCase):
     def test_every_rebase_is_still_an_autostash_rebase_onto_main(self):
         rebases = [line.strip() for line in self.text.splitlines()
                    if line.strip().startswith("git pull")]
-        # Four: persist, billing marker, success marker, and the LLM usage
-        # telemetry step (DECISION_LOG 2026-10-01). The data commit rebases
+        # Three: billing marker, success marker, and the LLM usage telemetry
+        # step (DECISION_LOG 2026-10-01). The persist step stopped rebasing on
+        # 23 December 2026: it commits directly on main's tip. The data commit rebases
         # through scripts/rebase_daily_commit.py, which runs the same
         # autostash pull (tests/test_rebase_daily_commit.py). The count exists
         # to make a new rebase a deliberate act, so it moves with a ruling.
-        self.assertEqual(len(rebases), 4, "a rebase step appeared or vanished")
+        self.assertEqual(len(rebases), 3, "a rebase step appeared or vanished")
         self.assertIn('"pull", "--rebase", "--autostash", remote, branch',
                       (REPO_ROOT / "scripts/rebase_daily_commit.py").read_text())
         for line in rebases:

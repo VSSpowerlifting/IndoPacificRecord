@@ -1771,7 +1771,7 @@ class VietnamRecordRender(unittest.TestCase):
         record = next(r for r in gp.load_corpus(self.db_path)["corpus"]
                       if r["id"] == row[0])
         self.assertIsNone(record["title_original"])
-        cited = gp.record_citation(record, "Test Title", gp.DECLARED_SNAPSHOT)
+        cited = gp.record_citation(record, "Test Title")
         self.assertIn("Original title withheld under the source-use decision.",
                       cited["source_text"])
         self.assertIn(row[1], cited["source_text"])
@@ -1781,11 +1781,11 @@ class VietnamRecordRender(unittest.TestCase):
         wrong_source = copy.deepcopy(record)
         wrong_source["source_slug"] = "xinhua_mil"
         with self.assertRaises(gp.CitationDataMissing):
-            gp.record_citation(wrong_source, "Test Title", gp.DECLARED_SNAPSHOT)
+            gp.record_citation(wrong_source, "Test Title")
         wrong_permission = copy.deepcopy(record)
         wrong_permission["vietnam"]["permissions"]["public_title_display"] = True
         with self.assertRaises(gp.CitationDataMissing):
-            gp.record_citation(wrong_permission, "Test Title", gp.DECLARED_SNAPSHOT)
+            gp.record_citation(wrong_permission, "Test Title")
         with patch.object(gp, "load_registry", self.promoted_registry):
             gp.build(self.tmp / "out", "Test Title", self.db_path,
                      snapshot=gp.snapshot_from_corpus(self.db_path))

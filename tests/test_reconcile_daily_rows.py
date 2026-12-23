@@ -13,10 +13,12 @@ import shutil
 import sqlite3
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from migrations.versions import (m0008_korea_official_source_metadata as m0008,
                                  m0011_korea_dapa_metadata_source_separation as m0011)
+from scripts.promote_shadow_records import PROVENANCE_DDL
 from tests.test_reconcile import add_article, add_run, build_legacy_db, digest, migrate, rdb
 
 SHA, GIT = "a" * 64, "b" * 40
@@ -225,6 +227,75 @@ class OvertakenDaily(unittest.TestCase):
         self.assertEqual(run(self.out, "SELECT processing_attempts, title_translation_attempts "
                                        "FROM articles WHERE id IN (7000,7001) ORDER BY id"),
                          [(2, 3), (4, 3)])
+
+    def decided(self, *tags):
+        """Articles main has already screened and summarised."""
+        add_run(self.base, 60)
+        for n, tag in enumerate(tags, 7000):
+            add_article(self.base, n, 60, tag)
+        run(self.base, "UPDATE articles SET passed_relevance=1, analyzed_at='x', "
+                       "summary_english='first', model_id='m1' WHERE id>=7000")
+        run(self.base, "INSERT INTO article_categories SELECT id, 1 FROM articles WHERE id>=7000")
+        self.fork()
+        insert(self.origin, "regional_official_source_links", **afp(9001))
+
+    def test_a_correction_to_a_decided_article_is_kept(self):
+        """It used to vanish with every gate green, and git dropped the commit."""
+        self.decided("summary", "body", "category", "untouched")
+        run(self.local, "UPDATE articles SET summary_english='corrected', model_id='m2' WHERE id=7000")
+        run(self.local, "UPDATE articles SET text_original='repaired', content_hash='h2', "
+                        "title_english='Headline' WHERE id=7001")
+        run(self.local, "UPDATE article_categories SET category_id=2 WHERE article_id=7002")
+        report = self.merge()
+        self.assertEqual(report["edits_overridden"], [])
+        self.assertEqual(
+            run(self.out, "SELECT summary_english, model_id, text_original, title_english, "
+                          "(SELECT group_concat(category_id) FROM article_categories WHERE article_id=a.id) "
+                          "FROM articles a WHERE id>=7000 ORDER BY id"),
+            [("corrected", "m2", "body summary", None, "1"),
+             ("first", "m1", "repaired", "Headline", "1"),
+             ("first", "m1", "body category", None, "2"),
+             ("first", "m1", "body untouched", None, "1")])
+
+    def test_when_both_sides_edit_one_article_main_wins_and_it_is_named(self):
+        self.decided("both")
+        run(self.origin, "UPDATE articles SET summary_english='theirs' WHERE id=7000")
+        run(self.local, "UPDATE articles SET summary_english='mine', title_english='Kept' "
+                        "WHERE id=7000")
+        with self.assertLogs("reconcile_db", "WARNING"):
+            report = self.merge()
+        self.assertEqual(report["edits_overridden"], ["http://www.81.cn/x/both.html"])
+        # The headline was edited on one side only, so it is not part of the conflict.
+        self.assertEqual(run(self.out, "SELECT summary_english, title_english FROM articles "
+                                       "WHERE id=7000"), [("theirs", "Kept")])
+
+    def test_the_gate_catches_a_dropped_edit(self):
+        self.decided("summary")
+        run(self.local, "UPDATE articles SET summary_english='corrected' WHERE id=7000")
+        with unittest.mock.patch.object(rdb, "merge_edits", return_value=(0, [])):
+            con, _ = rdb.reconcile(*map(str, (self.base, self.origin, self.local, self.out)))
+        problems = rdb.gates(con, *map(str, (self.origin, self.local, self.out)))
+        con.close()
+        self.assertTrue(any("lost in the merge" in p for p in problems), problems)
+
+    def test_the_first_failure_time_is_kept(self):
+        self.decided("failed")
+        run(self.local, "UPDATE articles SET processing_state='retriable', processing_attempts=1, "
+                        "processing_first_failed_at='t1', processing_last_failed_at='t1' WHERE id=7000")
+        self.merge()
+        self.assertEqual(run(self.out, "SELECT processing_first_failed_at FROM articles WHERE id=7000"),
+                         [("t1",)])
+
+    def test_a_shadow_promotion_receipt_is_kept(self):
+        run(self.base, PROVENANCE_DDL)
+        self.fork()
+        insert(self.local, "shadow_promotions", url="https://example.test/1", desk="japan",
+               source_slug="s", promoted_at="x", database_sha256=SHA, overlay_sha256=SHA,
+               capture_content_sha256=SHA, capture_sha256=SHA, captured_at="x",
+               promoted_title_sha256=SHA, promoted_body_sha256=SHA)
+        self.merge()
+        self.assertEqual(run(self.out, "SELECT url FROM shadow_promotions"),
+                         [("https://example.test/1",)])
 
 
 if __name__ == "__main__":
