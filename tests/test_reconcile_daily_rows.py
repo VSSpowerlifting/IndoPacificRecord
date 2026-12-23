@@ -606,6 +606,26 @@ class OvertakenDaily(unittest.TestCase):
                                            "korea_corpus_admissions"), [("processed", "q")])
             self.assertEqual(run(self.out, "SELECT summary_english FROM articles WHERE id=7000"), [("s",)])
 
+    def test_a_summary_that_was_not_carried_is_still_owed(self):
+        """Main corrected the translation while this run summarised the old one."""
+        add_run(self.base, 60)
+        add_article(self.base, 7000, 60, "korea")
+        insert(self.base, "korea_corpus_admissions", **korea(7000, 1, "retryable"))
+        run(self.base, "UPDATE articles SET passed_relevance=1, text_english='first' WHERE id=7000")
+        for corrected in (True, False):
+            self.fork()
+            self.out.unlink(missing_ok=True)
+            if corrected:
+                run(self.origin, "UPDATE articles SET text_english='corrected' WHERE id=7000")
+            run(self.local, "UPDATE articles SET summary_english='s', analyzed_at='t' WHERE id=7000")
+            run(self.local, "UPDATE korea_corpus_admissions SET processing_state='processed', "
+                            "processing_attempts=2")
+            both = " ".join(self.merge()["both_changed"])
+            self.assertEqual("korea_corpus_admissions" in both, corrected)
+            self.assertEqual(run(self.out, "SELECT processing_state, processing_attempts FROM "
+                                           "korea_corpus_admissions"),
+                             [("retryable" if corrected else "processed", 2)])
+
     def test_a_korean_ledger_row_stays_with_the_text_main_kept(self):
         """Both runs translated it. Main's summary is held, so nothing pays for another."""
         add_run(self.base, 60)

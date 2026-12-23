@@ -340,7 +340,7 @@ def pack(root=ROOT, run="local", stage="collected", allow=()):
             fresh = [n for n in files if not (root / n).exists()] if paged else []
             store.write_parts(root, files)
             if fresh:
-                print("New: %s. `git add -A corpus` includes it; `git commit -a` and `git stash` do not."
+                print("New: %s. `git stash` refuses until it is added with `git add -A corpus`."
                       % ", ".join(fresh))
         # What was packed, not what the file holds by now: a row another program
         # commits while this runs stays in the file and counts as unpacked.
@@ -888,6 +888,7 @@ def run_command(a, root):
             raise CorpusError(f"{DB} is not what this checkout's corpus holds")
         print(f"{DB} is unchanged.")
     elif a.command == "verify":
+        store.check_not_merging(root)
         with tempfile.TemporaryDirectory(prefix="corpus-verify-") as tmp:
             Path(tmp, "db").write_bytes(store.stored(root))
             manifest = store.parse((root / store.MANIFEST).read_bytes())[0]

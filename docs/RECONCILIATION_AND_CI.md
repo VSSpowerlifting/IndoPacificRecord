@@ -43,9 +43,10 @@ because its last rows may be only in `pla_watch.db-wal`; and `git clean -x` in a
 worktree on another disk, where the second link lies in the same folder. The last
 one is announced.
 
-Always add with `git add -A corpus`. When the database has grown into a new part,
-`git commit -a` and a plain `git stash` leave that file out, and such a commit
-does not count as holding the rows. `pack` says when there is one.
+Always add with `git add -A corpus`. After a `pack` that made a new part, `git
+stash` refuses until you have. Use a full or a shallow clone: one without old
+file contents (`--filter=blob:none`) cannot tell which commits hold your rows,
+and refuses more often than it needs to.
 
 Commit before pulling. A stash of `corpus/` cannot be applied on top of another
 database; the error then says how to put it on a branch of its own.
@@ -101,12 +102,12 @@ that main has since given up, as after a restore.
 
 **Undoing the change of 24 December itself.** Check that no Daily or desk writer
 is running or queued: one that was running at that moment ends on neither form.
-Then, with `<merge>` the merge commit of pull request 1270:
+Then, with `<merge>` the commit of pull request 1270 on main:
 
 ```bash
 git fetch origin && git switch -c undo-stored-parts origin/main
 python scripts/corpus_commit.py export HEAD /tmp/pla_watch.db
-git revert -m 1 --no-commit <merge>      # stops on corpus/, as expected
+git revert --no-commit <merge>      # stops on corpus/, as expected
 git checkout HEAD -- output DECISION_LOG.md
 git rm -rqf --ignore-unmatch corpus && rm -f pla_watch.db.*
 cp /tmp/pla_watch.db pla_watch.db && git add -f pla_watch.db

@@ -498,6 +498,14 @@ def merge_rows(con, run_map, restoring=False):
                 "(l.passed_relevance IS NOT b.passed_relevance OR l.analyzed_at IS NOT b.analyzed_at)",
                 (row["article_id"],)).fetchone()
 
+        def not_carried(row):
+            """True when main's text stays on an article whose analysis was finished here."""
+            return table == "korea_corpus_admissions" and con.execute(
+                "SELECT 1 FROM main.articles m JOIN loc.articles l ON l.url=m.url "
+                "JOIN bse.articles b ON b.url=m.url WHERE m.id=? AND l.analyzed_at IS NOT NULL "
+                "AND l.analyzed_at IS NOT b.analyzed_at AND m.analyzed_at IS NOT l.analyzed_at",
+                (row["article_id"],)).fetchone()
+
         def update(changed, row, ident):
             return (f"UPDATE main.{quoted} SET " + ",".join(f'"{c}"=?' for c in changed)
                     + f" WHERE {where}", [row[c] for c in changed] + list(ident))
@@ -552,7 +560,13 @@ def merge_rows(con, run_map, restoring=False):
                     missing = [c for c in missing if c not in alone]
             if not missing:
                 continue
-            if now and table != "articles" and old and all(now[c] == old[c] for c in missing):
+            if now and old and not_carried(now):
+                # The work is still owed. Only what it cost is carried.
+                both.append(f"{label}: {', '.join(missing)}")
+                spent = [c for c in missing if c.endswith("_attempts") and mine[c] > (now[c] or 0)]
+                if spent:
+                    con.execute(*update(spent, mine, ident))
+            elif now and table != "articles" and old and all(now[c] == old[c] for c in missing):
                 waiting.append((label, table, *update(missing, mine, ident)))
             elif now and now.get("state") not in WITHHELD and finished_here(now):
                 # The article's analysis was carried, so the state of that work goes with it.

@@ -203,6 +203,11 @@ def sound(path):
         return False
 
 
+def has_articles(path):
+    with closing(sqlite3.connect(str(path))) as con:
+        return bool(con.execute("SELECT 1 FROM sqlite_master WHERE name='articles'").fetchone())
+
+
 def _print(content):
     """Opening a database in WAL mode rewrites the header's version bytes and
     change counters without changing a row; those bytes are left out."""
@@ -222,7 +227,9 @@ def stored(root=ROOT):
                     lambda name: (root / name).read_bytes())
     except (CorpusError, OSError) as exc:
         raise CorpusError("%s. %s returns to the committed corpus; rows that were never committed "
-                          "stay in %s" % (exc, GO_BACK, DB)) from None
+                          "stay in %s. If that changes nothing, the commit itself is incomplete: go to "
+                          "the one before it and run `open --set-aside` there, then `open --from FILE`"
+                          % (exc, GO_BACK, DB)) from None
 
 
 def _manifest(root):
@@ -404,6 +411,9 @@ def write_parts(root, files):
         restore_parts(root)
         for stale in (new, old):
             shutil.rmtree(stale, ignore_errors=True)
+    # Git then knows a new part: `git commit -a` includes it, and `git stash`
+    # refuses instead of leaving it out.
+    _git(root, "add", "--intent-to-add", "--", FOLDER)
 
 
 def restore_parts(root):
@@ -457,9 +467,9 @@ def commit_with(root, generation):
     """A commit whose own database is this generation, with every part of it, or None."""
     if not generation:
         return None
-    for commit in _commits(root, '-S"generation": "%s"' % generation, MANIFEST):
-        # A commit may only have replaced it, and a plain `git stash` or
-        # `git commit -a` leaves a new part out.
+    # HEAD too: a part may have been added after the commit with its manifest.
+    for commit in [*_commits(root, '-S"generation": "%s"' % generation, MANIFEST), "HEAD"]:
+        # A commit may only have replaced or removed it, or may lack a part.
         with contextlib.suppress(CorpusError, subprocess.CalledProcessError):
             names = dict.fromkeys(stored_names(commit, root), commit)
             if _git(root, "rev-parse", "--verify", "--quiet", commit + "^3").stdout:
@@ -468,7 +478,7 @@ def commit_with(root, generation):
             blobs = {}
             for ref in set(names.values()):
                 blobs.update(read_blobs(ref, [n for n in names if names[n] == ref], root))
-            manifest = blobs.pop(MANIFEST)
+            manifest = blobs.pop(MANIFEST, b"")
             if parse(manifest)[0]["generation"] == generation:
                 join(manifest, blobs, blobs.__getitem__)
                 return commit[:10]
@@ -645,7 +655,7 @@ def take(root, source):
             whole = False
             with contextlib.suppress(CorpusError):
                 snapshot(tmp + "/from", tmp + "/db")
-                whole = sound(tmp + "/db")
+                whole = sound(tmp + "/db") and has_articles(tmp + "/db")
             if not whole:
                 raise CorpusError("%s is not a whole database%s. Nothing was changed" % (
                     source, " together with the log beside it, which may be another file's: move the "

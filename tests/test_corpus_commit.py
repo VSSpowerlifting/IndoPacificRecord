@@ -972,15 +972,69 @@ class Stored(unittest.TestCase):
                 self.repo.git("checkout", "-q", "origin/main")
                 store.open_corpus(self.root)
 
-    def grow(self):
+    def grow(self, known=False):
         """Pack rows that need one more part."""
         self.unpack(os.urandom(store.PART * 2 // 3).hex())
         said = io.StringIO()
         with contextlib.redirect_stdout(said):
             cc.pack(self.root)
-        self.assertIn("`git add -A corpus` includes it", said.getvalue())
-        self.assertIn("??", self.repo.git("status", "--porcelain", "corpus"))
+        self.assertIn("`git stash` refuses until it is added", said.getvalue())
+        if not known:       # as after `git reset`
+            self.repo.git("reset", "-q")
+            self.assertIn("??", self.repo.git("status", "--porcelain", "corpus"))
         return self.summary()
+
+    def test_git_knows_a_new_part_at_once(self):
+        grown = self.grow(known=True)
+        stash = subprocess.run(["git", "stash"], cwd=str(self.root), stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL)
+        self.assertNotEqual(stash.returncode, 0)
+        self.repo.git("switch", "-qc", "work")
+        self.repo.git("commit", "-qam", "work")
+        self.repo.git("switch", "-q", "main")
+        store.open_corpus(self.root)
+        self.assertIsNone(self.summary())
+        self.repo.git("switch", "-q", "work")
+        store.open_corpus(self.root)
+        self.assertEqual(self.summary(), grown)
+
+    def test_a_commit_that_removed_the_corpus_is_passed_over(self):
+        """The guide's own way to undo the change leaves such a commit."""
+        self.repo.git("branch", "topic")
+        self.unpack("newest")
+        self.repo.commit("newest")
+        self.repo.git("switch", "-qc", "undone")
+        self.repo.git("rm", "-rqf", "corpus")
+        with mock.patch.dict(os.environ, GIT_COMMITTER_DATE="2030-01-01T00:00:00Z"):
+            self.repo.git("commit", "-qm", "undo")      # so that Git lists it first
+        self.repo.git("switch", "-q", "main")
+        store.open_corpus(self.root)
+        self.repo.git("switch", "-q", "topic")
+        self.assertTrue(store.open_corpus(self.root))
+
+    def test_a_part_added_by_a_second_commit_counts(self):
+        self.grow()
+        self.repo.git("commit", "-qam", "without the part")
+        self.repo.git("add", "-A", "corpus")
+        self.repo.git("commit", "-qm", "the part")
+        self.assertTrue(store.commit_with(self.root, store.generation(self.root)))
+
+    def test_an_incomplete_commit_has_a_way_out(self):
+        grown = self.grow()
+        self.repo.git("commit", "-qam", "without the part")
+        self.repo.git("clean", "-fdq", "corpus")
+        with self.assertRaisesRegex(store.CorpusError, "go to the one before it"):
+            cc.pack(self.root)
+        self.repo.git("checkout", "-q", "HEAD~1")
+        regain(self.root)
+        self.assertEqual(self.summary(), grown)
+
+    def test_a_file_that_is_no_corpus_is_not_taken(self):
+        empty = self.root / "empty.db"
+        empty.touch()
+        with self.assertRaisesRegex(store.CorpusError, "not a whole database"):
+            store.take(self.root, empty)
+        self.assertFalse(store.changed(self.root))
 
     def go_back(self, reader=store.open_corpus):
         """Run the command that the refusal prints, word for word."""
@@ -1009,6 +1063,16 @@ class Stored(unittest.TestCase):
                 self.repo.git("reset", "-q", "--hard")
                 self.repo.git("clean", "-fdq", "corpus")
                 aside(self.root)
+
+    def test_verify_does_not_advise_anything_while_a_merge_waits(self):
+        repo = self.stop("rebase")
+        here = os.getcwd()
+        self.addCleanup(os.chdir, here)
+        os.chdir(repo.work)
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            self.assertEqual(cc.main(["verify"]), 1)
+        self.assertIn("corpus_commit.py resolve", said.getvalue())
 
     def test_the_way_back_also_clears_a_staged_new_part(self):
         self.grow()
