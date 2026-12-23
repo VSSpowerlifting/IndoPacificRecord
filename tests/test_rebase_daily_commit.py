@@ -105,6 +105,7 @@ class DailyWorkflowUsesIt(unittest.TestCase):
         order = [step.index(s) for s in (
             "python scripts/rebase_daily_commit.py",
             "python scripts/verify_db_current.py --repair",
+            "python scripts/corpus_commit.py check",
             "python site/render.py",
             "python scripts/validate_output.py",
             "git push origin HEAD:main")]

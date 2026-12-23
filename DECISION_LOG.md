@@ -1,5 +1,28 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-23 — Engineering: a finished Daily is never discarded, and an older database never replaces a newer one
+
+Two Dailies this quarter (18 November and 10 December) collected and paid for
+analysis, then failed in the commit step. The salvage step ran before the
+commit step, so it could not see that failure. Separately, nothing on the push
+path refused an older but valid database.
+
+- The Daily saves its database, and the commit it started from, as soon as the
+  pipeline ends. The salvage step now follows the commit step. It merges that
+  saved copy with main's current database and commits it directly, without the
+  working tree, so an unfinished rebase cannot stop it. A database main cannot
+  accept is kept on `salvage/<run>` and the run fails.
+- After salvage the runner returns to main. Before, the later telemetry step
+  could push the run's leftover, unvalidated commit.
+- `scripts/corpus_commit.py check` refuses to publish a database that drops a
+  row main holds, a screening decision or a recorded attempt, or that changes a
+  preserved original. It covers every table by its primary key, so a new table
+  is protected without being listed. The last 149 database commits all pass it.
+- A merge keeps a correction made to an article main had already screened. When
+  both sides changed the same fields, main wins and the article is named.
+
+Execution record: issue #1267.
+
 ## 2026-12-21 — Owner approves Brief No. 31 and its cover
 
 Benjamin Yang approved the exact source-linked manuscript and rendered
