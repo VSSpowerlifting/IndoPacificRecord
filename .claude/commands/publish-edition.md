@@ -34,7 +34,9 @@ addresses and attribution; no new issue is authored as The PLA Watch.
    .venv/bin/python scripts/brief_presentation.py digest briefs/presentation/<slug>.json
    ```
 
-   It asks the owner, in one reply that names those identifiers, to:
+   It identifies the cover by its file hash and its exact alt text, caption
+   and credit, because neither value above binds them. It asks the owner, in one
+   reply that names those identifiers, to:
    - approve the text, and any presentation and cover, as identified;
    - confirm each source check actually made, listed one by one: original
      language, claim support, chronology, limited source use, authorship,
@@ -53,8 +55,8 @@ addresses and attribution; no new issue is authored as The PLA Watch.
    and says where the reply was made. A check or ruling the reply does not give
    is not recorded, and the release waits for it. A record-backed Brief uses the
    same single request and has none of these three receipts. A change to the
-   text, references, credits or presentation changes its identifier and needs a
-   new confirmation.
+   text, references, credits, presentation, or the cover file or its strings
+   needs a new confirmation.
 7. With explicit approval, run `author_brief.py approve` with approving human,
    actual date and approval reference. It assigns the next number from the
    whole collection; repeat execution with identical evidence is unchanged.

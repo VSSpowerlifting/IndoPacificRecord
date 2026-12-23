@@ -18,8 +18,8 @@ let an unchecked or unrun job read as acceptable.
 - The editorial checklist states the 14 December reporting-period rule, records
   gaps in the edition's issue or PR and names agents that exist. The release
   check points to `AGENTS.md` for release authority.
-- `CLAUDE.md` imports `AGENTS.md` and no longer repeats its rules. The
-  editorial reviewer also checks source-linked Briefs, and only a stored
+- `CLAUDE.md` imports `AGENTS.md` and drops text that `AGENTS.md` already
+  states. The editorial reviewer also checks source-linked Briefs, and only a stored
   original of the same publication confirms its original-language text.
 - `scripts/merge_when_green.py` refuses when no required check is named, and
   lists skipped and neutral checks apart from successes.
