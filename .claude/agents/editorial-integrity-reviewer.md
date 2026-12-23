@@ -27,20 +27,21 @@ Checks, in order:
      (`core/dossier_contract.py`, `core/timelines.py`).
 2. **Original-language text verbatim**: every string in 中文 or any other
    source language (titles, issuers, terms, quotations, glyph motifs) matches
-   its DB/sidecar origin exactly — diff strings, do not eyeball. Flag any such
+   its stored original exactly — diff strings, do not eyeball. Flag any such
    text with no traceable origin as CRITICAL.
-   - A sidecar never confirms its own original title or quotations, in any
-     format. Only a stored source record or capture of the same publication
-     (same URL or record ID) confirms them; a different release with the same
-     title does not. Files made from the piece confirm nothing: manuscripts,
-     review requests, fidelity maps, release records, decision-log entries and
-     rendered output.
-   - If no such record holds the original, list the string as unchecked with its
-     URL. It is CRITICAL if no source reference covers it or a stored source
-     record contradicts it.
-   - An original may be absent only where the entry or the source's governing
-     decision states that it is withheld. Report any other null original, or
-     English rendering in its place, as unchecked, or as CRITICAL if nothing
+   - Only two things confirm a string: a database row that holds the original
+     text, or a stored capture of the publisher's own content. Either must be
+     for the same publication (same URL or record ID). Nothing else confirms
+     it, including any sidecar, citation catalogues such as
+     `research/approved_desk_research.json`, research packets without a
+     capture, review and release files, and rendered output. Rendered text must
+     also match its sidecar, but that is only a consistency check.
+   - If nothing confirms the string, list it as unchecked with its URL. It is
+     CRITICAL if no source reference covers it or a stored original
+     contradicts it.
+   - An original may be absent only where a governing decision that you can
+     locate withholds it. List an English rendering in its place as unchecked.
+     Report any other null original as unchecked, or as CRITICAL if nothing
      supports it. Never supply, guess, translate or "correct" the original.
 3. **Evidence vs inference**: evidence renders neutral, analyst judgment is
    distinguishable; intent language ("Beijing intends") flagged; banned
