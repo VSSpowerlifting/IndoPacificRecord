@@ -59,6 +59,8 @@ jobs:
           ref: main
           fetch-depth: 0
           persist-credentials: true
+      - name: Open the database
+        run: python3 scripts/corpus_commit.py open
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -215,7 +217,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git add -- pla_watch.db output/indonesia.html
+          python scripts/corpus_commit.py pack --run "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          git add -A -- corpus/ output/indonesia.html
           # The full official-link index: hub plus month pages, including the
           # removal of a month that no longer has admitted rows.
           for path in output/indonesia-official-links.html output/indonesia-official-links; do
@@ -228,7 +231,7 @@ jobs:
             echo "No new admitted links; nothing to commit"
             exit 0
           fi
-          if echo "$staged" | grep -vE '^(pla_watch\.db|output/indonesia\.html|output/indonesia-official-links\.html|output/indonesia-official-links/[0-9]{4}-[0-9]{2}(-[0-9]+)?\.html)$'; then
+          if echo "$staged" | grep -vE '^(corpus/(manifest\.json|pages/[0-9]{5}\.part)|output/indonesia\.html|output/indonesia-official-links\.html|output/indonesia-official-links/[0-9]{4}-[0-9]{2}(-[0-9]+)?\.html)$'; then
             echo "::error::Unexpected staged file; full-site publish prohibited"
             exit 1
           fi

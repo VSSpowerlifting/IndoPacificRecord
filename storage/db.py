@@ -16,6 +16,7 @@ from typing import Generator, Optional
 from typing import Callable
 
 from config import DB_PATH
+from core.corpus_store import ensure
 from core.collection.unread_pages import CATCHUP_MAX_LOOKBACK_DAYS
 from core.retired_article_urls import is_retired, next_available_article_id
 
@@ -57,6 +58,7 @@ def use_database_context(context):
 def _open_connection(*, writing=False):
     context = current_database_context()
     if context is None:
+        ensure(DB_PATH)
         return sqlite3.connect(DB_PATH)
     from core.evidence_snapshot import require
     context.validate()

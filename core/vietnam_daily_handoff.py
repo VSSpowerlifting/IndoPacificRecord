@@ -40,6 +40,7 @@ from core import vietnam_official_link_admission as vn
 from core import vietnam_source_use as source_use
 from core.collection import attempts, status as collection_status
 from core.collection.vietnam_sources import PROCESSING_SOURCES as SOURCES
+from core.corpus_store import ensure
 from core.regional_official_link_release import RegionalLinkHold, store_verified_links
 from core.retired_article_urls import is_retired
 from processing.mps_recovery import link_withheld, withheld
@@ -474,6 +475,7 @@ def admit_database(db: Path, records: List[tuple], by_family: Optional[dict] = N
                    envelope: Optional[dict] = None, as_of: str = "") -> tuple:
     """(article counts, link counts) from admit() and admit_links() on a sibling
     copy that replaces db only after integrity checks."""
+    ensure(db)
     if any(Path(str(db) + s).exists() for s in ("-wal", "-shm", "-journal")):
         raise HandoffError("database_has_active_sidecars")
     before = _sha(db)

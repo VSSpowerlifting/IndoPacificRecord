@@ -37,6 +37,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from core.corpus_store import ensure                            # noqa: E402
 from scripts.reconcile_db import read_only                      # noqa: E402
 # Stdlib-only (re, datetime): no network, no config, no model. Imported so the
 # deploy gate validates against the same contract the generator and the
@@ -870,6 +871,7 @@ def _is_real_date(s: str) -> bool:
 
 def main() -> int:
     output_dir = _resolve_output_dir(sys.argv)
+    ensure(required=False)
     errors, warnings = validate(output_dir)
     # A projected database carries its write guards. Every existing publishing
     # workflow already calls this deploy gate, including after a rebase.

@@ -21,6 +21,8 @@ import sqlite3
 from pathlib import Path
 from typing import AbstractSet, Dict, Iterable, Mapping, Optional
 
+from core.corpus_store import ensure
+
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DB = ROOT / "pla_watch.db"
 # Authentic 2026-10-14 corpus index; CI pins its Git blob.
@@ -40,6 +42,7 @@ def load_baseline_ids(baseline: Mapping, path: Path = BASELINE_INDEX) -> frozens
 
 def load_tombstones(db_path: Path = DEFAULT_DB) -> Dict[int, str]:
     """Return ``{original_article_id: retired_at}`` without writing anything."""
+    ensure(db_path)
     uri = "file:%s?mode=ro&immutable=1" % Path(db_path).resolve()
     con = sqlite3.connect(uri, uri=True)
     try:

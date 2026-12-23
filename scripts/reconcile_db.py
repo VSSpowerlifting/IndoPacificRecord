@@ -2,17 +2,9 @@
 """
 Row-level reconciliation of a diverged `pla_watch.db`.
 
-Why this exists (DECISION_LOG 2026-08-02): `pla_watch.db` is a binary file
-committed to git, and CI writes it to `main` on a schedule while humans work
-on local branches. Whenever both sides advance from a common base, git can
-only offer "take mine or take theirs" — and either choice silently destroys a
-day of collection. This has now happened four times (07-12→16 passes, the
-07-17 reconcile, the 07-30 local-main drift, and 07-30→31).
-
-The 07-30→31 case is the worst shape it takes: CI and the local branch had
-BOTH allocated article ids from 2727, so origin's article 2731 and the
-branch's 2731 were different articles. Nothing about that is visible in a
-`git status`, and a merge resolved either way loses 40 or 80 articles.
+`scripts/corpus_commit.py` calls this whenever two sides changed the database.
+Taking either side whole would discard a day of collection, and both sides may
+have given the same article id to different articles (DECISION_LOG 2026-08-02).
 
 What this does
 --------------
@@ -33,16 +25,11 @@ Merge rules
   3. Local analysis is applied to shared rows still pending in origin. Rows
      already analyzed in origin are never overwritten.
 
-Nothing is written to the working tree. The merged database is produced at
---out for inspection; landing it is a separate, deliberate act.
+Nothing is written to the working tree. To inspect a merge by hand, export the
+three databases with `corpus_commit.py export`, then:
 
-Usage
-    .venv/bin/python scripts/reconcile_db.py --from-git --out /tmp/merged.db
     .venv/bin/python scripts/reconcile_db.py \
         --base B.db --origin O.db --local L.db --out M.db
-
-`--from-git` re-derives all three versions from refs, so it can be re-run
-after CI advances `origin/main` again without editing anything.
 """
 
 import argparse
@@ -51,27 +38,21 @@ import logging
 import os
 import shutil
 import sqlite3
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-# Both the scheduled Actions job and the registered Git merge driver execute
-# this file as "python scripts/reconcile_db.py". In that mode Python puts
-# scripts/, not the repository root, on sys.path; unlike -m or unit imports,
-# the production entry point cannot import core.retired_article_urls without
-# an explicit project-root bootstrap. Resolve from __file__, not cwd, so an
-# installed driver behaves consistently in Git's worktree.
+# Run as "python scripts/reconcile_db.py", Python puts scripts/, not the
+# repository root, on sys.path.
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from core.corpus_store import ensure
 from core.retired_article_urls import (is_retired, has_retired_table,
     next_available_article_id, verify_no_active_retired_urls)
 
 logger = logging.getLogger("reconcile_db")
-
-DB_PATH = "pla_watch.db"
 
 # Never copied verbatim from the local side — both are remapped on insert.
 ARTICLE_COLS_SKIP = {"id", "scrape_run_id"}
@@ -113,147 +94,14 @@ EDIT_GROUPS = (
 )
 
 
-def _git(*args) -> bytes:
-    return subprocess.run(
-        ["git", *args], check=True, capture_output=True
-    ).stdout
-
-
-def _published_side(path_a: str, path_b: str):
-    """
-    Return whichever of the two files is the published side, or None.
-
-    The merge is asymmetric — origin keeps its ids because they are already
-    live as `output/article/<id>.html` — but git hands a merge driver "ours"
-    and "theirs", which say nothing about which side is published. Merging
-    origin/main INTO a branch makes origin *theirs*; merging a branch into
-    main makes it *ours*. Reading identity off that position would, half the
-    time, renumber the published side and silently repoint every article URL.
-
-    So identify it by content instead: hash both candidates and compare against
-    the blob at `origin/main`. This is position-independent, which also makes it
-    correct under rebase, where ours/theirs are inverted again.
-    """
-    try:
-        want = _git("rev-parse", f"origin/main:{DB_PATH}").decode().strip()
-    except subprocess.CalledProcessError:
-        return None
-    for path in (path_a, path_b):
-        if _git("hash-object", path).decode().strip() == want:
-            return path
-    return None
-
-
 def _cleanup_sqlite_sidecars(*paths: str) -> None:
-    """
-    Remove the -shm/-wal files SQLite leaves beside every database it opens.
-
-    In driver mode all four paths are git's own `.merge_file_*` temporaries, so
-    their sidecars are pure litter — without this they accumulate as untracked
-    files in the repo root on every merge.
-    """
+    """Remove the -shm/-wal files SQLite leaves beside every database it opens."""
     for path in paths:
         for suffix in ("-shm", "-wal"):
             try:
                 os.remove(path + suffix)
             except OSError:
                 pass
-
-
-def merge_driver(ancestor: str, current: str, other: str) -> int:
-    """
-    git merge driver entry point (%O %A %B). The result must land in `current`.
-
-    Refuses rather than guesses: if neither side is the blob at origin/main,
-    identity cannot be established and a real conflict is the safe outcome.
-    A non-zero exit leaves the conflict for a human, which is correct — this
-    driver exists to remove a routine hazard, not to force every merge through.
-    """
-    published = _published_side(current, other)
-    if published is None:
-        logger.error(
-            "reconcile-db: neither side matches origin/main:%s, so the published "
-            "side cannot be identified. Refusing to guess — resolve by hand with "
-            "`scripts/reconcile_db.py --base/--origin/--local`.", DB_PATH,
-        )
-        return 1
-
-    origin_path = published
-    local_path = other if published == current else current
-    logger.info("reconcile-db: published side is %s",
-                "ours (%A)" if published == current else "theirs (%B)")
-
-    tmp = current + ".reconciled"
-    accepted = False
-    try:
-        try:
-            con, report = reconcile(ancestor, origin_path, local_path, tmp)
-            problems = gates(con, origin_path, local_path, tmp)
-            con.close()
-        # noqa: BLE001 — any failure, including SystemExit from a FATAL check,
-        # must become a git conflict rather than a partially accepted database.
-        except (Exception, SystemExit) as exc:
-            logger.error("reconcile-db: %s: %s", type(exc).__name__, exc)
-            return 1
-
-        if problems:
-            for p in problems:
-                logger.error("reconcile-db FAIL: %s", p)
-            return 1
-
-        shutil.move(tmp, current)
-        accepted = True
-    finally:
-        # Sidecars for every path we opened, plus — when the merge was NOT
-        # accepted — the temporary database itself. Leaving it behind litters
-        # the repository root after each failed unattended merge. `current`
-        # (git's merge target) and the three inputs are never removed: a failed
-        # merge must leave the conflict exactly as git set it up.
-        _cleanup_sqlite_sidecars(ancestor, current, other, tmp)
-        if not accepted:
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
-    logger.info("reconcile-db: merged %s new article(s), backfilled %s analysis row(s)",
-                report["articles_inserted"], report["analysis_backfilled"])
-    return 0
-
-
-def install_driver() -> int:
-    """
-    Register the driver in .git/config.
-
-    Merge drivers cannot be configured from a committed file — `.gitattributes`
-    only names the driver, so every clone (and every CI runner) must run this
-    once or the attribute silently falls back to a binary conflict.
-
-    The interpreter is taken from `sys.executable` rather than hardcoded: local
-    checkouts run this under `.venv/bin/python`, but CI installs deps against the
-    runner's own python and has no `.venv` at all, so a fixed path would leave CI
-    silently unprotected — precisely where an unattended conflict is most costly.
-    """
-    _git("config", "merge.reconcile-db.name",
-         "row-level pla_watch.db reconciliation")
-    _git("config", "merge.reconcile-db.driver",
-         f"{sys.executable} scripts/reconcile_db.py --merge-driver %O %A %B")
-    logger.info("registered merge.reconcile-db driver (%s)", sys.executable)
-    return 0
-
-
-def extract_from_git(workdir: str):
-    """Write base/origin/local copies of the DB and return their paths."""
-    _git("fetch", "origin", "--quiet")
-    base_ref = _git("merge-base", "HEAD", "origin/main").decode().strip()
-    logger.info("merge-base: %s", base_ref[:12])
-
-    paths = {}
-    for name, ref in (("base", base_ref), ("origin", "origin/main"), ("local", "HEAD")):
-        path = f"{workdir}/db_{name}.db"
-        with open(path, "wb") as fh:
-            fh.write(_git("show", f"{ref}:{DB_PATH}"))
-        paths[name] = path
-    return paths["base"], paths["origin"], paths["local"]
 
 
 def columns(con, table):
@@ -316,6 +164,7 @@ def read_only(path):
     database. Current consumers are the reconciler's own validation gates, the
     deploy validator, and the source-liveness report.
     """
+    ensure(path)
     tmpdir = tempfile.mkdtemp(prefix="dbread-")
     try:
         target = os.path.join(tmpdir, "input.db")
@@ -678,8 +527,7 @@ def normalize_schema(out_path):
     Only the OUTPUT copy is touched. base/origin/local are read-only inputs.
 
     The import is local to this function and the whole migration chain is
-    stdlib-only (verified), so `--install-driver` still runs on a CI runner
-    before `pip install`.
+    stdlib-only, so a merge runs on a CI runner before `pip install`.
     """
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     if repo_root not in sys.path:
@@ -1517,35 +1365,12 @@ def gates(con, origin_path, local_path, out_path):
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--from-git", action="store_true",
-                    help="derive base/origin/local from merge-base, origin/main, HEAD")
-    ap.add_argument("--merge-driver", nargs=3, metavar=("ANCESTOR", "CURRENT", "OTHER"),
-                    help="git merge driver mode (%%O %%A %%B); result is written to CURRENT")
-    ap.add_argument("--install-driver", action="store_true",
-                    help="register the driver in .git/config (needed once per clone)")
-    ap.add_argument("--base")
-    ap.add_argument("--origin")
-    ap.add_argument("--local")
-    ap.add_argument("--out")
-    ap.add_argument("--workdir", default="/tmp",
-                    help="where --from-git writes its extracted copies")
+    ap.add_argument("--base", required=True)
+    ap.add_argument("--origin", required=True)
+    ap.add_argument("--local", required=True)
+    ap.add_argument("--out", required=True)
     args = ap.parse_args()
-
-    if args.install_driver:
-        raise SystemExit(install_driver())
-
-    if args.merge_driver:
-        raise SystemExit(merge_driver(*args.merge_driver))
-
-    if not args.out:
-        ap.error("--out is required unless using --merge-driver or --install-driver")
-
-    if args.from_git:
-        base, origin, local = extract_from_git(args.workdir)
-    elif args.base and args.origin and args.local:
-        base, origin, local = args.base, args.origin, args.local
-    else:
-        ap.error("pass --from-git, or all of --base/--origin/--local")
+    base, origin, local = args.base, args.origin, args.local
 
     con, report = reconcile(base, origin, local, args.out)
 

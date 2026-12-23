@@ -30,6 +30,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core import ph_afp_release_validator as validator  # noqa: E402
+from core.corpus_store import ensure  # noqa: E402
 from core.crossdesk_official_metadata_candidates import IntakeHold  # noqa: E402
 from core.regional_official_link_release import (  # noqa: E402
     TABLE, RegionalLinkHold, admit,
@@ -101,6 +102,7 @@ def admit_validated(db_path, validations, *, as_of_utc, fail_after_insert=None,
     subsequent packet must include all previously released family records.
     """
     db_path = Path(db_path)
+    ensure(db_path)
     before = _sha256(db_path)
     fd, tmp_name = tempfile.mkstemp(prefix=".%s.philippines-admission-" % db_path.name,
                                     dir=str(db_path.parent))

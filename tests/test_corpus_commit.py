@@ -1,5 +1,5 @@
 """
-A finished Daily reaches main, or is kept; an older database never replaces it.
+The database is stored whole, never goes back by accident, and no run is lost.
 
 Real Git repositories and the production schema, in temporary folders. No
 network, no model, no production file.
@@ -8,6 +8,8 @@ network, no model, no production file.
 from __future__ import annotations
 
 import contextlib
+import io
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -16,9 +18,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from core import corpus_store as store
 from scripts import corpus_commit as cc
 from tests.test_reconcile import add_article, add_run, build_legacy_db, migrate
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
 _SEED = {}
 
 
@@ -50,7 +54,12 @@ class Repo:
         self.tmp, self.work, self.other = tmp, tmp / "work", tmp / "other"
         subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(tmp / "origin.git")], check=True)
         self.clone(self.work)
-        shutil.copyfile(_seed(), self.work / "pla_watch.db")
+        for name in (".gitignore", ".gitattributes"):
+            shutil.copyfile(REPO_ROOT / name, self.work / name)
+        (self.work / "corpus/pages").mkdir(parents=True)
+        for name, content in store.split(_seed(), run_id="seed", stage="collected", parent=None).items():
+            (self.work / name).write_bytes(content)
+        store.open_corpus(self.work)
         (self.work / "output").mkdir()
         (self.work / "output/index.html").write_text("baseline render")
         self.git("add", "-A")
@@ -81,19 +90,29 @@ class Repo:
 
     def overtake(self, sql=None):
         """Another writer publishes first: a colliding article, or `sql`."""
-        self.clone(self.other)
+        if not self.other.exists():
+            self.clone(self.other)
+        self.git("pull", "-q", "origin", "main", at=self.other)
+        store.open_corpus(self.other)
         if sql:
             execute(self.other / "pla_watch.db", sql)
         else:
             self.collect("other", at=self.other)
-        self.git("commit", "-qam", "other writer", at=self.other)
+        self.commit("other writer", at=self.other)
         self.git("push", "-q", "origin", "HEAD:main", at=self.other)
+
+    def commit(self, message, at=None, allow=()):
+        at = at or self.work
+        with contextlib.redirect_stdout(io.StringIO()):
+            cc.pack(at, "test", allow=allow)
+        self.git("add", "-A", at=at)
+        self.git("commit", "-qm", message, at=at)
 
     def published(self, ref="origin/main"):
         """{article tag: id} at a ref, read from Git."""
         self.git("fetch", "-q")
         path = self.tmp / "read.db"
-        cc.blob_to(ref, path, cwd=str(self.work))
+        cc.export(ref, path, self.work)
         return {url.rsplit("/", 1)[1][:-5]: i for i, url in
                 execute(path, "SELECT id, url FROM articles WHERE id>=7000")}
 
@@ -110,10 +129,10 @@ class Persist(unittest.TestCase):
         self.saved = self.repo.tmp / "corpus"
 
     def save(self):
-        cc.save(self.saved, cwd=str(self.repo.work))
+        cc.save(self.saved, self.repo.work)
 
     def persist(self):
-        return cc.persist(self.saved, "9-1", "Persist collection", cwd=str(self.repo.work))
+        return cc.persist(self.saved, "9-1", "Persist collection", self.repo.work)
 
     def test_both_writers_are_kept_when_main_moved(self):
         self.repo.collect("day")
@@ -126,7 +145,7 @@ class Persist(unittest.TestCase):
         self.repo.collect("day")
         self.save()
         self.repo.overtake()
-        self.repo.git("commit", "-qam", "Daily update")
+        self.repo.commit("Daily update")
         self.repo.git("fetch", "-q")
         subprocess.run(["git", "rebase", "origin/main"], cwd=str(self.repo.work),
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -148,7 +167,7 @@ class Persist(unittest.TestCase):
         """The push succeeded and only its reply was lost."""
         self.repo.collect("day")
         self.save()
-        self.repo.git("commit", "-qam", "Daily update\n\nDaily-Run: 9-1")
+        self.repo.commit("Daily update\n\nDaily-Run: 9-1")
         self.repo.git("push", "-q", "origin", "HEAD:main")
         self.assertEqual(self.persist(), 0)
         self.assertEqual(self.repo.subjects(), ["Daily update", "seed"])
@@ -173,6 +192,294 @@ class Persist(unittest.TestCase):
         with mock.patch.object(cc, "git", main_never_accepts):
             self.assertEqual(self.persist(), 1)
         self.assertIn("day", self.repo.published("origin/salvage/9-1"))
+
+
+class Land(unittest.TestCase):
+    """The Daily's ordinary commit, on whatever main has become."""
+
+    def setUp(self):
+        self.repo = corpus_repo(self)
+        self.saved = self.repo.tmp / "corpus"
+        self.db = self.repo.work / "pla_watch.db"
+
+    def land(self):
+        return cc.land(self.saved, "9-1", self.repo.work)
+
+    def test_it_starts_from_the_newest_main_every_time(self):
+        self.repo.collect("day")
+        (self.repo.work / "output/index.html").write_text("stale render")
+        state = self.repo.work / ".github/state"
+        cc.save(self.saved, self.repo.work)
+        self.repo.overtake()
+        self.assertEqual(self.land(), 0)
+        self.assertEqual((self.repo.work / "output/index.html").read_text(), "baseline render")
+        self.repo.overtake("UPDATE articles SET summary_english='later' WHERE id=7000")
+        self.assertEqual(self.land(), 0)
+        self.repo.git("add", "-A")
+        self.repo.git("commit", "-qm", "Daily update")
+        self.repo.git("push", "-q", "origin", "HEAD:main")
+        self.assertEqual(self.repo.published(), {"published": 7000, "other": 7001, "day": 7002})
+        self.assertEqual(execute(self.db, "SELECT summary_english FROM articles WHERE id=7000"),
+                         [("later",)])
+        self.assertFalse(state.exists())
+
+    def test_a_run_already_on_main_is_reported(self):
+        self.repo.collect("day")
+        cc.save(self.saved, self.repo.work)
+        self.repo.commit("Daily update\n\nDaily-Run: 9-1")
+        self.repo.git("push", "-q", "origin", "HEAD:main")
+        self.assertEqual(self.land(), cc.LANDED)
+
+    def test_rows_main_gave_up_since_the_run_began_are_not_brought_back(self):
+        self.repo.overtake()
+        self.repo.git("pull", "-q", "origin", "main")
+        store.open_corpus(self.repo.work)
+        self.repo.collect("day", article_id=7002, run_id=62)
+        cc.save(self.saved, self.repo.work)
+        cc.restore("HEAD~1", exact=True, decision="test", root=self.repo.other)
+        self.repo.git("add", "-A", at=self.repo.other)
+        self.repo.git("commit", "-qm", "restore", at=self.repo.other)
+        self.repo.git("push", "-q", "origin", "HEAD:main", at=self.repo.other)
+        with self.assertRaisesRegex(cc.CorpusError, "no longer holds"):
+            self.land()
+
+
+class Stored(unittest.TestCase):
+    """What Git holds, and what a checkout makes of it."""
+
+    def setUp(self):
+        self.repo = corpus_repo(self)
+        self.root, self.db = self.repo.work, self.repo.work / "pla_watch.db"
+
+    def test_a_round_trip_returns_the_same_bytes_in_small_parts(self):
+        self.repo.collect("day")
+        self.repo.commit("day")
+        before = self.db.read_bytes()
+        self.db.unlink()
+        store.open_corpus(self.root)
+        self.assertEqual(self.db.read_bytes(), before)
+        self.assertEqual(self.repo.git("ls-files", "pla_watch.db*"), "")
+        self.assertLessEqual(max(p.stat().st_size for p in (self.root / "corpus/pages").iterdir()),
+                             store.PART)
+
+    def test_reading_or_switching_journal_mode_is_not_a_change(self):
+        with contextlib.closing(sqlite3.connect(str(self.db))) as con:
+            con.execute("PRAGMA journal_mode=WAL")
+            con.execute("SELECT * FROM articles").fetchall()
+        self.assertFalse(store.changed(self.root))
+        self.assertFalse(cc.pack(self.root, "test"))
+        self.assertEqual(self.repo.git("status", "--porcelain"), "")
+        execute(self.db, "UPDATE articles SET summary_english='x' WHERE id=7000")
+        self.assertTrue(store.changed(self.root))
+
+    def test_another_commit_is_opened_and_unsaved_rows_are_never_replaced(self):
+        self.repo.overtake()
+        self.repo.git("pull", "-q", "origin", "main")
+        self.assertTrue(store.open_corpus(self.root))
+        self.assertEqual(execute(self.db, "SELECT COUNT(*) FROM articles WHERE id=7001"), [(1,)])
+        self.repo.collect("mine", 7002, 62)
+        self.repo.git("checkout", "-q", "HEAD~1")
+        with self.assertRaisesRegex(store.CorpusError, "not in this checkout's corpus"):
+            store.open_corpus(self.root)
+        with self.assertRaisesRegex(store.CorpusError, "not made from this checkout"):
+            cc.pack(self.root, "test")
+        self.assertEqual(execute(self.db, "SELECT COUNT(*) FROM articles WHERE id=7002"), [(1,)])
+        self.assertTrue(store.open_corpus(self.root, discard=True))
+
+    def test_every_kind_of_damage_is_named_and_leaves_no_database(self):
+        part, manifest = self.root / store.part_name(0), self.root / store.MANIFEST
+        whole = part.read_bytes()
+
+        def flip():
+            part.write_bytes(whole[:5000] + bytes([whole[5000] ^ 1]) + whole[5001:])
+        for name, damage in (
+                ("flipped", flip),
+                ("truncated", lambda: part.write_bytes(whole[:-1])),
+                ("empty", lambda: part.write_bytes(b"")),
+                ("deleted", part.unlink),
+                ("extra", lambda: (part.parent / "00099.part").write_bytes(b"x")),
+                ("conflict", lambda: manifest.write_text("<<<<<<< HEAD\n" + manifest.read_text())),
+                ("no manifest digest", lambda: manifest.write_text("{}"))):
+            with self.subTest(name):
+                self.repo.git("checkout", "-q", "--", "corpus")
+                self.repo.git("clean", "-fdq", "corpus")
+                self.db.unlink(missing_ok=True)
+                damage()
+                with self.assertRaisesRegex(store.CorpusError, "corpus/"):
+                    store.open_corpus(self.root)
+                self.assertFalse(self.db.exists())
+
+    def test_a_pack_killed_midway_is_refused_then_redone(self):
+        self.repo.collect("day")
+        real, calls = store.write, []
+
+        def killed(path, content, beside=None):
+            calls.append(path)
+            if len(calls) == 2 or str(path).endswith("manifest.json"):
+                raise KeyboardInterrupt
+            real(path, content, beside)
+        with mock.patch.object(store, "write", killed), self.assertRaises(KeyboardInterrupt):
+            cc.pack(self.root, "test")
+        with self.assertRaisesRegex(store.CorpusError, "git checkout -- corpus"):
+            store.stored(self.root)
+        self.repo.git("checkout", "-q", "--", "corpus")
+        self.repo.commit("day")
+        self.assertEqual(len(execute(self.db, "SELECT 1 FROM articles WHERE id=7001")), 1)
+
+    def test_the_size_limit_warns_first_then_refuses(self):
+        self.assertIsNone(store.size_warning(store.LIMIT // 2))
+        self.assertIn("80%", store.size_warning(int(store.LIMIT * 0.8)))
+        with self.assertRaises(store.CorpusError):
+            store.size_warning(store.LIMIT + 1)
+
+    def test_a_stopped_rebase_or_merge_keeps_both_sides(self):
+        for command in ("rebase", "merge"):
+            with self.subTest(command):
+                repo = corpus_repo(self)
+                repo.collect("mine")
+                repo.commit("mine")
+                repo.overtake()
+                repo.git("fetch", "-q")
+                stopped = subprocess.run(["git", command, "origin/main"], cwd=str(repo.work),
+                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                self.assertNotEqual(stopped.returncode, 0)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    cc.resolve(repo.work)
+                if command == "rebase":
+                    subprocess.run(["git", "-c", "core.editor=true", "rebase", "--continue"],
+                                   cwd=str(repo.work), check=True, stdout=subprocess.DEVNULL)
+                else:
+                    repo.git("commit", "-qm", "merge")
+                self.assertEqual(repo.published("HEAD"), {"published": 7000, "other": 7001, "mine": 7002})
+                self.assertFalse(store.open_corpus(repo.work))
+
+    def test_a_branch_from_before_the_change_can_still_be_merged(self):
+        """Its rows are in a tracked pla_watch.db, which main no longer has."""
+        repo = corpus_repo(self)
+        repo.git("checkout", "-q", "--orphan", "before")
+        repo.git("rm", "-rq", "--cached", ".")
+        shutil.rmtree(repo.work / "corpus")
+        repo.git("add", "-f", "pla_watch.db", "output")
+        repo.git("commit", "-qm", "old form")
+        old = repo.git("rev-parse", "HEAD")
+        repo.collect("branch")
+        repo.git("commit", "-qam", "branch work")
+        branch = repo.git("rev-parse", "HEAD")
+        store.split(_seed(), run_id="seed", stage="collected", parent=None)
+        (repo.work / "corpus/pages").mkdir(parents=True)
+        repo.git("checkout", "-q", "-f", "-b", "after", old)
+        with contextlib.redirect_stdout(io.StringIO()):
+            shutil.rmtree(repo.work / "corpus", ignore_errors=True)
+            (repo.work / store.STATE).unlink()
+            cc.pack(repo.work, "cutover")
+        repo.git("rm", "-q", "--cached", "pla_watch.db")
+        repo.git("add", "-A")
+        repo.git("commit", "-qm", "cutover")
+        repo.collect("main")
+        repo.commit("main work")
+        repo.git("push", "-qf", "origin", "HEAD:main")
+        repo.git("fetch", "-q")
+        repo.git("checkout", "-q", "-f", branch)
+        subprocess.run(["git", "merge", "origin/main"], cwd=str(repo.work),
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        with contextlib.redirect_stdout(io.StringIO()):
+            cc.resolve(repo.work)
+        repo.git("commit", "-qm", "merge")
+        self.assertEqual(repo.published("HEAD"), {"published": 7000, "main": 7001, "branch": 7002})
+        self.assertEqual(repo.git("ls-files", "pla_watch.db"), "")
+
+
+class Restore(unittest.TestCase):
+    def setUp(self):
+        self.repo = corpus_repo(self)
+        self.root, self.db = self.repo.work, self.repo.work / "pla_watch.db"
+        execute(self.db, "UPDATE articles SET summary_english='good' WHERE id=7000")
+        self.repo.commit("good")
+        execute(self.db, "UPDATE articles SET summary_english='damaged' WHERE id=7000")
+        self.repo.collect("later")
+        execute(self.db, "UPDATE articles SET processing_attempts=2 WHERE id=1")
+        self.repo.commit("damage and later work")
+
+    def restore(self, **options):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cc.restore("HEAD~1", root=self.root, **options)
+        return out.getvalue()
+
+    def test_it_goes_back_and_keeps_what_was_added_since(self):
+        self.restore()
+        self.assertEqual(execute(self.db, "SELECT summary_english FROM articles WHERE id=7000"), [("good",)])
+        self.assertEqual(execute(self.db, "SELECT processing_attempts FROM articles WHERE id=1"), [(2,)])
+        self.assertEqual(execute(self.db, "SELECT passed_relevance FROM articles WHERE id=7001"), [(1,)])
+        self.repo.git("add", "-A")
+        self.repo.git("commit", "-qm", "restore")
+        self.assertEqual(cc.check("HEAD~1", "HEAD", self.root), [])
+
+    def test_a_retirement_made_since_stays_retired(self):
+        from core.retired_article_urls import url_sha256
+        url = execute(self.db, "SELECT url FROM articles WHERE id=7000")[0][0]
+        execute(self.db, "DELETE FROM articles WHERE id=7000")
+        execute(self.db, "INSERT INTO retired_article_urls (url_sha256, original_article_id, "
+                         "source_slug, retired_at, selection_sha256) VALUES (?,7000,'pla_daily','x',?)",
+                url_sha256(url), "a" * 64)
+        self.repo.commit("retire", allow=["retired:1"])
+        with contextlib.redirect_stdout(io.StringIO()):
+            cc.restore("HEAD~2", root=self.root)
+        self.assertEqual(execute(self.db, "SELECT id FROM articles WHERE id>=7000"), [(7001,)])
+
+    def test_an_exact_restore_names_each_loss_and_needs_a_decision(self):
+        with self.assertRaisesRegex(cc.CorpusError, "--decision"):
+            self.restore(exact=True)
+        self.assertFalse(store.changed(self.root))
+        out = self.restore(exact=True, decision="DECISION_LOG-2026-12-24")
+        self.assertIn("article(s) missing or renumbered: 7001", out)
+        self.repo.git("add", "-A")
+        self.repo.git("commit", "-qm", "restore")
+        self.assertTrue(cc.check("HEAD~1", "HEAD", self.root))
+        self.repo.git("commit", "-q", "--amend", "-m",
+                      "restore\n\nCorpus-Accept: restore DECISION_LOG-2026-12-24")
+        self.assertEqual(cc.check("HEAD~1", "HEAD", self.root), [])
+
+
+class EveryReader(unittest.TestCase):
+    """A program that opens the working database first makes sure it is current."""
+
+    # These name the file only to refuse it: they work on other databases.
+    REFUSE_IT = {"core/corpus_store.py", "scripts/prepare_vietnam_mps_pilot.py",
+                 "scripts/promote_shadow_records.py", "scripts/review_shadow_state.py",
+                 "scripts/review_vietnam_shadow_state.py"}
+
+    def test_direct_connections_open_the_corpus_first(self):
+        tracked = subprocess.run(["git", "ls-files", "*.py"], cwd=str(REPO_ROOT), check=True,
+                                 text=True, stdout=subprocess.PIPE).stdout.split()
+        for name in tracked:
+            if name.startswith("tests/") or name in self.REFUSE_IT:
+                continue
+            text = (REPO_ROOT / name).read_text(encoding="utf-8")
+            if "sqlite3.connect(" in text and re.search(r'"pla_watch\.db"|\bDB_PATH\b', text):
+                with self.subTest(name):
+                    self.assertRegex(text, r"\bensure\(|corpus_store as store")
+
+    def test_no_guard_asks_git_about_the_untracked_file(self):
+        """For an ignored path `git diff` and `git status` always say unchanged."""
+        found = subprocess.run(
+            ["git", "grep", "-nE", r"(git |\"git\").*(add|diff|status|show|ls-files|checkout|archive)"
+             r".*pla_watch\.db", "--", ".github", "scripts", "*.sh", "pipeline.py"],
+            cwd=str(REPO_ROOT), text=True, stdout=subprocess.PIPE).stdout.splitlines()
+        self.assertEqual([l for l in found if "git ls-files -- 'pla_watch.db*'" not in l], [])
+
+    def test_every_job_whose_shell_uses_the_database_opens_it(self):
+        for path in sorted((REPO_ROOT / ".github/workflows").glob("*.yml")):
+            for job in re.split(r"^  (?=[\w-]+:\s*$)", path.read_text(encoding="utf-8"), flags=re.M):
+                code = "\n".join(l for l in job.splitlines() if not l.strip().startswith("#"))
+                used = code.find("pla_watch.db")
+                if used < 0:
+                    continue
+                with self.subTest(path.name + ": " + job.split(":")[0]):
+                    opened = min((i for i in (code.find("corpus_commit.py open"),
+                                              code.find("cat corpus/pages/*.part")) if i >= 0),
+                                 default=len(code))
+                    self.assertLess(opened, used + len("pla_watch.db") + 200)
 
 
 class Regressions(unittest.TestCase):

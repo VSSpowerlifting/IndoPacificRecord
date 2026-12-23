@@ -20,6 +20,7 @@ from analysis.pricing import estimate_usage_cost_usd
 from config import ANALYSIS_MODEL, ANTHROPIC_API_KEY
 from core.title_translation import MAX_TOKENS, SYSTEM, TOOL
 from migrations.runner import apply_all, applied_versions, connect, discover
+from scripts.corpus_commit import pack
 from scripts.reconcile_db import read_only
 from storage.title_translation import candidates, ready, run_batch
 
@@ -36,7 +37,9 @@ def git(*args):
 
 
 def checkpoint(message, include_db=False):
-    paths = [str(LEDGER)] + (["pla_watch.db"] if include_db else [])
+    if include_db:
+        pack(run="china-title-batch", stage="analyzed")
+    paths = [str(LEDGER)] + (["corpus"] if include_db else [])
     subprocess.run(["git", "add", "--", *paths], check=True)
     subprocess.run(["git", "commit", "-m", message], check=True)
     # Fast-forward only: a moving branch refuses, before further spending.

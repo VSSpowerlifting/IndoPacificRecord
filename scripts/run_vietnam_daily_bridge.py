@@ -47,6 +47,7 @@ from pathlib import Path
 from core import vietnam_corpus_bridge as bridge
 from core import vietnam_official_link_admission as vn
 from core import vietnam_source_use as source_use
+from core.corpus_store import ensure
 from core.collection.vietnam_sources import PROCESSING_SOURCES as SOURCES
 from migrations.runner import applied_versions, apply_all, discover
 from scripts.attest_vietnam_run_state import GithubRead
@@ -200,6 +201,7 @@ def main(argv=None):
     try:
         if args.database.is_symlink():
             raise bridge.BridgeError("symlink_database_refused")
+        ensure(args.database)
         db = args.database.resolve(strict=True)
         if args.release:
             if db != ROOT / "pla_watch.db":

@@ -35,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from analysis.analyzer import Analyzer, FatalAPIError  # noqa: E402
 from config import ANALYSIS_MODEL, DB_PATH, RELEVANCE_MODEL  # noqa: E402
+from core.corpus_store import ensure  # noqa: E402
 from scripts.spend_guard import preflight  # noqa: E402
 from storage import db  # noqa: E402
 
@@ -79,6 +80,7 @@ def fetch_unscored(limit=None, since=None, until=None):
         where.append("published_date <= ?")
         params.append(until)
 
+    ensure(DB_PATH)
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     try:

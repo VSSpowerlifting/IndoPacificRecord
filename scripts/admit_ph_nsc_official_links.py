@@ -37,6 +37,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core import ph_nsc_official_link_admission as nsc  # noqa: E402
+from core.corpus_store import ensure  # noqa: E402
 from core.indonesia_kemhan_release_validator import (  # noqa: E402
     ValidatorHold, _is_ancestor, _mac, need,
 )
@@ -183,6 +184,7 @@ def admit_validated(db_path, packet, *, policy, as_of_utc, sealed=None, secret=N
     db_path = Path(db_path)
     verify_packet(packet)
     offered = {l["source_identity"] for l in packet["links"]}
+    ensure(db_path)
     before = _sha256(db_path)
     # The tracked database may be WAL-mode. A normal mode=ro connection
     # creates persistent -wal/-shm files even after close, and the release

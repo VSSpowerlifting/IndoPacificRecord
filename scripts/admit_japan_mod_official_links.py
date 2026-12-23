@@ -15,6 +15,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
+from core.corpus_store import ensure
 from core.japan_mod_official_links import (
     ROOT, SOURCE_REF, SOURCE_REPOSITORY, admit, candidates, not_retrieved,
     require_authorization,
@@ -43,6 +44,7 @@ def run(repo, commit, db, *, fetch_run=github_run, now=None):
     rows, evidence = candidates(repo, commit, fetch_run=fetch)
     # Closed on exit: Daily runs this inside pipeline.py, and a connection
     # left for garbage collection stays open for the admissions after it.
+    ensure(db)
     with closing(sqlite3.connect(str(db), timeout=30)) as con, con:
         con.execute("BEGIN IMMEDIATE")
         result = admit(con, rows, evidence)

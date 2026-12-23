@@ -37,6 +37,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from config import RELEVANCE_MODEL, RELEVANCE_THRESHOLD  # noqa: E402
+from core.corpus_store import ensure  # noqa: E402
 from processing.screening import profile_for_desk  # noqa: E402
 
 KEYWORD_REJECTION = "failed keyword pre-filter"
@@ -50,6 +51,7 @@ OUTPUT_TOKENS_TYPICAL = 80
 
 
 def open_readonly(db_path) -> sqlite3.Connection:
+    ensure(db_path)
     uri = "file:%s?mode=ro&immutable=1" % Path(db_path).resolve()
     con = sqlite3.connect(uri, uri=True)
     con.row_factory = sqlite3.Row

@@ -36,6 +36,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Open the database
+        run: python3 scripts/corpus_commit.py open
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -77,7 +79,8 @@ jobs:
           print("BIS official homepage individually dated links:",len(p["rows"]))
           PY
           sha256sum -c "$RUNNER_TEMP/bis-db-before.sha"
-          git diff --exit-code -- pla_watch.db output/ desks/
+          python scripts/corpus_commit.py unchanged
+          git diff --exit-code -- corpus/ output/ desks/
           test ! -e pla_watch.db-wal
           test ! -e pla_watch.db-shm
           test -z "$(git status --porcelain --untracked-files=all)"
@@ -97,6 +100,9 @@ jobs:
           ref: main
           path: repo
           persist-credentials: false
+      - name: Open the database
+        working-directory: repo
+        run: python3 scripts/corpus_commit.py open
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -116,7 +122,8 @@ jobs:
             --packet "$RUNNER_TEMP/bis-today.json" \
             --expected-day "$(date -u +%F)"
           sha256sum -c "$RUNNER_TEMP/bis-db-before.sha"
-          git diff --exit-code -- pla_watch.db output/ desks/
+          python scripts/corpus_commit.py unchanged
+          git diff --exit-code -- corpus/ output/ desks/
           test ! -e pla_watch.db-wal
           test ! -e pla_watch.db-shm
           test -z "$(git status --porcelain --untracked-files=all)"

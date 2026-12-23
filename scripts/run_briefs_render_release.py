@@ -16,6 +16,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core.corpus_store import ensure  # noqa: E402
+
 SITE_ORIGIN = "https://indopacificrecord.org"
 HISTORICAL_DATES = (
     "2026-05-09", "2026-05-16", "2026-05-23", "2026-05-30",
@@ -172,7 +177,7 @@ def _check_db_and_worktree(db_hash: str) -> None:
         if (ROOT / ("pla_watch.db" + suffix)).exists():
             raise RuntimeError("database sidecar appeared: pla_watch.db" + suffix)
     subprocess.run(
-        ["git", "diff", "--exit-code", "--", "pla_watch.db"],
+        [sys.executable, "scripts/corpus_commit.py", "unchanged"],
         cwd=ROOT, check=True,
     )
     status = subprocess.run(
@@ -212,8 +217,7 @@ def main(argv=None) -> int:
     if args.verify_current and args.scope != "strict":
         parser.error("--verify-current requires --scope strict")
     db = ROOT / "pla_watch.db"
-    if not db.is_file():
-        raise SystemExit("BLOCKED: tracked pla_watch.db is missing")
+    ensure(db)
     if any((ROOT / ("pla_watch.db" + suffix)).exists() for suffix in ("-wal", "-shm")):
         raise SystemExit("BLOCKED: pre-existing database sidecar; stop before rendering")
     initial_status = subprocess.run(

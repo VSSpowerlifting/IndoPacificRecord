@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from core import vietnam_official_link_admission as vn
+from core.corpus_store import ensure
 from core.regional_official_link_render import read_live_links
 from migrations.runner import applied_versions, apply_all, discover
 from scripts.attest_vietnam_run_state import GithubRead
@@ -53,6 +54,7 @@ def unrelated(conn):
 def admit_atomic(db, state_repo, commit, sealed, *, api, secret, as_of_utc,
                  expected_db_sha256, private_projection=None, bridge_key=None, private_api=None):
     db = Path(db)
+    ensure(db)
     vn.need(db.is_file() and not db.is_symlink() and db.stat().st_nlink == 1,
             "unsafe_admission_database")
     vn.need(not any(Path(str(db) + suffix).exists() for suffix in ("-wal", "-shm", "-journal")),

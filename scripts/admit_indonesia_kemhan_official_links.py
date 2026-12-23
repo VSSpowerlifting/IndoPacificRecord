@@ -38,6 +38,7 @@ from core.crossdesk_official_metadata_candidates import IntakeHold  # noqa: E402
 from core.regional_official_link_release import (  # noqa: E402
     TABLE, RegionalLinkHold, admit,
 )
+from core.corpus_store import ensure  # noqa: E402
 from scripts.reconcile_db import read_only  # noqa: E402
 
 PRODUCTION_DB = ROOT / "pla_watch.db"
@@ -111,6 +112,7 @@ def public_links(db_path, family):
     A private runner may hold this code without ``pla_watch.db``. Its envelope
     then carries every record, as it did before, until it no longer fits.
     """
+    ensure(db_path, required=False)
     if not Path(db_path).is_file():
         return []
     with read_only(db_path) as conn:

@@ -31,10 +31,17 @@ import argparse
 import hashlib
 import json
 import sqlite3
+import sys
 from collections import Counter
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core.corpus_store import ensure  # noqa: E402
 
 
 JCG_PREFIX = "https://www.kaiho.mlit.go.jp/e/topics_archive/article"
@@ -216,6 +223,7 @@ def admitted_jcg_machine_records(db) -> list:
     first). The parent must carry the same version, text and page hashes the
     record was made from, which is the renderer's own source binding.
     """
+    ensure(db)
     uri = Path(db).resolve().as_uri() + "?mode=ro&immutable=1"
     conn = sqlite3.connect(uri, uri=True)
     try:
@@ -296,6 +304,7 @@ def jcg_metadata_parents(db, policy_path=DAILY_POLICY) -> list:
     policy = json.loads(Path(policy_path).read_text(encoding="utf-8"))
     excluded = set(policy["sources"][MACHINE_FAMILY]["excluded_source_identities"])
     explained = {r["source_identity"] for r in admitted_jcg_machine_records(db)}
+    ensure(db)
     uri = Path(db).resolve().as_uri() + "?mode=ro&immutable=1"
     conn = sqlite3.connect(uri, uri=True)
     try:
@@ -451,6 +460,7 @@ def main(argv=None) -> int:
     machine = 0
     try:
         html = args.page.read_text(encoding="utf-8")
+        ensure(args.db)
         if not args.db.is_file():
             raise ValueError("Japan release database not found: " + str(args.db))
         errors, machine = _validate(html, args.db)

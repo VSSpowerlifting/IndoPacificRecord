@@ -42,6 +42,7 @@ from migrations.runner import (                                   # noqa: E402
     apply_all, applied_versions, connect, discover, verify,
 )
 from scripts.reconcile_db import read_only                        # noqa: E402
+from core.corpus_store import ensure                                # noqa: E402
 from core.retired_article_urls import verify_no_active_retired_urls  # noqa: E402
 
 DEFAULT_DB = REPO_ROOT / "pla_watch.db"
@@ -140,6 +141,7 @@ def main() -> int:
     args = ap.parse_args()
 
     db_path = Path(args.db)
+    ensure(db_path)
     if not db_path.exists():
         print("database not found: %s" % db_path, file=sys.stderr)
         return 2

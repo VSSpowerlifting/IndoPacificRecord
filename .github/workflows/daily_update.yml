@@ -131,18 +131,12 @@ jobs:
           python-version: '3.13'
           cache: 'pip'
 
-      # ── 3b. Register the pla_watch.db merge driver ────────────────────────
-      # `.gitattributes` names the driver but cannot define it, so an
-      # unregistered runner silently falls back to a raw binary conflict. Every
-      # push-back step below runs `git pull --rebase`, and CI is exactly where
-      # an unattended conflict is most expensive: the rebase fails, the commit
-      # step fails, and `failure()` then drives the persist step into the same
-      # conflict — losing the day's collection (DECISION_LOG 2026-08-02).
-      # reconcile_db.py imports only the standard library, so this is safe to
-      # run before dependencies are installed.
-      - name: Register DB merge driver
+      # ── 3b. Open the database ──────────────────────────────────────────────
+      # Git holds it as corpus/ (core/corpus_store.py). This makes pla_watch.db,
+      # the file every later step reads and writes.
+      - name: Open the database
         if: steps.timecheck.outputs.should_run == 'true'
-        run: python scripts/reconcile_db.py --install-driver
+        run: python scripts/corpus_commit.py open
 
       # ── 4. Dependencies ────────────────────────────────────────────────────
       - name: Install dependencies
@@ -621,7 +615,7 @@ jobs:
       # always(), NOT failure() (fixed 2026-08-09). pipeline.py writes the marker
       # whenever the API reports an account block, including a PARTIAL block that
       # still analyzed some articles and exited 0. This step used to be gated on
-      # failure(), and step 6 below only stages `pla_watch.db output/`, so on a
+      # failure(), and step 6 below only stages `corpus/ output/`, so on a
       # partial block the marker was written into the runner and then destroyed
       # with it. That is exactly what happened on 2026-08-07: credit ran out
       # after 24 of 36 articles, the run exited 0, no marker reached origin, and
@@ -638,10 +632,8 @@ jobs:
             echo "No billing-failure marker file found — skipping commit."
             exit 0
           fi
-          # Check for a pipeline-written change BEFORE touching git remotes. This
-          # step now runs on every scheduled run, and the rebase below stashes and
-          # restores pla_watch.db through the reconciler merge driver — not work
-          # worth doing on the majority of days when the marker is untouched.
+          # Check for a pipeline-written change BEFORE touching git remotes: on
+          # most days the marker is untouched.
           if git diff --quiet -- "$MARKER"; then
             echo "Marker unchanged — the account was not blocked this run."
             exit 0
@@ -650,12 +642,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git pull --rebase --autostash origin main
-
-          # Marker-only path: verify, never repair. A repair here would put
-          # database changes into a commit whose documented responsibility is a
-          # single state file. If the rebase produced a regressed database, fail
-          # closed and let the DB-committing path deal with it.
-          python scripts/verify_db_current.py
 
           git add "$MARKER"
           # Guard the documented responsibility: nothing but the marker may be
@@ -690,54 +676,46 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add pla_watch.db output/
-          if git diff --cached --quiet; then
-            echo "Nothing to commit — no new articles today."
-          else
-            git commit -m "Daily update: $(date -u +%Y-%m-%d)" \
-              -m "Daily-Run: ${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-            # main can advance while the Daily runs (an engineering merge that
-            # also regenerated output/). Rebase, resolving conflicts that are
-            # confined to generated output (scripts/rebase_daily_commit.py),
-            # then re-render from the final DB and code and push; if main moves
-            # again during the re-render, repeat, at most three times.
-            PUSHED=""
-            for ATTEMPT in 1 2 3; do
-              python scripts/rebase_daily_commit.py
+          RUN="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          # main can advance while the Daily runs. Each attempt starts from its
+          # newest commit, puts this run's rows on top (`land`), and renders the
+          # site from the result, so pages always match the database and code
+          # they are pushed with. At most three attempts.
+          PUSHED=""
+          for ATTEMPT in 1 2 3; do
+            rc=0
+            python scripts/corpus_commit.py land --dir "${RUNNER_TEMP}/corpus" --run "$RUN" || rc=$?
+            # 10: an earlier push reached main although its reply was lost.
+            if [ "$rc" -eq 10 ]; then PUSHED=1; break; fi
+            if [ "$rc" -ne 0 ]; then exit "$rc"; fi
 
-              # Post-rebase verification, same contract as the persist path: the
-              # reconciler's output should already be current, so this is normally
-              # a no-op. This path commits pla_watch.db, so repair is permitted
-              # and must be proven to be inside the pushed commit.
-              python scripts/verify_db_current.py --repair
-              if ! git diff --quiet -- pla_watch.db; then
-                echo "::warning title=DB repaired::Post-rebase migration repaired pla_watch.db; amending the unpushed commit so the repair is pushed with it."
-                git add pla_watch.db
-                git commit --amend --no-edit
-              fi
-              git diff --quiet HEAD -- pla_watch.db
-              python scripts/verify_db_current.py
-              python scripts/corpus_commit.py check
+            # main may have gained a migration while this run was collecting.
+            python scripts/verify_db_current.py --repair
+            python scripts/corpus_commit.py pack --run "$RUN"
+            python scripts/verify_db_current.py
 
-              # Render from the final DB and code; never deploy pre-rebase HTML
-              # against a different DB or renderer.
-              python site/render.py
-              python scripts/validate_output.py
-              python scripts/verify_frontend_delivery.py --root output \
-                --receipt "${RUNNER_TEMP}/frontend-delivery-rerender.json"
-              if [ "${JAPAN_MOD_OFFICIAL_LINKS_ENABLED:-}" = 'true' ]; then
-                python -m scripts.verify_japan_mod_official_links
-              fi
-              git add pla_watch.db output/
-              if ! git diff --cached --quiet; then git commit --amend --no-edit; fi
-
-              if git push origin HEAD:main; then PUSHED=1; break; fi
-              echo "::warning title=main advanced::push rejected on attempt ${ATTEMPT}; rebasing and re-rendering again."
-            done
-            if [ -z "$PUSHED" ]; then
-              echo "::error title=Push failed::main kept advancing; the Daily commit was not pushed."
-              exit 1
+            python site/render.py
+            python scripts/validate_output.py
+            python scripts/verify_frontend_delivery.py --root output \
+              --receipt "${RUNNER_TEMP}/frontend-delivery-rerender.json"
+            if [ "${JAPAN_MOD_OFFICIAL_LINKS_ENABLED:-}" = 'true' ]; then
+              python -m scripts.verify_japan_mod_official_links
             fi
+            python scripts/corpus_commit.py unchanged
+            git add -A -- corpus/ output/
+            if git diff --cached --quiet; then
+              echo "Nothing to commit — no new articles today."
+              PUSHED=1; break
+            fi
+            git commit -m "Daily update: $(date -u +%Y-%m-%d)" -m "Daily-Run: ${RUN}"
+            python scripts/corpus_commit.py check origin/main
+
+            if git push origin HEAD:main; then PUSHED=1; break; fi
+            echo "::warning title=main advanced::push rejected on attempt ${ATTEMPT}; starting again from the new main."
+          done
+          if [ -z "$PUSHED" ]; then
+            echo "::error title=Push failed::main kept advancing; the Daily commit was not pushed."
+            exit 1
           fi
 
       # ── 6c. Salvage ─────────────────────────────────────────────────────────
@@ -771,9 +749,9 @@ jobs:
             --subject "Persist collection: $(date -u +%Y-%m-%d) (${WHY})" || rc=$?
           # Leave the runner on main: a later step pushes the branch, and must not
           # carry this run's unpublished commit with it.
-          git rebase --abort 2>/dev/null || true
           git fetch --quiet origin main
           git reset --quiet --hard origin/main
+          python scripts/corpus_commit.py open --discard || rc=1
           exit "$rc"
 
       # ── 7. Publish the site ───────────────────────────────────────────────

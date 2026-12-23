@@ -41,6 +41,8 @@ import sqlite3
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
+from core.corpus_store import ensure
+
 logger = logging.getLogger("migrations")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -363,6 +365,7 @@ def connect(db_path) -> sqlite3.Connection:
     otherwise sqlite3 opens one for us and the DDL commit boundaries stop being
     the ones written here.
     """
+    ensure(db_path)
     conn = sqlite3.connect(str(db_path), isolation_level=None)
     conn.execute("PRAGMA foreign_keys = ON")
     return conn

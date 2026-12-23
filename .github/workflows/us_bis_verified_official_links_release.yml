@@ -36,6 +36,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Open the database
+        run: python3 scripts/corpus_commit.py open
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -49,7 +51,8 @@ jobs:
       - name: No production mutation
         run: |
           test -z "$(git status --porcelain --untracked-files=all)"
-          git diff --exit-code -- pla_watch.db output/ site/ desks/
+          python scripts/corpus_commit.py unchanged
+          git diff --exit-code -- corpus/ output/ site/ desks/
 
   genuine-scheduled-source-only:
     if: >-
@@ -69,6 +72,8 @@ jobs:
           ref: main
           fetch-depth: 0
           persist-credentials: true
+      - name: Open the database
+        run: python3 scripts/corpus_commit.py open
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -233,7 +238,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git add -- pla_watch.db output/us-indopacific.html
+          python scripts/corpus_commit.py pack --run "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          git add -A -- corpus/ output/us-indopacific.html
           # The full U.S. official-link index: stage each budget-gated route by
           # name (hub plus month pages); -u records only the removal of a
           # tracked month that no longer has admitted rows. An unlisted new
@@ -243,7 +249,7 @@ jobs:
             git add -u -- output/us-indopacific-official-links.html output/us-indopacific-official-links
           fi
           staged="$(git diff --cached --name-only)"
-          test -z "$(printf '%s\n' "$staged" | grep -vE '^(pla_watch\.db|output/us-indopacific\.html|output/us-indopacific-official-links\.html|output/us-indopacific-official-links/[0-9]{4}-[0-9]{2}(-[0-9]+)?\.html|)$')"
+          test -z "$(printf '%s\n' "$staged" | grep -vE '^(corpus/(manifest\.json|pages/[0-9]{5}\.part)|output/us-indopacific\.html|output/us-indopacific-official-links\.html|output/us-indopacific-official-links/[0-9]{4}-[0-9]{2}(-[0-9]+)?\.html|)$')"
           if test -n "$staged"; then
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'

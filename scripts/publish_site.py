@@ -47,11 +47,13 @@ BOT_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com"
 ATTEMPTS = 4
 # Pages builds take 22-71 s; the same bounded wait the writers used.
 LIVE_TRIES, LIVE_WAIT = 24, 10
-LIVE_LIMIT = 25_000_000
+# The largest file GitHub accepts, so nothing published can be too big to read back.
+LIVE_LIMIT = 100_000_000
 NESTED_SAMPLE = 150
 ALWAYS_LIVE = ("index.html", "archive-research-index.json", "sitemap.xml")
 
 # Run inside the checkout of the main being published, with its own code.
+CORPUS = ["scripts/corpus_commit.py"]
 RENDER = ["site/render.py"]
 REGIONAL = ["-m", "scripts.verify_regional_source_index_readback", "--db",
             "pla_watch.db", "--site-dir", "output", "--only-desk"]
@@ -102,6 +104,9 @@ def checkout(repo, worktree, commit):
         git(worktree, "clean", "-ffdq")
     else:
         git(repo, "worktree", "add", "--quiet", "--detach", str(worktree), commit)
+    # Git leaves pla_watch.db alone, so an earlier attempt's copy is replaced here.
+    if not passes(worktree, CORPUS + ["open", "--discard"], os.environ):
+        raise PublishHold("held: main's corpus does not open; the published site is unchanged")
 
 
 def run_date(worktree):
@@ -159,7 +164,8 @@ def render(worktree, before):
         if not passes(worktree, gate, env):
             raise PublishHold("held: %s failed; the published site is unchanged"
                               % " ".join(gate[:2]))
-    git(worktree, "diff", "--quiet", "--exit-code", "--", "pla_watch.db")
+    if not passes(worktree, CORPUS + ["unchanged"], env):
+        raise PublishHold("held: rendering changed the database")
     output = worktree / "output"
     if ((output / "CNAME").read_text("utf-8").strip() != DOMAIN
             or not (output / ".nojekyll").is_file()):
