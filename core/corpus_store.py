@@ -11,9 +11,11 @@ It never replaces a file holding rows that are in no generation, and never
 leaves a partly written one.
 
 Git ignores the working file, so it replaces it without asking when it visits a
-commit from before 24 December 2026, which tracks that name. Such a file is
-recognised by its content, which Git holds as a blob, and never taken for this
-checkout's own. A second hard link, in Git's folder, keeps the rows it replaced.
+commit from before 24 December 2026, which tracks that name. Git always makes a
+new file and a program writes into the one that is there, so the file's inode
+says whose it is. A second hard link, in Git's folder, keeps the rows of a file
+that was replaced or deleted. A file of unknown origin is never used, and never
+overwritten unless a commit holds it.
 
 The manifest is `core.evidence_snapshot`'s contract plus the part digests.
 """
@@ -120,14 +122,14 @@ def split(database, *, run_id, stage, lineage=()):
     return files
 
 
-def snapshot(source, target, wal=None):
+def snapshot(source, target):
     """A complete closed copy of what is committed, also while others write.
 
     The open read transaction rolls back what a killed writer left, and keeps
     the pages it can see from changing. The log is copied first, because closing
     the copied file ends SQLite's lock on it.
     """
-    wal = Path(str(source) + "-wal") if wal is None else wal
+    wal = Path(str(source) + "-wal")
     with tempfile.TemporaryDirectory(prefix="corpus-copy-") as tmp:
         try:
             if not Path(source).exists():
@@ -146,14 +148,14 @@ def snapshot(source, target, wal=None):
         shutil.move(tmp + "/db", target)
 
 
-def fingerprint(path, wal=None):
+def fingerprint(path):
     """The file's content, whatever journal mode it was last opened in.
 
     Opening a database in WAL mode rewrites the header's version bytes and
     change counters without changing a row; those bytes are left out.
     """
     with tempfile.TemporaryDirectory(prefix="corpus-print-") as tmp:
-        snapshot(path, tmp + "/db", wal)
+        snapshot(path, tmp + "/db")
         content = bytearray(Path(tmp, "db").read_bytes())
     for start, stop in ((18, 20), (24, 28), (92, 100)):
         content[start:stop] = bytes(stop - start)
@@ -173,8 +175,15 @@ def stored(root=ROOT):
                           "committed corpus; %s is not touched by it." % (exc, DB)) from None
 
 
+def _manifest(root):
+    try:
+        return parse((Path(root) / MANIFEST).read_bytes())[0]
+    except OSError:
+        raise CorpusError("%s is missing: `git checkout -- corpus` brings it back" % MANIFEST) from None
+
+
 def generation(root=ROOT):
-    return parse((Path(root) / MANIFEST).read_bytes())[0]["generation"]
+    return _manifest(root)["generation"]
 
 
 def private(root):
@@ -189,16 +198,24 @@ def private(root):
 
 
 def _state_path(root):
-    # Beside the kept link where possible, so `git clean` cannot part them.
+    # In Git's folder where there is one, so `git clean` cannot remove it.
     return (private(root) or Path(root)) / STATE
 
 
 def state(root=ROOT):
-    """Which generation the working file was made from, and what it held then."""
+    """The working file as this code left it: which file, made from which
+    generation, and what it held then."""
     try:
         return json.loads(_state_path(root).read_text())
     except (OSError, ValueError):
         return {}
+
+
+def _set_state(root, **values):
+    path = _state_path(root)
+    temporary = path.with_name("%s.%d" % (path.name, os.getpid()))
+    temporary.write_text(json.dumps(values))
+    os.replace(temporary, path)
 
 
 def _identity(path):
@@ -206,49 +223,77 @@ def _identity(path):
     return [found.st_ino, found.st_size, found.st_mtime_ns]
 
 
-def keep(root):
-    """Point the second link at the working file, wherever links are possible."""
-    folder, db = private(root), Path(root) / DB
-    if folder is None or not db.exists():
+def _inode(path):
+    """The file's inode, or None for one that is missing or empty."""
+    with contextlib.suppress(OSError):
+        found = os.stat(path)
+        return found.st_ino if found.st_size else None
+
+
+def _kept(root):
+    """The second link, or None. A folder on another volume cannot have it in Git's."""
+    for folder in (private(root), Path(root)):
+        if folder and (folder / KEPT).exists():
+            return folder / KEPT
+    return None
+
+
+def keep(root, source=None):
+    """Point the second link at the working file, or at its coming replacement."""
+    source, kept = source or Path(root) / DB, _kept(root)
+    if private(root) is None or kept and os.path.samefile(kept, source):
         return
-    kept, new = folder / KEPT, folder / ("%s.%d" % (KEPT, os.getpid()))
-    try:
-        if not (kept.exists() and os.path.samefile(kept, db)):
-            os.link(db, new)
-            os.replace(new, kept)
-    except OSError:
-        new.unlink(missing_ok=True)
+    for folder in (private(root), Path(root)):
+        new = folder / ("%s.%d" % (KEPT, os.getpid()))
+        try:
+            os.link(source, new)
+            os.replace(new, folder / KEPT)
+            return
+        except OSError:
+            new.unlink(missing_ok=True)
 
 
 def record(root, content_fingerprint, made_from):
+    """Take the working file for this checkout's own."""
+    db = Path(root) / DB
     keep(root)
-    path = _state_path(root)
-    temporary = path.with_name("%s.%d" % (path.name, os.getpid()))
-    temporary.write_text(json.dumps({"generation": made_from, "fingerprint": content_fingerprint,
-                                     "file": _identity(Path(root) / DB)}))
-    os.replace(temporary, path)
+    _set_state(root, generation=made_from, fingerprint=content_fingerprint,
+               inode=_inode(db), file=_identity(db))
 
 
 def replace(temporary, path):
     """os.replace() for a tool that rewrites the working file whole."""
     os.replace(temporary, path)
     root = Path(path).resolve().parent
-    if Path(path).name == DB and (root / MANIFEST).exists():
-        keep(root)
+    known = state(root)
+    if Path(path).name == DB and known:
+        record(root, known["fingerprint"], known["generation"])
 
 
-def write(path, content):
-    """Replace a file in one step."""
-    path = Path(path)
-    temporary = path.parent / ("%s.tmp-%d" % (DB, os.getpid()))
+def install(root, content, content_fingerprint, made_from):
+    """Replace the working file. The state is written first and names both files,
+    so that a kill at any moment is recognised and finished by the next open."""
+    db = Path(root) / DB
+    temporary = Path(root) / ("%s.tmp-%d" % (DB, os.getpid()))
     try:
-        with open(temporary, "wb") as out:
-            out.write(content)
-            out.flush()
-            os.fsync(out.fileno())
-        os.replace(temporary, path)
+        _write(temporary, content)
+        _set_state(root, generation=made_from, fingerprint=content_fingerprint,
+                   inode=_inode(temporary), before=_inode(db))
+        keep(root, temporary)
+        # Only now: a full disk must not cost a log that holds rows.
+        for suffix in SIDECARS:
+            Path(str(db) + suffix).unlink(missing_ok=True)
+        os.replace(temporary, db)
     finally:
         temporary.unlink(missing_ok=True)
+    record(root, content_fingerprint, made_from)
+
+
+def _write(path, content):
+    with open(path, "wb") as out:
+        out.write(content)
+        out.flush()
+        os.fsync(out.fileno())
 
 
 def write_parts(root, files):
@@ -303,21 +348,59 @@ def check_not_merging(root):
 
 
 def _in_git(root):
-    """True when the working file is one that a commit tracks: Git put it there."""
+    """True when a commit or the index holds these bytes, so nothing is lost with them."""
     if private(root) is None:
         return False
     blob = _git(root, "hash-object", "--no-filters", "--", str(Path(root) / DB)).stdout.strip()
     return bool(blob) and _git(root, "cat-file", "-e", blob).returncode == 0
 
 
+def _rebuilt(root, kept, target):
+    """The kept file as a complete database, with the log that belongs to it.
+
+    Whatever removed the file's first name set its change time. A log written
+    after that moment is another database's.
+    """
+    removed = os.stat(kept).st_ctime_ns
+    shutil.copyfile(kept, target)
+    for suffix in ("-wal", "-journal"):
+        log = Path(str(Path(root) / DB) + suffix)
+        if log.exists() and os.stat(log).st_mtime_ns <= removed:
+            shutil.copyfile(log, str(target) + suffix)
+    with closing(sqlite3.connect(str(target))) as con:
+        con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        con.execute("PRAGMA journal_mode=DELETE")
+        if con.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+            raise sqlite3.DatabaseError("damaged")
+
+
 def _replaced_rows(root):
     """The kept file, when it holds unpacked rows and is no longer the working file."""
-    folder, db = private(root), Path(root) / DB
-    kept, known = folder / KEPT if folder else None, state(root).get("fingerprint")
-    if known is None or kept is None or not kept.exists() or (
-            db.exists() and os.path.samefile(kept, db)):
+    db, kept, known = Path(root) / DB, _kept(root), state(root)
+    log = Path(str(db) + "-wal")
+    logged = log.exists() and log.stat().st_size > 0
+    stray = CorpusError("%s-wal holds rows of a database that was replaced or deleted. Close any "
+                        "program that still uses it; `open --discard` drops them" % DB)
+    if known.get("fingerprint") is None:
+        if logged and _inode(db) is None:
+            raise stray
         return None
-    return kept if fingerprint(kept, Path(str(db) + "-wal")) != known else None
+    if kept and db.exists() and os.path.samefile(kept, db):
+        return None
+    if not kept:
+        raise CorpusError("%s was replaced or deleted, and no second copy could be kept that would "
+                          "show whether it held unpacked rows. `open --discard` goes on without them"
+                          % DB)
+    with tempfile.TemporaryDirectory(prefix="corpus-kept-") as tmp:
+        try:
+            _rebuilt(root, kept, tmp + "/db")
+            if fingerprint(tmp + "/db") != known["fingerprint"]:
+                return kept
+        except (sqlite3.Error, CorpusError):
+            return kept
+    if logged and log.stat().st_mtime_ns > os.stat(kept).st_ctime_ns:
+        raise stray
+    return None
 
 
 def changed(root=ROOT):
@@ -328,10 +411,14 @@ def changed(root=ROOT):
 
 def unpacked(root):
     """The file whose rows no generation holds, or None. Also during a merge."""
-    db = Path(root) / DB
-    if db.exists() and db.stat().st_size and not _in_git(root):
+    db, known = Path(root) / DB, state(root)
+    inode = _inode(db)
+    if inode and inode == known.get("inode"):
         return db if changed(root) else None
-    return _replaced_rows(root)
+    rows = _replaced_rows(root)
+    if rows or not inode or inode == known.get("before") or _in_git(root):
+        return rows
+    return db
 
 
 def open_corpus(root=ROOT, discard=False, recover=False):
@@ -353,60 +440,70 @@ def _is_open(root):
 
 
 def open_locked(root, discard=False, recover=False):
-    db, content = root / DB, (root / MANIFEST).read_bytes()
-    manifest, known = parse(content)[0], state(root)
-    current = manifest["generation"]
+    db, manifest, known = root / DB, _manifest(root), state(root)
+    current, inode = manifest["generation"], _inode(db)
+    ours = inode is not None and inode == known.get("inode")
     if not discard:
-        ours = db.exists() and db.stat().st_size > 0 and (
-            digest_file(db) == manifest["snapshot_sha256"] or not _in_git(root))
+        # First of all: whatever is there now, were rows lost sight of?
         kept = None if ours else _replaced_rows(root)
         if recover:
-            if not kept or known["generation"] != current:
-                raise CorpusError("nothing to recover here" if not kept else
-                                  "go back to the commit those rows were made on, then recover them")
-            _bring_back(root, kept, known)
+            _bring_back(root, kept, known, current)
             return True
         if kept:
             raise CorpusError(
-                "Git replaced %s while it held unpacked rows. They are in %s. On the commit they were "
-                "made on, `python scripts/corpus_commit.py open --recover` brings them back; "
-                "`open --discard` drops them" % (DB, kept))
-        if ours:
-            if known.get("generation") == current:
-                # A program wrote to it since; it is still this checkout's.
-                record(root, known["fingerprint"], current)
-                return False
-            if digest_file(db) == manifest["snapshot_sha256"]:
+                "%s was replaced or deleted while it held unpacked rows. They are in %s. On the "
+                "commit they were made on, `python scripts/corpus_commit.py open --recover` brings "
+                "them back; `open --discard` drops them" % (DB, kept))
+        if ours and known["generation"] == current:
+            # A program wrote to it since; it is still this checkout's.
+            record(root, known["fingerprint"], current)
+            return False
+        if inode is not None and inode != known.get("before") and not (ours and not changed(root)):
+            if _same_content(root, db, manifest):
                 record(root, fingerprint(db), current)
                 return False
-            if changed(root):
-                with tempfile.TemporaryDirectory(prefix="corpus-open-") as tmp:
-                    write(tmp + "/db", stored(root))
-                    if fingerprint(tmp + "/db") == fingerprint(db):
-                        record(root, fingerprint(db), current)
-                        return False
+            if ours:
                 raise CorpusError(
                     "%s holds rows that are not in this checkout's corpus. Go back to the commit "
                     "they were made on and pack them there, or drop them with "
                     "`python scripts/corpus_commit.py open --discard`" % DB)
-        elif not db.exists() and os.path.exists(str(db) + "-wal") and os.path.getsize(str(db) + "-wal"):
-            raise CorpusError("%s-wal is left from a database that is gone; remove it first" % DB)
-    content = stored(root)
-    for suffix in SIDECARS:
-        Path(str(db) + suffix).unlink(missing_ok=True)
-    write(db, content)
-    record(root, fingerprint(db), current)
+            if not _in_git(root):
+                raise CorpusError(
+                    "%s is not the file this checkout made, and no commit holds it. If you do not need "
+                    "it, run `python scripts/corpus_commit.py open --discard`. If you do, move it "
+                    "away, open the checkout's own, and copy it over that with `cp`" % DB)
+    with tempfile.TemporaryDirectory(prefix="corpus-open-") as tmp:
+        content = stored(root)
+        _write(tmp + "/db", content)
+        install(root, content, fingerprint(tmp + "/db"), current)
     return True
 
 
-def _bring_back(root, kept, known):
-    db = Path(root) / DB
+def _same_content(root, db, manifest):
+    """True when the file holds what corpus/ does, as after a pack that was killed."""
+    if digest_file(db) == manifest["snapshot_sha256"]:
+        return True
+    with tempfile.TemporaryDirectory(prefix="corpus-same-") as tmp:
+        _write(tmp + "/db", stored(root))
+        try:
+            return fingerprint(db) == fingerprint(tmp + "/db")
+        except CorpusError:
+            return False
+
+
+def _bring_back(root, kept, known, current):
+    if not kept:
+        raise CorpusError("nothing to recover here")
+    if known["generation"] != current:
+        raise CorpusError("go back to the commit those rows were made on, then recover them")
     with tempfile.TemporaryDirectory(prefix="corpus-recover-") as tmp:
-        snapshot(kept, tmp + "/db", Path(str(db) + "-wal"))
-        for suffix in SIDECARS:
-            Path(str(db) + suffix).unlink(missing_ok=True)
-        write(db, Path(tmp, "db").read_bytes())
-    record(root, known["fingerprint"], known["generation"])
+        try:
+            _rebuilt(root, kept, tmp + "/db")
+        except sqlite3.Error as exc:
+            raise CorpusError("%s is not a whole database (%s): a program was killed while it wrote. "
+                              "Nothing was changed; copy that file before trying to repair it"
+                              % (kept, exc)) from None
+        install(root, Path(tmp, "db").read_bytes(), known["fingerprint"], current)
 
 
 def size_warning(size):
@@ -427,7 +524,7 @@ def ensure(path=None, required=True):
     """
     if path is not None and os.path.realpath(path) != os.path.realpath(ROOT / DB):
         return
-    if (ROOT / MANIFEST).exists():
+    if (ROOT / MANIFEST).exists() or private(ROOT):
         open_corpus(ROOT)
     elif required and not (ROOT / DB).exists():
         raise CorpusError("this checkout has neither %s nor %s" % (MANIFEST, DB))

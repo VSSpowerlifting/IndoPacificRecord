@@ -12,6 +12,7 @@ from pathlib import Path
 
 from core.collection.vietnam_government_documents import (FAMILY, ISSUER, PUBLISHER,
     METADATA_FIELDS, TYPES, canonical_url, digest, identity, need)
+from core.government_document_topics import topics
 from core.regional_official_link_release import store_verified_links
 
 POLICY = Path(__file__).resolve().parents[1] / "config/vietnam_vpcp_metadata_policy.json"
@@ -25,19 +26,6 @@ def policy():
         "attachment_download": False, "public_document_body": False,
         "public_translation": False, "public_machine_explanation": False}, "vpcp_source_use_held")
     return value
-
-
-def topics(metadata):
-    """Conservative subject-index routing, not a full-document relevance claim."""
-    subject = metadata["subject"].casefold()
-    groups = {
-        "Energy security": ("bảo đảm cung ứng điện", "an ninh năng lượng", "phát triển năng lượng", "kinh doanh xăng dầu"),
-        "Aviation security": ("an ninh hàng không",),
-        "Defense and maritime security": ("quốc phòng", "an ninh quốc gia", "biển đông", "an ninh biển"),
-        "Strategic infrastructure": ("cảng biển", "đường sắt", "công trình trọng điểm quốc gia"),
-        "Strategic industry": ("khoáng sản", "bán dẫn", "đất hiếm"),
-    }
-    return [name for name, phrases in groups.items() if any(p in subject for p in phrases)]
 
 
 def validate(metadata):

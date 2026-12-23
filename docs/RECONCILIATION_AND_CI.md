@@ -28,8 +28,14 @@ Commits from before 24 December 2026 track `pla_watch.db` itself, and Git
 replaces an ignored file without asking when it visits one. `git clean -x`
 deletes it. If the file held unpacked rows, the next reader stops and says so:
 the rows are still in Git's own folder. Go back to the commit they were made on
-and run `open --recover`, or drop them with `open --discard`. Removing a worktree
-does delete unpacked rows: pack and commit first.
+and run `open --recover`, or drop them with `open --discard`. A file of unknown
+origin under that name is refused too, and never read.
+
+Three things do lose unpacked rows, so pack and commit first: removing a
+worktree; `git clean -x` while a program still has the file open or after one was
+killed, because its last rows may be only in `pla_watch.db-wal`; and `git clean -x`
+in a worktree on another disk, where the second copy lies in the same folder. The
+last one is announced.
 
 Never point `git diff`, `git status` or `git add` at `pla_watch.db`: Git ignores
 it, so they always report no change. Use `unchanged`.
@@ -44,7 +50,9 @@ larger size before raising it.
 settled. Run `git fetch origin main`, then `python scripts/corpus_commit.py
 resolve`, then continue. This also works for a branch cut before 24 December
 2026, whose conflict is on `pla_watch.db`. Taking one side's `corpus/` by hand
-does not pass the pull request check: a database must be made from main's.
+does not pass the pull request check: a database must be made from main's. If that
+merge is already committed, undo it with `git reset --hard HEAD~1`, merge again
+and run `resolve`.
 
 `resolve` compares every table and stops, naming the rows, if anything your side
 changed would be missing. If both sides changed the same value it stops too: put
@@ -271,14 +279,16 @@ verification.
   | `article:ID`, `row:TABLE/KEY` | A missing article or row |
   | `table:`, `column:`, `schema:NAME` | A missing table or column; a table, trigger, index or view dropped or altered other than by a migration |
   | `decision:ID` | A screening decision emptied or reversed, or an analysis undone |
-  | `erased:ID`, `erased:TABLE/KEY` | A value that is now empty |
+  | `erased:ID`, `erased:TABLE/KEY` | A value that is now empty, except desk settings, which the desk manifests decide |
+  | `hold:ID` | A paused article released without a decision |
   | `attempts:ID`, `attempts:TABLE/KEY` | A lower attempt count |
   | `categories:ID`, `attribution:ID`, `original:ID` | No category left; another source; a changed original title, text or hash |
   | `retired:COUNT` | A retirement of that many articles |
 
   An intended one is named twice: `pack --allow KEY`, and a line
   `Corpus-Accept: KEY` in the last commit message of the pull request. Other
-  corrections pass, and the row counts are printed. `check` also refuses a
+  corrections pass; the row counts are printed, and changed values outside
+  `articles` by name. `check` also refuses a
   database that was not made from the one main holds; the manifest names the last
   64 generations behind it.
 - `persist`, after the commit step, runs only when that run did not reach main.

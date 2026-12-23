@@ -263,6 +263,7 @@ def merge_articles(con, restoring=False):
     shared = (set(_attached_columns(con, "loc", "articles"))
               & set(_attached_columns(con, "bse", "articles")) & set(columns(con, "articles")))
     kept = set()
+    known = {url for url, in con.execute("SELECT url FROM bse.articles")}
     for names in EDIT_GROUPS:
         cols = [c for c in names if c in shared]
         if not cols:
@@ -281,7 +282,8 @@ def merge_articles(con, restoring=False):
             if restoring and _unfilled(dict(zip(cols, local))):
                 kept.add(row["url"])
                 continue
-            if published != before:
+            if published != before and not (
+                    row["url"] not in known and _unfilled(dict(zip(cols, published)))):
                 if names is ANALYSIS_GROUP:
                     kept.add(row["url"])    # its categories stay with it
                 continue
@@ -388,20 +390,34 @@ def merge_rows(con, run_map, restoring=False):
         return {r[0] for r in con.execute(f"SELECT name FROM {schema}.sqlite_master WHERE "
                                           "type='table' AND name NOT LIKE 'sqlite_%'")}
 
+    points_at = {}
+
+    def refused_row(table, label, exc):
+        """An explanation whose source main withdrew, held or revised goes with it."""
+        gone = table == "daily_machine_records" and any(
+            reason in str(exc) for reason in ("parent_missing", "machine publication held"))
+        (both if gone else lost).append(f"{label} ({exc})")
+
     def translated(table, row, schema):
         """A row as the output would number it, or None when its article is retired."""
+        if table not in points_at:
+            points_at[table] = {"article_id": "articles", "scrape_run_id": "scrape_runs", **{
+                f[3]: f[2] for f in con.execute(f'PRAGMA main.foreign_key_list("{table}")')}}
         row = dict(row)
-        if table == "articles":
-            row["source_id"] = out_sources.get(slugs[schema].get(row["source_id"]))
-        elif row.get("article_id") is not None:
-            url = urls[schema].get(row["article_id"])
-            if url not in out_ids and url and is_retired(con, url):
-                if schema == "loc":
-                    retired.add(url)
-                return None
-            row["article_id"] = out_ids.get(url)
-        if row.get("scrape_run_id") in run_map:
-            row["scrape_run_id"] = run_map[row["scrape_run_id"]]
+        for col, target in points_at[table].items():
+            if row.get(col) is None:
+                continue
+            if target == "sources":
+                row[col] = out_sources.get(slugs[schema].get(row[col]))
+            elif target == "articles":
+                url = urls[schema].get(row[col])
+                if url not in out_ids and url and is_retired(con, url):
+                    if schema == "loc":
+                        retired.add(url)
+                    return None
+                row[col] = out_ids.get(url)
+            elif target == "scrape_runs":
+                row[col] = run_map.get(row[col], row[col])
         if table == "scrape_runs":
             row["id"] = run_map.get(row["id"], row["id"])
         return row
@@ -492,7 +508,9 @@ def merge_rows(con, run_map, restoring=False):
                 for group, count in ((PROCESSING_COLS, "processing_attempts"),
                                      (TITLE_ATTEMPT_COLS, "title_translation_attempts")):
                     # Both tried it: the higher count stands, with its own times.
-                    if (now.get(count) or 0) >= (mine.get(count) or 0):
+                    # A count that was lowered here is a decision, and is named.
+                    if (now.get(count) or 0) >= (mine.get(count) or 0) >= (
+                            old and old.get(count) or 0):
                         missing = [c for c in missing if c not in group
                                    or not c.endswith(("_attempts", "_at"))]
                 alone = [c for c in missing if old and now[c] == old[c] and c not in GROUPED]
@@ -502,7 +520,10 @@ def merge_rows(con, run_map, restoring=False):
             if not missing:
                 continue
             if now and table != "articles" and old and all(now[c] == old[c] for c in missing):
-                update(missing, mine, ident)
+                try:
+                    update(missing, mine, ident)
+                except sqlite3.IntegrityError as exc:
+                    refused_row(table, label, exc)
             elif now and (old or not counter):
                 both.append(f"{label}: {', '.join(missing)}")
             elif now or table == "articles":
@@ -525,8 +546,7 @@ def merge_rows(con, run_map, restoring=False):
                 refused.append((label, quoted, row, exc))
         if len(refused) == len(waiting):
             for label, quoted, _, exc in refused:
-                gone = quoted == '"daily_machine_records"' and "parent_missing" in str(exc)
-                (both if gone else lost).append(f"{label} ({exc})")
+                refused_row(quoted.strip('"'), label, exc)
             break
         waiting = [r[:3] for r in refused]
 
@@ -766,8 +786,6 @@ def reconcile(base_path, origin_path, local_path, out_path, restoring=False):
     # A decision includes a rejection, which writes passed_relevance and leaves
     # analyzed_at NULL: 46 of those were once lost here (2026-08-04).
     merge_articles(con, restoring)
-    from storage.title_translation import reconcile_titles
-    reconcile_titles(con)
     merge_attempts(con, restoring)
     # Check both after inserting and after the shared-row backfill.
     verify_no_active_retired_urls(con)
@@ -893,20 +911,25 @@ def reconcile(base_path, origin_path, local_path, out_path, restoring=False):
     # ── 6. every other table, and the accounting ──────────────────────────
     both, retired = merge_rows(con, run_map, restoring)
 
+    # An original stays while its record on the output is released. The pins of
+    # this checkout may be older than main's, so they do not judge main's rows.
     from core import daily_record_originals
     from migrations.versions.m0025_daily_record_originals import FIELDS
-    pins = daily_record_originals.load_pins()
-    daily_record_originals.prune(con, pins)
+    pins, listing = daily_record_originals.load_pins(), "SELECT %s FROM %s.daily_record_originals"
+    before = {tuple(r) for r in con.execute(listing % (", ".join(FIELDS), "bse"))} if (
+        _has_table(con, "bse", "daily_record_originals")) else set()
     if _has_table(con, "loc", "daily_record_originals"):
-        for row in con.execute("SELECT " + ", ".join(FIELDS) + " FROM loc.daily_record_originals"):
-            component = dict(zip(FIELDS, row))
-            if component["source_identity"] in pins.get(component["source_family"], {}):
-                if daily_record_originals.store(con, component, pins) == "held" and not (
-                        _has_table(con, "bse", "daily_record_originals") and con.execute(
-                            "SELECT 1 FROM bse.daily_record_originals WHERE source_family=? AND "
-                            "source_identity=?", tuple(row)[:2]).fetchone()):
-                    both.append("daily_record_originals %s/%s: not allowed by its record on main"
-                                % tuple(row)[:2])
+        for row in con.execute(listing % (", ".join(FIELDS), "loc")).fetchall():
+            if tuple(row) not in before and daily_record_originals.store(
+                    con, dict(zip(FIELDS, row)), pins) == "held":
+                both.append("daily_record_originals %s/%s: not allowed by its record on main"
+                            % tuple(row)[:2])
+    con.execute("PRAGMA secure_delete=ON")     # a withdrawn text leaves the file too
+    for family, ident in con.execute(
+            "SELECT source_family, source_identity FROM main.daily_record_originals").fetchall():
+        if not daily_record_originals.released_parent(con, family, ident):
+            con.execute("DELETE FROM main.daily_record_originals WHERE source_family=? AND "
+                        "source_identity=?", (family, ident))
 
     con.commit()
     return con, {"both_changed": both, "retired_edits": retired}
@@ -1202,6 +1225,14 @@ def gates(con, origin_path, local_path, out_path):
         # asked only whether a slug appeared *somewhere* in the output, so a
         # dropped row was invisible whenever any other row shared its slug.
         origin_payloads = _srr_payloads(origin_path, payload_cols)
+        # What only the local side changed or removed since the base is its own.
+        inherited = {(r[0], r[1]): tuple(r[2:]) for r in con.execute(
+            "SELECT scrape_run_id, source_slug, %s FROM bse.source_run_results"
+            % ", ".join(payload_cols))} if _has_table(con, "bse", "source_run_results") and set(
+            payload_cols) <= set(_attached_columns(con, "bse", "source_run_results")) else {}
+        mine = _srr_payloads(local_path, payload_cols) or {}
+        origin_payloads = {k: v for k, v in (origin_payloads or {}).items()
+                           if not (inherited.get(k) == v and mine.get(k) != v)}
         if origin_payloads:
             lost = sorted(set(origin_payloads) - set(merged_keys))
             if lost:

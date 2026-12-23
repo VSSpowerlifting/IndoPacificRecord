@@ -210,7 +210,8 @@ class GitHub:
 
 REQUIRED_STEPS = (
     "Check out the pull request", "Set up Python 3.13",
-    "Record tracked database baseline", "Classify changed paths against PR base",
+    "Open the database and record its baseline", "Classify changed paths against PR base",
+    "Check the stored corpus",
     "Verify GPG and restore frozen historical replay objects", "Install dependencies",
     "Install Chromium for the browser-backed tests", "Verify Chromium launches",
     "Measure qualification environment", "Run offline test suite",

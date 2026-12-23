@@ -146,6 +146,21 @@ class Persist(unittest.TestCase):
         self.repo.overtake()
         self.assertEqual(self.persist(), 0)
         self.assertEqual(self.repo.published(), {"published": 7000, "other": 7001, "day": 7002})
+        self.assertEqual(cc.check("origin/main~1", "origin/main", self.repo.work), [])
+
+    def test_a_merge_its_own_gates_refuse_is_kept_apart(self):
+        """The gates and the schema check are asked, and either one stops the run."""
+        self.repo.collect("day")
+        self.save()
+        self.repo.overtake()
+        for target in ("scripts.reconcile_db.gates", "scripts.verify_db_current.check"):
+            with self.subTest(target), mock.patch(target, return_value=["a named problem"]):
+                said = io.StringIO()
+                with contextlib.redirect_stdout(said):
+                    self.assertEqual(self.persist(), 1)
+                self.assertIn("a named problem", said.getvalue())
+                self.repo.git("push", "-q", "origin", ":salvage/9-1")
+        self.assertEqual(self.repo.subjects(), ["other writer", "seed"])
 
     def test_an_unfinished_rebase_does_not_stop_it(self):
         self.repo.collect("day")
@@ -185,6 +200,8 @@ class Persist(unittest.TestCase):
         self.assertEqual(self.persist(), 1)
         self.assertEqual(self.repo.subjects(), ["seed"])
         self.assertIn("day", self.repo.published("origin/salvage/9-1"))
+        self.assertIn(cc.generations_at("origin/main", self.repo.work)[0],
+                      cc.generations_at("origin/salvage/9-1", self.repo.work)[1:])
 
     def test_a_push_that_keeps_losing_is_kept_on_its_own_branch(self):
         self.repo.collect("day")
@@ -269,6 +286,7 @@ class Land(unittest.TestCase):
         with contextlib.redirect_stdout(said):
             self.assertEqual(self.land(), 0)
         self.assertIn("::warning title=Main's version kept::1: article 7000", said.getvalue())
+        self.assertIn("\n  Main's version kept: article 7000: summary_english", said.getvalue())
         self.assertEqual(len(execute(self.db, "SELECT 1 FROM articles WHERE id=7001")), 1)
 
     def test_a_run_from_before_a_migration_still_lands(self):
@@ -633,8 +651,199 @@ class Stored(unittest.TestCase):
         self.assertIsNone(self.summary())
         self.db.unlink()
         Path(str(self.db) + "-wal").write_bytes(b"x")
-        with self.assertRaisesRegex(store.CorpusError, "remove it first"):
+        for fresh in (False, True):
+            if fresh:
+                for name in (store.STATE, store.KEPT):
+                    (self.root / ".git" / name).unlink()
+            with self.assertRaisesRegex(store.CorpusError, "-wal holds rows"):
+                store.open_corpus(self.root)
+        self.assertTrue(store.open_corpus(self.root, discard=True))
+
+    def unpack(self, text="unpacked"):
+        execute(self.db, "UPDATE articles SET summary_english=? WHERE id=7000", text)
+
+    def test_adding_the_file_by_force_does_not_lose_its_rows(self):
+        self.unpack()
+        self.repo.git("add", "-f", "pla_watch.db")
+        self.assertFalse(store.open_corpus(self.root))
+        self.assertTrue(store.changed(self.root))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(cc.pack(self.root))
+        self.assertEqual(self.summary(), "unpacked")
+
+    def put(self, content):
+        """Another file under the name, as Git or a copy leaves one."""
+        new = self.root / "pla_watch.db.other"
+        new.write_bytes(content)
+        new.rename(self.db)
+
+    def test_a_partial_or_unknown_file_is_never_taken_for_this_checkouts(self):
+        whole = self.db.read_bytes()
+        self.unpack()
+        self.put(whole[:40960])
+        with self.assertRaisesRegex(store.CorpusError, "--recover"):
             store.open_corpus(self.root)
+        store.open_corpus(self.root, recover=True)
+        self.assertEqual(self.summary(), "unpacked")
+        store.open_corpus(self.root, discard=True)
+        self.put(whole[:40960])
+        for attempt in (store.open_corpus, cc.pack):
+            with self.assertRaisesRegex(store.CorpusError, "not the file this checkout made"):
+                attempt(self.root)
+        self.put(whole)
+        self.assertFalse(store.open_corpus(self.root))
+
+    def test_a_recovery_does_not_mix_in_another_databases_log(self):
+        self.unpack()
+        self.db.unlink()
+        self.put(_seed().read_bytes())
+        log = Path(str(self.db) + "-wal")
+        con = sqlite3.connect(str(self.db))
+        self.addCleanup(con.close)
+        con.execute("PRAGMA journal_mode=WAL")
+        con.execute("UPDATE articles SET title_english='x'")
+        con.commit()
+        self.assertGreater(log.stat().st_size, 0)
+        store.open_corpus(self.root, recover=True)
+        self.assertEqual(execute(self.db, "PRAGMA integrity_check"), [("ok",)])
+        self.assertEqual((self.summary(), execute(self.db, "SELECT COUNT(*) FROM articles WHERE "
+                                                           "title_english='x'")), ("unpacked", [(0,)]))
+
+    def test_rows_only_in_the_log_are_recovered_with_their_file(self):
+        """The tool was killed, and Git then replaced the file but not the log."""
+        whole = self.db.read_bytes()
+        con = sqlite3.connect(str(self.db))
+        con.execute("PRAGMA journal_mode=WAL")
+        con.execute("UPDATE articles SET summary_english='logged' WHERE id=7000")
+        con.commit()
+        log = Path(str(self.db) + "-wal").read_bytes()
+        con.close()
+        store.open_corpus(self.root, discard=True)
+        with contextlib.closing(sqlite3.connect(str(self.db))) as con:
+            con.execute("PRAGMA journal_mode=WAL")
+        Path(str(self.db) + "-wal").write_bytes(log)
+        self.put(whole)
+        with self.assertRaisesRegex(store.CorpusError, "--recover"):
+            store.open_corpus(self.root)
+        store.open_corpus(self.root, recover=True)
+        self.assertEqual(self.summary(), "logged")
+
+    def test_a_damaged_second_copy_is_left_alone(self):
+        self.unpack()
+        kept = self.root / ".git" / store.KEPT
+        page = execute(self.db, "SELECT rootpage FROM sqlite_master WHERE name='articles'")[0][0]
+        size = execute(self.db, "PRAGMA page_size")[0][0]
+        self.db.unlink()
+        damaged = bytearray(kept.read_bytes())
+        damaged[(page - 1) * size:(page - 1) * size + 64] = b"\xff" * 64
+        kept.write_bytes(damaged)
+        with self.assertRaisesRegex(store.CorpusError, "not a whole database"):
+            store.open_corpus(self.root, recover=True)
+        self.assertEqual(kept.read_bytes(), damaged)
+
+    def test_a_full_disk_during_recovery_costs_nothing(self):
+        self.unpack()
+        self.db.unlink()
+        with mock.patch.object(store, "_write", side_effect=OSError(28, "No space left on device")):
+            self.assertRaises(OSError, store.open_corpus, self.root, False, True)
+        store.open_corpus(self.root, recover=True)
+        self.assertEqual(self.summary(), "unpacked")
+
+    def test_a_replacement_killed_at_any_step_is_finished_by_the_next_open(self):
+        old, now = self.before_the_change()
+        steps = [(store, "_write"), (store, "_set_state"), (store, "keep"), (store.os, "replace"),
+                 (store, "record")]
+        for recover in (False, True):
+            for owner, name in steps:
+                for before in (True, False):
+                    with self.subTest(step=name, before=before, recover=recover):
+                        store.open_corpus(self.root, discard=True)
+                        if recover:
+                            self.unpack()
+                            self.db.unlink()
+                        else:
+                            self.repo.git("checkout", "-q", old, "--", "pla_watch.db")
+                            self.repo.git("reset", "-q", now)
+                        real = getattr(owner, name)
+
+                        def then_die(*args, **kwargs):
+                            if not before:
+                                real(*args, **kwargs)
+                            raise KeyboardInterrupt
+                        with mock.patch.object(owner, name, then_die):
+                            self.assertRaises(KeyboardInterrupt, store.open_corpus, self.root,
+                                              False, recover)
+                        try:
+                            store.open_corpus(self.root)
+                        except store.CorpusError:
+                            self.assertTrue(recover)
+                            store.open_corpus(self.root, recover=True)
+                        self.assertEqual(self.summary(), "unpacked" if recover else None)
+                        self.assertEqual(store.changed(self.root), recover)
+
+    def test_a_discard_killed_at_any_step_has_happened_or_has_not(self):
+        for owner, name in ((store, "_set_state"), (store, "keep"), (store.os, "replace")):
+            with self.subTest(name):
+                store.open_corpus(self.root, discard=True)
+                self.unpack()
+                real = getattr(owner, name)
+
+                def then_die(*args, **kwargs):
+                    real(*args, **kwargs)
+                    raise KeyboardInterrupt
+                with mock.patch.object(owner, name, then_die):
+                    self.assertRaises(KeyboardInterrupt, store.open_corpus, self.root, True)
+                store.open_corpus(self.root)
+                self.assertIn((self.summary(), store.changed(self.root)),
+                              ((None, False), ("unpacked", True)))
+
+    def test_a_folder_that_cannot_hold_the_second_copy_says_so(self):
+        """A worktree on a volume without hard links."""
+        for name in (store.STATE, store.KEPT):
+            (self.root / ".git" / name).unlink()
+        with mock.patch.object(store.os, "link", side_effect=OSError(18, "Cross-device link")):
+            store.open_corpus(self.root, discard=True)
+            self.unpack()
+            self.db.unlink()
+            with self.assertRaisesRegex(store.CorpusError, "no second copy"):
+                store.open_corpus(self.root)
+
+    def test_a_worktree_on_another_volume_keeps_the_copy_in_its_own_folder(self):
+        for name in (store.STATE, store.KEPT):
+            (self.root / ".git" / name).unlink()
+        real = store.os.link
+
+        def link(source, target):
+            if ".git" in str(target):
+                raise OSError(18, "Cross-device link")
+            real(source, target)
+        with mock.patch.object(store.os, "link", link):
+            store.open_corpus(self.root, discard=True)
+            self.unpack()
+            self.db.unlink()
+            store.open_corpus(self.root, recover=True)
+        self.assertEqual(self.summary(), "unpacked")
+
+    def test_a_missing_manifest_is_named(self):
+        (self.root / store.MANIFEST).unlink()
+        with self.assertRaisesRegex(store.CorpusError, "git checkout -- corpus"):
+            store.open_corpus(self.root)
+        with mock.patch.object(store, "ROOT", self.root), self.assertRaises(store.CorpusError):
+            store.ensure(self.db)
+
+    def test_rows_written_while_a_restore_runs_stop_it(self):
+        self.unpack("first")
+        self.repo.commit("first")
+        real = cc.files_for
+
+        def meanwhile(*args, **kwargs):
+            self.unpack("meanwhile")
+            return real(*args, **kwargs)
+        with contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.object(cc, "files_for", meanwhile), \
+                self.assertRaisesRegex(cc.CorpusError, "unpacked rows"):
+            cc.restore("HEAD~1", decision="test", root=self.root)
+        self.assertEqual(self.summary(), "meanwhile")
 
     def test_a_reader_that_names_the_file_through_a_link_opens_it_too(self):
         link = self.repo.tmp / "link"
@@ -737,6 +946,29 @@ class Stored(unittest.TestCase):
         repo.git("commit", "-qm", "merge")
         self.assertEqual(repo.published("HEAD"), {"published": 7000, "other": 7001, "mine": 7002})
         self.assertEqual(cc.check("origin/main", "HEAD", repo.work), [])
+
+    def test_a_resolve_killed_after_it_replaced_the_file_can_be_run_again(self):
+        repo = self.stop("merge")
+        with contextlib.redirect_stdout(io.StringIO()):
+            with mock.patch.object(store, "record", side_effect=KeyboardInterrupt):
+                self.assertRaises(KeyboardInterrupt, cc.resolve, repo.work)
+            cc.resolve(repo.work)
+        repo.git("commit", "-qm", "merge")
+        self.assertEqual(repo.published("HEAD"), {"published": 7000, "other": 7001, "mine": 7002})
+
+    def test_rows_written_while_a_merge_is_resolved_stop_it(self):
+        repo = self.stop("merge")
+        real = cc.files_for
+
+        def meanwhile(*args, **kwargs):
+            execute(repo.work / "pla_watch.db", "UPDATE articles SET summary_english='late' WHERE id=7000")
+            return real(*args, **kwargs)
+        with contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.object(cc, "files_for", meanwhile), \
+                self.assertRaisesRegex(cc.CorpusError, "unpacked rows"):
+            cc.resolve(repo.work)
+        self.assertEqual(execute(repo.work / "pla_watch.db", "SELECT summary_english FROM articles "
+                                                             "WHERE id=7000"), [("late",)])
 
     def test_resolve_does_not_guess_which_side_is_mains(self):
         repo = self.stop("merge")
@@ -896,6 +1128,30 @@ class Check(unittest.TestCase):
         with contextlib.redirect_stdout(said):
             self.assertEqual(cc.check("HEAD~1", "HEAD", self.root), [])
         self.assertIn("ACCEPTED LOSS 1 article(s) whose summary_english", said.getvalue())
+
+    def test_accepting_one_loss_does_not_accept_another(self):
+        execute(self.db, "UPDATE articles SET summary_english='x', model_id='m' WHERE id=7000")
+        self.repo.commit("summary")
+        execute(self.db, "UPDATE articles SET summary_english=NULL WHERE id=7000")
+        execute(self.db, "UPDATE articles SET analyzed_at=NULL WHERE id=7000")
+        self.repo.commit("wipe\n\nCorpus-Accept: erased:7000", allow=["erased:7000", "decision:7000"])
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual([l[:2] for l in cc.check("HEAD~1", "HEAD", self.root)], [("decision", "7000")])
+
+    def test_it_runs_before_anything_is_installed(self):
+        """The pull request job checks the corpus before `pip install`."""
+        insert(self.db, "regional_official_source_links", **afp(9001))
+        self.repo.commit("link")
+        execute(self.db, "DELETE FROM regional_official_source_links")
+        row = "row:regional_official_source_links/ph_afp_articles/afp:9001"
+        self.repo.commit("remove\n\nCorpus-Accept: " + row, allow=[row])
+        done = subprocess.run([sys.executable, "-S", "-c", (
+            "import sys; sys.path.insert(0, %r)\n"
+            "from scripts import corpus_commit as cc\n"
+            "sys.exit(len(cc.check('HEAD~1', 'HEAD', %r)))") % (str(REPO_ROOT), str(self.root))],
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertIn("ACCEPTED LOSS", done.stdout)
 
 
 class Restore(unittest.TestCase):
@@ -1176,8 +1432,39 @@ class Regressions(unittest.TestCase):
         version(self.new, "lễ hội", "c" * 64)
         self.assertEqual(cc.regressions(self.old, self.new), [])
 
+    def test_desk_files_may_clear_what_they_set(self):
+        """Every Daily copies desks/*/manifest.json into these tables."""
+        execute(self.old, "UPDATE sources SET notes='n', silence_threshold_days=3")
+        shutil.copyfile(self.old, self.new)
+        self.assertEqual(self.after("UPDATE sources SET notes=NULL, silence_threshold_days=NULL"), [])
+        self.assertIn("row:sources/", " ".join(self.after("DELETE FROM sources WHERE slug='mod_china'")))
+
+    def test_a_held_record_may_lose_what_only_an_admitted_one_needs(self):
+        insert(self.old, "korea_corpus_admissions", **korea(7000))
+        shutil.copyfile(self.old, self.new)
+        clear = "UPDATE korea_corpus_admissions SET document_heading_sha256=NULL"
+        self.assertEqual(self.after(clear + ", state='held', hold_reason='changed'"), [])
+
+    def test_no_article_field_is_emptied_and_no_pause_lifted_unseen(self):
+        execute(self.old, "UPDATE articles SET prompt_version='p', processing_state='paused', "
+                          "analyzed_at=NULL WHERE id=7000")
+        for sql, reason in (
+                ("UPDATE articles SET prompt_version=NULL WHERE id=7000", "erased:7000"),
+                ("UPDATE articles SET scrape_run_id=NULL WHERE id=7000", "erased:7000"),
+                ("UPDATE articles SET processing_state=NULL WHERE id=7000", "hold:7000"),
+                ("UPDATE articles SET processing_state='retriable' WHERE id=7000", "hold:7000"),
+                ("UPDATE articles SET processing_state=NULL, analyzed_at='now' WHERE id=7000", None)):
+            with self.subTest(sql):
+                shutil.copyfile(self.old, self.new)
+                said = " ".join(self.after(sql))
+                self.assertIn(reason, said) if reason else self.assertEqual(said, "")
+
     def test_a_pinned_original_must_stay(self):
+        """While its record is released: a withdrawal takes it along."""
         from core import daily_record_originals
+        insert(self.old, "regional_official_source_links", **dict(afp(1), source_identity="pinned"))
+        insert(self.old, "daily_machine_records", **dict(machine("pinned"), source_family="ph_afp_articles",
+                                                         summary="The AFP said a synthetic thing."))
         with contextlib.closing(sqlite3.connect(str(self.old))) as con:
             for name, in con.execute("SELECT name FROM sqlite_master WHERE type='trigger' AND "
                                      "tbl_name='daily_record_originals'").fetchall():
@@ -1185,13 +1472,15 @@ class Regressions(unittest.TestCase):
             cols = [r[1] for r in con.execute("PRAGMA table_info(daily_record_originals)")]
             con.execute("PRAGMA ignore_check_constraints=ON")
             con.execute("INSERT INTO daily_record_originals VALUES (%s)" % ",".join("?" * len(cols)),
-                        ["f", "pinned"] + [SHA] * (len(cols) - 2))
+                        ["ph_afp_articles", "pinned"] + [SHA] * (len(cols) - 2))
             con.commit()
             con.execute("PRAGMA journal_mode=DELETE")
         shutil.copyfile(self.old, self.new)
         execute(self.new, "DELETE FROM daily_record_originals")
-        with mock.patch.object(daily_record_originals, "load_pins", return_value={"f": {"pinned": {}}}):
+        with mock.patch.object(daily_record_originals, "load_pins",
+                               return_value={"ph_afp_articles": {"pinned": {}}}):
             self.assertIn("pinned original(s)", cc.described(cc.regressions(self.old, self.new))[0])
+            self.assertEqual(self.after("UPDATE daily_machine_records SET publication_state='held'"), [])
         with mock.patch.object(daily_record_originals, "load_pins", return_value={}):
             self.assertEqual(cc.regressions(self.old, self.new), [])
 

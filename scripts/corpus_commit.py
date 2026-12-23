@@ -56,9 +56,11 @@ LANDED = 10
 # original component goes when its pin is withdrawn.
 OWN_RULE = {"articles", "article_categories", "daily_record_originals"}
 ORIGINALS = ("title_original", "text_original", "content_hash")
-# A Daily fills these and never empties them; none of 149 changes to main did.
-FILLED = ("published_date", "scraped_at", "relevance_score", "relevance_reasoning", "title_english",
-          "text_english", "summary_english", "is_significant", "significance_reasoning", "model_id")
+# Written from desks/*/manifest.json.
+CONFIGURED = {"desks", "institutions", "sources"}
+# Any other article column may change but not become empty. These say how far the
+# work on an article is, or belong to a value that may be replaced.
+MAY_EMPTY = re.compile("processing_|title_translation_|title_translated_at|significance_reasoning")
 ACCEPT = "Corpus-Accept"
 
 
@@ -120,7 +122,7 @@ def _expected(published):
 
 def _withdrawn(con):
     """Vietnam documents whose newer title left the desk's subjects: their link goes."""
-    from processing.government_document_intake import topics
+    from core.government_document_topics import topics
     if "official_document_versions" not in _tables(con, "main"):
         return set()
     return {f"{family}/{ident}" for family, ident, metadata in con.execute(
@@ -185,7 +187,11 @@ def losses(published, candidate):
             if table == "regional_official_source_links" and rows:
                 rows = sorted(set(rows) - _withdrawn(con))
             lost("row", [f"{table}/{r}" for r in rows], "row(s) missing")
-            for col in sorted(names - missing - set(key)):
+            # Desk files decide these tables, and every Daily copies them in.
+            compared = set() if table in CONFIGURED else names - missing - set(key)
+            # A held record loses what only an admitted one must have.
+            kept_state = " AND m.state IS NOT 'held'" if "state" in names - missing else ""
+            for col in sorted(compared):
                 def changed(kind, where, what):
                     lost(kind, [f"{table}/{'/'.join(map(str, r))}" for r in con.execute(
                         f"SELECT {ident} FROM pub.{t} p JOIN main.{t} m ON {same} WHERE {where}")],
@@ -193,18 +199,19 @@ def losses(published, candidate):
                 if col.endswith("_reason"):
                     continue    # it explains a hold, and ends with it
                 c = _q(col)
-                changed("erased", f"COALESCE(p.{c},'')<>'' AND COALESCE(m.{c},'')=''",
+                changed("erased", f"COALESCE(p.{c},'')<>'' AND COALESCE(m.{c},'')=''" + kept_state,
                         f"row(s) of {table} whose {col} is now empty")
                 if col.endswith("_attempts"):
                     changed("attempts", f"COALESCE(m.{c},0) < COALESCE(p.{c},0)",
                             f"row(s) of {table} with fewer {col}")
         if "daily_record_originals" in ours & theirs:
-            from core.daily_record_originals import load_pins
+            from core.daily_record_originals import load_pins, released_parent
             pins = load_pins()
             lost("row", [f"daily_record_originals/{f}/{i}" for f, i in con.execute(
                 "SELECT source_family, source_identity FROM pub.daily_record_originals EXCEPT "
                 "SELECT source_family, source_identity FROM main.daily_record_originals")
-                if i in pins.get(f, {})], "pinned original(s) missing")
+                if i in pins.get(f, {}) and released_parent(con, f, i)],
+                 "pinned original(s) missing")
 
         both = "FROM pub.articles p JOIN main.articles m ON m.id=p.id AND m.url=p.url "
         held = {r[1] for r in _info(con, "pub", "articles")}
@@ -221,10 +228,14 @@ def losses(published, candidate):
         articles("decision", "p.passed_relevance <> m.passed_relevance AND "
                  "NOT (p.passed_relevance=1 AND p.analyzed_at IS NULL)",
                  "article(s) with the opposite relevance decision")
-        for col in FILLED:
-            if col in cols:
+        for col in sorted(cols - {"id", "passed_relevance", "analyzed_at"} - set(ORIGINALS)):
+            if not MAY_EMPTY.match(col):
                 articles("erased", f"COALESCE(p.{col},'')<>'' AND COALESCE(m.{col},'')=''",
                          f"article(s) whose {col} is now empty")
+        if {"processing_state", "analyzed_at"} <= cols:
+            articles("hold", "p.processing_state='paused' AND m.processing_state IS NOT 'paused' "
+                     "AND m.analyzed_at IS p.analyzed_at AND m.passed_relevance IS p.passed_relevance",
+                     "article(s) no longer paused, without a decision")
         articles("categories", "EXISTS (SELECT 1 FROM pub.article_categories WHERE article_id=p.id) "
                  "AND NOT EXISTS (SELECT 1 FROM main.article_categories WHERE article_id=p.id)",
                  "article(s) with no category left")
@@ -517,6 +528,7 @@ def merged(base, published, local, out, accept=(), explained=(), unattended=True
         refuse(problems)
         both = report["both_changed"]
         if both and not unattended:
+            print("\n".join(f"BOTH CHANGED {item}" for item in both))
             raise CorpusError(
                 "both sides changed %d value(s): %s. Where main is right, take its value on this "
                 "side; `resolve --keep-main` does so for all of them" % (len(both), "; ".join(both[:20])))
@@ -526,6 +538,7 @@ def merged(base, published, local, out, accept=(), explained=(), unattended=True
                               sorted(_unbound(out) - _unbound(published) - _unbound(local)))):
             if items:
                 print(f"::warning title={title}::{len(items)}: {'; '.join(items)[:3000]}")
+                print("\n".join(f"  {title}: {item}" for item in items))
     with contextlib.closing(connect(Path(out))) as con:
         problems = currency(con)
         con.execute("PRAGMA journal_mode=DELETE")
@@ -585,10 +598,7 @@ def land(directory, run, root=ROOT, remote="origin"):
         git("clean", "-fdq", "--", "output", store.FOLDER, cwd=root)
         for name, content in keep.items():
             (root / name).write_bytes(content)
-        for suffix in store.SIDECARS:
-            Path(str(root / DB) + suffix).unlink(missing_ok=True)
-        store.write(root / DB, out.read_bytes())
-        store.record(root, "", store.generation(root))
+        store.install(root, out.read_bytes(), "", store.generation(root))
     pack(root, run, "analyzed")
     return 0
 
@@ -644,12 +654,15 @@ def check(base, head="HEAD", root=ROOT):
     current = generations_at(base, root)
     if current and current[0] not in generations_at(head, root):
         return [("lineage", current[0][:12], f"generation(s) of {base} that the database at {head} was "
-                 "not made from. Merge main and run `resolve`, or go back with `restore`")]
+                 "not made from. Undo a merge that was settled by hand; then merge main and run "
+                 "`resolve`, or go back with `restore`")]
     allow = accepted(f"{base}..{head}", root)
     with tempfile.TemporaryDirectory(prefix="corpus-check-") as tmp:
         for name, ref in (("old", base), ("new", head)):
             export(ref, f"{tmp}/{name}", root)
         print(summary(f"{tmp}/old", f"{tmp}/new"))
+        changes = [l for l in reverted(f"{tmp}/old", f"{tmp}/new") if not l.startswith("articles/")]
+        print("\n".join("CHANGED " + l.replace(" to its earlier ", ": ") for l in changes[:100]))
         found = losses(f"{tmp}/old", f"{tmp}/new")
     agreed = [l for l in found if "restore" in allow or f"{l[0]}:{l[1]}" in allow]
     for line in described(agreed, show=50):
@@ -682,14 +695,18 @@ def _waiting(root):
     return (git("merge-base", "HEAD", "MERGE_HEAD", cwd=root).stdout.strip(), *sides)
 
 
+def refuse_unpacked(root):
+    rows = store.unpacked(root)
+    if rows:
+        raise CorpusError(f"{rows} holds unpacked rows. Leave any merge or rebase with --abort, run "
+                          "`open --recover` if the file was replaced, pack them, and start again")
+
+
 def resolve(root=ROOT, keep_main=False):
     """During a stopped rebase or merge, merge the rows and stage the result."""
     root = Path(root)
     base, published, local = _waiting(root)
-    rows = store.unpacked(root)
-    if rows:
-        raise CorpusError(f"{rows} holds unpacked rows. Abort the merge or rebase, run `open "
-                          "--recover` if Git replaced the file, pack them, and start again")
+    refuse_unpacked(root)
     print("Merging", git("log", "-1", "--format=%h %s", local, cwd=root).stdout.strip())
     with tempfile.TemporaryDirectory(prefix="corpus-resolve-") as tmp:
         paths = [Path(tmp) / n for n in ("base.db", "published.db", "local.db", "out.db")]
@@ -702,6 +719,7 @@ def resolve(root=ROOT, keep_main=False):
                unattended=keep_main)
         files = files_for(paths[3], generations_at(published, root), "resolved")
     with store.locked(root):
+        refuse_unpacked(root)       # another program may have written meanwhile
         store.write_parts(root, files)
         git("rm", "--quiet", "--cached", "--force", "--ignore-unmatch", "--", DB, cwd=root)
         git("add", "-A", "--", store.FOLDER, cwd=root)
@@ -731,8 +749,7 @@ def restore(ref, exact=False, decision=None, root=ROOT):
     """Go back to the database of `ref`. Prints every loss, and refuses an unexplained one."""
     root = Path(root)
     store.open_corpus(root)
-    if store.changed(root):
-        raise CorpusError(f"{DB} holds unpacked rows; pack or discard them first")
+    refuse_unpacked(root)
     with tempfile.TemporaryDirectory(prefix="corpus-restore-") as tmp:
         old, earlier, new = (f"{tmp}/{n}.db" for n in ("old", "earlier", "new"))
         Path(old).write_bytes(store.stored(root))
@@ -759,6 +776,7 @@ def restore(ref, exact=False, decision=None, root=ROOT):
         lineage = store.generations((root / store.MANIFEST).read_bytes())
         files = files_for(new, lineage, "restore")
         with store.locked(root):
+            refuse_unpacked(root)
             store.write_parts(root, files)
             store.open_locked(root, discard=True)
     if lost:

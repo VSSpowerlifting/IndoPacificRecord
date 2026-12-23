@@ -172,28 +172,3 @@ def run_batch(conn, analyzer, rows, model):
         else:
             result["skipped"] += 1
     return result
-
-
-def reconcile_titles(conn):
-    """Carry successful local receipts to same-title public origin rows only.
-
-    Reconciliation owns published IDs. Never copy claims or overwrite a title
-    already present on origin. An old local schema has no new receipts.
-    """
-    from core.title_translation import english_title
-    columns = {r[1] for r in conn.execute("PRAGMA loc.table_info(articles)")}
-    if "title_translation_source_sha256" not in columns:
-        return
-    names = ("title_english", "title_translation_source_sha256", "title_translation_value_sha256",
-             "title_translation_model", "title_translation_prompt", "title_translated_at")
-    local = {r[0]: r[1:] for r in conn.execute(
-        "SELECT url,title_original," + ",".join(names) +
-        " FROM loc.articles WHERE title_translation_source_sha256 IS NOT NULL")}
-    for row in candidates(conn):
-        incoming = local.get(row["url"])
-        if not needed(row) or not incoming or incoming[0] != row["title_original"]:
-            continue
-        candidate = dict(row, **dict(zip(names, incoming[1:])))
-        if english_title(candidate):
-            conn.execute("UPDATE articles SET " + ",".join(n + "=?" for n in names) +
-                         " WHERE id=?", (*incoming[1:], row["id"]))

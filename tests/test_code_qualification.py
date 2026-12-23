@@ -102,6 +102,12 @@ class QualificationSnapshots(unittest.TestCase):
     def decision(self, environment=ENVIRONMENT, workflow=None):
         return q.decide(self.api, self.git, environment, workflow or self.current)
 
+    def test_every_required_step_is_a_step_of_the_workflow(self):
+        """A renamed step would send every Daily to the full suite."""
+        workflow = (Path(q.__file__).resolve().parents[1] / q.WORKFLOW).read_text()
+        for name in q.REQUIRED_STEPS:
+            self.assertEqual(workflow.count("      - name: " + name + "\n"), 1, name)
+
     def test_trusted_full_main_push_with_exact_equivalent_inputs(self):
         result = self.decision()
         self.assertTrue(result["reused"], result)

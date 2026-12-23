@@ -441,6 +441,129 @@ class OvertakenDaily(unittest.TestCase):
         self.assertEqual(run(self.out, "SELECT processing_first_failed_at FROM articles WHERE id=7000"),
                          [("t1",)])
 
+    def both_collected(self, tag="new"):
+        """The run and its retry took in the same article, under different numbers."""
+        self.fork()
+        for path, run_id, number in ((self.origin, 60, 7000), (self.local, 61, 7005)):
+            add_run(path, run_id)
+            add_article(path, number, run_id, tag)
+
+    def test_work_on_an_article_both_runs_collected_is_carried_where_main_has_none(self):
+        for decided in ("passed_relevance=1, relevance_score=0.9, analyzed_at='x', summary_english='made', "
+                        "is_significant=1", "passed_relevance=0, relevance_score=0.1",
+                        "processing_state='retriable', processing_attempts=2",
+                        "title_english='Headline'"):
+            for path in (self.origin, self.local, self.out):
+                path.unlink(missing_ok=True)
+            with self.subTest(decided):
+                self.both_collected()
+                run(self.local, "UPDATE articles SET %s WHERE id=7005" % decided)
+                self.assertEqual(self.merge()["both_changed"], [])
+                where = decided.replace(", ", " AND ")
+                self.assertEqual(run(self.out, "SELECT id FROM articles WHERE " + where), [(7000,)])
+
+    def test_two_different_decisions_on_such_an_article_are_named(self):
+        self.both_collected()
+        run(self.origin, "UPDATE articles SET passed_relevance=1, relevance_score=0.9 WHERE id=7000")
+        run(self.local, "UPDATE articles SET passed_relevance=0, relevance_score=0.1 WHERE id=7005")
+        self.assertIn("article 7000: ", self.merge()["both_changed"][0])
+        self.assertEqual(run(self.out, "SELECT passed_relevance FROM articles WHERE id=7000"), [(1,)])
+
+    def test_a_headline_main_cleared_is_not_put_back(self):
+        self.decided("wrong")
+        run(self.base, "UPDATE articles SET title_english='Wrong', title_translation_source_sha256=? "
+                       "WHERE id=7000", SHA)
+        self.fork()
+        run(self.origin, "UPDATE articles SET title_english=NULL, title_translation_source_sha256=NULL "
+                         "WHERE id=7000")
+        run(self.local, "UPDATE articles SET summary_english='later' WHERE id=7000")
+        self.assertEqual(self.merge()["both_changed"], [])
+        self.assertEqual(run(self.out, "SELECT title_english, title_translation_source_sha256, "
+                                       "summary_english FROM articles WHERE id=7000"),
+                         [(None, None, "later")])
+
+    def test_a_reset_attempt_count_is_named_when_main_tried_again(self):
+        self.decided("reset")
+        run(self.base, "UPDATE articles SET title_translation_attempts=1 WHERE id=7000")
+        self.fork()
+        run(self.origin, "UPDATE articles SET title_translation_attempts=2 WHERE id=7000")
+        run(self.local, "UPDATE articles SET title_translation_attempts=0 WHERE id=7000")
+        self.assertEqual(self.merge()["both_changed"], ["article 7000: title_translation_attempts"])
+        self.assertEqual(run(self.out, "SELECT title_translation_attempts FROM articles WHERE id=7000"),
+                         [(2,)])
+
+    def test_an_explanation_whose_source_main_revised_or_held_is_named(self):
+        """Main's boundary triggers refuse the row; the rest of the run lands."""
+        from migrations.versions import m0022_singapore_mindef_source_records as m0022
+        for name, event in m0022.BOUNDARY_TRIGGERS:
+            run(self.base, "DROP TRIGGER IF EXISTS " + name)
+            run(self.base, m0022._boundary_trigger(name, event))
+        for slug in ("16dec26-nr", "17dec26-nr"):
+            insert(self.base, "singapore_mindef_source_records", **mindef(slug))
+        insert(self.base, "daily_machine_records", **machine("16dec26-nr"))
+        self.fork()
+        run(self.origin, "UPDATE singapore_mindef_source_records SET public_scope='held' "
+                         "WHERE source_identity='16dec26-nr'")
+        run(self.origin, "UPDATE singapore_mindef_source_records SET metadata_version_sha256=? "
+                         "WHERE source_identity='17dec26-nr'", "c" * 64)
+        insert(self.local, "daily_machine_records", **machine("17dec26-nr"))
+        run(self.local, "UPDATE daily_machine_records SET policy_sha256=? "
+                        "WHERE source_identity='16dec26-nr'", "d" * 64)
+        insert(self.local, "regional_official_source_links", **afp(9001))
+        both = self.merge()["both_changed"]
+        self.assertEqual(len(both), 2, both)
+        for slug in ("16dec26-nr", "17dec26-nr"):
+            self.assertIn("daily_machine_records sg_mindef_releases/" + slug, " ".join(both))
+        self.assertEqual(run(self.out, "SELECT source_identity FROM regional_official_source_links"),
+                         [("afp:9001",)])
+
+    def test_an_original_main_corrected_is_not_put_back(self):
+        """The run's checkout still has the pin of the earlier text."""
+        from core import daily_record_originals as originals
+        family = originals.AFP
+        insert(self.base, "regional_official_source_links", **afp(9001))
+        insert(self.base, "daily_machine_records", **dict(
+            machine("afp:9001"), source_family=family, summary="The AFP said a synthetic thing."))
+        original = dict(source_family=family, source_identity="afp:9001", capture_sha256=SHA,
+                        title_original="T", text_original="first")
+        insert(self.base, "daily_record_originals", **original)
+        self.fork()
+        run(self.origin, "UPDATE daily_record_originals SET text_original='corrected'")
+        insert(self.local, "regional_official_source_links", **afp(9002))
+        pin = dict.fromkeys(originals.VERSION_FIELDS, SHA)
+        pin.update(title_sha256=originals.text_hash("T"), public_text_sha256=originals.text_hash("first"))
+        with unittest.mock.patch.object(originals, "load_pins", return_value={family: {"afp:9001": pin}}):
+            self.assertEqual(self.merge()["both_changed"], [])
+            self.assertEqual(run(self.out, "SELECT text_original FROM daily_record_originals"),
+                             [("corrected",)])
+            # Withdrawn on either side, it goes.
+            self.out.unlink()
+            run(self.local, "UPDATE daily_machine_records SET publication_state='held'")
+            self.merge()
+            self.assertEqual(run(self.out, "SELECT COUNT(*) FROM daily_record_originals"), [(0,)])
+
+    def test_a_corrected_result_of_an_earlier_run_is_carried(self):
+        add_run(self.base, 60)
+        for slug in ("pla_daily", "mod_china"):
+            insert(self.base, "source_run_results", scrape_run_id=60, source_slug=slug, status="ok")
+        self.fork()
+        insert(self.origin, "regional_official_source_links", **afp(9001))
+        run(self.local, "UPDATE source_run_results SET error_detail='late' WHERE source_slug='pla_daily'")
+        self.assertEqual(self.merge()["both_changed"], [])
+        self.assertEqual(run(self.out, "SELECT source_slug, error_detail FROM source_run_results "
+                                       "ORDER BY 1"), [("mod_china", None), ("pla_daily", "late")])
+
+    def test_a_reference_to_an_article_is_found_whatever_its_column_is_called(self):
+        run(self.base, "CREATE TABLE rel (name TEXT PRIMARY KEY, original_id INTEGER REFERENCES articles(id))")
+        self.fork()
+        for path, run_id, tag in ((self.origin, 60, "theirs"), (self.local, 61, "mine")):
+            add_run(path, run_id)
+            add_article(path, 7000, run_id, tag)
+        insert(self.local, "rel", name="n", original_id=7000)
+        self.merge()
+        self.assertEqual(run(self.out, "SELECT a.url FROM rel JOIN articles a ON a.id=rel.original_id"),
+                         [("http://www.81.cn/x/mine.html",)])
+
     def test_a_shadow_promotion_receipt_is_kept(self):
         run(self.base, PROVENANCE_DDL)
         self.fork()
