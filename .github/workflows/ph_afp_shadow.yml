@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 jobs:
-  retired-source-contract:
+  retired-afp-source-contract:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 6

@@ -2,6 +2,7 @@
 import hashlib
 import io
 import json
+import os
 import subprocess
 import tarfile
 import tempfile
@@ -17,6 +18,9 @@ ONE = 11498114543
 TWO = 11499686512
 FAKE_JOB_ONE = 112911609417
 FAKE_JOB_TWO = 112916943525
+# gpg-agent can place its socket inside the GnuPG home, and a Unix socket path
+# is short, so fixture homes do not inherit a long TMPDIR.
+GPG_BASE = "/tmp" if os.name == "posix" else None
 
 
 def run(*args):
@@ -28,7 +32,8 @@ def run(*args):
 class EncryptedAttemptSidecarTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.keys = tempfile.TemporaryDirectory(prefix="ipr-fixture-keys-")
+        cls.keys = tempfile.TemporaryDirectory(prefix="ipr-fixture-keys-",
+                                               dir=GPG_BASE)
         cls.home = Path(cls.keys.name) / "gpg"
         cls.home.mkdir(mode=0o700)
         run("gpg", "--homedir", str(cls.home), "--batch",
@@ -166,7 +171,7 @@ class EncryptedAttemptSidecarTests(unittest.TestCase):
 
     def test_wrong_private_key_cannot_certify_recovery(self):
         receipt = self.create()
-        wrong_home = self.root / "not-our-private-key"
+        wrong_home = Path(self.keys.name) / "not-our-private-key"
         wrong_home.mkdir(mode=0o700)
         with self.assertRaises(box.Hold):
             box.restore(self.encrypted, receipt["ciphertext_sha256"],

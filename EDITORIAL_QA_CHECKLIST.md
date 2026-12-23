@@ -49,10 +49,13 @@ prose remain human-controlled.
       coordination wording rests on a stated record; numbered only once
       approved.
 
-## Source-to-claim (editorial-skeptic + mandarin-source-reviewer)
+## Source-to-claim (`editorial-integrity-reviewer`)
 
 - [ ] Every named event, unit, rank, quotation, and date in the prose traces
-      to a specific source-trail record. No claim rests on memory or vibes.
+      to a specific source-trail record (a corpus-derived Brief may also cite a
+      validated `external_evidence` entry) or, in a source-linked Brief, to a
+      publisher reference that `paragraph_support` names for that paragraph.
+      No claim rests on memory or vibes.
 - [ ] Chinese terms, titles, and translations come from the source records —
       never composed at edit time. If the original wording is unavailable,
       say less, not more. The same holds in every source language.
@@ -67,7 +70,7 @@ prose remain human-controlled.
 - [ ] Thin week (<4 days observed): title and dek do not promise a full
       weekly readout; prose says "in the days observed".
 
-## Cross-desk (editorial-skeptic)
+## Cross-desk (`editorial-integrity-reviewer`)
 
 - [ ] The brief opens on one concrete development, documented by the trail
       entries its `development` cites.
@@ -81,16 +84,18 @@ prose remain human-controlled.
 - [ ] A single-desk brief carries its approved exception, and its prose
       does not imply a comparison it cannot make.
 
-## Edition mechanics (publishing-qa)
+## Edition mechanics (editor; `release-qa` for the rendered preview)
 
 - [ ] Title never begins "The PLA Watch:" — that was the predecessor's
       format and stays only on the existing issues; dek 1–2 sentences.
 - [ ] Signal line ≤ 28 words or intentionally omitted.
 - [ ] edition_type (significant/routine) matches what the prose argues.
-- [ ] Week-ending date is the Saturday. The issue number is assigned at
-      approval — never in a draft, never reassigned, never read off the
-      week, and not at all while any existing issue is unreconciled
-      (`core/brief_contract.py`).
+- [ ] A record-backed Brief's week-ending date is a Saturday. A source-linked
+      Brief covers any completed period of seven consecutive days, ending on
+      any day (DECISION_LOG 2026-12-14).
+- [ ] The issue number is assigned at approval — never in a draft, never
+      reassigned, never read off the week, and not at all while any existing
+      issue is unreconciled (`core/brief_contract.py`).
 - [ ] A rights-checked cover photograph is present on the opened Brief and its
       catalogue card, with the correct credit and event/context caption.
       This applies to every Brief, including historical issues. A text-led or
@@ -101,5 +106,6 @@ prose remain human-controlled.
 
 ## After publish
 
-- [ ] Update PROJECT_STATE.md (edition count, any new gap or irregularity —
-      recorded, not explained away).
+- [ ] Record the verified release and any new gap or irregularity in the
+      edition's release issue or PR, and any constraining owner ruling in
+      `DECISION_LOG.md` (recorded, not explained away).

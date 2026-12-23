@@ -8,7 +8,6 @@ Run the release gate: launch the `release-qa` agent on the current
 If it reports blockers, do not proceed toward deploy; map each blocker to
 its owning source file (templates/scripts, never output/) and propose the
 fix as a bounded ticket for `frontend-implementer`. If it reports go,
-summarize the evidence (validation status, routes checked, page weights)
-and remind the analyst that deploying requires committing output to main
-and running the deploy workflow — which only happens on their explicit
-request.
+summarize the evidence (validation status, routes checked, page weights).
+Release authority is stated in `AGENTS.md`; this checklist neither grants nor
+restricts it, and a Brief needs its recorded owner approval first.
