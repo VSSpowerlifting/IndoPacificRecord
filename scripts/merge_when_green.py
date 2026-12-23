@@ -22,7 +22,8 @@ pinned to that head (`sha`; GitHub answers 409 if the head moved):
     DEFAULT_REQUIRED needs --require NAME, and a blank NAME does not count.
 
 It refuses (exit 1) rather than waiting. It never polls. Re-run it once the
-checks have finished.
+checks have finished. The GREEN line names the checks that succeeded apart
+from those that were skipped or neutral, which ran no verdict of their own.
 """
 import argparse
 import json
@@ -31,6 +32,27 @@ import sys
 
 DEFAULT_REQUIRED = {"VSSpowerlifting/IndoPacificRecord": ["offline-checks"]}
 PASSING = {"success", "skipped", "neutral"}
+
+
+def latest_runs(check_runs):
+    """The newest run of each check name, keyed by name."""
+    latest = {}
+    for run in check_runs:
+        name = run.get("name")
+        if name not in latest or run.get("id", 0) > latest[name].get("id", 0):
+            latest[name] = run
+    return latest
+
+
+def outcomes(check_runs):
+    """Name the latest runs by conclusion, so a skip never reads as a pass."""
+    latest = latest_runs(check_runs)
+    groups = []
+    for conclusion, label in (("success", "succeeded"), ("skipped", "skipped"),
+                              ("neutral", "neutral")):
+        names = sorted(n for n, r in latest.items() if r.get("conclusion") == conclusion)
+        groups.append("%s (%d): %s" % (label, len(names), ", ".join(names) or "none"))
+    return "; ".join(groups)
 
 
 def verdict(pr, check_runs, statuses, head_sha, required):
@@ -44,11 +66,7 @@ def verdict(pr, check_runs, statuses, head_sha, required):
         reasons.append("base_not_main")
     if (pr.get("head") or {}).get("sha") != head_sha:
         reasons.append("head_moved")
-    latest = {}
-    for run in check_runs:
-        name = run.get("name")
-        if name not in latest or run.get("id", 0) > latest[name].get("id", 0):
-            latest[name] = run
+    latest = latest_runs(check_runs)
     if not latest:
         reasons.append("no_checks_on_head")
     if not any(name.strip() for name in required):
@@ -95,8 +113,8 @@ def main(argv=None):
     if reasons:
         print("REFUSED #%d at %s: %s" % (a.pr, a.head_sha[:10], ", ".join(reasons)))
         return 1
-    print("GREEN #%d at %s: %d checks completed; required %s succeeded"
-          % (a.pr, a.head_sha[:10], len({r["name"] for r in runs}), required or "none"))
+    print("GREEN #%d at %s: %s; required %s succeeded"
+          % (a.pr, a.head_sha[:10], outcomes(runs), required))
     if a.dry_run:
         return 0
     # The merge API's `sha` pins the head exactly as --match-head-commit does

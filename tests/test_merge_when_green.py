@@ -151,5 +151,27 @@ class RequiredCheckConfiguration(unittest.TestCase):
         self.assertTrue(merged(calls))
 
 
+class GreenLine(unittest.TestCase):
+    def green_line(self, runs):
+        code, out, _ = call_main(["--repo", LISTED, "7", SHA, "--dry-run"], runs)
+        self.assertEqual(code, 0, out)
+        return out
+
+    def test_skipped_and_neutral_checks_are_named_apart_from_successes(self):
+        out = self.green_line(GREEN + [run("advisory", conclusion="neutral", id=13)])
+        self.assertIn("succeeded (2): offline-checks, retry-budget-offline; "
+                      "skipped (1): path-filtered; neutral (1): advisory; "
+                      "required ['offline-checks'] succeeded", out)
+
+    def test_an_empty_group_says_none(self):
+        self.assertIn("succeeded (1): offline-checks; skipped (0): none; neutral (0): none;",
+                      self.green_line([run("offline-checks")]))
+
+    def test_only_the_latest_run_of_a_name_is_reported(self):
+        out = self.green_line([run("offline-checks", id=10), run("x", id=11),
+                               run("x", conclusion="skipped", id=12)])
+        self.assertIn("succeeded (1): offline-checks; skipped (1): x;", out)
+
+
 if __name__ == "__main__":
     unittest.main()
