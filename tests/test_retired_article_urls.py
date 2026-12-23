@@ -171,8 +171,7 @@ class TestRetiredUrlReconciliation(ReconcileCase):
         add_article(self.local, 4001, 11, "retired-original")
         out, report, problems = self.run_reconcile()
         self.assertEqual(problems, [])
-        self.assertEqual(report["articles_inserted"], 0)
-        self.assertEqual(report["retired_url_reinsertions_skipped"], 1)
+        self.assertEqual(report["retired_edits"], [old])
         self.assertEqual(query(out, "SELECT id FROM articles WHERE url=?", (old,)), [])
         self.assertEqual(query(out, "SELECT COUNT(*) FROM retired_article_urls"),
                          [(1,)])
@@ -189,7 +188,7 @@ class TestRetiredUrlReconciliation(ReconcileCase):
         add_article(self.local, 4001, 11, "fresh-source")
         out, report, problems = self.run_reconcile()
         self.assertEqual(problems, [])
-        self.assertEqual(report["articles_inserted"], 1)
+        self.assertEqual(report["retired_edits"], [])
         self.assertEqual(query(out,
             "SELECT id FROM articles WHERE url=?",
             ("http://www.81.cn/x/fresh-source.html",)), [(9201,)])
@@ -203,7 +202,7 @@ class TestRetiredUrlReconciliation(ReconcileCase):
             con.commit()
         finally:
             con.close()
-        with self.assertRaisesRegex(SystemExit, "retirement ledger"):
+        with self.assertRaisesRegex(SystemExit, "this side retired articles"):
             self.run_reconcile()
 
 
