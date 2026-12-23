@@ -35,6 +35,9 @@ Order matters; each step depends on the one before.
 5. **Backfill analysis onto shared rows** still undecided in origin. Gated on
    `passed_relevance`, not `analyzed_at`: a rejection is a decision that cost a
    paid call (DECISION_LOG 2026-08-04).
+   A field group that only the local side changed on an article both sides hold
+   is carried whole (`merge_edits()`). If both sides changed it, main's version
+   is kept and the article is named in the log.
 6. **Merge per-source results** (below).
 7. **Run the gates.** Any failure means the merged database is not used; in
    driver mode a non-zero exit leaves a normal conflict for a human.
@@ -175,6 +178,22 @@ gate still runs last and only notifies.
 `tests/test_workflow_contract.py` asserts this ordering by parsing the workflow,
 so a later edit cannot silently move tests after the pipeline or push before
 verification.
+
+### Salvage and the regression check
+
+`scripts/corpus_commit.py` protects the published database at the last step:
+
+- `save` keeps the run's database and its starting commit when the pipeline ends.
+- `check`, before the Daily's push, refuses a database that would remove or reset
+  anything main holds. An intended retirement or correction is named with
+  `--allow KIND:KEY`.
+- `persist`, after the commit step, runs only when that run did not reach main.
+  It merges the saved database with main's current one and commits only
+  `pla_watch.db`.
+
+**If a run ends on `salvage/<run>`:** its error message gives the reason. Resolve
+it with `reconcile_db.py --base/--origin/--local`, run `check`, open a normal PR,
+then delete the branch once the rows are on main.
 
 ## Scope
 

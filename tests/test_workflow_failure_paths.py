@@ -38,6 +38,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from tests.test_corpus_commit import corpus_repo               # noqa: E402
 from tests.test_workflow_contract import (                     # noqa: E402
     WORKFLOW, step_blocks, strip_comment, workflow_text,
 )
@@ -329,130 +330,76 @@ class TestPersistEligibility(unittest.TestCase):
 
 # ── Executing the real shell body ────────────────────────────────────────────
 
-class PersistBodyHarness(unittest.TestCase):
-    """
-    Runs the persist step's real `run:` body in a throwaway repository.
-
-    `python` is shimmed to a no-op so `verify_db_current.py` does not need the
-    real environment; this harness is about what the body COMMITS and PUSHES.
-    That the body verifies at all, after its rebase and before its push, is
-    asserted by test_workflow_contract.TestPostRebaseVerification.
-    """
-
-    body = None
+class TestPersistBodyBehaviour(unittest.TestCase):
+    """Runs the step's real `run:` body, and the real script it calls, in a
+    throwaway repository with small databases on the production schema."""
 
     @classmethod
     def setUpClass(cls):
         cls.body = _block_scalar(_step_source(PERSIST_STEP), "run")
+        cls.save = _block_scalar(_step_source("Keep this run's database"), "run")
 
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="persist-body-")
-        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
-        self.work = Path(self.tmp) / "repo"
-        self.origin = Path(self.tmp) / "origin.git"
-        self.bin = Path(self.tmp) / "bin"
-        self.bin.mkdir(parents=True)
-        shim = self.bin / "python"
-        shim.write_text("#!/bin/sh\nexit 0\n")
-        shim.chmod(0o755)
+        self.repo = corpus_repo(self)
+        shims = self.repo.tmp / "bin"
+        shims.mkdir()
+        (shims / "python").write_text(
+            '#!/bin/sh\nscript="$1"; shift\nexec "%s" "%s/$script" "$@"\n'
+            % (sys.executable, REPO_ROOT))
+        (shims / "python").chmod(0o755)
+        self.env = {**os.environ, "PATH": "%s%s%s" % (shims, os.pathsep, os.environ["PATH"]),
+                    "RUNNER_TEMP": str(self.repo.tmp), "GITHUB_RUN_ID": "77",
+                    "GITHUB_RUN_ATTEMPT": "1"}
 
-        self._git("init", "--bare", "-b", "main", str(self.origin), cwd=Path(self.tmp))
-        self.work.mkdir()
-        self._git("init", "-b", "main", cwd=self.work)
-        self._git("config", "user.name", "seed", cwd=self.work)
-        self._git("config", "user.email", "seed@example.invalid", cwd=self.work)
-        (self.work / "scripts").mkdir()
-        (self.work / "scripts" / "verify_db_current.py").write_text("")
-        (self.work / "pla_watch.db").write_bytes(b"BASELINE")
-        (self.work / "output").mkdir()
-        (self.work / "output" / "index.html").write_text("baseline render")
-        self._git("add", "-A", cwd=self.work)
-        self._git("commit", "-m", "seed", cwd=self.work)
-        self._git("remote", "add", "origin", str(self.origin), cwd=self.work)
-        self._git("push", "-u", "origin", "main", cwd=self.work)
-
-    def _git(self, *args, cwd):
-        return subprocess.run(
-            ("git",) + args, cwd=str(cwd), check=True,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-
-    def run_body(self, pipeline_outcome="failure"):
-        env = dict(os.environ)
-        env["PATH"] = str(self.bin) + os.pathsep + env["PATH"]
-        env["PIPELINE_OUTCOME"] = pipeline_outcome
-        env["GIT_AUTHOR_NAME"] = env["GIT_COMMITTER_NAME"] = "t"
-        env["GIT_AUTHOR_EMAIL"] = env["GIT_COMMITTER_EMAIL"] = "t@example.invalid"
-        proc = subprocess.run(
-            ["bash", "-e", "-c", self.body], cwd=str(self.work), env=env,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    def bash(self, body, **env):
+        proc = subprocess.run(["bash", "-e", "-c", body], cwd=str(self.repo.work),
+                              env={**self.env, **env}, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT)
         return proc.returncode, proc.stdout.decode("utf-8", "replace")
 
-    def commits_on_origin(self):
-        out = subprocess.run(
-            ["git", "log", "--format=%s", "main"], cwd=str(self.origin),
-            check=True, stdout=subprocess.PIPE).stdout.decode()
-        return [line for line in out.splitlines() if line]
-
-    def files_in_tip(self):
-        out = subprocess.run(
-            ["git", "show", "--name-only", "--format=", "main"],
-            cwd=str(self.origin), check=True,
-            stdout=subprocess.PIPE).stdout.decode()
-        return sorted(f for f in out.split() if f)
-
-
-class TestPersistBodyBehaviour(PersistBodyHarness):
+    def run_body(self, pipeline_outcome="failure", between=lambda: None):
+        rc, out = self.bash(self.save)
+        self.assertEqual(rc, 0, out)
+        between()
+        return self.bash(self.body, PIPELINE_OUTCOME=pipeline_outcome)
 
     def test_no_database_delta_creates_no_commit(self):
-        """Case 9. An unchanged database must not produce an empty, misleading
-        'Persist collection' commit."""
         rc, out = self.run_body()
         self.assertEqual(rc, 0, out)
-        self.assertIn("No newly scraped articles to persist.", out)
-        self.assertEqual(self.commits_on_origin(), ["seed"], out)
+        self.assertIn("No newly collected records to persist.", out)
+        self.assertEqual(self.repo.subjects(), ["seed"], out)
 
-    def test_database_delta_is_committed_and_pushed(self):
-        (self.work / "pla_watch.db").write_bytes(b"BASELINE+COLLECTION")
+    def test_only_the_database_is_committed_and_the_render_is_left_out(self):
+        self.repo.collect("day")
+        (self.repo.work / "output/index.html").write_text("UNVALIDATED RENDER")
         rc, out = self.run_body()
         self.assertEqual(rc, 0, out)
-        self.assertEqual(len(self.commits_on_origin()), 2, out)
-        self.assertEqual(self.files_in_tip(), ["pla_watch.db"], out)
-
-    def test_generated_output_is_never_carried_into_the_commit(self):
-        """
-        The whole reason the normal commit is gated on success() is that an
-        unvalidated render must not publish. The salvage path must not become a
-        way around that, even when output/ happens to be dirty.
-        """
-        (self.work / "pla_watch.db").write_bytes(b"BASELINE+COLLECTION")
-        (self.work / "output" / "index.html").write_text("UNVALIDATED RENDER")
-        rc, out = self.run_body()
-        self.assertEqual(rc, 0, out)
-        self.assertEqual(self.files_in_tip(), ["pla_watch.db"], out)
-        blob = subprocess.run(
-            ["git", "show", "main:output/index.html"], cwd=str(self.origin),
-            check=True, stdout=subprocess.PIPE).stdout.decode()
-        self.assertEqual(blob, "baseline render",
-                         "the unvalidated render reached origin")
-
-    def test_message_says_analysis_incomplete_when_the_pipeline_failed(self):
-        (self.work / "pla_watch.db").write_bytes(b"BASELINE+COLLECTION")
-        rc, out = self.run_body(pipeline_outcome="failure")
-        self.assertEqual(rc, 0, out)
-        self.assertIn("analysis incomplete", self.commits_on_origin()[0])
+        self.assertEqual(self.repo.git("show", "--name-only", "--format=", "origin/main"),
+                         "pla_watch.db")
+        self.assertIn("analysis incomplete", self.repo.subjects()[0])
+        self.assertIn("day", self.repo.published())
 
     def test_message_does_not_claim_analysis_failed_when_it_did_not(self):
-        """
-        Case 7's commit must not say 'analysis incomplete': the pipeline
-        completed and a publication step failed. A wrong message here is how
-        483d154 came to announce a collection that never happened.
-        """
-        (self.work / "pla_watch.db").write_bytes(b"BASELINE+COLLECTION")
+        self.repo.collect("day")
         rc, out = self.run_body(pipeline_outcome="success")
         self.assertEqual(rc, 0, out)
-        subject = self.commits_on_origin()[0]
-        self.assertNotIn("analysis incomplete", subject)
-        self.assertIn("a later publication step failed", subject)
+        self.assertNotIn("analysis incomplete", self.repo.subjects()[0])
+        self.assertIn("a later publication step failed", self.repo.subjects()[0])
+
+    def test_a_failed_commit_step_leaves_nothing_for_a_later_step_to_push(self):
+        """The telemetry step pushes the branch. It must not carry the run's
+        unvalidated commit, nor merge the salvaged rows a second time."""
+        self.repo.collect("day")
+
+        def commit_step_stopped():
+            (self.repo.work / "output/index.html").write_text("UNVALIDATED RENDER")
+            self.repo.git("commit", "-qam", "Daily update")
+        rc, out = self.run_body("success", commit_step_stopped)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.repo.git("rev-parse", "HEAD"),
+                         self.repo.git("rev-parse", "origin/main"))
+        self.assertEqual(self.repo.git("status", "--porcelain"), "")
+        self.assertEqual(self.repo.git("show", "origin/main:output/index.html"), "baseline render")
 
 
 # ── Parser robustness ────────────────────────────────────────────────────────
