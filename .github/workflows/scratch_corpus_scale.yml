@@ -1,0 +1,23 @@
+name: Scratch — corpus scale
+on:
+  push:
+    branches: [scratch/corpus-scale-4]
+permissions:
+  contents: read
+jobs:
+  scale:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        size: [now, '128', '240', '500', '520']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13'
+      - run: pip install -q -r requirements.txt && df -h "$RUNNER_TEMP" | tail -1
+      - run: python -u scale/run.py ${{ matrix.size }}
