@@ -34,7 +34,7 @@ LISTED = "VSSpowerlifting/IndoPacificRecord"
 UNLISTED = "example/unlisted"
 
 
-def call_main(argv, runs=GREEN):
+def call_main(argv, runs=GREEN, status=None, base_name=None):
     """Run main() against a fake API; return (exit code, output, API calls)."""
     calls = []
 
@@ -44,9 +44,10 @@ def call_main(argv, runs=GREEN):
             return {"merged": True, "sha": "c" * 40}
         if "check-runs" in args[-1]:
             return [{"check_runs": runs}]
-        if args[-1].endswith("/status"):
-            return {"statuses": []}
-        return pr(title="Synthetic change")
+        if "/status?" in args[-1]:
+            return status or {"statuses": [], "total_count": 0}
+        base = {"ref": "main", "repo": {"full_name": base_name}} if base_name else {"ref": "main"}
+        return pr(title="Synthetic change", base=base)
 
     out = io.StringIO()
     with mock.patch.object(m, "gh_json", gh_json), contextlib.redirect_stdout(out):
@@ -104,7 +105,7 @@ class Verdict(unittest.TestCase):
         self.assertEqual(m.verdict(pr(), GREEN, [{"state": "success", "context": "d"}], SHA, REQ), [])
 
     def test_no_named_required_check_refuses(self):
-        for required in ([], [""], ["  "], ["", ""]):
+        for required in ([], [""], ["  "], ["", ""], REQ + [""]):
             with self.subTest(required=required):
                 self.assertIn("no_required_checks_configured",
                               m.verdict(pr(), GREEN, [], SHA, required))
@@ -144,6 +145,39 @@ class RequiredCheckConfiguration(unittest.TestCase):
         self.assert_refused(argv, "check_failed:offline-checks:failure", failed)
         skipped = [run("offline-checks", conclusion="skipped", id=10)] + GREEN[1:]
         self.assert_refused(argv, "required_not_success:offline-checks:skipped", skipped)
+
+    def test_require_adds_to_the_default_of_a_listed_repository(self):
+        argv = ["--repo", LISTED, "7", SHA, "--require", "retry-budget-offline"]
+        code, out, calls = call_main(argv)
+        self.assertEqual(code, 0, out)
+        self.assertTrue(merged(calls))
+        self.assert_refused(argv, "required_missing:offline-checks", GREEN[1:])
+        skipped = [run("offline-checks", conclusion="skipped", id=10)] + GREEN[1:]
+        self.assert_refused(argv, "required_not_success:offline-checks:skipped", skipped)
+        self.assert_refused(argv, "required_missing:retry-budget-offline", GREEN[:1])
+
+    def test_a_partial_list_of_commit_statuses_is_refused(self):
+        page = [{"state": "success", "context": "s%d" % n} for n in range(100)]
+        argv = ["--repo", LISTED, "7", SHA]
+        code, out, calls = call_main(argv, status={"statuses": page, "total_count": 101})
+        self.assertEqual(code, 1, out)
+        self.assertIn("statuses_incomplete:100_of_101", out)
+        self.assertFalse(merged(calls))
+        code, out, _ = call_main(argv, status={"statuses": page, "total_count": 100})
+        self.assertEqual(code, 0, out)
+        code, out, calls = call_main(argv, status={"statuses": page})
+        self.assertEqual(code, 1, out)
+        self.assertIn("statuses_incomplete:100_of_None", out)
+        self.assertFalse(merged(calls))
+
+    def test_letter_case_or_a_former_name_does_not_drop_the_default(self):
+        only_extra = [run("x", id=20)]
+        for given, current in ((LISTED.lower(), None), ("example/former-name", LISTED)):
+            argv = ["--repo", given, "7", SHA, "--require", "x"]
+            code, out, calls = call_main(argv, runs=only_extra, base_name=current)
+            self.assertEqual(code, 1, out)
+            self.assertIn("required_missing:offline-checks", out)
+            self.assertFalse(merged(calls))
 
     def test_a_listed_repository_needs_no_flag(self):
         code, out, calls = call_main(["--repo", LISTED, "7", SHA])
