@@ -1,5 +1,26 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-23 — Engineering: a Record page changes only when its own record does
+
+Supersedes the as-held citation wording in the 2026-11-13 entry (item 3).
+
+Every Record page carried the sitewide record count, the snapshot date and the
+site's update dates. One new record therefore rewrote about 4,000 pages in each
+Daily, which was most of the repository's growth.
+
+- A Record page no longer states sitewide figures. They stay on Home, the
+  archive, the desks and the other pages that describe the site.
+- The IPR citation gives the record's own dates: "As held. Indo-Pacific Record,
+  Record 847, collected 2026-05-30, analyzed 2026-05-30." A citation of the
+  whole corpus still gives the snapshot date and count.
+- Citations that readers already copied stay accurate: the record numbers and
+  addresses are unchanged.
+
+For the real Daily of 22 December, the published pages that change fall from
+4,234 to 330, and the push from 6.8 MB to 2.2 MB.
+
+Execution record: issue #1267.
+
 ## 2026-12-23 — Engineering: a finished Daily is never discarded, and an older database never replaces a newer one
 
 Two Dailies this quarter (18 November and 10 December) collected and paid for
