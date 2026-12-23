@@ -177,6 +177,10 @@ and editorial obligations, not internal engineering restrictions:
   Vietnam batch 2;
 - destructive actions: force-push, history rewrite, and deletion of custody,
   evidence or attempt records, including resetting an attempt count.
+- An agent never originates a reviewer, approver, ruling or human-check field.
+  It may transcribe a real human decision with the person, the date, the exact
+  artifact identifier and a reference to the message or comment. If no such
+  decision exists, the field stays empty.
 
 Access controls are never bypassed and evidence is never manufactured under
 any authority. Removing or narrowing a binding constraint, or widening this
