@@ -14,8 +14,9 @@ Running it late, twice or at the same time as another run is safe:
   * an identical tree is not published again, but its live bytes are checked,
     so an interruption after the push is finished by the next run.
   * a failed check on the whole site leaves the published site as it was. A
-    desk whose pages disagree with the database keeps its last published pages
-    while every other desk goes out, and the run names it.
+    desk whose pages disagree with the database keeps its last published pages,
+    without the rows the site has since withdrawn, while every other desk goes
+    out, and the run names it.
 """
 from __future__ import annotations
 
@@ -28,7 +29,9 @@ import subprocess
 import sys
 import tempfile
 import time
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urldefrag, urljoin
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -50,7 +53,8 @@ LIVE_TRIES, LIVE_WAIT = 24, 10
 # The largest file GitHub accepts, so nothing published can be too big to read back.
 LIVE_LIMIT = 100_000_000
 NESTED_SAMPLE = 150
-ALWAYS_LIVE = ("index.html", "archive-research-index.json", "sitemap.xml")
+INDEX = "archive-research-index.json"   # every item the site publishes
+ALWAYS_LIVE = ("index.html", INDEX, "sitemap.xml")
 
 # Run inside the checkout of the main being published, with its own code.
 CORPUS = ["scripts/corpus_commit.py"]
@@ -132,8 +136,63 @@ def passes(worktree, command, env):
     return subprocess.run([sys.executable, *command], cwd=worktree, env=env).returncode == 0
 
 
+def published_items(index):
+    """Each address the site gives an item, with the words and status it shows."""
+    return {(urldefrag(link)[0], *(item.get(key) for key in
+                                   ("title", "summary", "text", "processing")))
+            for item in json.loads(index)["records"]
+            for link in (item.get("ipr_url"), item.get("source_url")) if link}
+
+
+class ListRows(HTMLParser):
+    """Where each <li> of a page lies, and the addresses it links itself."""
+
+    def __init__(self, page, route):
+        super().__init__()
+        self.base = LIVE_ORIGIN + "/" + route
+        self.lines = [0] + [end.end() for end in re.finditer("\n", page)]
+        self.open, self.rows, self.links = [], [], set()
+        self.feed(page)
+
+    def position(self):
+        line, column = self.getpos()
+        return self.lines[line - 1] + column
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "li":
+            self.open.append((self.position(), set()))
+        elif tag == "a":
+            link = urldefrag(urljoin(self.base, dict(attrs).get("href") or ""))[0]
+            self.links.add(link)
+            if self.open:
+                self.open[-1][1].add(link)
+
+    def handle_endtag(self, tag):
+        if tag == "li" and self.open:
+            start, links = self.open.pop()
+            self.rows.append((start, self.position() + len("</li>"), links))
+
+
+def without_rows(page, route, withdrawn):
+    """`page` without the list rows that link a withdrawn address."""
+    while True:
+        listed = ListRows(page, route)
+        left = listed.links & withdrawn
+        if not left:
+            return page
+        row = next((row for row in listed.rows if row[2] & withdrawn), None)
+        if row is None:
+            raise PublishHold("held: the last published %s still links %s, which the site has "
+                              "withdrawn; the published site is unchanged" % (route, min(left)))
+        page = page[:row[0]] + page[row[1]:]
+
+
 def keep_last_published(worktree, desk, before):
-    """Put back the desk page and official-link index that `before` served."""
+    """Put back the desk page and official-link index that `before` served.
+
+    An item stays listed only if this render still publishes it with the same
+    words and status, so a retired, withdrawn or held item does not come back.
+    """
     site = worktree / "output"
     for route in (desk + ".html", desk + "-official-links.html", desk + "-official-links"):
         path = site / route
@@ -146,6 +205,14 @@ def keep_last_published(worktree, desk, before):
                 "--", route)
     if not (site / (desk + ".html")).is_file():
         raise PublishHold("held: %s failed its check and was never published" % desk)
+    withdrawn = {item[0] for item in published_items(git(worktree, "show", before + ":" + INDEX))
+                 - published_items((site / INDEX).read_text("utf-8"))}
+    for path in [site / (desk + ".html"), site / (desk + "-official-links.html"),
+                 *(site / (desk + "-official-links")).glob("*.html")]:
+        if path.is_file():
+            page = path.read_bytes().decode("utf-8")
+            path.write_bytes(without_rows(page, path.relative_to(site).as_posix(),
+                                          withdrawn).encode("utf-8"))
 
 
 def render(worktree, before):

@@ -198,6 +198,7 @@ Every page that depends on a row — its Record, desk, month index, Archive,
 search index and sitemap — therefore changes together. A push that loses a
 race starts again from the newer main. A failed site-wide check keeps the last
 good site; a failed check on one desk keeps that desk's last published pages,
+without any item that has since been withdrawn, retired, held or reworded,
 publishes the rest, and turns the run red. `tests/test_publish_site.py` pins
 this, and that no other workflow writes `gh-pages`.
 

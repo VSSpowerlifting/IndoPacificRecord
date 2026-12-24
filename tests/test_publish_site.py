@@ -4,6 +4,7 @@ Every case runs real git against a local bare remote. The site is a stand-in
 renderer (one page per row of a stand-in database plus an index), so a page and
 the index that lists it can be compared without building the real site.
 """
+import json
 import re
 import subprocess
 import tempfile
@@ -18,16 +19,25 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github/workflows"
 
 RENDERER = '''
-import os, shutil
+import json, os, shutil
 from pathlib import Path
-rows = Path("pla_watch.db").read_text().split()
+# "b:held" is row b with the status "held".
+rows = [row.partition(":")[::2] for row in Path("pla_watch.db").read_text().split()]
 out = Path("output")
 shutil.rmtree(out / "record", ignore_errors=True)
 (out / "record").mkdir(parents=True)
-for row in rows:
+for row, _ in rows:
     (out / "record" / (row + ".html")).write_text("record " + row)
-(out / "archive-research-index.json").write_text(" ".join(rows))
-(out / "korea.html").write_text("korea " + " ".join(rows))
+(out / "archive-research-index.json").write_text(json.dumps({"records": [
+    {"id": row, "ipr_url": "https://indopacificrecord.org/record/%s.html" % row,
+     "source_url": "https://ministry.invalid/" + row, "title": "Title " + row,
+     "summary": None, "text": None, "processing": status} for row, status in rows]}))
+# The desk page links each row's own page; its month links only the ministry.
+(out / "korea.html").write_text("<h1>Korea</h1>\\n<ul>%s</ul>" % "\\n".join(
+    '<li><a href="record/%s.html">%s</a></li>' % (row, row) for row, _ in rows))
+(out / "korea-official-links").mkdir(exist_ok=True)
+(out / "korea-official-links/2026-12.html").write_text("<ul>%s</ul>" % "\\n".join(
+    '<li><a href="https://ministry.invalid/%s">%s</a></li>' % (row, row) for row, _ in rows))
 date = os.environ.get("PLA_WATCH_DAILY_RUN_DATE", "none")
 (out / "index.html").write_text("<dt>Last full update</dt>\\n  <dd>%s</dd>" % date)
 '''
@@ -117,6 +127,13 @@ class Publisher(unittest.TestCase):
     def published(self, path):
         return git(self.remote, "show", "gh-pages:" + path)
 
+    def indexed(self):
+        records = json.loads(self.published("archive-research-index.json"))["records"]
+        return " ".join(record["id"] for record in records)
+
+    def desk(self, path="korea.html"):
+        return " ".join(re.findall(r'<li><a href="[^"]*">(\w+)</a></li>', self.published(path)))
+
     def serve(self, url):
         """The host: whatever the Pages branch holds now."""
         path = url[len(ps.LIVE_ORIGIN) + 1:]
@@ -135,7 +152,7 @@ class Publisher(unittest.TestCase):
         self.admit("a b c")
         result = self.publish()
         self.assertEqual(result["state"], "live")
-        self.assertEqual(self.published("archive-research-index.json"), "a b c")
+        self.assertEqual(self.indexed(), "a b c")
         self.assertEqual(self.published("record/c.html"), "record c")
         self.assertEqual(self.published("CNAME"), ps.DOMAIN)
 
@@ -152,7 +169,7 @@ class Publisher(unittest.TestCase):
                         str(shallow)], check=True, capture_output=True)
         self.admit("a b c")
         self.assertTrue(self.publish(repo=shallow)["published"])
-        self.assertEqual(self.published("archive-research-index.json"), "a b c")
+        self.assertEqual(self.indexed(), "a b c")
 
     def test_a_run_that_loses_the_race_never_puts_an_older_site_back(self):
         """Rendered from old main; a newer main is published before its push."""
@@ -170,7 +187,7 @@ class Publisher(unittest.TestCase):
         with mock.patch.object(ps, "output_tree", side_effect=slow):
             result = self.publish()
         self.assertEqual(result["attempt"], 2)
-        self.assertEqual(self.published("archive-research-index.json"), "a b c")
+        self.assertEqual(self.indexed(), "a b c")
 
     def test_a_failed_check_keeps_the_last_good_site_and_the_next_run_recovers(self):
         self.publish()
@@ -181,18 +198,58 @@ class Publisher(unittest.TestCase):
         self.assertEqual(self.pages(), good)
         self.admit("a b c")
         self.publish()
-        self.assertEqual(self.published("archive-research-index.json"), "a b c")
+        self.assertEqual(self.indexed(), "a b c")
 
     def test_one_wrong_desk_keeps_its_pages_and_stops_nothing_else(self):
         self.publish()
         self.admit("a b wrongdesk")
         result = self.publish()
         self.assertEqual((result["held_desks"], result["state"]), (["korea"], "live"))
-        self.assertEqual(self.published("korea.html"), "korea a b")
+        self.assertEqual(self.desk(), "a b")
         self.assertEqual(self.published("record/wrongdesk.html"), "record wrongdesk")
         self.admit("a b c")
         self.assertEqual(self.publish()["held_desks"], [])
-        self.assertEqual(self.published("korea.html"), "korea a b c")
+        self.assertEqual(self.desk(), "a b c")
+
+    def test_a_held_desk_does_not_bring_back_what_the_site_withdrew(self):
+        """b is retired and c is put on hold in the same run that holds the desk."""
+        self.admit("a b c d")
+        self.publish()
+        month = "korea-official-links/2026-12.html"
+        self.assertEqual((self.desk(), self.desk(month)), ("a b c d", "a b c d"))
+        for rows in ("a c:held d wrongdesk", "a c:held d wrongdesk e"):
+            self.admit(rows)
+            result = self.publish()
+            self.assertEqual((result["held_desks"], result["state"]), (["korea"], "live"))
+            self.assertEqual((self.desk(), self.desk(month)), ("a d", "a d"))
+            self.assertTrue(self.published("korea.html").startswith("<h1>Korea</h1>"))
+        self.admit("a c:held d")
+        self.publish()
+        self.assertEqual((self.desk(), self.desk(month)), ("a c d", "a c d"))
+
+    def test_a_withdrawn_item_named_outside_a_list_row_holds_the_site(self):
+        """Only whole rows are taken out; anything else needs a person."""
+        (self.writer / "site/render.py").write_text(RENDERER + '''
+page = out / "korea.html"
+if "b" in dict(rows):
+    page.write_text(page.read_text() + '<p>Latest: <a href="record/b.html#text">b</a></p>')
+''')
+        self.admit("a b")
+        self.publish()
+        before = self.pages()
+        self.admit("a wrongdesk")
+        with self.assertRaisesRegex(ps.PublishHold, "korea.html still links .*/record/b.html"):
+            self.publish()
+        self.assertEqual(self.pages(), before)
+
+    def test_only_the_withdrawn_row_is_taken_out(self):
+        page = ('<ul>\n<li>Kept <a href="../record/ab.html">1</a>\n'
+                '<ul><li>é <a href="../record/a.html?x=1&amp;y=2">2</a></li></ul></li>\n'
+                '<li><a href="https://ministry.invalid/a">3</a><ol><li>'
+                '<a href="https://ministry.invalid/a">4</a></li></ol></li></ul>')
+        gone = {ps.LIVE_ORIGIN + "/record/a.html?x=1&y=2", "https://ministry.invalid/a"}
+        self.assertEqual(ps.without_rows(page, "korea-official-links/2026-12.html", gone),
+                         '<ul>\n<li>Kept <a href="../record/ab.html">1</a>\n<ul></ul></li>\n</ul>')
 
     def test_an_interruption_after_the_push_is_finished_by_the_next_run(self):
         with mock.patch.object(ps, "confirm", side_effect=KeyboardInterrupt):
@@ -239,7 +296,7 @@ class Publisher(unittest.TestCase):
             return b"stale"
 
         self.assertEqual(self.publish(get=get)["state"], "superseded")
-        self.assertEqual(self.published("archive-research-index.json"), "a b c")
+        self.assertEqual(self.indexed(), "a b c")
 
     def test_the_update_date_never_steps_back_before_the_marker_is_written(self):
         """Daily has pushed its dated pages but not yet its success marker."""
