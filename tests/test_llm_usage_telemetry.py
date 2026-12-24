@@ -706,6 +706,8 @@ class TestAFatalBlockKeepsUsage(unittest.TestCase):
         self.addCleanup(self.case.tearDown)
         self.record_path = self.case.tmp / "runner_temp" / "llm_usage_record.json"
         self.marker = self.case.tmp / "state" / "billing_marker.txt"
+        self.step_output = self.case.tmp / "step_output"
+        self.step_output.write_text("")
         self.tracked_history = REPO_ROOT / ".github" / "state" / "llm_usage.jsonl"
         self.real_marker = REPO_ROOT / ".github" / "state" / "last_billing_failure_date.txt"
         self.tracked_before = self._snapshot()
@@ -732,7 +734,8 @@ class TestAFatalBlockKeepsUsage(unittest.TestCase):
         real_run = pipeline.run
         with contextlib.ExitStack() as stack:
             stack.enter_context(mock.patch.dict(
-                os.environ, {RECORD_PATH_ENV: str(self.record_path)}))
+                os.environ, {RECORD_PATH_ENV: str(self.record_path),
+                             "GITHUB_OUTPUT": str(self.step_output)}))
             stack.enter_context(mock.patch(
                 "analysis.analyzer.anthropic.Anthropic", return_value=provider))
             stack.enter_context(mock.patch("analysis.analyzer.ANTHROPIC_API_KEY", "k"))
@@ -808,6 +811,7 @@ class TestAFatalBlockKeepsUsage(unittest.TestCase):
         self.drive(provider)                                    # no SystemExit
 
         self.assertTrue(self.marker.exists())
+        self.assertEqual(self.step_output.read_text(), "account_blocked=true\n")
         self.assertEqual(self.case.run_status(), "degraded")
         self.assertEqual(self.renders, 1)                       # partial work is published
 
@@ -831,6 +835,7 @@ class TestAFatalBlockKeepsUsage(unittest.TestCase):
         self.assertEqual((rec["run_status"], rec["articles_fully_analyzed"],
                           rec["failed_calls"], rec["calls"]), ("completed", 2, 0, 8))
         self.assertFalse(self.marker.exists())                  # no block, no marker
+        self.assertEqual(self.step_output.read_text(), "")
         self.assertEqual(self._snapshot(), self.tracked_before)
 
     def test_without_the_env_var_the_run_logs_and_writes_no_record(self):

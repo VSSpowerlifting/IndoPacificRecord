@@ -22,12 +22,14 @@ import io
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import textwrap
 import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 from zoneinfo import ZoneInfo
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -135,6 +137,93 @@ class TestTheMarkerWritesTheWorkflowDay(unittest.TestCase):
         self.assertEqual(params, ["now"])
         source = (REPO_ROOT / "pipeline.py").read_text(encoding="utf-8")
         self.assertNotIn("_write_billing_failure_marker(target_date)", source)
+
+
+class TestTheHealthGateReportsThisRunOnly(unittest.TestCase):
+    """
+    The marker file names a day, and a day can hold more than one run. On
+    23 December 2026 run 51415464866 was blocked and committed the marker; the
+    manual rerun 51437550765 succeeded and was still reported as blocked.
+
+    Each run here calls the real marker function (or does not), hands its step
+    output to the gate through the workflow's own `env:` mapping, and executes
+    the gate's own shell.
+    """
+
+    DAY = "2026-12-23"
+    MOMENT = datetime(2026, 12, 23, 19, 10, tzinfo=timezone.utc)
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp(prefix="gate-run-"))
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.addCleanup(os.chdir, os.getcwd())
+        (self.dir / "scripts").mkdir()
+        for name in ("check_source_liveness.py", "corpus_commit.py"):   # both healthy
+            (self.dir / "scripts" / name).write_text("")
+        (self.dir / "bin").mkdir()
+        (self.dir / "bin" / "python").symlink_to(sys.executable)
+        text = WORKFLOW.read_text(encoding="utf-8")
+        self.gate = text.split("      - name: Health gate\n", 1)[1].split(
+            "\n  # ── Source-health alert", 1)[0]
+        self.marker = self.dir / ".github/state/last_billing_failure_date.txt"
+        self.marker.parent.mkdir(parents=True)
+        self.marker.write_text("2026-08-25")
+
+    def run_daily(self, blocked):
+        """One run of the Daily; returns (problems, summary, stdout)."""
+        import pipeline
+        step_output = self.dir / "pipeline-output"      # new file for every run
+        gate_output = self.dir / "gate-output"
+        for path in (step_output, gate_output):
+            path.write_text("")
+        os.chdir(self.dir)
+        if blocked:
+            with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(step_output)}):
+                pipeline._write_billing_failure_marker(self.MOMENT)
+        outputs = dict(line.split("=", 1)
+                       for line in step_output.read_text().splitlines())
+
+        mapped = re.search(r"^          (\w+): \$\{\{ steps\.pipeline\.outputs\.(\w+) \}\}$",
+                           self.gate, re.M)
+        self.assertIsNotNone(mapped, "the gate no longer reads the pipeline's own output")
+        env = dict(os.environ, TODAY_NY=self.DAY, SHARED_DAILY_FETCH_FAILURES="0",
+                   GITHUB_OUTPUT=str(gate_output),
+                   GITHUB_STEP_SUMMARY=str(self.dir / "summary"),
+                   PATH=str(self.dir / "bin") + os.pathsep + os.environ["PATH"])
+        env[mapped.group(1)] = outputs.get(mapped.group(2), "")
+        done = subprocess.run(
+            ["bash", "-e", "-c", textwrap.dedent(self.gate.split("        run: |\n", 1)[1])],
+            cwd=self.dir, env=env, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        result = dict(line.split("=", 1) for line in gate_output.read_text().splitlines())
+        return result["problems"], result["summary"], done.stdout
+
+    def test_a_blocked_run_is_reported(self):
+        problems, summary, log = self.run_daily(blocked=True)
+        self.assertEqual((problems, summary), ("1", "API account blocked"))
+        self.assertIn("::error title=API account blocked::", log)
+        self.assertEqual(self.marker.read_text(), self.DAY)
+
+    def test_a_successful_rerun_on_a_blocked_day_is_clean(self):
+        self.run_daily(blocked=True)
+        problems, summary, log = self.run_daily(blocked=False)
+        self.assertEqual((problems, summary), ("0", ""))
+        self.assertNotIn("API account blocked", log)
+        # The day's block stays on record, and still holds later windows.
+        self.assertEqual(self.marker.read_text(), self.DAY)
+
+    def test_a_day_that_was_never_blocked_is_clean(self):
+        problems, summary, _ = self.run_daily(blocked=False)
+        self.assertEqual((problems, summary), ("0", ""))
+        self.assertEqual(self.marker.read_text(), "2026-08-25")
+
+    def test_outside_actions_the_marker_needs_no_step_output(self):
+        import pipeline
+        os.chdir(self.dir)
+        with mock.patch.dict(os.environ):
+            os.environ.pop("GITHUB_OUTPUT", None)
+            pipeline._write_billing_failure_marker(self.MOMENT)
+        self.assertEqual(self.marker.read_text(), self.DAY)
 
 
 class TestTheGuardAndTheMarkerAgree(unittest.TestCase):
