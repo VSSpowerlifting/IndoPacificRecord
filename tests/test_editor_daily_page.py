@@ -32,6 +32,7 @@ def facts(**changes):
     return {"now": NIGHT, "marker": TODAY, "gaps": [], "analysis_blocked": False,
             "last_run": (NIGHT - timedelta(hours=4), 48),
             "published_at": NIGHT - timedelta(hours=3), "live_matches": True,
+            "published_cleanly": True,
             "index_before": [row("1")], "index": [row("1"), row("2")],
             "desks": [("china", "China Desk", "china.html"),
                       ("korea", "South Korea Desk", "korea.html")], **changes}
@@ -45,7 +46,8 @@ class Reassurance(unittest.TestCase):
         self.assertIn("| Nothing new | Unknown |", text)
 
     def test_every_missing_piece_of_evidence_withholds_the_no(self):
-        for name in ("marker", "gaps", "analysis_blocked", "published_at", "live_matches"):
+        for name in ("marker", "gaps", "analysis_blocked", "published_at", "live_matches",
+                     "published_cleanly"):
             with self.subTest(name):
                 text = page.render(facts(**{name: None}))
                 self.assertNotIn(ACT + "**No.**", text)
@@ -80,6 +82,12 @@ class Reassurance(unittest.TestCase):
         self.assertIn("serving an older copy", text)
         self.assertIn("Engineering should act", text)
         self.assertIn("The owner should act: Check the spending limit", text)
+
+    def test_a_desk_held_by_the_publisher_is_not_reported_as_current(self):
+        text = page.render(facts(published_cleanly=False))
+        self.assertIn("**Partly.**", text)
+        self.assertIn("One desk or the whole site may still show its last good version", text)
+        self.assertNotIn("**No.** The update", text)
 
     def test_the_page_never_claims_complete_coverage(self):
         self.assertIn("It is not proof that every release is on the site", page.render(facts()))
@@ -146,7 +154,7 @@ class Gathering(unittest.TestCase):
                 mock.patch.object(page.sqlite3, "connect", side_effect=page.sqlite3.Error):
             found = page.gather("absent.db", NIGHT)
         for name in ("gaps", "last_run", "analysis_blocked", "published_at", "live_matches",
-                     "index", "index_before"):
+                     "published_cleanly", "index", "index_before"):
             self.assertIsNone(found[name], name)
         self.assertEqual(8, len(found["desks"]))
         self.assertNotIn(ACT + "**No.**", page.render(found))

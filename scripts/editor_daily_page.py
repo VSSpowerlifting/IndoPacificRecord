@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -29,6 +30,8 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
 SITE = "https://indopacificrecord.org/"
 INDEX = "archive-research-index.json"
+PUBLISH_RUNS = ("https://api.github.com/repos/VSSpowerlifting/IndoPacificRecord/actions/"
+                "workflows/publish_site.yml/runs?branch=main&status=completed&per_page=10")
 MARKER = ".github/state/last_daily_run_date.txt"
 NEW_YORK = ZoneInfo("America/New_York")
 # The latest of the last 14 updates finished at 4:48 p.m. New York time.
@@ -48,12 +51,12 @@ SOURCE_TEXT = {
         "could not be collected", "Everything already on the site stays available.",
         "Find out why collection fails.", "Do not work around a publisher's block."),
     ("UNHEALTHY", "processing"): (
-        "is collected, but its releases are not getting through processing",
-        "Collection and the pages already on the site.",
+        "is collected, but some of its releases or explanations are stopped in processing",
+        "Collection and everything already on the site.",
         "Find the step that stops them.", "Do not ask for the whole update to be run again."),
     ("UNHEALTHY", "publication"): (
-        "is collected, but nothing new from it has been reaching readers",
-        "Collection and the pages already on the site.",
+        "is collected, but some of its releases are still waiting to reach readers",
+        "Collection and everything already on the site.",
         "Find out whether releases are held correctly or stuck.",
         "Do not release a held item to clear this message."),
     ("UNHEALTHY", "partial_listing"): (
@@ -109,11 +112,16 @@ def site_status(facts):
     """(sentence, needs action) for the copy of the site that readers receive."""
     if facts["published_at"] is None or facts["live_matches"] is None:
         return "**Unknown.** The public site could not be compared with the last release.", True
+    if facts["published_cleanly"] is None:
+        return "**Unknown.** The result of the latest attempt to publish could not be read.", True
     when = facts["published_at"].astimezone(NEW_YORK)
     stamp = "%s, %s New York time" % (day(when), when.strftime("%-I:%M %p"))
     if not facts["live_matches"]:
         return ("**No.** The public site is serving an older copy than the release of %s."
                 % stamp), True
+    if not facts["published_cleanly"]:
+        return ("**Partly.** The latest attempt to publish reported a problem. One desk or the "
+                "whole site may still show its last good version, from %s or earlier." % stamp), True
     return "**Yes.** The public site matches the latest release, made %s." % stamp, False
 
 
@@ -296,6 +304,16 @@ def gather(db_path, now, pages="origin/gh-pages"):
         with urllib.request.urlopen(request, timeout=60) as reply:
             return reply.read() == git("show", "%s:%s" % (pages, INDEX))
 
+    def published_cleanly():
+        """The publisher's run fails when it holds a desk at its last good pages."""
+        token = os.environ.get("GITHUB_TOKEN")
+        request = urllib.request.Request(
+            PUBLISH_RUNS, headers={"Authorization": "Bearer " + token} if token else {})
+        with urllib.request.urlopen(request, timeout=60) as reply:
+            runs = json.load(reply)["workflow_runs"]
+        return next(run["conclusion"] for run in runs
+                    if run["conclusion"] != "skipped") == "success"
+
     gaps = attempt(liveness)
     run = attempt(last_run)
     return {
@@ -306,6 +324,7 @@ def gather(db_path, now, pages="origin/gh-pages"):
         "published_at": attempt(lambda: datetime.fromisoformat(
             git("log", "-1", "--format=%cI", pages).decode().strip())),
         "live_matches": attempt(live_matches),
+        "published_cleanly": attempt(published_cleanly),
         "index": attempt(lambda: index(pages)), "index_before": attempt(before),
         "desks": [(desk.slug, desk.name, desk.route)
                   for desk in get_desk_registry().public_entries],
