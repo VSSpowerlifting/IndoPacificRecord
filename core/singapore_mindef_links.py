@@ -12,8 +12,9 @@ This module does four things and nothing else:
 * ``links_from_custody`` reads the pinned private custody database that
   ``scripts/shadow_collect.py`` writes (the shared lifecycle's
   ``verified_source`` revalidates every row it returns);
-* ``admit_links`` writes the parent rows into the public database, idempotently,
-  and holds a row whose version drifted instead of replacing it;
+* ``admit_links`` writes the parent rows into the public database, idempotently.
+  When a release changed after it was linked, the link stays and its machine
+  explanation is held;
 * ``read_parent`` is the lookup ``DailySource.parent_link`` uses, so the
   lifecycle binds a machine record to the version that was actually admitted;
 * ``sign_links`` / ``admit_signed_links`` carry those parent rows from private
@@ -56,6 +57,7 @@ LINKS_DOMAIN = b"ipr-singapore-mindef-links/1\n"
 LINK_FIELDS = ("source_identity", "canonical_official_url", "publisher_posted_date",
                "metadata_version_sha256", "content_sha256", "capture_sha256",
                "title_sha256", "source_git_commit", "source_run")
+# One envelope's bound, not a bound on the source: see ``sign_links``.
 MAX_LINKS = 400
 MAX_ENVELOPE_BYTES = 512000
 KEY_ENV = "DAILY_SG_MINDEF_RELEASES_KEY"
@@ -148,17 +150,40 @@ def _check(record) -> None:
         raise LinkRefused("singapore_link_version_mismatch")
 
 
+def _follow_changed_release(conn, record) -> None:
+    """Hold the old version's explanation, then move the link to the new version."""
+    ident = record["source_identity"]
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND "
+                    "name='daily_machine_records'").fetchone():
+        conn.execute("UPDATE daily_machine_records SET publication_state='held' "
+                     "WHERE source_family=? AND source_identity=? AND publication_state!='held'",
+                     (FAMILY, ident))
+    conn.execute(
+        "UPDATE " + TABLE + " SET publisher_posted_date=?,source_git_commit=?,"
+        "metadata_version_sha256=?,content_sha256=?,capture_sha256=?,title_sha256=?,"
+        "first_seen_run=? WHERE source_identity=?",
+        (record["publisher_posted_date"], record["source_git_commit"],
+         record["metadata_version_sha256"], record["content_sha256"],
+         record["capture_sha256"], record["title_sha256"], record["source_run"], ident))
+
+
 def admit_links(conn, records: Iterable[dict], *, now: Optional[str] = None) -> dict:
     """Write link-only parent rows for verified Singapore records.
 
     ``records`` is the output of ``processing.daily_intake.verified_source``
     (which already reconciled each row to the pinned custody bytes) with a
     ``title_sha256`` added by ``with_title_hash``. All rows are written in one
-    SAVEPOINT. A row identical to an admitted one is ``unchanged``; a changed
-    version of an admitted identity is not replaced: the admitted row is held
-    (``public_scope='held'``), which withdraws its machine record from readers
-    until a human reviews the change. A refused record writes nothing and is
-    reported with its reason code.
+    SAVEPOINT. A row identical to an admitted one is ``unchanged``.
+
+    A changed version of a linked release is reported in ``held``. Its machine
+    explanation describes the earlier version, so that row is held and nothing
+    here releases it again. The official link is still correct, so the parent
+    takes the new version's date and hashes and the public page and its URL
+    stay. An explanation of the earlier version that arrives later no longer
+    matches the parent and is refused. A parent already held
+    (``public_scope='held'``) is a separate decision and is left as it is.
+
+    A refused record writes nothing and is reported with its reason code.
     """
     if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
                         (TABLE,)).fetchone():
@@ -192,8 +217,8 @@ def admit_links(conn, records: Iterable[dict], *, now: Optional[str] = None) -> 
             elif prior[0] == record["metadata_version_sha256"]:
                 summary["unchanged"].append(ident)
             else:
-                conn.execute("UPDATE " + TABLE + " SET public_scope='held' "
-                             "WHERE source_identity=?", (ident,))
+                if prior[1] == "official_link_only":
+                    _follow_changed_release(conn, record)
                 summary["held"].append(ident)
         conn.execute("RELEASE SAVEPOINT sg_mindef_links")
     except BaseException:
@@ -217,6 +242,13 @@ def _mac(key: str, raw: bytes) -> str:
     return hmac.new(key.encode(), LINKS_DOMAIN + raw, hashlib.sha256).hexdigest()
 
 
+def _collected(record):
+    """Sort key: order of collection. GitHub run ids only increase."""
+    run = re.match(r"\d+", record["source_run"])
+    return (int(run.group()) if run else 0, record["publisher_posted_date"],
+            record["source_identity"])
+
+
 def sign_links(records: Iterable[dict], *, key: str) -> dict:
     """Signed link-scope envelope for verified custody records.
 
@@ -224,17 +256,21 @@ def sign_links(records: Iterable[dict], *, key: str) -> dict:
     in ``LINK_FIELDS`` leave private custody: no title, no text, no media. A
     held identity is never sent, and a record that would be refused at public
     admission stops the signing rather than being dropped silently.
+
+    Custody grows without end and an envelope does not, so it carries the
+    ``MAX_LINKS`` most recently collected releases. Private custody cannot see
+    what is already public; order of collection, not release date, is what puts
+    a late-collected old release in the next envelope. Leaving a release out
+    changes nothing public: admission never removes a link.
     """
     if type(key) is not str or len(key) < 32:
         raise LinkRefused("singapore_link_key_invalid")
-    links = []
-    for record in sorted(records, key=lambda r: str(r.get("source_identity"))):
-        if record.get("source_identity") in HELD_IDENTITIES:
-            continue
+    records = [r for r in records if r.get("source_identity") not in HELD_IDENTITIES]
+    for record in records:
         _check(record)
-        links.append({k: record[k] for k in LINK_FIELDS})
-    if len(links) > MAX_LINKS:
-        raise LinkRefused("singapore_link_envelope_too_large")
+    newest = sorted(records, key=_collected, reverse=True)[:MAX_LINKS]
+    links = [{k: record[k] for k in LINK_FIELDS}
+             for record in sorted(newest, key=lambda r: r["source_identity"])]
     packet = {"schema": LINKS_SCHEMA, "family": FAMILY, "links": links}
     raw = _canonical(packet)
     if len(raw) > MAX_ENVELOPE_BYTES:
