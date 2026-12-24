@@ -1295,6 +1295,22 @@ class Stored(unittest.TestCase):
         with self.assertRaises(store.CorpusError):
             store.size_warning(store.LIMIT + 1)
 
+    def test_the_daily_alerts_well_before_the_limit(self):
+        size = store.parse((self.root / store.MANIFEST).read_bytes())[0]["snapshot_bytes"]
+        for used, warns, fails in ((0.5, False, False), (0.8, True, False), (0.9, True, True)):
+            with self.subTest(used), mock.patch.object(store, "LIMIT", size / used):
+                said = io.StringIO()
+                with contextlib.redirect_stdout(said):
+                    if fails:
+                        with self.assertRaisesRegex(store.CorpusError, "90%.*RECONCILIATION_AND_CI"):
+                            cc.run_command(mock.Mock(command="size"), self.root)
+                    else:
+                        cc.run_command(mock.Mock(command="size"), self.root)
+                self.assertEqual("::warning" in said.getvalue(), warns and not fails)
+        workflow = (store.ROOT / ".github/workflows/daily_update.yml").read_text()
+        gate = workflow[workflow.index("- name: Health gate"):workflow.index("source-health:")]
+        self.assertIn("if ! python scripts/corpus_commit.py size; then\n            note ", gate)
+
     def test_a_stopped_rebase_or_merge_keeps_both_sides(self):
         for command in ("rebase", "merge"):
             with self.subTest(command):

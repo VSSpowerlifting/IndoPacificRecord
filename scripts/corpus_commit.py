@@ -838,6 +838,7 @@ def main(argv=None):
             (("--allow",), {"action": "append", "default": [], "metavar": "KIND:KEY"}))
     command("unchanged")
     command("verify")
+    command("size")
     command("check", (("base",), {}), (("head",), {"nargs": "?", "default": "HEAD"}))
     command("diff", (("base",), {}), (("head",), {"nargs": "?", "default": "HEAD"}))
     command("export", (("ref",), {}), (("out",), {}))
@@ -904,6 +905,13 @@ def run_command(a, root):
         print("OK: %d articles, %.1f MiB, generation %s" % (
             manifest["article_count"], manifest["snapshot_bytes"] / store.PART,
             manifest["generation"][:12]))
+    elif a.command == "size":
+        size = store.parse((root / store.MANIFEST).read_bytes())[0]["snapshot_bytes"]
+        warning = store.size_warning(size)
+        if size > store.LIMIT * store.ALERT:
+            raise CorpusError(warning)
+        print(f"::warning title=Corpus size::{warning}" if warning else
+              "OK: %.0f of %.0f MiB" % (size / store.PART, store.LIMIT / store.PART))
     elif a.command == "check":
         refuse_losses(check(a.base, a.head, root))
         print("OK: no loss that a commit message does not accept.")

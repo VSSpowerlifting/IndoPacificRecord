@@ -17,6 +17,7 @@ stores only the slices that changed, and no tracked file grows with the corpus.
 | `open` | Make `pla_watch.db` from this checkout. Python tools do this themselves; run it before using the file from a shell. |
 | `pack` | Put changed rows into `corpus/`, then `git add -A corpus` and commit. Refuses the losses listed below. |
 | `unchanged` | Fail if the file holds anything `corpus/` does not. |
+| `size` | How much of the size limit is used. Fails from 85%. |
 | `diff A B` | Rows added, changed and removed between two commits. |
 | `export REF FILE` | The database of any commit, including those before 24 December 2026. |
 
@@ -54,10 +55,32 @@ database; the error then says how to put it on a branch of its own.
 Never point `git diff`, `git status` or `git add` at `pla_watch.db`: Git ignores
 it, so they always report no change. Use `unchanged`.
 
-**Size.** Every pull request check warns when the corpus passes 70% of 512 MiB,
-the largest size this path has been measured at, and fails above it. That number
-is `LIMIT` in `core/corpus_store.py`; measure opening, merging and rendering at a
-larger size before raising it.
+**Size.** The database held 36 MiB on 24 December 2026 and had grown by about
+0.4 MB a day since November. `LIMIT` in `core/corpus_store.py` is 512 MiB, the
+largest size measured before the change. Above it nothing can be packed, so a
+Daily's rows could not be saved. Two warnings come first:
+
+| Size | What happens | At 0.4 MB a day |
+|---|---|---|
+| 358 MiB, 70% | A warning on every Daily and pull request check | about April 2029 |
+| 435 MiB, 85% | The Daily still publishes, then its alert job fails every day | about November 2029 |
+| 512 MiB | `pack` and the pull request check refuse | about May 2030 |
+
+More sources bring these dates forward. To raise the limit:
+
+1. Branch `scratch/corpus-scale-4` holds the size test. Merge main into a copy of
+   it, set `LIMIT` there and the sizes in its workflow, and push. It grows a copy
+   of the database, opens it, lands a Daily on a moved main, and compares every
+   row.
+2. Raise `LIMIT` on main to a size at which no row differs, a Daily lands within
+   a few minutes, and memory stays under half of the runner's 16 GB.
+3. Do not go past 1,000 MiB that way. From part 1,000 on, part names no longer
+   sort in number order, and the private backup refuses them. Change `part_name`
+   in both repositories first.
+
+If time or memory no longer allows it, the database has to be split or made
+smaller. That is a decision of its own, and whatever removes evidence is the
+founder's.
 
 **When both sides changed it**, a rebase, merge or cherry-pick always stops on
 `corpus/manifest.json`, and nothing reads or packs the database until it is

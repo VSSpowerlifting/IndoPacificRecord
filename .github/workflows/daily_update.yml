@@ -932,6 +932,11 @@ jobs:
             note "source liveness${UNHEALTHY:+: $UNHEALTHY}"
           fi
 
+          # Months before the database reaches the size above which no Daily can be saved.
+          if ! python scripts/corpus_commit.py size; then
+            note "database size"
+          fi
+
           # Fixed labels and source display names, one line: consumed by the source-health job.
           {
             echo "problems=${PROBLEMS}"
