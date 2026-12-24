@@ -443,11 +443,22 @@ def check_translation(source_text: str, entries,
     return result
 
 
-def check_record(source_text: str, heading_index: int, result: dict,
+def english_heading(lines: List[str], at) -> Optional[str]:
+    """The English of the heading's lines, joined by a space, or None.
+
+    `at` is one 0-based line index or the range from heading_lines().
+    """
+    at = range(at, at + 1) if isinstance(at, int) else at
+    if not at or at[0] < 0 or at[-1] >= len(lines):
+        return None
+    return " ".join(lines[i].strip() for i in at)
+
+
+def check_record(source_text: str, heading_index, result: dict,
                  guide: Optional[dict] = None) -> QAResult:
     """The full gate on one analyze() result for a Korean record.
 
-    `heading_index` is the 0-based line index from document_heading().
+    `heading_index` is where the heading stands; see english_heading().
     """
     guide = guide or load_guide()
     qa = check_translation(source_text, result.get("translation_entries"), guide)
@@ -456,8 +467,8 @@ def check_record(source_text: str, heading_index: int, result: dict,
                   len(source_lines(source_text) or []))
 
     if lines is not None:
-        if (not 0 <= heading_index < len(lines)
-                or result.get("title_english") != lines[heading_index].strip()):
+        heading = english_heading(lines, heading_index)
+        if heading is None or result.get("title_english") != heading:
             add(Finding("qa_title_mismatch"))
         if result.get("text_english") != "\n".join(lines):
             add(Finding("qa_schema"))
@@ -491,7 +502,7 @@ def check_record(source_text: str, heading_index: int, result: dict,
     return qa
 
 
-def check_translation_stage(source_text: str, heading_index: int, result: dict,
+def check_translation_stage(source_text: str, heading_index, result: dict,
                             guide: Optional[dict] = None) -> QAResult:
     """The translation half of check_record (D3: it decides the English alone).
 
@@ -505,8 +516,8 @@ def check_translation_stage(source_text: str, heading_index: int, result: dict,
     lines = align(result.get("translation_entries"),
                   len(source_lines(source_text) or []))
     if lines is not None:
-        if (not 0 <= heading_index < len(lines)
-                or result.get("title_english") != lines[heading_index].strip()):
+        heading = english_heading(lines, heading_index)
+        if heading is None or result.get("title_english") != heading:
             add(Finding("qa_title_mismatch"))
         if result.get("text_english") != "\n".join(lines):
             add(Finding("qa_schema"))

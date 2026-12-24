@@ -1,7 +1,8 @@
 """Governed Korean MND corpus bridge: admission, replay, exclusions, drift.
 
 Fixtures are the four already-public released KOGL texts and a migrated
-scratch database. No Korean text is invented and nothing touches pla_watch.db.
+scratch database; headline tests also use made-up lines marked as such. Nothing
+touches pla_watch.db.
 """
 import hashlib
 import json
@@ -43,6 +44,19 @@ def released():
     if {r["source_identity"] for r in selected} != FIXTURE_IDENTITIES:
         raise AssertionError("Korea four-release test fixture incomplete")
     return selected
+
+
+def folded(text, at):
+    """The same release with headline line `at` broken in two at a space."""
+    lines = text.split("\n")
+    head = lines[at].strip()
+    cut = head.index(" ", len(head) // 2)
+    lines[at:at + 1] = [head[:cut], head[cut + 1:]]
+    return "\n".join(lines)
+
+
+def digest(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def activate(conn, enabled=1, desk="korea", access="manual"):
@@ -103,6 +117,23 @@ class BridgeCase(unittest.TestCase):
     def tearDown(self):
         self.conn.close()
         self.tmp.cleanup()
+
+    def fold_headline(self, nid):
+        """Replace a release by one whose headline runs over two lines.
+
+        Returns (record, whole headline, its first line).
+        """
+        at = EXPECTED_HEADING_LINE[nid]
+        path = self.dir / (nid + ".txt")
+        text = path.read_text(encoding="utf-8")
+        whole = text.split("\n")[at].strip()
+        text = folded(text, at)
+        path.write_text(text, encoding="utf-8")
+        rec = next(r for r in self.records
+                   if r["source_identity"] == "korea-policy:" + nid)
+        rec["original_text_sha256"] = digest(text)
+        self.write_index(self.records)
+        return rec, whole, text.split("\n")[at]
 
     def write_index(self, records):
         self.index.write_text(json.dumps(
@@ -170,6 +201,57 @@ class TestDocumentHeading(unittest.TestCase):
         # A subtitle bullet directly after the timestamp is never promoted.
         del lines[5]
         self.assertIsNone(bridge.document_heading("\n".join(lines)))
+
+    def test_headline_over_two_lines_is_taken_whole(self):
+        for nid, at in EXPECTED_HEADING_LINE.items():
+            text = (ORIGINAL_DIR / (nid + ".txt")).read_text(encoding="utf-8")
+            whole = text.split("\n")[at].strip()
+            text = folded(text, at)
+            first, second = text.split("\n")[at:at + 2]
+            for listed in (whole, first + "  " + second):
+                with self.subTest(nid=nid, listed=len(listed)):
+                    self.assertEqual(
+                        bridge.document_heading(text, digest(listed)), (at, whole))
+            self.assertEqual(bridge.heading_lines(text, whole),
+                             range(at, at + 2))
+            # Without that proof the second line may be a subtitle.
+            for unproven in (None, "3" * 64, digest(first)):
+                self.assertEqual(bridge.document_heading(text, unproven),
+                                 (at, first))
+
+    @staticmethod
+    def release(*lines):
+        return "\n".join(("보도자료", "배포", "2026.11.3.(화) 10:00", *lines))
+
+    def test_listing_decides_which_lines_are_the_headline(self):
+        slogan, title, more = "가상 표어", "가상 회의 개최", "가상 후속 조치"
+        text = self.release(slogan, title, more, "- 가상 부제 -", "□ 본문")
+        for listed, heading in ((slogan, (3, slogan)), (title, (4, title)),
+                                (title + " " + more, (4, title + " " + more)),
+                                (more + " - 가상 부제 -", (3, slogan)),
+                                (slogan + " " + more, (3, slogan))):
+            with self.subTest(listed=listed):
+                self.assertEqual(
+                    bridge.document_heading(text, digest(listed)), heading)
+        self.assertIsNone(bridge.heading_lines(text, "가상"))
+        self.assertIsNone(bridge.heading_lines(text, None))
+        # A listing title never supplies a headline the text does not open with.
+        self.assertIsNone(bridge.document_heading(
+            self.release("- 가상 부제 -", title), digest(title)))
+
+    def test_listing_punctuation_never_replaces_the_documents_own(self):
+        text = self.release("육·해군, ‘가상 점검’", "회의 열어!", "", "□ 본문")
+        own = "육·해군, ‘가상 점검’ 회의 열어!"
+        for listed in (own.replace("·", ""), own.replace("·", "-"),
+                       own.replace(",", ""), own.replace("!", ""),
+                       own.replace("‘", "'").replace("’", "'")):
+            with self.subTest(listed=listed):
+                self.assertEqual(
+                    bridge.document_heading(text, digest(listed)), (3, own))
+        # A different word is a different title.
+        self.assertEqual(
+            bridge.document_heading(text, digest(own.replace("회의", "토의"))),
+            (3, "육·해군, ‘가상 점검’"))
 
 
 class TestAdmission(BridgeCase):
@@ -256,6 +338,22 @@ class TestAdmission(BridgeCase):
         self.assertEqual(bridge.renderable_article_ids(self.conn), {aid})
         self.assertNotIn("text_original", json.dumps(receipt))
         self.assertNotIn(title, json.dumps(receipt, ensure_ascii=False))
+
+    def test_new_record_carries_the_full_official_headline(self):
+        activate(self.conn)
+        proven, whole, _ = self.fold_headline("156785444")
+        other, _, first = self.fold_headline("156785286")
+        admit_metadata(self.conn, proven, original_title_sha256=digest(whole))
+        admit_metadata(self.conn, other)       # the listing words it differently
+        self.assertEqual(len(self.run_bridge()["admitted"]), 2)
+        rows = {r[0]: tuple(r[1:]) for r in self.conn.execute(
+            "SELECT k.source_identity, a.title_original, k.document_heading_sha256 "
+            "FROM korea_corpus_admissions k JOIN articles a ON a.id=k.article_id")}
+        self.assertEqual(rows[proven["source_identity"]], (whole, digest(whole)))
+        self.assertEqual(rows[other["source_identity"]], (first, digest(first)))
+        before = self.snapshot()
+        self.assertEqual(self.run_bridge()["admitted"], [])
+        self.assertEqual(self.snapshot(), before)
 
     def test_replay_writes_nothing(self):                     # scenario 2, 15
         activate(self.conn)
