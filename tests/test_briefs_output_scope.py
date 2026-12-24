@@ -1,11 +1,13 @@
 """The shared Brief release scope excludes other desks and publication data."""
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
+from core.cited_source_records import cited_path
 from scripts.guard_briefs_render_scope import (
-    REVIEWED_OUTPUT_PATHS, classify_output_changes, is_reviewed_path,
+    REVIEWED_OUTPUT_PATHS, approved_brief_paths, classify_output_changes, is_reviewed_path,
     restore_unreviewed_output,
 )
 
@@ -30,6 +32,46 @@ class BriefsOutputScopeTests(unittest.TestCase):
         for brief in collection.briefs:
             with self.subTest(slug=brief["slug"]):
                 self.assertTrue(is_reviewed_path("output/" + brief["url"]))
+
+    def test_an_approval_admits_only_that_briefs_own_files(self):
+        import json
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            brief = {"editorial_status": "approved", "issue_number": 90, "week_ending": "2030-01-05",
+                     "publisher_references": [
+                         {"url": "https://ministry.example/a", "publisher": "p", "issuer": "i",
+                          "original_title": "t", "lang": "en", "independence": "official"},
+                         {"url": "https://www.mindef.gov.sg/b", "publisher": "p", "issuer": "i",
+                          "original_title": "t", "lang": "en", "independence": "official"}]}
+            records = {
+                "briefs/new-brief.json": brief,
+                "briefs/a-draft.json": dict(brief, editorial_status="draft", issue_number=None),
+                "briefs/earlier.json": dict(brief, issue_number=29),
+                "site/assets/editorial/manifest.json": [
+                    {"match": {"briefs": [slug]}, "derivatives": [{"file": "derivatives/%s.jpg" % slug}]}
+                    for slug in ("new-brief", "a-draft")],
+                "site/assets/catalogue/admissions.json": {"entries": [
+                    {"issue": 90, "week_ending": "2030-01-05", "status": "admitted",
+                     "served": "assets/catalogue/media/new-brief.jpg"},
+                    {"issue": 91, "week_ending": "2030-01-05", "status": "admitted",
+                     "served": "assets/catalogue/media/other.jpg"}]},
+            }
+            for name, value in records.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(json.dumps(value), encoding="utf-8")
+            # The second reference is link-only, so it admits no Record page.
+            self.assertEqual(approved_brief_paths(root), {
+                "output/briefs/new-brief.html",
+                "output/assets/editorial/derivatives/new-brief.jpg",
+                "output/assets/catalogue/media/new-brief.jpg",
+                "output/" + cited_path("https://ministry.example/a")})
+
+    def test_the_documented_direct_command_runs(self):
+        script = Path(__file__).resolve().parents[1] / "scripts/guard_briefs_render_scope.py"
+        with tempfile.TemporaryDirectory() as temp:
+            done = subprocess.run([sys.executable, str(script), "--help"], cwd=temp,
+                                  capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
 
     def test_unrelated_routes_and_media_are_not_implicitly_admitted(self):
         for path in (
