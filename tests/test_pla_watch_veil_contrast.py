@@ -225,6 +225,8 @@ class VeilSurfaces(unittest.TestCase):
             raise unittest.SkipTest("weekly renderer unavailable: %s" % exc)
 
         cls.tmp = Path(tempfile.mkdtemp(prefix="pw-veil-"))
+        # Registered at once so the directory is removed even if setUpClass fails later.
+        cls.addClassCleanup(shutil.rmtree, cls.tmp, ignore_errors=True)
         posts_out = cls.tmp / "the-pla-watch" / "posts"
         posts_out.mkdir(parents=True, exist_ok=True)
 

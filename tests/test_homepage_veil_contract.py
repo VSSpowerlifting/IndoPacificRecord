@@ -51,6 +51,8 @@ class VeilCase(unittest.TestCase):
         except ImportError:                       # pragma: no cover
             raise unittest.SkipTest("playwright is not installed")
         cls.tmp = Path(tempfile.mkdtemp(prefix="veil-"))
+        # Registered at once so the directory is removed even if setUpClass fails later.
+        cls.addClassCleanup(shutil.rmtree, cls.tmp, ignore_errors=True)
         cls.out = cls.tmp / "build"
         gp.build(cls.out, gp.PUBLIC_TITLE, TRACKED_DB,
                  snapshot=gp.snapshot_from_corpus(TRACKED_DB))
