@@ -82,6 +82,7 @@ from core.collection import status as collection_status              # noqa: E40
 from core.collection import unread_pages                             # noqa: E402
 from core.title_translation import english_title, receipts, processing_note  # noqa: E402
 from core.china_discovery import build_focus                        # noqa: E402
+from core.record_corrections import apply_to_article, load_article_corrections  # noqa: E402
 from scripts.reconcile_db import _read_only                         # noqa: E402
 from core.korea_corpus_bridge import (  # noqa: E402,F401
     ENGLISH_STATUS_DEFINITIONS as LEDGER_ENGLISH_DEFINITIONS,
@@ -1124,6 +1125,7 @@ def load_corpus(db_path: Path) -> dict:
         title_receipts = receipts(con, metadata=True)
         vietnam = vietnam_publication(con)
         desk_by_source = {s["slug"]: s.get("desk_id") for s in sources}
+        article_corrections = load_article_corrections()
         for rec in corpus + recent:
             rec["desk_id"] = desk_by_source.get(rec["source_slug"])
             rec.update(title_receipts.get(rec["id"], {}))
@@ -1152,6 +1154,9 @@ def load_corpus(db_path: Path) -> dict:
                 # without attributing the changed value to the old model run.
                 for key in ("title_translation_model", "title_translation_prompt", "title_translated_at"):
                     rec.pop(key, None)
+            # An owner-approved correction replaces the printed summary only;
+            # the stored row is not altered (core/record_corrections.py).
+            apply_to_article(rec, article_corrections)
             # Read from the shaped record, after every source hold above has
             # applied, so a withheld summary can never reach a list row.
             rec["summary_lead"] = summary_lead(rec.get("summary_english"))

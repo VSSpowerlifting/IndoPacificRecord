@@ -92,14 +92,17 @@
 
   {% if record.summary_english %}
   <section class="record-section record-section--machine" id="record-summary" aria-labelledby="summary-heading">
-    <div class="layer-head"><span class="evidence evidence--model">Machine summary</span>
+    <div class="layer-head">{% if record.correction | default(none) %}<span class="evidence evidence--analysis">Corrected summary</span>{% else %}<span class="evidence evidence--model">Machine summary</span>{% endif %}
       <h2 id="summary-heading">Summary</h2></div>
     <div class="interpretation">
       <p>{{ record.summary_english }}</p>
     </div>
     <p class="meta">{% if record.korea_identity %}Machine-generated from IPR's machine translation of the Korean original{% else %}Machine-generated from the original text{% endif %}{% if record.title_english %}, and distinct from the
-    machine {{ 'headline' if vn_headline else 'translation of the title' }}{% endif %}. Not reviewed by a human. It is a reading of
+    machine {{ 'headline' if vn_headline else 'translation of the title' }}{% endif %}. {% if record.correction | default(none) %}Corrected by IPR's editor (AI-assisted, human-approved).{% else %}Not reviewed by a human.{% endif %} It is a reading of
     what was published, not a verification of it.</p>
+    {% if record.correction | default(none) %}<aside class="record-correction" role="note" aria-labelledby="record-correction-heading" data-record-correction>
+      <p><strong id="record-correction-heading">Correction, <time datetime="{{ record.correction.date }}">{{ record.correction.date | reader_date }}</time>.</strong> {{ record.correction.notice }}</p>
+    </aside>{% endif %}
   </section>
   {% elif record.korea_identity and record.text_english %}
   {# D3: the Korean translation passed and publishes; its summary failed or
@@ -107,7 +110,7 @@
   <p class="record-absent" data-korea-translation-only>No machine summary is published for this release. Only the machine translation below is shown.</p>
   {% elif not is_mindef %}
   {# No machine-output mark here: a record with no machine output carries none. #}
-  <p class="record-absent">No summary is shown for this record.</p>
+  <p class="record-absent">No summary is shown for this record.{% if record.correction_withheld | default(false) %} A correction to its machine summary could not be applied.{% endif %}</p>
   {% endif %}
 
   {% if record.vietnam and record.vietnam.translation_published and record.vietnam.text_english %}
