@@ -104,6 +104,11 @@ OBJECTS = {"drawing": "a picture or drawing", "pict": "a picture or drawing",
            "object": "an embedded object", "oMath": "an equation", "oMathPara": "an equation",
            "sym": "a special symbol", "tbl": "a table", "sdt": "a content control",
            "txbxContent": "a text box", "altChunk": "an embedded document"}
+# Word raises the letters of an ordinal by itself; "5th" loses nothing as plain text.
+ORDINALS = {"st", "nd", "rd", "th"}
+RAISED = {"superscript": "raised text (%r); type the character itself, such as \u00b2, or "
+                         "write the number out",
+          "subscript": "lowered text (%r); type the character itself, such as \u2082"}
 HYPERLINK_PART = re.compile(r'\\([lot])\s*(?:"([^"]*)"|(\S+))|\\[a-z]|"([^"]*)"|(\S+)', re.I)
 
 
@@ -113,9 +118,26 @@ def _name(element):
 
 
 def _on(properties, name):
-    """Whether a run's on/off property is set directly on it."""
-    flag = None if properties is None else properties.find(W + name)
+    """Whether an on/off property is set in the first of these places that names it."""
+    flag = _setting(properties, name)
     return flag is not None and flag.get(W + "val") not in ("0", "false", "off")
+
+
+def _setting(properties, name):
+    return next((found for found in (place.find(W + name) for place in properties)
+                 if found is not None), None)
+
+
+def _style_chain(styles, reference, part):
+    """The ``part`` properties of a named style, then of each style it builds on."""
+    ident, chain, seen = None if reference is None else reference.get(W + "val"), [], set()
+    while ident in styles and ident not in seen:
+        seen.add(ident)
+        if styles[ident].find(W + part) is not None:
+            chain.append(styles[ident].find(W + part))
+        based = styles[ident].find(W + "basedOn")
+        ident = None if based is None else based.get(W + "val")
+    return chain
 
 
 def _opening(text):
@@ -140,8 +162,9 @@ def _object(element):
 class _Paragraph:
     """One paragraph as (text, url) runs, with what it could not represent."""
 
-    def __init__(self, element, links, notes):
-        self.links, self.notes = links, notes
+    def __init__(self, element, links, notes, styles):
+        self.links, self.notes, self.styles = links, notes, styles
+        self.style = _style_chain(styles, element.find(W + "pPr/" + W + "pStyle"), "rPr")
         self.runs, self.problems, self.internal, self.styled = [], [], 0, False
         self.fields = []        # open Word fields, outermost first
         self._walk(element, None)
@@ -193,12 +216,7 @@ class _Paragraph:
             if name in NO_CONTENT or name in COMMENTS or name in REVISIONS:
                 continue        # comments and revisions are refused for the whole file
             if name == "r":
-                style = element.find(W + "rPr")
-                if _on(style, "strike") or _on(style, "dstrike"):
-                    self.problems.append("struck-through text (%r)" % _opening(_plain_text(element)))
-                if _on(style, "vanish"):
-                    self.problems.append("hidden text (%r)" % _opening(_plain_text(element)))
-                self.styled = self.styled or _on(style, "b") or _on(style, "i")
+                self._formatting(element)
             if name == "t":
                 self._emit(element.text or "", url)
             elif name in CHARACTERS:
@@ -230,6 +248,23 @@ class _Paragraph:
             else:
                 self.problems.append(_object(element))
 
+    def _formatting(self, run):
+        """Name what plain text would change; note the bold and italic it only drops."""
+        own = run.findall(W + "rPr")
+        styled = own + _style_chain(self.styles, run.find(W + "rPr/" + W + "rStyle"),
+                                    "rPr") + self.style
+        words = _plain_text(run)
+        if _on(styled, "strike") or _on(styled, "dstrike"):
+            self.problems.append("struck-through text (%r)" % _opening(words))
+        if _on(styled, "vanish"):
+            self.problems.append("hidden text (%r)" % _opening(words))
+        height = _setting(styled, "vertAlign")
+        height = None if height is None else height.get(W + "val")
+        if height in RAISED and words.strip() and not (
+                height == "superscript" and words.strip().lower() in ORDINALS):
+            self.problems.append(RAISED[height] % _opening(words))
+        self.styled = self.styled or _on(own, "b") or _on(own, "i")
+
     def _field_mark(self, kind):
         if kind == "begin":
             self.fields.append({"code": "", "shown": False, "url": None})
@@ -241,6 +276,24 @@ class _Paragraph:
             field = self.fields.pop()
             if not field["shown"]:
                 self._field(field["code"])
+
+
+def _read_styles(archive):
+    if "word/styles.xml" not in archive.namelist():
+        return {}
+    return {style.get(W + "styleId"): style
+            for style in ET.fromstring(archive.read("word/styles.xml")).iter(W + "style")}
+
+
+def _read_margins(archive):
+    """Words in page headers and footers, which are never part of the article."""
+    found = []
+    for part in sorted(archive.namelist()):
+        kind = re.fullmatch(r"word/(header|footer)\d*\.xml", part)
+        text = _plain_text(ET.fromstring(archive.read(part))) if kind else ""
+        if text.strip():
+            found.append("page %s: %r" % (kind[1], _opening(text)))
+    return found
 
 
 def _read_notes(archive):
@@ -269,18 +322,14 @@ def extract(path, *, expected_sha256, title_index, subtitle_index, body_start, b
                     if "word/_rels/document.xml.rels" in archive.namelist() else ())
             identity = cycle_identity(*cycle_signals(archive), saturday_packet=saturday_packet,
                                       independent=independent)
-            notes = _read_notes(archive)
+            notes, styles = _read_notes(archive), _read_styles(archive)
+            margins = _read_margins(archive)
     except (BadZipFile, KeyError, ET.ParseError) as exc:
         raise ValueError("this is not a readable Word .docx file; save it from Word as "
                          "\"Word Document (.docx)\"") from exc
     if doc.find(W + "body") is None:
         raise ValueError("this Word file uses a format the import cannot read; save it from Word "
                          "as \"Word Document (.docx)\", not \"Strict Open XML\"")
-    names = {_name(e) for e in doc.iter() if e.tag.startswith(W)}
-    if names & REVISIONS:
-        raise ValueError("resolve tracked changes before freezing the manuscript")
-    if names & COMMENTS:
-        raise ValueError("resolve and delete the comments before freezing the manuscript")
     links = {r.attrib["Id"]: r.attrib["Target"] for r in rels
              if r.attrib.get("Type", "").endswith("/hyperlink")}
 
@@ -298,10 +347,18 @@ def extract(path, *, expected_sha256, title_index, subtitle_index, body_start, b
                          "last body paragraph" % (total, total - 1))
 
     problems, internal, styled, listed, blank = [], 0, [], [], 0
+    for marks, what in ((REVISIONS, "tracked changes: accept or reject each one"),
+                        (COMMENTS, "comments: resolve and delete each one")):
+        marked = {W + name for name in marks}
+        if any(e.tag in marked for e in doc.iter()):
+            at = [str(index) for index, element in enumerate(paragraphs)
+                  if any(e.tag in marked for e in element.iter())]
+            problems.append(what + (" (paragraph %s)" % ", ".join(at) if at
+                                    else " (outside the ordinary paragraphs)"))
 
     def read(index, what):
         nonlocal internal
-        paragraph = _Paragraph(paragraphs[index], links, notes)
+        paragraph = _Paragraph(paragraphs[index], links, notes, styles)
         problems.extend("%s, paragraph %d (%r): %s" % (what, index, _opening(paragraph.text), item)
                         for item in paragraph.problems)
         internal += paragraph.internal
@@ -322,7 +379,9 @@ def extract(path, *, expected_sha256, title_index, subtitle_index, body_start, b
         if not paragraph.text.strip():
             blank += 1
             continue
-        if paragraphs[index].find(W + "pPr/" + W + "numPr") is not None:
+        layout = paragraphs[index].findall(W + "pPr") + _style_chain(
+            styles, paragraphs[index].find(W + "pPr/" + W + "pStyle"), "pPr")
+        if _setting(layout, "numPr") is not None:
             listed.append(str(index))
         runs = []
         for value, url in paragraph.runs:
@@ -349,7 +408,7 @@ def extract(path, *, expected_sha256, title_index, subtitle_index, body_start, b
     chosen = {title_index, subtitle_index, *range(body_start, body_stop)}
     for index, element in enumerate(paragraphs):
         if index not in chosen:
-            paragraph = _Paragraph(element, links, notes)
+            paragraph = _Paragraph(element, links, notes, styles)
             if paragraph.text.strip() or paragraph.problems:
                 left_out.append((index, "paragraph %d: %r%s" % (
                     index, _opening(paragraph.text),
@@ -358,7 +417,7 @@ def extract(path, *, expected_sha256, title_index, subtitle_index, body_start, b
         raise ValueError(
             "nothing was imported. The manuscript has content the import cannot carry "
             "(paragraphs are counted from 0):\n  - " + "\n  - ".join(problems)
-            + "\nMove each into ordinary paragraphs with web links, or remove it, in Word; then "
+            + "\nCorrect each in Word, as ordinary paragraphs with web links, or remove it; then "
               "save, take the new SHA-256 and import again.")
 
     result = {"title": heads["title"],
@@ -392,6 +451,7 @@ def extract(path, *, expected_sha256, title_index, subtitle_index, body_start, b
             report.append("NOT imported, outside the chosen title, subtitle and body. If any of "
                           "this belongs to the article, correct the positions and import again:")
             report += ["  " + line for _, line in sorted(left_out, key=lambda item: item[0])]
+        report += ["NOT imported, " + line for line in margins]
     return result
 
 

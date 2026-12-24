@@ -778,6 +778,46 @@ class ImportNeverLosesContent(unittest.TestCase):
             self.assertIn("body, paragraph 3 ('The minister spoke.", str(refused.exception))
             self.assertIn(expected, str(refused.exception))
 
+    STYLES = ('<w:styles xmlns:w="' + importer.W[1:-1] + '">'
+              '<w:style w:styleId="Gone"><w:rPr><w:strike/></w:rPr></w:style>'
+              '<w:style w:styleId="Power"><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>'
+              '<w:style w:styleId="Heir"><w:basedOn w:val="Power"/></w:style>'
+              '<w:style w:styleId="Dots"><w:pPr><w:numPr/></w:pPr></w:style></w:styles>')
+
+    def test_type_that_changes_what_plain_text_says_is_refused(self):
+        parts = [("word/styles.xml", self.STYLES)]
+        raised = '<w:rPr><w:vertAlign w:val="%s"/></w:rPr>'
+        styled = '<w:rPr><w:rStyle w:val="%s"/></w:rPr>'
+        for expected, properties, words in (
+                ("raised text ('6')", raised % "superscript", "6"),
+                ("lowered text ('2')", raised % "subscript", "2"),
+                ("raised text ('6')", styled % "Heir", "6"),
+                ("struck-through text ('gone')", styled % "Gone", "gone")):
+            with self.subTest(expected, properties=properties), \
+                    self.assertRaises(ValueError) as refused:
+                self.extract(self.build(self.run_xml("about 10") + self.run_xml(words, properties),
+                                        parts=parts))
+            self.assertIn("body, paragraph 3 ('about 10", str(refused.exception))
+            self.assertIn(expected, str(refused.exception))
+        for properties, words in ((raised % "superscript", "th"), (raised % "baseline", "6"),
+                                  ('<w:rPr><w:rStyle w:val="Gone"/><w:strike w:val="0"/></w:rPr>',
+                                   "kept")):
+            with self.subTest(words, properties=properties):
+                result = self.extract(self.build(
+                    self.run_xml("the 5") + self.run_xml(words, properties), parts=parts))
+                self.assertEqual(result["body_paragraphs"][1], [{"text": "the 5" + words}])
+
+    def test_list_styles_and_page_headers_are_reported(self):
+        report = []
+        header = '<w:hdr xmlns:w="%s"><w:p>%s</w:p></w:hdr>' % (
+            importer.W[1:-1], self.run_xml("Draft for review"))
+        self.extract(self.build('<w:pPr><w:pStyle w:val="Dots"/></w:pPr>' + self.run_xml("A point"),
+                                parts=[("word/styles.xml", self.STYLES),
+                                       ("word/header1.xml", header)]), report=report)
+        shown = "\n".join(report)
+        self.assertIn("bullets or numbers are not carried: paragraph(s) 3", shown)
+        self.assertIn("NOT imported, page header: 'Draft for review'", shown)
+
     def test_blocks_between_body_paragraphs_are_refused_and_named(self):
         cell = "<w:p>%s</w:p>" % self.run_xml("Cell words")
         for expected, xml in (
@@ -790,10 +830,16 @@ class ImportNeverLosesContent(unittest.TestCase):
     def test_unresolved_changes_and_comments_are_refused(self):
         for name, wanted in (("ins", "tracked changes"), ("moveFrom", "tracked changes"),
                              ("moveTo", "tracked changes")):
-            with self.subTest(name), self.assertRaisesRegex(ValueError, wanted):
+            with self.subTest(name), self.assertRaisesRegex(
+                    ValueError, wanted + r".*\(paragraph 3\)"):
                 self.extract(self.build("<w:%s>%s</w:%s>" % (name, self.run_xml("moved"), name)))
         with self.assertRaisesRegex(ValueError, "comments"):
             self.extract(self.build(self.run_xml("x") + '<w:r><w:commentReference w:id="0"/></w:r>'))
+        # Every problem is listed at once, so one pass in Word can settle them.
+        with self.assertRaisesRegex(ValueError, r"(?s)tracked changes.*comments.*a footnote"):
+            self.extract(self.build(
+                "<w:ins>%s</w:ins>" % self.run_xml("new") + '<w:r><w:commentReference w:id="0"/>'
+                '<w:footnoteReference w:id="7"/></w:r>'))
         # A drawing's own outline uses the word moveTo; it is not a revision.
         with self.assertRaisesRegex(ValueError, "a picture or drawing"):
             self.extract(self.build("<w:r><w:drawing><a:moveTo/></w:drawing></w:r>"))
