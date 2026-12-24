@@ -70,7 +70,8 @@ Four additions of 2026-12-24, for faults that rule could not see:
     see `rows`. Links released yesterday are a delivery.
   * A governed source whose runs failed on UNREAD_RUNS daily runs in a row is
     UNHEALTHY at once. It used to wait for its last healthy run to pass the
-    silence threshold, which hid a week of failures. One that left finished
+    silence threshold, which hid a week of failures. A refused read of the
+    private repository counts from its first day. One that left finished
     items undelivered on as many runs is UNHEALTHY too, because its links can
     keep it fresh meanwhile. Items the owner withholds never count.
   * Some admissions replay a preserved capture and succeed however old it is.
@@ -482,6 +483,13 @@ def _quote(detail: Optional[str]) -> str:
     return text
 
 
+def _failed_days_allowed(runs: GovernedRuns) -> int:
+    """Failed days that make a source unhealthy: one when the private repository
+    refused the read, because an expired credential does not recover by waiting."""
+    refused = "private_repository_unreadable" in (runs.latest_detail or "")
+    return 1 if refused else UNREAD_RUNS
+
+
 def _latest(runs: GovernedRuns) -> str:
     out = "latest %s %s" % (runs.latest_date, runs.latest_status)
     # Quoted on success too: a held admission (e.g. "held: ...; signed_held: N")
@@ -528,9 +536,9 @@ def _classify_governed(total, last_seen, today, max_silent, expectation, runs):
                              "last release from %s (%dd ago, threshold %dd)"
                              % (n, first, days, threshold)))
         for address, n, first in runs.unread:
-            if address is None and n >= UNREAD_RUNS:
-                verdicts.append((True, None, "every daily run failed on %d days in a row, "
-                                 "since %s" % (n, first)))
+            if address is None and n >= _failed_days_allowed(runs):
+                verdicts.append((True, None, "every daily run failed on %d day%s, since %s"
+                                 % (n, "" if n == 1 else "s in a row", first)))
             elif address == WAITING and n >= UNREAD_RUNS:
                 verdicts.append((True, None, "finished items undelivered by %d daily runs "
                                  "in a row, since %s" % (n, first)))

@@ -181,6 +181,9 @@ only by its newest article, so a refused site looked healthy until its threshold
 and one dead section looked healthy for ever. Its runs now count too:
 
 - every run failed on three daily runs in a row: `UNHEALTHY[collection]`;
+- the private repository refused the latest read (`private_repository_unreadable`):
+  `UNHEALTHY[publication]` from the first day, because an expired credential does
+  not recover by waiting;
 - the same listing page was unread on three daily runs in a row:
   `UNHEALTHY[partial_listing]`, and the page address is given.
 

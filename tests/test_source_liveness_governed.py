@@ -506,6 +506,25 @@ class GovernedSourcesAreJudgedByTheirRuns(unittest.TestCase):
             ("gov_mil", "2026-09-20 14:00:00", st.OK_ALL_DUPLICATES, 0, None))["gov_mil"]
         self.assertEqual("HEALTHY", self.judge(runs)[0])
 
+    def test_a_refused_private_repository_is_reported_on_its_first_day(self):
+        # 2026-12-20/21: the read token had expired, links two days old kept the
+        # source inside every limit, and only the refusal showed the fault.
+        def runs(detail, *later):
+            return self.history(
+                ("gov_mil", "2026-09-19 14:00:00", st.OK, 0, None),
+                ("gov_mil", "2026-09-20 14:00:00", st.ADAPTER_ERROR, 1, detail),
+                *later)["gov_mil"]
+        refused = "vietnam_daily_handoff: private_repository_unreadable"
+        state, _days, detail = self.judge(runs(refused), total=3, last_seen="2026-09-19")
+        self.assertEqual("UNHEALTHY", state)
+        self.assertIn("every daily run failed on 1 day, since 2026-09-20", detail)
+        self.assertEqual("UNHEALTHY[publication]", liveness.assess(
+            "gov_mil", 3, "2026-09-19", TODAY, 7, self.MANUAL, runs=runs(refused)).label)
+        # Another first-day failure still waits, and a good rerun settles the day.
+        self.assertEqual("HEALTHY", self.judge(runs("vietnam_daily_handoff: timeout"))[0])
+        self.assertEqual("HEALTHY", self.judge(runs(
+            refused, ("gov_mil", "2026-09-20 18:00:00", st.OK, 0, None)))[0])
+
     def test_a_paused_source_that_fails_for_days_stays_paused(self):
         paused = liveness.Expectation(manual=True, paused="switched off")
         self.assertEqual("PAUSED", self.judge(self.failing(18, 19, 20), expectation=paused)[0])
