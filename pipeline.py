@@ -2212,9 +2212,14 @@ def _write_billing_failure_marker(now: "datetime" = None) -> None:
     is having. Conflating a content date with a schedule date is how this
     drifted in the first place.
 
+    The file is about the DAY and outlives this run, so it cannot say whether
+    a later run was blocked too. The step output `account_blocked` is about
+    THIS run, and is what the Daily's Health gate reads.
+
     `now` is for tests. The workflow must still commit and push this file for
     it to reach origin/main.
     """
+    import os
     from pathlib import Path
     from core.workflow_day import workflow_day_string
     stamp = workflow_day_string(now)
@@ -2223,6 +2228,9 @@ def _write_billing_failure_marker(now: "datetime" = None) -> None:
     p.write_text(stamp)
     logger.info("Billing-failure marker written: %s → %s (workflow day, "
                 "America/New_York)", p, stamp)
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+            fh.write("account_blocked=true\n")
 
 
 # ── Terminal summary ──────────────────────────────────────────────────────────

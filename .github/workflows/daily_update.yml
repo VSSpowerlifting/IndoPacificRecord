@@ -893,6 +893,7 @@ jobs:
         if: steps.timecheck.outputs.should_run == 'true'
         env:
           TODAY_NY: ${{ steps.timecheck.outputs.today_ny }}
+          ACCOUNT_BLOCKED: ${{ steps.pipeline.outputs.account_blocked }}
           SHARED_DAILY_FETCH_FAILURES: ${{ steps.shared_daily_fetch.outputs.failed_families }}
         run: |
           set -uo pipefail
@@ -907,9 +908,11 @@ jobs:
             note "shared Daily handoff failed"
           fi
 
-          # ── Billing: did pipeline.py record an account block today? ────────
-          MARKER=".github/state/last_billing_failure_date.txt"
-          if [ -f "$MARKER" ] && [ "$(cat "$MARKER")" = "$TODAY_NY" ]; then
+          # ── Billing: was the account blocked during THIS run? ─────────────
+          # Not the marker file: it names the day of the last block for the
+          # scheduling guard, so after a same-day block it also matched a rerun
+          # that succeeded (run 51437550765, 23 December 2026).
+          if [ "${ACCOUNT_BLOCKED:-}" = 'true' ]; then
             echo "::error title=API account blocked::The Anthropic account was blocked during today's run (${TODAY_NY}). Articles were collected but analysis is incomplete. Restore credit, then re-run this workflow manually — workflow_dispatch bypasses the marker guard."
             {
               echo "### ❌ API account blocked"
