@@ -199,8 +199,10 @@ search index and sitemap — therefore changes together. A push that loses a
 race starts again from the newer main. A failed site-wide check keeps the last
 good site; a failed check on one desk keeps that desk's last published pages,
 without any item that has since been withdrawn, retired, held or reworded,
-publishes the rest, and turns the run red. `tests/test_publish_site.py` pins
-this, and that no other workflow writes `gh-pages`.
+publishes the rest, and turns the run red. Each run also reads back what the
+publication before it changed, so a change the host has not served stays red
+until it does. `tests/test_publish_site.py` pins this, and that no other
+workflow writes `gh-pages`.
 
 **Nothing may reclaim the old domain.** A domain is held by one Pages site at a
 time, and `chinamilwatch.org` is served by a separate redirect-only site. The

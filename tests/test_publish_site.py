@@ -136,12 +136,17 @@ class Publisher(unittest.TestCase):
 
     def serve(self, url):
         """The host: whatever the Pages branch holds now."""
-        path = url[len(ps.LIVE_ORIGIN) + 1:]
-        run = subprocess.run(["git", "-C", str(self.remote), "show", "gh-pages:" + path],
-                             capture_output=True)
-        if run.returncode:
-            raise HTTPError(url, 404, "gone", {}, None)
-        return run.stdout
+        return self.host_at("gh-pages")(url)
+
+    def host_at(self, commit):
+        """A host still serving the build of `commit`."""
+        def get(url):
+            run = subprocess.run(["git", "-C", str(self.remote), "show",
+                                  commit + ":" + url[len(ps.LIVE_ORIGIN) + 1:]], capture_output=True)
+            if run.returncode:
+                raise HTTPError(url, 404, "gone", {}, None)
+            return run.stdout
+        return get
 
     def publish(self, get=None, repo=None, tree="site"):
         return ps.publish(repo or self.repo, self.root / tree, get=get or self.serve,
@@ -250,6 +255,38 @@ if "b" in dict(rows):
         gone = {ps.LIVE_ORIGIN + "/record/a.html?x=1&y=2", "https://ministry.invalid/a"}
         self.assertEqual(ps.without_rows(page, "korea-official-links/2026-12.html", gone),
                          '<ul>\n<li>Kept <a href="../record/ab.html">1</a>\n<ul></ul></li>\n</ul>')
+
+    def test_a_change_the_host_missed_is_read_back_until_it_is_served(self):
+        """The change touched no page that every run reads, so a later run with
+        nothing to publish could call the stale site live."""
+        self.admit("a b", **{"output/about.html": "old"})
+        self.publish()
+        stuck = self.pages()
+        self.admit("a b", **{"output/about.html": "new"})
+        for run in ("publishes", "has nothing to publish", "is a fresh shallow checkout"):
+            repo = self.repo
+            if "shallow" in run:
+                repo = self.root / "shallow"
+                subprocess.run(["git", "clone", "-q", "--depth=1", "file://" + str(self.remote),
+                                str(repo)], check=True, capture_output=True)
+            with self.subTest(run), self.assertRaisesRegex(ps.PublishHold, "live.*about.html"):
+                self.publish(repo=repo, tree=run, get=self.host_at(stuck))
+        self.assertEqual(self.publish()["state"], "live")
+
+    def test_a_later_publication_also_reads_back_the_one_before_it(self):
+        """c is withdrawn by a run that is stopped; the next one publishes d."""
+        self.admit("a b c")
+        self.publish()
+        old = self.host_at(self.pages())
+        self.admit("a b")
+        with mock.patch.object(ps, "confirm", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.publish()
+        self.admit("a b d")
+        with self.assertRaisesRegex(ps.PublishHold, "live after a rebuild: record/c.html$"):
+            self.publish(get=lambda url: (old if url.endswith("/c.html") else self.serve)(url))
+        self.admit("a b c d")   # the newest state decides: c is expected again
+        self.assertEqual(self.publish()["state"], "live")
 
     def test_an_interruption_after_the_push_is_finished_by_the_next_run(self):
         with mock.patch.object(ps, "confirm", side_effect=KeyboardInterrupt):

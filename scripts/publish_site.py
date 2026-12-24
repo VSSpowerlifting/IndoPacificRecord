@@ -11,8 +11,10 @@ Running it late, twice or at the same time as another run is safe:
   * the Pages tip is read first, main second, and the push is fast-forward
     only. A push that succeeds therefore carries a main at least as new as the
     one behind the tip it replaced. A push that loses the race starts again.
-  * an identical tree is not published again, but its live bytes are checked,
-    so an interruption after the push is finished by the next run.
+  * an identical tree is not published again, but every run also reads back
+    what the publication before it changed. An interruption after the push is
+    finished by the next run, and a change the host missed is reported again
+    until it is served.
   * a failed check on the whole site leaves the published site as it was. A
     desk whose pages disagree with the database keeps its last published pages,
     without the rows the site has since withdrawn, while every other desk goes
@@ -264,25 +266,46 @@ def push(repo, commit):
     return fetch(repo, "gh-pages", PAGES) == commit
 
 
+def changes(repo, before, after):
+    """{route: "A", "M" or "D"} between two states of the site."""
+    lines = git(repo, "diff-tree", "-r", "--no-renames", "--name-status", "-z",
+                before, after).split("\0")
+    return dict(zip(lines[1::2], lines[0::2]))
+
+
+def last_changes(repo, tip):
+    """What the newest publication behind `tip` changed; a rebuild changes nothing."""
+    known = 0
+    while True:
+        history = [line.split() for line in git(
+            repo, "log", "--first-parent", "--format=%H %T", tip).splitlines()]
+        for commit, tree in history:
+            if tree != history[0][1]:
+                return changes(repo, commit, tip)
+        if len(history) == known or git(repo, "rev-parse", "--is-shallow-repository") != "true":
+            return {}
+        known = len(history)
+        git(repo, "fetch", "--quiet", "--no-tags", "--depth=%d" % (2 * known), "origin", tip)
+
+
 def live_routes(repo, before, after):
     """(route, expected) pairs to read back: None means it must be gone."""
-    changed = []
-    if before != after:
-        lines = git(repo, "diff-tree", "-r", "--no-renames", "--name-status", "-z",
-                    before, after).split("\0")
-        changed = list(zip(lines[1::2], lines[0::2]))
-    # Withdrawals, top-level pages, new pages and index months are read back.
-    # The rest of a full Daily redeploy is thousands of pages and is sampled.
-    removed = [route for route, status in changed if status == "D"]
-    top = [r for r, status in changed if status != "D" and "/" not in r]
-    nested = sorted((status != "A", "-official-links/" not in r, r)
-                    for r, status in changed if status != "D" and "/" in r)
     listed = set(git(repo, "ls-tree", "--name-only", after).splitlines())
-    keep = dict.fromkeys([r for r in ALWAYS_LIVE if r in listed] + top
-                         + [r for _, _, r in nested[:NESTED_SAMPLE]])
-    skip = {"CNAME", ".nojekyll"}
-    return ([(r, True) for r in keep if r not in skip]
-            + [(r, None) for r in removed[:NESTED_SAMPLE] if r not in skip])
+    routes = dict.fromkeys((r for r in ALWAYS_LIVE if r in listed), True)
+    own = changes(repo, before, after)
+    # The run that published `before` may have found it stale or been stopped,
+    # so what that publication changed is read back as well.
+    earlier = {r: s for r, s in last_changes(repo, before).items() if r not in own}
+    for changed in (own, earlier):
+        # Withdrawals, top-level pages, new pages and index months are read back.
+        # The rest of a full Daily redeploy is thousands of pages and is sampled.
+        removed = [r for r, status in changed.items() if status == "D"]
+        top = [r for r, status in changed.items() if status != "D" and "/" not in r]
+        nested = sorted((status != "A", "-official-links/" not in r, r)
+                        for r, status in changed.items() if status != "D" and "/" in r)
+        routes.update(dict.fromkeys(top + [r for _, _, r in nested[:NESTED_SAMPLE]], True))
+        routes.update(dict.fromkeys(removed[:NESTED_SAMPLE]))
+    return [(r, live) for r, live in routes.items() if r not in {"CNAME", ".nojekyll"}]
 
 
 def serves(worktree, route, expected, get):
