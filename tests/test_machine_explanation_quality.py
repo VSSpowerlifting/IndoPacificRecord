@@ -145,6 +145,61 @@ class ModelFlagAndPassageLabels(unittest.TestCase):
                 with self.assertRaisesRegex(daily.IntakeHold, "daily_passage_label_in_summary"):
                     daily.quality_check(*candidate(self.BODY, (self.SENTENCES[0], sentence)))
 
+    def test_bracketed_label_in_any_spelling_holds(self):
+        # Called directly: in a full reading the number or name check may hold first.
+        for label in ("(p2)", "(P 2)", "(passage 2)", "[Passage 2]"):
+            with self.subTest(label=label):
+                sentence = f"According to AFP, engineers would repair the road {label}."
+                with self.assertRaisesRegex(daily.IntakeHold, "daily_passage_label_in_summary"):
+                    daily.check_no_passage_label(sentence, self.BODY)
+                daily.check_no_passage_label(sentence, f"Engineers would repair the road {label}.")
+
+    def test_doubt_about_the_document_in_a_summary_sentence_holds(self):
+        # The summary is printed, so the rule for the flag applies there too.
+        for sentence in ("According to AFP, 40 engineers would repair the road, a figure that is unconfirmed.",
+                         "According to AFP, engineers would repair the road on a questionable schedule."):
+            with self.subTest(sentence=sentence):
+                with self.assertRaisesRegex(daily.IntakeHold, "daily_summary_states_model_doubt"):
+                    daily.quality_check(*candidate(self.BODY, (self.SENTENCES[0], sentence)))
+
+    def test_doubtful_wording_the_source_prints_may_be_summarized(self):
+        body = self.BODY + " The road survey remains unconfirmed."
+        self.assertTrue(daily.quality_check(*candidate(body, (
+            self.SENTENCES[0], "According to AFP, the survey of the road remains unconfirmed."))))
+
+    def test_lawful_wording_about_events_is_not_a_doubt(self):
+        for text in ("actions inconsistent with international law", "conduct inconsistent with UNCLOS",
+                     "claims inconsistent with the 2016 arbitral award",
+                     "claims that contradict the arbitral ruling",
+                     "a joint verification mechanism for the ceasefire", "teams verified the survey",
+                     "authentic Filipino cuisine", "the cut-off date for enlistment"):
+            with self.subTest(text=text):
+                self.assertEqual(daily.model_doubts(text, ""), [])
+        for text in ("totals inconsistent with the first passage", "an unverified total",
+                     "a date that should be verified", "a figure not verified by the text",
+                     "a date after my cutoff", "a release of doubtful authenticity"):
+            with self.subTest(text=text):
+                self.assertTrue(daily.model_doubts(text, ""))
+
+    def test_indonesian_and_korean_summaries_follow_the_same_rule(self):
+        # Their evidence is not English, so the private translation decides
+        # whether the wording is the source's own.
+        from processing import indonesia_quality, korea_dapa_quality
+        from tests import test_dapa_daily_source as dapa, test_indonesia_shared_daily as kemhan
+        for module, source, wording in (
+                (indonesia_quality, kemhan, "Kemhan describes unconfirmed discussions about a planned joint exercise."),
+                (korea_dapa_quality, dapa, "DAPA describes an unconfirmed review step for another program.")):
+            with self.subTest(module=module.__name__):
+                reading_ = source.reading()
+                module.quality_check(source.record(), reading_)
+                fact = reading_["facts"][1]
+                reading_["summary_english"] = reading_["summary_english"].replace(fact["sentence"], wording)
+                fact["sentence"] = wording
+                with self.assertRaisesRegex(daily.IntakeHold, "daily_summary_states_model_doubt"):
+                    module.quality_check(source.record(), reading_)
+                fact["evidence_translation"] += " It is unconfirmed."
+                module.quality_check(source.record(), reading_)
+
     def test_same_characters_printed_by_the_source_are_not_a_label(self):
         body = self.BODY + " The work costs P2 million and uses a C208 aircraft."
         self.assertTrue(daily.quality_check(*candidate(body, (

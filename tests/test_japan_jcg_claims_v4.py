@@ -158,8 +158,9 @@ class EveryLegacyCheckIsCalled(unittest.TestCase):
               "check_completion_and_modality", "check_no_excerpt",
               "check_no_original_sentence", "check_categories_and_provenance")
     # The claims path does not call these: it refuses every flag, and a passage
-    # ID is wording no cited span supports. The last test here holds both.
-    HELD_BY_CLAIM_RULES = ("check_no_passage_label", "check_flag_is_not_a_doubt")
+    # ID or a doubt is wording no cited span supports. The last test holds all.
+    HELD_BY_CLAIM_RULES = ("check_no_passage_label", "check_flag_is_not_a_doubt",
+                           "check_summary_is_not_a_doubt")
 
     def test_claims_quality_calls_every_check(self):
         rec = jcg_record()
@@ -185,10 +186,11 @@ class EveryLegacyCheckIsCalled(unittest.TestCase):
         called = set(re.findall(r"\b(check_\w+)\(", inspect.getsource(d.english_official_quality)))
         self.assertEqual(called, set(self.CHECKS + self.HELD_BY_CLAIM_RULES))
 
-    def test_claim_rules_hold_a_passage_label_and_any_flag(self):
-        for label in (" (P1).", " (P2).", ", as described in P2."):
-            with self.subTest(label=label):
-                self.assertEqual(code(drills(drills()["sentence"][:-1] + label)),
+    def test_claim_rules_hold_a_passage_label_a_doubt_and_any_flag(self):
+        for ending in (" (P1).", " (P2).", ", as described in P2.", ", which is unconfirmed.",
+                       ", on a questionable date.", ", which appears erroneous."):
+            with self.subTest(ending=ending):
+                self.assertEqual(code(drills(drills()["sentence"][:-1] + ending)),
                                  "daily_claim_wording_unsupported")
         rec = jcg_record()
         flagged = dict(cg.select(rec, v4_reading()), is_significant=True,

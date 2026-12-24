@@ -375,15 +375,19 @@ NAME_TOKEN = r"\b[A-Z][A-Za-z'-]+\b"
 NAME_EXEMPT = frozenset({"The", "According", "It", "This"})
 COMPLETION_WORDS = ("completed", "delivered", "signed", "acquired", "agreed", "deployed")
 MODALITY = r"\b(will|plans?|planned|intends?|proposed|not|never|denied)\b"
-PASSAGE_LABEL = r"\bP\d+\b"
-FLAG_DOUBT = (r"\bfuture[- ]date[ds]?\b|\bdate[ds]?\b[^.]{0,40}\bin the future\b|\bcut-?off\b"
-              r"|\bverif\w*|\banomal\w*|\bauthentic\w*|\bcontradict\w*"
-              r"|\binconsisten\w*\b(?! with international law)"
+PASSAGE_LABEL = r"\bP\d+\b|(?i:[(\[]\s*(?:p|passage)\s*\d+\s*[)\]])"
+FLAG_DOUBT = (r"\bfuture[- ]date[ds]?\b|\bdate[ds]?\b[^.]{0,40}\bin the future\b"
+              r"|\b(?:knowledge|training|my|model(?:'s)?) cut-?off\b|\btraining data\b"
+              r"|\bunverif\w*|\b(?:independent(?:ly)?|needs?|requires?|requiring|lacks?|pending"
+              r"|without|warrants?|further|not|be) verif\w*"
+              r"|\banomal\w*|\b(?:in)?authenticity\b|\binauthentic\b"
+              r"|\b(?:inconsisten\w*|contradict\w*)\b"
+              r"(?! (?:with )?(?:international law|unclos|the (?:2016 )?arbitral))"
               r"|\bdiscrepan\w*|\berroneous\w*|\bquestionable\b|\bimplausib\w*|\bunconfirmed\b"
               r"|\b(?:cannot|can not|could not) be confirmed\b"
               r"|\bconflicting (?:date|figure|number|total|information|account)\w*"
               r"|\b(?:two )?different dates\b|\bincorrect (?:date|year|figure|number)\w*"
-              r"|\bnot (?:yet )?occurred(?: yet)?\b|\byet to occur\b|\btraining data\b")
+              r"|\bnot (?:yet )?occurred(?: yet)?\b|\byet to occur\b")
 
 
 def check_summary_and_facts(reading, min_facts=2):
@@ -481,7 +485,7 @@ def check_no_original_sentence(sentence, body):
 def check_no_passage_label(sentence, evidence):
     """No prompt passage ID ("P2") in a summary, unless the source prints it."""
     for label in re.findall(PASSAGE_LABEL, sentence):
-        need(re.search(r"\b" + label + r"\b", evidence) is not None,
+        need(re.search(r"(?<!\w)" + re.escape(label) + r"(?!\w)", evidence) is not None,
              "daily_passage_label_in_summary")
 
 
@@ -492,8 +496,17 @@ def check_flag_is_not_a_doubt(flag_reason, evidence):
     date or the source's authenticity must stop the explanation here. Wording
     the cited evidence itself uses is the source's, not a doubt.
     """
-    for phrase in re.findall(FLAG_DOUBT, flag_reason.casefold()):
-        need(phrase in evidence.casefold(), "daily_flag_states_model_doubt")
+    need(not model_doubts(flag_reason, evidence), "daily_flag_states_model_doubt")
+
+
+def check_summary_is_not_a_doubt(sentence, evidence):
+    """The summary is printed, so a doubt written there holds as well."""
+    need(not model_doubts(sentence, evidence), "daily_summary_states_model_doubt")
+
+
+def model_doubts(text, evidence):
+    return [phrase for phrase in re.findall(FLAG_DOUBT, text.casefold())
+            if phrase not in evidence.casefold()]
 
 
 def check_categories_and_provenance(reading, daily, profile, source):
@@ -552,6 +565,7 @@ def english_official_quality(record, reading):
         check_no_original_sentence(sentence, record["body"])
     for fact in facts:
         check_no_passage_label(fact["sentence"], fact["evidence"])
+        check_summary_is_not_a_doubt(fact["sentence"], fact["evidence"])
     if flagged:
         check_flag_is_not_a_doubt(flag_reason, reading["flag_evidence"])
     check_categories_and_provenance(reading, daily, profile, source)
