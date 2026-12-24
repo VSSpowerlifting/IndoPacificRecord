@@ -141,6 +141,22 @@ class CrossRuleWithInjectedLookups(unittest.TestCase):
         self.assertIs(out, batch)
         self.assertEqual(sup, [])
 
+    def test_a_relisted_stub_leaves_the_batch_with_its_supersession(self):
+        """Only the superseded URL is taken out: another stored item, or the
+        stub when nothing supersedes it, still reaches title selection."""
+        stub_row = row(7919, PD + "9.html", body_len=68, analyzed=False)
+        relisted = art(PD + "9.html", body=STUB_BODY)
+        other = art(PD + "8.html", title="另一条标题")
+        full = art(PD + "1.html")
+        known = {relisted["url"], other["url"]}
+        out, sup = step([relisted, other, full], [stub_row], known)
+        self.assertEqual((out, sup), ([other, full], [(7919, full["url"])]))
+        out, sup = step([relisted, other], [stub_row], known)
+        self.assertEqual((out, sup), ([relisted, other], []))
+        short = art(PD + "2.html", body=STUB_BODY)
+        out, sup = step([relisted, short], [stub_row], known)
+        self.assertEqual((out, sup), ([relisted], []))
+
     def test_an_analyzed_stub_is_not_superseded(self):
         out, sup = step([art(PD + "2.html")], stored=[
             row(1, PD + "1.html", body_len=68, analyzed=True)])
@@ -362,6 +378,28 @@ class CrossRunThroughThePipeline(PipelineRunCase):
         self.assertIsNone(s["processing_attempts"])       # count untouched
         self.assertEqual(s["text_original"], STUB_BODY)   # row kept as is
         self.assertIsNone(f["processing_state"])
+
+    def test_full_text_listed_beside_its_stored_stub_is_stored(self):
+        """7919 / 48198a1c shape (Xinhua, 22 December 2026): the publisher
+        keeps listing the stub beside the full text. Same tier, same URL
+        length, and the stub's URL sorts higher, so the stub won the title
+        group, was dropped as already stored, and took the full text with it
+        on every run."""
+        base = "https://www.news.cn/milpro/20260510/"
+        stub = art(base + "e5f388f4/c.html", slug="xinhua_mil",
+                   body=STUB_BODY)
+        full = art(base + "48198a1c/c.html", slug="xinhua_mil")
+        self.assertGreater(stub["url"], full["url"])
+        self.run_pipeline({"xinhua_mil": factory([stub])})
+        for _ in range(2):                    # and a third run adds nothing
+            self.run_pipeline({"xinhua_mil": factory([stub, full])})
+            rows = self.rows()
+            self.assertEqual(set(rows), {stub["url"], full["url"]})
+        s, f = rows[stub["url"]], rows[full["url"]]
+        self.assertEqual((s["processing_state"], s["processing_reason"]),
+                         ("terminal", "superseded_by_fuller_copy"))
+        self.assertEqual(s["text_original"], STUB_BODY)   # row kept as is
+        self.assertEqual(self.queued_ids(), ([f["id"]], []))
 
     def test_a_stub_already_scored_out_is_not_written(self):
         """Real 6923 was relevance-filtered (passed_relevance = 0) before
