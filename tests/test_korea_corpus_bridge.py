@@ -4,7 +4,9 @@ Fixtures are the four already-public released KOGL texts and a migrated
 scratch database; headline tests also use made-up lines marked as such. Nothing
 touches pla_watch.db.
 """
+import contextlib
 import hashlib
+import io
 import json
 import re
 import shutil
@@ -20,6 +22,7 @@ from core.korea_published_originals import (
     INDEX, ORIGINAL_DIR, PublishedKoreaHold,
 )
 from migrations.runner import apply_all, connect
+from scripts import repair_korea_headings as repair
 from tests.test_migrations import build_legacy_db
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -578,6 +581,139 @@ class TestWithdrawal(BridgeCase):
                          [(ident, "superseded_by_reviewed_english")])
         self.assertIn(receipt["withdrawn"][0]["article_id"],
                       bridge.withdrawn_article_ids(self.conn))
+
+
+class TestHeadingRepair(BridgeCase):
+    """scripts/repair_korea_headings.py on records admitted by the old rule."""
+
+    def setUp(self):
+        super().setUp()
+        activate(self.conn)
+        # Admitted without a usable listing digest: first line only, as stored
+        # before the bridge read the digest. Then the real one is on record.
+        self.cut, self.whole, self.first = self.fold_headline("156785444")
+        self.other, _, _ = self.fold_headline("156785286")
+        for rec in self.records:
+            admit_metadata(self.conn, rec)
+        self.run_bridge()
+        self.conn.execute(
+            "UPDATE korea_official_source_records SET original_title_sha256=? "
+            "WHERE source_identity=?",
+            (digest(self.whole), self.cut["source_identity"]))
+        self.ids = dict(self.conn.execute(
+            "SELECT source_identity, article_id FROM korea_corpus_admissions"))
+        self.cut_id = self.ids[self.cut["source_identity"]]
+        self.other_id = self.ids[self.other["source_identity"]]
+        # The stored machine English is one line for each source line.
+        reviewed = json.loads((ROOT / "research/korea_english_reviewed"
+                               / "156785444.json").read_text(encoding="utf-8"))
+        at = EXPECTED_HEADING_LINE["156785444"]
+        english = [t["text_en"] for t in reviewed["translations"]]
+        self.whole_english = english[at].strip()
+        self.english = folded("\n".join(english), at)
+        self.first_english = self.english.split("\n")[at]
+        self.conn.execute(
+            "UPDATE articles SET title_english=?, text_english=?, "
+            "summary_english='Stored summary.', analyzed_at='2026-11-01' "
+            "WHERE id=?", (self.first_english, self.english, self.cut_id))
+        self.conn.execute(
+            "UPDATE korea_corpus_admissions SET processing_state='qa_held', "
+            "processing_attempts=3, processing_reason='qa_number_added', "
+            "summary_attempts=2")
+
+    def everything(self):
+        self.conn.row_factory = sqlite3.Row
+        try:
+            return {(table, r[key]): dict(r) for table, key in (
+                ("articles", "id"), ("korea_corpus_admissions", "source_identity"),
+                ("korea_official_source_records", "source_identity"))
+                for r in self.conn.execute("SELECT * FROM " + table)}
+        finally:
+            self.conn.row_factory = None
+
+    def command(self, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(repair.main(["--db", str(self.db_path), *args]), 0)
+        self.assertNotRegex(out.getvalue(), "[가-힣]")
+        return json.loads(out.getvalue())
+
+    def test_dry_run_counts_and_writes_nothing(self):
+        before = self.everything()
+        report = self.command()
+        self.assertEqual(self.command("--dry-run"), report)
+        self.assertEqual(self.everything(), before)
+        self.assertEqual(report, {
+            "written": False, "admitted": 4,
+            "counts": {"listing_words_the_title_differently": 1,
+                       "one_line_headline": 2, "repair": 1},
+            "repair": [self.cut_id], "repair_english_heading": [self.cut_id],
+            "left_as_is": {
+                "listing_words_the_title_differently": [self.other_id]},
+            "corpus_accept": ["original:%d" % self.cut_id]})
+
+    def test_execute_changes_only_the_heading_and_only_once(self):
+        before = self.everything()
+        self.assertEqual(self.command("--execute")["repair"], [self.cut_id])
+        after = self.everything()
+        changed = {(key, column): after[key][column] for key in before
+                   for column in before[key]
+                   if after[key][column] != before[key][column]}
+        ledger = ("korea_corpus_admissions", self.cut["source_identity"])
+        # The time changes too, unless the fixture was made this same second.
+        changed.pop((ledger, "updated_at_utc"), None)
+        self.assertEqual(changed, {
+            (("articles", self.cut_id), "title_original"): self.whole,
+            (("articles", self.cut_id), "title_english"): self.whole_english,
+            (ledger, "document_heading_sha256"): digest(self.whole)})
+        self.assertEqual(before.keys(), after.keys())
+        # The bridge sees nothing to do, and a second run changes nothing.
+        self.assertEqual(self.run_bridge()["admitted"], [])
+        again = self.command("--execute")
+        self.assertEqual((again["repair"], again["counts"]["already_complete"]),
+                         ([], 1))
+        self.assertEqual(self.everything(), after)
+
+    def test_record_without_english_stays_without_it(self):
+        self.conn.execute("UPDATE articles SET title_english=NULL, "
+                          "text_english=NULL WHERE id=?", (self.cut_id,))
+        report = self.command("--execute")
+        self.assertEqual((report["repair"], report["repair_english_heading"]),
+                         ([self.cut_id], []))
+        self.assertEqual(self.conn.execute(
+            "SELECT title_original, title_english FROM articles WHERE id=?",
+            (self.cut_id,)).fetchone(), (self.whole, None))
+
+    def test_unexplained_stored_values_are_listed_and_left(self):
+        for column, value, outcome in (
+                ("title_original", "x", "stored_record_does_not_match_its_pin"),
+                ("content_hash", "0" * 64,
+                 "stored_record_does_not_match_its_pin"),
+                ("title_english", "Edited by hand",
+                 "english_heading_not_from_its_text"),
+                ("text_english", self.first_english,
+                 "english_heading_not_from_its_text")):
+            with self.subTest(column=column):
+                stored, = self.conn.execute(
+                    "SELECT %s FROM articles WHERE id=?" % column,
+                    (self.cut_id,)).fetchone()
+                write = "UPDATE articles SET %s=? WHERE id=?" % column
+                self.conn.execute(write, (value, self.cut_id))
+                before = self.everything()
+                report = self.command("--execute")
+                self.assertEqual(report["repair"], [])
+                self.assertEqual(report["left_as_is"][outcome], [self.cut_id])
+                self.assertEqual(self.everything(), before)
+                self.conn.execute(write, (stored, self.cut_id))
+
+    def test_failure_part_way_leaves_every_record_as_it_was(self):
+        before = self.everything()
+        self.conn.execute(
+            "CREATE TRIGGER refuse BEFORE UPDATE ON korea_corpus_admissions "
+            "BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        with self.assertRaises(sqlite3.IntegrityError):
+            repair.main(["--db", str(self.db_path), "--execute"])
+        self.assertEqual(self.everything(), before)
 
 
 if __name__ == "__main__":
