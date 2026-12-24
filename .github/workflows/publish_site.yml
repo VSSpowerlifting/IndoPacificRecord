@@ -71,12 +71,11 @@ jobs:
           from pathlib import Path
           from core.workflow_day import workflow_day
 
-          # The last slot is 14:23 UTC. GitHub started it 4 to 8 hours late from 16
-          # to 24 December 2026 (15 to 21 in the week before), so a date is due 10
-          # hours after it. A slot that starts even later clears this; one that
-          # starts after midnight in New York counts for the next date, as it does
-          # for Daily's own guard.
-          due = datetime.now(timezone.utc) - timedelta(hours=14 + 10, minutes=23)
+          # The last slot is 14:23 UTC, and GitHub often starts it hours late. A
+          # run that starts after midnight in New York counts for the next date,
+          # as it does for Daily's own guard. So a date is due 15 hours after its
+          # last slot, once it has ended there and no run can still count for it.
+          due = datetime.now(timezone.utc) - timedelta(hours=14 + 15, minutes=23)
           listed = subprocess.run(
               ["gh", "api", "repos/%s/actions/workflows/daily_update.yml/runs"
                "?event=schedule&per_page=20" % os.environ["GITHUB_REPOSITORY"]],

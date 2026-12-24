@@ -20,7 +20,7 @@ from pathlib import Path
 from unittest import mock
 from urllib.error import HTTPError
 
-import core.workflow_day  # noqa: F401  (loaded before MissedDaily freezes the clock)
+from core.workflow_day import workflow_day  # loaded before MissedDaily freezes the clock
 from scripts import publish_site as ps
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -425,7 +425,7 @@ class MissedDaily(unittest.TestCase):
 
     def test_a_date_without_a_run_is_reported_until_a_daily_runs(self):
         runs = ["2026-12-20T17:25:00Z", "2026-12-20T18:40:00Z", "2026-12-22T19:28:00Z"]
-        for hours, expected in ((-1, None), (9.9, None), (10.1, "2026-12-21"), (12, "2026-12-21"),
+        for hours, expected in ((-1, None), (14.9, None), (15.1, "2026-12-21"),
                                 (24, "2026-12-21"), (29, "2026-12-21"), (30, None), (40, None)):
             with self.subTest(hours):
                 self.assertEqual(self.missed(self.at(hours), *runs), expected)
@@ -435,22 +435,28 @@ class MissedDaily(unittest.TestCase):
                           ("failed", ("2026-12-21T21:10:39Z", "failure")),
                           ("still running", ("2026-12-21T22:08:00Z", None)),
                           ("a slot of the day before", "2026-12-21T05:10:00Z")):
-            for hours in (6.9, 10.1, 20, 33.9):
+            for hours in (6.9, 15.1, 20, 38.9):
                 with self.subTest(name, hours=hours):
                     self.assertIsNone(self.missed(self.at(hours), "2026-12-20T18:40:00Z", run))
 
+    def test_a_date_is_not_judged_before_it_has_ended_in_new_york(self):
+        for month, day in ((12, 21), (7, 21)):   # standard and daylight time
+            slot = datetime(2026, month, day, 14, 23, tzinfo=timezone.utc)
+            with self.subTest(month):
+                self.assertEqual(workflow_day(slot + timedelta(hours=15)).day, day + 1)
+
     def test_a_run_before_midnight_in_new_york_is_not_the_next_date(self):
-        self.assertEqual(self.missed(self.at(10.1), "2026-12-21T04:50:00Z"), "2026-12-21")
+        self.assertEqual(self.missed(self.at(15.1), "2026-12-21T04:50:00Z"), "2026-12-21")
 
     def test_runs_that_were_all_cancelled_are_no_run(self):
         replaced = [("2026-12-21T%d:00:00Z" % hour, "cancelled") for hour in (18, 19, 20)]
-        self.assertEqual(self.missed(self.at(10.1), *replaced), "2026-12-21")
-        self.assertIsNone(self.missed(self.at(10.1), *replaced, "2026-12-21T21:00:00Z"))
+        self.assertEqual(self.missed(self.at(15.1), *replaced), "2026-12-21")
+        self.assertIsNone(self.missed(self.at(15.1), *replaced, "2026-12-21T21:00:00Z"))
 
     def test_a_complete_run_started_by_hand_counts(self):
         run = "2026-12-20T18:40:00Z"
-        self.assertEqual(self.missed(self.at(11), run, marker="2026-12-20"), "2026-12-21")
-        self.assertIsNone(self.missed(self.at(11), run, marker="2026-12-21"))
+        self.assertEqual(self.missed(self.at(16), run, marker="2026-12-20"), "2026-12-21")
+        self.assertIsNone(self.missed(self.at(16), run, marker="2026-12-21"))
 
     def test_it_cannot_stop_or_be_hidden_by_a_publication(self):
         steps = (WORKFLOWS / "publish_site.yml").read_text("utf-8").split("steps:\n")[1]

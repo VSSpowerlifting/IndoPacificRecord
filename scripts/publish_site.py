@@ -194,6 +194,8 @@ def keep_last_published(worktree, desk, before):
 
     An item stays listed only if this render still publishes it with the same
     words and status, so a retired, withdrawn or held item does not come back.
+    The status counts because it can be all that changes when a record's summary
+    is withheld. A reworded status therefore drops rows until the desk passes.
     """
     site = worktree / "output"
     for route in (desk + ".html", desk + "-official-links.html", desk + "-official-links"):
