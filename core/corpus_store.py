@@ -394,7 +394,11 @@ def _write(path, content):
 
 
 def write_parts(root, files):
-    """Replace all of corpus/ at once, so that a kill leaves the old one or the new."""
+    """Replace all of corpus/ at once, so that a kill leaves the old one or the new.
+
+    True when Git then knows every new part: `git commit -a` includes it, and
+    `git stash` refuses instead of leaving it out. Nothing is staged.
+    """
     root = Path(root)
     new, old = (root / ("%s.%s" % (DB, name)) for name in ("corpus-new", "corpus-old"))
     for stale in (new, old):
@@ -411,9 +415,8 @@ def write_parts(root, files):
         restore_parts(root)
         for stale in (new, old):
             shutil.rmtree(stale, ignore_errors=True)
-    # Git then knows a new part: `git commit -a` includes it, and `git stash`
-    # refuses instead of leaving it out.
-    _git(root, "add", "--intent-to-add", "--", FOLDER)
+    return private(root) is not None and _git(
+        root, "add", "--intent-to-add", "--ignore-removal", "--", FOLDER).returncode == 0
 
 
 def restore_parts(root):

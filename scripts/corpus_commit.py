@@ -338,10 +338,11 @@ def pack(root=ROOT, run="local", stage="collected", allow=()):
             files = files_for(new, lineage, run, stage)
             print(summary(old, new))
             fresh = [n for n in files if not (root / n).exists()] if paged else []
-            store.write_parts(root, files)
+            known = store.write_parts(root, files)
             if fresh:
-                print("New: %s. `git stash` refuses until it is added with `git add -A corpus`."
-                      % ", ".join(fresh))
+                print("New: %s. Add it with `git add -A corpus`; until then `git stash` %s."
+                      % (", ".join(fresh), "refuses" if known else
+                         "and `git commit -a` leave it out"))
         # What was packed, not what the file holds by now: a row another program
         # commits while this runs stays in the file and counts as unpacked.
         store.record(root, store.fingerprint(new),

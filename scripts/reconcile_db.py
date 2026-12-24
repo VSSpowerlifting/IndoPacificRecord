@@ -561,11 +561,13 @@ def merge_rows(con, run_map, restoring=False):
             if not missing:
                 continue
             if now and old and not_carried(now):
-                # The work is still owed. Only what it cost is carried.
-                both.append(f"{label}: {', '.join(missing)}")
-                spent = [c for c in missing if c.endswith("_attempts") and mine[c] > (now[c] or 0)]
-                if spent:
-                    con.execute(*update(spent, mine, ident))
+                # The work is still owed. What it cost is carried, and a hold made here.
+                held = mine["state"] in WITHHELD and now["state"] == old["state"]
+                carried = [c for c in missing if held and c in ("state", "hold_reason")
+                           or c.endswith("_attempts") and mine[c] > (now[c] or 0)]
+                if carried:
+                    con.execute(*update(carried, mine, ident))
+                both.append(f"{label}: {', '.join(c for c in missing if c not in carried)}")
             elif now and table != "articles" and old and all(now[c] == old[c] for c in missing):
                 waiting.append((label, table, *update(missing, mine, ident)))
             elif now and now.get("state") not in WITHHELD and finished_here(now):

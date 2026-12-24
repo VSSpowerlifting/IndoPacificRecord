@@ -978,7 +978,7 @@ class Stored(unittest.TestCase):
         said = io.StringIO()
         with contextlib.redirect_stdout(said):
             cc.pack(self.root)
-        self.assertIn("`git stash` refuses until it is added", said.getvalue())
+        self.assertIn("until then `git stash` refuses", said.getvalue())
         if not known:       # as after `git reset`
             self.repo.git("reset", "-q")
             self.assertIn("??", self.repo.git("status", "--porcelain", "corpus"))
@@ -997,6 +997,34 @@ class Stored(unittest.TestCase):
         self.repo.git("switch", "-q", "work")
         store.open_corpus(self.root)
         self.assertEqual(self.summary(), grown)
+
+    def test_registering_a_new_part_stages_nothing(self):
+        """A commit of another file must not take half of the database along."""
+        self.grow()
+        self.repo.git("add", "-A")
+        self.repo.git("commit", "-qm", "grown")
+        with contextlib.redirect_stdout(io.StringIO()):
+            cc.restore("HEAD~1", exact=True, decision="test", root=self.root)
+        self.assertIn(" D corpus/pages", self.repo.git("status", "--porcelain", "corpus"))
+        self.assertEqual(self.repo.git("diff", "--cached", "--name-only"), "")
+
+    def test_a_new_part_git_could_not_register_is_said_to_be_left_out(self):
+        self.unpack(os.urandom(store.PART * 2 // 3).hex())
+        (self.root / ".git/index.lock").touch()
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            cc.pack(self.root)
+        self.assertIn("`git stash` and `git commit -a` leave it out", said.getvalue())
+
+    def test_a_copy_inside_another_repository_leaves_that_one_alone(self):
+        copy = self.root / "copy"
+        copy.mkdir()
+        shutil.copytree(self.root / "corpus", copy / "corpus")
+        store.open_corpus(copy)
+        execute(copy / "pla_watch.db", "UPDATE articles SET summary_english='x' WHERE id=7000")
+        with contextlib.redirect_stdout(io.StringIO()):
+            cc.pack(copy)
+        self.assertEqual(self.repo.git("status", "--porcelain"), "?? copy/")
 
     def test_a_commit_that_removed_the_corpus_is_passed_over(self):
         """The guide's own way to undo the change leaves such a commit."""
