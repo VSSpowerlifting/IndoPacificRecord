@@ -219,18 +219,22 @@ class VietnamDispatch(unittest.TestCase):
                        detail="held: held_source; private bridge: 2 held_rights")
 
     def test_bridge_published_beyond_the_envelope_is_named_not_counted(self):
-        """Owner-withheld recovery or deferred records: the bridge published more
-        than crossed the signed envelope. Status and counts are unchanged."""
+        """Deferred records: the bridge published more than crossed the signed
+        envelope. Status and counts are unchanged."""
         self.write(dict(ok_receipt({MPS: {"published": 1}}),
                         dispositions_by_family={MPS: {"published": 5}}))
         self.assertRow(self.dispatch(MPS)[0], st.OK, new=1,
-                       detail="private bridge: 4 published not delivered "
-                              "(owner-withheld or deferred)")
+                       detail="private bridge: 4 published not delivered")
         self.write(dict(ok_receipt({MPS: {}}),
                         dispositions_by_family={MPS: {"settled": 3, "published": 2}}))
         self.assertRow(self.dispatch(MPS)[0], st.OK_NO_PUBLICATIONS,
-                       detail="private bridge: 3 settled, 2 published not delivered "
-                              "(owner-withheld or deferred)")
+                       detail="private bridge: 3 settled, 2 published not delivered")
+
+    def test_an_owner_withheld_item_has_its_own_code(self):
+        self.write(dict(ok_receipt({MPS: {}}),
+                        dispositions_by_family={MPS: {"settled": 3, "owner_withheld": 2}}))
+        self.assertRow(self.dispatch(MPS)[0], st.OK_NO_PUBLICATIONS,
+                       detail="private bridge: 3 settled, 2 owner_withheld")
 
     def test_absent_dispositions_are_unchanged_and_malformed_ones_are_reported(self):
         for absent in ({}, {"dispositions_by_family": {MPS: None}},

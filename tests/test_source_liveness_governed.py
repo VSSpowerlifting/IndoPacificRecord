@@ -1263,6 +1263,51 @@ class FailureClassesAndAcceptedGaps(unittest.TestCase):
         v, _ = self.mps("private bridge: 2 held_rights, "
                         "4 published not delivered (owner-withheld or deferred)")
         self.assertEqual("UNHEALTHY[processing]", v.label)
+        v, _ = self.mps("private bridge: 2 owner_withheld, 1 published not delivered")
+        self.assertEqual("UNHEALTHY[publication]", v.label)
+        self.assertTrue(v.detail.endswith("; upstream active, 1 published not delivered"))
+
+    def bridged(self, *parts, last_seen="2026-11-30"):
+        """One healthy daily run per part, the last on 1 December, while official
+        links keep the source's last delivery fresh."""
+        first = date(2026, 12, 2).toordinal() - len(parts)
+        runs = self.history(*(
+            ("gov_mil", "%s 15:00:00" % date.fromordinal(first + n), st.OK, 0,
+             part and "private bridge: 40 settled, %s; official_links: 1 new" % part)
+            for n, part in enumerate(parts)))
+        return self.assess(runs, expectation=self.VN, acceptance=None, total=3,
+                           last_seen=last_seen)
+
+    def test_owner_withheld_items_never_raise_an_alarm(self):
+        for part in ("3 owner_withheld", "11 duplicate, 3 owner_withheld"):
+            with self.subTest(part=part):
+                v = self.bridged(*[part] * 10)
+                self.assertEqual("HEALTHY", v.label)
+                self.assertIn("3 owner_withheld", v.detail)
+        # Nor do they name a class once the source is silent for other reasons.
+        v = self.bridged(*["3 owner_withheld"] * 10, last_seen="2026-11-09")
+        self.assertEqual("UNHEALTHY", v.label)
+
+    def test_items_that_wait_run_after_run_alarm_behind_fresh_links(self):
+        waits = "3 owner_withheld, 1 published not delivered"
+        v = self.bridged(waits, waits, waits)
+        self.assertEqual("UNHEALTHY[publication]", v.label)
+        self.assertIn("finished items undelivered by 3 daily runs in a row, "
+                      "since 2026-11-29", v.detail)
+        self.assertTrue(v.detail.endswith("; upstream active, 1 published not delivered"))
+        # Held items beside them do not rename the stage that is stuck.
+        self.assertEqual("UNHEALTHY[publication]",
+                         self.bridged(*["2 held_review, 1 published not delivered"] * 3).label)
+
+    def test_a_wait_of_one_or_two_runs_or_a_delivery_between_is_ordinary(self):
+        waits = "1 published not delivered"
+        for parts in ((waits,), (waits, waits), (waits, waits, "11 duplicate"),
+                      (waits, waits, None, waits, waits)):
+            with self.subTest(parts=parts):
+                self.assertEqual("HEALTHY", self.bridged(*parts).label)
+        # The older stored form cannot say that anything waits.
+        self.assertEqual("HEALTHY", self.bridged(
+            *["3 published not delivered (owner-withheld or deferred)"] * 9).label)
 
     def test_settled_and_duplicate_dispositions_prove_nothing(self):
         """Today's MPS row: a settled bridge is neither silence nor a class."""

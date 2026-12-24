@@ -5,7 +5,8 @@ copy of public main's database, so its corpus copy is discarded; what crosses
 to the canonical database is only the projection the bridge wrote for this
 run's PUBLISHED records (the permitted article columns and their provenance),
 MAC'd with VIETNAM_PRIVATE_BRIDGE_KEY, plus a per-family count of this run's
-outcome codes so the Daily row reports held, screened and duplicate items.
+outcome codes so the Daily row reports held, screened, duplicate and
+owner-withheld items.
 A record whose explanation alone is held crosses as its verified official-link
 metadata: identity, official URL, publisher date, issuer and hashes. Nothing
 else crosses: no ledger, no withheld original, no held explanation, no screened
@@ -61,14 +62,18 @@ _FAMILY_KEYS = {"source_family", "source_ref", "source_git_commit",
                 "rights_decision_sha256", "records"}
 _BRIDGE_FAILURES = {"bridge_failed", "bridge_result_invalid", "held_source",
                     "private_source_unavailable"}
+# A finished explanation the owner withholds (processing.mps_recovery.withheld).
+# The bridge reports it published on every run and it never crosses, so it is
+# counted apart from one that is only waiting for a later envelope.
+OWNER_WITHHELD = "owner_withheld"
 # Every per-record outcome core.vietnam_corpus_bridge reports (the QA outcomes
-# plus the bridge's own duplicate and settled), in the order the Daily run
-# detail lists them. A family entry's optional signed "dispositions" block
-# counts this run's outcomes by these codes only: counts, never identities,
-# failure reasons or text.
+# plus the bridge's own duplicate and settled) and OWNER_WITHHELD, in the order
+# the Daily run detail lists them. A family entry's optional signed
+# "dispositions" block counts this run's outcomes by these codes only: counts,
+# never identities, failure reasons or text.
 DISPOSITIONS = (qa.HELD_RETRYABLE, qa.HELD_REVIEW, qa.HELD_RIGHTS, qa.HELD_SOURCE,
                 qa.HELD_ESCALATED, qa.SCREENED_OUT, bridge.SETTLED, bridge.DUPLICATE,
-                qa.PUBLISHED)
+                OWNER_WITHHELD, qa.PUBLISHED)
 DISPOSITIONS_INVALID = {"valid": False, "reason": "dispositions_invalid"}
 # The 26 November scheduled Daily ran the compatible reader before this flip.
 # Roll back the signer before reverting the reader or rerunning an older SHA.
@@ -129,7 +134,8 @@ def sign(reports: List[dict], ledgers: Dict[str, dict], *, key: bytes, run_id: s
         # including the held, screened and duplicate ones that never cross.
         extra = {}
         if SIGN_DISPOSITIONS:
-            extra["dispositions"] = _dispositions(report["outcomes"])
+            extra["dispositions"] = _dispositions(
+                report["outcomes"], (ledgers.get(family) or {}).get("items"))
             size += len(_canonical(extra))
         records = []
         facts = _bound_collection(collection.get(family), family, report["source_git_commit"])
@@ -187,12 +193,18 @@ def _links(report: dict, items: dict, room: int) -> tuple:
     return links, left
 
 
-def _dispositions(outcomes) -> Dict[str, int]:
-    """{outcome code: count}. An unexpected code is kept, never dropped, so the
+def _dispositions(outcomes, items=None) -> Dict[str, int]:
+    """{outcome code: count}, with a published item the owner withholds counted
+    as OWNER_WITHHELD. An unexpected code is kept, never dropped, so the
     public verifier reports the block as invalid instead of under-counting."""
     counts: Dict[str, int] = {}
-    for item in outcomes:
-        counts[item["outcome"]] = counts.get(item["outcome"], 0) + 1
+    for outcome in outcomes:
+        code = outcome["outcome"]
+        if code == qa.PUBLISHED:
+            identity = outcome["source_identity"]
+            if withheld(identity, (items or {}).get(identity) or {}):
+                code = OWNER_WITHHELD
+        counts[code] = counts.get(code, 0) + 1
     return counts
 
 

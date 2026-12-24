@@ -70,7 +70,9 @@ Three additions of 2026-12-24, for faults that rule could not see:
     see `rows`. Links released yesterday are a delivery.
   * A governed source whose runs failed on UNREAD_RUNS daily runs in a row is
     UNHEALTHY at once. It used to wait for its last healthy run to pass the
-    silence threshold, which hid a week of failures.
+    silence threshold, which hid a week of failures. One that left finished
+    items undelivered on as many runs is UNHEALTHY too, because its links can
+    keep it fresh meanwhile. Items the owner withholds never count.
   * Some admissions replay a preserved capture and succeed however old it is.
     Their run detail names the newest capture day ("as of 2026-12-24"), and
     one older than CAPTURE_LIMIT_DAYS is UNHEALTHY[collection]. BIS has no
@@ -196,7 +198,8 @@ class GovernedRuns:
     #: datetime('now')); used only to place a collection target on its slot.
     latest_started: Optional[str] = None
     #: What the latest daily runs in a row did not read, as (listing address,
-    #: number of days, first day). The address is None when every run failed.
+    #: number of days, first day). The address is None when every run failed,
+    #: and WAITING when each left finished items undelivered.
     unread: Tuple[Tuple[Optional[str], int, str], ...] = ()
     #: The newest capture day any run says it read; None if none says. A later
     #: run that names no day does not make the capture younger.
@@ -392,7 +395,8 @@ def governed_runs(db_path: Path) -> Optional[Dict[str, GovernedRuns]]:
         succeeded = not is_failure and status in st.SUCCESS_STATUSES
         if is_failure or succeeded:     # a skipped run says nothing
             days.setdefault(slug, {}).setdefault(day, []).append(
-                None if is_failure else set(named(detail, LISTINGS)))
+                None if is_failure else set(named(detail, LISTINGS)) | (
+                    {WAITING} if _bridge_counts(detail)[1] else set()))
         out[slug] = GovernedRuns(
             last_healthy=day if succeeded else prior.last_healthy,
             collected=prior.collected or bool(is_failure) or succeeded,
@@ -500,6 +504,9 @@ def _classify_governed(total, last_seen, today, max_silent, expectation, runs):
             if address is None and n >= UNREAD_RUNS:
                 verdicts.append((True, None, "every daily run failed on %d days in a row, "
                                  "since %s" % (n, first)))
+            elif address == WAITING and n >= UNREAD_RUNS:
+                verdicts.append((True, None, "finished items undelivered by %d daily runs "
+                                 "in a row, since %s" % (n, first)))
 
     detail = "; ".join(v[2] for v in verdicts)
     failing = [v for v in verdicts if v[0]]
@@ -567,8 +574,9 @@ COLLECTION, PROCESSING, PUBLICATION = "collection", "processing", "publication"
 #: A scraped source that works except for a listing page it cannot read.
 PARTIAL_LISTING = "partial_listing"
 
-#: Daily runs in a row after which a source that failed on all of them, or a
-#: scraped source that left one page unread on all of them, is UNHEALTHY.
+#: Daily runs in a row after which a source that failed on all of them, a
+#: scraped source that left one page unread on all of them, or a governed one
+#: that left finished items undelivered on all of them, is UNHEALTHY.
 UNREAD_RUNS = 3
 
 #: States that are reported as a notice and never fail the gate.
@@ -683,8 +691,13 @@ _LISTING = re.compile(r"listing: newest ([0-9]{4}-[0-9]{2}-[0-9]{2}), coverage c
                       r"\(run [A-Za-z0-9_.-]{1,80}, target ([0-9]{4}-[0-9]{2}-[0-9]{2})\)\Z")
 _BRIDGE = re.compile(r"(?:[a-z0-9_]{1,80}: )?private bridge: (.+)\Z")
 _COUNT = re.compile(r"([0-9]{1,7}) ([a-z_]{1,40})\Z")
-_NOT_DELIVERED = re.compile(r"([0-9]{1,7}) published not delivered "
-                            r"\(owner-withheld or deferred\)\Z")
+#: Finished items that wait for a later envelope. The longer form, written
+#: until 24 December 2026, also counted items the owner withholds, which have
+#: had their own code (`owner_withheld`) since; it cannot say that any waits.
+_NOT_DELIVERED = re.compile(r"([0-9]{1,7}) published not delivered"
+                            r"( \(owner-withheld or deferred\))?\Z")
+#: The `GovernedRuns.unread` entry for finished items a run did not deliver.
+WAITING = "published not delivered"
 
 
 def _day(value) -> Optional[date]:
@@ -717,21 +730,24 @@ def _fresh_target(target: Optional[date], runs: GovernedRuns,
 
 
 def _bridge_counts(detail: Optional[str]):
-    """({code: count}, published not delivered) from the latest private bridge
-    clause; (None, 0) when there is none or it is not exactly fixed codes."""
+    """({code: count}, waiting, waiting or withheld) from the private bridge
+    clause; (None, 0, 0) when there is none or it is not exactly fixed codes.
+    The last is a stored count from before the two were told apart."""
     found = [m for m in (_BRIDGE.fullmatch(c) for c in _clauses(detail)) if m]
     if len(found) != 1:
-        return None, 0
-    counts, not_delivered = {}, 0
+        return None, 0, 0
+    counts, waiting, unsplit = {}, 0, 0
     for part in (p.strip() for p in found[0].group(1).split(",")):
         nd, n = _NOT_DELIVERED.fullmatch(part), _COUNT.fullmatch(part)
-        if nd:
-            not_delivered += int(nd.group(1))
+        if nd and nd.group(2):
+            unsplit += int(nd.group(1))
+        elif nd:
+            waiting += int(nd.group(1))
         elif n and n.group(2) not in counts:
             counts[n.group(2)] = int(n.group(1))
         else:
-            return None, 0
-    return counts, not_delivered
+            return None, 0, 0
+    return counts, waiting, unsplit
 
 
 @dataclass(frozen=True)
@@ -830,9 +846,12 @@ def assess(slug: str, total: int, last_seen: Optional[str], today: date,
         return Verdict(state, days, detail)
     if runs.captured and _capture_age(runs.captured, today, CAPTURE_LIMIT_DAYS)[0]:
         return Verdict(state, days, detail, COLLECTION)
-    counts, not_delivered = _bridge_counts(runs.latest_detail)
+    counts, waiting, unsplit = _bridge_counts(runs.latest_detail)
+    not_delivered = waiting + unsplit
+    # `owner_withheld` is a decision, not a fault: it is quoted, never a class.
     undelivered = {code: n for code, n in (counts or {}).items()
                    if n and (code.startswith("held_") or code == "screened_out")}
+    stuck = any(what == WAITING and n >= UNREAD_RUNS for what, n, _first in runs.unread)
 
     listing = [m for m in (_LISTING.fullmatch(c) for c in clauses) if m]
     if len(listing) == 1 and not undelivered and not not_delivered:
@@ -845,7 +864,7 @@ def assess(slug: str, total: int, last_seen: Optional[str], today: date,
                            "%s; quiet verified: newest listed %s, coverage complete"
                            % (detail, newest.isoformat()))
 
-    if undelivered:
+    if undelivered and not stuck:
         return Verdict(state, days, "%s; upstream active, undelivered: %s" % (
             detail, ", ".join("%d %s" % (undelivered[c], c) for c in sorted(undelivered))),
             PROCESSING)

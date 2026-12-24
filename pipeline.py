@@ -891,9 +891,9 @@ def _vn_dispositions_detail(family: str, run: str, by_family,
     """The private bridge's signed outcome counts for this family, as a fixed-code
     detail; None when the receipt carries none (an older signer) or nothing
     beyond published records, which by_family already reports. Signed published
-    outcomes beyond the records that crossed in the envelope (``crossed``: an
-    owner-withheld recovery, or a record the size budget deferred) are counted
-    so the health check can tell a publication gap from a quiet source."""
+    outcomes beyond the records that crossed in the envelope (``crossed``) wait
+    for a later one; they are counted so the health check can tell a publication
+    gap from a quiet source. Items the owner withholds have their own code."""
     if not isinstance(by_family, dict) or by_family.get(family) is None:
         return None
     from core.vietnam_daily_handoff import DISPOSITIONS, valid_dispositions
@@ -908,8 +908,7 @@ def _vn_dispositions_detail(family: str, run: str, by_family,
     parts = ["%d %s" % (block[code], code) for code in DISPOSITIONS
              if code != PUBLISHED and block.get(code)]
     if block.get(PUBLISHED, 0) > crossed:
-        parts.append("%d published not delivered (owner-withheld or deferred)"
-                     % (block[PUBLISHED] - crossed))
+        parts.append("%d published not delivered" % (block[PUBLISHED] - crossed))
     return "private bridge: " + ", ".join(parts) if parts else None
 
 
