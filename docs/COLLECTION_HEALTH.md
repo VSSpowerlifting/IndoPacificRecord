@@ -148,10 +148,28 @@ The first matching rule decides the verdict:
    on a stale source:
    - private-bridge `held_*` or `screened_out` counts above zero produce
      `UNHEALTHY[processing]`;
-   - `N published not delivered (owner-withheld or deferred)` produces
-     `UNHEALTHY[publication]`. The pipeline writes this when the bridge
-     published more records than crossed the signed envelope.
+   - `N published not delivered` produces `UNHEALTHY[publication]`. The
+     pipeline writes this when the bridge published more records than crossed
+     the signed envelope. Items the owner withholds are counted apart as
+     `N owner_withheld`; they are shown and never raise an alarm. Rows stored
+     before 24 December 2026 carry the older wording
+     `(owner-withheld or deferred)`, which cannot tell the two apart.
 6. **`HEALTHY`** and every other verdict are unchanged.
+
+### Failures the freshness rule could not see (2026-12-24)
+
+- **Delivery is dated by everything a source releases:** articles, document
+  versions, official links and machine explanations, not articles alone.
+- **Three daily runs in a row that failed** make a governed source `UNHEALTHY`
+  at once. So do three in a row that left finished items undelivered.
+- **A replayed capture has an age.** When a run detail names its capture day
+  (`capture as of D`), a capture older than 3 days is `UNHEALTHY[collection]`.
+  BIS has no governed run, so its stored observations get a line of their own
+  with a limit of 7 days.
+- **Korea originals waiting for release** are counted
+  (`originals_waiting: N, first since the last release D`) and become
+  `UNHEALTHY[publication]` once the first has waited past the threshold, even
+  while the ministry's links arrive daily.
 
 Only `UNHEALTHY` fails the gate. The step summary counts the unhealthy sources
 in each failure class.

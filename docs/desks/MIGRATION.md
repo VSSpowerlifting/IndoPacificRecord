@@ -750,7 +750,8 @@ row, after admission, keeping its counts and `held:` detail.
   for non-published codes without changing status or counts. The 26 November
   scheduled Daily exercised the compatible reader before the signer flip.
   Older verifiers refuse the key, so disable `SIGN_DISPOSITIONS` and restore
-  a compatible handoff before reverting the reader.)
+  a compatible handoff before reverting the reader. 24 December: published
+  items the owner withholds have their own code, `owner_withheld`.)
 - Order: reader (this change; every live envelope is still `/1`, so every
   disposition is unchanged) -> shared and Vietnam producers, only after one
   public Daily has run reader code -> strict flip -> liveness. Cron values are
