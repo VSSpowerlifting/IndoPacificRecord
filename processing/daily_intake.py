@@ -375,9 +375,15 @@ NAME_TOKEN = r"\b[A-Z][A-Za-z'-]+\b"
 NAME_EXEMPT = frozenset({"The", "According", "It", "This"})
 COMPLETION_WORDS = ("completed", "delivered", "signed", "acquired", "agreed", "deployed")
 MODALITY = r"\b(will|plans?|planned|intends?|proposed|not|never|denied)\b"
-PASSAGE_LABEL = r"\bP\d+\b|(?i:[(\[]\s*(?:p|passage)\s*\d+\s*[)\]])"
-FLAG_DOUBT = (r"\bfuture[- ]date[ds]?\b|\bdate[ds]?\b[^.]{0,40}\bin the future\b"
-              r"|\b(?:knowledge|training|my|model(?:'s)?) cut-?off\b|\btraining data\b"
+PASSAGE_LABEL = (r"\bP\d+\b|(?i:[(\[]\s*(?:p|passage)\s*\d+\s*[)\]])"
+                 r"|(?i:\bpassages?\s+(?:p\s*)?\d+\b)")
+# Common wordings of a model's doubt. No word list is complete: a doubt in other
+# words passes, so the prompt still asks for source facts only.
+FLAG_DOUBT = (r"\bfuture[- ]date[ds]?\b|\bdate[ds]? in the future\b"
+              r"|\bdate[ds]?\b[^.]{0,40}\b(?:is|are|lies?|falls?|be) in the future\b"
+              r"|\bafter the current date\b|\bmy knowledge\b"
+              r"|\b(?:knowledge|my|model(?:'s)?)(?: \w+)? cut-?off\b"
+              r"|\b(?:my|model(?:'s)?) training data\b"
               r"|\bunverif\w*|\b(?:independent(?:ly)?|needs?|requires?|requiring|lacks?|pending"
               r"|without|warrants?|further|not|be) verif\w*"
               r"|\banomal\w*|\b(?:in)?authenticity\b|\binauthentic\b"
@@ -387,7 +393,15 @@ FLAG_DOUBT = (r"\bfuture[- ]date[ds]?\b|\bdate[ds]?\b[^.]{0,40}\bin the future\b
               r"|\b(?:cannot|can not|could not) be confirmed\b"
               r"|\bconflicting (?:date|figure|number|total|information|account)\w*"
               r"|\b(?:two )?different dates\b|\bincorrect (?:date|year|figure|number)\w*"
-              r"|\bnot (?:yet )?occurred(?: yet)?\b|\byet to occur\b")
+              r"|\b(?:dates?|years?|figures?|numbers?|totals?|timeline)\b[^.]{0,30}"
+              r"\b(?:wrong|(?:an? |in )error|a mistake|mistaken|suspicious|impossible|not match)\b"
+              r"|\btypo\w*|\bbe (?:fabricated|fictional|fictitious)\b"
+              r"|\bnot (?:yet )?(?:occurred|happened|taken place)(?: yet)?\b|\byet to occur\b")
+# Words that make a doubt about the document or the model, not about an event.
+DOUBTED_DOCUMENT = (r"(?<!to )\bdate[ds]?\b|\b(?:incorrect|stated|wrong) year\b|\bfigures?\b"
+                    r"|\bnumbers?\b(?! of)|\btotals?\b(?! of)|\btimeline\b|\bauthenticity\b"
+                    r"|\bpassages?\b|\b(?:this|the) (?:document|article|text|release)\b(?! of)"
+                    r"|\bmy\b|\bmodel(?:'s)?\b|\bknowledge\b|\btypo\w*")
 
 
 def check_summary_and_facts(reading, min_facts=2):
@@ -500,8 +514,17 @@ def check_flag_is_not_a_doubt(flag_reason, evidence):
 
 
 def check_summary_is_not_a_doubt(sentence, evidence):
-    """The summary is printed, so a doubt written there holds as well."""
-    need(not model_doubts(sentence, evidence), "daily_summary_states_model_doubt")
+    """A printed sentence may not question the document it summarizes.
+
+    Narrower than the flag rule: "casualties remain unconfirmed" can be the
+    source's news in other words, so only a doubt beside a date, a figure, the
+    document or the model holds.
+    """
+    text = sentence.casefold()
+    for doubt in model_doubts(sentence, evidence):
+        at = text.index(doubt)
+        need(re.search(DOUBTED_DOCUMENT, text[max(0, at - 40):at + len(doubt) + 40]) is None,
+             "daily_summary_states_model_doubt")
 
 
 def model_doubts(text, evidence):

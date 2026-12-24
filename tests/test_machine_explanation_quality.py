@@ -107,7 +107,14 @@ class ModelFlagAndPassageLabels(unittest.TestCase):
                        "AFP reports a review that has not yet occurred.",
                        "AFP reports a review that has not occurred yet.",
                        "AFP reports a review that is yet to occur.",
-                       "AFP reports a review beyond my training data."):
+                       "AFP reports a review beyond my training data.",
+                       "AFP reports a review that has not happened yet.",
+                       "AFP reports a review dated after the current date.",
+                       "AFP reports a review beyond my knowledge.",
+                       "AFP gives a date that appears to be a typo.",
+                       "AFP gives a date that is likely an error.",
+                       "AFP gives engineer figures that do not match.",
+                       "AFP describes a review that may be fabricated."):
             with self.subTest(reason=reason):
                 with self.assertRaisesRegex(daily.IntakeHold, "daily_flag_states_model_doubt"):
                     daily.quality_check(*self.flagged(reason))
@@ -147,7 +154,8 @@ class ModelFlagAndPassageLabels(unittest.TestCase):
 
     def test_bracketed_label_in_any_spelling_holds(self):
         # Called directly: in a full reading the number or name check may hold first.
-        for label in ("(p2)", "(P 2)", "(passage 2)", "[Passage 2]"):
+        for label in ("(p2)", "(P 2)", "(passage 2)", "[Passage 2]", "per passage 2",
+                      "as passage P 2 states"):
             with self.subTest(label=label):
                 sentence = f"According to AFP, engineers would repair the road {label}."
                 with self.assertRaisesRegex(daily.IntakeHold, "daily_passage_label_in_summary"):
@@ -157,15 +165,32 @@ class ModelFlagAndPassageLabels(unittest.TestCase):
     def test_doubt_about_the_document_in_a_summary_sentence_holds(self):
         # The summary is printed, so the rule for the flag applies there too.
         for sentence in ("According to AFP, 40 engineers would repair the road, a figure that is unconfirmed.",
-                         "According to AFP, engineers would repair the road on a questionable schedule."):
+                         "According to AFP, engineers would repair the road on a date that is likely an error.",
+                         "According to AFP, engineers would repair the road, beyond my knowledge."):
             with self.subTest(sentence=sentence):
                 with self.assertRaisesRegex(daily.IntakeHold, "daily_summary_states_model_doubt"):
                     daily.quality_check(*candidate(self.BODY, (self.SENTENCES[0], sentence)))
 
+    def test_summary_of_uncertain_news_is_not_a_doubt_about_the_document(self):
+        # The source may say the same thing in other words. Each hold would be
+        # a paid attempt, and the flag rule still covers the flag sentence.
+        for text in ("the casualties remain unconfirmed", "both sides gave conflicting accounts of the clash",
+                     "the trucks require verification before delivery", "an anomaly in the radar feed",
+                     "a discrepancy in the ammunition inventory", "the earlier report was erroneous",
+                     "the turnover has not yet occurred", "inconsistent with the law of the sea",
+                     "a number of discrepancies found this year", "claims that remain unconfirmed to date"):
+            with self.subTest(text=text):
+                daily.check_summary_is_not_a_doubt(f"According to AFP, {text}.", self.BODY)
+                self.assertTrue(daily.model_doubts(text, self.BODY))
+        for text in ("training data from its simulators", "the training cut-off for reservist applicants",
+                     "to announce the date of the exercise in the future"):
+            with self.subTest(text=text):
+                self.assertEqual(daily.model_doubts(text, self.BODY), [])
+
     def test_doubtful_wording_the_source_prints_may_be_summarized(self):
-        body = self.BODY + " The road survey remains unconfirmed."
+        body = self.BODY + " The road survey figure remains unconfirmed."
         self.assertTrue(daily.quality_check(*candidate(body, (
-            self.SENTENCES[0], "According to AFP, the survey of the road remains unconfirmed."))))
+            self.SENTENCES[0], "According to AFP, the figure for the road remains unconfirmed."))))
 
     def test_lawful_wording_about_events_is_not_a_doubt(self):
         for text in ("actions inconsistent with international law", "conduct inconsistent with UNCLOS",
@@ -187,8 +212,8 @@ class ModelFlagAndPassageLabels(unittest.TestCase):
         from processing import indonesia_quality, korea_dapa_quality
         from tests import test_dapa_daily_source as dapa, test_indonesia_shared_daily as kemhan
         for module, source, wording in (
-                (indonesia_quality, kemhan, "Kemhan describes unconfirmed discussions about a planned joint exercise."),
-                (korea_dapa_quality, dapa, "DAPA describes an unconfirmed review step for another program.")):
+                (indonesia_quality, kemhan, "Kemhan describes an unconfirmed date for a planned joint exercise."),
+                (korea_dapa_quality, dapa, "DAPA describes an unconfirmed review date for another program.")):
             with self.subTest(module=module.__name__):
                 reading_ = source.reading()
                 module.quality_check(source.record(), reading_)
@@ -199,6 +224,26 @@ class ModelFlagAndPassageLabels(unittest.TestCase):
                     module.quality_check(source.record(), reading_)
                 fact["evidence_translation"] += " It is unconfirmed."
                 module.quality_check(source.record(), reading_)
+
+    def test_indonesian_and_korean_summaries_hold_a_passage_label(self):
+        # The source prints a 2, so the number check alone lets "passage 2" through.
+        # The Indonesian check already holds "P2" as an unsupported identifier.
+        from processing import indonesia_quality, korea_dapa_quality
+        from tests import test_dapa_daily_source as dapa, test_indonesia_shared_daily as kemhan
+        for module, source in ((indonesia_quality, kemhan), (korea_dapa_quality, dapa)):
+            for label in ("(passage 2)", "(P2)")[:1 if module is indonesia_quality else 2]:
+                with self.subTest(module=module.__name__, label=label):
+                    item, reading_ = source.record(), source.reading()
+                    fact = reading_["facts"][1]
+                    evidence = fact["evidence"][:-1] + " 2."
+                    item["body"] = item["body"].replace(fact["evidence"], evidence)
+                    fact["evidence"], fact["evidence_translation"] = evidence, fact["evidence_translation"] + " Item 2."
+                    module.quality_check(item, reading_)
+                    labelled = fact["sentence"][:-1] + f" {label}."
+                    reading_["summary_english"] = reading_["summary_english"].replace(fact["sentence"], labelled)
+                    fact["sentence"] = labelled
+                    with self.assertRaisesRegex(daily.IntakeHold, "daily_passage_label_in_summary"):
+                        module.quality_check(item, reading_)
 
     def test_same_characters_printed_by_the_source_are_not_a_label(self):
         body = self.BODY + " The work costs P2 million and uses a C208 aircraft."

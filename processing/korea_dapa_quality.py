@@ -44,7 +44,8 @@ def check_status(evidence, english):
 
 
 def quality_check(record, reading):
-    from processing.daily_intake import check_summary_is_not_a_doubt, need, digest
+    from processing.daily_intake import (
+        check_no_passage_label, check_summary_is_not_a_doubt, need, digest)
     need(type(reading) is dict and reading.get("passed_relevance") is True
          and reading.get("requires_translation") is False,
          "daily_analysis_incomplete")
@@ -84,6 +85,7 @@ def quality_check(record, reading):
              "daily_original_excerpt_prohibited")
         need(re.search(STRATEGIC, sentence, re.I) is None,
              "daily_strategic_inference_unsupported")
+        check_no_passage_label(sentence, translation)
         check_summary_is_not_a_doubt(sentence, translation)
     cats = reading.get("categories")
     need(type(cats) is list and cats and len(set(cats)) == len(cats)
