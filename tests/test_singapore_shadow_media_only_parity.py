@@ -1,9 +1,9 @@
 """Offline Singapore shadow parity for publisher-authenticated text-unavailable pages.
 
-The September 29 captured MINDEF release fixture is a trimmed portion of a
-real response, not a fabricated transcription. Other filler pages are marked
-synthetic in tests.test_singapore_image_only_release. No publisher network,
-OCR, model, main database, email or release operation occurs here.
+The release fixtures keep the markup of responses captured on September 29 with
+synthetic text of the same length. Other filler pages are marked synthetic in
+tests.test_singapore_image_only_release. No publisher network, OCR, model, main
+database, email or release operation occurs here.
 """
 from __future__ import annotations
 
@@ -19,14 +19,14 @@ from core.collection import status as st
 from scraper.sources import sg_mindef as sg
 from scripts import shadow_collect as shadow
 from tests.test_singapore_image_only_release import (
-    INFOGRAPHIC, SHADOW_SHA, FakeSession, adapter as recovery_adapter, captured,
+    INFOGRAPHIC, TEXT_SHA, FakeSession, adapter as recovery_adapter, captured,
     release_page, para, url,
 )
 
 EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
 
 
-class TestSingaporeRealCapturedMediaOnlyShadow(unittest.TestCase):
+class TestSingaporeCapturedLayoutMediaOnlyShadow(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="ipr-sg-shadow-media-")
         self.addCleanup(self.temporary.cleanup)
@@ -69,7 +69,7 @@ class TestSingaporeRealCapturedMediaOnlyShadow(unittest.TestCase):
 
         record = self.read_info()
         self.assertIsNotNone(record)
-        self.assertEqual(record[0], "Infographic: Ex Trident Resolve 2026")
+        self.assertEqual(record[0], "Infographic: Ex Synthetic Drill 2026")
         self.assertEqual(record[1], "")
         self.assertEqual(record[2], "2026-09-22")
         self.assertEqual(record[3], EMPTY_SHA256)
@@ -79,17 +79,16 @@ class TestSingaporeRealCapturedMediaOnlyShadow(unittest.TestCase):
         self.assertEqual(len(receipts), 1)
         stored = json.loads(receipts[0].read_text(encoding="utf-8"))
         self.assertEqual(stored["media_only_urls"], [url(INFOGRAPHIC)])
-        self.assertNotIn("Infographic: Ex Trident 2026" + " IMAGE", json.dumps(stored))
+        self.assertNotIn("Synthetic alt text", json.dumps(stored))
         self.assertNotIn("image_alt_text", stored)
         self.assertNotIn("image_bytes", stored)
 
-    def test_original_prose_from_real_captures_keeps_its_existing_shadow_hash(self):
-        # Three preserved actual MINDEF HTML pages predate the correction.
-        # They must extract exactly as before, rather than adopting any
-        # media-only shortcut, normalization or fabricated prose.
+    def test_prose_in_captured_markup_keeps_its_pinned_hash(self):
+        # Three pages in MINDEF's own markup must extract to exactly the text
+        # they carry, with no media-only shortcut or normalization.
         self.run_shadow()
         with sqlite3.connect(str(self.state / "shadow.db")) as conn:
-            for slug, expected_prefix in SHADOW_SHA.items():
+            for slug, expected_prefix in TEXT_SHA.items():
                 with self.subTest(slug=slug):
                     text, content_hash = conn.execute(
                         "SELECT text_original, content_sha256 FROM shadow_records"
