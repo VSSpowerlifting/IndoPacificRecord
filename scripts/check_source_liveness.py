@@ -64,7 +64,7 @@ in the detail even when the state is HEALTHY. A run whose Daily has no
 parseable date is ignored. A database without the run tables is judged
 exactly as before.
 
-Three additions of 2026-12-24, for faults that rule could not see:
+Four additions of 2026-12-24, for faults that rule could not see:
 
   * Delivery is dated by everything a source releases, not by articles alone:
     see `rows`. Links released yesterday are a delivery.
@@ -77,6 +77,10 @@ Three additions of 2026-12-24, for faults that rule could not see:
     Their run detail names the newest capture day ("as of 2026-12-24"), and
     one older than CAPTURE_LIMIT_DAYS is UNHEALTHY[collection]. BIS has no
     governed run; its stored observations are judged the same way.
+  * A run detail that names verified originals still waiting for their upstream
+    release ("originals_waiting: 5, first since the last release 2026-12-11")
+    is UNHEALTHY[publication] once that first one has waited past the silence
+    threshold, whatever else the source delivers meanwhile.
 
 A scraped source is judged by its newest article, and since 2026-12-19 also by
 its runs: one that failed on UNREAD_RUNS daily runs in a row, or that left the
@@ -204,6 +208,10 @@ class GovernedRuns:
     #: The newest capture day any run says it read; None if none says. A later
     #: run that names no day does not make the capture younger.
     captured: Optional[str] = None
+    #: (originals waiting upstream, day the first since the last release was
+    #: verified or None) from the latest healthy run; None if it names none. A
+    #: failed run after it releases nothing.
+    originals: Optional[Tuple[int, Optional[str]]] = None
 
 
 #: Run tables present, nothing recorded for this slug.
@@ -406,6 +414,7 @@ def governed_runs(db_path: Path) -> Optional[Dict[str, GovernedRuns]]:
             latest_detail=detail,
             latest_started=started,
             captured=max(filter(None, (prior.captured, _captured(detail))), default=None),
+            originals=_originals_waiting(detail) if succeeded else prior.originals,
         )
     return {slug: replace(runs, unread=_unread(days.get(slug, {})))
             for slug, runs in out.items()}
@@ -442,6 +451,17 @@ def _unread(days: Dict[str, list]) -> Tuple[Tuple[Optional[str], int, str], ...]
 #: capture names the newest one it read (pipeline.py: `_with_not_retrieved`,
 #: `_us_metadata_admission`).
 _AS_OF = re.compile(r"\bas of ([0-9]{4}-[0-9]{2}-[0-9]{2})(?:, stale)?\Z")
+
+
+#: pipeline.py: `_korea_originals_waiting`.
+_ORIGINALS = re.compile(r"originals_waiting: ([0-9]{1,7})"
+                        r"(?:, first since the last release ([0-9]{4}-[0-9]{2}-[0-9]{2}))?\Z")
+
+
+def _originals_waiting(detail: Optional[str]) -> Optional[Tuple[int, Optional[str]]]:
+    for m in filter(None, map(_ORIGINALS.fullmatch, _clauses(detail))):
+        return int(m.group(1)), m.group(2) if _day(m.group(2)) else None
+    return None
 
 
 def _captured(detail: Optional[str]) -> Optional[str]:
@@ -500,6 +520,13 @@ def _classify_governed(total, last_seen, today, max_silent, expectation, runs):
                              % _latest(runs)))
         if runs.captured:
             verdicts.append(_capture_age(runs.captured, today, CAPTURE_LIMIT_DAYS))
+        if runs.originals and runs.originals[1]:
+            n, first = runs.originals
+            days = (today - _day(first)).days
+            verdicts.append((days > threshold, days,
+                             "%d verified originals wait for release, the first since the "
+                             "last release from %s (%dd ago, threshold %dd)"
+                             % (n, first, days, threshold)))
         for address, n, first in runs.unread:
             if address is None and n >= UNREAD_RUNS:
                 verdicts.append((True, None, "every daily run failed on %d days in a row, "
@@ -852,6 +879,8 @@ def assess(slug: str, total: int, last_seen: Optional[str], today: date,
     undelivered = {code: n for code, n in (counts or {}).items()
                    if n and (code.startswith("held_") or code == "screened_out")}
     stuck = any(what == WAITING and n >= UNREAD_RUNS for what, n, _first in runs.unread)
+    if runs.originals and runs.originals[1]:
+        return Verdict(state, days, detail, PUBLICATION)
 
     listing = [m for m in (_LISTING.fullmatch(c) for c in clauses) if m]
     if len(listing) == 1 and not undelivered and not not_delivered:

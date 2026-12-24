@@ -1299,6 +1299,37 @@ class FailureClassesAndAcceptedGaps(unittest.TestCase):
         self.assertEqual("UNHEALTHY[publication]",
                          self.bridged(*["2 held_review, 1 published not delivered"] * 3).label)
 
+    def korea(self, *details, last_seen="2026-11-30", total=3):
+        """Fresh link metadata; the last run, on 30 November, replays duplicates."""
+        first = date(2026, 12, 1).toordinal() - len(details)
+        runs = self.history(*(
+            ("gov_mil", "%s 15:00:00" % date.fromordinal(first + n),
+             st.ADAPTER_ERROR if detail == "bridge: failed" else st.OK_ALL_DUPLICATES,
+             int(detail == "bridge: failed"), detail) for n, detail in enumerate(details)))
+        return self.assess(runs, expectation=self.VN, acceptance=None, total=total,
+                           last_seen=last_seen)
+
+    def test_verified_originals_that_no_release_picks_up_alarm_with_their_number(self):
+        waits = "originals_waiting: 5, first since the last release 2026-11-20"
+        v = self.korea(waits)
+        self.assertEqual("UNHEALTHY[publication]", v.label)
+        self.assertIn("5 verified originals wait for release, the first since the last "
+                      "release from 2026-11-20 (11d ago, threshold 7d)", v.detail)
+        # A failed run after it releases nothing, so the alarm stays.
+        self.assertEqual("UNHEALTHY", self.korea(waits, "bridge: failed").state)
+
+    def test_originals_within_the_limit_or_held_upstream_are_shown_not_alarmed(self):
+        v = self.korea("originals_waiting: 2, first since the last release 2026-11-24")
+        self.assertEqual("HEALTHY", v.label)
+        self.assertIn("2 verified originals wait for release", v.detail)
+        # Verified before a later release: held there, shown, no alarm by itself.
+        v = self.korea("originals_waiting: 1")
+        self.assertEqual("HEALTHY", v.label)
+        self.assertIn("originals_waiting: 1", v.detail)
+        # A run that names none clears the earlier count.
+        self.assertEqual("HEALTHY", self.korea(
+            "originals_waiting: 5, first since the last release 2026-11-20", None).label)
+
     def test_a_wait_of_one_or_two_runs_or_a_delivery_between_is_ordinary(self):
         waits = "1 published not delivered"
         for parts in ((waits,), (waits, waits), (waits, waits, "11 duplicate"),

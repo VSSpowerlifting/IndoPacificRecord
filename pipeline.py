@@ -471,7 +471,35 @@ def _admit_korea_mnd(run_id: Optional[int]) -> dict:
         # The bridge issues BEGIN IMMEDIATE itself; the connection's implicit
         # transaction handling must not open one first.
         conn.isolation_level = None
-        return korea_corpus_bridge.apply(conn, run_id=run_id)
+        receipt = korea_corpus_bridge.apply(conn, run_id=run_id)
+        receipt["originals_waiting"] = _korea_originals_waiting(conn)
+        return receipt
+
+
+def _korea_originals_waiting(conn) -> Optional[str]:
+    """How many verified MND originals the upstream release has not published,
+    from what this repository already holds; None when there are none.
+
+    The metadata records name every release whose original was verified, and
+    the release index names the published ones. An original verified before the
+    last release is held there or queued behind its per-run limit, so only the
+    later ones are dated: they show how long no release has come. Reporting only.
+    """
+    from core import korea_corpus_bridge, korea_published_originals
+    index = korea_published_originals.read_release_index()
+    settled = {rec["source_identity"] for rec in index}
+    settled.update(korea_corpus_bridge.excluded_identities())
+    waiting = [admitted for identity, admitted in conn.execute(
+        "SELECT source_identity, admitted_at_utc FROM korea_official_source_records "
+        "WHERE official_issuer='kr_mnd' AND public_scope='official_link_only' "
+        "AND original_text_sha256 IS NOT NULL")
+        if identity not in settled]
+    if not waiting:
+        return None
+    released = max((rec["released_at_utc"] for rec in index), default="")
+    later = [admitted for admitted in waiting if admitted > released]
+    return "originals_waiting: %d" % len(waiting) + (
+        ", first since the last release %s" % min(later)[:10] if later else "")
 
 
 def _korea_admission(bridge=None) -> GovernedAdmission:
@@ -496,8 +524,10 @@ def _korea_admission(bridge=None) -> GovernedAdmission:
                            item["reason"])
         # Held and withdrawn Korea items are logged individually above and are
         # not a filter on this run's new material, so the status keeps its
-        # established meaning: OK / all duplicates / nothing new.
-        return _receipt_outcome(admitted, unchanged)
+        # established meaning: OK / all duplicates / nothing new. Originals still
+        # waiting upstream are named beside it.
+        return _receipt_outcome(admitted, unchanged)._replace(
+            error_detail=receipt.get("originals_waiting"))
 
     return GovernedAdmission("korea_corpus_bridge", inactive_reason, admit,
                              holds=(BridgeHold, PublishedKoreaHold))
