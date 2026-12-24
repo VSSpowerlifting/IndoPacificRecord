@@ -4,15 +4,23 @@ Every case runs real git against a local bare remote. The site is a stand-in
 renderer (one page per row of a stand-in database plus an index), so a page and
 the index that lists it can be compared without building the real site.
 """
+import contextlib
+import io
 import json
+import os
 import re
 import subprocess
+import sys
 import tempfile
+import textwrap
+import types
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 from urllib.error import HTTPError
 
+import core.workflow_day  # noqa: F401  (loaded before MissedDaily freezes the clock)
 from scripts import publish_site as ps
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -365,6 +373,93 @@ if "b" in dict(rows):
         self.assertEqual(self.publish()["state"], "live")
 
 
+class MissedDaily(unittest.TestCase):
+    """The publisher's last step, run as written with a frozen clock and a
+    stand-in answer from the Actions API."""
+
+    def setUp(self):
+        step = (WORKFLOWS / "publish_site.yml").read_text("utf-8").split(
+            "- name: Check that a Daily ran\n")[1]
+        self.body = textwrap.dedent(step.split("python - <<'PY'\n")[1].split("\n          PY")[0])
+        crons = re.findall(r"^    - cron: '(\d+) (\d+) \* \* \*'$",
+                           (WORKFLOWS / "daily_update.yml").read_text("utf-8"), re.M)
+        self.assertEqual(len(crons), 5)
+        minute, hour = max(crons, key=lambda cron: (int(cron[1]), int(cron[0])))
+        self.last_slot = datetime(2026, 12, 21, int(hour), int(minute), tzinfo=timezone.utc)
+
+    def missed(self, now, *runs, marker="2026-12-19"):
+        """The New York date reported at `now`, or None. A run is its start, or
+        (start, conclusion); one that is waiting or running has no conclusion."""
+        runs = [run if isinstance(run, tuple) else (run, "success") for run in runs]
+        listed = json.dumps({"workflow_runs": [
+            {"run_started_at": start, "conclusion": end} for start, end in runs
+            if datetime.fromisoformat(start.replace("Z", "+00:00")) <= now]})
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return now.astimezone(tz)
+
+        said = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), \
+                mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "owner/site"}), \
+                mock.patch.dict(sys.modules, {"datetime": types.SimpleNamespace(
+                    datetime=Clock, timedelta=timedelta, timezone=timezone)}), \
+                mock.patch("subprocess.run", return_value=mock.Mock(stdout=listed)) as gh, \
+                contextlib.redirect_stdout(said):
+            Path(".github/state").mkdir(parents=True)
+            Path(".github/state/last_daily_run_date.txt").write_text(marker + "\n")
+            try:
+                exec(compile(self.body, "publish_site.yml::daily", "exec"), {"__name__": "step"})
+                code = 0
+            except SystemExit as stop:
+                code = stop.code
+        self.assertIn("daily_update.yml/runs?event=schedule", gh.call_args.args[0][2])
+        self.assertTrue(gh.call_args.kwargs["check"])   # no answer is not a verdict
+        errors = re.findall(r"^::error title=No Daily has run on (\S+)", said.getvalue(), re.M)
+        self.assertEqual((code, len(errors)), (1, 1) if errors else (0, 0), said.getvalue())
+        return errors[0] if errors else None
+
+    def at(self, hours):
+        return self.last_slot + timedelta(hours=hours)
+
+    def test_a_date_without_a_run_is_reported_until_a_daily_runs(self):
+        runs = ["2026-12-20T17:25:00Z", "2026-12-20T18:40:00Z", "2026-12-22T19:28:00Z"]
+        for hours, expected in ((-1, None), (9.9, None), (10.1, "2026-12-21"), (12, "2026-12-21"),
+                                (24, "2026-12-21"), (29, "2026-12-21"), (30, None), (40, None)):
+            with self.subTest(hours):
+                self.assertEqual(self.missed(self.at(hours), *runs), expected)
+
+    def test_a_date_with_a_run_is_never_reported(self):
+        for name, run in (("late", "2026-12-21T21:10:39Z"),
+                          ("failed", ("2026-12-21T21:10:39Z", "failure")),
+                          ("still running", ("2026-12-21T22:08:00Z", None)),
+                          ("a slot of the day before", "2026-12-21T05:10:00Z")):
+            for hours in (6.9, 10.1, 20, 33.9):
+                with self.subTest(name, hours=hours):
+                    self.assertIsNone(self.missed(self.at(hours), "2026-12-20T18:40:00Z", run))
+
+    def test_a_run_before_midnight_in_new_york_is_not_the_next_date(self):
+        self.assertEqual(self.missed(self.at(10.1), "2026-12-21T04:50:00Z"), "2026-12-21")
+
+    def test_runs_that_were_all_cancelled_are_no_run(self):
+        replaced = [("2026-12-21T%d:00:00Z" % hour, "cancelled") for hour in (18, 19, 20)]
+        self.assertEqual(self.missed(self.at(10.1), *replaced), "2026-12-21")
+        self.assertIsNone(self.missed(self.at(10.1), *replaced, "2026-12-21T21:00:00Z"))
+
+    def test_a_complete_run_started_by_hand_counts(self):
+        run = "2026-12-20T18:40:00Z"
+        self.assertEqual(self.missed(self.at(11), run, marker="2026-12-20"), "2026-12-21")
+        self.assertIsNone(self.missed(self.at(11), run, marker="2026-12-21"))
+
+    def test_it_cannot_stop_or_be_hidden_by_a_publication(self):
+        steps = (WORKFLOWS / "publish_site.yml").read_text("utf-8").split("steps:\n")[1]
+        publish, check = (steps.index(name) for name in
+                          ("scripts/publish_site.py", "- name: Check that a Daily ran"))
+        self.assertLess(publish, check)
+        self.assertEqual(re.findall(r"^        if: (.*)$", steps, re.M), ["${{ !cancelled() }}"])
+
+
 class OnePublisher(unittest.TestCase):
     """No second path to the public site, and no writer the publisher misses."""
 
@@ -397,7 +492,7 @@ class OnePublisher(unittest.TestCase):
         self.assertIn("schedule:", publisher)
         self.assertIn("group: publish-site", publisher)
         self.assertNotIn("group: daily-update", publisher)
-        self.assertNotIn("conclusion", publisher.split("jobs:")[1])
+        self.assertNotIn("conclusion", publisher.split("jobs:")[1].split("steps:")[0])
 
     def test_the_push_is_never_forced(self):
         source = (ROOT / "scripts/publish_site.py").read_text(encoding="utf-8")

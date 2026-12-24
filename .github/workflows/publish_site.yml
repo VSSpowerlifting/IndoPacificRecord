@@ -33,6 +33,7 @@ concurrency:
 
 permissions:
   contents: write
+  actions: read # When Daily last ran.
 
 jobs:
   publish:
@@ -54,3 +55,46 @@ jobs:
           set -euo pipefail
           python scripts/publish_site.py --worktree "$RUNNER_TEMP/site" \
             --fail-on-held-desk --receipt "$RUNNER_TEMP/publish.json"
+
+      # GitHub can drop all five Daily slots of a day, and then no Daily run is
+      # there to say so. This comes after the publication and changes nothing in
+      # it. It repeats until a Daily runs, so publishing again does not hide it.
+      # If GitHub starts no scheduled run of any workflow, this says nothing too.
+      - name: Check that a Daily ran
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import json, os, subprocess, sys
+          from datetime import datetime, timedelta, timezone
+          from pathlib import Path
+          from core.workflow_day import workflow_day
+
+          # The last slot is 14:23 UTC. GitHub started it 4 to 8 hours late from 16
+          # to 24 December 2026 (15 to 21 in the week before), so a date is due 10
+          # hours after it. A slot that starts even later clears this; one that
+          # starts after midnight in New York counts for the next date, as it does
+          # for Daily's own guard.
+          due = datetime.now(timezone.utc) - timedelta(hours=14 + 10, minutes=23)
+          listed = subprocess.run(
+              ["gh", "api", "repos/%s/actions/workflows/daily_update.yml/runs"
+               "?event=schedule&per_page=20" % os.environ["GITHUB_REPOSITORY"]],
+              check=True, stdout=subprocess.PIPE, text=True).stdout
+          # A cancelled run is one that GitHub replaced before it started, or one
+          # that somebody or a time limit stopped.
+          ran = [workflow_day(datetime.fromisoformat(run["run_started_at"].replace("Z", "+00:00")))
+                 .isoformat() for run in json.loads(listed)["workflow_runs"]
+                 if run["conclusion"] != "cancelled"]
+          # A complete run started by hand counts as well; it writes this date.
+          ran.append(Path(".github/state/last_daily_run_date.txt").read_text().strip())
+          print("Newest Daily: %s. Last date due: %s." % (max(ran), due.date()))
+          if max(ran) < due.date().isoformat():
+              print("::error title=No Daily has run on %s (New York date)::GitHub started no "
+                    "scheduled Daily PLA Watch Update that day, or each one was cancelled. "
+                    "The newest is from %s. Published pages stay up, but the sources that "
+                    "Daily collects are not up to date. Start it by hand from the Actions "
+                    "page, and check there that its schedule is not disabled."
+                    % (due.date(), max(ran)))
+              sys.exit(1)
+          PY

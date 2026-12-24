@@ -187,7 +187,11 @@ screenshots at 1280 and 375 widths.
   stops after two hours and the job after four.
 - `publish_site.yml` — the same script, started when any workflow that changes
   published rows completes, every three hours, and by hand. Dispatch it to
-  publish a merged change at once.
+  publish a merged change at once. Its last step turns the run red when no
+  Daily has run on a New York date by ten hours after the last slot, and keeps
+  doing so until one runs; the site is published first either way. If GitHub
+  starts no scheduled workflow at all, this check does not run either, and
+  nothing on the Actions page says so.
 - `pr_offline_checks.yml` — offline checks on pull requests.
 - `singapore_shadow.yml`, `japan_shadow.yml` — daily shadow collection into
   isolated orphan state branches. They publish nothing, deploy nothing, and
