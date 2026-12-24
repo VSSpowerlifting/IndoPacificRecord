@@ -363,7 +363,7 @@ fit waits without a counted attempt. Every committed source value stays 1 until
 a source-specific founder decision raises it. The released-Record policy binding
 hashes that count at its original value, so a capacity decision does not
 withdraw released Records while any other policy drift still does. English
-evidence passages are whole neighbouring sentences (`ph-analysis-v14`,
+evidence passages are whole neighbouring sentences (from `ph-analysis-v14`,
 `sg-analysis-v3`); factual QA is unchanged and no model call was made.
 
 **Runtime migration 2 (official-link read-path candidate):** the actual

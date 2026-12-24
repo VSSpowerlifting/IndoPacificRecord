@@ -108,7 +108,8 @@ def relevance_messages(title, body):
         json.dumps({"title": title, "body": body}, ensure_ascii=False))}]
 
 
-def analysis_messages(title, body):
+def analysis_messages(title, body, published=None):
+    """The two-fact reading call; ``published`` is the publisher's own date."""
     passages = evidence_passages(body)
     return [{"role": "user", "content": (
         "The numbered passages below reproduce the original official text. "
@@ -140,7 +141,16 @@ def analysis_messages(title, body):
         "publisher sentences. Keep numerical quantities and date ranges "
         "exactly as written. Avoid unsupported negative claims. "
         "Flag only substantive developments. If flagged, briefly restate one "
-        "supported summary fact with explicit attribution and its passage ID. "
+        "supported summary fact with explicit attribution. A passage ID belongs "
+        "only in evidence_id and flag_evidence_id, never in summary, sentence or "
+        "flag_reason. "
+        "publication_date is the date the publisher gives this release. A date "
+        "later than your training data is expected and is no reason to flag or "
+        "doubt the text. Use publication_date only to "
+        "place events in time; do not state it unless the cited passage does. "
+        "If the passages contradict each other on a fact you need, set flag true, "
+        "say so in flag_reason and set flag_evidence_id null; the explanation "
+        "is then held, not published. "
         "Keep summary plus flag_reason at most 90 words, including attribution. "
         "Use fewer words when the evidence is thin; do not pad to a target. "
         "Return only JSON: summary (string), flag (boolean), flag_reason "
@@ -152,6 +162,6 @@ def analysis_messages(title, body):
         "Cite only an ID from the supplied passages; no arbitrary citation or "
         "invented evidence is permitted. Use south_china_sea only if the original "
         "explicitly names the South China Sea or West Philippine Sea.\n" +
-        json.dumps({"title": title, "passages": [
+        json.dumps({"title": title, "publication_date": published, "passages": [
             {"id": ident, "text": text} for ident, text in passages
         ]}, ensure_ascii=False))}]

@@ -14,6 +14,8 @@ import sqlite3
 import subprocess
 import tempfile
 import traceback
+from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Optional
 
@@ -348,6 +350,15 @@ def emitted_prompt_version(family):
     return profile.prompt_version + "+" + profile.analysis_prompt_version
 
 
+def profile_for_record(record):
+    """The family's profile; a Philippine prompt also gets the publication date."""
+    profile = profile_for_source(record["source_family"])
+    if profile.desk_id != "philippines":
+        return profile
+    return replace(profile, build_analysis_messages=partial(
+        profile.build_analysis_messages, published=record["publisher_posted_date"]))
+
+
 def quality_check(record, reading):
     """Run the source definition's quality check; unknown sources hold."""
     source = source_for(record["source_family"])
@@ -366,7 +377,10 @@ COMPLETION_WORDS = ("completed", "delivered", "signed", "acquired", "agreed", "d
 MODALITY = r"\b(will|plans?|planned|intends?|proposed|not|never|denied)\b"
 PASSAGE_LABEL = r"\bP\d+\b"
 FLAG_DOUBT = (r"\bfuture[- ]date[ds]?\b|\bdate[ds]?\b[^.]{0,40}\bin the future\b|\bcut-?off\b"
-              r"|\bverif\w*|\banomal\w*|\bauthentic\w*")
+              r"|\bverif\w*|\banomal\w*|\bauthentic\w*|\binconsisten\w*|\bcontradict\w*"
+              r"|\bdiscrepan\w*|\berroneous\w*|\bquestionable\b|\bcannot be confirmed\b"
+              r"|\bconflicting (?:date|figure|number|total|information)\w*"
+              r"|\bnot yet occurred\b|\btraining data\b")
 
 
 def check_summary_and_facts(reading, min_facts=2):
@@ -750,7 +764,7 @@ def process(records, state, *, family, policy, analyzer_factory=None, reading_ob
         used += 1
         returned = False
         try:
-            reading = analyzer.analyze_record(r["title"], r["body"], profile_for_source(family))
+            reading = analyzer.analyze_record(r["title"], r["body"], profile_for_record(r))
             returned = True
             if reading_observer is not None:
                 reading_observer(r["source_identity"], reading)

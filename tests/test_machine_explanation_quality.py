@@ -87,7 +87,14 @@ class ModelFlagAndPassageLabels(unittest.TestCase):
                        "AFP reports a review after the knowledge cutoff.",
                        "AFP reports a review that needs independent verification.",
                        "AFP reports a review with a date anomaly.",
-                       "AFP published a release of uncertain authenticity."):
+                       "AFP published a release of uncertain authenticity.",
+                       "AFP gives conflicting dates for the inspection.",
+                       "AFP states inconsistent engineer totals.",
+                       "AFP gives a date that appears erroneous.",
+                       "AFP gives a questionable date.",
+                       "AFP reports a review that cannot be confirmed.",
+                       "AFP reports a review that has not yet occurred.",
+                       "AFP reports a review beyond my training data."):
             with self.subTest(reason=reason):
                 with self.assertRaisesRegex(daily.IntakeHold, "daily_flag_states_model_doubt"):
                     daily.quality_check(*self.flagged(reason))

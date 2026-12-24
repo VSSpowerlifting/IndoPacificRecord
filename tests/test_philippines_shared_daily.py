@@ -189,7 +189,7 @@ class SharedDaily(unittest.TestCase):
         from analysis.philippines_prompts import analysis_messages
         from processing.screening import PHILIPPINES_PROFILE
         prompt = analysis_messages(record()["title"], record()["body"])[0]["content"]
-        self.assertEqual(PHILIPPINES_PROFILE.analysis_prompt_version, "ph-analysis-v14")
+        self.assertEqual(PHILIPPINES_PROFILE.analysis_prompt_version, "ph-analysis-v15")
         self.assertIn("no fixed per-sentence length", prompt)
         self.assertIn("at most 90 words", prompt)
         self.assertIn("NSC hosting does not establish authorship", prompt)
@@ -198,12 +198,52 @@ class SharedDaily(unittest.TestCase):
         self.assertIn("sequences of 12 source words", prompt)
         self.assertIn("rephrase facts", prompt)
 
+    def test_reading_call_gets_the_publication_date_and_keeps_ids_out_of_prose(self):
+        for family in ("ph_afp_articles", "ph_nsc_official_statements"):
+            item = dict(record(), source_family=family)
+            content = d.profile_for_record(item).build_analysis_messages(
+                item["title"], item["body"])[0]["content"]
+            prompt, payload = content.rsplit("\n", 1)
+            self.assertEqual(json.loads(payload)["publication_date"],
+                             item["publisher_posted_date"])
+            self.assertNotIn("attribution and its passage ID", prompt)
+            self.assertIn("never in summary, sentence or flag_reason", prompt)
+            self.assertIn("no reason to flag or doubt the text", prompt)
+            self.assertIn("set flag_evidence_id null", prompt)
+        # The queue sends that profile; other desks keep the registered object.
+        a = fake_analyzer()
+        d.process([record()], {}, family="ph_afp_articles", policy=policy(),
+                  analyzer_factory=lambda: a)
+        sent = a.analyze_record.call_args.args[2]
+        self.assertIn('"publication_date": "%s"' % record()["publisher_posted_date"],
+                      sent.build_analysis_messages("Synthetic", record()["body"])[0]["content"])
+        for family in d.SOURCES:
+            if not family.startswith("ph_"):
+                self.assertIs(d.profile_for_record({"source_family": family}),
+                              profile_for_source(family))
+
+    def test_new_prompt_version_reopens_no_exhausted_record(self):
+        old = dict(reading(), summary_english="AFP said so.",
+                   prompt_version="ph-relevance-v1+ph-analysis-v14")
+        state = {}
+        for _ in range(12):
+            state, _usage = d.process([record()], state, family="ph_afp_articles",
+                                      policy=policy(), analyzer_factory=lambda: fake_analyzer(old))
+        before = dict(state["ph_afp_articles:afp:1"])
+        self.assertNotEqual(before["status"], "retriable")
+        a = fake_analyzer()
+        state, _usage = d.process([record()], state, family="ph_afp_articles",
+                                  policy=policy(), analyzer_factory=lambda: a)
+        a.analyze_record.assert_not_called()
+        self.assertEqual(state["ph_afp_articles:afp:1"], before)
+
     def test_version_thirteen_preserves_legacy_public_outputs(self):
         for version in ("ph-relevance-v1+ph-analysis-v10",
                         "ph-relevance-v1+ph-analysis-v11",
                         "ph-relevance-v1+ph-analysis-v12",
                         "ph-relevance-v1+ph-analysis-v13",
-                        "ph-relevance-v1+ph-analysis-v14"):
+                        "ph-relevance-v1+ph-analysis-v14",
+                        "ph-relevance-v1+ph-analysis-v15"):
             good = reading()
             good["prompt_version"] = version
             state, _ = d.process([record()], {}, family="ph_afp_articles",
@@ -227,13 +267,14 @@ class SharedDaily(unittest.TestCase):
                             "ph-relevance-v1+ph-analysis-v11",
                             "ph-relevance-v1+ph-analysis-v12",
                             "ph-relevance-v1+ph-analysis-v13",
-                            "ph-relevance-v1+ph-analysis-v14"):
+                            "ph-relevance-v1+ph-analysis-v14",
+                            "ph-relevance-v1+ph-analysis-v15"):
                 with self.subTest(family=family, version=version):
                     d.validate_output(dict(approved, prompt_version=version), family, p)
             with self.subTest(family=family, version="unapproved"):
                 with self.assertRaisesRegex(d.IntakeHold, "daily_output_incomplete"):
                     d.validate_output(dict(approved,
-                        prompt_version="ph-relevance-v1+ph-analysis-v15"), family, p)
+                        prompt_version="ph-relevance-v1+ph-analysis-v16"), family, p)
 
     def test_unsupported_profile_never_dispatches(self):
         from analysis.analyzer import Analyzer, AnalysisError
