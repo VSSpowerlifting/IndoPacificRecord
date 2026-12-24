@@ -337,6 +337,30 @@ class PublicationChecks(unittest.TestCase):
             self.assertIn('absent from the cited source trail', ' '.join(errors))
 
 
+# The real approve command in its own process, with only the content rules stubbed.
+SECOND_APPROVAL = '''
+import json, sys
+from pathlib import Path
+from unittest import mock
+sys.path.insert(0, sys.argv[1])
+from scripts import author_brief
+briefs, slug = Path(sys.argv[2]), sys.argv[3]
+
+def approved(sidecar, *, collection, **_):
+    return {'editorial_status': 'approved', 'issue_number': 41, 'approval': {}}
+
+with mock.patch.object(author_brief, 'BRIEFS_DIR', briefs), \\
+        mock.patch.object(author_brief, 'existing_issues', return_value=[]), \\
+        mock.patch.object(author_brief, 'readiness_problems', return_value=[]), \\
+        mock.patch.object(author_brief, 'presentation_problems', return_value=[]), \\
+        mock.patch.object(author_brief, 'approve', approved):
+    print('ready', flush=True)
+    sys.exit(author_brief.main(['approve', str(briefs / (slug + '.json')), '--approved-by',
+                                'Fixture owner', '--approved-on', '2026-12-24',
+                                '--approval-reference', 'test']))
+'''
+
+
 class NumbersAcrossCheckouts(unittest.TestCase):
     """Two checkouts of one remote cannot take the same number unnoticed."""
 
@@ -442,6 +466,69 @@ class NumbersAcrossCheckouts(unittest.TestCase):
         self.approve(self.first, 'alpha')
         self.commit(self.first)
         self.assertEqual(self.conflicts(self.first, 'alpha', 41), [])
+
+    def test_two_worktrees_of_one_clone_cannot_approve_the_same_number(self):
+        other = self.root / 'neighbour'
+        self.git(self.first, 'worktree', 'add', '-q', '-b', 'brief/gamma', str(other), 'main')
+        self.save(other, 'gamma', None)
+        compare, started = author_brief.number_conflicts, []
+
+        def compare_then_race(slug, number):
+            found = compare(slug, number)
+            # The first approval has compared and not yet written: start the second.
+            child = subprocess.Popen(
+                [sys.executable, '-c', SECOND_APPROVAL, str(ROOT), str(other / 'briefs'), 'gamma'],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            self.addCleanup(child.kill)
+            self.assertEqual(child.stdout.readline(), 'ready\n')
+            with self.assertRaises(subprocess.TimeoutExpired, msg='the second did not wait'):
+                child.wait(timeout=4)
+            started.append(child)
+            return found
+        with mock.patch.object(author_brief, 'number_conflicts', compare_then_race):
+            self.assertEqual(self.approve(self.first, 'alpha')[:2], (0, 41))
+        _, message = started[0].communicate(timeout=60)
+        self.assertEqual(started[0].returncode, 2, message)
+        self.assertIn('No. 41 is already taken by alpha (the checkout at', message)
+        self.assertIsNone(json.loads((other / 'briefs/gamma.json').read_text())['issue_number'])
+
+    def test_an_unreadable_sidecar_on_another_branch_refuses_approval(self):
+        self.git(self.second, 'checkout', '-q', 'brief/beta')
+        (self.second / 'briefs' / 'broken.json').write_text('{"issue_number": 41,')
+        self.commit(self.second)
+        code, number, message = self.approve(self.first, 'alpha')
+        self.assertEqual((code, number), (2, None))
+        self.assertIn('briefs/broken.json on branch brief/beta on the remote cannot be read', message)
+        self.assertIn('repair or remove', message)
+        # Saved in another text encoding: the same plain refusal, not a codec error.
+        (self.second / 'briefs' / 'broken.json').write_text('{"issue_number": 41}', encoding='utf-16')
+        self.commit(self.second)
+        code, number, message = self.approve(self.first, 'alpha')
+        self.assertEqual((code, number), (2, None))
+        self.assertIn('briefs/broken.json on branch brief/beta on the remote cannot be read', message)
+
+    def test_an_unreadable_copy_of_the_same_brief_elsewhere_claims_nothing(self):
+        self.git(self.second, 'checkout', '-q', 'brief/beta')
+        (self.second / 'briefs' / 'alpha.json').write_text('[]')
+        self.commit(self.second)
+        self.assertEqual(self.approve(self.first, 'alpha')[:2], (0, 41))
+
+    def test_a_branch_that_moves_while_being_read_refuses_approval(self):
+        self.save(self.second, 'beta', 41)
+        self.commit(self.second)
+        real = author_brief._git
+
+        def moving(*args, **kwargs):
+            listed = real(*args, **kwargs)
+            if args[0] == 'ls-remote':
+                self.git(self.second, 'commit', '-q', '--amend', '-m', 'rewritten')
+                self.git(self.second, 'push', '-q', '--force', 'origin', 'HEAD')
+            return listed
+        with mock.patch.object(author_brief, '_git', moving):
+            code, number, message = self.approve(self.first, 'alpha')
+        self.assertEqual((code, number), (2, None))
+        self.assertIn('changed while it was being read', message)
+        self.assertIn('run approve again', message)
 
     def test_an_unreachable_remote_refuses_approval_and_changes_nothing(self):
         self.remote.rename(self.root / 'gone.git')

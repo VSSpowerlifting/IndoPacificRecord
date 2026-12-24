@@ -854,6 +854,114 @@ class ImportNeverLosesContent(unittest.TestCase):
             with self.subTest(stop=stop), self.assertRaisesRegex(ValueError, "5 paragraphs"):
                 self.extract(self.build(), body_stop=stop)
 
+    def test_type_moved_up_or_down_by_position_is_refused_like_superscript(self):
+        parts = [("word/styles.xml", '<w:styles xmlns:w="%s"><w:style w:styleId="Up"><w:rPr>'
+                  '<w:position w:val="8"/></w:rPr></w:style></w:styles>' % importer.W[1:-1])]
+        moved = '<w:rPr><w:position w:val="%s"/></w:rPr>'
+        for expected, properties in (
+                ("raised text ('6')", moved % "12"),
+                ("lowered text ('6')", moved % "-6"),
+                ("raised text ('6')", '<w:rPr><w:rStyle w:val="Up"/></w:rPr>'),
+                ("raised text ('6')",
+                 '<w:rPr><w:position w:val="4"/><w:vertAlign w:val="baseline"/></w:rPr>')):
+            with self.subTest(expected, properties=properties), \
+                    self.assertRaises(ValueError) as refused:
+                self.extract(self.build(self.run_xml("10") + self.run_xml("6", properties),
+                                        parts=parts))
+            self.assertIn(expected, str(refused.exception))
+        # Unmoved type, an ordinal and a moved run without words lose nothing.
+        for words, properties in (("6", moved % "0"), ("th", moved % "6"), (" ", moved % "6"),
+                                  ("6", '<w:rPr><w:rStyle w:val="Up"/><w:position w:val="0"/></w:rPr>')):
+            with self.subTest(words, properties=properties):
+                result = self.extract(self.build(
+                    self.run_xml("the 5") + self.run_xml(words, properties), parts=parts))
+                self.assertEqual(result["body_paragraphs"][1], [{"text": "the 5" + words}])
+
+    def test_a_page_or_column_break_inside_a_paragraph_keeps_words_apart(self):
+        for kind in ("page", "column"):
+            mark = '<w:r><w:br w:type="%s"/></w:r>' % kind
+            with self.subTest(kind):
+                result = self.extract(self.build(
+                    self.run_xml("end of page") + mark + mark + self.run_xml("next page") + mark))
+                self.assertEqual(result["body_paragraphs"][1], [{"text": "end of page\nnext page"}])
+                for before, after in (("one ", "two"), ("one", " two")):
+                    result = self.extract(self.build(
+                        self.run_xml(before) + mark + self.run_xml(after)))
+                    self.assertEqual(result["body_paragraphs"][1], [{"text": "one two"}])
+                # A break before the first word adds nothing; beside a link it stays outside.
+                result = self.extract(self.build(
+                    mark + '<w:hyperlink r:id="rId9">%s</w:hyperlink>' % self.run_xml("linked")
+                    + mark + self.run_xml("after")))
+                self.assertEqual(result["body_paragraphs"][1], [
+                    {"text": "linked", "source": "s1"}, {"text": "\nafter"}])
+
+    def test_formatting_that_plain_text_drops_is_reported_not_refused(self):
+        parts = [("word/styles.xml", '<w:styles xmlns:w="%s">'
+                  '<w:style w:styleId="Lean"><w:rPr><w:i/></w:rPr></w:style>'
+                  '<w:style w:styleId="Loud"><w:rPr><w:caps/></w:rPr></w:style></w:styles>'
+                  % importer.W[1:-1])]
+        styled = '<w:rPr><w:rStyle w:val="%s"/></w:rPr>'
+        caps = "shown in capitals"
+        changed = "tracked formatting changes"
+        lit = "highlighted text"
+        italic = "bold or italic type is not carried: paragraph(s) 3"
+        for expected, xml in (
+                (italic, self.run_xml("word", styled % "Lean")),
+                (italic, '<w:pPr><w:pStyle w:val="Lean"/></w:pPr>' + self.run_xml("word")),
+                (caps, self.run_xml("word", styled % "Loud")),
+                (caps, self.run_xml("word", "<w:rPr><w:smallCaps/></w:rPr>")),
+                (changed, self.run_xml("word", '<w:rPr><w:rPrChange w:id="1"><w:rPr><w:strike/>'
+                                               "</w:rPr></w:rPrChange></w:rPr>")),
+                (changed, '<w:pPr><w:pPrChange w:id="1"><w:pPr/></w:pPrChange></w:pPr>'
+                          + self.run_xml("word")),
+                (lit, self.run_xml("word", '<w:rPr><w:highlight w:val="yellow"/></w:rPr>'))):
+            with self.subTest(expected, xml=xml):
+                report = []
+                result = self.extract(self.build(xml, parts=parts), report=report)
+                self.assertEqual(result["body_paragraphs"][1], [{"text": "word"}])
+                line = next(line for line in report if expected in line)
+                self.assertTrue(line.endswith("paragraph(s) 3"), line)
+        report = []
+        self.extract(self.build(self.run_xml("word", '<w:rPr><w:highlight w:val="none"/></w:rPr>')),
+                     report=report)
+        for absent in (caps, changed, lit, "bold or italic"):
+            self.assertNotIn(absent, "\n".join(report))
+
+    def test_a_struck_run_with_nothing_to_read_is_not_refused(self):
+        struck = "<w:rPr><w:strike/></w:rPr>"
+        for xml, expected in (("<w:r>%s</w:r>" % struck, "ab"),
+                              (self.run_xml("", struck), "ab"),
+                              (self.run_xml(" ", struck), "a b")):
+            with self.subTest(xml=xml):
+                result = self.extract(self.build(self.run_xml("a") + xml + self.run_xml("b")))
+                self.assertEqual(result["body_paragraphs"][1], [{"text": expected}])
+        with self.assertRaisesRegex(ValueError, "struck-through text"):
+            self.extract(self.build(self.run_xml("a") + "<w:r>%s<w:noBreakHyphen/></w:r>" % struck))
+
+    def moved_main_part(self, name):
+        """The synthetic manuscript with its text stored under ``name``."""
+        source, out = ZipFile(self.build()), io.BytesIO()
+        folder, _, base = name.rpartition("/")
+        with ZipFile(out, "w") as target:
+            for info in source.infolist():
+                renamed = {"word/document.xml": name,
+                           "word/_rels/document.xml.rels": folder + "/_rels/" + base + ".rels"}
+                target.writestr(renamed.get(info.filename, info.filename),
+                                source.read(info.filename))
+            target.writestr("_rels/.rels", (
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/'
+                'relationships/officeDocument" Target="/%s"/></Relationships>') % name)
+        path = self.tmp / "moved.docx"
+        path.write_bytes(out.getvalue())
+        return path
+
+    def test_the_main_part_is_found_through_the_package_relationship(self):
+        result = self.extract(self.moved_main_part("word/document2.xml"))
+        self.assertEqual(result["body_paragraphs"][0], [{"text": "First passage."}])
+        with self.assertRaisesRegex(ValueError, "unusual place.*Save"):
+            self.extract(self.moved_main_part("content/main.xml"))
+
     def test_the_command_says_what_it_carried_and_refuses_in_plain_words(self):
         def run(path, out):
             streams = io.StringIO(), io.StringIO()

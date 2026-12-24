@@ -20,8 +20,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from core.brief_cover import ROUTE_PREFIX, cover_entries, load_manifest  # noqa: E402
-from core.catalogue_media import load_admissions                        # noqa: E402
+from core.brief_cover import (                                       # noqa: E402
+    _DERIVATIVES, ROUTE_PREFIX, SLUG_PATTERN, cover_entries, derivative_path, load_manifest)
+from core.catalogue_media import MEDIA_ROUTE_PREFIX, load_admissions   # noqa: E402
 from core.cited_source_records import cited_path, omission              # noqa: E402
 
 #: Earlier Briefs keep the exact paths their release review listed.
@@ -86,6 +87,15 @@ REVIEWED_OUTPUT_PATHS = frozenset({
 })
 
 
+def _cover_files(entry) -> set[str]:
+    """The derivatives a cover records under its own names, and no other path."""
+    ident = entry.get("id")
+    if not (isinstance(ident, str) and SLUG_PATTERN.fullmatch(ident)):
+        return set()
+    own = {derivative_path(entry, suffix) for suffix in _DERIVATIVES}
+    return {item.get("file") for item in entry.get("derivatives") or ()} & own
+
+
 def approved_brief_paths(root: Path) -> set[str]:
     """Output paths belonging to approved, numbered Briefs from No. 30 on."""
     root = Path(root)
@@ -99,11 +109,13 @@ def approved_brief_paths(root: Path) -> set[str]:
                 or number < FIRST_ADMITTED_BY_APPROVAL):
             continue
         paths.add("briefs/%s.html" % source.stem)
-        paths.update(ROUTE_PREFIX + item["file"] for entry in cover_entries(manifest, source.stem)
-                     for item in entry.get("derivatives") or ())
+        paths.update(ROUTE_PREFIX + name for entry in cover_entries(manifest, source.stem)
+                     for name in _cover_files(entry))
         card = cards.get((number, brief.get("week_ending"))) or {}
-        if card.get("status") == "admitted":
-            paths.add(card["served"])
+        served = str(card.get("served") or "")
+        name = served.removeprefix(MEDIA_ROUTE_PREFIX)
+        if card.get("status") == "admitted" and name != served and name and "/" not in name:
+            paths.add(served)
         paths.update(cited_path(ref["url"]) for ref in brief.get("publisher_references") or ()
                      if omission(ref) is None)
     return {"output/" + path for path in paths}

@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 from scripts.weekend_collection_trigger import (
     ALERT_JOB, ATTEMPT_STEP, CollectedByHand, CollectionTriggerRefused, NoNewCollection, REQUIRED_STEPS,
-    already_attempted, main, reservation_name, verify,
+    SUNDAY_NOTICE_JOB, already_attempted, main, reservation_name, verify,
 )
 
 REPO = "VSSpowerlifting/IndoPacificRecord"
@@ -715,6 +715,57 @@ class OnceOnlyReservation(unittest.TestCase):
         for bad in (("draft", "2026-10-24"), ("saturday", "2026-10-24/x")):
             with self.subTest(bad=bad), self.assertRaises(CollectionTriggerRefused):
                 reservation_name(*bad)
+
+
+def notice(run_id, conclusion="success"):
+    """One earlier handoff run whose Sunday notice job reached the given conclusion."""
+    return {"id": run_id, "jobs": {"total_count": 2, "jobs": [
+        {"name": "weekend-collection", "conclusion": "success",
+         "steps": [{"name": "Set up job", "conclusion": "success"}]},
+        {"name": SUNDAY_NOTICE_JOB, "conclusion": conclusion, "steps": []}]}}
+
+
+class SundayByHandAfterTheHandoff(unittest.TestCase):
+    def run_cli(self, reader):
+        import json
+        import os
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            event, marker, out = (Path(tmp) / name for name in ("e.json", "m.txt", "o.txt"))
+            data = parent(SUNDAY_GUARD)
+            data["workflow_run"]["event"] = "workflow_dispatch"
+            event.write_text(json.dumps(data), encoding="utf-8")
+            marker.write_text("2026-10-25\n", encoding="utf-8")
+            env = {"GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "t", "GITHUB_RUN_ID": "700"}
+            with patch.dict(os.environ, env):
+                try:
+                    code = main(["--event", str(event), "--marker", str(marker),
+                                 "--github-output", str(out)], now=SUNDAY,
+                                jobs_reader=lambda **_: jobs(SUNDAY_GUARD), history_reader=reader)
+                except SystemExit as stop:
+                    code = stop.code
+            return code, out.read_text() if out.exists() else ""
+
+    def test_it_ends_normally_when_a_scheduled_run_already_handed_the_week_over(self):
+        seen = []
+
+        def reader(**kwargs):
+            seen.append(kwargs["since"])
+            return history(notice(650, "skipped"), notice(651))
+        self.assertEqual(self.run_cli(reader), (0, "mode=none\n"))
+        self.assertEqual(seen, [datetime(2026, 10, 22).date()])
+
+    def test_it_stays_held_without_an_earlier_successful_handoff(self):
+        for runs in ((), (notice(650, "skipped"),), (notice(650, "failure"),),
+                     (notice(650, None),), (notice(700),), (attempt(650),)):
+            with self.subTest(runs=runs):
+                self.assertEqual(self.run_cli(lambda **_: history(*runs)), (2, ""))
+        self.assertEqual(self.run_cli(lambda **_: {"total_count": 3, "workflow_runs": []}), (2, ""))
+
+    def test_the_notice_job_name_is_the_workflows(self):
+        workflow = (Path(__file__).resolve().parents[1]
+                    / ".github/workflows/sunday_briefs_editorial_handoff.yml").read_text()
+        self.assertIn("\n  %s:\n" % SUNDAY_NOTICE_JOB, workflow)
 
 
 class SourceHealthAlertJob(unittest.TestCase):

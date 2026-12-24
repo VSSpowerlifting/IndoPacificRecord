@@ -109,6 +109,9 @@ ORDINALS = {"st", "nd", "rd", "th"}
 RAISED = {"superscript": "raised text (%r); type the character itself, such as \u00b2, or "
                          "write the number out",
           "subscript": "lowered text (%r); type the character itself, such as \u2082"}
+# Tracked formatting changes: the current formatting is what gets read.
+FORMAT_CHANGES = {"rPrChange", "pPrChange", "sectPrChange", "tblPrChange", "tblPrExChange",
+                  "tblGridChange", "trPrChange", "tcPrChange", "numberingChange"}
 HYPERLINK_PART = re.compile(r'\\([lot])\s*(?:"([^"]*)"|(\S+))|\\[a-z]|"([^"]*)"|(\S+)', re.I)
 
 
@@ -167,6 +170,8 @@ class _Paragraph:
         self.style = _style_chain(styles, element.find(W + "pPr/" + W + "pStyle"), "rPr")
         self.runs, self.problems, self.internal, self.styled = [], [], 0, False
         self.fields = []        # open Word fields, outermost first
+        self.capitals = self.highlighted = self.broken = False
+        self.reformatted = any(_name(e) in FORMAT_CHANGES for e in element.iter())
         self._walk(element, None)
         if self.fields:
             self.problems.append("a Word field that continues into another paragraph")
@@ -182,6 +187,14 @@ class _Paragraph:
             url = field["url"] or url
         if not text:
             return
+        if self.broken:         # a page or column break between words still separates them
+            self.broken = False
+            before, at = self.runs[-1]
+            if not (before[-1].isspace() or text[0].isspace()):
+                if at is None and url is not None:
+                    self.runs[-1] = (before + "\n", at)     # keep it outside the link
+                else:
+                    text = "\n" + text
         if self.runs and self.runs[-1][1] == url:
             self.runs[-1] = (self.runs[-1][0] + text, url)
         else:
@@ -224,6 +237,8 @@ class _Paragraph:
             elif name == "br":
                 if element.get(W + "type") in (None, "textWrapping"):
                     self._emit("\n", url)
+                elif self.runs:         # written only if more words follow
+                    self.broken = True
             elif name in WRAPPERS:
                 self._walk(element, url)
             elif name == "hyperlink":
@@ -254,16 +269,27 @@ class _Paragraph:
         styled = own + _style_chain(self.styles, run.find(W + "rPr/" + W + "rStyle"),
                                     "rPr") + self.style
         words = _plain_text(run)
-        if _on(styled, "strike") or _on(styled, "dstrike"):
+        shown = words.strip() or any(_name(e) in ("noBreakHyphen", "softHyphen") for e in run)
+        if shown and (_on(styled, "strike") or _on(styled, "dstrike")):
             self.problems.append("struck-through text (%r)" % _opening(words))
         if _on(styled, "vanish"):
             self.problems.append("hidden text (%r)" % _opening(words))
         height = _setting(styled, "vertAlign")
         height = None if height is None else height.get(W + "val")
+        if height not in RAISED:        # type moved by distance reads the same way
+            moved = _setting(styled, "position")
+            moved = "" if moved is None else moved.get(W + "val", "")
+            if re.search("[1-9]", moved):
+                height = "subscript" if moved.startswith("-") else "superscript"
         if height in RAISED and words.strip() and not (
                 height == "superscript" and words.strip().lower() in ORDINALS):
             self.problems.append(RAISED[height] % _opening(words))
-        self.styled = self.styled or _on(own, "b") or _on(own, "i")
+        self.styled = self.styled or _on(own, "b") or _on(styled, "i")
+        if shown:
+            self.capitals = self.capitals or _on(styled, "caps") or _on(styled, "smallCaps")
+            colour = _setting(styled, "highlight")
+            self.highlighted = self.highlighted or (
+                colour is not None and colour.get(W + "val") != "none")
 
     def _field_mark(self, kind):
         if kind == "begin":
@@ -276,6 +302,21 @@ class _Paragraph:
             field = self.fields.pop()
             if not field["shown"]:
                 self._field(field["code"])
+
+
+def _main_part(archive):
+    """The part holding the text, as the package's own relationship names it."""
+    if "_rels/.rels" in archive.namelist():
+        for rel in ET.fromstring(archive.read("_rels/.rels")):
+            if rel.get("Type", "").endswith("/officeDocument"):
+                name = rel.get("Target", "").lstrip("/")
+                if not re.fullmatch(r"word/[^/]+\.xml", name):
+                    # Styles and notes are read from word/; elsewhere they would be missed.
+                    raise ValueError("this Word file keeps its text in an unusual place (%r). "
+                                     "Open it in Word and use Save As, \"Word Document (.docx)\""
+                                     % name)
+                return name
+    return "word/document.xml"
 
 
 def _read_styles(archive):
@@ -317,9 +358,11 @@ def extract(path, *, expected_sha256, title_index, subtitle_index, body_start, b
         raise ValueError("DOCX does not match frozen manuscript SHA-256")
     try:
         with ZipFile(path) as archive:
-            doc = ET.fromstring(archive.read("word/document.xml"))
-            rels = (ET.fromstring(archive.read("word/_rels/document.xml.rels"))
-                    if "word/_rels/document.xml.rels" in archive.namelist() else ())
+            main_part = _main_part(archive)
+            doc = ET.fromstring(archive.read(main_part))
+            part_rels = "word/_rels/%s.rels" % main_part.split("/")[1]
+            rels = (ET.fromstring(archive.read(part_rels))
+                    if part_rels in archive.namelist() else ())
             identity = cycle_identity(*cycle_signals(archive), saturday_packet=saturday_packet,
                                       independent=independent)
             notes, styles = _read_notes(archive), _read_styles(archive)
@@ -347,6 +390,7 @@ def extract(path, *, expected_sha256, title_index, subtitle_index, body_start, b
                          "last body paragraph" % (total, total - 1))
 
     problems, internal, styled, listed, blank = [], 0, [], [], 0
+    capitals, highlighted, reformatted = [], [], []
     for marks, what in ((REVISIONS, "tracked changes: accept or reject each one"),
                         (COMMENTS, "comments: resolve and delete each one")):
         marked = {W + name for name in marks}
@@ -362,8 +406,11 @@ def extract(path, *, expected_sha256, title_index, subtitle_index, body_start, b
         problems.extend("%s, paragraph %d (%r): %s" % (what, index, _opening(paragraph.text), item)
                         for item in paragraph.problems)
         internal += paragraph.internal
-        if paragraph.styled:
-            styled.append(str(index))
+        for seen, at in ((paragraph.styled, styled), (paragraph.capitals, capitals),
+                         (paragraph.highlighted, highlighted),
+                         (paragraph.reformatted, reformatted)):
+            if seen:
+                at.append(str(index))
         return paragraph
 
     heads = {}
@@ -444,6 +491,13 @@ def extract(path, *, expected_sha256, title_index, subtitle_index, body_start, b
                           % internal)
         if styled:
             report.append("  bold or italic type is not carried: paragraph(s) " + ", ".join(styled))
+        for at, line in (
+                (capitals, "type shown in capitals or small capitals is imported as typed"),
+                (highlighted, "highlighted text is carried without the highlighting; check that "
+                              "it is not a note to remove"),
+                (reformatted, "tracked formatting changes were read as they now look")):
+            if at:
+                report.append("  %s: paragraph(s) %s" % (line, ", ".join(at)))
         if listed:
             report.append("  automatic bullets or numbers are not carried: paragraph(s) "
                           + ", ".join(listed))

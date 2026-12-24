@@ -47,9 +47,12 @@ class BriefsOutputScopeTests(unittest.TestCase):
                 "briefs/new-brief.json": brief,
                 "briefs/a-draft.json": dict(brief, editorial_status="draft", issue_number=None),
                 "briefs/earlier.json": dict(brief, issue_number=29),
+                "briefs/numbered-draft.json": dict(brief, editorial_status="draft",
+                                                   issue_number=92),
                 "site/assets/editorial/manifest.json": [
-                    {"match": {"briefs": [slug]}, "derivatives": [{"file": "derivatives/%s.jpg" % slug}]}
-                    for slug in ("new-brief", "a-draft")],
+                    {"id": slug, "match": {"briefs": [slug]},
+                     "derivatives": [{"file": "derivatives/%s-1600.jpg" % slug}]}
+                    for slug in ("new-brief", "a-draft", "numbered-draft")],
                 "site/assets/catalogue/admissions.json": {"entries": [
                     {"issue": 90, "week_ending": "2030-01-05", "status": "admitted",
                      "served": "assets/catalogue/media/new-brief.jpg"},
@@ -62,9 +65,39 @@ class BriefsOutputScopeTests(unittest.TestCase):
             # The second reference is link-only, so it admits no Record page.
             self.assertEqual(approved_brief_paths(root), {
                 "output/briefs/new-brief.html",
-                "output/assets/editorial/derivatives/new-brief.jpg",
+                "output/assets/editorial/derivatives/new-brief-1600.jpg",
                 "output/assets/catalogue/media/new-brief.jpg",
                 "output/" + cited_path("https://ministry.example/a")})
+
+    def test_a_media_record_cannot_admit_another_path(self):
+        import json
+        brief = {"editorial_status": "approved", "issue_number": 90, "week_ending": "2030-01-05"}
+        cases = [("indonesia.html", "derivatives/new-brief-1600.jpg", "new-brief"),
+                 ("assets/catalogue/media/../../../indonesia.html",
+                  "../../indonesia.html", "new-brief"),
+                 ("assets/catalogue/media/sub/x.jpg", "derivatives/other-1600.jpg", "new-brief"),
+                 (None, "derivatives/new-brief.html", "new-brief"),
+                 (None, "derivatives/../../indonesia-1600.jpg", "../../indonesia")]
+        for served, derivative, ident in cases:
+            with self.subTest(served=served, derivative=derivative), \
+                    tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                records = {
+                    "briefs/new-brief.json": brief,
+                    "site/assets/editorial/manifest.json": [
+                        {"id": ident, "match": {"briefs": ["new-brief"]},
+                         "derivatives": [{"file": derivative}]}],
+                    "site/assets/catalogue/admissions.json": {"entries": [
+                        {"issue": 90, "week_ending": "2030-01-05", "status": "admitted",
+                         "served": served}]},
+                }
+                for name, value in records.items():
+                    (root / name).parent.mkdir(parents=True, exist_ok=True)
+                    (root / name).write_text(json.dumps(value), encoding="utf-8")
+                expected = {"output/briefs/new-brief.html"}
+                if derivative == "derivatives/new-brief-1600.jpg":
+                    expected.add("output/assets/editorial/" + derivative)
+                self.assertEqual(approved_brief_paths(root), expected)
 
     def test_the_documented_direct_command_runs(self):
         script = Path(__file__).resolve().parents[1] / "scripts/guard_briefs_render_scope.py"

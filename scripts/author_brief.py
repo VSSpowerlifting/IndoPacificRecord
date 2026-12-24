@@ -62,7 +62,8 @@ def _git(*args, given=None) -> str:
     """Read-only git in the checkout that holds BRIEFS_DIR; never prompts."""
     try:
         done = subprocess.run(["git", "-C", str(BRIEFS_DIR.parent), *args], input=given,
-                              capture_output=True, text=True, encoding="utf-8", timeout=300,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=300,
                               env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
     except subprocess.TimeoutExpired as exc:
         raise OSError("git %s did not finish" % args[0]) from exc
@@ -72,14 +73,16 @@ def _git(*args, given=None) -> str:
 
 
 def _numbers(texts) -> dict:
-    """{slug: issue number} for the numbered Briefs among (slug, JSON text) pairs."""
+    """{slug: issue number} for the numbered Briefs among (slug, JSON text) pairs.
+
+    An unreadable Brief is kept with the number None: it may hold any number.
+    """
     found = {}
     for slug, text in texts:
         try:
             number = json.loads(text).get("issue_number")
         except (ValueError, AttributeError):
-            print("NOTE: %s.json is unreadable in another checkout or branch; its number was "
-                  "not compared." % slug, file=sys.stderr)
+            found[slug] = None
             continue
         if number is not None:
             found[slug] = number
@@ -87,7 +90,8 @@ def _numbers(texts) -> dict:
 
 
 def _files(directory) -> list:
-    return [(p.stem, p.read_text(encoding="utf-8")) for p in sorted(directory.glob("*.json"))]
+    return [(p.stem, p.read_text(encoding="utf-8", errors="replace"))
+            for p in sorted(directory.glob("*.json"))]
 
 
 def numbers_elsewhere() -> tuple:
@@ -102,11 +106,16 @@ def numbers_elsewhere() -> tuple:
     heads.pop("gh-pages", None)
     if "main" not in heads:
         raise OSError("the remote has no main branch")
-    held = _git("cat-file", "--batch-check=%(objectname)", given="\n".join(heads.values()))
-    absent = {line.split()[0] for line in held.splitlines() if line.endswith(" missing")}
+    def missing():
+        held = _git("cat-file", "--batch-check=%(objectname)", given="\n".join(heads.values()))
+        return {line.split()[0] for line in held.splitlines() if line.endswith(" missing")}
+
+    absent = missing()
     if absent:
         _git("fetch", "--quiet", "--no-tags", "origin",
              *("refs/heads/" + name for name, sha in heads.items() if sha in absent))
+        if missing():       # rewritten since it was listed, so what it holds is unknown
+            raise OSError("a branch on the remote changed while it was being read")
     revisions = {"branch %s on the remote" % name: sha for name, sha in heads.items()}
     for line in _git("for-each-ref", "--format=%(objectname) %(refname:short)",
                      "refs/heads").splitlines():
@@ -137,10 +146,18 @@ def number_conflicts(slug, number) -> list:
     here = _numbers(_files(BRIEFS_DIR))
     behind = ["main already has %s as No. %s, and this checkout does not; bring the current main "
               "into this checkout first" % (other, taken)
-              for other, taken in sorted(main_numbers.items(), key=lambda item: item[1])
-              if here.get(other) != taken]
+              for other, taken in sorted(main_numbers.items(), key=lambda item: str(item[1]))
+              if taken is not None and here.get(other) != taken]
     if behind:
         return behind
+    unreadable = [
+        "briefs/%s.json on %s cannot be read as a Brief, so it is not known whether it already "
+        "holds No. %s; ask whoever works there to repair or remove that file, then run the "
+        "command again" % (other, place, number)
+        for place, numbers in [("branch main on the remote", main_numbers), *places.items()]
+        for other, taken in numbers.items() if taken is None and other != slug]
+    if unreadable:
+        return unreadable
     claims = {}
     for place, numbers in places.items():
         for other, taken in numbers.items():
@@ -150,6 +167,15 @@ def number_conflicts(slug, number) -> list:
             "checkout, or withdraw its number there" % (
                 number, other, where[0] + (" and %d more" % (len(where) - 1) if where[1:] else ""))
             for other, where in sorted(claims.items())]
+
+
+def _approval_lock() -> Path:
+    """One lock for every checkout of this clone, in the Git directory they share."""
+    try:
+        shared = _git("rev-parse", "--git-common-dir").strip()
+    except OSError:     # no repository: number_conflicts will refuse the approval anyway
+        return BRIEFS_DIR / ".approval.lock"
+    return (BRIEFS_DIR.parent / shared).resolve() / "brief-approval.lock"
 
 
 def readiness_problems(sidecar, issues, db):
@@ -384,8 +410,8 @@ def cmd_approve(args):
         return _refuse("name the approving human and the actual approval reference")
     if path.parent != BRIEFS_DIR.resolve() or not SLUG_RE.fullmatch(path.stem) or path.stem in RESERVED_SLUGS:
         return _refuse("approve a canonical briefs/<slug>.json source, never output/ or another directory")
-    # ponytail: one local publication lock; distributed publishers need a shared transaction.
-    with (BRIEFS_DIR / ".approval.lock").open("a") as lock:
+    # ponytail: one lock per clone; separate clones need a shared transaction.
+    with _approval_lock().open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         sidecar = json.loads(path.read_text(encoding="utf-8"))
         issues = existing_issues(path)
@@ -406,8 +432,9 @@ def cmd_approve(args):
             conflicts = number_conflicts(path.stem, result["issue_number"])
         except OSError as exc:
             return _refuse("No. %s could not be compared with the current main and other Brief "
-                           "branches (%s). Nothing was changed; restore the connection to the "
-                           "remote and run approve again." % (result["issue_number"], exc))
+                           "branches (%s). Nothing was changed; run approve again, and check "
+                           "the connection to the remote if it keeps failing."
+                           % (result["issue_number"], exc))
         if conflicts:
             return _refuse("%s was not approved or numbered:\n  - %s"
                            % (path, "\n  - ".join(conflicts)))
