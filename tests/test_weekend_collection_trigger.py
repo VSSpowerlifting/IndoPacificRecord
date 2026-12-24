@@ -272,13 +272,64 @@ class WeekendCollectionTrigger(unittest.TestCase):
                 verify(parent(), case, repo=REPO, marker="2026-10-24", now=SATURDAY)
 
     def test_manual_runs_reruns_branches_and_failures_refused(self):
-        for field, value in (("event", "workflow_dispatch"), ("run_attempt", 2),
-                             ("conclusion", "failure"), ("head_branch", "candidate"),
+        for field, value in (("event", "push"), ("run_attempt", 2),
+                             ("conclusion", "failure"), ("conclusion", "cancelled"),
+                             ("conclusion", "timed_out"), ("head_branch", "candidate"),
                              ("path", ".github/workflows/other.yml")):
             data = parent()
             data["workflow_run"][field] = value
-            with self.subTest(field=field), self.assertRaises(CollectionTriggerRefused):
+            with self.subTest(field=field, value=value), \
+                    self.assertRaises(CollectionTriggerRefused) as refused:
                 verify(data, jobs(), repo=REPO, marker="2026-10-24", now=SATURDAY)
+            self.assertNotIsInstance(refused.exception, NoNewCollection)
+
+    def test_runs_with_nothing_to_hand_over_end_normally_with_a_reason(self):
+        import contextlib
+        import io
+        import json
+        import os
+        from unittest.mock import patch
+        queued = {"total_count": 0, "jobs": []}     # as GitHub lists a run dropped in the queue
+
+        def handoff(data, entry, **changes):
+            data["workflow_run"].update(changes)
+            shown = io.StringIO()
+            with tempfile.TemporaryDirectory() as tmp, \
+                    patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO}), \
+                    contextlib.redirect_stdout(shown), contextlib.redirect_stderr(shown):
+                paths = [Path(tmp) / name for name in ("e.json", "m.txt", "o.txt")]
+                paths[0].write_text(json.dumps(data), encoding="utf-8")
+                paths[1].write_text("2026-10-24\n", encoding="utf-8")
+                paths[2].write_text("")
+                try:
+                    code = main(["--event", str(paths[0]), "--marker", str(paths[1]),
+                                 "--github-output", str(paths[2])], now=SATURDAY,
+                                jobs_reader=lambda **_: entry,
+                                history_reader=lambda **_: self.fail("nothing to reserve"))
+                except SystemExit as stop:
+                    code = stop.code
+                return code, paths[2].read_text(), shown.getvalue()
+
+        for reason, data, entry, changes in (
+                ("cancelled while waiting", parent(), queued, {"conclusion": "cancelled"}),
+                ("started by hand", parent(), jobs(), {"event": "workflow_dispatch"}),
+                ("started by hand", health_failed_parent(), health_failed_jobs(),
+                 {"event": "workflow_dispatch"})):
+            with self.subTest(reason=reason, **changes):
+                code, output, shown = handoff(data, entry, **changes)
+                self.assertEqual((code, output), (0, "mode=none\n"))
+                self.assertIn(reason, shown)
+        # A job that began, an unread listing, and a run that failed with no
+        # jobs are real failures.
+        for data, entry, changes in (
+                (parent(), jobs(), {"conclusion": "cancelled"}),
+                (parent(), {}, {"conclusion": "cancelled"}),
+                (parent(), {"total_count": 1, "jobs": []}, {"conclusion": "cancelled"}),
+                (parent(), queued, {"conclusion": "failure"})):
+            with self.subTest(entry=str(entry)[:30], **changes):
+                code, output, shown = handoff(data, entry, **changes)
+                self.assertEqual((code, output), (2, ""))
+                self.assertIn("HELD", shown)
 
     def test_wrong_repository_or_ambiguous_jobs_refused(self):
         for event, entry in (
@@ -427,11 +478,12 @@ class HealthGateOnlyFailure(unittest.TestCase):
                         self.assertRaisesRegex(CollectionTriggerRefused, "original attempt"):
                     self.check(event, entry)
 
-    def test_refuses_workflow_dispatch(self):
-        for field, value in (("event", "workflow_dispatch"), ("head_branch", "candidate")):
+    def test_never_accepts_a_manual_run_or_another_branch(self):
+        for field, value, outcome in (("event", "workflow_dispatch", NoNewCollection),
+                                      ("head_branch", "candidate", CollectionTriggerRefused)):
             event = health_failed_parent()
             event["workflow_run"][field] = value
-            with self.subTest(field=field), self.assertRaises(CollectionTriggerRefused):
+            with self.subTest(field=field), self.assertRaises(outcome):
                 self.check(event)
 
     def test_refuses_billing_block_or_unknown_billing_state(self):

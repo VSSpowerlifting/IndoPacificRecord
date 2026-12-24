@@ -25,6 +25,10 @@ The reporting day is the New York date on which the upstream run's
 its success marker. It is never the time this event happens to be delivered:
 a Saturday collection that finishes after midnight is still Saturday's, and a
 delayed event is refused once a later collection has moved the marker on.
+A run that never could hand a collection over is a normal outcome (mode=none)
+with its reason printed: a weekday run, a green run whose guard skipped, a
+manually started run, or a scheduled run that GitHub cancelled in the queue
+before any job started. A run cancelled after a job started is still refused.
 No manuscript generation, mail or publication occurs here; output is metadata.
 
 The Saturday draft is paid and emailed, so it runs at most once per reporting
@@ -90,7 +94,7 @@ class CollectionTriggerRefused(ValueError):
 
 
 class NoNewCollection(CollectionTriggerRefused):
-    """A weekday run, or a green run that did not actually collect anything."""
+    """The run is healthy or never began, and has no weekend collection to hand over."""
 
 
 def _instant(value, label):
@@ -223,9 +227,9 @@ def verify(event, jobs, *, repo, marker, now, billing_marker=None):
     run = event["workflow_run"]
     if (run.get("name") != UPSTREAM_NAME
             or run.get("path") != UPSTREAM_PATH
-            or run.get("event") != "schedule"
+            or run.get("event") not in ("schedule", "workflow_dispatch")
             or run.get("head_branch") != "main"
-            or run.get("conclusion") not in ("success", "failure")
+            or run.get("conclusion") not in ("success", "failure", "cancelled")
             or run.get("status") != "completed"
             or type(run.get("run_attempt")) is not int
             or run["run_attempt"] != 1
@@ -236,6 +240,19 @@ def verify(event, jobs, *, repo, marker, now, billing_marker=None):
         raise CollectionTriggerRefused("not the original successful main scheduled collection")
     if type(run.get("id")) is not int or run["id"] <= 0:
         raise CollectionTriggerRefused("missing upstream run id")
+    if run["event"] == "workflow_dispatch":
+        # The scheduled run's own event decides the weekend, whatever a manual
+        # run concluded; a failed manual run is red in its own workflow.
+        raise NoNewCollection("the Daily run was started by hand, and only the scheduled "
+                              "collection is handed over")
+    if run["conclusion"] == "cancelled":
+        # Five cron windows share one queue; GitHub drops a waiting run when a
+        # newer one arrives, and such a run has no jobs at all.
+        if (isinstance(jobs, dict) and jobs.get("jobs") == []
+                and type(jobs.get("total_count")) is int and jobs["total_count"] == 0):
+            raise NoNewCollection("the Daily run was cancelled while waiting in the queue and "
+                                  "never started, usually because a newer run took its place")
+        raise CollectionTriggerRefused("the scheduled Daily run was cancelled after it started")
     job, alert = daily_jobs(run, jobs)
     outcome = daily_outcome(run, job, alert)
     health_only = outcome == "health_gate_only"
@@ -418,9 +435,10 @@ def main(argv=None, *, now=None, jobs_reader=fetch_jobs, history_reader=fetch_hi
         try:
             report = verify(event, jobs, repo=repo, marker=marker, now=now,
                             billing_marker=billing)
-        except NoNewCollection:
+        except NoNewCollection as exc:
             _write(args.github_output, mode="none")
-            print("Daily run did not collect for a weekend day. No Brief job.")
+            print("::notice title=No new weekend collection::Nothing to hand over: {}. No Brief "
+                  "job runs and nothing needs repair.".format(exc))
             return 0
         name = reservation_name(report["mode"], report["week_ending"])
         if report["mode"] in RESERVED_MODES:
