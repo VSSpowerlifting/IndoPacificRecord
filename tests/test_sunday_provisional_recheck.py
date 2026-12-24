@@ -28,6 +28,7 @@ from core.brief_editorial_cycle import (
     KEY, PROVENANCE_KEY, SCHEMA, cycle_provenance, digest, receipt_problems,
 )
 from core.brief_editorial_evidence import load_editorial_evidence
+from scripts import import_brief_manuscript as importer
 from scripts.import_brief_manuscript import VISIBLE_SIGNALS, cycle_signals, extract
 from scripts.import_brief_manuscript import main as import_main
 from scripts.sunday_editor_docx import render_editor_docx
@@ -659,6 +660,189 @@ class ImportCarriesCycleProvenance(unittest.TestCase):
             self.assertFalse(out.exists())
         import_main(args + ["--saturday-packet", str(packet)])
         self.assertEqual(json.loads(out.read_text())[PROVENANCE_KEY], cycle_provenance(PRIMARY))
+
+
+class ImportNeverLosesContent(unittest.TestCase):
+    """Whatever a snapshot cannot hold stops the import and is named with its place."""
+
+    LINK = "https://ministry.example/statement"
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def build(self, second="", *, blocks="", parts=(), rels=""):
+        """A synthetic manuscript; ``second`` is the inside of body paragraph 3."""
+        def p(inner):
+            return "<w:p>%s</w:p>" % inner
+        body = (p(self.run_xml("A title")) + p(self.run_xml("A standfirst"))
+                + p(self.run_xml("First passage.")) + p(second or self.run_xml("Second passage."))
+                + blocks + p(self.run_xml("Third passage.")))
+        out = io.BytesIO()
+        with ZipFile(out, "w") as archive:
+            archive.writestr("word/document.xml", (
+                '<w:document xmlns:w="%s" xmlns:r="%s" xmlns:mc="urn:mc" xmlns:a="urn:a">'
+                "<w:body>%s<w:sectPr/></w:body></w:document>") % (
+                    importer.W[1:-1], importer.R[1:-1], body))
+            archive.writestr("word/_rels/document.xml.rels", (
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                '<Relationship Id="rId9" Type="http://x/hyperlink" Target="%s" TargetMode="External"/>'
+                "%s</Relationships>") % (self.LINK, rels))
+            for name, text in parts:
+                archive.writestr(name, text)
+        path = self.tmp / "manuscript.docx"
+        path.write_bytes(out.getvalue())
+        return path
+
+    @staticmethod
+    def run_xml(text, properties=""):
+        return '<w:r>%s<w:t xml:space="preserve">%s</w:t></w:r>' % (properties, text)
+
+    def extract(self, path, body_stop=5, **options):
+        return extract(path, expected_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                       title_index=0, subtitle_index=1, body_start=2, body_stop=body_stop,
+                       independent=True, **options)
+
+    def field(self, code, shown="the ministry said"):
+        mark = '<w:r><w:fldChar w:fldCharType="%s"/></w:r>'
+        half = code.index(" ", 1)  # Word splits long instructions across runs
+        return (mark % "begin"
+                + "".join("<w:r><w:instrText>%s</w:instrText></w:r>" % part
+                          for part in (code[:half], code[half:]))
+                + mark % "separate" + self.run_xml(shown) + mark % "end")
+
+    def test_every_form_of_web_link_is_carried(self):
+        quoted = "HYPERLINK &quot;%s&quot;" % self.LINK
+        cases = {
+            "link": ('<w:hyperlink r:id="rId9">%s</w:hyperlink>', self.LINK),
+            "page locator": ('<w:hyperlink r:id="rId9" w:anchor="page=4">%s</w:hyperlink>',
+                             self.LINK + "#page=4"),
+            "simple field": ('<w:fldSimple w:instr=" ' + quoted + ' ">%s</w:fldSimple>', self.LINK),
+            "field code": (self.field(" " + quoted + " \\o &quot;A tip&quot; \\t &quot;_blank&quot; "),
+                           self.LINK),
+            "field code locator": (self.field(quoted + " \\l &quot;page=4&quot;"),
+                                   self.LINK + "#page=4"),
+            "content control": ("<w:sdt><w:sdtPr/><w:sdtContent>"
+                                '<w:hyperlink r:id="rId9">%s</w:hyperlink>'
+                                "</w:sdtContent></w:sdt>", self.LINK),
+        }
+        for label, (xml, url) in cases.items():
+            with self.subTest(label):
+                xml = xml.replace("%s", self.run_xml("the ministry said"))
+                result = self.extract(self.build(self.run_xml("On Monday ") + xml + self.run_xml(".")))
+                self.assertEqual(result["body_paragraphs"][1], [
+                    {"text": "On Monday "}, {"text": "the ministry said", "source": "s1"},
+                    {"text": "."}])
+                self.assertEqual(result["publisher_references"], [{"id": "s1", "url": url}])
+
+    def test_a_link_inside_the_manuscript_keeps_its_words(self):
+        for xml in ('<w:hyperlink w:anchor="_Ref1">%s</w:hyperlink>',
+                    self.field("HYPERLINK \\l &quot;_Ref1&quot;", "see above")):
+            report = []
+            result = self.extract(self.build(xml.replace("%s", self.run_xml("see above"))),
+                                  report=report)
+            self.assertEqual(result["body_paragraphs"][1], [{"text": "see above"}])
+            self.assertEqual(result["publisher_references"], [])
+            self.assertIn("1 link(s) to another place in the manuscript", "\n".join(report))
+
+    def test_breaks_tabs_and_special_hyphens_never_join_or_drop_words(self):
+        result = self.extract(self.build(
+            "<w:r><w:t>one</w:t><w:br/><w:t>two</w:t><w:tab/><w:t>F</w:t>"
+            '<w:noBreakHyphen/><w:t>16</w:t><w:br w:type="page"/></w:r>'))
+        self.assertEqual(result["body_paragraphs"][1], [{"text": "one\ntwo\tF\u201116"}])
+
+    def test_what_a_snapshot_cannot_hold_is_refused_by_name_and_place(self):
+        notes = ('<w:%ss xmlns:w="' + importer.W[1:-1] + '"><w:%s w:id="2"><w:p><w:r>'
+                 "<w:t>Synthetic note text.</w:t></w:r></w:p></w:%s></w:%ss>")
+        said = self.run_xml("The minister spoke.")
+        drawing = "<w:r><mc:AlternateContent><mc:Choice><w:drawing>%s</w:drawing></mc:Choice>" \
+                  "</mc:AlternateContent></w:r>"
+        cases = {
+            "a footnote ('Synthetic note text.')": said + '<w:r><w:footnoteReference w:id="2"/></w:r>',
+            "an endnote ('Synthetic note text.')": said + '<w:r><w:endnoteReference w:id="2"/></w:r>',
+            "a Word field (ADDIN ZOTERO_ITEM)": said + self.field("ADDIN ZOTERO_ITEM CSL_CITATION {}"),
+            "a text box ('Boxed words')": said + drawing % (
+                "<w:txbxContent><w:p>%s</w:p></w:txbxContent>" % self.run_xml("Boxed words")),
+            "a picture or drawing": said + drawing % "",
+            "an equation": said + "<m:oMath xmlns:m='urn:m'/>",
+            "struck-through text ('gone')": said + self.run_xml("gone", "<w:rPr><w:strike/></w:rPr>"),
+            "hidden text ('secret')": said + self.run_xml("secret", "<w:rPr><w:vanish/></w:rPr>"),
+            "a link whose address is missing": said + (
+                '<w:hyperlink r:id="rId404">%s</w:hyperlink>' % self.run_xml("lost")),
+            "a Word element this import does not know (ruby)": said + "<w:r><w:ruby/></w:r>",
+        }
+        parts = [("word/%ss.xml" % kind, notes % ((kind,) * 4)) for kind in ("footnote", "endnote")]
+        for expected, xml in cases.items():
+            with self.subTest(expected), self.assertRaises(ValueError) as refused:
+                self.extract(self.build(xml, parts=parts))
+            self.assertIn("body, paragraph 3 ('The minister spoke.", str(refused.exception))
+            self.assertIn(expected, str(refused.exception))
+
+    def test_blocks_between_body_paragraphs_are_refused_and_named(self):
+        cell = "<w:p>%s</w:p>" % self.run_xml("Cell words")
+        for expected, xml in (
+                ("a table", "<w:tbl><w:tr><w:tc>%s</w:tc></w:tr></w:tbl>" % cell),
+                ("a content control", "<w:sdt><w:sdtContent>%s</w:sdtContent></w:sdt>" % cell)):
+            with self.subTest(expected), self.assertRaisesRegex(
+                    ValueError, r"body, before paragraph 4: %s \('Cell words'\)" % expected):
+                self.extract(self.build(blocks=xml))
+
+    def test_unresolved_changes_and_comments_are_refused(self):
+        for name, wanted in (("ins", "tracked changes"), ("moveFrom", "tracked changes"),
+                             ("moveTo", "tracked changes")):
+            with self.subTest(name), self.assertRaisesRegex(ValueError, wanted):
+                self.extract(self.build("<w:%s>%s</w:%s>" % (name, self.run_xml("moved"), name)))
+        with self.assertRaisesRegex(ValueError, "comments"):
+            self.extract(self.build(self.run_xml("x") + '<w:r><w:commentReference w:id="0"/></w:r>'))
+        # A drawing's own outline uses the word moveTo; it is not a revision.
+        with self.assertRaisesRegex(ValueError, "a picture or drawing"):
+            self.extract(self.build("<w:r><w:drawing><a:moveTo/></w:drawing></w:r>"))
+
+    def test_text_outside_the_chosen_positions_is_reported(self):
+        report = []
+        result = self.extract(self.build(), body_stop=4, report=report)
+        self.assertEqual(len(result["body_paragraphs"]), 2)
+        self.assertIn("NOT imported", "\n".join(report))
+        self.assertIn("paragraph 4: 'Third passage.'", report[-1])
+        for stop in (6, 2):
+            with self.subTest(stop=stop), self.assertRaisesRegex(ValueError, "5 paragraphs"):
+                self.extract(self.build(), body_stop=stop)
+
+    def test_the_command_says_what_it_carried_and_refuses_in_plain_words(self):
+        def run(path, out):
+            streams = io.StringIO(), io.StringIO()
+            args = [str(path), "--expected-sha256", hashlib.sha256(path.read_bytes()).hexdigest(),
+                    "--title-index", "0", "--subtitle-index", "1", "--body-start", "2",
+                    "--body-stop", "5", "--independent", "--out", str(out)]
+            with redirect_stdout(streams[0]), patch("sys.stderr", streams[1]):
+                try:
+                    import_main(args)
+                    code = 0
+                except SystemExit as stop:
+                    code = stop.code
+            return code, streams[0].getvalue(), streams[1].getvalue()
+
+        out = self.tmp / "out.json"
+        path = self.build('<w:hyperlink r:id="rId9">%s</w:hyperlink>' % self.run_xml("A linked line"))
+        code, shown, _ = run(path, out)
+        self.assertEqual(code, 0)
+        for line in ("body: 3 paragraph(s)", "links: 1, to 1 web address(es)", "s1 " + self.LINK,
+                     "notes: 0"):
+            self.assertIn(line, shown)
+        before = out.read_bytes()
+        code, _, error = run(path, out)
+        self.assertEqual((code, out.read_bytes()), (2, before))
+        self.assertIn("already exists", error)
+        other = self.tmp / "other.json"
+        path = self.build(self.run_xml("x") + '<w:r><w:footnoteReference w:id="7"/></w:r>')
+        code, _, error = run(path, other)
+        self.assertEqual(code, 2)
+        self.assertTrue(error.startswith("REFUSED: nothing was imported."))
+        path.write_bytes(b"an old .doc file")
+        code, _, error = run(path, other)
+        self.assertEqual(code, 2)
+        self.assertIn("not a readable Word .docx", error)
+        self.assertFalse(other.exists())
 
 
 if __name__ == "__main__":

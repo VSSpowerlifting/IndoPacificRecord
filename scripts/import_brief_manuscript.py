@@ -15,13 +15,19 @@ declaration, ``--saturday-packet`` (the cycle packet it came from) or
 ``--independent``, and ``--independent`` is refused while any cycle signal
 remains. The snapshot is not the sidecar: copy ``editorial_cycle`` by hand
 into the canonical ``briefs/<slug>.json`` with the other imported fields.
+
+A snapshot holds plain text and web links only. Anything else in the chosen
+paragraphs (a note, table, picture, comment, tracked change, citation-manager
+field) stops the import, and the message names each one and where it is. A
+successful import prints what it carried over and every passage it left out.
 """
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 from xml.etree import ElementTree as ET
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 from core.brief_editorial_cycle import (
     DOCX_CYCLE_PROPERTY, DOCX_CYCLE_VARIABLE, PROVENANCE_KEY,
@@ -82,51 +88,310 @@ def cycle_identity(identities, visible, *, saturday_packet=None, independent=Fal
     return found
 
 
+# Characters Word stores as elements rather than text.
+CHARACTERS = {"tab": "\t", "ptab": "\t", "cr": "\n", "noBreakHyphen": "\u2011",
+              "softHyphen": "\u00ad"}
+# Layout and bookkeeping that hold no words.
+NO_CONTENT = {"pPr", "rPr", "sdtPr", "sdtEndPr", "smartTagPr", "customXmlPr", "proofErr",
+              "bookmarkStart", "bookmarkEnd", "lastRenderedPageBreak", "permStart", "permEnd",
+              "sectPr"}
+WRAPPERS = {"r", "sdt", "sdtContent", "smartTag", "customXml", "dir", "bdo"}
+REVISIONS = {"ins", "del", "moveFrom", "moveTo", "cellIns", "cellDel", "cellMerge"}
+COMMENTS = {"commentRangeStart", "commentRangeEnd", "commentReference"}
+NOTES = {"footnoteReference": ("footnote", "word/footnotes.xml"),
+         "endnoteReference": ("endnote", "word/endnotes.xml")}
+OBJECTS = {"drawing": "a picture or drawing", "pict": "a picture or drawing",
+           "object": "an embedded object", "oMath": "an equation", "oMathPara": "an equation",
+           "sym": "a special symbol", "tbl": "a table", "sdt": "a content control",
+           "txbxContent": "a text box", "altChunk": "an embedded document"}
+HYPERLINK_PART = re.compile(r'\\([lot])\s*(?:"([^"]*)"|(\S+))|\\[a-z]|"([^"]*)"|(\S+)', re.I)
+
+
+def _name(element):
+    """The element's name without its namespace."""
+    return element.tag.rsplit("}", 1)[-1]
+
+
+def _on(properties, name):
+    """Whether a run's on/off property is set directly on it."""
+    flag = None if properties is None else properties.find(W + name)
+    return flag is not None and flag.get(W + "val") not in ("0", "false", "off")
+
+
+def _opening(text):
+    words = " ".join(text.split())
+    return words if len(words) <= 60 else words[:57].rstrip() + "..."
+
+
+def _plain_text(element):
+    return "".join(t.text or "" for t in element.iter(W + "t"))
+
+
+def _object(element):
+    """Plain name of something the snapshot cannot hold."""
+    if any(_name(e) == "txbxContent" for e in element.iter()):
+        return OBJECTS["txbxContent"] + " (%r)" % _opening(_plain_text(element))
+    for inner in element.iter():
+        if _name(inner) in OBJECTS:
+            return OBJECTS[_name(inner)]
+    return "a Word element this import does not know (%s)" % _name(element)
+
+
+class _Paragraph:
+    """One paragraph as (text, url) runs, with what it could not represent."""
+
+    def __init__(self, element, links, notes):
+        self.links, self.notes = links, notes
+        self.runs, self.problems, self.internal, self.styled = [], [], 0, False
+        self.fields = []        # open Word fields, outermost first
+        self._walk(element, None)
+        if self.fields:
+            self.problems.append("a Word field that continues into another paragraph")
+
+    @property
+    def text(self):
+        return "".join(text for text, _ in self.runs)
+
+    def _emit(self, text, url):
+        if self.fields and not all(f["shown"] for f in self.fields):
+            return              # part of a field's instruction, not of the text
+        for field in self.fields:
+            url = field["url"] or url
+        if not text:
+            return
+        if self.runs and self.runs[-1][1] == url:
+            self.runs[-1] = (self.runs[-1][0] + text, url)
+        else:
+            self.runs.append((text, url))
+
+    def _field(self, code):
+        """The web address a field links to; other fields are refused."""
+        words = code.split()
+        if not words or words[0].upper() != "HYPERLINK":
+            self.problems.append("a Word field (%s), often made by a citation manager or a "
+                                 "cross-reference; convert it to ordinary text with a web link"
+                                 % (_opening(" ".join(words[:2])) or "empty"))
+            return None
+        target = anchor = ""
+        for switch, quoted, bare, address, plain in HYPERLINK_PART.findall(
+                code.split(None, 1)[1] if len(words) > 1 else ""):
+            if switch.lower() == "l":
+                anchor = quoted or bare
+            elif not switch:
+                target = target or address or plain
+        return self._link(target, anchor)
+
+    def _link(self, target, anchor):
+        if not target or target.startswith("#"):
+            self.internal += 1  # a jump inside the manuscript: the words stay
+            return None
+        return target + "#" + anchor if anchor and "#" not in target else target
+
+    def _walk(self, parent, url):
+        for element in parent:
+            name = _name(element)
+            if name in NO_CONTENT or name in COMMENTS or name in REVISIONS:
+                continue        # comments and revisions are refused for the whole file
+            if name == "r":
+                style = element.find(W + "rPr")
+                if _on(style, "strike") or _on(style, "dstrike"):
+                    self.problems.append("struck-through text (%r)" % _opening(_plain_text(element)))
+                if _on(style, "vanish"):
+                    self.problems.append("hidden text (%r)" % _opening(_plain_text(element)))
+                self.styled = self.styled or _on(style, "b") or _on(style, "i")
+            if name == "t":
+                self._emit(element.text or "", url)
+            elif name in CHARACTERS:
+                self._emit(CHARACTERS[name], url)
+            elif name == "br":
+                if element.get(W + "type") in (None, "textWrapping"):
+                    self._emit("\n", url)
+            elif name in WRAPPERS:
+                self._walk(element, url)
+            elif name == "hyperlink":
+                ident = element.get(R + "id")
+                if ident is not None and ident not in self.links:
+                    self.problems.append("a link whose address is missing from the file (%r)"
+                                         % _opening(_plain_text(element)))
+                    ident = None
+                self._walk(element, self._link(self.links.get(ident, ""),
+                                               element.get(W + "anchor") or ""))
+            elif name == "fldSimple":
+                self._walk(element, self._field(element.get(W + "instr") or "") or url)
+            elif name == "instrText":
+                if self.fields:
+                    self.fields[-1]["code"] += element.text or ""
+            elif name == "fldChar":
+                self._field_mark(element.get(W + "fldCharType"))
+            elif name in NOTES:
+                kind, _ = NOTES[name]
+                self.problems.append("%s %s (%r)" % (
+                    "an" if kind == "endnote" else "a", kind, _opening(self.notes.get((kind, element.get(W + "id")), "no text found"))))
+            else:
+                self.problems.append(_object(element))
+
+    def _field_mark(self, kind):
+        if kind == "begin":
+            self.fields.append({"code": "", "shown": False, "url": None})
+        elif not self.fields:
+            self.problems.append("a Word field that began in an earlier paragraph")
+        elif kind == "separate":
+            self.fields[-1].update(shown=True, url=self._field(self.fields[-1]["code"]))
+        elif kind == "end":
+            field = self.fields.pop()
+            if not field["shown"]:
+                self._field(field["code"])
+
+
+def _read_notes(archive):
+    found = {}
+    for kind, part in NOTES.values():
+        if part in archive.namelist():
+            for note in ET.fromstring(archive.read(part)).iter(W + kind):
+                found[kind, note.get(W + "id")] = _plain_text(note)
+    return found
+
+
 def extract(path, *, expected_sha256, title_index, subtitle_index, body_start, body_stop,
-            saturday_packet=None, independent=False):
-    """``saturday_packet`` is the cycle packet's text, when the DOCX came from one."""
+            saturday_packet=None, independent=False, report=None):
+    """``saturday_packet`` is the cycle packet's text, when the DOCX came from one.
+
+    ``report``, when a list is given, receives the lines that tell the operator
+    what was carried over and what was left out.
+    """
     raw = Path(path).read_bytes()
     if hashlib.sha256(raw).hexdigest() != expected_sha256:
         raise ValueError("DOCX does not match frozen manuscript SHA-256")
-    with ZipFile(path) as archive:
-        doc = ET.fromstring(archive.read("word/document.xml"))
-        rels = ET.fromstring(archive.read("word/_rels/document.xml.rels"))
-        identity = cycle_identity(*cycle_signals(archive), saturday_packet=saturday_packet,
-                                  independent=independent)
-    if any(doc.iter(W + "ins")) or any(doc.iter(W + "del")):
+    try:
+        with ZipFile(path) as archive:
+            doc = ET.fromstring(archive.read("word/document.xml"))
+            rels = (ET.fromstring(archive.read("word/_rels/document.xml.rels"))
+                    if "word/_rels/document.xml.rels" in archive.namelist() else ())
+            identity = cycle_identity(*cycle_signals(archive), saturday_packet=saturday_packet,
+                                      independent=independent)
+            notes = _read_notes(archive)
+    except (BadZipFile, KeyError, ET.ParseError) as exc:
+        raise ValueError("this is not a readable Word .docx file; save it from Word as "
+                         "\"Word Document (.docx)\"") from exc
+    if doc.find(W + "body") is None:
+        raise ValueError("this Word file uses a format the import cannot read; save it from Word "
+                         "as \"Word Document (.docx)\", not \"Strict Open XML\"")
+    names = {_name(e) for e in doc.iter() if e.tag.startswith(W)}
+    if names & REVISIONS:
         raise ValueError("resolve tracked changes before freezing the manuscript")
+    if names & COMMENTS:
+        raise ValueError("resolve and delete the comments before freezing the manuscript")
     links = {r.attrib["Id"]: r.attrib["Target"] for r in rels
              if r.attrib.get("Type", "").endswith("/hyperlink")}
-    paragraphs = doc.find(W + "body").findall(W + "p")
-    def text(element):
-        return "".join(t.text or "" for t in element.iter(W + "t"))
-    sources, body = {}, []
-    for paragraph in paragraphs[body_start:body_stop]:
+
+    paragraphs, others = [], []     # others: (paragraphs before it, element)
+    for block in doc.find(W + "body"):
+        if block.tag == W + "p":
+            paragraphs.append(block)
+        elif _name(block) not in NO_CONTENT:
+            others.append((len(paragraphs), block))
+    total = len(paragraphs)
+    if not (0 <= title_index < total and 0 <= subtitle_index < total
+            and 0 <= body_start < body_stop <= total):
+        raise ValueError("the document has %d paragraphs, numbered 0 to %d; the title, subtitle "
+                         "and body positions must fall inside it, with --body-stop one past the "
+                         "last body paragraph" % (total, total - 1))
+
+    problems, internal, styled, listed, blank = [], 0, [], [], 0
+
+    def read(index, what):
+        nonlocal internal
+        paragraph = _Paragraph(paragraphs[index], links, notes)
+        problems.extend("%s, paragraph %d (%r): %s" % (what, index, _opening(paragraph.text), item)
+                        for item in paragraph.problems)
+        internal += paragraph.internal
+        if paragraph.styled:
+            styled.append(str(index))
+        return paragraph
+
+    heads = {}
+    for what, index in (("title", title_index), ("subtitle", subtitle_index)):
+        paragraph = read(index, what)
+        heads[what] = paragraph.text
+        if any(url for _, url in paragraph.runs):
+            problems.append("%s, paragraph %d: a web link, which a %s cannot carry"
+                            % (what, index, what))
+    sources, first_use, body, linked = {}, {}, [], 0
+    for index in range(body_start, body_stop):
+        paragraph = read(index, "body")
+        if not paragraph.text.strip():
+            blank += 1
+            continue
+        if paragraphs[index].find(W + "pPr/" + W + "numPr") is not None:
+            listed.append(str(index))
         runs = []
-        for element in paragraph:
-            if element.tag == W + "pPr":
-                continue
-            value = text(element)
-            if not value:
-                continue
+        for value, url in paragraph.runs:
             run = {"text": value}
-            if element.tag == W + "hyperlink":
-                url = links[element.attrib[R + "id"]]
-                if url not in sources:
-                    sources[url] = "s%d" % (len(sources) + 1)
+            if url is not None:
+                sources.setdefault(url, "s%d" % (len(sources) + 1))
+                first_use.setdefault(url, "paragraph %d, %r" % (index, _opening(value)))
                 run["source"] = sources[url]
-            if runs and runs[-1].get("source") == run.get("source"):
-                runs[-1]["text"] += value
-            else:
-                runs.append(run)
+                linked += 1
+            runs.append(run)
         body.append(runs)
-    result = {"title": text(paragraphs[title_index]),
-              "dek": text(paragraphs[subtitle_index]),
+    if not body:
+        problems.append("the chosen body paragraphs are all blank")
+
+    left_out = []
+    for before, block in others:
+        what = _object(block)
+        if body_start <= before <= body_stop:
+            problems.append("body, before paragraph %d: %s (%r)"
+                            % (before, what, _opening(_plain_text(block))))
+        else:
+            left_out.append((before, "before paragraph %d: %s (%r)"
+                             % (before, what, _opening(_plain_text(block)))))
+    chosen = {title_index, subtitle_index, *range(body_start, body_stop)}
+    for index, element in enumerate(paragraphs):
+        if index not in chosen:
+            paragraph = _Paragraph(element, links, notes)
+            if paragraph.text.strip() or paragraph.problems:
+                left_out.append((index, "paragraph %d: %r%s" % (
+                    index, _opening(paragraph.text),
+                    "".join("; " + item for item in paragraph.problems))))
+    if problems:
+        raise ValueError(
+            "nothing was imported. The manuscript has content the import cannot carry "
+            "(paragraphs are counted from 0):\n  - " + "\n  - ".join(problems)
+            + "\nMove each into ordinary paragraphs with web links, or remove it, in Word; then "
+              "save, take the new SHA-256 and import again.")
+
+    result = {"title": heads["title"],
+              "dek": heads["subtitle"],
               "manuscript_sha256": expected_sha256,
               "body_paragraphs": body,
               "publisher_references": [{"id": ident, "url": url} for url, ident in sources.items()]}
     if identity is not None:
         result[PROVENANCE_KEY] = cycle_provenance(identity)
+    if report is not None:
+        report += ["Carried over (paragraphs are counted from 0):",
+                   "  title: " + result["title"], "  subtitle: " + result["dek"],
+                   "  body: %d paragraph(s), first %r, last %r" % (
+                       len(body), _opening("".join(r["text"] for r in body[0])),
+                       _opening("".join(r["text"] for r in body[-1]))),
+                   "  links: %d, to %d web address(es)" % (linked, len(sources))]
+        report += ["    %s %s (first in %s)" % (ident, url, first_use[url])
+                   for url, ident in sources.items()]
+        report.append("  notes: 0 (a footnote or endnote in these paragraphs would stop the import)")
+        if blank:
+            report.append("  %d blank paragraph(s) skipped" % blank)
+        if internal:
+            report.append("  %d link(s) to another place in the manuscript: words kept, link dropped"
+                          % internal)
+        if styled:
+            report.append("  bold or italic type is not carried: paragraph(s) " + ", ".join(styled))
+        if listed:
+            report.append("  automatic bullets or numbers are not carried: paragraph(s) "
+                          + ", ".join(listed))
+        if left_out:
+            report.append("NOT imported, outside the chosen title, subtitle and body. If any of "
+                          "this belongs to the article, correct the positions and import again:")
+            report += ["  " + line for _, line in sorted(left_out, key=lambda item: item[0])]
     return result
 
 
@@ -145,16 +410,21 @@ def main(argv=None):
     args = p.parse_args(argv)
     packet = (args.saturday_packet.read_text(encoding="utf-8-sig")
               if args.saturday_packet else None)
+    report = []
     try:
         result = extract(args.docx, expected_sha256=args.expected_sha256,
                          title_index=args.title_index, subtitle_index=args.subtitle_index,
                          body_start=args.body_start, body_stop=args.body_stop,
-                         saturday_packet=packet, independent=args.independent)
-    except ValueError as exc:
-        p.error(str(exc))
-    with args.out.open("x", encoding="utf-8") as stream:
-        json.dump(result, stream, ensure_ascii=False, indent=2)
-        stream.write("\n")
+                         saturday_packet=packet, independent=args.independent, report=report)
+        with args.out.open("x", encoding="utf-8") as stream:
+            json.dump(result, stream, ensure_ascii=False, indent=2)
+            stream.write("\n")
+    except FileExistsError:
+        p.exit(2, "REFUSED: %s already exists; nothing was overwritten. Choose another --out.\n"
+               % args.out)
+    except (OSError, ValueError) as exc:
+        p.exit(2, "REFUSED: %s\n" % exc)
+    print("\n".join(report + ["Wrote %s" % args.out]))
 
 
 if __name__ == "__main__":
