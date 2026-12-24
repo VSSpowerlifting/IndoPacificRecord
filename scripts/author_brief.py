@@ -141,23 +141,30 @@ def numbers_elsewhere() -> tuple:
 def number_conflicts(slug, number) -> list:
     """Why ``slug`` may not take ``number``, given Briefs outside this checkout."""
     main_numbers, places = numbers_elsewhere()
-    if main_numbers.get(slug) == number:
-        return []               # already issued; an old branch cannot dispute it
     here = _numbers(_files(BRIEFS_DIR))
+    if main_numbers.get(slug) == number == here.get(slug):
+        return []               # already issued; an old branch cannot dispute it
     behind = ["main already has %s as No. %s, and this checkout does not; bring the current main "
               "into this checkout first" % (other, taken)
               for other, taken in sorted(main_numbers.items(), key=lambda item: str(item[1]))
               if taken is not None and here.get(other) != taken]
     if behind:
         return behind
-    unreadable = [
-        "briefs/%s.json on %s cannot be read as a Brief, so it is not known whether it already "
-        "holds No. %s; ask whoever works there to repair or remove that file, then run the "
-        "command again" % (other, place, number)
-        for place, numbers in [("branch main on the remote", main_numbers), *places.items()]
-        for other, taken in numbers.items() if taken is None and other != slug]
+    unreadable = {}
+    for place, numbers in [("branch main on the remote", main_numbers), *places.items()]:
+        for other, taken in numbers.items():
+            # A Brief that main has numbered keeps that number, so a broken copy
+            # of it elsewhere cannot hold another one.
+            if taken is None and other != slug and main_numbers.get(other) is None:
+                unreadable.setdefault(other, []).append(place)
     if unreadable:
-        return unreadable
+        return [
+            "briefs/%s.json on %s cannot be read as a Brief, so it is not known whether it "
+            "already holds No. %s. Nothing was changed. If that branch or checkout is abandoned, "
+            "ask the engineer to delete it; otherwise repair the named file there. Then run the "
+            "command again" % (other, ", ".join(where[:3]) + (
+                " and %d more" % (len(where) - 3) if where[3:] else ""), number)
+            for other, where in sorted(unreadable.items())]
     claims = {}
     for place, numbers in places.items():
         for other, taken in numbers.items():

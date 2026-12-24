@@ -56,6 +56,9 @@ from zoneinfo import ZoneInfo
 
 NY = ZoneInfo("America/New_York")
 MAX_JSON_BYTES = 250_000
+# The handoff run list is the one large answer: about 14 KB a run, up to 100 runs
+# on a page, and every Daily since Thursday adds one.
+MAX_RUN_LIST_BYTES = 3_000_000
 UPSTREAM_NAME = "Daily PLA Watch Update"
 UPSTREAM_PATH = ".github/workflows/daily_update.yml"
 GUARD_STEP = "Scheduling guard"
@@ -109,10 +112,17 @@ class CollectedByHand(CollectionTriggerRefused):
 
     def __init__(self, mode, week_ending):
         self.mode, self.week_ending = mode, week_ending
+        # No Brief job can be started afterwards: reruns are refused and a later
+        # scheduled Daily skips, so the next step is the owner's own.
+        step = {"saturday": "No automatic draft will be made for this week, so if you want a "
+                            "Brief, write it yourself and import it with --independent",
+                "sunday": "Next, update your checkout to the current main and run the Sunday "
+                          "recheck yourself, as described in "
+                          "docs/IPR_SUNDAY_EDITORIAL_HANDOFF.md"}[mode]
         super().__init__(
             "{} was collected by a Daily run started by hand, so the scheduled runs that day "
             "skip and none of them hands the week ending {} over. No Brief job starts from a "
-            "manual run".format(mode.capitalize(), week_ending))
+            "manual run. {}".format(mode.capitalize(), week_ending, step))
 
 
 def _instant(value, label):
@@ -334,17 +344,17 @@ def candidate(event):
     return started.astimezone(NY).weekday() in CANDIDATE_START_DAYS
 
 
-def _read_json(url, *, token, what):
+def _read_json(url, *, token, what, limit=MAX_JSON_BYTES):
     request = Request(url, headers={"Accept": "application/vnd.github+json",
                                     "Authorization": "Bearer " + token,
                                     "User-Agent": "ipr-weekend-editorial-collector-gate"},
                       method="GET")
     try:
         with urlopen(request, timeout=15) as response:
-            raw = response.read(MAX_JSON_BYTES + 1)
+            raw = response.read(limit + 1)
     except Exception as exc:
         raise CollectionTriggerRefused("GitHub {} read failed".format(what)) from exc
-    if len(raw) > MAX_JSON_BYTES:
+    if len(raw) > limit:
         raise CollectionTriggerRefused("oversized {}".format(what))
     try:
         return json.loads(raw)
@@ -425,7 +435,7 @@ def fetch_history(*, repo, since, token):
         "https://api.github.com/repos/{}/actions/workflows/{}/runs"
         "?event=workflow_run&per_page=100&created=%3E%3D{}".format(
             repo, HANDOFF_WORKFLOW, since.isoformat()),
-        token=token, what="reservation history")
+        token=token, what="reservation history", limit=MAX_RUN_LIST_BYTES)
     if isinstance(runs, dict) and isinstance(runs.get("workflow_runs"), list):
         for run in runs["workflow_runs"]:
             if isinstance(run, dict) and type(run.get("id")) is int and run["id"] > 0:
@@ -513,7 +523,7 @@ def main(argv=None, *, now=None, jobs_reader=fetch_jobs, history_reader=fetch_hi
         except NoNewCollection as exc:
             _write(args.github_output, mode="none")
             print("::notice title=No new weekend collection::Nothing to hand over: {}. No Brief "
-                  "job runs and nothing needs repair.".format(exc))
+                  "job runs from this handoff.".format(exc))
             return 0
         name = reservation_name(report["mode"], report["week_ending"])
         if report["mode"] in RESERVED_MODES and attempted(

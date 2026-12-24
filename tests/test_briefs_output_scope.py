@@ -38,6 +38,7 @@ class BriefsOutputScopeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             brief = {"editorial_status": "approved", "issue_number": 90, "week_ending": "2030-01-05",
+                     "approval": {"approved_by": "Fixture owner", "approved_on": "2030-01-05"},
                      "publisher_references": [
                          {"url": "https://ministry.example/a", "publisher": "p", "issuer": "i",
                           "original_title": "t", "lang": "en", "independence": "official"},
@@ -49,6 +50,10 @@ class BriefsOutputScopeTests(unittest.TestCase):
                 "briefs/earlier.json": dict(brief, issue_number=29),
                 "briefs/numbered-draft.json": dict(brief, editorial_status="draft",
                                                    issue_number=92),
+                # Marked approved, but nothing records who approved it or when.
+                "briefs/no-record.json": dict(brief, issue_number=93, approval=None),
+                "briefs/half-record.json": dict(brief, issue_number=94,
+                                                approval={"approved_by": "Fixture owner"}),
                 "site/assets/editorial/manifest.json": [
                     {"id": slug, "match": {"briefs": [slug]},
                      "derivatives": [{"file": "derivatives/%s-1600.jpg" % slug}]}
@@ -71,7 +76,8 @@ class BriefsOutputScopeTests(unittest.TestCase):
 
     def test_a_media_record_cannot_admit_another_path(self):
         import json
-        brief = {"editorial_status": "approved", "issue_number": 90, "week_ending": "2030-01-05"}
+        brief = {"editorial_status": "approved", "issue_number": 90, "week_ending": "2030-01-05",
+                 "approval": {"approved_by": "Fixture owner", "approved_on": "2030-01-05"}}
         cases = [("indonesia.html", "derivatives/new-brief-1600.jpg", "new-brief"),
                  ("assets/catalogue/media/../../../indonesia.html",
                   "../../indonesia.html", "new-brief"),
@@ -98,6 +104,32 @@ class BriefsOutputScopeTests(unittest.TestCase):
                 if derivative == "derivatives/new-brief-1600.jpg":
                     expected.add("output/assets/editorial/" + derivative)
                 self.assertEqual(approved_brief_paths(root), expected)
+
+    def test_the_release_check_counts_an_approved_briefs_files_as_reviewed(self):
+        import json
+        approval = {"approved_by": "Fixture owner", "approved_on": "2030-01-05"}
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            records = {
+                "briefs/new-brief.json": {
+                    "editorial_status": "approved", "issue_number": 90,
+                    "week_ending": "2030-01-05", "approval": approval},
+                "briefs/waiting.json": {"editorial_status": "draft", "issue_number": None},
+                "site/assets/editorial/manifest.json": [],
+                "site/assets/catalogue/admissions.json": {"entries": []},
+            }
+            for name, value in records.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(json.dumps(value), encoding="utf-8")
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            (root / "output" / "briefs").mkdir(parents=True)
+            for slug in ("new-brief", "waiting"):
+                (root / "output" / "briefs" / (slug + ".html")).write_text("page", encoding="utf-8")
+
+            changed, unexpected = classify_output_changes(root)
+            self.assertEqual(changed, {"output/briefs/new-brief.html",
+                                       "output/briefs/waiting.html"})
+            self.assertEqual(unexpected, {"output/briefs/waiting.html"})
 
     def test_the_documented_direct_command_runs(self):
         script = Path(__file__).resolve().parents[1] / "scripts/guard_briefs_render_scope.py"

@@ -468,7 +468,8 @@ class CommittedRecordTests(unittest.TestCase):
                 self.assertIn(e["license"], cm.ALLOWED_LICENCES)
                 if e["license"] in cm.LICENCE_NEEDS_LINK:
                     self.assertTrue(e["license_url"].startswith("https://"))
-                self.assertTrue(e["source_page"].startswith("https://"))
+                self.assertTrue(e["source_page"].startswith(tuple(SOURCE_SITES.values())),
+                                "a card may come only from a listed source site")
                 for name, site in SOURCE_SITES.items():
                     self.assertEqual(e["source_label"].endswith(name),
                                      e["source_page"].startswith(site))

@@ -293,6 +293,11 @@ class WeekendCollectionTrigger(unittest.TestCase):
                 verify(data, jobs(started), repo=REPO,
                        marker=started.date().isoformat(), now=now)
             self.assertEqual(refused.exception.mode, mode)
+            text = str(refused.exception)
+            self.assertIn({"saturday": "write it yourself and import it with --independent",
+                           "sunday": "run the Sunday recheck yourself"}[mode], text)
+            self.assertNotIn({"saturday": "Sunday recheck",
+                              "sunday": "--independent"}[mode], text)
             self.assertNotIsInstance(refused.exception, NoNewCollection)
         weekday = SATURDAY_GUARD - timedelta(days=1)
         data = parent(weekday)
@@ -343,6 +348,9 @@ class WeekendCollectionTrigger(unittest.TestCase):
                 code, output, shown = handoff(data, entry, **changes)
                 self.assertEqual((code, output), (0, "mode=none\n"))
                 self.assertIn(reason, shown)
+                # The Daily itself may have failed, so only this handoff is described.
+                self.assertIn("No Brief job runs from this handoff.", shown)
+                self.assertNotIn("repair", shown)
         # A job that began, an unread listing, and a run that failed with no
         # jobs are real failures.
         for data, entry, changes in (
@@ -703,6 +711,31 @@ class OnceOnlyReservation(unittest.TestCase):
         self.assertEqual(result["workflow_runs"][0]["jobs"], {"total_count": 0, "jobs": []})
         with self.assertRaises(CollectionTriggerRefused):
             trigger.fetch_history(repo=REPO, since=datetime(2026, 10, 22).date(), token="")
+
+    def test_a_weekend_of_runs_is_read_in_full_but_answers_stay_bounded(self):
+        import io
+        import json
+        from unittest.mock import patch
+        from scripts import weekend_collection_trigger as trigger
+
+        def read(runs, listing):
+            def fake(request, timeout):
+                body = runs if "/workflows/" in request.full_url else listing
+                return io.BytesIO(json.dumps(body).encode())
+            with patch.object(trigger, "urlopen", fake):
+                return trigger.fetch_history(repo=REPO, since=datetime(2026, 10, 22).date(),
+                                             token="t")
+
+        def listed(count, size):
+            return {"total_count": count, "workflow_runs": [
+                {"id": 600 + i, "padding": "x" * size} for i in range(count)]}
+        empty = {"total_count": 0, "jobs": []}
+        self.assertEqual(len(read(listed(25, 14_000), empty)["workflow_runs"]), 25)
+        with self.assertRaisesRegex(CollectionTriggerRefused, "oversized reservation history"):
+            read(listed(1, 3_000_000), empty)
+        # Only the run list has the larger limit.
+        with self.assertRaisesRegex(CollectionTriggerRefused, "oversized reservation history"):
+            read(listed(1, 10), dict(empty, padding="x" * 260_000))
 
     def test_only_the_exact_week_name_reserves(self):
         name = reservation_name("saturday", "2026-10-24")

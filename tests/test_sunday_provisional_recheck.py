@@ -904,7 +904,7 @@ class ImportNeverLosesContent(unittest.TestCase):
         caps = "shown in capitals"
         changed = "tracked formatting changes"
         lit = "highlighted text"
-        italic = "bold or italic type is not carried: paragraph(s) 3"
+        italic = "bold, italic or underlined type is not carried: paragraph(s) 3"
         for expected, xml in (
                 (italic, self.run_xml("word", styled % "Lean")),
                 (italic, '<w:pPr><w:pStyle w:val="Lean"/></w:pPr>' + self.run_xml("word")),
@@ -924,8 +924,55 @@ class ImportNeverLosesContent(unittest.TestCase):
         report = []
         self.extract(self.build(self.run_xml("word", '<w:rPr><w:highlight w:val="none"/></w:rPr>')),
                      report=report)
-        for absent in (caps, changed, lit, "bold or italic"):
+        for absent in (caps, changed, lit, "underlined type"):
             self.assertNotIn(absent, "\n".join(report))
+
+    def test_emphasis_from_a_character_style_or_underline_is_reported(self):
+        parts = [("word/styles.xml", '<w:styles xmlns:w="%s">'
+                  '<w:style w:type="character" w:styleId="Strong"><w:rPr><w:b/></w:rPr></w:style>'
+                  '<w:style w:type="character" w:styleId="Scored"><w:rPr><w:u w:val="double"/>'
+                  '</w:rPr></w:style>'
+                  '<w:style w:type="character" w:styleId="Hyperlink"><w:rPr><w:u w:val="single"/>'
+                  '</w:rPr></w:style>'
+                  '<w:style w:type="paragraph" w:styleId="Head"><w:rPr><w:b/></w:rPr></w:style>'
+                  '</w:styles>' % importer.W[1:-1])]
+        styled = '<w:rPr><w:rStyle w:val="%s"/></w:rPr>'
+        lined = '<w:rPr><w:u w:val="%s"/></w:rPr>'
+        linked = '<w:hyperlink r:id="rId9">%s</w:hyperlink>'
+
+        def dropped(xml):
+            report = []
+            self.extract(self.build(xml, parts=parts), report=report)
+            return [line for line in report if "underlined type is not carried" in line]
+
+        for xml in (self.run_xml("never", styled % "Strong"), self.run_xml("never", styled % "Scored"),
+                    self.run_xml("never", lined % "single")):
+            with self.subTest(xml=xml):
+                line, = dropped(xml)
+                self.assertTrue(line.endswith("paragraph(s) 3"), line)
+        for xml in (self.run_xml("word", lined % "none"), self.run_xml(" ", lined % "single"),
+                    linked % self.run_xml("a link", styled % "Hyperlink"),
+                    linked % self.run_xml("a link", lined % "single"),
+                    '<w:pPr><w:pStyle w:val="Head"/></w:pPr>' + self.run_xml("A heading")):
+            with self.subTest(xml=xml):
+                self.assertEqual(dropped(xml), [])
+
+    def test_a_paragraph_with_no_style_has_the_default_styles_formatting(self):
+        def styles(properties):
+            return [("word/styles.xml", '<w:styles xmlns:w="%s">'
+                     '<w:style w:type="paragraph" w:default="1" w:styleId="Base">'
+                     '<w:rPr>%s</w:rPr></w:style>'
+                     '<w:style w:type="paragraph" w:styleId="Clean"/></w:styles>'
+                     % (importer.W[1:-1], properties))]
+        for properties, expected in (("<w:strike/>", "struck-through text"),
+                                     ("<w:vanish/>", "hidden text")):
+            with self.subTest(expected), self.assertRaisesRegex(ValueError, expected):
+                self.extract(self.build(parts=styles(properties)))
+        # A paragraph that names another style does not take the default's.
+        clean = '<w:pPr><w:pStyle w:val="Clean"/></w:pPr>'
+        with self.assertRaises(ValueError) as refused:
+            self.extract(self.build(clean + self.run_xml("kept"), parts=styles("<w:strike/>")))
+        self.assertNotIn("paragraph 3", str(refused.exception))
 
     def test_a_struck_run_with_nothing_to_read_is_not_refused(self):
         struck = "<w:rPr><w:strike/></w:rPr>"

@@ -133,7 +133,22 @@ def _setting(properties, name):
 
 def _style_chain(styles, reference, part):
     """The ``part`` properties of a named style, then of each style it builds on."""
-    ident, chain, seen = None if reference is None else reference.get(W + "val"), [], set()
+    return _chain(styles, None if reference is None else reference.get(W + "val"), part)
+
+
+def _paragraph_chain(styles, paragraph, part):
+    """The same for a paragraph's style; one that names none has the document's default."""
+    named = paragraph.find(W + "pPr/" + W + "pStyle")
+    if named is not None:
+        return _style_chain(styles, named, part)
+    return _chain(styles, next((
+        ident for ident, style in styles.items()
+        if style.get(W + "type") == "paragraph"
+        and style.get(W + "default") in ("1", "true", "on")), None), part)
+
+
+def _chain(styles, ident, part):
+    chain, seen = [], set()
     while ident in styles and ident not in seen:
         seen.add(ident)
         if styles[ident].find(W + part) is not None:
@@ -167,9 +182,10 @@ class _Paragraph:
 
     def __init__(self, element, links, notes, styles):
         self.links, self.notes, self.styles = links, notes, styles
-        self.style = _style_chain(styles, element.find(W + "pPr/" + W + "pStyle"), "rPr")
+        self.style = _paragraph_chain(styles, element, "rPr")
         self.runs, self.problems, self.internal, self.styled = [], [], 0, False
         self.fields = []        # open Word fields, outermost first
+        self.linking = 0        # hyperlink elements around the current run
         self.capitals = self.highlighted = self.broken = False
         self.reformatted = any(_name(e) in FORMAT_CHANGES for e in element.iter())
         self._walk(element, None)
@@ -229,7 +245,8 @@ class _Paragraph:
             if name in NO_CONTENT or name in COMMENTS or name in REVISIONS:
                 continue        # comments and revisions are refused for the whole file
             if name == "r":
-                self._formatting(element)
+                self._formatting(element, bool(
+                    url or self.linking or any(f["url"] for f in self.fields)))
             if name == "t":
                 self._emit(element.text or "", url)
             elif name in CHARACTERS:
@@ -247,8 +264,10 @@ class _Paragraph:
                     self.problems.append("a link whose address is missing from the file (%r)"
                                          % _opening(_plain_text(element)))
                     ident = None
+                self.linking += 1
                 self._walk(element, self._link(self.links.get(ident, ""),
                                                element.get(W + "anchor") or ""))
+                self.linking -= 1
             elif name == "fldSimple":
                 self._walk(element, self._field(element.get(W + "instr") or "") or url)
             elif name == "instrText":
@@ -263,11 +282,11 @@ class _Paragraph:
             else:
                 self.problems.append(_object(element))
 
-    def _formatting(self, run):
-        """Name what plain text would change; note the bold and italic it only drops."""
-        own = run.findall(W + "rPr")
-        styled = own + _style_chain(self.styles, run.find(W + "rPr/" + W + "rStyle"),
-                                    "rPr") + self.style
+    def _formatting(self, run, linked):
+        """Name what plain text would change; note the emphasis it only drops."""
+        character = run.findall(W + "rPr") + _style_chain(
+            self.styles, run.find(W + "rPr/" + W + "rStyle"), "rPr")
+        styled = character + self.style
         words = _plain_text(run)
         shown = words.strip() or any(_name(e) in ("noBreakHyphen", "softHyphen") for e in run)
         if shown and (_on(styled, "strike") or _on(styled, "dstrike")):
@@ -284,7 +303,13 @@ class _Paragraph:
         if height in RAISED and words.strip() and not (
                 height == "superscript" and words.strip().lower() in ORDINALS):
             self.problems.append(RAISED[height] % _opening(words))
-        self.styled = self.styled or _on(own, "b") or _on(styled, "i")
+        # Bold and underline count only when set on the words themselves, not by a
+        # heading's paragraph style; a link's own underline is not emphasis.
+        line = _setting(character, "u")
+        underlined = (not linked and bool(words.strip()) and line is not None
+                      and line.get(W + "val") != "none")
+        self.styled = (self.styled or underlined or _on(character, "b")
+                       or _on(styled, "i"))
         if shown:
             self.capitals = self.capitals or _on(styled, "caps") or _on(styled, "smallCaps")
             colour = _setting(styled, "highlight")
@@ -426,8 +451,8 @@ def extract(path, *, expected_sha256, title_index, subtitle_index, body_start, b
         if not paragraph.text.strip():
             blank += 1
             continue
-        layout = paragraphs[index].findall(W + "pPr") + _style_chain(
-            styles, paragraphs[index].find(W + "pPr/" + W + "pStyle"), "pPr")
+        layout = paragraphs[index].findall(W + "pPr") + _paragraph_chain(
+            styles, paragraphs[index], "pPr")
         if _setting(layout, "numPr") is not None:
             listed.append(str(index))
         runs = []
@@ -490,7 +515,8 @@ def extract(path, *, expected_sha256, title_index, subtitle_index, body_start, b
             report.append("  %d link(s) to another place in the manuscript: words kept, link dropped"
                           % internal)
         if styled:
-            report.append("  bold or italic type is not carried: paragraph(s) " + ", ".join(styled))
+            report.append("  bold, italic or underlined type is not carried: paragraph(s) "
+                          + ", ".join(styled))
         for at, line in (
                 (capitals, "type shown in capitals or small capitals is imported as typed"),
                 (highlighted, "highlighted text is carried without the highlighting; check that "

@@ -105,8 +105,10 @@ def approved_brief_paths(root: Path) -> set[str]:
     for source in sorted((root / "briefs").glob("*.json")):
         brief = json.loads(source.read_text(encoding="utf-8"))
         number = brief.get("issue_number")
+        approval = brief.get("approval")
         if (brief.get("editorial_status") != "approved" or type(number) is not int
-                or number < FIRST_ADMITTED_BY_APPROVAL):
+                or number < FIRST_ADMITTED_BY_APPROVAL or not isinstance(approval, dict)
+                or not (approval.get("approved_by") and approval.get("approved_on"))):
             continue
         paths.add("briefs/%s.html" % source.stem)
         paths.update(ROUTE_PREFIX + name for entry in cover_entries(manifest, source.stem)

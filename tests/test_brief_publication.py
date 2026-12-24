@@ -499,7 +499,8 @@ class NumbersAcrossCheckouts(unittest.TestCase):
         code, number, message = self.approve(self.first, 'alpha')
         self.assertEqual((code, number), (2, None))
         self.assertIn('briefs/broken.json on branch brief/beta on the remote cannot be read', message)
-        self.assertIn('repair or remove', message)
+        self.assertIn('Nothing was changed', message)
+        self.assertIn('ask the engineer to delete it; otherwise repair the named file', message)
         # Saved in another text encoding: the same plain refusal, not a codec error.
         (self.second / 'briefs' / 'broken.json').write_text('{"issue_number": 41}', encoding='utf-16')
         self.commit(self.second)
@@ -512,6 +513,35 @@ class NumbersAcrossCheckouts(unittest.TestCase):
         (self.second / 'briefs' / 'alpha.json').write_text('[]')
         self.commit(self.second)
         self.assertEqual(self.approve(self.first, 'alpha')[:2], (0, 41))
+
+    def test_a_broken_copy_of_a_brief_main_has_numbered_blocks_nothing(self):
+        self.git(self.second, 'checkout', '-q', 'brief/beta')
+        (self.second / 'briefs' / 'issued.json').write_text('<<<<<<< HEAD')
+        self.commit(self.second)
+        self.assertEqual(self.approve(self.first, 'alpha')[:2], (0, 41))
+
+    def test_each_unreadable_file_is_named_once_with_all_its_places(self):
+        self.git(self.second, 'checkout', '-q', 'brief/beta')
+        (self.second / 'briefs' / 'broken.json').write_text('{')
+        self.commit(self.second)
+        self.git(self.second, 'push', '-q', 'origin', 'HEAD:brief/copy')
+        code, number, message = self.approve(self.first, 'alpha')
+        self.assertEqual((code, number), (2, None))
+        self.assertEqual(message.count('briefs/broken.json'), 1, message)
+        self.assertIn('branch brief/beta on the remote, branch brief/copy on the remote', message)
+
+    def test_a_stale_draft_of_a_brief_main_has_issued_cannot_be_approved_again(self):
+        stale = self.clone('stale')
+        self.save(stale, 'gamma', None)
+        for slug, number in (('gamma', 41), ('delta', 42)):
+            self.save(self.first, slug, number)
+        self.commit(self.first, branch='HEAD:main')
+        code, number, message = self.approve(stale, 'gamma')
+        self.assertEqual((code, number), (2, None))
+        self.assertIn('main already has gamma as No. 41', message)
+        self.assertNotEqual(self.conflicts(stale, 'gamma', 41), [])
+        # The checkout that holds the issued number is left alone.
+        self.assertEqual(self.conflicts(self.first, 'gamma', 41), [])
 
     def test_a_branch_that_moves_while_being_read_refuses_approval(self):
         self.save(self.second, 'beta', 41)
