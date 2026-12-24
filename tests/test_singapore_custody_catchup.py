@@ -54,9 +54,10 @@ def page(slug):
 class Ministry:
     """A listing and its pages. `broken` maps a slug to the status it returns."""
 
-    def __init__(self, slugs, broken=None, robots=ROBOTS_ALLOW):
+    def __init__(self, slugs, broken=None, robots=ROBOTS_ALLOW, edited=None):
         self.slugs, self.broken, self.robots = list(slugs), dict(broken or {}), robots
         self.asked = []
+        self.edited = dict(edited or {})        # slug -> the page it serves now
 
     def get(self, u, timeout=None, headers=None):
         if u == sg.ROBOTS:
@@ -69,7 +70,7 @@ class Ministry:
         self.asked.append(slug)
         if slug in self.broken:
             return FakeResponse("", self.broken[slug], url=u)
-        return FakeResponse(page(slug), 200, url=u)
+        return FakeResponse(self.edited.get(slug, page(slug)), 200, url=u)
 
 
 class CatchUpCase(unittest.TestCase):
@@ -287,6 +288,48 @@ class TestTheLedgerNamesWhatIsMissing(CatchUpCase):
         ministry = Ministry(["26oct26-nr", "28oct26-nr", "30oct26-nr"])
         self.go(ministry, date(2026, 11, 2))
         self.assertEqual(ministry.asked, ["30oct26-nr"])
+
+
+class TestAnEditedReleaseLeavesAReceipt(CatchUpCase):
+
+    SLUG = "16dec26-mq"
+
+    def rows(self):
+        with sqlite3.connect(str(self.state / "shadow.db")) as con:
+            return con.execute("SELECT * FROM shadow_records ORDER BY url").fetchall()
+
+    def refetch(self, now):
+        self.go(Ministry(RECENT))
+        before = self.rows()
+        entry = self.go(Ministry(RECENT, edited={self.SLUG: now}))
+        # Whatever the page says now, custody keeps the first capture and the
+        # run is the quiet, healthy day it was.
+        self.assertEqual(self.rows(), before)
+        self.assertEqual((entry["result"], entry["health"], entry["inserted"], entry["duplicates"]),
+                         (st.OK_ALL_DUPLICATES, "ok", 0, 3))
+        self.assertEqual(entry["changed_original_holds"], len(entry["changed_original_items"]))
+        return entry
+
+    def test_changed_words_are_recorded_by_hash_and_the_first_capture_stays(self):
+        entry = self.refetch(page(self.SLUG).replace("offline test", "corrected test"))
+        (item,) = entry["changed_original_items"]
+        self.assertEqual((item["source_identity"], item["url"], item["changed_fields"],
+                          item["stored_first_seen_run"]),
+                         (self.SLUG, url(self.SLUG), ["text_original"], "1001-1"))
+        self.assertNotEqual(item["observed_content_sha256"], item["stored_content_sha256"])
+        ledger = "".join(p.read_text(encoding="utf-8")
+                         for p in (self.state / "ledger").glob("*.json"))
+        self.assertIn(item["observed_content_sha256"], ledger)
+        self.assertNotIn("corrected test", ledger)
+
+    def test_a_changed_headline_is_named_as_such(self):
+        entry = self.refetch(page(self.SLUG).replace("<h1>Synthetic", "<h1>Amended synthetic"))
+        self.assertIn("title_original", entry["changed_original_items"][0]["changed_fields"])
+
+    def test_a_page_that_differs_only_in_markup_is_not_a_change(self):
+        entry = self.refetch(page(self.SLUG).replace(
+            "<h1>", '<script nonce="synthetic">1</script><h1 class="new">'))
+        self.assertEqual(entry["changed_original_items"], [])
 
 
 class TestARecoveredReleaseBecomesALink(CatchUpCase):

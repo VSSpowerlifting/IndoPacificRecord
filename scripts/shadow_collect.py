@@ -148,6 +148,26 @@ def history(state_dir: Path):
     return failed, refused, outstanding
 
 
+def changed_original(doc, row):
+    """Receipt for a held release the ministry has since edited, or None.
+
+    Hashes and field names, never text. The page hash alone is not a change:
+    it moves with every script or style the site serves.
+    """
+    title, text, day, identity, first_run, content, capture = row
+    fields = [name for name, stored, observed in (
+        ("title_original", title, doc.title_original),
+        ("text_original", text, doc.text_original),
+        ("published_date", day, doc.published_date)) if stored != observed]
+    if not fields:
+        return None
+    return {"source_identity": identity, "url": doc.url, "changed_fields": fields,
+            "stored_first_seen_run": first_run, "stored_content_sha256": content,
+            "stored_capture_sha256": capture,
+            "observed_content_sha256": doc.extra["content_sha256"],
+            "observed_capture_sha256": doc.extra.get("capture_sha256")}
+
+
 def run(state_dir: Path, target: date, lookback: int, cap: int,
         run_id: str, commit: str, adapter=None,
         target_source: str = SOURCE_EXPLICIT,
@@ -173,6 +193,9 @@ def run(state_dir: Path, target: date, lookback: int, cap: int,
         "listing_status": None,
         "discovered": 0, "selected": 0, "retrieved": 0,
         "inserted": 0, "duplicates": 0, "filtered": 0,
+        # Releases already held whose page now says something else. The first
+        # capture stays the record; each is also counted as a duplicate.
+        "changed_original_holds": 0, "changed_original_items": [],
         "fetch_failures": 0, "extraction_failures": 0,
         "access_failures": 0,
         # Bounded source URL + stage diagnostics, never response content.
@@ -294,10 +317,16 @@ def run(state_dir: Path, target: date, lookback: int, cap: int,
                     raise ValueError("media-only release carried unexpected text")
                 entry["text_unavailable"] += 1
                 entry["media_only_urls"].append(doc.url)
-            row = conn.execute("SELECT 1 FROM shadow_records WHERE url = ?",
-                               (doc.url,)).fetchone()
+            row = conn.execute(
+                "SELECT title_original, text_original, published_date, source_identity,"
+                " first_seen_run, content_sha256, capture_sha256"
+                " FROM shadow_records WHERE url = ?", (doc.url,)).fetchone()
             if row:
                 entry["duplicates"] += 1
+                changed = changed_original(doc, row)
+                if changed:
+                    entry["changed_original_holds"] += 1
+                    entry["changed_original_items"].append(changed)
                 continue
             identity = release_slug(doc.url)
             if not identity:
@@ -446,7 +475,7 @@ def main(argv=None) -> int:
             fh.write("| field | value |\n|---|---|\n")
             for k in ("result", "health", "shadow_day", "discovered",
                       "selected", "retrieved", "inserted", "duplicates",
-                      "text_unavailable", "fetch_failures", "extraction_failures",
+                      "changed_original_holds", "text_unavailable", "fetch_failures", "extraction_failures",
                       "access_failures",
                       "outstanding", "stored_total", "robots_status"):
                 fh.write("| %s | %s |\n" % (k, entry.get(k)))
