@@ -789,6 +789,33 @@ class SharedDaily(unittest.TestCase):
         self.assertNotIn(record()['title'], html)
         self.assertIn('No translation was needed', html)
 
+    def test_flagged_record_states_the_flag_without_the_models_own_words(self):
+        # The flag's sentence is the model talking to the pipeline: it can cite
+        # an internal passage number or doubt a date it could not check. The
+        # reader is told that the flag exists, never shown that sentence.
+        from jinja2 import Environment, FileSystemLoader, select_autoescape
+        templates = d.ROOT / "site/preview/templates"
+        env = Environment(loader=FileSystemLoader(templates),
+                          autoescape=select_autoescape(['html']))
+        env.filters["reader_date"] = str
+        fix = dict(date="2026-12-14", notice="Synthetic notice.", superseded_summary_sha256="d" * 64)
+        for reason in ("AFP reports a planned exercise (P7).",
+                       "AFP gives 23 October 2026, a future date that needs verification."):
+            for correction in (None, fix):
+                with self.subTest(reason=reason, corrected=correction is not None):
+                    html = env.get_template('_machine_explanation.html').render(record=dict(
+                        source_label='AFP', source_identity='afp:1',
+                        summary=reading()['summary_english'], model_flagged=True,
+                        flag_reason=reason, publisher='ph_afp', correction=correction,
+                        published_date='2026-10-19', url=record()['canonical_official_url']))
+                    self.assertIn('odel-flagged for closer reading. A software triage cue',
+                                  " ".join(html.split()))
+                    self.assertNotIn("Not model-flagged", html)
+                    self.assertNotIn(reason, html)
+                    self.assertNotIn("P7", html)
+        for path in sorted(templates.rglob("*.html")):
+            self.assertNotIn("flag_reason", path.read_text(encoding="utf-8"), path.name)
+
 
 from tests.test_reconcile import ReconcileCase, migrate
 
