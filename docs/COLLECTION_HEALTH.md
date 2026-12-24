@@ -163,9 +163,12 @@ The first matching rule decides the verdict:
 - **Three daily runs in a row that failed** make a governed source `UNHEALTHY`
   at once. So do three in a row that left finished items undelivered.
 - **A refused read of the private repository**
-  (`private_repository_unreadable`) on the latest run is `UNHEALTHY[publication]`
-  at once, even after a good run the same day: an expired credential does not
-  recover by waiting.
+  (`private_repository_unreadable`: GitHub turned the read down, or sent an
+  unusable answer) on the latest run is `UNHEALTHY[publication]` at once, even
+  after a good run the same day: an expired credential does not recover by
+  waiting. When GitHub never answered (a 5xx, a rate limit, a timeout or no
+  connection, after the retries) the code is `private_repository_unanswered`
+  instead, and it follows the three-failed-days rule.
 - **A replayed capture has an age.** When a run detail names its capture day
   (`capture as of D`), a capture older than 3 days is `UNHEALTHY[collection]`.
   BIS has no governed run, so its stored observations get a line of their own
@@ -174,6 +177,16 @@ The first matching rule decides the verdict:
   document version is past its threshold, with `held_*` items reported by any
   run since, is `UNHEALTHY[processing]` while its official links stay current.
   `owner_withheld` items are not held items.
+- **Links cannot stand in for ever.** A source that has had an article, whose
+  links are current but whose newest article or document version is older than
+  three times its silence limit (21 days for most), is
+  `UNHEALTHY[processing]`, whatever its runs report. A source with an accepted
+  access gap on file is left out.
+- **Shared-Daily families** write no articles, so their held items are read from
+  `signed_held`. A family is `UNHEALTHY[processing]` when that count is higher
+  than it was at its last admitted record and no record has been admitted for
+  longer than its silence limit. New links are not records. A run that admits a
+  link with its explanation says so (`official_links: N new, N explained`).
 - **What cannot be read is not health.** A latest healthy run that says
   `capture date unknown`, `not_retrieved: unknown`, names a capture day that is
   invalid or after the run, or says `dispositions_invalid` or
@@ -184,6 +197,18 @@ The first matching rule decides the verdict:
   `UNHEALTHY[publication]` once the oldest has waited more than 7 days, even
   while the ministry's links arrive daily. An original that a later release went
   past is held upstream: it is counted and not dated.
+
+**Still not detected, or reported when nothing is wrong:**
+
+- A later Korean release takes the date off every older original still waiting.
+  Those are counted in the line and never alarm, so they need a periodic look.
+- A Korean original held one by one for a good reason, with nothing newer
+  released, keeps the source red until a newer release.
+- A shared-Daily family with no held growth is not judged on how long ago its
+  last record was. Held items that were already there at the last record, or a
+  record whose run stored no count, are compared from the next count stored.
+- Rows stored before 24 December 2026 do not say `explained`, so a run whose
+  only records explain links new in that run reads as links only.
 
 Only `UNHEALTHY` fails the gate. The step summary counts the unhealthy sources
 in each failure class.

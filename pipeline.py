@@ -562,12 +562,15 @@ def _with_links(base: GovernedOutcome, links, explained: int = 0) -> GovernedOut
     Signers repeat links, so an unchanged link is not news and leaves a quiet
     day quiet. A new link is new material; a failure stays a failure and keeps
     the count. `explained` new links are already in base as records admitted by
-    the same run, so each release counts once.
+    the same run, so each release counts once. The count is stored, so the health
+    check can tell a run that admitted records from one that admitted links only.
     """
     if not isinstance(links, dict):
         return base
     new = links.get("new", 0)
     parts = ["%d new" % new] if new else []
+    if new and explained:
+        parts.append("%d explained" % explained)
     parts += ["%d held (%s)" % (n, _vn_code(k[5:])) for k, n in sorted(links.items())
               if k.startswith("held:")]
     if not parts:
@@ -903,9 +906,10 @@ _VN_METADATA_LANE = "vpcp_bibliographic_metadata"
 
 def _vn_code(value) -> str:
     """A receipt's reason only when it is a fixed machine code."""
-    # GitHub did not give the handoff: a refused token, no answer, a missing
-    # file or a malformed answer. The step log prints the HTTP status;
-    # scripts/check_credential_expiry.py names a token that is the cause.
+    # GitHub did not give the handoff: a refused token, a missing file or a
+    # malformed answer. The step log prints the HTTP status;
+    # scripts/check_credential_expiry.py names a token that is the cause. A read
+    # GitHub never answered arrives as private_repository_unanswered.
     if value == "GitHub API unavailable, denied or malformed":
         return "private_repository_unreadable"
     return value if isinstance(value, str) and _VN_CODE.fullmatch(value) else "unclassified_hold"
@@ -1097,7 +1101,10 @@ def _combine_lanes(lanes: list) -> GovernedOutcome:
     """
     new = sum(o.new_documents for _, o in lanes)
     dups = sum(o.duplicates for _, o in lanes)
-    details = ["%s: %s" % (name, o.error_detail) for name, o in lanes if o.error_detail]
+    # A handoff detail already starts with its lane name.
+    details = [o.error_detail if o.error_detail.startswith(name + ": ")
+               else "%s: %s" % (name, o.error_detail)
+               for name, o in lanes if o.error_detail]
     detail = "; ".join(details) or None
     statuses = [o.status for _, o in lanes]
     for status in statuses:

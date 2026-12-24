@@ -712,7 +712,7 @@ class Lifecycle(unittest.TestCase):
         outcome = self.lane.public_admission()
         self.assertEqual((outcome.status, outcome.error_detail),
                          (status.ADAPTER_ERROR, "daily_intake: daily_envelope_mac_invalid; "
-                          "official_links: 2 new"))
+                          "official_links: 2 new, 1 explained"))
         self.assertEqual(self.lane.reader(), before)
         links_path = self.lane.public_in / links.LINKS_NAME
         signed = json.loads(links_path.read_text())

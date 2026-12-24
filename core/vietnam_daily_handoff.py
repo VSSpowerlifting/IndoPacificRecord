@@ -566,7 +566,10 @@ def main(argv=None) -> int:
                           "deferred": envelope["deferred"]}, sort_keys=True))
         return 0
     except (ValueError, RuntimeError, OSError, sqlite3.Error) as exc:
-        print(json.dumps({"status": "HOLD", "reason": str(exc) or type(exc).__name__,
+        # An outage keeps its own code: only a refusal is reported on day one.
+        reason = ("private_repository_unanswered" if getattr(exc, "unanswered", False)
+                  else str(exc) or type(exc).__name__)
+        print(json.dumps({"status": "HOLD", "reason": reason,
                           "database_replaced": False}))
         return 2
 

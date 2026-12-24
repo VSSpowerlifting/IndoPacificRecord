@@ -12,6 +12,8 @@ details and no source text.
 Everything runs on scratch files and databases; nothing fetches, signs or
 opens pla_watch.db.
 """
+import contextlib
+import io
 import json
 import os
 import sqlite3
@@ -25,6 +27,7 @@ from unittest import mock
 
 import pipeline
 from core.collection import status as st
+from scripts import check_source_liveness as liveness
 from scripts.collect_vietnam_government_documents import FAMILY as VPCP
 
 MPS = "vn_mps_foreign_affairs_vi"
@@ -146,6 +149,32 @@ class VietnamDispatch(unittest.TestCase):
         r, _ = self.dispatch(MPS)
         self.assertRow(r, st.ADAPTER_ERROR,
                        detail="vietnam_daily_handoff: private_repository_unreadable")
+
+    def test_an_unanswered_read_is_not_a_refusal(self):
+        from core import vietnam_daily_handoff as handoff
+        database = self.tmp / "scratch.db"
+        database.write_bytes(b"")
+        outages = (urllib.error.HTTPError("https://api.github.com/x", 503, "", {}, None),
+                   urllib.error.HTTPError("https://api.github.com/x", 429, "", {}, None),
+                   TimeoutError())
+        refusals = (urllib.error.HTTPError("https://api.github.com/x", 404, "", {}, None),)
+        for errors, code in ((outages, "private_repository_unanswered"),
+                             (refusals, "private_repository_unreadable")):
+            for error in errors:
+                out = io.StringIO()
+                with self.subTest(error=repr(error)), \
+                        mock.patch("urllib.request.OpenerDirector.open", side_effect=error), \
+                        mock.patch("time.sleep"), mock.patch("sys.stderr"), \
+                        mock.patch.object(handoff, "_check_keys"), \
+                        mock.patch.dict(os.environ,
+                                        {"VIETNAM_PRIVATE_PROVENANCE_TOKEN": "fictional"}), \
+                        contextlib.redirect_stdout(out):
+                    self.assertEqual(handoff.main(["--database", str(database)]), 2)
+                    self.write(out.getvalue())
+                    r, _ = self.dispatch(MPS)
+                    self.assertRow(r, st.ADAPTER_ERROR,
+                                   detail="vietnam_daily_handoff: " + code)
+                    self.assertEqual(liveness.failure_class(r.error_detail), "publication")
 
     def test_no_receipt_from_an_enabled_step_is_a_missed_run(self):
         r, errors = self.dispatch(MPS)
@@ -381,6 +410,20 @@ class VietnamDispatch(unittest.TestCase):
         r, _ = self.dispatch(VPCP, report={"status": "ok", "new": 0, "revised": 0,
                                            "unchanged": 0, "held": 0})
         self.assertRow(r, st.OK_NO_PUBLICATIONS)
+
+    def test_a_refused_handoff_names_its_lane_once_and_keeps_its_class(self):
+        self.write({"status": "HOLD", "reason": "vietnam_handoff_signature_invalid",
+                    "database_replaced": False})
+        refused = "vietnam_daily_handoff: vietnam_handoff_signature_invalid"
+        for env in (dict(ACTIVE, VIETNAM_VPCP_METADATA_ENABLED=""), ACTIVE):
+            with self.subTest(both_lanes=env is ACTIVE):
+                r, _ = self.dispatch(VPCP, env=env, report={
+                    "status": "ok", "new": 0, "revised": 0, "unchanged": 1, "held": 1})
+                self.assertTrue(r.error_detail.endswith(refused), r.error_detail)
+                self.assertEqual(r.error_detail.count("vietnam_daily_handoff:"), 1)
+                self.assertEqual(liveness.failure_class(r.error_detail), "publication")
+        # A lane whose detail does not name itself is still prefixed.
+        self.assertTrue(r.error_detail.startswith("vpcp_bibliographic_metadata: held: "))
 
     def test_handoff_only_vpcp_reports_its_handoff_lane(self):
         self.write(ok_receipt({VPCP: {"published": 1}}))
