@@ -25,12 +25,15 @@ and remote here is a temporary file that is deleted again.
 from __future__ import annotations
 
 import ast
+import contextlib
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -45,6 +48,7 @@ from tests.test_workflow_contract import (                     # noqa: E402
 
 PERSIST_STEP = "Persist scraped articles"
 PIPELINE_STEP = "Run pipeline"
+SAVE_STEP = "Keep this run's database"
 
 
 # ── Extracting a step's `if:` and `run:` ──────────────────────────────────────
@@ -92,17 +96,20 @@ class ExprError(AssertionError):
     pass
 
 
-def evaluate_if(expr: str, *, job_failed: bool, outputs: dict, outcomes: dict):
+def evaluate_if(expr: str, *, job_failed: bool, outputs: dict, outcomes: dict,
+                cancelled: bool = False):
     """
     Evaluate a workflow `if:` expression.
 
     Supports exactly what the workflow uses: `&&`, `||`, parentheses, `==`, `!=`,
-    single-quoted strings, `failure()`, `success()`, `always()`,
+    single-quoted strings, `failure()`, `success()`, `always()`, `cancelled()`,
     `steps.<id>.outputs.<name>` and `steps.<id>.outcome`. Anything else raises
     rather than being quietly treated as truthy — a test that guesses about the
     predicate under test is worth nothing.
 
     An id that never ran yields '' for `outcome`, which is what Actions reports.
+    A cancelled job (by hand or by its time limit) is neither failed nor
+    successful: `failure()` is false in it even after a failed step.
     """
     tokens = re.findall(r"\(|\)|&&|\|\||==|!=|'[^']*'|[A-Za-z0-9_.]+", expr)
     pos = 0
@@ -127,16 +134,16 @@ def evaluate_if(expr: str, *, job_failed: bool, outputs: dict, outcomes: dict):
             return tok[1:-1]
         if tok == "failure":
             _call()
-            return job_failed
+            return job_failed and not cancelled
         if tok == "success":
             _call()
-            return not job_failed
+            return not job_failed and not cancelled
         if tok == "always":
             _call()
             return True
         if tok == "cancelled":
             _call()
-            return False
+            return cancelled
         m = re.match(r"^steps\.([A-Za-z0-9_-]+)\.outputs\.([A-Za-z0-9_-]+)$", tok)
         if m:
             return outputs.get(m.group(1), {}).get(m.group(2), "")
@@ -193,6 +200,11 @@ class TestEvaluatorIsHonest(unittest.TestCase):
             ("failure()", False, dict(job_failed=False)),
             ("success()", True, dict(job_failed=False)),
             ("always()", True, dict(job_failed=True)),
+            ("failure()", False, dict(job_failed=True, cancelled=True)),
+            ("success()", False, dict(job_failed=False, cancelled=True)),
+            ("always()", True, dict(job_failed=False, cancelled=True)),
+            ("cancelled()", True, dict(job_failed=False, cancelled=True)),
+            ("cancelled()", False, dict(job_failed=True)),
         ]
         for expr, expected, kw in cases:
             self.assertEqual(
@@ -220,10 +232,11 @@ class TestEvaluatorIsHonest(unittest.TestCase):
 
 # ── The nine job states the persist step can be in ───────────────────────────
 
-def _persist_predicate(*, job_failed, should_run, pipeline_outcome):
+def _persist_predicate(*, job_failed, should_run, pipeline_outcome, cancelled=False,
+                       step=PERSIST_STEP):
     return evaluate_if(
-        _block_scalar(_step_source(PERSIST_STEP), "if"),
-        job_failed=job_failed,
+        _block_scalar(_step_source(step), "if"),
+        job_failed=job_failed, cancelled=cancelled,
         outputs={"timecheck": {"should_run": should_run}},
         outcomes={"pipeline": pipeline_outcome},
     )
@@ -290,6 +303,29 @@ class TestPersistEligibility(unittest.TestCase):
         self.assertFalse(_persist_predicate(
             job_failed=False, should_run="true", pipeline_outcome="success"))
 
+    # ── Case 9: cancelled by hand or by a time limit ──────────────────────
+
+    #: What reads the pipeline's work after it stopped.
+    AFTER = (SAVE_STEP, PERSIST_STEP, "Commit LLM usage telemetry")
+
+    def test_9_a_cancelled_run_keeps_what_the_pipeline_collected(self):
+        """Cancelled while it ran, or after it had succeeded or failed."""
+        for step in self.AFTER:
+            for outcome in ("cancelled", "success", "failure"):
+                with self.subTest(step=step, outcome=outcome):
+                    self.assertTrue(_persist_predicate(
+                        step=step, job_failed=outcome == "failure", cancelled=True,
+                        should_run="true", pipeline_outcome=outcome))
+
+    def test_9b_a_run_cancelled_before_its_pipeline_keeps_nothing(self):
+        """Cancelled in the offline tests, say: the database may hold residue."""
+        for step in self.AFTER:
+            for outcome, should_run in (("skipped", "true"), ("", "true"), ("cancelled", "false")):
+                with self.subTest(step=step, outcome=outcome, should_run=should_run):
+                    self.assertFalse(_persist_predicate(
+                        step=step, job_failed=False, cancelled=True,
+                        should_run=should_run, pipeline_outcome=outcome))
+
     # ── Guard rails ───────────────────────────────────────────────────────
 
     def test_guarded_run_never_persists(self):
@@ -337,7 +373,7 @@ class TestPersistBodyBehaviour(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.body = _block_scalar(_step_source(PERSIST_STEP), "run")
-        cls.save = _block_scalar(_step_source("Keep this run's database"), "run")
+        cls.save = _block_scalar(_step_source(SAVE_STEP), "run")
 
     def setUp(self):
         self.repo = corpus_repo(self)
@@ -384,7 +420,30 @@ class TestPersistBodyBehaviour(unittest.TestCase):
         rc, out = self.run_body(pipeline_outcome="success")
         self.assertEqual(rc, 0, out)
         self.assertNotIn("analysis incomplete", self.repo.subjects()[0])
-        self.assertIn("a later publication step failed", self.repo.subjects()[0])
+        self.assertIn("a later publication step did not finish", self.repo.subjects()[0])
+
+    def test_a_pipeline_killed_while_writing_keeps_only_what_it_committed(self):
+        """Killed inside a transaction whose pages had already reached the file."""
+        self.repo.collect("day")
+        killed = subprocess.run([sys.executable, "-c", """if 1:
+            import os, signal, sqlite3, sys
+            db = sqlite3.connect(sys.argv[1], isolation_level=None)
+            db.execute("PRAGMA cache_size=1")
+            db.execute("BEGIN")
+            db.execute("UPDATE articles SET url = replace(url, 'day', 'half-written')")
+            for column in range(200):
+                db.execute("CREATE TABLE unfinished_%d (value)" % column)
+            os.kill(os.getpid(), signal.SIGKILL)
+            """, str(self.repo.work / "pla_watch.db")])
+        self.assertEqual(killed.returncode, -signal.SIGKILL)
+        left = [path for path in self.repo.work.glob("pla_watch.db-*") if path.stat().st_size]
+        self.assertTrue(left, "the kill left no unfinished transaction behind")
+        rc, out = self.run_body(pipeline_outcome="cancelled")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("analysis incomplete", self.repo.subjects()[0])
+        published = self.repo.published()
+        self.assertIn("day", published)
+        self.assertNotIn("half-written", published)
 
     def test_a_failed_commit_step_leaves_nothing_for_a_later_step_to_push(self):
         """The telemetry step pushes the branch. It must not carry the run's
@@ -400,6 +459,51 @@ class TestPersistBodyBehaviour(unittest.TestCase):
                          self.repo.git("rev-parse", "origin/main"))
         self.assertEqual(self.repo.git("status", "--porcelain"), "")
         self.assertEqual(self.repo.git("show", "origin/main:output/index.html"), "baseline render")
+
+
+class TestPipelineStops(unittest.TestCase):
+    """GitHub signals the process a step started, waits a few seconds and kills
+    that process. Anything it had started itself keeps running."""
+
+    def test_an_interrupt_reaches_the_pipeline_itself(self):
+        tmp = Path(tempfile.mkdtemp(prefix="pipeline-stop-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        worker = tmp / "worker.py"
+        worker.write_text(
+            "import pathlib, sys, time\n"
+            "here = pathlib.Path(__file__).parent\n"
+            "try:\n"
+            "    (here / 'started').write_text(sys.argv[1])\n"
+            "    time.sleep(60)\n"
+            "except KeyboardInterrupt:\n"
+            "    (here / 'stopped').write_text('')\n"
+            "    raise SystemExit(130)\n")
+        (tmp / "python").write_text('#!/bin/sh\nexec "%s" "%s" "$1"\n' % (sys.executable, worker))
+        (tmp / "python").chmod(0o755)
+        (tmp / "step.sh").write_text(_block_scalar(_step_source(PIPELINE_STEP), "run"))
+        for metadata_only, script in (("false", "pipeline.py"), ("true", "site/render.py")):
+            with self.subTest(script):
+                for name in ("started", "stopped"):
+                    (tmp / name).unlink(missing_ok=True)
+                step = subprocess.Popen(
+                    ["bash", "-e", str(tmp / "step.sh")], start_new_session=True,
+                    # A test run started in the background ignores interrupts.
+                    preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
+                    env={**os.environ, "PATH": "%s%s%s" % (tmp, os.pathsep, os.environ["PATH"]),
+                         "VPCP_METADATA_ONLY": metadata_only})
+                try:
+                    deadline = time.monotonic() + 30
+                    while not (tmp / "started").exists() and time.monotonic() < deadline:
+                        time.sleep(0.05)
+                    time.sleep(0.2)
+                    self.assertEqual((tmp / "started").read_text(), script)
+                    step.send_signal(signal.SIGINT)
+                    self.assertEqual(step.wait(timeout=15), 130)
+                    self.assertTrue((tmp / "stopped").exists())
+                finally:
+                    with contextlib.suppress(ProcessLookupError):
+                        os.killpg(step.pid, signal.SIGKILL)
+                    step.wait()
 
 
 # ── Parser robustness ────────────────────────────────────────────────────────

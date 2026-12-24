@@ -2,7 +2,7 @@ name: Daily PLA Watch Update
 
 on:
   schedule:
-    # Five retry windows (GitHub starts them 60-100 min late). The scheduling
+    # Five retry windows (GitHub starts them hours late). The scheduling
     # guard allows at most one successful run per NY calendar day; a run whose
     # guard says should_run=false skips every step and still reports success.
     - cron: '23 12 * * *'
@@ -46,6 +46,9 @@ jobs:
   update:
     # Pinned runner image; ubuntu-latest moves without notice.
     runs-on: ubuntu-24.04
+    # The longest run so far took 58 minutes. The pipeline step has its own,
+    # shorter limit, so a run that reaches it still has time to save its work.
+    timeout-minutes: 240
     # The Health gate's findings, for the source-health alert job below. Empty
     # when the gate did not run (guard skip, or an earlier step failed).
     outputs:
@@ -512,9 +515,13 @@ jobs:
 
       # Korean MND texts come only from the already verified, released source index.
       # Unset KOREA_DAILY_AUTOMATION_ENABLED disables admission and analysis.
+      # exec: on a cancellation or time limit the runner signals only the process
+      # it started. Behind a shell, the pipeline would go on collecting and
+      # spending while the steps below save and replace its database.
       - name: Run pipeline
         id: pipeline
         if: steps.timecheck.outputs.should_run == 'true'
+        timeout-minutes: 120
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           PLA_WATCH_DAILY_RUN_DATE: ${{ steps.timecheck.outputs.today_ny }}
@@ -571,9 +578,9 @@ jobs:
         run: |
           if [ "$VPCP_METADATA_ONLY" = "true" ]; then
             unset PLA_WATCH_DAILY_RUN_DATE
-            python site/render.py
+            exec python site/render.py
           else
-            python pipeline.py
+            exec python pipeline.py
           fi
 
       # Kept before any later step touches Git, so a failed rebase or push cannot
@@ -583,7 +590,8 @@ jobs:
           always() &&
           steps.timecheck.outputs.should_run == 'true' &&
           (steps.pipeline.outcome == 'success' ||
-           steps.pipeline.outcome == 'failure')
+           steps.pipeline.outcome == 'failure' ||
+           steps.pipeline.outcome == 'cancelled')
         run: python scripts/corpus_commit.py save --dir "${RUNNER_TEMP}/corpus"
 
       # ── 5b. Validate rendered output (blocks deploy on failure) ───────────
@@ -719,27 +727,30 @@ jobs:
           fi
 
       # ── 6c. Salvage ─────────────────────────────────────────────────────────
-      # Whatever failed since the pipeline ran, its collection and paid analysis
-      # still reach main: the saved database is merged with main's current one,
-      # checked and committed on its own, never with output/. If main cannot
-      # accept it, it is kept on salvage/<run> and this step fails.
+      # Whatever failed since the pipeline ran, or if the run was cancelled or
+      # reached a time limit, its collection and paid analysis still reach main:
+      # the saved database is merged with main's current one, checked and
+      # committed on its own, never with output/. If main cannot accept it, it is
+      # kept on salvage/<run> and this step fails. GitHub gives a cancelled run
+      # about five more minutes for this.
       # Positive proof that the pipeline ran is required: failure() alone is also
       # true when a gate before it failed (CI run 475).
       - name: Persist scraped articles (if pipeline failed)
         if: >
-          failure() &&
+          (failure() || cancelled()) &&
           steps.timecheck.outputs.should_run == 'true' &&
           (steps.pipeline.outcome == 'success' ||
-           steps.pipeline.outcome == 'failure')
+           steps.pipeline.outcome == 'failure' ||
+           steps.pipeline.outcome == 'cancelled')
         env:
           PIPELINE_OUTCOME: ${{ steps.pipeline.outcome }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # "analysis incomplete" is false when the pipeline succeeded and a
-          # later step failed.
+          # later step failed or was cancelled.
           if [ "$PIPELINE_OUTCOME" = "success" ]; then
-            WHY="pipeline completed; a later publication step failed"
+            WHY="pipeline completed; a later publication step did not finish"
           else
             WHY="analysis incomplete"
           fi
@@ -817,7 +828,7 @@ jobs:
       # what was deployed or whether the day counts as done.
       #
       # WHEN. always() with the same positive proof the persist step uses: the
-      # pipeline step ran and either succeeded or failed. A run that hit the
+      # pipeline step ran, whether or not it finished. A run that hit the
       # spend limit is exactly the run whose usage is worth keeping, and a
       # failed validation still spent money. Nothing happens when the runtime
       # record does not exist (no model calls, or no API key).
@@ -833,7 +844,8 @@ jobs:
           always() &&
           steps.timecheck.outputs.should_run == 'true' &&
           (steps.pipeline.outcome == 'success' ||
-           steps.pipeline.outcome == 'failure')
+           steps.pipeline.outcome == 'failure' ||
+           steps.pipeline.outcome == 'cancelled')
         continue-on-error: true
         env:
           TODAY_NY: ${{ steps.timecheck.outputs.today_ny }}
@@ -846,11 +858,12 @@ jobs:
           trap 'rc=$?; if [ "$rc" -ne 0 ]; then echo "::warning title=LLM usage telemetry not persisted::the usage record for ${TODAY_NY} was not committed; publication is unaffected."; fi' EXIT
           if [ ! -s "$RECORD" ]; then
             # A normal day with nothing to analyze has no record. A pipeline
-            # that FAILED and left none may have made model calls it could not
-            # account for (every deliberate failing exit happens after the
-            # record is written), so that case is loud rather than silent.
-            if [ "$PIPELINE_OUTCOME" = "failure" ]; then
-              echo "::warning title=LLM usage not recorded::the pipeline step failed and left no usage record for ${TODAY_NY}; any model calls it made before failing are unaccounted for."
+            # that FAILED or was CANCELLED and left none may have made model
+            # calls it could not account for (every deliberate failing exit
+            # happens after the record is written), so that case is loud rather
+            # than silent.
+            if [ "$PIPELINE_OUTCOME" != "success" ]; then
+              echo "::warning title=LLM usage not recorded::the pipeline step failed or was cancelled and left no usage record for ${TODAY_NY}; any model calls it made before then are unaccounted for."
             else
               echo "No LLM usage record this run."
             fi

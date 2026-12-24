@@ -181,7 +181,10 @@ screenshots at 1280 and 375 widths.
   the pipeline (which renders through
   `site/render.py`), commits `corpus/` + `output/` to main, then runs
   `scripts/publish_site.py`. Python 3.13 on the runner — keep the validator
-  and both renderers 3.13-compatible.
+  and both renderers 3.13-compatible. If the run fails, is cancelled or reaches
+  a time limit once the pipeline has started, the rows the pipeline committed
+  are still merged into main, or kept on `salvage/<run>`. The pipeline step
+  stops after two hours and the job after four.
 - `publish_site.yml` — the same script, started when any workflow that changes
   published rows completes, every three hours, and by hand. Dispatch it to
   publish a merged change at once.
