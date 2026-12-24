@@ -371,6 +371,19 @@ class RecordGate(unittest.TestCase):
     def test_title_must_be_the_heading_line(self):
         self.assertIn("qa_title_mismatch", self.check(title_english="MND statement"))
 
+    def test_title_over_two_lines_must_be_the_english_of_both(self):
+        english = [e["text_en"].strip() for e in self.entries]
+        whole = " ".join(english[6:8])
+        for check in (qa.check_record, qa.check_translation_stage):
+            for at, title, held in ((range(6, 8), whole, False),
+                                    (range(6, 8), english[6], True),
+                                    (6, whole, True), (None, english[6], True),
+                                    (range(6, 999), whole, True)):
+                with self.subTest(check=check.__name__, at=at, held=held):
+                    found = check(self.text, at,
+                                  {**self.result, "title_english": title})
+                    self.assertEqual("qa_title_mismatch" in found.reasons, held)
+
     def test_schema(self):
         self.assertIn("qa_schema", self.check(categories=["pla_navy"]))
         self.assertIn("qa_schema", self.check(relevance_score=1.5))
