@@ -77,7 +77,8 @@ class ModelFlagAndPassageLabels(unittest.TestCase):
         for reason in ("AFP reports a relief plan involving 40 engineers.",
                        # Prompt v14 asks for the ID here; pages do not print it.
                        "AFP reports a relief plan involving 40 engineers (P1).",
-                       "AFP describes a future role for the engineers."):
+                       "AFP describes a future role for the engineers.",
+                       "AFP calls the relief blockade inconsistent with international law."):
             with self.subTest(reason=reason):
                 self.assertEqual(daily.quality_check(*self.flagged(reason)), plain)
 
@@ -93,7 +94,19 @@ class ModelFlagAndPassageLabels(unittest.TestCase):
                        "AFP gives a date that appears erroneous.",
                        "AFP gives a questionable date.",
                        "AFP reports a review that cannot be confirmed.",
+                       "AFP gives conflicting figures for the engineers.",
+                       "AFP gives conflicting totals of engineers.",
+                       "AFP gives conflicting accounts of the inspection.",
+                       "AFP passages contradict each other on the engineers.",
+                       "AFP shows a discrepancy in the engineer total.",
+                       "AFP gives an implausible total of engineers.",
+                       "AFP gives an incorrect date for the inspection.",
+                       "AFP gives two different dates for the inspection.",
+                       "AFP reports an unconfirmed review.",
+                       "AFP reports a review that could not be confirmed.",
                        "AFP reports a review that has not yet occurred.",
+                       "AFP reports a review that has not occurred yet.",
+                       "AFP reports a review that is yet to occur.",
                        "AFP reports a review beyond my training data."):
             with self.subTest(reason=reason):
                 with self.assertRaisesRegex(daily.IntakeHold, "daily_flag_states_model_doubt"):

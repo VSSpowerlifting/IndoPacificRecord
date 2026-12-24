@@ -206,6 +206,7 @@ class SharedDaily(unittest.TestCase):
             prompt, payload = content.rsplit("\n", 1)
             self.assertEqual(json.loads(payload)["publication_date"],
                              item["publisher_posted_date"])
+            self.assertIn("do not state it unless the cited passage does", prompt)
             self.assertNotIn("attribution and its passage ID", prompt)
             self.assertIn("never in summary, sentence or flag_reason", prompt)
             self.assertIn("no reason to flag or doubt the text", prompt)

@@ -377,10 +377,13 @@ COMPLETION_WORDS = ("completed", "delivered", "signed", "acquired", "agreed", "d
 MODALITY = r"\b(will|plans?|planned|intends?|proposed|not|never|denied)\b"
 PASSAGE_LABEL = r"\bP\d+\b"
 FLAG_DOUBT = (r"\bfuture[- ]date[ds]?\b|\bdate[ds]?\b[^.]{0,40}\bin the future\b|\bcut-?off\b"
-              r"|\bverif\w*|\banomal\w*|\bauthentic\w*|\binconsisten\w*|\bcontradict\w*"
-              r"|\bdiscrepan\w*|\berroneous\w*|\bquestionable\b|\bcannot be confirmed\b"
-              r"|\bconflicting (?:date|figure|number|total|information)\w*"
-              r"|\bnot yet occurred\b|\btraining data\b")
+              r"|\bverif\w*|\banomal\w*|\bauthentic\w*|\bcontradict\w*"
+              r"|\binconsisten\w*\b(?! with international law)"
+              r"|\bdiscrepan\w*|\berroneous\w*|\bquestionable\b|\bimplausib\w*|\bunconfirmed\b"
+              r"|\b(?:cannot|can not|could not) be confirmed\b"
+              r"|\bconflicting (?:date|figure|number|total|information|account)\w*"
+              r"|\b(?:two )?different dates\b|\bincorrect (?:date|year|figure|number)\w*"
+              r"|\bnot (?:yet )?occurred(?: yet)?\b|\byet to occur\b|\btraining data\b")
 
 
 def check_summary_and_facts(reading, min_facts=2):
