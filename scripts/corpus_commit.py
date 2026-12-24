@@ -338,10 +338,11 @@ def pack(root=ROOT, run="local", stage="collected", allow=()):
             files = files_for(new, lineage, run, stage)
             print(summary(old, new))
             fresh = [n for n in files if not (root / n).exists()] if paged else []
-            store.write_parts(root, files)
+            known = store.write_parts(root, files)
             if fresh:
-                print("New: %s. `git stash` refuses until it is added with `git add -A corpus`."
-                      % ", ".join(fresh))
+                print("New: %s. Add it with `git add -A corpus`; until then `git stash` %s."
+                      % (", ".join(fresh), "refuses" if known else
+                         "and `git commit -a` leave it out"))
         # What was packed, not what the file holds by now: a row another program
         # commits while this runs stays in the file and counts as unpacked.
         store.record(root, store.fingerprint(new),
@@ -837,6 +838,7 @@ def main(argv=None):
             (("--allow",), {"action": "append", "default": [], "metavar": "KIND:KEY"}))
     command("unchanged")
     command("verify")
+    command("size")
     command("check", (("base",), {}), (("head",), {"nargs": "?", "default": "HEAD"}))
     command("diff", (("base",), {}), (("head",), {"nargs": "?", "default": "HEAD"}))
     command("export", (("ref",), {}), (("out",), {}))
@@ -903,6 +905,13 @@ def run_command(a, root):
         print("OK: %d articles, %.1f MiB, generation %s" % (
             manifest["article_count"], manifest["snapshot_bytes"] / store.PART,
             manifest["generation"][:12]))
+    elif a.command == "size":
+        size = store.parse((root / store.MANIFEST).read_bytes())[0]["snapshot_bytes"]
+        warning = store.size_warning(size)
+        if size > store.LIMIT * store.ALERT:
+            raise CorpusError(warning)
+        print(f"::warning title=Corpus size::{warning}" if warning else
+              "OK: %.0f of %.0f MiB" % (size / store.PART, store.LIMIT / store.PART))
     elif a.command == "check":
         refuse_losses(check(a.base, a.head, root))
         print("OK: no loss that a commit message does not accept.")

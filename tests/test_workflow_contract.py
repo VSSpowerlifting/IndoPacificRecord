@@ -355,16 +355,19 @@ class TestSourceHealthAlertIsNotADeployFailure(unittest.TestCase):
     def test_the_alert_names_the_unhealthy_sources(self):
         named = ("import os; open(os.environ['UNHEALTHY_SOURCES_FILE'], 'w', encoding='utf-8')"
                  ".write('MOD China (国防部), Example $(x) source')\n")
-        for checker, problems, summary in (
-                (named + "raise SystemExit(1)\n", "1",
+        for checker, size, problems, summary in (
+                (named + "raise SystemExit(1)\n", 0, "1",
                  "source liveness: MOD China (国防部), Example $(x) source"),
-                ("raise RuntimeError('broken checker')\n", "1", "source liveness"),
-                ("raise SystemExit(0)\n", "0", "")):
+                ("raise RuntimeError('broken checker')\n", 0, "1", "source liveness"),
+                ("raise SystemExit(0)\n", 1, "1", "database size"),
+                ("raise SystemExit(0)\n", 0, "0", "")):
             with self.subTest(summary=summary), tempfile.TemporaryDirectory() as tmp:
                 cwd = Path(tmp)
                 (cwd / "scripts").mkdir()
                 (cwd / "scripts" / "check_source_liveness.py").write_text(
                     checker, encoding="utf-8")
+                (cwd / "scripts" / "corpus_commit.py").write_text(
+                    "import sys; raise SystemExit(%d if sys.argv[1:] == ['size'] else 9)\n" % size)
                 gate = self.shell(self.gate, cwd)
                 self.assertEqual(gate.returncode, 0, gate.stderr)
                 self.assertEqual((cwd / "output").read_text(encoding="utf-8").splitlines(),

@@ -45,10 +45,11 @@ PART = 1024 * 1024
 SIDECARS = ("-wal", "-shm", "-journal")
 # How many earlier generations a manifest names, so that a check needs no history.
 LINEAGE = 64
-# The largest corpus this path has been measured at. Not a host limit: measure
-# opening, merging and rendering again before raising it.
-LIMIT = 512 * PART
-WARN = 0.7
+# The largest corpus this path has been measured at. Not a host limit. How to
+# raise it: docs/RECONCILIATION_AND_CI.md, "Size".
+LIMIT = 960 * PART
+# From WARN every check says so; from ALERT the Daily's alert job fails each day.
+WARN, ALERT = 0.7, 0.85
 
 
 class CorpusError(RuntimeError):
@@ -394,7 +395,11 @@ def _write(path, content):
 
 
 def write_parts(root, files):
-    """Replace all of corpus/ at once, so that a kill leaves the old one or the new."""
+    """Replace all of corpus/ at once, so that a kill leaves the old one or the new.
+
+    True when Git then knows every new part: `git commit -a` includes it, and
+    `git stash` refuses instead of leaving it out. Nothing is staged.
+    """
     root = Path(root)
     new, old = (root / ("%s.%s" % (DB, name)) for name in ("corpus-new", "corpus-old"))
     for stale in (new, old):
@@ -411,9 +416,8 @@ def write_parts(root, files):
         restore_parts(root)
         for stale in (new, old):
             shutil.rmtree(stale, ignore_errors=True)
-    # Git then knows a new part: `git commit -a` includes it, and `git stash`
-    # refuses instead of leaving it out.
-    _git(root, "add", "--intent-to-add", "--", FOLDER)
+    return private(root) is not None and _git(
+        root, "add", "--intent-to-add", "--ignore-removal", "--", FOLDER).returncode == 0
 
 
 def restore_parts(root):
@@ -669,8 +673,8 @@ def size_warning(size):
         raise CorpusError("the corpus is %.0f MiB, over its %.0f MiB measured limit "
                           "(core/corpus_store.py)" % (size / PART, LIMIT / PART))
     if size > LIMIT * WARN:
-        return "the corpus is %.0f MiB, %.0f%% of its measured limit" % (
-            size / PART, 100 * size / LIMIT)
+        return ("the corpus is %.0f MiB, %.0f%% of its measured limit. Above it no Daily can be saved. "
+                "To raise it: docs/RECONCILIATION_AND_CI.md, Size" % (size / PART, 100 * size / LIMIT))
     return None
 
 

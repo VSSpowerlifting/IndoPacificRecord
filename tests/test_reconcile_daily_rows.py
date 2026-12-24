@@ -626,6 +626,18 @@ class OvertakenDaily(unittest.TestCase):
                                            "korea_corpus_admissions"),
                              [("retryable" if corrected else "processed", 2)])
 
+    def test_a_hold_made_here_is_carried_although_the_summary_was_not(self):
+        add_run(self.base, 60)
+        add_article(self.base, 7000, 60, "korea")
+        insert(self.base, "korea_corpus_admissions", **korea(7000, 1, "retryable"))
+        self.fork()
+        run(self.origin, "UPDATE articles SET text_english='corrected' WHERE id=7000")
+        run(self.local, "UPDATE articles SET text_english='t', analyzed_at='t' WHERE id=7000")
+        run(self.local, "UPDATE korea_corpus_admissions SET processing_state='processed', state='withdrawn'")
+        self.merge()
+        self.assertEqual(run(self.out, "SELECT state, processing_state FROM korea_corpus_admissions"),
+                         [("withdrawn", "retryable")])
+
     def test_a_korean_ledger_row_stays_with_the_text_main_kept(self):
         """Both runs translated it. Main's summary is held, so nothing pays for another."""
         add_run(self.base, 60)

@@ -317,8 +317,9 @@ class FetchOutputs(unittest.TestCase):
         shell = textwrap.dedent(health.split('        run: |\n', 1)[1])
         root = Path(self.tmp.name)
         (root / 'scripts').mkdir()
-        # Isolate the unchanged liveness check; execute the actual Health shell.
-        (root / 'scripts/check_source_liveness.py').write_text('raise SystemExit(0)\n')
+        # Isolate the unchanged liveness and size checks; execute the actual Health shell.
+        for name in ('check_source_liveness', 'corpus_commit'):
+            (root / 'scripts' / (name + '.py')).write_text('raise SystemExit(0)\n')
         import sys
         (root / 'bin').mkdir()
         (root / 'bin/python').symlink_to(sys.executable)
