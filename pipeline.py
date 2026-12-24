@@ -821,11 +821,18 @@ def _us_metadata_admission(slug: str, *, admit_metadata=None) -> GovernedAdmissi
         # One link whose URL or date no longer matches its admitted record is
         # held alone: the record stands and every other link is admitted.
         held = receipt["held_identities"]
-        detail = None
+        parts = []
         if held:
             logger.warning("%s: held as admitted_source_identity_changed: %s",
                            slug, ", ".join(held))
-            detail = "held: admitted_source_identity_changed (%d)" % len(held)
+            parts.append("held: admitted_source_identity_changed (%d)" % len(held))
+        # The history replays in full however old it is, so the row names its
+        # newest capture day (the importer has just validated every file name):
+        # the health check must not read a stopped collector as "nothing new".
+        captures = sorted(p.name[:10] for p in (checkout / "observations").glob("*.json"))
+        if captures:
+            parts.append("capture as of %s" % captures[-1])
+        detail = "; ".join(parts) or None
         if new:
             return GovernedOutcome(collection_status.OK, new_documents=new,
                                    error_detail=detail)
@@ -834,7 +841,7 @@ def _us_metadata_admission(slug: str, *, admit_metadata=None) -> GovernedAdmissi
         # The whole preserved history was re-examined and is already admitted.
         # The receipt counts observation files, not records, so no duplicate
         # figure is claimed for the row.
-        return GovernedOutcome(collection_status.OK_ALL_DUPLICATES)
+        return GovernedOutcome(collection_status.OK_ALL_DUPLICATES, error_detail=detail)
 
     return GovernedAdmission(family.label, inactive_reason, admit, holds=(hold,))
 

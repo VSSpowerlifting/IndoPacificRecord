@@ -64,6 +64,18 @@ in the detail even when the state is HEALTHY. A run whose Daily has no
 parseable date is ignored. A database without the run tables is judged
 exactly as before.
 
+Three additions of 2026-12-24, for faults that rule could not see:
+
+  * Delivery is dated by everything a source releases, not by articles alone:
+    see `rows`. Links released yesterday are a delivery.
+  * A governed source whose runs failed on UNREAD_RUNS daily runs in a row is
+    UNHEALTHY at once. It used to wait for its last healthy run to pass the
+    silence threshold, which hid a week of failures.
+  * Some admissions replay a preserved capture and succeed however old it is.
+    Their run detail names the newest capture day ("as of 2026-12-24"), and
+    one older than CAPTURE_LIMIT_DAYS is UNHEALTHY[collection]. BIS has no
+    governed run; its stored observations are judged the same way.
+
 A scraped source is judged by its newest article, and since 2026-12-19 also by
 its runs: one that failed on UNREAD_RUNS daily runs in a row, or that left the
 same listing page unread on as many, is UNHEALTHY and the page is named. Its
@@ -186,6 +198,9 @@ class GovernedRuns:
     #: What the latest daily runs in a row did not read, as (listing address,
     #: number of days, first day). The address is None when every run failed.
     unread: Tuple[Tuple[Optional[str], int, str], ...] = ()
+    #: The newest capture day any run says it read; None if none says. A later
+    #: run that names no day does not make the capture younger.
+    captured: Optional[str] = None
 
 
 #: Run tables present, nothing recorded for this slug.
@@ -194,6 +209,16 @@ NO_GOVERNED_RUNS = GovernedRuns()
 #: Longest error_detail quoted in a report line.
 DETAIL_LIMIT = 160
 
+#: Days a replayed capture may age before its collector counts as stopped. The
+#: USCC, Treasury and Japan MOD collectors run every day, weekends included,
+#: and capture the listing whether or not it changed. From 30 October to 24
+#: December 2026 no two captures were more than 2 days apart, and none was
+#: more than 2 days old at the Daily. The one longer gap, 22 to 30 October,
+#: was a stopped collector.
+CAPTURE_LIMIT_DAYS = 3
+#: BIS admits only a capture its own release workflow could authenticate, so
+#: days are missed: up to 5 between captures from 17 November to 24 December.
+BIS_CAPTURE_LIMIT_DAYS = 7
 
 #: The expectation for a slug no desk manifest declares. Deliberately not
 #: inert: a source in the database that configuration has forgotten is still
@@ -277,16 +302,12 @@ def rows(db_path: Path, today: date):
     # the last step of the daily run, and it survived there only because an
     # earlier step had already created the sidecars.
     #
-    # A family whose collector preserves versioned official documents writes
-    # them to `official_document_versions`, not `articles`. Reading only
-    # `articles` judged such a family silent while its versions kept arriving
-    # (VPCP: 39 versions, newest observed 2026-11-19, reported UNHEALTHY on a
-    # stale article date). Its last-seen date is the later of its newest
-    # article observation and its newest version observation; both are IPR
-    # observation times, not publication dates. The worse-of-two rule against
-    # governed runs is unchanged. `total` stays the article count: versions
-    # only date the last observation, so the reported count does not grow
-    # with every new version (only VPCP can write the table, per its CHECK).
+    # Last-seen is the newest date anything of the source was admitted or
+    # released here: its articles, or any component in `_deliveries`. Reading
+    # `articles` alone called a source silent while its versions (VPCP,
+    # November) or official links (MPS and Korea MND, December) kept arriving.
+    # All are IPR's own times, never publication dates. `total` stays the
+    # article count, so the reported number keeps one meaning.
     with read_only(db_path) as conn:
         found = conn.execute(
             """
@@ -301,17 +322,41 @@ def rows(db_path: Path, today: date):
              ORDER BY total DESC
             """
         ).fetchall()
-        has_versions = conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' "
-            "AND name='official_document_versions'").fetchone()
-        versions = {} if not has_versions else dict(conn.execute(
-            "SELECT source_family, MAX(date(first_observed_utc)) "
-            "FROM official_document_versions GROUP BY source_family"))
+        delivered = _deliveries(conn)
     out = []
     for slug, name, total, last_seen in found:
-        seen = [d for d in (last_seen, versions.get(slug)) if d is not None]
+        seen = [d for d in (last_seen, delivered.get(slug)) if d is not None]
         out.append((slug, name, total, max(seen) if seen else None))
     return out
+
+
+def _deliveries(conn) -> Dict[str, str]:
+    """{slug: newest day} over the stores that are not `articles`.
+
+    A store this database does not have dates nothing. The USCC and Treasury
+    listing tables are not here: no shared constant ties them to a slug, and
+    those two sources hold no articles, so their runs and captures decide.
+    """
+    from core import korea_corpus_bridge, korea_official_metadata_admission as korea
+    from core.daily_machine_records import _PARENT_TABLES
+    from core.regional_official_link_release import TABLE as LINKS
+    stores = [                          # (table, slug or its column, time column)
+        ("official_document_versions", "source_family", "first_observed_utc"),
+        (LINKS, "source_family", "released_at_utc"),
+        *((table, repr(slug), "admitted_at_utc") for slug, table in _PARENT_TABLES.items()),
+        (korea.TABLE, "CASE official_issuer WHEN 'kr_mnd' THEN %r END"
+         % korea_corpus_bridge.SOURCE_SLUG, "released_at_utc"),
+    ]
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    newest: Dict[str, str] = {}
+    for table, slug, at in stores:
+        if table not in tables:
+            continue
+        for source, day in conn.execute(
+                f"SELECT {slug} AS source, MAX(date({at})) FROM {table} GROUP BY source"):
+            if source and day:
+                newest[source] = max(day, newest.get(source, day))
+    return newest
 
 
 def governed_runs(db_path: Path) -> Optional[Dict[str, GovernedRuns]]:
@@ -356,6 +401,7 @@ def governed_runs(db_path: Path) -> Optional[Dict[str, GovernedRuns]]:
             latest_failure=bool(is_failure),
             latest_detail=detail,
             latest_started=started,
+            captured=max(filter(None, (prior.captured, _captured(detail))), default=None),
         )
     return {slug: replace(runs, unread=_unread(days.get(slug, {})))
             for slug, runs in out.items()}
@@ -388,6 +434,23 @@ def _unread(days: Dict[str, list]) -> Tuple[Tuple[Optional[str], int, str], ...]
     return tuple(out)
 
 
+#: "as of <day>" ends a clause in which an admission that replays a preserved
+#: capture names the newest one it read (pipeline.py: `_with_not_retrieved`,
+#: `_us_metadata_admission`).
+_AS_OF = re.compile(r"\bas of ([0-9]{4}-[0-9]{2}-[0-9]{2})(?:, stale)?\Z")
+
+
+def _captured(detail: Optional[str]) -> Optional[str]:
+    days = [m.group(1) for m in map(_AS_OF.search, _clauses(detail)) if m and _day(m.group(1))]
+    return max(days, default=None)
+
+
+def _capture_age(captured: str, today: date, limit: int) -> Tuple[bool, int, str]:
+    """(too old, days, detail) for the newest capture a source holds."""
+    days = (today - _day(captured)).days
+    return days > limit, days, "newest capture %s (%dd ago, limit %dd)" % (captured, days, limit)
+
+
 def _quote(detail: Optional[str]) -> str:
     text = " ".join((detail or "").split())
     if len(text) > DETAIL_LIMIT:
@@ -405,7 +468,8 @@ def _latest(runs: GovernedRuns) -> str:
 
 
 def _classify_governed(total, last_seen, today, max_silent, expectation, runs):
-    """A manual source with run evidence: the worse of runs and articles."""
+    """A manual source with run evidence: the worst of its deliveries, its runs
+    and the capture they replay."""
     has_articles = bool(total) and last_seen is not None
     if expectation.articles_closed and runs.collected:
         has_articles = False
@@ -420,7 +484,7 @@ def _classify_governed(total, last_seen, today, max_silent, expectation, runs):
     if has_articles:
         days = (today - datetime.strptime(last_seen, "%Y-%m-%d").date()).days
         verdicts.append((days > threshold, days,
-                         f"last article {last_seen} ({days}d ago, threshold {threshold}d)"))
+                         f"last delivery {last_seen} ({days}d ago, threshold {threshold}d)"))
     if runs.collected:
         if runs.last_healthy:
             days = (today - datetime.strptime(runs.last_healthy, "%Y-%m-%d").date()).days
@@ -430,6 +494,12 @@ def _classify_governed(total, last_seen, today, max_silent, expectation, runs):
         else:
             verdicts.append((True, None, "governed: no healthy run recorded; %s"
                              % _latest(runs)))
+        if runs.captured:
+            verdicts.append(_capture_age(runs.captured, today, CAPTURE_LIMIT_DAYS))
+        for address, n, first in runs.unread:
+            if address is None and n >= UNREAD_RUNS:
+                verdicts.append((True, None, "every daily run failed on %d days in a row, "
+                                 "since %s" % (n, first)))
 
     detail = "; ".join(v[2] for v in verdicts)
     failing = [v for v in verdicts if v[0]]
@@ -497,7 +567,8 @@ COLLECTION, PROCESSING, PUBLICATION = "collection", "processing", "publication"
 #: A scraped source that works except for a listing page it cannot read.
 PARTIAL_LISTING = "partial_listing"
 
-#: Daily runs in a row after which an unread scraped source is UNHEALTHY.
+#: Daily runs in a row after which a source that failed on all of them, or a
+#: scraped source that left one page unread on all of them, is UNHEALTHY.
 UNREAD_RUNS = 3
 
 #: States that are reported as a notice and never fail the gate.
@@ -701,9 +772,9 @@ def assess(slug: str, total: int, last_seen: Optional[str], today: date,
     order is: broken adapter, INERT and PAUSED come straight from `classify`;
     then a failed latest run (ACCEPTED_ACCESS_GAP only for exactly an accepted,
     attested, fresh access gap that was already open on the acceptance date;
-    otherwise UNHEALTHY[class]); then, for a
-    healthy latest run, QUIET_VERIFIED on listing evidence, then upstream
-    activity left undelivered (UNHEALTHY[processing] or [publication]).
+    otherwise UNHEALTHY[class]); then, for a healthy latest run, a capture that
+    is too old (UNHEALTHY[collection]), QUIET_VERIFIED on listing evidence, then
+    upstream activity left undelivered (UNHEALTHY[processing] or [publication]).
     """
     state, days, detail = classify(slug, total, last_seen, today, max_silent,
                                    expectation, runs=runs)
@@ -757,6 +828,8 @@ def assess(slug: str, total: int, last_seen: Optional[str], today: date,
     if not (runs.latest_status in st.SUCCESS_STATUSES
             and runs.last_healthy == runs.latest_date and 0 <= run_age <= threshold):
         return Verdict(state, days, detail)
+    if runs.captured and _capture_age(runs.captured, today, CAPTURE_LIMIT_DAYS)[0]:
+        return Verdict(state, days, detail, COLLECTION)
     counts, not_delivered = _bridge_counts(runs.latest_detail)
     undelivered = {code: n for code, n in (counts or {}).items()
                    if n and (code.startswith("held_") or code == "screened_out")}
@@ -818,7 +891,25 @@ def evaluate(db_path: Path, today: date, max_silent: int = 7):
         )
         found.append(Finding(slug, name, total, last_seen, verdict,
                              history if history is not None else NO_GOVERNED_RUNS))
-    return found, acceptance_problem
+    return found + _bis_capture(db_path, today), acceptance_problem
+
+
+def _bis_capture(db_path: Path, today: date) -> list:
+    """BIS as a finding of its own. Its links are released by their own workflow,
+    so it has no `sources` row and no governed run that could go stale."""
+    from core.us_bis_authenticated_metadata import OBS
+    with read_only(db_path) as conn:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                            (OBS,)).fetchone():
+            return []
+        [newest] = conn.execute(f"SELECT MAX(date(observed_on_utc)) FROM {OBS}").fetchone()
+    if newest is None:
+        return []
+    old, days, detail = _capture_age(newest, today, BIS_CAPTURE_LIMIT_DAYS)
+    verdict = Verdict("UNHEALTHY", days, detail, COLLECTION) if old else Verdict(
+        "HEALTHY", days, detail)
+    return [Finding("us_bis_official_links", "BIS website — official links", 0, newest,
+                    verdict, NO_GOVERNED_RUNS)]
 
 
 def emit_github(unhealthy: list, lines: list[str], paused: list = (),

@@ -328,7 +328,8 @@ class ImporterOrderAndHolds(Shadow):
                     self.assertLogs("pipeline", level="WARNING"):
                 outcome = entry.admit(None)
             self.assertEqual((outcome.status, outcome.new_documents), (expected, new))
-            self.assertEqual(outcome.error_detail, "held: admitted_source_identity_changed (1)")
+            self.assertEqual(outcome.error_detail, "held: admitted_source_identity_changed (1); "
+                                                   "capture as of 2026-10-15")
 
 
 class NameOrder(unittest.TestCase):

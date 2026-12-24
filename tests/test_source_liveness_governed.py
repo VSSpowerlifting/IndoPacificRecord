@@ -372,7 +372,8 @@ class GovernedSourcesAreJudgedByTheirRuns(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
 
     def history(self, *runs):
-        db = run_db(Path(self.tmp.name) / "runs.db", runs)
+        import tempfile
+        db = run_db(Path(tempfile.mkdtemp(dir=self.tmp.name)) / "runs.db", runs)
         return liveness.governed_runs(db)
 
     def judge(self, runs, total=0, last_seen=None, expectation=None):
@@ -471,8 +472,81 @@ class GovernedSourcesAreJudgedByTheirRuns(unittest.TestCase):
         state, days, detail = self.judge(runs["gov_mil"], total=3, last_seen="2026-09-05")
         self.assertEqual("UNHEALTHY", before[0])
         self.assertEqual(("UNHEALTHY", 15), (state, days))
-        self.assertIn("last article 2026-09-05 (15d ago, threshold 7d)", detail)
+        self.assertIn("last delivery 2026-09-05 (15d ago, threshold 7d)", detail)
         self.assertIn("governed: last healthy run 2026-09-19", detail)
+
+    # -- Several failed Daily runs in a row (2026-12-24) --------------------------
+
+    def failing(self, *days, status=st.FETCH_FAILURE):
+        return self.history(
+            ("gov_mil", "2026-09-16 14:00:00", st.OK, 0, None),
+            *(("gov_mil", "2026-09-%s 14:00:00" % d, status, 1,
+               "collection fetch_failure (run 7-1, target 2026-09-16)") for d in days))["gov_mil"]
+
+    def test_three_failed_days_in_a_row_are_reported_before_the_silence_limit(self):
+        runs = self.failing(18, 19, 20)
+        # The last healthy run is 4 days old, well inside the 7-day limit, and
+        # a link released yesterday does not hide the failures.
+        for total, last_seen in ((0, None), (3, "2026-09-19")):
+            with self.subTest(total=total):
+                state, days, detail = self.judge(runs, total=total, last_seen=last_seen)
+                self.assertEqual("UNHEALTHY", state)
+                self.assertIn("every daily run failed on 3 days in a row, "
+                              "since 2026-09-18", detail)
+        verdict = liveness.assess("gov_mil", 0, None, TODAY, 7, self.MANUAL, runs=runs)
+        self.assertEqual("UNHEALTHY[collection]", verdict.label)
+
+    def test_one_or_two_failed_days_or_a_recovery_are_not_a_streak(self):
+        self.assertEqual("HEALTHY", self.judge(self.failing(19, 20))[0])
+        # Reruns of one Daily are one day, and a good rerun settles its day.
+        self.assertEqual("HEALTHY", self.judge(self.failing(19, 20, 20, 20))[0])
+        runs = self.history(
+            *(("gov_mil", "2026-09-%d 14:00:00" % d, st.FETCH_FAILURE, 1, "x")
+              for d in (17, 18, 19)),
+            ("gov_mil", "2026-09-20 14:00:00", st.OK_ALL_DUPLICATES, 0, None))["gov_mil"]
+        self.assertEqual("HEALTHY", self.judge(runs)[0])
+
+    def test_a_paused_source_that_fails_for_days_stays_paused(self):
+        paused = liveness.Expectation(manual=True, paused="switched off")
+        self.assertEqual("PAUSED", self.judge(self.failing(18, 19, 20), expectation=paused)[0])
+
+    # -- A replayed capture that stopped arriving (2026-12-24) --------------------
+
+    def replayed(self, *details, status=st.OK_ALL_DUPLICATES):
+        first = 21 - len(details)
+        return self.history(*(("gov_mil", "2026-09-%02d 14:00:00" % (first + n), status, 0, d)
+                              for n, d in enumerate(details)))["gov_mil"]
+
+    def test_replaying_an_old_capture_is_not_health(self):
+        for detail in ("capture as of 2026-09-15",
+                       "held: admitted_source_identity_changed (1); capture as of 2026-09-15",
+                       "not_retrieved: 4 blocked, newest 2026-09-14, 1 other, "
+                       "as of 2026-09-15, stale"):
+            with self.subTest(detail=detail):
+                runs = self.replayed(detail)
+                self.assertEqual("2026-09-15", runs.captured)
+                v = liveness.assess("gov_mil", 0, None, TODAY, 7, self.MANUAL, runs=runs)
+                self.assertEqual("UNHEALTHY[collection]", v.label)
+                self.assertIn("newest capture 2026-09-15 (5d ago, limit 3d)", v.detail)
+
+    def test_a_weekend_or_a_quiet_publisher_is_within_the_capture_limit(self):
+        for day in ("2026-09-17", "2026-09-19", "2026-09-20"):
+            with self.subTest(day=day):
+                self.assertEqual("HEALTHY", self.judge(self.replayed("capture as of " + day))[0])
+
+    def test_a_run_that_names_no_capture_does_not_make_the_last_one_younger(self):
+        runs = self.replayed("not_retrieved: 4 blocked, 1 other, as of 2026-09-14",
+                             "not_retrieved: unknown", None)
+        self.assertEqual("2026-09-14", runs.captured)
+        self.assertEqual("UNHEALTHY", self.judge(runs)[0])
+
+    def test_a_source_that_names_no_capture_is_judged_as_before(self):
+        for detail in (None, "signed_held: 2", "quoted as of 2026-09-01 in passing",
+                       "capture as of 2026-19-41"):
+            with self.subTest(detail=detail):
+                runs = self.replayed(detail)
+                self.assertIsNone(runs.captured)
+                self.assertEqual("HEALTHY", self.judge(runs)[0])
 
     # -- A shared-Daily family never writes articles (Singapore MINDEF) ----------
 
@@ -485,7 +559,7 @@ class GovernedSourcesAreJudgedByTheirRuns(unittest.TestCase):
                                          expectation=self.CLOSED)
         self.assertEqual(("HEALTHY", 1), (state, days))
         self.assertIn("governed: last healthy run 2026-09-19", detail)
-        self.assertNotIn("last article", detail)
+        self.assertNotIn("last delivery", detail)
 
     def test_a_shared_daily_family_with_a_stale_governed_run_is_unhealthy_on_the_run(self):
         runs = self.history(
@@ -499,7 +573,7 @@ class GovernedSourcesAreJudgedByTheirRuns(unittest.TestCase):
                 self.assertEqual(("UNHEALTHY", 15), (state, days))
                 self.assertIn("governed: last healthy run 2026-09-05", detail)
                 self.assertIn("latest 2026-09-19 fetch_failure: handoff stale", detail)
-                self.assertNotIn("last article", detail)
+                self.assertNotIn("last delivery", detail)
 
     def test_a_shared_daily_family_with_no_collection_run_still_falls_back_to_articles(self):
         runs = self.history(
@@ -507,7 +581,7 @@ class GovernedSourcesAreJudgedByTheirRuns(unittest.TestCase):
         state, _, detail = self.judge(runs["gov_mil"], total=40, last_seen="2026-07-01",
                                       expectation=self.CLOSED)
         self.assertEqual("UNHEALTHY", state)
-        self.assertIn("last article 2026-07-01", detail)
+        self.assertIn("last delivery 2026-07-01", detail)
 
     def test_a_non_daily_manual_source_is_still_judged_on_the_worse_of_both(self):
         self.assertFalse(self.MANUAL.articles_closed)
@@ -515,7 +589,7 @@ class GovernedSourcesAreJudgedByTheirRuns(unittest.TestCase):
             ("gov_mil", "2026-09-19 23:00:00", st.OK, 0, None))
         state, days, detail = self.judge(runs["gov_mil"], total=40, last_seen="2026-07-01")
         self.assertEqual(("UNHEALTHY", 81), (state, days))
-        self.assertIn("last article 2026-07-01", detail)
+        self.assertIn("last delivery 2026-07-01", detail)
         self.assertIn("governed: last healthy run 2026-09-19", detail)
 
     def test_articles_closed_is_derived_only_for_manual_shared_daily_families(self):
@@ -850,6 +924,83 @@ class VersionedOfficialDocumentsCountAsObservation(unittest.TestCase):
         self.assertEqual((1, "2026-09-01"), got["gov_docs"])
 
 
+class EveryReleasedComponentDatesDelivery(unittest.TestCase):
+    """2026-12-24: MPS and Korea MND read as silent while links went out."""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = run_db(Path(self.tmp.name) / "c.db", [])
+
+    def rows(self, slug, *statements):
+        import sqlite3
+        conn = sqlite3.connect(str(self.path))
+        conn.execute("INSERT INTO sources VALUES (1, ?, 'Source', 1)", (slug,))
+        conn.execute("INSERT INTO sources VALUES (2, 'gov_other', 'Other', 1)")
+        conn.executemany("INSERT INTO articles (source_id, scraped_at) VALUES (?, ?)",
+                         [(1, "2026-09-01 08:00:00"), (2, "2026-09-02 08:00:00")])
+        for sql in statements:
+            conn.execute(sql)
+        conn.commit()
+        conn.close()
+        return {s: (total, seen) for s, _n, total, seen in liveness.rows(self.path, TODAY)}
+
+    def test_an_official_link_is_a_delivery_of_its_own_source_only(self):
+        got = self.rows(
+            "gov_links",
+            "CREATE TABLE regional_official_source_links (source_family TEXT, released_at_utc TEXT)",
+            "INSERT INTO regional_official_source_links VALUES "
+            "('gov_links', '2026-09-19T19:12:33Z'), ('gov_links', '2026-08-30T00:00:00Z')")
+        self.assertEqual({"gov_links": (1, "2026-09-19"), "gov_other": (1, "2026-09-02")}, got)
+        self.assertEqual("HEALTHY", liveness.classify(
+            "gov_links", *got["gov_links"], TODAY, 7, liveness.Expectation(manual=True),
+            runs=liveness.NO_GOVERNED_RUNS)[0])
+
+    def test_links_that_stopped_are_still_reported(self):
+        got = self.rows(
+            "gov_links",
+            "CREATE TABLE regional_official_source_links (source_family TEXT, released_at_utc TEXT)",
+            "INSERT INTO regional_official_source_links VALUES ('gov_links', '2026-09-10T00:00:00Z')")
+        self.assertEqual("UNHEALTHY", liveness.classify(
+            "gov_links", *got["gov_links"], TODAY, 7, liveness.Expectation(manual=True),
+            runs=liveness.NO_GOVERNED_RUNS)[0])
+
+    def test_korea_mnd_records_date_the_mnd_source_and_no_other_ministry(self):
+        from core.korea_corpus_bridge import SOURCE_SLUG
+        create = ("CREATE TABLE korea_official_source_records "
+                  "(official_issuer TEXT, released_at_utc TEXT)")
+        got = self.rows(SOURCE_SLUG, create,
+                        "INSERT INTO korea_official_source_records VALUES "
+                        "('kr_mnd', '2026-09-18T01:00:00Z'), ('kr_mofa', '2026-09-20T01:00:00Z')")
+        self.assertEqual((1, "2026-09-18"), got[SOURCE_SLUG])
+        self.assertEqual((1, "2026-09-02"), got["gov_other"])
+
+    def test_each_shared_daily_record_table_dates_its_source(self):
+        from core.daily_machine_records import _PARENT_TABLES
+        slug, table = sorted(_PARENT_TABLES.items())[0]
+        got = self.rows(slug, "CREATE TABLE %s (admitted_at_utc TEXT)" % table,
+                        "INSERT INTO %s VALUES ('2026-09-17T12:00:00Z')" % table)
+        self.assertEqual((1, "2026-09-17"), got[slug])
+
+    def test_bis_is_judged_by_its_newest_stored_capture(self):
+        import sqlite3
+        from core.us_bis_authenticated_metadata import OBS
+        self.assertEqual([], liveness._bis_capture(self.path, TODAY))
+        conn = sqlite3.connect(str(self.path))
+        conn.execute("CREATE TABLE %s (observed_on_utc TEXT)" % OBS)
+        conn.commit()
+        self.assertEqual([], liveness._bis_capture(self.path, TODAY))
+        conn.execute("INSERT INTO %s VALUES ('2026-09-13T12:40:00Z')" % OBS)
+        conn.commit()
+        conn.close()
+        [week] = liveness._bis_capture(self.path, TODAY)
+        self.assertEqual("HEALTHY", week.verdict.label)
+        [late] = liveness._bis_capture(self.path, date(2026, 9, 21))
+        self.assertEqual("UNHEALTHY[collection]", late.verdict.label)
+        self.assertIn("newest capture 2026-09-13 (8d ago, limit 7d)", late.verdict.detail)
+
+
 # ── Failure classes, accepted access gaps and verified quiet (2026-12-01) ─────
 
 DEC1 = date(2026, 12, 1)
@@ -925,6 +1076,14 @@ class FailureClassesAndAcceptedGaps(unittest.TestCase):
                 v = self.assess(self.history(HEALTHY_RUN, gap(None, detail=detail)))
                 self.assertEqual("UNHEALTHY", v.state)
                 self.assertIn("acceptance not applied: attempt not attested", v.detail)
+
+    def test_a_gap_that_lasts_for_weeks_stays_accepted_while_it_is_that_gap(self):
+        week = [gap("2026-11-%d" % (d - 1), started="2026-11-%d 15:00:00" % d)
+                for d in range(24, 31)]
+        v = self.assess(self.history(HEALTHY_RUN, *week, gap("2026-11-30")))
+        self.assertEqual("ACCEPTED_ACCESS_GAP", v.state)
+        v = self.assess(self.history(HEALTHY_RUN, *week, gap("2026-11-30")), acceptance=None)
+        self.assertEqual("UNHEALTHY[collection]", v.label)
 
     def test_a_fresh_gap_on_an_old_daily_is_not_accepted(self):
         v = self.assess(self.history(HEALTHY_RUN, gap("2026-11-19",
