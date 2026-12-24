@@ -27,6 +27,7 @@ from typing import Optional
 
 import anthropic
 
+from analysis.attribution import unattributed_sentences
 from analysis.prompts import (
     PROMPT_VERSION,
     RELEVANCE_SCHEMA,
@@ -34,6 +35,7 @@ from analysis.prompts import (
     VALID_CATEGORIES,
     build_category_messages,
     build_relevance_messages,
+    build_summary_attribution_retry_messages,
     build_summary_messages,
     build_translation_messages,
 )
@@ -791,6 +793,25 @@ class Analyzer:
         if MODEL_FIDELITY_CANDIDATE_ENABLED:
             from analysis.fidelity import build_summary_messages as builder
         messages = builder(title_en, body_en)
+        source = title_en + "\n" + body_en
+        summary = self._summary_once(messages, source)
+        failed = unattributed_sentences(summary)
+        if failed:
+            # One more summary request before holding: a hold discards the
+            # paid translation and the article is analyzed again from the start.
+            self.usage.mark_failed(TASK_SUMMARY, self.task_model(TASK_SUMMARY))
+            logger.warning("Summary states a territorial claim without attribution "
+                           "(%d sentence(s)); asking once more", len(failed))
+            summary = self._summary_once(build_summary_attribution_retry_messages(
+                messages, summary, failed), source)
+            if unattributed_sentences(summary):
+                self.usage.mark_failed(TASK_SUMMARY, self.task_model(TASK_SUMMARY))
+                raise AnalysisError(
+                    "Summary states a territorial claim without attribution")
+        return summary
+
+    def _summary_once(self, messages: list[dict], source: str) -> str:
+        """One summary request, with its JSON repair and source checks."""
         raw = self._call(messages, max_tokens=1000, temperature=0.3,
                          task=TASK_SUMMARY, model=self.task_model(TASK_SUMMARY))
         try:
@@ -813,7 +834,7 @@ class Analyzer:
         if not isinstance(summary, str) or not summary.strip():
             self.usage.mark_failed(TASK_SUMMARY, self.task_model(TASK_SUMMARY))
             raise AnalysisError("Summary response contains no usable text")
-        self._check_fidelity(TASK_SUMMARY, title_en + "\n" + body_en, summary)
+        self._check_fidelity(TASK_SUMMARY, source, summary)
         return summary
 
     @task_route(TASK_CATEGORIZATION)

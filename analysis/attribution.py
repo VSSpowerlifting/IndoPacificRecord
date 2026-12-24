@@ -1,0 +1,96 @@
+"""Does a China-desk summary state a disputed territorial claim as fact?
+
+One narrow rule, applied sentence by sentence. A sentence fails when it
+
+* names a disputed feature, and
+* calls waters or airspace "territorial", or calls the feature "China's", and
+* does not attribute that wording to anyone.
+
+Attributed means: the wording is inside quotation marks or marked "so-called"
+or "self-declared"; a reporting verb comes before it in the same clause
+("said it expelled a vessel from the territorial waters ..." is attributed,
+because the whole clause is what was said); the sentence ends by naming who
+said it; or the sentence says Beijing claims it.
+
+This is not a general bias or legality check. A wider term list held correct
+summaries when measured against the stored China corpus, so words such as
+"illegal", "sovereignty" and "jurisdiction" are left to the prompt. It does
+not parse grammar: a reporting verb that governs something else earlier in
+the same clause passes.
+"""
+import re
+
+_FEATURE = (
+    r"(?:Huangyan|Scarborough|Diaoyu|Senkaku|Nansha|Spratly|Xisha|Paracel|"
+    r"Ren['’]ai (?:Jiao|Reef)|Second Thomas|Xianbin|Sabina|Tiexian|Sandy Cay)")
+_FEATURE_RE = re.compile(r"\b" + _FEATURE, re.IGNORECASE)
+_TERM_RE = re.compile(
+    r"\bterritorial\s+(?:seas?|waters?|airspace)\b"
+    r"|\bChina['’]s\s+(?:own\s+)?" + _FEATURE, re.IGNORECASE)
+
+_REPORTING_RE = re.compile(
+    r"\b(?:said|says|saying|stated|stating|states that|according to|"
+    r"announced|announces|announcing|claimed|claiming|"
+    r"(?<!sovereignty )(?<!territorial )(?<!its )(?<!['’]s )claims|"
+    r"asserted|asserts|asserting|alleged|alleges|alleging|accused|accuses|"
+    r"accusing|insisted|insists|insisting|declared|declares|declaring|"
+    r"noted|noting|notes that|reported that|described|describes|describing|"
+    r"called(?! (?:for|on|upon|in)\b)|calls(?! (?:for|on|upon)\b)|calling|"
+    r"characterized|characterizes|characterizing|framed|frames|"
+    r"(?<!the )(?<!this )framing|considers|regards|protested)\b"
+    r"|\bsay\b|\bwhat (?:[\w'’.-]+ ){1,4}?(?:call|term|consider|regard|claim|describe)\b"
+    r"|\bso-called\b|\bself-(?:declared|proclaimed)\b|\bpurported\b",
+    re.IGNORECASE)
+# What ends the clause a reporting verb governs.
+_CLAUSE_BREAK_RE = re.compile(
+    r";|\s[—–]\s|—|,\s+(?:and|but|while|whereas)\b", re.IGNORECASE)
+# "..., the spokesperson said." / "..., according to the statement."
+_TRAILING_RE = re.compile(
+    r",\s+(?:according to [^,;]+"
+    r"|(?:[\w'’.-]+\s+){1,6}(?:said|says|stated|announced|claimed)"
+    r"(?:\s+on\s+\w+)?)[.!?][\"”’']*$", re.IGNORECASE)
+_CLAIMED_BY_RE = re.compile(
+    r"^[^;]{0,80}?\b(?:that|which)\s+(?:China|Beijing)\s+claims\b", re.IGNORECASE)
+_QUOTED_RE = re.compile(
+    r"[\"“][^\"“”]*[\"”]|(?<!\w)['‘][^‘]*?['’](?!\w)")
+
+_SENTENCE_END_RE = re.compile(r"[.!?][\"”’')\]]*\s+(?=[\"“‘'(]?[A-Z0-9])")
+_ABBREVIATION_RE = re.compile(
+    r"(?:\b(?:Col|Gen|Lt|Sr|Capt|Cmdr|Adm|Maj|Sgt|Mr|Ms|Dr|No|St|Mt|Jr|vs)"
+    r"|\b[A-Z])\.$")
+
+
+def sentences(text):
+    """Split on sentence punctuation, keeping ranks and initials together."""
+    result, start = [], 0
+    for match in _SENTENCE_END_RE.finditer(text):
+        if _ABBREVIATION_RE.search(text[start:match.start() + 1]):
+            continue
+        result.append(text[start:match.end()].strip())
+        start = match.end()
+    result.append(text[start:].strip())
+    return [s for s in result if s]
+
+
+def _attributed(sentence, term, quoted):
+    if any(a < term.start() and term.end() < b for a, b in quoted):
+        return True
+    before = sentence[:term.start()]
+    breaks = [m.end() for m in _CLAUSE_BREAK_RE.finditer(before)]
+    if _REPORTING_RE.search(before, breaks[-1] if breaks else 0):
+        return True
+    return bool(_CLAIMED_BY_RE.search(sentence[term.end():])
+                or _TRAILING_RE.search(sentence))
+
+
+def unattributed_sentences(summary):
+    """The sentences of ``summary`` that fail the rule, verbatim and in order."""
+    failed = []
+    for sentence in sentences(summary or ""):
+        if not _FEATURE_RE.search(sentence):
+            continue
+        quoted = [m.span() for m in _QUOTED_RE.finditer(sentence)]
+        if any(not _attributed(sentence, term, quoted)
+               for term in _TERM_RE.finditer(sentence)):
+            failed.append(sentence)
+    return failed

@@ -10,6 +10,7 @@ model ID so that results can be re-analyzed against improved prompts without
 losing provenance.
 """
 
+import json
 from typing import Any
 
 PROMPT_VERSION = "v2"
@@ -381,6 +382,25 @@ Title: {title_en}
 Body:
 {body_en}"""
     return [{"role": "user", "content": user_content}]
+
+
+def build_summary_attribution_retry_messages(
+        messages: list[dict], summary: str, failed: list[str]) -> list[dict]:
+    """The same request, the rejected summary, and the sentences that failed."""
+    listed = "\n".join("- " + sentence for sentence in failed)
+    return messages + [
+        {"role": "assistant",
+         "content": json.dumps({"summary": summary}, ensure_ascii=False)},
+        {"role": "user", "content": f"""\
+These sentences state a territorial claim about a disputed feature as fact:
+{listed}
+
+Rewrite the summary so that each of them attributes the term in the same clause to \
+whoever the article shows using it ("said it patrolled", "what China calls its \
+territorial waters"). Do not add a speaker the article does not support, and keep \
+every other fact as it was. Return only the raw JSON object with one field: \
+"summary" (string)."""},
+    ]
 
 
 # ── Task 4: Category tagging + significance flag ──────────────────────────────

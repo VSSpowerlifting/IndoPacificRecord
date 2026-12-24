@@ -3,15 +3,21 @@
 Synthetic sentences only. See analysis/attribution.py and
 analysis.prompts.build_summary_messages.
 """
+import json
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+import analysis.analyzer as engine  # noqa: E402
 from analysis import prompts  # noqa: E402
+from analysis.attribution import sentences, unattributed_sentences  # noqa: E402
+from tests.test_llm_usage_telemetry import (  # noqa: E402
+    FakeClient, analyzer_for, text_response, usage)
 
 
 class SummaryPrompt(unittest.TestCase):
@@ -27,6 +33,130 @@ class SummaryPrompt(unittest.TestCase):
 
     def test_prompt_version_marks_the_change(self):
         self.assertEqual(prompts.PROMPT_VERSION, "v2")
+
+
+class UnattributedSentences(unittest.TestCase):
+    HELD = (
+        "A port call preceded drills in the territorial waters of Huangyan Dao.",
+        "Naval units patrolled the territorial waters of Huangyan Dao on Monday.",
+        "The PLA expelled a vessel from the territorial waters of Huangyan Dao.",
+        "A coast guard group sailed through the territorial sea around Diaoyu Dao.",
+        "Aircraft approached China's Nansha Islands, and crews drove them away.",
+        "A frigate drilled near China’s Ren'ai Jiao on Tuesday.",
+        "Units flew over the territorial airspace of Scarborough Shoal.",
+        # Wrong-attribution neighbours: a reporting word is present but does
+        # not govern the territorial wording.
+        "Units patrolled the territorial waters of Huangyan Dao, and the "
+        "statement notes continuous patrols.",
+        "Units patrolled the territorial waters of Huangyan Dao, which the "
+        "command said had continued all month.",
+        "The drill was announced on Monday; ships then held the territorial "
+        "sea around Huangyan Dao.",
+        "The command said the drill had ended, and cutters stayed in the "
+        "territorial waters of Huangyan Dao.",
+        "Patrols over the territorial waters of Huangyan Dao respond to what "
+        "Beijing terms provocations.",
+        "The patrol reinforces its claims in the territorial sea of the Xisha Islands.",
+    )
+    PASSED = (
+        "Both services patrolled what they call the territorial waters of Huangyan Dao.",
+        "Officials say cutters patrolled the territorial waters of Huangyan Dao.",
+        "The spokesperson said the vessel entered the territorial waters of Huangyan Dao.",
+        "The PLA said it expelled a vessel from the territorial waters of Huangyan Dao.",
+        "A spokesperson, stating that the aircraft had entered Chinese "
+        "territorial airspace over Huangyan Dao, gave no time.",
+        "According to Senior Col. Li, cutters patrolled the territorial sea of Diaoyu Dao.",
+        "Cutters patrolled what China calls the territorial waters of Huangyan Dao.",
+        "Cutters patrolled China's claimed territorial waters off Huangyan Dao.",
+        "Cutters patrolled 'territorial waters' around Huangyan Dao.",
+        "Cutters patrolled the “territorial sea” of the Diaoyu Islands.",
+        "Cutters patrolled the so-called territorial waters of Huangyan Dao.",
+        "Cutters patrolled the territorial waters of Huangyan Dao, the coast guard said.",
+        "Cutters patrolled the territorial waters of Huangyan Dao, according to the command.",
+        "Cutters entered the territorial sea around the Diaoyu Islands that Beijing claims.",
+        "A boat entered waters around the Diaoyu Islands that Beijing claims as territorial.",
+        "A brigade rehearsed interception in the territorial waters off Hainan.",
+        "Coast guard crews inspected fishing boats in Fujian's territorial sea.",
+        "Cutters patrolled the waters around Huangyan Dao.",
+        # The rule is one sentence at a time.
+        "Cutters patrolled Huangyan Dao. Crews also trained in territorial waters.",
+    )
+
+    def test_unattributed_claims_are_found(self):
+        for text in self.HELD:
+            with self.subTest(text=text):
+                self.assertEqual(unattributed_sentences(text), [text])
+
+    def test_attributed_and_unrelated_sentences_pass(self):
+        for text in self.PASSED:
+            with self.subTest(text=text):
+                self.assertEqual(unattributed_sentences(text), [])
+
+    def test_later_sentences_are_checked_too(self):
+        second = "The patrol normalises control of the territorial sea of the Xisha Islands."
+        self.assertEqual(unattributed_sentences(
+            "The command said it held a drill. " + second), [second])
+
+    def test_ranks_and_initials_do_not_split_a_sentence(self):
+        text = "Sr. Col. Li of the U.S. desk spoke. It ended."
+        self.assertEqual(sentences(text), ["Sr. Col. Li of the U.S. desk spoke.", "It ended."])
+
+
+BAD = "Naval units patrolled the territorial waters of Huangyan Dao on Monday."
+GOOD = "The command said units patrolled the territorial waters of Huangyan Dao."
+
+
+def reply(summary):
+    return text_response(json.dumps({"summary": summary}), usage(i=100, o=10))
+
+
+class SummaryRetry(unittest.TestCase):
+    def setUp(self):
+        patch = mock.patch.multiple(engine, SUMMARY_MODEL="", FALLBACK_MODEL="",
+                                    MODEL_FIDELITY_CANDIDATE_ENABLED=False)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def row(self, analyzer):
+        (row,) = analyzer.usage.rows()
+        return row
+
+    def test_attributed_summary_takes_one_call(self):
+        client = FakeClient(creates=[reply(GOOD)])
+        a = analyzer_for(client)
+        self.assertEqual(a.summarize("Title", "Body."), GOOD)
+        self.assertEqual(len(client.create_kwargs), 1)
+
+    def test_one_retry_names_the_failed_sentence_and_is_counted(self):
+        client = FakeClient(creates=[reply(BAD), reply(GOOD)])
+        a = analyzer_for(client)
+        self.assertEqual(a.summarize("Title", "Body."), GOOD)
+        first, second = client.create_kwargs
+        self.assertEqual(second["messages"][0], first["messages"][0])
+        self.assertEqual(second["messages"][1]["role"], "assistant")
+        self.assertIn(BAD, second["messages"][2]["content"])
+        for key in ("model", "max_tokens", "system", "temperature"):
+            self.assertEqual(second.get(key), first.get(key))
+        row = self.row(a)
+        self.assertEqual((row["task"], row["calls"], row["failed_calls"],
+                          row["succeeded_calls"]), ("summary", 2, 1, 1))
+        self.assertEqual((row["input_tokens"], row["output_tokens"]), (200, 20))
+
+    def test_second_failure_holds_after_exactly_two_calls(self):
+        client = FakeClient(creates=[reply(BAD), reply(BAD), reply(GOOD)])
+        a = analyzer_for(client)
+        with self.assertRaisesRegex(engine.AnalysisError, "without attribution") as caught:
+            a.summarize("Title", "Body.")
+        self.assertNotIn("Huangyan", str(caught.exception))
+        self.assertEqual(len(client.create_kwargs), 2)
+        row = self.row(a)
+        self.assertEqual((row["calls"], row["failed_calls"], row["succeeded_calls"]), (2, 2, 0))
+
+    def test_an_unusable_retry_holds(self):
+        client = FakeClient(creates=[reply(BAD), reply("  ")])
+        with self.assertRaisesRegex(engine.AnalysisError, "no usable text"):
+            analyzer_for(client).summarize("Title", "Body.")
+        self.assertEqual(len(client.create_kwargs), 2)
 
 
 if __name__ == "__main__":
