@@ -481,25 +481,29 @@ def _korea_originals_waiting(conn) -> Optional[str]:
     from what this repository already holds; None when there are none.
 
     The metadata records name every release whose original was verified, and
-    the release index names the published ones. An original verified before the
-    last release is held there or queued behind its per-run limit, so only the
-    later ones are dated: they show how long no release has come. Reporting only.
+    the release index names the published ones. The upstream writer publishes
+    oldest-posted first, so an original that a release since its verification
+    went past (a later one was published) is held there individually: it is
+    counted but not dated. The oldest of the rest is named. Reporting only.
     """
     from core import korea_corpus_bridge, korea_published_originals
     index = korea_published_originals.read_release_index()
     settled = {rec["source_identity"] for rec in index}
     settled.update(korea_corpus_bridge.excluded_identities())
-    waiting = [admitted for identity, admitted in conn.execute(
-        "SELECT source_identity, admitted_at_utc FROM korea_official_source_records "
+    waiting = [(posted, identity, admitted) for identity, posted, admitted in conn.execute(
+        "SELECT source_identity, publisher_posted_date, admitted_at_utc "
+        "FROM korea_official_source_records "
         "WHERE official_issuer='kr_mnd' AND public_scope='official_link_only' "
         "AND original_text_sha256 IS NOT NULL")
         if identity not in settled]
     if not waiting:
         return None
-    released = max((rec["released_at_utc"] for rec in index), default="")
-    later = [admitted for admitted in waiting if admitted > released]
+    queued = [admitted for posted, identity, admitted in waiting
+              if not any(rec["released_at_utc"] > admitted
+                         and (rec["publisher_posted_date"], rec["source_identity"])
+                         > (posted, identity) for rec in index)]
     return "originals_waiting: %d" % len(waiting) + (
-        ", first since the last release %s" % min(later)[:10] if later else "")
+        ", oldest waiting since %s" % min(queued)[:10] if queued else "")
 
 
 def _korea_admission(bridge=None) -> GovernedAdmission:
@@ -860,8 +864,8 @@ def _us_metadata_admission(slug: str, *, admit_metadata=None) -> GovernedAdmissi
         # newest capture day (the importer has just validated every file name):
         # the health check must not read a stopped collector as "nothing new".
         captures = sorted(p.name[:10] for p in (checkout / "observations").glob("*.json"))
-        if captures:
-            parts.append("capture as of %s" % captures[-1])
+        parts.append("capture as of %s" % captures[-1] if captures
+                     else "capture date unknown")
         detail = "; ".join(parts) or None
         if new:
             return GovernedOutcome(collection_status.OK, new_documents=new,
@@ -919,14 +923,16 @@ def _vn_handoff_inactive() -> Optional[str]:
 def _vn_dispositions_detail(family: str, run: str, by_family,
                             crossed: int = 0) -> Optional[str]:
     """The private bridge's signed outcome counts for this family, as a fixed-code
-    detail; None when the receipt carries none (an older signer) or nothing
-    beyond published records, which by_family already reports. Signed published
+    detail; None when there is nothing beyond published records, which by_family
+    already reports, or the signer is switched off. A receipt that should carry
+    the counts and does not says so. Signed published
     outcomes beyond the records that crossed in the envelope (``crossed``) wait
     for a later one; they are counted so the health check can tell a publication
     gap from a quiet source. Items the owner withholds have their own code."""
+    from core.vietnam_daily_handoff import (DISPOSITIONS, SIGN_DISPOSITIONS,
+                                            valid_dispositions)
     if not isinstance(by_family, dict) or by_family.get(family) is None:
-        return None
-    from core.vietnam_daily_handoff import DISPOSITIONS, valid_dispositions
+        return "private bridge: dispositions_missing" if SIGN_DISPOSITIONS else None
     from core.vietnam_daily_qa import PUBLISHED
     block = by_family[family]
     if not valid_dispositions(block):

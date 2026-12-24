@@ -64,7 +64,7 @@ in the detail even when the state is HEALTHY. A run whose Daily has no
 parseable date is ignored. A database without the run tables is judged
 exactly as before.
 
-Four additions of 2026-12-24, for faults that rule could not see:
+Additions of 2026-12-24, for faults that rule could not see:
 
   * Delivery is dated by everything a source releases, not by articles alone:
     see `rows`. Links released yesterday are a delivery.
@@ -79,9 +79,15 @@ Four additions of 2026-12-24, for faults that rule could not see:
     one older than CAPTURE_LIMIT_DAYS is UNHEALTHY[collection]. BIS has no
     governed run; its stored observations are judged the same way.
   * A run detail that names verified originals still waiting for their upstream
-    release ("originals_waiting: 5, first since the last release 2026-12-11")
-    is UNHEALTHY[publication] once that first one has waited past the silence
-    threshold, whatever else the source delivers meanwhile.
+    release ("originals_waiting: 5, oldest waiting since 2026-12-11") is
+    UNHEALTHY[publication] once the oldest has waited past
+    ORIGINALS_LIMIT_DAYS, whatever else the source delivers meanwhile.
+  * Official links go out in place of a held explanation, so they cannot stand
+    for one: a source whose newest article is past its threshold, and whose
+    runs have held items back since, is UNHEALTHY[processing].
+  * What cannot be read is not health: a latest healthy run that says its
+    capture date or bridge outcomes are unreadable is UNHEALTHY. A row that
+    says nothing about them, as every older row does, is not judged.
 
 A scraped source is judged by its newest article, and since 2026-12-19 also by
 its runs: one that failed on UNREAD_RUNS daily runs in a row, or that left the
@@ -209,8 +215,16 @@ class GovernedRuns:
     #: The newest capture day any run says it read; None if none says. A later
     #: run that names no day does not make the capture younger.
     captured: Optional[str] = None
-    #: (originals waiting upstream, day the first since the last release was
-    #: verified or None) from the latest healthy run; None if it names none. A
+    #: The latest run that attempted anything was refused the private repository.
+    refused: bool = False
+    #: The newest day a run held items back (`held_*`); None if none did.
+    held: Optional[str] = None
+    #: The latest healthy run says it cannot read its capture day, or names one
+    #: after its own day; or that its bridge outcomes are unreadable or missing.
+    capture_unreadable: bool = False
+    outcomes_unreadable: bool = False
+    #: (originals waiting upstream, day the oldest one not passed over by a
+    #: release was verified or None) from the latest healthy run; None if it names none. A
     #: failed run after it releases nothing.
     originals: Optional[Tuple[int, Optional[str]]] = None
 
@@ -229,8 +243,13 @@ DETAIL_LIMIT = 160
 #: was a stopped collector.
 CAPTURE_LIMIT_DAYS = 3
 #: BIS admits only a capture its own release workflow could authenticate, so
-#: days are missed: up to 5 between captures from 17 November to 24 December.
+#: days are missed: up to 5 between captures from 17 November to 24 December,
+#: and 19 and then 8 days in the two intervals just before, which this limit
+#: would have reported.
 BIS_CAPTURE_LIMIT_DAYS = 7
+#: Days a verified original may wait for its upstream release. Of those
+#: released by 24 December 2026, none waited more than 7 after verification.
+ORIGINALS_LIMIT_DAYS = 7
 
 #: The expectation for a slug no desk manifest declares. Deliberately not
 #: inert: a source in the database that configuration has forgotten is still
@@ -305,7 +324,13 @@ def expectations(registry=None, paused=None) -> Dict[str, Expectation]:
     return out
 
 
-def rows(db_path: Path, today: date):
+def rows(db_path: Path, today: date, article_days: Optional[dict] = None):
+    """(slug, name, article count, newest delivery day) per active source.
+
+    `article_days`, when given, is filled with {slug: newest article or
+    document-version day} for sources that have articles: the same date without
+    the releases that can stand in for a held explanation.
+    """
     # Reads a scratch copy, not the tracked file. A direct `mode=ro` URI on a
     # sidecar-less WAL database is not portable: depending on SQLite, the VFS
     # and the filesystem it either fails to open or creates the sidecars beside
@@ -335,11 +360,20 @@ def rows(db_path: Path, today: date):
             """
         ).fetchall()
         delivered = _deliveries(conn)
+        if article_days is not None:
+            versions = _newest(conn, [_VERSIONS])
+            for slug, _name, total, last_seen in found:
+                if total and last_seen:
+                    article_days[slug] = max(last_seen, versions.get(slug, last_seen))
     out = []
     for slug, name, total, last_seen in found:
         seen = [d for d in (last_seen, delivered.get(slug)) if d is not None]
         out.append((slug, name, total, max(seen) if seen else None))
     return out
+
+
+#: (table, slug or its column, time column)
+_VERSIONS = ("official_document_versions", "source_family", "first_observed_utc")
 
 
 def _deliveries(conn) -> Dict[str, str]:
@@ -352,13 +386,16 @@ def _deliveries(conn) -> Dict[str, str]:
     from core import korea_corpus_bridge, korea_official_metadata_admission as korea
     from core.daily_machine_records import _PARENT_TABLES
     from core.regional_official_link_release import TABLE as LINKS
-    stores = [                          # (table, slug or its column, time column)
-        ("official_document_versions", "source_family", "first_observed_utc"),
+    return _newest(conn, [
+        _VERSIONS,
         (LINKS, "source_family", "released_at_utc"),
         *((table, repr(slug), "admitted_at_utc") for slug, table in _PARENT_TABLES.items()),
         (korea.TABLE, "CASE official_issuer WHEN 'kr_mnd' THEN %r END"
          % korea_corpus_bridge.SOURCE_SLUG, "released_at_utc"),
-    ]
+    ])
+
+
+def _newest(conn, stores) -> Dict[str, str]:
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     newest: Dict[str, str] = {}
     for table, slug, at in stores:
@@ -402,6 +439,7 @@ def governed_runs(db_path: Path) -> Optional[Dict[str, GovernedRuns]]:
             continue
         prior = out.get(slug, NO_GOVERNED_RUNS)
         succeeded = not is_failure and status in st.SUCCESS_STATUSES
+        captured, capture_unreadable = _captured(detail, day)
         if is_failure or succeeded:     # a skipped run says nothing
             days.setdefault(slug, {}).setdefault(day, []).append(
                 None if is_failure else set(named(detail, LISTINGS)) | (
@@ -414,7 +452,13 @@ def governed_runs(db_path: Path) -> Optional[Dict[str, GovernedRuns]]:
             latest_failure=bool(is_failure),
             latest_detail=detail,
             latest_started=started,
-            captured=max(filter(None, (prior.captured, _captured(detail))), default=None),
+            captured=max(filter(None, (prior.captured, captured)), default=None),
+            refused=(bool(is_failure) and "private_repository_unreadable" in (detail or ""))
+            if is_failure or succeeded else prior.refused,
+            held=day if _held_items(detail) else prior.held,
+            capture_unreadable=capture_unreadable if succeeded else prior.capture_unreadable,
+            outcomes_unreadable=_outcomes_unreadable(detail) if succeeded
+            else prior.outcomes_unreadable,
             originals=_originals_waiting(detail) if succeeded else prior.originals,
         )
     return {slug: replace(runs, unread=_unread(days.get(slug, {})))
@@ -452,11 +496,13 @@ def _unread(days: Dict[str, list]) -> Tuple[Tuple[Optional[str], int, str], ...]
 #: capture names the newest one it read (pipeline.py: `_with_not_retrieved`,
 #: `_us_metadata_admission`).
 _AS_OF = re.compile(r"\bas of ([0-9]{4}-[0-9]{2}-[0-9]{2})(?:, stale)?\Z")
+#: The clauses that must name one.
+_CAPTURE_CLAUSES = ("capture ", "not_retrieved:")
 
 
 #: pipeline.py: `_korea_originals_waiting`.
 _ORIGINALS = re.compile(r"originals_waiting: ([0-9]{1,7})"
-                        r"(?:, first since the last release ([0-9]{4}-[0-9]{2}-[0-9]{2}))?\Z")
+                        r"(?:, oldest waiting since ([0-9]{4}-[0-9]{2}-[0-9]{2}))?\Z")
 
 
 def _originals_waiting(detail: Optional[str]) -> Optional[Tuple[int, Optional[str]]]:
@@ -465,9 +511,42 @@ def _originals_waiting(detail: Optional[str]) -> Optional[Tuple[int, Optional[st
     return None
 
 
-def _captured(detail: Optional[str]) -> Optional[str]:
-    days = [m.group(1) for m in map(_AS_OF.search, _clauses(detail)) if m and _day(m.group(1))]
-    return max(days, default=None)
+def _captured(detail: Optional[str], run_day: str) -> Tuple[Optional[str], bool]:
+    """(newest capture day the run names, whether it failed to name a real one).
+    A day after the run's own cannot have been captured."""
+    days, unreadable = [], False
+    for clause in _clauses(detail):
+        if clause.startswith(_CAPTURE_CLAUSES):
+            m = _AS_OF.search(clause)
+            if m and _day(m.group(1)) and m.group(1) <= run_day:
+                days.append(m.group(1))
+            else:
+                unreadable = True
+    return max(days, default=None), unreadable
+
+
+def _held_items(detail: Optional[str]) -> bool:
+    counts = _bridge_counts(detail)[0] or {}
+    return any(n and code.startswith("held_") for code, n in counts.items())
+
+
+def _outcomes_unreadable(detail: Optional[str]) -> bool:
+    return any(m and m.group(1) in ("dispositions_invalid", "dispositions_missing")
+               for m in map(_BRIDGE.fullmatch, _clauses(detail)))
+
+
+def _originals_overdue(runs: "GovernedRuns", today: date) -> bool:
+    first = runs.originals[1] if runs.originals else None
+    return bool(first) and (today - _day(first)).days > ORIGINALS_LIMIT_DAYS
+
+
+def _explanations_held(article_day: Optional[str], today: date, threshold: int,
+                       runs: "GovernedRuns") -> bool:
+    """No article for longer than the threshold, and items held back since the
+    newest one. A held item is reported once and then `settled`, so any run
+    since counts, not only the latest."""
+    return bool(article_day and runs.held and runs.held > article_day
+                and (today - _day(article_day)).days > threshold)
 
 
 def _capture_age(captured: str, today: date, limit: int) -> Tuple[bool, int, str]:
@@ -486,8 +565,7 @@ def _quote(detail: Optional[str]) -> str:
 def _failed_days_allowed(runs: GovernedRuns) -> int:
     """Failed days that make a source unhealthy: one when the private repository
     refused the read, because an expired credential does not recover by waiting."""
-    refused = "private_repository_unreadable" in (runs.latest_detail or "")
-    return 1 if refused else UNREAD_RUNS
+    return 1 if runs.refused else UNREAD_RUNS
 
 
 def _latest(runs: GovernedRuns) -> str:
@@ -499,7 +577,8 @@ def _latest(runs: GovernedRuns) -> str:
     return out
 
 
-def _classify_governed(total, last_seen, today, max_silent, expectation, runs):
+def _classify_governed(total, last_seen, today, max_silent, expectation, runs,
+                       article_day=None):
     """A manual source with run evidence: the worst of its deliveries, its runs
     and the capture they replay."""
     has_articles = bool(total) and last_seen is not None
@@ -531,10 +610,22 @@ def _classify_governed(total, last_seen, today, max_silent, expectation, runs):
         if runs.originals and runs.originals[1]:
             n, first = runs.originals
             days = (today - _day(first)).days
-            verdicts.append((days > threshold, days,
-                             "%d verified originals wait for release, the first since the "
-                             "last release from %s (%dd ago, threshold %dd)"
-                             % (n, first, days, threshold)))
+            verdicts.append((_originals_overdue(runs, today), days,
+                             "%d verified originals wait for release, the oldest since "
+                             "%s (%dd ago, limit %dd)"
+                             % (n, first, days, ORIGINALS_LIMIT_DAYS)))
+        if has_articles and _explanations_held(article_day, today, threshold, runs):
+            days = (today - _day(article_day)).days
+            links = article_day < last_seen and (today - _day(last_seen)).days <= threshold
+            verdicts.append((True, days, "%sexplanations are held: no article since %s "
+                             "(%dd ago, threshold %dd)"
+                             % ("official links are current, " if links else "",
+                                article_day, days, threshold)))
+        if runs.capture_unreadable:
+            verdicts.append((True, None, "capture date unreadable in the latest run"))
+        if runs.outcomes_unreadable:
+            verdicts.append((True, None, "private bridge outcomes unreadable in the "
+                             "latest run"))
         for address, n, first in runs.unread:
             if address is None and n >= _failed_days_allowed(runs):
                 verdicts.append((True, None, "every daily run failed on %d day%s, since %s"
@@ -542,6 +633,9 @@ def _classify_governed(total, last_seen, today, max_silent, expectation, runs):
             elif address == WAITING and n >= UNREAD_RUNS:
                 verdicts.append((True, None, "finished items undelivered by %d daily runs "
                                  "in a row, since %s" % (n, first)))
+        if runs.refused:
+            verdicts.append((True, None, "the latest read of the private repository "
+                             "was refused"))
 
     detail = "; ".join(v[2] for v in verdicts)
     failing = [v for v in verdicts if v[0]]
@@ -557,7 +651,8 @@ def _classify_governed(total, last_seen, today, max_silent, expectation, runs):
 def classify(slug: str, total: int, last_seen: str | None,
              today: date, max_silent: int,
              expectation: Expectation = UNDECLARED,
-             runs: Optional[GovernedRuns] = None):
+             runs: Optional[GovernedRuns] = None,
+             article_day: Optional[str] = None):
     """Return (state, days_silent, detail).
 
     `runs` is consulted only for a manual source; None (no run tables, or no
@@ -571,7 +666,7 @@ def classify(slug: str, total: int, last_seen: str | None,
 
     if expectation.manual and runs is not None:
         return _classify_governed(total, last_seen, today, max_silent,
-                                  expectation, runs)
+                                  expectation, runs, article_day)
 
     if total == 0 or last_seen is None:
         if expectation.manual:
@@ -816,7 +911,8 @@ def _scraped(verdict: Verdict, runs: GovernedRuns) -> Verdict:
 def assess(slug: str, total: int, last_seen: Optional[str], today: date,
            max_silent: int, expectation: Expectation = UNDECLARED,
            runs: Optional[GovernedRuns] = None,
-           acceptance: Optional[Acceptance] = None) -> Verdict:
+           acceptance: Optional[Acceptance] = None,
+           article_day: Optional[str] = None) -> Verdict:
     """`classify`, then the class or notice state its UNHEALTHY verdict earns.
 
     A scraped source is refined by `_scraped` alone. For a governed one the
@@ -828,7 +924,7 @@ def assess(slug: str, total: int, last_seen: Optional[str], today: date,
     upstream activity left undelivered (UNHEALTHY[processing] or [publication]).
     """
     state, days, detail = classify(slug, total, last_seen, today, max_silent,
-                                   expectation, runs=runs)
+                                   expectation, runs=runs, article_day=article_day)
     if runs is not None and not (expectation.manual or expectation.inert
                                  or expectation.broken):
         return _scraped(Verdict(state, days, detail), runs)
@@ -879,7 +975,9 @@ def assess(slug: str, total: int, last_seen: Optional[str], today: date,
     if not (runs.latest_status in st.SUCCESS_STATUSES
             and runs.last_healthy == runs.latest_date and 0 <= run_age <= threshold):
         return Verdict(state, days, detail)
-    if runs.captured and _capture_age(runs.captured, today, CAPTURE_LIMIT_DAYS)[0]:
+    if runs.capture_unreadable or (
+            runs.captured
+            and _capture_age(runs.captured, today, CAPTURE_LIMIT_DAYS)[0]):
         return Verdict(state, days, detail, COLLECTION)
     counts, waiting, unsplit = _bridge_counts(runs.latest_detail)
     not_delivered = waiting + unsplit
@@ -887,11 +985,14 @@ def assess(slug: str, total: int, last_seen: Optional[str], today: date,
     undelivered = {code: n for code, n in (counts or {}).items()
                    if n and (code.startswith("held_") or code == "screened_out")}
     stuck = any(what == WAITING and n >= UNREAD_RUNS for what, n, _first in runs.unread)
-    if runs.originals and runs.originals[1]:
+    if _originals_overdue(runs, today):
         return Verdict(state, days, detail, PUBLICATION)
+    if runs.outcomes_unreadable:
+        return Verdict(state, days, detail)
+    held = _explanations_held(article_day, today, threshold, runs)
 
     listing = [m for m in (_LISTING.fullmatch(c) for c in clauses) if m]
-    if len(listing) == 1 and not undelivered and not not_delivered:
+    if len(listing) == 1 and not undelivered and not not_delivered and not held:
         newest, target = _day(listing[0].group(1)), _day(listing[0].group(2))
         delivered = _day(last_seen)
         if (newest is not None and delivered is not None
@@ -905,6 +1006,9 @@ def assess(slug: str, total: int, last_seen: Optional[str], today: date,
         return Verdict(state, days, "%s; upstream active, undelivered: %s" % (
             detail, ", ".join("%d %s" % (undelivered[c], c) for c in sorted(undelivered))),
             PROCESSING)
+    # Before the older stored count, which cannot say that anything waits.
+    if held and not stuck and not waiting:
+        return Verdict(state, days, detail, PROCESSING)
     if not_delivered:
         return Verdict(state, days, "%s; upstream active, %d published not delivered"
                        % (detail, not_delivered), PUBLICATION)
@@ -937,13 +1041,15 @@ def evaluate(db_path: Path, today: date, max_silent: int = 7):
     runs = governed_runs(db_path)
     accepted, acceptance_problem = load_acceptances()
     found = []
-    for slug, name, total, last_seen in rows(db_path, today):
+    article_days: dict = {}
+    for slug, name, total, last_seen in rows(db_path, today, article_days):
         history = None if runs is None else runs.get(slug, NO_GOVERNED_RUNS)
         verdict = assess(
             slug, total, last_seen, today, max_silent,
             expected.get(slug, UNDECLARED),
             runs=history,
             acceptance=accepted.get(slug),
+            article_day=article_days.get(slug),
         )
         found.append(Finding(slug, name, total, last_seen, verdict,
                              history if history is not None else NO_GOVERNED_RUNS))
@@ -952,7 +1058,8 @@ def evaluate(db_path: Path, today: date, max_silent: int = 7):
 
 def _bis_capture(db_path: Path, today: date) -> list:
     """BIS as a finding of its own. Its links are released by their own workflow,
-    so it has no `sources` row and no governed run that could go stale."""
+    so it has no `sources` row and no governed run that could go stale. An empty
+    table is a source whose captures are gone, not a source that is gone."""
     from core.us_bis_authenticated_metadata import OBS
     with read_only(db_path) as conn:
         if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
@@ -960,10 +1067,12 @@ def _bis_capture(db_path: Path, today: date) -> list:
             return []
         [newest] = conn.execute(f"SELECT MAX(date(observed_on_utc)) FROM {OBS}").fetchone()
     if newest is None:
-        return []
-    old, days, detail = _capture_age(newest, today, BIS_CAPTURE_LIMIT_DAYS)
-    verdict = Verdict("UNHEALTHY", days, detail, COLLECTION) if old else Verdict(
-        "HEALTHY", days, detail)
+        verdict = Verdict("UNHEALTHY", None, "no readable capture is stored", COLLECTION)
+    else:
+        old, days, detail = _capture_age(newest, today, BIS_CAPTURE_LIMIT_DAYS)
+        # One day ahead is a local clock behind UTC; more is not a capture.
+        verdict = Verdict("UNHEALTHY", days, detail, COLLECTION) if old or days < -1 \
+            else Verdict("HEALTHY", days, detail)
     return [Finding("us_bis_official_links", "BIS website — official links", 0, newest,
                     verdict, NO_GOVERNED_RUNS)]
 

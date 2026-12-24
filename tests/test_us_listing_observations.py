@@ -332,6 +332,17 @@ class ImporterOrderAndHolds(Shadow):
                                                    "capture as of 2026-10-15")
 
 
+    def test_daily_says_when_a_history_names_no_capture_day(self):
+        import pipeline
+        root = self.history("uscc", {"note.txt": "no observation"})
+        entry = pipeline._us_metadata_admission(
+            "uscc_press_official_metadata", admit_metadata=lambda *a: {
+                "source_commit_sha": "a" * 40, "observations": 0,
+                "new_official_metadata_records": 0, "held_identities": []})
+        with mock.patch.dict(os.environ, {"IPR_USCC_SOURCE_CHECKOUT": str(root)}):
+            self.assertEqual(entry.admit(None).error_detail, "capture date unknown")
+
+
 class NameOrder(unittest.TestCase):
     def test_names_sort_in_capture_order_across_midnight(self):
         with tempfile.TemporaryDirectory() as tmp:

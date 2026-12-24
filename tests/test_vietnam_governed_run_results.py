@@ -41,7 +41,9 @@ class FakeRegistry:
 
 def ok_receipt(by_family, generated_utc=SIGNED):
     return {"status": "OK", "run_id": "41399999999-1", "counts": {},
-            "by_family": by_family, "generated_utc": generated_utc, "deferred": []}
+            "by_family": by_family, "generated_utc": generated_utc, "deferred": [],
+            # The signer counts every reported family's outcomes.
+            "dispositions_by_family": {family: {} for family in by_family or {}}}
 
 
 class VietnamDispatch(unittest.TestCase):
@@ -237,12 +239,14 @@ class VietnamDispatch(unittest.TestCase):
                        detail="private bridge: 3 settled, 2 owner_withheld")
 
     def test_absent_dispositions_are_unchanged_and_malformed_ones_are_reported(self):
-        for absent in ({}, {"dispositions_by_family": {MPS: None}},
-                       {"dispositions_by_family": {"vn_vpcp_official_documents_vi": {}}},
-                       {"dispositions_by_family": None}, {"dispositions_by_family": {MPS: {}}}):
+        self.write(ok_receipt({MPS: {"duplicate": 2}}))
+        self.assertRow(self.dispatch(MPS)[0], st.OK_ALL_DUPLICATES, dups=2)
+        for absent in ({MPS: None}, {"vn_vpcp_official_documents_vi": {}}, None):
             with self.subTest(absent=absent):
-                self.write(dict(ok_receipt({MPS: {"duplicate": 2}}), **absent))
-                self.assertRow(self.dispatch(MPS)[0], st.OK_ALL_DUPLICATES, dups=2)
+                self.write(dict(ok_receipt({MPS: {"duplicate": 2}}),
+                                dispositions_by_family=absent))
+                self.assertRow(self.dispatch(MPS)[0], st.OK_ALL_DUPLICATES, dups=2,
+                               detail="private bridge: dispositions_missing")
         for block in ({"valid": False, "reason": "dispositions_invalid"},
                       {"held_review": True}, {"held_review": -1}, {"E_ACRONYM": 1},
                       {"held_review": "4"}, ["held_review"], "4 held_review"):

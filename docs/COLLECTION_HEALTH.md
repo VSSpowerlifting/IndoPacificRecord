@@ -162,14 +162,28 @@ The first matching rule decides the verdict:
   versions, official links and machine explanations, not articles alone.
 - **Three daily runs in a row that failed** make a governed source `UNHEALTHY`
   at once. So do three in a row that left finished items undelivered.
+- **A refused read of the private repository**
+  (`private_repository_unreadable`) on the latest run is `UNHEALTHY[publication]`
+  at once, even after a good run the same day: an expired credential does not
+  recover by waiting.
 - **A replayed capture has an age.** When a run detail names its capture day
   (`capture as of D`), a capture older than 3 days is `UNHEALTHY[collection]`.
   BIS has no governed run, so its stored observations get a line of their own
-  with a limit of 7 days.
+  with a limit of 7 days; an empty table is unhealthy too.
+- **Links do not stand for explanations.** A source whose newest article or
+  document version is past its threshold, with `held_*` items reported by any
+  run since, is `UNHEALTHY[processing]` while its official links stay current.
+  `owner_withheld` items are not held items.
+- **What cannot be read is not health.** A latest healthy run that says
+  `capture date unknown`, `not_retrieved: unknown`, names a capture day that is
+  invalid or after the run, or says `dispositions_invalid` or
+  `dispositions_missing`, is `UNHEALTHY`. A stored row that says nothing about
+  them, as every older row does, is not judged.
 - **Korea originals waiting for release** are counted
-  (`originals_waiting: N, first since the last release D`) and become
-  `UNHEALTHY[publication]` once the first has waited past the threshold, even
-  while the ministry's links arrive daily.
+  (`originals_waiting: N, oldest waiting since D`) and become
+  `UNHEALTHY[publication]` once the oldest has waited more than 7 days, even
+  while the ministry's links arrive daily. An original that a later release went
+  past is held upstream: it is counted and not dated.
 
 Only `UNHEALTHY` fails the gate. The step summary counts the unhealthy sources
 in each failure class.
@@ -181,9 +195,6 @@ only by its newest article, so a refused site looked healthy until its threshold
 and one dead section looked healthy for ever. Its runs now count too:
 
 - every run failed on three daily runs in a row: `UNHEALTHY[collection]`;
-- the private repository refused the latest read (`private_repository_unreadable`):
-  `UNHEALTHY[publication]` from the first day, because an expired credential does
-  not recover by waiting;
 - the same listing page was unread on three daily runs in a row:
   `UNHEALTHY[partial_listing]`, and the page address is given.
 

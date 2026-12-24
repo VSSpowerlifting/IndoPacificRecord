@@ -560,12 +560,47 @@ class GovernedSourcesAreJudgedByTheirRuns(unittest.TestCase):
         self.assertEqual("UNHEALTHY", self.judge(runs)[0])
 
     def test_a_source_that_names_no_capture_is_judged_as_before(self):
+        # Rows stored before 24 December carry neither a date nor a marker.
         for detail in (None, "signed_held: 2", "quoted as of 2026-09-01 in passing",
-                       "capture as of 2026-19-41"):
+                       "held: admitted_source_identity_changed (1)"):
             with self.subTest(detail=detail):
                 runs = self.replayed(detail)
                 self.assertIsNone(runs.captured)
                 self.assertEqual("HEALTHY", self.judge(runs)[0])
+
+    def test_a_capture_date_that_cannot_be_read_is_not_health(self):
+        for detail in ("capture date unknown", "capture as of 2026-19-41",
+                       "capture as of 2026-10-30", "not_retrieved: unknown",
+                       "not_retrieved: 0 blocked, 0 other, as of soon"):
+            with self.subTest(detail=detail):
+                runs = self.replayed("capture as of 2026-09-18", detail)
+                self.assertEqual("2026-09-18", runs.captured)
+                v = liveness.assess("gov_mil", 0, None, TODAY, 7, self.MANUAL, runs=runs)
+                self.assertEqual("UNHEALTHY[collection]", v.label)
+                self.assertIn("capture date unreadable", v.detail)
+        # The next readable run settles it.
+        self.assertEqual("HEALTHY", self.judge(
+            self.replayed("capture date unknown", "capture as of 2026-09-19"))[0])
+
+    def test_outcomes_that_cannot_be_read_are_not_health(self):
+        for detail in ("private bridge: dispositions_invalid",
+                       "held: x; private bridge: dispositions_missing"):
+            with self.subTest(detail=detail):
+                runs = self.replayed(*[detail] * 9)
+                state, _days, text = self.judge(runs, total=3, last_seen="2026-09-19")
+                self.assertEqual("UNHEALTHY", state)
+                self.assertIn("private bridge outcomes unreadable", text)
+        self.assertEqual("HEALTHY", self.judge(self.replayed(
+            "private bridge: dispositions_invalid", None))[0])
+
+    def test_a_refused_rerun_after_a_good_run_is_reported(self):
+        refused = "vietnam_daily_handoff: private_repository_unreadable"
+        runs = self.history(
+            ("gov_mil", "2026-09-20 14:00:00", st.OK, 0, None),
+            ("gov_mil", "2026-09-20 18:00:00", st.ADAPTER_ERROR, 1, refused))["gov_mil"]
+        v = liveness.assess("gov_mil", 3, "2026-09-19", TODAY, 7, self.MANUAL, runs=runs)
+        self.assertEqual("UNHEALTHY[publication]", v.label)
+        self.assertIn("latest read of the private repository was refused", v.detail)
 
     # -- A shared-Daily family never writes articles (Singapore MINDEF) ----------
 
@@ -1002,6 +1037,30 @@ class EveryReleasedComponentDatesDelivery(unittest.TestCase):
                         "INSERT INTO %s VALUES ('2026-09-17T12:00:00Z')" % table)
         self.assertEqual((1, "2026-09-17"), got[slug])
 
+    def test_the_gate_includes_bis_and_never_loses_it(self):
+        import sqlite3
+        from core.us_bis_authenticated_metadata import OBS
+
+        def bis():
+            found, _ = liveness.evaluate(self.path, TODAY)
+            return [f.verdict.label for f in found if f.slug == "us_bis_official_links"]
+
+        conn = sqlite3.connect(str(self.path))
+        conn.execute("CREATE TABLE %s (observed_on_utc TEXT)" % OBS)
+        conn.commit()
+        # An emptied table is not a source that went away.
+        self.assertEqual(["UNHEALTHY[collection]"], bis())
+        for stored, label in (("2026-09-01T00:00:00Z", "UNHEALTHY[collection]"),
+                              ("2026-09-19T00:00:00Z", "HEALTHY"),
+                              ("2026-10-19T00:00:00Z", "UNHEALTHY[collection]"),
+                              ("not a date", "UNHEALTHY[collection]")):
+            with self.subTest(stored=stored):
+                conn.execute("DELETE FROM %s" % OBS)
+                conn.execute("INSERT INTO %s VALUES (?)" % OBS, (stored,))
+                conn.commit()
+                self.assertEqual([label], bis())
+        conn.close()
+
     def test_bis_is_judged_by_its_newest_stored_capture(self):
         import sqlite3
         from core.us_bis_authenticated_metadata import OBS
@@ -1009,7 +1068,6 @@ class EveryReleasedComponentDatesDelivery(unittest.TestCase):
         conn = sqlite3.connect(str(self.path))
         conn.execute("CREATE TABLE %s (observed_on_utc TEXT)" % OBS)
         conn.commit()
-        self.assertEqual([], liveness._bis_capture(self.path, TODAY))
         conn.execute("INSERT INTO %s VALUES ('2026-09-13T12:40:00Z')" % OBS)
         conn.commit()
         conn.close()
@@ -1018,6 +1076,60 @@ class EveryReleasedComponentDatesDelivery(unittest.TestCase):
         [late] = liveness._bis_capture(self.path, date(2026, 9, 21))
         self.assertEqual("UNHEALTHY[collection]", late.verdict.label)
         self.assertIn("newest capture 2026-09-13 (8d ago, limit 7d)", late.verdict.detail)
+
+
+class OfficialLinksDoNotHideHeldExplanations(unittest.TestCase):
+    """Vietnam public security: a held explanation still goes out as an official
+    link, so the links alone keep the delivery date fresh."""
+
+    SLUG = "vn_mps_foreign_affairs_vi"
+
+    def judge(self, details, article="2026-08-20"):
+        """One healthy run a day ending 19 September, a link released each day."""
+        import sqlite3
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            first = date(2026, 9, 20).toordinal() - len(details)
+            path = run_db(Path(tmp) / "c.db", [
+                (self.SLUG, "%s 14:00:00" % date.fromordinal(first + n), st.OK, 0, d)
+                for n, d in enumerate(details)])
+            conn = sqlite3.connect(str(path))
+            conn.execute("INSERT INTO sources VALUES (1, ?, 'MPS', 1)", (self.SLUG,))
+            conn.execute("INSERT INTO articles (source_id, scraped_at) VALUES (1, ?)",
+                         (article + " 08:00:00",))
+            conn.execute("CREATE TABLE regional_official_source_links "
+                         "(source_family TEXT, released_at_utc TEXT)")
+            conn.execute("INSERT INTO regional_official_source_links VALUES (?, ?)",
+                         (self.SLUG, "2026-09-19T19:00:00Z"))
+            conn.commit()
+            conn.close()
+            found, _ = liveness.evaluate(path, TODAY)
+        [finding] = [f for f in found if f.slug == self.SLUG]
+        return finding.verdict
+
+    def test_held_for_review_once_then_settled_is_still_reported(self):
+        for code in ("held_review", "held_retryable"):
+            with self.subTest(code=code):
+                v = self.judge(["private bridge: 5 %s" % code] * 3
+                               + ["private bridge: 5 settled"] * 17)
+                self.assertEqual("UNHEALTHY[processing]", v.label)
+                self.assertIn("official links are current, explanations are held: "
+                              "no article since 2026-08-20", v.detail)
+        # An older stored count of withheld or deferred items does not rename it.
+        v = self.judge(["private bridge: 1 held_review",
+                        "private bridge: 3 published not delivered (owner-withheld "
+                        "or deferred)"])
+        self.assertEqual("UNHEALTHY[processing]", v.label)
+
+    def test_withheld_items_or_a_recent_article_are_not_held_explanations(self):
+        for details, article in (
+                (["private bridge: 3 owner_withheld"] * 20, "2026-08-20"),
+                (["private bridge: 5 settled, 2 screened_out"] * 20, "2026-08-20"),
+                (["private bridge: 5 held_review"] * 20, "2026-09-15"),
+                # Held before the newest article, which has since arrived.
+                (["private bridge: 5 held_review", "private bridge: 5 settled"], "2026-09-19")):
+            with self.subTest(details=details[0], article=article):
+                self.assertEqual("HEALTHY", self.judge(details, article).label)
 
 
 # ── Failure classes, accepted access gaps and verified quiet (2026-12-01) ─────
@@ -1329,25 +1441,25 @@ class FailureClassesAndAcceptedGaps(unittest.TestCase):
                            last_seen=last_seen)
 
     def test_verified_originals_that_no_release_picks_up_alarm_with_their_number(self):
-        waits = "originals_waiting: 5, first since the last release 2026-11-20"
+        waits = "originals_waiting: 5, oldest waiting since 2026-11-20"
         v = self.korea(waits)
         self.assertEqual("UNHEALTHY[publication]", v.label)
-        self.assertIn("5 verified originals wait for release, the first since the last "
-                      "release from 2026-11-20 (11d ago, threshold 7d)", v.detail)
+        self.assertIn("5 verified originals wait for release, the oldest since "
+                      "2026-11-20 (11d ago, limit 7d)", v.detail)
         # A failed run after it releases nothing, so the alarm stays.
         self.assertEqual("UNHEALTHY", self.korea(waits, "bridge: failed").state)
 
     def test_originals_within_the_limit_or_held_upstream_are_shown_not_alarmed(self):
-        v = self.korea("originals_waiting: 2, first since the last release 2026-11-24")
+        v = self.korea("originals_waiting: 2, oldest waiting since 2026-11-24")
         self.assertEqual("HEALTHY", v.label)
         self.assertIn("2 verified originals wait for release", v.detail)
-        # Verified before a later release: held there, shown, no alarm by itself.
+        # A later release passed it over: held there, shown, no alarm by itself.
         v = self.korea("originals_waiting: 1")
         self.assertEqual("HEALTHY", v.label)
         self.assertIn("originals_waiting: 1", v.detail)
         # A run that names none clears the earlier count.
         self.assertEqual("HEALTHY", self.korea(
-            "originals_waiting: 5, first since the last release 2026-11-20", None).label)
+            "originals_waiting: 5, oldest waiting since 2026-11-20", None).label)
 
     def test_a_wait_of_one_or_two_runs_or_a_delivery_between_is_ordinary(self):
         waits = "1 published not delivered"

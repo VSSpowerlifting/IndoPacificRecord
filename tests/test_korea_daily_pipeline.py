@@ -107,7 +107,7 @@ class TestGovernedManualSourceStatuses(unittest.TestCase):
                          (st.OK_ALL_DUPLICATES, 0, 1))
 
     def test_originals_still_waiting_are_named_beside_the_status(self):
-        waiting = "originals_waiting: 5, first since the last release 2026-11-03"
+        waiting = "originals_waiting: 5, oldest waiting since 2026-11-03"
         rec = receipt(unchanged=["korea-policy:156784297"], originals_waiting=waiting)
         [r], errors = self.run_step(lambda run_id: rec)
         self.assertEqual((r.status, r.new_documents, r.duplicates),
@@ -263,10 +263,33 @@ class TestAdmissionThroughPipelineConnection(unittest.TestCase):
         self.assertEqual(waiting(), "originals_waiting: 1")
         verified("156780022", "2026-11-03T04:00:00Z")
         verified("156780033", "2026-11-05T04:00:00Z")
-        self.assertEqual(waiting(), "originals_waiting: 3, first since the last "
-                                    "release 2026-11-03")
+        self.assertEqual(waiting(), "originals_waiting: 3, oldest waiting "
+                                    "since 2026-11-03")
         self.assertEqual(waiting(excluded=["korea-policy:156780022"]),
-                         "originals_waiting: 2, first since the last release 2026-11-05")
+                         "originals_waiting: 2, oldest waiting since 2026-11-05")
+
+    def test_one_release_does_not_reset_the_wait_of_the_originals_behind_it(self):
+        """The writer publishes oldest-posted first. A release that reaches a
+        later-posted original passed the earlier one over: it is held there."""
+        from core import korea_published_originals as originals
+        rows = [("korea-policy:156780022", "2026-11-03", "2026-11-03T04:00:00Z"),
+                ("korea-policy:156780033", "2026-11-05", "2026-11-05T04:00:00Z")]
+        conn = mock.Mock()
+        conn.execute.return_value = rows
+
+        def waiting(*releases):
+            index = [{"source_identity": "korea-policy:%s" % i, "publisher_posted_date": p,
+                      "released_at_utc": at} for i, p, at in releases]
+            with mock.patch.object(originals, "read_release_index", return_value=index), \
+                    mock.patch.object(bridge, "excluded_identities", return_value={}):
+                return pipeline._korea_originals_waiting(conn)
+
+        earlier = ("156780001", "2026-11-01", "2026-11-20T00:00:00Z")
+        self.assertEqual(waiting(earlier),
+                         "originals_waiting: 2, oldest waiting since 2026-11-03")
+        later = ("156780099", "2026-11-04", "2026-11-20T00:00:00Z")
+        self.assertEqual(waiting(earlier, later),
+                         "originals_waiting: 2, oldest waiting since 2026-11-05")
 
     def test_repository_defaults_admit_only_the_unreviewed_release(self):  # 6, 7, 8
         # The real exclusions: frozen baseline, the reviewed English releases

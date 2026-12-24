@@ -622,7 +622,8 @@ class TestUSMetadataGovernedDispatch(unittest.TestCase):
                         slug, admit_metadata=lambda *a: self.receipt(new)))
                     self.assertEqual((r.status, r.error_detail),
                                      (status, "capture as of 2026-10-20"))
-                    self.assertEqual(liveness._captured(r.error_detail), "2026-10-20")
+                    self.assertEqual(liveness._captured(r.error_detail, "2026-10-21"),
+                                     ("2026-10-20", False))
 
     def test_hold_is_a_fixed_code_and_isolated(self):
         from core.uscc_official_metadata import USCCAdmissionHold
