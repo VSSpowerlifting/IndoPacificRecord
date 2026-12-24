@@ -424,10 +424,7 @@ Daily still fetches nothing from these publishers; only verified link metadata
 or signed machine output enters through these rows, and no original document
 reaches the public record. `core.viewmodel.SourceView` carries `access_method`
 so desk and source pages label these rows "enabled for governed admission".
-`scripts/operations_center.assemble` now expects source health rows for every
-source with a production registration, so the manual rows are observed
-(`source_health_observed`) without the desk being counted as collecting; the
-four manual slugs also carry authority tier A in `processing/dedup.py` beside
+The four manual slugs also carry authority tier A in `processing/dedup.py` beside
 the other registered sources.
 Verification: new `tests/test_manual_source_definitions.py` (registration,
 dispatch dispositions, liveness) plus the updated roster/contract tests, the
