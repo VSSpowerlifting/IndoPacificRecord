@@ -144,6 +144,12 @@ def set_aside_stored_duplicates(articles: list[dict], catchup_slugs,
          above. The same tie-break applies to rule 2 for catch-up-only items
          of these sources (the shape crossing a day boundary); there a
          rule-1 batch item blocks it unless its URL is the stub itself.
+         The publisher may still list the stub beside the full text. The
+         batch then holds a stored item that could win the title group and
+         be dropped as a known URL, taking the newcomer with it (7919,
+         Xinhua, 22 December 2026), so a superseded stub's own URL is
+         removed from the batch here. It is stored already, and
+         `deduplicate()` would drop it in any case.
          Nothing is written here: `apply_stub_supersessions()` dequeues a
          stub only after its newcomer was actually inserted.
 
@@ -222,26 +228,32 @@ def set_aside_stored_duplicates(articles: list[dict], catchup_slugs,
         if through is not None:
             retirement_held = {p for p, d in pending.items() if d <= through}
     # A rescued item that rule 3 holds supersedes nothing.
-    _record_supersessions(
+    superseded_urls = _record_supersessions(
         stub_supersessions,
         [(p, rows) for p, rows in stub_rescued.items()
          if p not in retirement_held], articles)
 
-    cross_run = _cross_run_set_aside(
+    cross_run, cross_superseded_urls = _cross_run_set_aside(
         articles, cross, slugs, base_window_start, key_of, url_lookup,
         stored_rows_lookup, stub_supersessions)
+    superseded_urls |= cross_superseded_urls
+    relisted_stubs = {p for p, a in enumerate(articles)
+                      if a.get("url") in superseded_urls}
 
     if not known_url and not stored_title and not retirement_held \
-            and not cross_run:
+            and not cross_run and not relisted_stubs:
         return articles
     logger.info(
         "Catch-up set-aside: %d already-stored URL(s), %d same-title "
         "same-date copy(ies) of stored articles of equal or higher authority, "
         "%d catch-up-only item(s) held on or before the latest retirement "
         "date; cross-run: %d base-window China legacy copy(ies) of stored "
-        "articles of equal or higher authority", len(known_url),
-        len(stored_title), len(retirement_held), len(cross_run))
-    removed = known_url | stored_title | retirement_held | cross_run
+        "articles of equal or higher authority, %d re-listed stored stub(s) "
+        "superseded by a fuller copy in this batch", len(known_url),
+        len(stored_title), len(retirement_held), len(cross_run),
+        len(relisted_stubs))
+    removed = (known_url | stored_title | retirement_held | cross_run
+               | relisted_stubs)
     return [a for p, a in enumerate(articles) if p not in removed]
 
 
@@ -279,9 +291,15 @@ def _stored_rows_by_key(dates, key_of, stored_rows_lookup) -> dict:
     return by_key
 
 
-def _record_supersessions(stub_supersessions, rescued, articles) -> None:
-    """Append (stub id, newcomer URL) pairs, once each, for kept newcomers."""
+def _record_supersessions(stub_supersessions, rescued, articles) -> set:
+    """
+    Append (stub id, newcomer URL) pairs, once each, for kept newcomers.
+    Returns the superseded stubs' URLs: a batch that lists such a stub again
+    must not carry it into title selection beside the newcomer.
+    """
+    superseded_urls: set = set()
     for position, rows in rescued:
+        superseded_urls.update(r["url"] for r in rows if r.get("url"))
         article = articles[position]
         pairs = [(r["id"], article["url"]) for r in rows]
         if stub_supersessions is not None:
@@ -289,6 +307,7 @@ def _record_supersessions(stub_supersessions, rescued, articles) -> None:
                 pair for pair in pairs if pair not in stub_supersessions)
         logger.info("Cross-run dedup: %s supersedes stored stub(s) %s",
                     article["url"], ", ".join(str(r["id"]) for r in rows))
+    return superseded_urls
 
 
 def _rescue_catchup_stub_matches(articles, stored_title, title_keys,
@@ -338,10 +357,13 @@ def _rescue_catchup_stub_matches(articles, stored_title, title_keys,
 
 def _cross_run_set_aside(articles, cross, catchup_slugs, base_window_start,
                          key_of, url_lookup, stored_rows_lookup,
-                         stub_supersessions) -> set:
-    """Positions rule 4 sets aside; records stub supersessions."""
+                         stub_supersessions) -> tuple[set, set]:
+    """
+    (positions rule 4 sets aside, URLs of the stubs it found superseded);
+    records stub supersessions.
+    """
     if not cross:
-        return set()
+        return set(), set()
     candidates: dict[int, tuple[str, str]] = {}
     for position, article in enumerate(articles):
         if article.get("source_slug") not in cross:
@@ -352,11 +374,12 @@ def _cross_run_set_aside(articles, cross, catchup_slugs, base_window_start,
         if key and not url_lookup(article["url"]):
             candidates[position] = key
     if not candidates:
-        return set()
+        return set(), set()
     by_key = _stored_rows_by_key({d for _, d in candidates.values()},
                                  key_of, stored_rows_lookup)
 
     removed: set[int] = set()
+    superseded_urls: set = set()
     for position, key in candidates.items():
         article = articles[position]
         authority = authority_priority(article)
@@ -367,11 +390,11 @@ def _cross_run_set_aside(articles, cross, catchup_slugs, base_window_start,
         if not matches:
             continue
         if all(_is_superseded_stub(r, article) for r in matches):
-            _record_supersessions(stub_supersessions, [(position, matches)],
-                                  articles)
+            superseded_urls |= _record_supersessions(
+                stub_supersessions, [(position, matches)], articles)
             continue
         removed.add(position)
-    return removed
+    return removed, superseded_urls
 
 
 def apply_stub_supersessions(supersessions, inserted_urls) -> list[int]:
