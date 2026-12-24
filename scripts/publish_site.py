@@ -17,8 +17,8 @@ Running it late, twice or at the same time as another run is safe:
     until it is served.
   * a failed check on the whole site leaves the published site as it was. A
     desk whose pages disagree with the database keeps its last published pages,
-    without the rows the site has since withdrawn, while every other desk goes
-    out, and the run names it.
+    without the rows the site has since withdrawn, corrected or relabelled,
+    while every other desk goes out, and the run names it.
 """
 from __future__ import annotations
 
@@ -139,9 +139,10 @@ def passes(worktree, command, env):
 
 
 def published_items(index):
-    """Each address the site gives an item, with the words and status it shows."""
+    """Each address the site gives an item, with the words, date and status it shows."""
     return {(urldefrag(link)[0], *(item.get(key) for key in
-                                   ("title", "summary", "text", "processing")))
+                                   ("title", "original_title", "date", "summary", "text",
+                                    "processing")))
             for item in json.loads(index)["records"]
             for link in (item.get("ipr_url"), item.get("source_url")) if link}
 
@@ -189,15 +190,27 @@ def without_rows(page, route, withdrawn):
         page = page[:row[0]] + page[row[1]:]
 
 
+def desk_pages(site, desk):
+    """The desk page and the pages of its official-link index, as (route, text)."""
+    for path in [site / (desk + ".html"), site / (desk + "-official-links.html"),
+                 *sorted((site / (desk + "-official-links")).glob("*.html"))]:
+        if path.is_file():
+            yield path.relative_to(site).as_posix(), path.read_bytes().decode("utf-8")
+
+
 def keep_last_published(worktree, desk, before):
     """Put back the desk page and official-link index that `before` served.
 
     An item stays listed only if this render still publishes it with the same
-    words and status, so a retired, withdrawn or held item does not come back.
-    The status counts because it can be all that changes when a record's summary
-    is withheld. A reworded status therefore drops rows until the desk passes.
+    words, date and status, so a retired, withdrawn or held item does not come
+    back. The status counts because it can be all that changes when a record's
+    summary is withheld. A reworded status therefore drops rows until the desk
+    passes. The index names a link that a Brief also cites only as a citation,
+    so such a link stays only if this render's desk pages still show it.
+    Returns how many rows were left out.
     """
     site = worktree / "output"
+    linked = set().union(*(ListRows(page, route).links for route, page in desk_pages(site, desk)))
     for route in (desk + ".html", desk + "-official-links.html", desk + "-official-links"):
         path = site / route
         if path.is_dir():
@@ -209,18 +222,23 @@ def keep_last_published(worktree, desk, before):
                 "--", route)
     if not (site / (desk + ".html")).is_file():
         raise PublishHold("held: %s failed its check and was never published" % desk)
-    withdrawn = {item[0] for item in published_items(git(worktree, "show", before + ":" + INDEX))
-                 - published_items((site / INDEX).read_text("utf-8"))}
-    for path in [site / (desk + ".html"), site / (desk + "-official-links.html"),
-                 *(site / (desk + "-official-links")).glob("*.html")]:
-        if path.is_file():
-            page = path.read_bytes().decode("utf-8")
-            path.write_bytes(without_rows(page, path.relative_to(site).as_posix(),
-                                          withdrawn).encode("utf-8"))
+    old, new = (published_items(index) for index in (
+        git(worktree, "show", before + ":" + INDEX), (site / INDEX).read_text("utf-8")))
+    cited = {urldefrag(item[link])[0]
+             for item in json.loads((site / INDEX).read_text("utf-8"))["records"]
+             if item["id"].startswith("cited:") for link in ("ipr_url", "source_url")}
+    withdrawn = {item[0] for item in old - new} | (cited - linked)
+    left_out = 0
+    for route, page in dict(desk_pages(site, desk)).items():
+        kept = without_rows(page, route, withdrawn)
+        left_out += page.count("<li") - kept.count("<li")
+        (site / route).write_bytes(kept.encode("utf-8"))
+    return left_out
 
 
 def render(worktree, before):
-    """Render and check output/; returns the desks held at their last pages."""
+    """Render and check output/. Returns each desk held at its last pages, with
+    the number of rows left out of them."""
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     env.pop(DAILY_RUN_DATE_ENV, None)
     date = run_date(worktree)
@@ -228,9 +246,9 @@ def render(worktree, before):
         env[DAILY_RUN_DATE_ENV] = date
     if not passes(worktree, RENDER, env):
         raise PublishHold("held: the site did not render; the published site is unchanged")
-    held = [desk for desk, gate in DESK_GATES.items() if not passes(worktree, gate, env)]
+    held = {desk: 0 for desk, gate in DESK_GATES.items() if not passes(worktree, gate, env)}
     for desk in held:
-        keep_last_published(worktree, desk, before)
+        held[desk] = keep_last_published(worktree, desk, before)
     for gate in GATES:
         if not passes(worktree, gate, env):
             raise PublishHold("held: %s failed; the published site is unchanged"
@@ -378,7 +396,7 @@ def publish(repo, worktree, *, get=None, sleep=time.sleep):
         state, final = confirm(repo, worktree, before, commit, get=get, sleep=sleep)
         return {"main": source, "pages_before": before, "pages": final,
                 "published": commit != before, "attempt": attempt, "state": state,
-                "held_desks": held,
+                "held_desks": list(held), "held_rows_left_out": held,
                 "added": counts["A"], "changed": counts["M"], "removed": counts["D"]}
     raise PublishHold("gh-pages kept moving; the next run publishes the newest main")
 
@@ -402,7 +420,9 @@ def main(argv=None):
         args.receipt.write_text(text + "\n", encoding="utf-8")
     for desk in result["held_desks"]:
         print("::error title=Desk held at its last published pages::%s: the new pages "
-              "do not match the database; every other page was published" % desk)
+              "do not match the database; every other page was published. %d of its rows "
+              "were left out because the site has withdrawn, corrected or relabelled them"
+              % (desk, result["held_rows_left_out"][desk]))
     return 1 if result["held_desks"] and args.fail_on_held_desk else 0
 
 

@@ -76,10 +76,16 @@ jobs:
           # as it does for Daily's own guard. So a date is due 15 hours after its
           # last slot, once it has ended there and no run can still count for it.
           due = datetime.now(timezone.utc) - timedelta(hours=14 + 15, minutes=23)
-          listed = subprocess.run(
-              ["gh", "api", "repos/%s/actions/workflows/daily_update.yml/runs"
-               "?event=schedule&per_page=20" % os.environ["GITHUB_REPOSITORY"]],
-              check=True, stdout=subprocess.PIPE, text=True).stdout
+          try:
+              listed = subprocess.run(
+                  ["gh", "api", "repos/%s/actions/workflows/daily_update.yml/runs"
+                   "?event=schedule&per_page=20" % os.environ["GITHUB_REPOSITORY"]],
+                  check=True, stdout=subprocess.PIPE, text=True).stdout
+          except subprocess.CalledProcessError:
+              print("::error title=Could not check whether a Daily ran::GitHub did not list "
+                    "its runs. This does not affect the publication, which has its own step "
+                    "above. The next publisher run checks again.")
+              sys.exit(1)
           # A cancelled run is one that GitHub replaced before it started, or one
           # that somebody or a time limit stopped.
           ran = [workflow_day(datetime.fromisoformat(run["run_started_at"].replace("Z", "+00:00")))

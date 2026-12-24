@@ -29,7 +29,9 @@ WORKFLOWS = ROOT / ".github/workflows"
 RENDERER = '''
 import json, os, shutil
 from pathlib import Path
-# "b:held" is row b with the status "held".
+# "b:held" is row b with the status "held"; "b:date=2" gives its date another
+# value, and "b:cited" is a link that the index names only as a citation. The
+# file "unlisted" names rows that the desk pages leave out.
 rows = [row.partition(":")[::2] for row in Path("pla_watch.db").read_text().split()]
 out = Path("output")
 shutil.rmtree(out / "record", ignore_errors=True)
@@ -37,9 +39,14 @@ shutil.rmtree(out / "record", ignore_errors=True)
 for row, _ in rows:
     (out / "record" / (row + ".html")).write_text("record " + row)
 (out / "archive-research-index.json").write_text(json.dumps({"records": [
-    {"id": row, "ipr_url": "https://indopacificrecord.org/record/%s.html" % row,
+    {"id": "cited:" + row if status == "cited" else row,
+     "ipr_url": "https://indopacificrecord.org/record/%s.html" % row,
      "source_url": "https://ministry.invalid/" + row, "title": "Title " + row,
-     "summary": None, "text": None, "processing": status} for row, status in rows]}))
+     "original_title": None, "date": None, "summary": None, "text": None,
+     "processing": "" if "=" in status else status,
+     **dict([status.split("=")] if "=" in status else [])} for row, status in rows]}))
+if Path("unlisted").exists():
+    rows = [row for row in rows if row[0] not in Path("unlisted").read_text().split()]
 # The desk page links each row's own page; its month links only the ministry.
 (out / "korea.html").write_text("<h1>Korea</h1>\\n<ul>%s</ul>" % "\\n".join(
     '<li><a href="record/%s.html">%s</a></li>' % (row, row) for row, _ in rows))
@@ -239,6 +246,34 @@ class Publisher(unittest.TestCase):
         self.admit("a c:held d")
         self.publish()
         self.assertEqual((self.desk(), self.desk(month)), ("a c d", "a c d"))
+
+    def test_a_held_desk_drops_a_row_that_was_corrected(self):
+        """Its old page would still show the wrong value."""
+        for field in ("title", "original_title", "date", "summary", "text"):
+            with self.subTest(field=field):
+                self.admit("a b c")
+                self.publish()
+                self.admit("a b:%s=corrected c wrongdesk" % field)
+                result = self.publish()
+                self.assertEqual(result["held_rows_left_out"], {"korea": 2})
+                self.assertEqual((self.desk(), self.desk("korea-official-links/2026-12.html")),
+                                 ("a c", "a c"))
+
+    def test_a_held_desk_drops_a_cited_link_that_its_register_withdrew(self):
+        """The index does not change: a Brief still cites b."""
+        self.admit("a b:cited c")
+        self.publish()
+        self.admit("a b:cited c wrongdesk", unlisted="b")
+        self.assertEqual(self.publish()["held_rows_left_out"], {"korea": 2})
+        self.assertEqual(self.desk(), "a c")
+
+    def test_a_held_desk_keeps_a_row_that_only_its_failed_pages_lost(self):
+        """The site still publishes b, so its absence there is the fault."""
+        self.admit("a b c")
+        self.publish()
+        self.admit("a b c wrongdesk", unlisted="b")
+        self.assertEqual(self.publish()["held_rows_left_out"], {"korea": 0})
+        self.assertEqual(self.desk(), "a b c")
 
     def test_a_withdrawn_item_named_outside_a_list_row_holds_the_site(self):
         """Only whole rows are taken out; anything else needs a person."""
