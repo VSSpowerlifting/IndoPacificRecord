@@ -324,5 +324,67 @@ class TestARecoveredReleaseBecomesALink(CatchUpCase):
         self.assertTrue(all(r["metadata_only"] for r in shown.values()))
 
 
+class TestCustodyOutgrowsOneEnvelope(unittest.TestCase):
+    """SYNTHETIC records past the envelope bound, signed and admitted for real."""
+
+    KEY = "synthetic-link-key-" + "x" * 24
+
+    def record(self, n, run, day="2026-11-01"):
+        rec = links.link_from_row("synthetic-%d" % n, url("synthetic-%d" % n), day, run,
+                                  links.sha256_text("capture %d" % n),
+                                  links.sha256_text("content %d" % n), "Synthetic %d" % n)
+        return {**rec, "content_sha256": links.sha256_text("content %d" % n),
+                "capture_sha256": links.sha256_text("capture %d" % n),
+                "title_sha256": links.sha256_text("Synthetic %d" % n),
+                "source_git_commit": "a" * 40, "source_run": run}
+
+    def public(self):
+        from migrations.versions import m0022_singapore_mindef_source_records as m22
+        conn = sqlite3.connect(":memory:")
+        self.addCleanup(conn.close)
+        conn.executescript(m22.DDL)
+        return conn
+
+    def send(self, conn, custody):
+        return links.admit_signed_links(conn, links.sign_links(custody, key=self.KEY), key=self.KEY)
+
+    def test_a_new_release_is_linked_after_the_bound_and_no_link_is_lost(self):
+        # Run ids of different length: they must be ordered as numbers.
+        custody = [self.record(n, "%d-1" % (99900 + n // 10)) for n in range(links.MAX_LINKS)]
+        conn = self.public()
+        self.assertEqual(len(self.send(conn, custody)["admitted"]), links.MAX_LINKS)
+        # Collected last, although it is the oldest release by date.
+        custody.insert(0, self.record(9001, "100000-1", day="2026-10-30"))
+        receipt = self.send(conn, custody)
+        self.assertEqual((receipt["admitted"], len(receipt["unchanged"]), receipt["held"]),
+                         (["synthetic-9001"], links.MAX_LINKS - 1, []))
+        self.assertEqual(conn.execute(
+            "SELECT count(*) FROM " + links.TABLE + " WHERE public_scope='official_link_only'"
+            ).fetchone()[0], links.MAX_LINKS + 1)
+
+    def test_a_full_envelope_of_the_longest_identities_fits_its_byte_bound(self):
+        custody = [self.record(n, "99999999999-99") for n in range(links.MAX_LINKS + 5)]
+        for n, rec in enumerate(custody):
+            rec["source_identity"] = ("%03d" % n).ljust(63, "a")
+            rec["canonical_official_url"] = url(rec["source_identity"])
+            rec["metadata_version_sha256"] = links.version_hash(rec)
+        sent = links.sign_links(custody, key=self.KEY)["packet"]["links"]
+        self.assertEqual(len(sent), links.MAX_LINKS)
+
+    def test_a_bad_record_outside_the_envelope_still_stops_signing(self):
+        custody = [self.record(n, "%d-1" % (1000 + n)) for n in range(links.MAX_LINKS + 5)]
+        custody[0]["title_sha256"] = "0" * 64
+        with self.assertRaisesRegex(links.LinkRefused, "singapore_link_version_mismatch"):
+            links.sign_links(custody, key=self.KEY)
+
+    def test_admission_still_refuses_more_than_one_envelope_holds(self):
+        custody = [self.record(n, "1000-1") for n in range(links.MAX_LINKS + 1)]
+        packet = {"schema": links.LINKS_SCHEMA, "family": links.FAMILY,
+                  "links": [{k: r[k] for k in links.LINK_FIELDS} for r in custody]}
+        envelope = {"packet": packet, "mac": links._mac(self.KEY, links._canonical(packet))}
+        with self.assertRaisesRegex(links.LinkRefused, "singapore_link_envelope_invalid"):
+            links.admit_signed_links(self.public(), envelope, key=self.KEY)
+
+
 if __name__ == "__main__":
     unittest.main()

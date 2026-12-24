@@ -57,6 +57,7 @@ LINKS_DOMAIN = b"ipr-singapore-mindef-links/1\n"
 LINK_FIELDS = ("source_identity", "canonical_official_url", "publisher_posted_date",
                "metadata_version_sha256", "content_sha256", "capture_sha256",
                "title_sha256", "source_git_commit", "source_run")
+# One envelope's bound, not a bound on the source: see ``sign_links``.
 MAX_LINKS = 400
 MAX_ENVELOPE_BYTES = 512000
 KEY_ENV = "DAILY_SG_MINDEF_RELEASES_KEY"
@@ -241,6 +242,13 @@ def _mac(key: str, raw: bytes) -> str:
     return hmac.new(key.encode(), LINKS_DOMAIN + raw, hashlib.sha256).hexdigest()
 
 
+def _collected(record):
+    """Sort key: order of collection. GitHub run ids only increase."""
+    run = re.match(r"\d+", record["source_run"])
+    return (int(run.group()) if run else 0, record["publisher_posted_date"],
+            record["source_identity"])
+
+
 def sign_links(records: Iterable[dict], *, key: str) -> dict:
     """Signed link-scope envelope for verified custody records.
 
@@ -248,17 +256,21 @@ def sign_links(records: Iterable[dict], *, key: str) -> dict:
     in ``LINK_FIELDS`` leave private custody: no title, no text, no media. A
     held identity is never sent, and a record that would be refused at public
     admission stops the signing rather than being dropped silently.
+
+    Custody grows without end and an envelope does not, so it carries the
+    ``MAX_LINKS`` most recently collected releases. Private custody cannot see
+    what is already public; order of collection, not release date, is what puts
+    a late-collected old release in the next envelope. Leaving a release out
+    changes nothing public: admission never removes a link.
     """
     if type(key) is not str or len(key) < 32:
         raise LinkRefused("singapore_link_key_invalid")
-    links = []
-    for record in sorted(records, key=lambda r: str(r.get("source_identity"))):
-        if record.get("source_identity") in HELD_IDENTITIES:
-            continue
+    records = [r for r in records if r.get("source_identity") not in HELD_IDENTITIES]
+    for record in records:
         _check(record)
-        links.append({k: record[k] for k in LINK_FIELDS})
-    if len(links) > MAX_LINKS:
-        raise LinkRefused("singapore_link_envelope_too_large")
+    newest = sorted(records, key=_collected, reverse=True)[:MAX_LINKS]
+    links = [{k: record[k] for k in LINK_FIELDS}
+             for record in sorted(newest, key=lambda r: r["source_identity"])]
     packet = {"schema": LINKS_SCHEMA, "family": FAMILY, "links": links}
     raw = _canonical(packet)
     if len(raw) > MAX_ENVELOPE_BYTES:
