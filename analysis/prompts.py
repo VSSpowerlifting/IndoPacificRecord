@@ -12,7 +12,7 @@ losing provenance.
 
 from typing import Any
 
-PROMPT_VERSION = "v1"
+PROMPT_VERSION = "v2"
 
 # ── Shared system prompt ──────────────────────────────────────────────────────
 
@@ -339,6 +339,14 @@ is evidence of messaging, not intent: write "the framing suggests," never "Beiji
 intends." When the source cannot support a stronger conclusion, say specifically \
 what remains unknown (unit, scale, location, timing) in one short clause rather than \
 softening the whole summary.
+
+A territorial, sovereignty or legality term for a disputed feature or the waters and \
+airspace around it ("territorial sea", "territorial waters", "territorial airspace", \
+"China's Huangyan Dao", "illegal intrusion") is the source's claim, not established \
+fact. Attribute it in the same clause, including in the first sentence: "the Southern \
+Theater Command said it patrolled what it calls the territorial waters of Huangyan \
+Dao", not "naval units patrolled the territorial waters of Huangyan Dao". Write no \
+Chinese characters that the article below does not print.
 
 If the article is genuinely routine, name the specific category of routine and its \
 narrow use — e.g., "This is a quarterly readiness assessment; it documents the \
