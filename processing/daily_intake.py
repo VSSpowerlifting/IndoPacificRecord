@@ -364,6 +364,9 @@ NAME_TOKEN = r"\b[A-Z][A-Za-z'-]+\b"
 NAME_EXEMPT = frozenset({"The", "According", "It", "This"})
 COMPLETION_WORDS = ("completed", "delivered", "signed", "acquired", "agreed", "deployed")
 MODALITY = r"\b(will|plans?|planned|intends?|proposed|not|never|denied)\b"
+PASSAGE_LABEL = r"\bP\d+\b"
+FLAG_DOUBT = (r"\bfuture[- ]date[ds]?\b|\bdate[ds]?\b[^.]{0,40}\bin the future\b|\bcut-?off\b"
+              r"|\bverif\w*|\banomal\w*|\bauthentic\w*")
 
 
 def check_summary_and_facts(reading, min_facts=2):
@@ -458,6 +461,24 @@ def check_no_original_sentence(sentence, body):
                  "daily_original_sentence_prohibited")
 
 
+def check_no_passage_label(sentence, evidence):
+    """No prompt passage ID ("P2") in a summary, unless the source prints it."""
+    for label in re.findall(PASSAGE_LABEL, sentence):
+        need(re.search(r"\b" + label + r"\b", evidence) is not None,
+             "daily_passage_label_in_summary")
+
+
+def check_flag_is_not_a_doubt(flag_reason, evidence):
+    """A flag restates a source fact; one that questions the document holds.
+
+    The site does not print the flag's sentence, so a model's doubt about a
+    date or the source's authenticity must stop the explanation here. Wording
+    the cited evidence itself uses is the source's, not a doubt.
+    """
+    for phrase in re.findall(FLAG_DOUBT, flag_reason.casefold()):
+        need(phrase in evidence.casefold(), "daily_flag_states_model_doubt")
+
+
 def check_categories_and_provenance(reading, daily, profile, source):
     cats, flagged = reading.get("categories"), reading.get("is_significant")
     need(type(cats) is list and cats and all(c in profile.categories for c in cats)
@@ -512,6 +533,10 @@ def english_official_quality(record, reading):
         # No copied sentence or long excerpt in the output, even with attribution.
         check_no_excerpt(sentence, source)
         check_no_original_sentence(sentence, record["body"])
+    for fact in facts:
+        check_no_passage_label(fact["sentence"], fact["evidence"])
+    if flagged:
+        check_flag_is_not_a_doubt(flag_reason, reading["flag_evidence"])
     check_categories_and_provenance(reading, daily, profile, source)
     return digest({"source": record["content_sha256"], "facts": facts, "version": "ph-quality-v1"})
 

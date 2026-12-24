@@ -58,6 +58,79 @@ class PhilippinesExplanationQuality(unittest.TestCase):
             daily.quality_check(*candidate(body, sentences))
 
 
+class ModelFlagAndPassageLabels(unittest.TestCase):
+    """The pipeline's own passage IDs and the model's own doubts do not publish."""
+
+    BODY = ("The commander reviewed the relief plan on 14 November 2026. "
+            "The plan sends 40 engineers to repair the coastal road.")
+    SENTENCES = ("AFP reports that the commander reviewed a relief plan on 14 November 2026.",
+                 "According to AFP, 40 engineers would repair the coastal road.")
+
+    def flagged(self, reason, body=BODY, sentences=SENTENCES, **changes):
+        item, result = candidate(body, sentences)
+        result.update(is_significant=True, significance_reasoning=reason, flag_evidence=body)
+        result.update(changes)
+        return item, result
+
+    def test_flag_that_restates_the_source_still_passes(self):
+        plain = daily.quality_check(*candidate(self.BODY, self.SENTENCES))
+        for reason in ("AFP reports a relief plan involving 40 engineers.",
+                       # Prompt v14 asks for the ID here; pages do not print it.
+                       "AFP reports a relief plan involving 40 engineers (P1).",
+                       "AFP describes a future role for the engineers."):
+            with self.subTest(reason=reason):
+                self.assertEqual(daily.quality_check(*self.flagged(reason)), plain)
+
+    def test_flag_that_doubts_the_document_holds_the_explanation(self):
+        for reason in ("AFP gives 14 November 2026, a future date (P1).",
+                       "AFP reports a review whose date appears to be in the future.",
+                       "AFP reports a review after the knowledge cutoff.",
+                       "AFP reports a review that needs independent verification.",
+                       "AFP reports a review with a date anomaly.",
+                       "AFP published a release of uncertain authenticity."):
+            with self.subTest(reason=reason):
+                with self.assertRaisesRegex(daily.IntakeHold, "daily_flag_states_model_doubt"):
+                    daily.quality_check(*self.flagged(reason))
+
+    def test_doubtful_wording_printed_by_the_source_is_not_a_model_doubt(self):
+        body = self.BODY + " Engineers will seek verification of the survey results."
+        self.assertTrue(daily.quality_check(*self.flagged(
+            "AFP reports that engineers will seek verification of a survey.", body)))
+
+    def test_doubtful_flag_does_not_replace_an_existing_hold(self):
+        for change, code in (
+                (dict(flag_evidence=None), "daily_evidence_not_in_original"),
+                (dict(significance_reasoning="AFP gives 15 November 2026, a future date."),
+                 "daily_quantity_or_date_unsupported")):
+            with self.subTest(code=code):
+                with self.assertRaisesRegex(daily.IntakeHold, code):
+                    daily.quality_check(*self.flagged("AFP reports a future date.", **change))
+
+    def test_doubtful_flag_is_a_counted_attempt_and_releases_nothing(self):
+        from tests.test_philippines_shared_daily import fake_analyzer, policy
+        doubtful = dict(reading(), is_significant=True,
+                        significance_reasoning="AFP gives 23 October, a future date (P1).",
+                        flag_evidence="A routine exercise is planned for 23 October.")
+        state, _ = daily.process([record()], {}, family="ph_afp_articles", policy=policy(),
+                                 analyzer_factory=lambda: fake_analyzer(doubtful))
+        entry = state["ph_afp_articles:afp:1"]
+        self.assertEqual((entry["status"], entry["attempts"], entry["quality_hold"]),
+                         ("retriable", 1, "daily_flag_states_model_doubt"))
+        self.assertNotIn("output", entry)
+
+    def test_passage_label_in_the_summary_holds(self):
+        for sentence in ("According to AFP, 40 engineers would repair the coastal road (P2).",
+                         "According to AFP, 40 engineers would repair the road, as described in P2."):
+            with self.subTest(sentence=sentence):
+                with self.assertRaisesRegex(daily.IntakeHold, "daily_passage_label_in_summary"):
+                    daily.quality_check(*candidate(self.BODY, (self.SENTENCES[0], sentence)))
+
+    def test_same_characters_printed_by_the_source_are_not_a_label(self):
+        body = self.BODY + " The work costs P2 million and uses a C208 aircraft."
+        self.assertTrue(daily.quality_check(*candidate(body, (
+            self.SENTENCES[0], "According to AFP, the road work costs P2 million and uses a C208."))))
+
+
 class VietnamInstitutionalAttribution(unittest.TestCase):
     def test_existing_reviewer_covers_roles_and_preserves_accepted_case(self):
         # Scripted verdicts test routing and preservation, not semantic ability.
