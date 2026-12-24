@@ -20,6 +20,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from config import DB_PATH, LIVE_BACKLOG_DAYS
+from core.corpus_store import ensure
 from scripts import audit_analysis_queue_by_source as existing
 from scripts.reconcile_db import read_only
 
@@ -242,6 +243,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, default=Path(DB_PATH))
     args = parser.parse_args(argv)
+    ensure(args.db)
     try:
         print(json.dumps(snapshot(args.db), indent=2, sort_keys=True,
                          ensure_ascii=False))

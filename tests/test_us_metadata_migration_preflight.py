@@ -41,7 +41,7 @@ class USMetadataMigrationPreflight(unittest.TestCase):
         self.assertIn("IPR_USCC_SOURCE_CHECKOUT: ${{ runner.temp }}/uscc-preserved-metadata", yaml)
         self.assertIn("IPR_US_TREASURY_SOURCE_CHECKOUT: ${{ runner.temp }}/treasury-preserved-metadata", yaml)
         # Daily's existing commit step carries the database and the rendered site.
-        self.assertLess(pipeline_step, yaml.index("git add pla_watch.db output/"))
+        self.assertLess(pipeline_step, yaml.index("git add -- corpus/ output/"))
 
     def test_disposable_preflight_repairs_partial_migration_without_data_loss(self):
         # Reproduce the exact observed production failure mode: one migration

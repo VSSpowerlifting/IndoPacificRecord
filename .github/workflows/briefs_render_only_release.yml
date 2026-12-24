@@ -172,6 +172,8 @@ jobs:
           ref: main
           fetch-depth: 0
           persist-credentials: true
+      - name: Open the database
+        run: python3 scripts/corpus_commit.py open
       - name: Fail closed on stale or malformed owner-reviewed SHA
         env:
           EXPECTED_SHA: ${{ inputs.approved_main_sha }}
@@ -186,6 +188,7 @@ jobs:
           test -z "$(git status --porcelain --untracked-files=all)" || {
             echo "::error::checkout is not clean"; exit 1;
           }
+          python3 scripts/corpus_commit.py unchanged
           test ! -e pla_watch.db-wal
           test ! -e pla_watch.db-shm
       - uses: actions/setup-python@v5
@@ -204,7 +207,8 @@ jobs:
           sha256sum -c "$RUNNER_TEMP/briefs-release-db.sha"
           test ! -e pla_watch.db-wal
           test ! -e pla_watch.db-shm
-          git diff --exit-code -- pla_watch.db
+          python scripts/corpus_commit.py unchanged
+          git diff --exit-code -- corpus/
       - name: Stage only the validated generated output
         run: |
           set -euo pipefail
@@ -215,7 +219,7 @@ jobs:
           test -s "$RUNNER_TEMP/briefs-release-files.txt" || {
             echo "::error::Nothing changed in output; refusing to commit or deploy"; exit 1;
           }
-          test -z "$(git diff --cached --name-only -- pla_watch.db)"
+          test -z "$(git diff --cached --name-only -- corpus/)"
           test -z "$(git status --porcelain --untracked-files=all | grep -vE '^([AMDRC ][AMDRC ]|[?][?]) output/' || true)" || {
             echo "::error::non-output worktree changes detected"; exit 1;
           }

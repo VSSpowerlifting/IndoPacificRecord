@@ -158,87 +158,50 @@ class TestPrePipelineGates(unittest.TestCase):
 
 class TestPostRebaseVerification(unittest.TestCase):
     """
-    Every rebase that can precede a push must verify the database first.
-
-    The reconciler now migrates its output before merging rows, so these checks
-    are ordinarily no-ops. They exist so a regressed database fails closed
-    instead of reaching origin.
+    A step that pushes the database verifies it and compares it with main first.
+    A step that pushes a state file cannot carry the database at all.
     """
 
     def setUp(self):
         self.text = workflow_text()
 
-    def test_every_push_is_preceded_by_verification(self):
-        offenders = []
-        for name, block in step_blocks(self.text):
-            if "git push" not in block:
-                continue
-            push_at = block.index("git push")
-            verify_at = block.find("verify_db_current.py")
-            if verify_at == -1 or verify_at > push_at:
-                offenders.append(name)
-        self.assertEqual(
-            offenders, [],
-            "these steps push without a preceding database verification: %s"
-            % offenders,
-        )
+    def test_every_push_is_verified_or_limited_to_one_state_file(self):
+        pushing = [(n, b) for n, b in step_blocks(self.text) if "git push" in b]
+        self.assertEqual(len(pushing), 4)
+        for name, block in pushing:
+            with self.subTest(name):
+                before = block[:block.index("git push")]
+                if "corpus/" in block:
+                    self.assertIn("verify_db_current.py", before)
+                    self.assertIn("corpus_commit.py check origin/main", before)
+                else:
+                    self.assertIn("Scope violation", before)
+                    self.assertNotRegex(before, r"git add (-A|--all|\.(\s|$))")
 
-    def test_every_rebase_step_verifies(self):
-        offenders = []
+    def test_only_state_file_steps_rebase(self):
         for name, block in step_blocks(self.text):
-            if "git pull --rebase" not in block:
-                continue
-            if "verify_db_current.py" not in block:
-                offenders.append(name)
-        self.assertEqual(
-            offenders, [],
-            "these steps rebase without verifying the result: %s" % offenders,
-        )
-
-    def test_verification_follows_the_rebase_not_precedes_it(self):
-        for name, block in step_blocks(self.text):
-            if "git pull --rebase" not in block or "verify_db_current.py" not in block:
-                continue
-            self.assertLess(
-                block.index("git pull --rebase"),
-                block.index("verify_db_current.py"),
-                "%s verifies before its rebase, which proves nothing" % name,
-            )
+            if "git pull --rebase" in block:
+                with self.subTest(name):
+                    self.assertNotIn("corpus/", block)
 
 
 class TestRepairIsScoped(unittest.TestCase):
     """
-    `--repair` may only appear on a path that commits pla_watch.db, and must be
+    `--repair` may only appear on a path that commits the database, and must be
     provably included in the pushed commit.
     """
 
     def setUp(self):
         self.text = workflow_text()
 
-    def test_repair_only_on_db_committing_paths(self):
-        for name, block in step_blocks(self.text):
-            if "verify_db_current.py --repair" not in block:
-                continue
-            self.assertIn(
-                "git add pla_watch.db", block,
-                "%s repairs the database but does not commit it" % name,
-            )
-
-    def test_repair_paths_prove_inclusion_in_the_pushed_commit(self):
-        for name, block in step_blocks(self.text):
-            if "verify_db_current.py --repair" not in block:
-                continue
-            self.assertIn(
-                "git diff --quiet HEAD -- pla_watch.db", block,
-                "%s does not prove the repaired database is in the commit "
-                "it pushes" % name,
-            )
-            # A second, non-repairing verification must gate the push.
-            tail = block[block.index("git diff --quiet HEAD -- pla_watch.db"):]
-            self.assertIn(
-                "verify_db_current.py", tail,
-                "%s does not re-verify after repairing" % name,
-            )
+    def test_a_repair_is_stored_proved_and_verified_before_the_push(self):
+        repairing = [b for _, b in step_blocks(self.text) if "verify_db_current.py --repair" in b]
+        self.assertEqual(len(repairing), 1)
+        order = [repairing[0].index(c) for c in (
+            "corpus_commit.py land", "verify_db_current.py --repair", "corpus_commit.py pack",
+            "verify_db_current.py\n", "corpus_commit.py unchanged", "git add -- corpus/ output/",
+            "corpus_commit.py check origin/main", "git push origin HEAD:main")]
+        self.assertEqual(order, sorted(order))
 
     def test_marker_paths_do_not_repair(self):
         for fragment in ("billing-failure marker", "Record successful run"):
@@ -298,7 +261,7 @@ class TestPreservedSemantics(unittest.TestCase):
             if "Persist scraped articles" not in name:
                 continue
             self.assertNotIn(
-                "git add pla_watch.db output/", block,
+                "git add -- corpus/ output/", block,
                 "the persist path must never stage output/ — it would bypass "
                 "the validator gate",
             )
@@ -392,16 +355,19 @@ class TestSourceHealthAlertIsNotADeployFailure(unittest.TestCase):
     def test_the_alert_names_the_unhealthy_sources(self):
         named = ("import os; open(os.environ['UNHEALTHY_SOURCES_FILE'], 'w', encoding='utf-8')"
                  ".write('MOD China (国防部), Example $(x) source')\n")
-        for checker, problems, summary in (
-                (named + "raise SystemExit(1)\n", "1",
+        for checker, size, problems, summary in (
+                (named + "raise SystemExit(1)\n", 0, "1",
                  "source liveness: MOD China (国防部), Example $(x) source"),
-                ("raise RuntimeError('broken checker')\n", "1", "source liveness"),
-                ("raise SystemExit(0)\n", "0", "")):
+                ("raise RuntimeError('broken checker')\n", 0, "1", "source liveness"),
+                ("raise SystemExit(0)\n", 1, "1", "database size"),
+                ("raise SystemExit(0)\n", 0, "0", "")):
             with self.subTest(summary=summary), tempfile.TemporaryDirectory() as tmp:
                 cwd = Path(tmp)
                 (cwd / "scripts").mkdir()
                 (cwd / "scripts" / "check_source_liveness.py").write_text(
                     checker, encoding="utf-8")
+                (cwd / "scripts" / "corpus_commit.py").write_text(
+                    "import sys; raise SystemExit(%d if sys.argv[1:] == ['size'] else 9)\n" % size)
                 gate = self.shell(self.gate, cwd)
                 self.assertEqual(gate.returncode, 0, gate.stderr)
                 self.assertEqual((cwd / "output").read_text(encoding="utf-8").splitlines(),

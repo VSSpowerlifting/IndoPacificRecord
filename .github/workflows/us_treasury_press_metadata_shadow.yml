@@ -34,6 +34,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Open the database
+        run: python3 scripts/corpus_commit.py open
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -66,7 +68,8 @@ jobs:
           print("Real Treasury official dated URL/issuer rows:",len(packet["rows"]))
           PY
           sha256sum -c "$RUNNER_TEMP/treasury-prod-before.sha"
-          git diff --exit-code -- pla_watch.db output/ desks/
+          python scripts/corpus_commit.py unchanged
+          git diff --exit-code -- corpus/ output/ desks/
           test ! -e pla_watch.db-wal
           test ! -e pla_watch.db-shm
 
@@ -90,6 +93,9 @@ jobs:
           path: repo
           fetch-depth: 0
           persist-credentials: false
+      - name: Open the database
+        working-directory: repo
+        run: python3 scripts/corpus_commit.py open
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -100,12 +106,14 @@ jobs:
           set -euo pipefail
           cd repo
           test -z "$(git status --porcelain --untracked-files=all)"
+          python3 scripts/corpus_commit.py unchanged
           python -m unittest tests.test_us_treasury_press_metadata -q
           python -m scripts.collect_us_treasury_press_metadata \
             --owner-authorized-readonly-collection \
             --private-output "$RUNNER_TEMP/treasury-today.json"
           test -s "$RUNNER_TEMP/treasury-today.json"
-          git diff --exit-code -- pla_watch.db output/ desks/
+          python scripts/corpus_commit.py unchanged
+          git diff --exit-code -- corpus/ output/ desks/
           test ! -e pla_watch.db-wal
           test ! -e pla_watch.db-shm
       - name: Append genuine daily UTC metadata observation in Git history
@@ -147,5 +155,6 @@ jobs:
           set -euo pipefail
           cd repo
           test -z "$(git status --porcelain --untracked-files=all)"
+          python3 scripts/corpus_commit.py unchanged
           test ! -e pla_watch.db-wal
           test ! -e pla_watch.db-shm

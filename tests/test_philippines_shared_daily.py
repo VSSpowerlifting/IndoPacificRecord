@@ -825,13 +825,18 @@ class MachineRecordReconciliation(ReconcileCase):
             self.assertEqual(d.admit(conn, self.envelope, family="ph_afp_articles", policy=self.p,
                                      key=self.key)["admitted"], 0)
 
-    def test_conflicting_already_released_version_stops_reconciliation(self):
+    def test_a_conflicting_released_version_is_named_and_mains_stays(self):
         with sqlite3.connect(str(self.origin)) as conn:
             d.admit(conn, self.envelope, family="ph_afp_articles", policy=self.p, key=self.key)
             conn.execute("UPDATE daily_machine_records SET summary='Conflicting synthetic machine record'")
         conn.close()  # checkpoint the immutable merge input, including its WAL
-        with self.assertRaisesRegex(ValueError, "daily_machine_record_version_conflict"):
-            self.run_reconcile()
+        out, report, problems = self.run_reconcile()
+        self.assertEqual(problems, [])
+        self.assertEqual(len(report["both_changed"]), 1)
+        self.assertIn("summary", report["both_changed"][0])
+        with sqlite3.connect(str(out)) as conn:
+            self.assertEqual(conn.execute("SELECT summary FROM daily_machine_records").fetchone()[0],
+                             "Conflicting synthetic machine record")
 
 
 if __name__ == "__main__":

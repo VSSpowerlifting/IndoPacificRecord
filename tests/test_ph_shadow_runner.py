@@ -200,7 +200,7 @@ class TestIsolation(StateCase):
                     # beyond the SQLite rows and the Philippines page.
                     self.assertIn("permissions:\n  contents: read", text)
                     self.assertIn("python -m scripts.admit_ph_afp_official_links admit", text)
-                    self.assertIn("git add -- pla_watch.db output/philippines.html", text)
+                    self.assertIn("git add -- corpus/ output/philippines.html", text)
                     self.assertNotIn("gh-pages", text)
                     self.assertNotRegex(text, r"(?m)^\s*pull_request_target:")
                     for forbidden in (

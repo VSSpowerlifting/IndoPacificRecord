@@ -367,7 +367,7 @@ class ProductionWorkflow(unittest.TestCase):
     def test_writes_only_the_db_and_philippines_page_with_optimistic_checks(self):
         self.assertIn("python -m migrations.cli --apply", self.code)
         self.assertIn("python scripts/admit_ph_nsc_official_links.py admit", self.code)
-        self.assertIn("git add -- pla_watch.db output/philippines.html", self.code)
+        self.assertIn("git add -- corpus/ output/philippines.html", self.code)
         self.assertIn("Production main moved", self.code)
         self.assertNotIn("gh-pages", self.code)  # publish_site.yml publishes
         self.assertIn("assert got == rows", self.code)

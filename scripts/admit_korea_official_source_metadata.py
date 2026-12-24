@@ -13,6 +13,7 @@ import sqlite3
 from pathlib import Path
 
 from core import korea_official_metadata_admission as admission
+from core.corpus_store import ensure
 from migrations.runner import apply_all
 from scripts import stage_korea_production_candidates as stage
 
@@ -26,6 +27,7 @@ def main(argv=None):
     try:
         if not args.standing_official_links_approval:
             raise admission.MetadataHold("explicit_standing_policy_flag_missing")
+        ensure(args.production_db)
         db = Path(args.production_db).expanduser().resolve(strict=True)
         if db != admission.ROOT / "pla_watch.db" or db.is_symlink():
             raise admission.MetadataHold("only_canonical_production_database_allowed")

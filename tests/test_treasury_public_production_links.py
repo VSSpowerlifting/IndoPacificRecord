@@ -23,7 +23,7 @@ class TreasuryPublicContracts(unittest.TestCase):
         daily=(ROOT/".github/workflows/daily_update.yml").read_text(encoding="utf-8")
         self.assertIn("shadow/us-treasury-press",daily)
         self.assertIn("IPR_US_TREASURY_SOURCE_CHECKOUT: ${{ runner.temp }}/treasury-preserved-metadata",daily)
-        self.assertIn("git add pla_watch.db output/",daily)
+        self.assertIn("git add -- corpus/ output/",daily)
 
 if __name__=="__main__":
     unittest.main()

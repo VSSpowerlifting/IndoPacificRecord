@@ -728,8 +728,7 @@ class TestTheSuccessBoundaryDidNotMove(WorkflowCase):
     def test_the_marker_step_still_guards_its_staging_scope(self):
         success = self.step("Record successful run")
         self.assertIn("Scope violation", success)
-        self.assertIn("verify_db_current.py", success)
-        self.assertNotIn("--repair", success)
+        self.assertNotIn("corpus/", success)
 
 
 class TestSurroundingSemanticsAreIntact(WorkflowCase):
@@ -786,14 +785,10 @@ class TestSurroundingSemanticsAreIntact(WorkflowCase):
         rebases = [line.strip() for line in self.text.splitlines()
                    if line.strip().startswith("git pull")]
         # Three: billing marker, success marker, and the LLM usage telemetry
-        # step (DECISION_LOG 2026-10-01). The persist step stopped rebasing on
-        # 23 December 2026: it commits directly on main's tip. The data commit rebases
-        # through scripts/rebase_daily_commit.py, which runs the same
-        # autostash pull (tests/test_rebase_daily_commit.py). The count exists
+        # step (DECISION_LOG 2026-10-01). The database never rebases: `land` and
+        # `persist` start from main's tip (DECISION_LOG 2026-12-24). The count exists
         # to make a new rebase a deliberate act, so it moves with a ruling.
         self.assertEqual(len(rebases), 3, "a rebase step appeared or vanished")
-        self.assertIn('"pull", "--rebase", "--autostash", remote, branch',
-                      (REPO_ROOT / "scripts/rebase_daily_commit.py").read_text())
         for line in rebases:
             with self.subTest(line=line):
                 self.assertEqual(line,

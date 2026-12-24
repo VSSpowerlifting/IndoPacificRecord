@@ -61,6 +61,7 @@ from core.collection import status as collection_status
 from core.collection.contract import CollectionWindow
 from core.collection.health import aggregate_status, human_report
 from core.collection.unread_pages import CATCHUP_MAX_LOOKBACK_DAYS
+from core.corpus_store import ensure
 from core.registry import get_registry
 from core import processing_state
 from storage import db
@@ -556,6 +557,7 @@ def _explained_in_run(family: str, identities) -> int:
     from contextlib import closing
     if not identities:
         return 0
+    ensure(DB_PATH)
     with closing(sqlite3.connect(str(DB_PATH), timeout=30)) as conn:
         return conn.execute(
             "SELECT COUNT(*) FROM daily_machine_records WHERE source_family=? "

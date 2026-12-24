@@ -104,6 +104,7 @@ IndoPacificRecord/
 ├── processing/         # Dedup, keyword filter, metadata normalization
 ├── analysis/           # LLM translation, summary, categorization (prompts.py)
 ├── storage/            # SQLite schema and data access layer
+├── corpus/             # The database, as Git holds it (docs/RECONCILIATION_AND_CI.md)
 ├── site/               # Jinja2 renderers; render.py selects the frontend
 ├── desks/              # Declared desks: registry.json + per-desk manifests
 ├── shadow/             # Shadow-desk manifests (never discoverable as desks)
@@ -203,7 +204,7 @@ GitHub will create the `gh-pages` branch automatically on first workflow run.
 The file at `.github/workflows/daily_update.yml` schedules five windows
 between 12:23 and 14:23 UTC and lets a scheduling guard admit **one** of them
 per New York day; the other four exit immediately. The one that runs collects,
-regenerates the site, commits `pla_watch.db` and `output/` to `main`, and
+regenerates the site, commits `corpus/` (the database) and `output/` to `main`, and
 publishes to `gh-pages` (`indopacificrecord.org`) with
 `scripts/publish_site.py`. `publish_site.yml` runs the same script after every
 other workflow that changes published rows, and every three hours.

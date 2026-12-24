@@ -53,7 +53,7 @@ class TestPrCiScope(unittest.TestCase):
         for path in ("pipeline.py", "scripts/rescreen_desk.py",
                      "site/preview/generate_preview.py",
                      "site/render.py", "core/timelines.py",
-                     "tests/test_timelines.py", "pla_watch.db",
+                     "tests/test_timelines.py", "corpus/manifest.json", "corpus/pages/0-0-0.part",
                      "output/analysis.html", ".github/workflows/daily_update.yml",
                      "scripts/pr_ci_scope.py", "desks/registry.json",
                      "timelines/maritime-cooperation-2026.json",
@@ -130,7 +130,7 @@ class TestEditorialLane(unittest.TestCase):
                       mod("scripts/guard_briefs_render_scope.py"), mod("site/render.py"),
                       mod("site/preview/templates/brief.html"), mod("site/preview/brief.css"),
                       mod(".github/workflows/briefs_render_only_release.yml"),
-                      mod("site/assets/timelines/x.webp"), mod("pla_watch.db")):
+                      mod("site/assets/timelines/x.webp"), mod("corpus/pages/0-0-0.part")):
             with self.subTest(extra=extra[3]):
                 self.assertEqual(self.scope(add("briefs/brief-24.json"), extra).mode, "full")
 

@@ -1,5 +1,43 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-24 — Engineering: Git stores the database in parts
+
+Supersedes the merge driver of 2 August 2026. `pla_watch.db` stays the working
+file, with the same schema, ids and rows; only its stored form changes.
+
+The tracked file was 34.8 MiB and grows by about 0.5 MB a day. GitHub warns at
+50 MiB and refuses 100 MiB, which the file would have reached between May and
+June 2027. From then on no Daily could have been saved.
+
+- Git holds the database as 1 MiB slices and a manifest of their digests, under
+  `corpus/`. The largest stored file no longer depends on the corpus.
+- `scripts/corpus_commit.py` is the one way to store, check, merge and restore
+  it. The seven workflows that write the database use it. The Git merge driver
+  and the Daily's rebase script are removed.
+- Every pull request and every database push is checked for rows, decisions,
+  values, attempts, originals and write guards that it would remove, and must
+  carry a database made from main's present one. An intended loss is named in the
+  commit; restoring an earlier database needs a founder decision for whatever it
+  drops. Run over all 493 database changes since May, the rules stop no routine
+  run after 1 November. Those they stop earlier had lost something, such as 117
+  analyses on 3 August and the MINDEF write guards on 29 October.
+- Every table is merged three ways from the commit both sides started from, and
+  a local change that ends up nowhere stops the merge. Where both changed one
+  value, main's stays: a person must accept that, and a Daily reports it. Before,
+  a Daily could undo a correction made on main while it ran.
+- The publisher may read back files up to 100 MB. It stopped at 25 MB, which the
+  archive index would have reached in summer 2027.
+
+Considered: a database outside Git (a new provider, credentials and a second
+authority), one text file per record (changes bytes and every reader), and Git
+LFS (metered, and each day's version stored whole). Slices keep one authority,
+the existing readers and a byte-exact database.
+
+This does not shrink Git history. Generated pages were the main cause of its
+growth, and the previous entry on Record pages addresses that.
+
+Execution record: issue #1267.
+
 ## 2026-12-23 — Engineering: one owner request per Brief, and agent rules kept in one place
 
 No approval, rights, publication or release authority changes.

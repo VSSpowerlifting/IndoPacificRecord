@@ -100,21 +100,38 @@ jobs:
       # from the pull request, so `pip install` is the first point at which
       # PR-controlled code executes; the baseline has to predate it or it is
       # measuring a state the PR could already have altered.
-      - name: Record tracked database baseline
+      # Joined and compared in plain shell, for the same reason.
+      - name: Open the database and record its baseline
         id: baseline
         run: |
           set -euo pipefail
-          if [ -e pla_watch.db-wal ] || [ -e pla_watch.db-shm ]; then
-            echo "::error title=Unexpected sidecar::A checkout must not carry pla_watch.db-wal or pla_watch.db-shm."
+          test -z "$(git ls-files -- 'pla_watch.db*')" || {
+            echo "::error title=Database committed::pla_watch.db is made from corpus/ and must not be committed."
+            exit 1
+          }
+          cat corpus/pages/*.part > pla_watch.db
+          db="$(sha256sum pla_watch.db | cut -d' ' -f1)"
+          if [ "$db" != "$(jq -er .snapshot_sha256 corpus/manifest.json)" ]; then
+            echo "::error title=Corpus damaged::corpus/pages does not make the database corpus/manifest.json names."
             exit 1
           fi
-          echo "db=$(sha256sum pla_watch.db | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-          echo "Tracked database baseline recorded."
+          echo "db=$db" >> "$GITHUB_OUTPUT"
+          echo "Database opened; baseline recorded."
 
       # Capture the DB hash before running any PR-controlled Python code.
       - name: Classify changed paths against PR base
         id: scope
         run: python scripts/pr_ci_scope.py --base HEAD^1 --head HEAD --github-output "$GITHUB_OUTPUT"
+
+      # Every lane, however small its diff: the stored corpus is whole and
+      # sound, and the change takes nothing from the base that its own commits
+      # do not name.
+      - name: Check the stored corpus
+        run: |
+          set -euo pipefail
+          python scripts/corpus_commit.py open
+          python scripts/corpus_commit.py verify
+          python scripts/corpus_commit.py check HEAD^1 HEAD
 
       # Supply exact frozen history for applicable pilot/review contracts.
       # Object retrieval is public/read-only; it changes no branch or worktree.
@@ -270,6 +287,7 @@ jobs:
           set -euo pipefail
           candidate="$(mktemp -d "${RUNNER_TEMP}/ipr-pr-validation.XXXXXX")"
           git archive HEAD | tar -x -C "$candidate"
+          (cd "$candidate" && python scripts/corpus_commit.py open)
           python "$candidate/site/render.py" --site-origin https://indopacificrecord.org
           echo "root=$candidate" >> "$GITHUB_OUTPUT"
 
@@ -299,7 +317,7 @@ jobs:
       #
       # Four independent questions, none of which subsumes another:
       #   - has the database's content changed (hash, blind to git);
-      #   - does the tracked database differ from the checkout (git diff);
+      #   - does the stored corpus differ from the checkout (git diff);
       #   - does anything under output/ differ from the checkout (git diff);
       #   - has anything untracked appeared beside either (git status), which
       #     a diff against the index cannot see;
@@ -319,9 +337,9 @@ jobs:
             failed=1
           fi
 
-          if ! git diff --quiet -- pla_watch.db; then
-            echo "::error title=Database modified::pla_watch.db differs from the checkout."
-            git diff --stat -- pla_watch.db
+          if ! git diff --quiet -- corpus/; then
+            echo "::error title=Corpus modified::corpus/ differs from the checkout."
+            git diff --stat -- corpus/
             failed=1
           fi
 
@@ -331,9 +349,9 @@ jobs:
             failed=1
           fi
 
-          dirty="$(git status --porcelain --untracked-files=all -- pla_watch.db output/)"
+          dirty="$(git status --porcelain --untracked-files=all -- corpus/ output/)"
           if [ -n "${dirty}" ]; then
-            echo "::error title=Working tree dirty::pla_watch.db or output/ was modified, or an untracked file appeared beside them."
+            echo "::error title=Working tree dirty::corpus/ or output/ was modified, or an untracked file appeared beside them."
             echo "${dirty}"
             failed=1
           fi

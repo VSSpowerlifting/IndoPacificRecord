@@ -12,6 +12,7 @@ import re
 import sqlite3
 import subprocess
 from pathlib import Path
+from core.corpus_store import ensure
 from core.us_bis_authenticated_metadata import (
     BISLiveAdmissionHold, admit_attested, load_public_links)
 from scripts.attest_us_bis_scheduled_receipt import (
@@ -67,6 +68,7 @@ def run(source_checkout, run_json, production_db, *, expected_remote_head):
         raise BISLiveAdmissionHold("attested_receipt_unbounded")
     packet = json.loads(raw)
     # Authenticity and packet integrity were verified *before* DB connection.
+    ensure(db)
     with sqlite3.connect(str(db)) as con:
         con.execute("PRAGMA journal_mode=DELETE")
         con.execute("BEGIN IMMEDIATE")

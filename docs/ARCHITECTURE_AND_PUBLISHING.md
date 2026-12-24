@@ -19,7 +19,7 @@ or another agent's worktree. Local checkout names do not define architecture.
 
 | Layer | Source of truth | Producer | Output |
 |---|---|---|---|
-| Scrape + analyze | official PRC outlets | `pipeline.py` (scraper/, analysis/, storage/) | `pla_watch.db` (SQLite, committed) |
+| Scrape + analyze | official PRC outlets | `pipeline.py` (scraper/, analysis/, storage/) | `pla_watch.db` (SQLite; committed as `corpus/`) |
 | Mode selection | — | **`site/render.py`** — the only place a frontend is chosen; `DEFAULT_SITE_MODE` is `indo-pacific-record` | dispatches to one of the two renderers below |
 | Record site (production) | `pla_watch.db` | `site/preview/generate_preview.py`, driven by `render_site()` | `output/index.html`, `record/*.html`, `archive.html`, `coverage.html`, `methodology.html`, desk pages, `article/*.html` compatibility stubs, `data/`, sitemap |
 | Legacy site (rollback only) | `pla_watch.db` | `site/generator.py` + `site/templates/{base,index,archive,article,signals,methodology}.html` | the predecessor's tree; **not** the production build |
@@ -86,7 +86,7 @@ The input map includes Git paths, modes, types and blob IDs for code, tests,
 workflows, dependencies, schemas/migrations, templates/assets, prompts, policies,
 source config and unknown paths. Two classes are treated differently:
 
-* **Data** — ordinary non-executable blobs at `pla_watch.db`, `output/**` and
+* **Data** — ordinary non-executable blobs at `corpus/`, `output/**` and
   `.github/state/**` are omitted. Daily, desk handoffs and bot commits rewrite
   them every day (for example `output/indonesia-official-links/2026-11.html`,
   which a closed path list missed). They are gated on the fresh render instead:
@@ -179,7 +179,7 @@ screenshots at 1280 and 375 widths.
 - `daily_update.yml` — scheduled (five retry windows, one success per NY
   day): verifies reusable full qualification or runs the offline fallback, then
   the pipeline (which renders through
-  `site/render.py`), commits `pla_watch.db` + `output/` to main, then runs
+  `site/render.py`), commits `corpus/` + `output/` to main, then runs
   `scripts/publish_site.py`. Python 3.13 on the runner — keep the validator
   and both renderers 3.13-compatible.
 - `publish_site.yml` — the same script, started when any workflow that changes
@@ -245,7 +245,7 @@ Do not commit/push/deploy without the analyst's explicit request. When asked:
    reviewable; keeping it adjacent keeps main deployable at every point.
 4. **Validation / cleanup fixes** where needed — own commit(s) after the
    output commit, narrowest scope.
-5. **Never** mix `pla_watch.db` changes into design commits — the daily
+5. **Never** mix `corpus/` changes into design commits — the daily
    workflow owns DB commits.
 6. Run `scripts/validate_output.py` before any commit that touches output,
    and before asking to deploy.

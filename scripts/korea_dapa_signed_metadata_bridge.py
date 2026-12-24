@@ -18,6 +18,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
+from core.corpus_store import ensure
 from core import korea_dapa_private_to_production as b
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -148,6 +149,7 @@ def admit(args):
     except (ValueError, binascii.Error, UnicodeError):
         raise b.DAPABridgeHold("dapa_dispatch_packet_cannot_be_decoded") from None
     b.verify_signed_packet(packet, mac, key)  # Before touching production.
+    ensure(args.production_db)
     db = Path(args.production_db).expanduser().resolve(strict=True)
     b.need(db == ROOT / "pla_watch.db" and not db.is_symlink(),
            "dapa_only_canonical_production_database_allowed")

@@ -98,6 +98,7 @@ if str(REPO_ROOT) not in sys.path:
 from core.collection import status as st                       # noqa: E402
 from core.collection.unread_pages import LISTINGS, named       # noqa: E402
 from core.registry import get_registry                         # noqa: E402
+from core.corpus_store import ensure                            # noqa: E402
 from scripts.reconcile_db import read_only                     # noqa: E402
 
 DEFAULT_DB = REPO_ROOT / "pla_watch.db"
@@ -868,6 +869,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    ensure(args.db)
     if not args.db.exists():
         sys.exit(f"ERROR: database not found: {args.db}")
 

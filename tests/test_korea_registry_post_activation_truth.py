@@ -78,7 +78,7 @@ class KoreaRegistryTruth(unittest.TestCase):
         # A renderer or registry change is published by publish_site.yml.
         self.assertNotIn("\n  push:", flow)
         self.assertNotIn("gh-pages", flow)
-        self.assertIn("git add -- pla_watch.db output/korea.html", flow)
+        self.assertIn("git add -- corpus/ output/korea.html", flow)
         self.assertIn("group: korea-verified-official-link-production", flow)
         self.assertIn("cancel-in-progress: false", flow)
         self.assertNotIn("korea_dapa_single_article_canary.yml", flow)

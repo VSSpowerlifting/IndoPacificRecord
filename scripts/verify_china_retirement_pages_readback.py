@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 import sqlite3
 
+from core.corpus_store import ensure
 from core.retired_article_urls import verify_no_active_retired_urls
 from core.korea_corpus_bridge import publication_gate
 
@@ -64,6 +65,7 @@ def verify(expected_output, pages_tree, db_path, *, expected_tombstones=4400):
     ids = [r[0] for r in published_idx["records"]]
     if len(ids) != len(set(ids)):
         raise ValueError("duplicate live source IDs")
+    ensure(db_path)
     with sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro&immutable=1",
                          uri=True) as con:
         if con.execute("PRAGMA integrity_check").fetchone()[0] != "ok":

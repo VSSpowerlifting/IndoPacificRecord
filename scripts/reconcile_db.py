@@ -2,17 +2,9 @@
 """
 Row-level reconciliation of a diverged `pla_watch.db`.
 
-Why this exists (DECISION_LOG 2026-08-02): `pla_watch.db` is a binary file
-committed to git, and CI writes it to `main` on a schedule while humans work
-on local branches. Whenever both sides advance from a common base, git can
-only offer "take mine or take theirs" — and either choice silently destroys a
-day of collection. This has now happened four times (07-12→16 passes, the
-07-17 reconcile, the 07-30 local-main drift, and 07-30→31).
-
-The 07-30→31 case is the worst shape it takes: CI and the local branch had
-BOTH allocated article ids from 2727, so origin's article 2731 and the
-branch's 2731 were different articles. Nothing about that is visible in a
-`git status`, and a merge resolved either way loses 40 or 80 articles.
+`scripts/corpus_commit.py` calls this whenever two sides changed the database.
+Taking either side whole would discard a day of collection, and both sides may
+have given the same article id to different articles (DECISION_LOG 2026-08-02).
 
 What this does
 --------------
@@ -30,48 +22,34 @@ Merge rules
   1. Base = origin, every id preserved verbatim.
   2. Local articles whose url is absent from origin are inserted with fresh
      ids; `article_categories` and `scrape_run_id` follow the remap.
-  3. Local analysis is applied to shared rows still pending in origin. Rows
-     already analyzed in origin are never overwritten.
+  3. Everything else is merged three ways, in every table there is: what only
+     the local side changed since the base is carried, and what origin changed
+     stays. Where both changed one value, origin's stays and is reported.
+  4. A local change that ends up nowhere stops the merge.
 
-Nothing is written to the working tree. The merged database is produced at
---out for inspection; landing it is a separate, deliberate act.
-
-Usage
-    .venv/bin/python scripts/reconcile_db.py --from-git --out /tmp/merged.db
-    .venv/bin/python scripts/reconcile_db.py \
-        --base B.db --origin O.db --local L.db --out M.db
-
-`--from-git` re-derives all three versions from refs, so it can be re-run
-after CI advances `origin/main` again without editing anything.
+Nothing is written to the working tree.
 """
 
-import argparse
 import contextlib
 import logging
 import os
 import shutil
 import sqlite3
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-# Both the scheduled Actions job and the registered Git merge driver execute
-# this file as "python scripts/reconcile_db.py". In that mode Python puts
-# scripts/, not the repository root, on sys.path; unlike -m or unit imports,
-# the production entry point cannot import core.retired_article_urls without
-# an explicit project-root bootstrap. Resolve from __file__, not cwd, so an
-# installed driver behaves consistently in Git's worktree.
+# When a script beside this one runs, Python puts scripts/, not the repository
+# root, on sys.path.
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from core.corpus_store import ensure
 from core.retired_article_urls import (is_retired, has_retired_table,
     next_available_article_id, verify_no_active_retired_urls)
 
 logger = logging.getLogger("reconcile_db")
-
-DB_PATH = "pla_watch.db"
 
 # Never copied verbatim from the local side — both are remapped on insert.
 ARTICLE_COLS_SKIP = {"id", "scrape_run_id"}
@@ -106,154 +84,22 @@ TITLE_RECEIPT_COLS = ("title_translation_source_sha256", "title_translation_valu
 # What a person or a later stage may correct on an article the published side
 # already holds. Each group moves whole: a summary never leaves its model id, nor
 # a body its hash.
+ANALYSIS_GROUP = tuple(c for c in ANALYSIS_COLS if c != "title_english")
 EDIT_GROUPS = (
     ("title_original", "text_original", "content_hash", "published_date", "scraped_at"),
     ("title_english",),
-    tuple(c for c in ANALYSIS_COLS if c != "title_english"),
+    ANALYSIS_GROUP,
 )
 
 
-def _git(*args) -> bytes:
-    return subprocess.run(
-        ["git", *args], check=True, capture_output=True
-    ).stdout
-
-
-def _published_side(path_a: str, path_b: str):
-    """
-    Return whichever of the two files is the published side, or None.
-
-    The merge is asymmetric — origin keeps its ids because they are already
-    live as `output/article/<id>.html` — but git hands a merge driver "ours"
-    and "theirs", which say nothing about which side is published. Merging
-    origin/main INTO a branch makes origin *theirs*; merging a branch into
-    main makes it *ours*. Reading identity off that position would, half the
-    time, renumber the published side and silently repoint every article URL.
-
-    So identify it by content instead: hash both candidates and compare against
-    the blob at `origin/main`. This is position-independent, which also makes it
-    correct under rebase, where ours/theirs are inverted again.
-    """
-    try:
-        want = _git("rev-parse", f"origin/main:{DB_PATH}").decode().strip()
-    except subprocess.CalledProcessError:
-        return None
-    for path in (path_a, path_b):
-        if _git("hash-object", path).decode().strip() == want:
-            return path
-    return None
-
-
 def _cleanup_sqlite_sidecars(*paths: str) -> None:
-    """
-    Remove the -shm/-wal files SQLite leaves beside every database it opens.
-
-    In driver mode all four paths are git's own `.merge_file_*` temporaries, so
-    their sidecars are pure litter — without this they accumulate as untracked
-    files in the repo root on every merge.
-    """
+    """Remove the -shm/-wal files SQLite leaves beside every database it opens."""
     for path in paths:
         for suffix in ("-shm", "-wal"):
             try:
                 os.remove(path + suffix)
             except OSError:
                 pass
-
-
-def merge_driver(ancestor: str, current: str, other: str) -> int:
-    """
-    git merge driver entry point (%O %A %B). The result must land in `current`.
-
-    Refuses rather than guesses: if neither side is the blob at origin/main,
-    identity cannot be established and a real conflict is the safe outcome.
-    A non-zero exit leaves the conflict for a human, which is correct — this
-    driver exists to remove a routine hazard, not to force every merge through.
-    """
-    published = _published_side(current, other)
-    if published is None:
-        logger.error(
-            "reconcile-db: neither side matches origin/main:%s, so the published "
-            "side cannot be identified. Refusing to guess — resolve by hand with "
-            "`scripts/reconcile_db.py --base/--origin/--local`.", DB_PATH,
-        )
-        return 1
-
-    origin_path = published
-    local_path = other if published == current else current
-    logger.info("reconcile-db: published side is %s",
-                "ours (%A)" if published == current else "theirs (%B)")
-
-    tmp = current + ".reconciled"
-    accepted = False
-    try:
-        try:
-            con, report = reconcile(ancestor, origin_path, local_path, tmp)
-            problems = gates(con, origin_path, local_path, tmp)
-            con.close()
-        # noqa: BLE001 — any failure, including SystemExit from a FATAL check,
-        # must become a git conflict rather than a partially accepted database.
-        except (Exception, SystemExit) as exc:
-            logger.error("reconcile-db: %s: %s", type(exc).__name__, exc)
-            return 1
-
-        if problems:
-            for p in problems:
-                logger.error("reconcile-db FAIL: %s", p)
-            return 1
-
-        shutil.move(tmp, current)
-        accepted = True
-    finally:
-        # Sidecars for every path we opened, plus — when the merge was NOT
-        # accepted — the temporary database itself. Leaving it behind litters
-        # the repository root after each failed unattended merge. `current`
-        # (git's merge target) and the three inputs are never removed: a failed
-        # merge must leave the conflict exactly as git set it up.
-        _cleanup_sqlite_sidecars(ancestor, current, other, tmp)
-        if not accepted:
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
-    logger.info("reconcile-db: merged %s new article(s), backfilled %s analysis row(s)",
-                report["articles_inserted"], report["analysis_backfilled"])
-    return 0
-
-
-def install_driver() -> int:
-    """
-    Register the driver in .git/config.
-
-    Merge drivers cannot be configured from a committed file — `.gitattributes`
-    only names the driver, so every clone (and every CI runner) must run this
-    once or the attribute silently falls back to a binary conflict.
-
-    The interpreter is taken from `sys.executable` rather than hardcoded: local
-    checkouts run this under `.venv/bin/python`, but CI installs deps against the
-    runner's own python and has no `.venv` at all, so a fixed path would leave CI
-    silently unprotected — precisely where an unattended conflict is most costly.
-    """
-    _git("config", "merge.reconcile-db.name",
-         "row-level pla_watch.db reconciliation")
-    _git("config", "merge.reconcile-db.driver",
-         f"{sys.executable} scripts/reconcile_db.py --merge-driver %O %A %B")
-    logger.info("registered merge.reconcile-db driver (%s)", sys.executable)
-    return 0
-
-
-def extract_from_git(workdir: str):
-    """Write base/origin/local copies of the DB and return their paths."""
-    _git("fetch", "origin", "--quiet")
-    base_ref = _git("merge-base", "HEAD", "origin/main").decode().strip()
-    logger.info("merge-base: %s", base_ref[:12])
-
-    paths = {}
-    for name, ref in (("base", base_ref), ("origin", "origin/main"), ("local", "HEAD")):
-        path = f"{workdir}/db_{name}.db"
-        with open(path, "wb") as fh:
-            fh.write(_git("show", f"{ref}:{DB_PATH}"))
-        paths[name] = path
-    return paths["base"], paths["origin"], paths["local"]
 
 
 def columns(con, table):
@@ -316,6 +162,7 @@ def read_only(path):
     database. Current consumers are the reconciler's own validation gates, the
     deploy validator, and the source-liveness report.
     """
+    ensure(path)
     tmpdir = tempfile.mkdtemp(prefix="dbread-")
     try:
         target = os.path.join(tmpdir, "input.db")
@@ -406,110 +253,17 @@ def _has_table(con, schema, table):
     return row is not None
 
 
-def merge_government_document_metadata(con):
-    """Preserve this source's immutable evidence and three-way link changes.
-
-    Daily may rebase over an unrelated DB writer. Never silently discard its
-    collection, resurrect a withdrawn link, or overwrite a concurrent revision.
-    Other source families retain their existing reconciliation behavior.
-    """
-    family = "vn_vpcp_official_documents_vi"
-    for table, keys in (("official_document_versions", ("source_family", "source_identity", "metadata_sha256")),
-                        ("official_document_collection_runs", ("source_family", "source_run"))):
-        if not _has_table(con, "loc", table):
-            continue
-        cols = [r[1] for r in con.execute("PRAGMA main.table_info(" + table + ")")]
-        local_cols = [r[1] for r in con.execute("PRAGMA loc.table_info(" + table + ")")]
-        if cols != local_cols:
-            raise ValueError("government_document_schema_conflict")
-        where = " AND ".join(k + "=?" for k in keys)
-        for row in con.execute("SELECT * FROM loc." + table + " WHERE source_family=?", (family,)).fetchall():
-            key = [row[k] for k in keys]
-            old = con.execute("SELECT * FROM main." + table + " WHERE " + where, key).fetchone()
-            if old is not None and tuple(old) != tuple(row):
-                raise ValueError("government_document_evidence_conflict")
-            if old is None:
-                con.execute("INSERT INTO " + table + " VALUES (" + ",".join("?" for _ in cols) + ")", tuple(row))
-    table = "regional_official_source_links"
-    def rows(schema):
-        if not _has_table(con, schema, table):
-            return {}
-        return {r["source_identity"]: tuple(r) for r in con.execute(
-            "SELECT * FROM " + schema + "." + table + " WHERE source_family=?", (family,))}
-    base, local, origin = rows("bse"), rows("loc"), rows("main")
-    for ident in set(base) | set(local):
-        before, after, remote = base.get(ident), local.get(ident), origin.get(ident)
-        if after == before or after == remote:
-            continue
-        if remote != before:
-            raise ValueError("government_document_projection_conflict")
-        con.execute("DELETE FROM " + table + " WHERE source_family=? AND source_identity=?", (family, ident))
-        if after is not None:
-            con.execute("INSERT INTO " + table + " VALUES (" + ",".join("?" for _ in after) + ")", after)
-
-
-def merge_japan_official_links(con):
-    """Retain immutable Japan metadata when Daily rebases over another desk.
-
-    This family has one writer and no update/delete operation. Concurrent
-    changes to an existing released identity require review, never overwrite.
-    """
-    table, family = "regional_official_source_links", "jp_mod_news_ja"
-    def rows(schema):
-        if not _has_table(con, schema, table):
-            return {}
-        return {r["source_identity"]: tuple(r) for r in con.execute(
-            "SELECT * FROM " + schema + "." + table + " WHERE source_family=?", (family,))}
-    base, local, origin = rows("bse"), rows("loc"), rows("main")
-    for ident, row in local.items():
-        if ident in base and row != base[ident]:
-            raise ValueError("japan_released_metadata_changed")
-        if ident in origin:
-            if row != origin[ident]:
-                raise ValueError("japan_released_metadata_conflict")
-        elif ident in base:
-            raise ValueError("japan_released_metadata_removed")
-        else:
-            con.execute("INSERT INTO " + table + " VALUES (" + ",".join("?" for _ in row) + ")", row)
-    if set(base) - set(local):
-        raise ValueError("japan_released_metadata_removed")
-
-
-#: Tables the published side does not already bring and no rule above covers:
-#: (table, key). Parents first, so a machine record finds the link it rests on.
-KEYED_TABLES = (
-    ("uscc_official_source_records", ("source_identity",)),
-    ("uscc_official_observations", ("observed_on_utc",)),
-    ("treasury_official_source_records", ("source_identity",)),
-    ("treasury_official_observations", ("observed_on_utc",)),
-    ("bis_authenticated_official_source_records", ("source_identity",)),
-    ("bis_authenticated_official_observations", ("observed_on_utc",)),
-    ("singapore_mindef_source_records", ("source_identity",)),
-    ("japan_jcg_source_records", ("source_identity",)),
-    ("uscc_press_source_records", ("source_identity",)),
-    ("korea_official_source_records", ("source_identity",)),
-    ("regional_official_source_links", ("source_family", "source_identity")),
-    ("korea_corpus_admissions", ("source_identity",)),
-    ("vietnam_article_provenance", ("source_identity",)),
-    ("mindef_private_record_bindings", ("article_id",)),
-    ("shadow_promotions", ("url",)),
-)
-#: Merged by their own stricter rules above.
-OWN_RULE_FAMILIES = ("vn_vpcp_official_documents_vi", "jp_mod_news_ja")
-
-
-def merge_edits(con):
+def merge_articles(con, restoring=False):
     """Carry what only the local side changed on an article both sides hold.
 
-    Until 23 December 2026 a correction to an article main had already decided
-    was dropped with every gate green, and git then discarded the whole commit
-    as already applied. Where the published side changed the same group too, it
-    keeps its own, as before, and the article is reported.
-    Returns (groups carried, urls whose local edit the published side overrode).
+    Each group moves whole or not at all. An article the base lacks was
+    collected by both sides; what neither had decided then counts as empty.
+    `restoring` is described at reconcile().
     """
     shared = (set(_attached_columns(con, "loc", "articles"))
               & set(_attached_columns(con, "bse", "articles")) & set(columns(con, "articles")))
-    carried, overridden = 0, set()
+    kept = set()
+    known = {url for url, in con.execute("SELECT url FROM bse.articles")}
     for names in EDIT_GROUPS:
         cols = [c for c in names if c in shared]
         if not cols:
@@ -519,56 +273,71 @@ def merge_edits(con):
                 "SELECT m.id, m.url, " + ", ".join(
                     f"{side}.{c}" for side in ("l", "b", "m") for c in cols) +
                 " FROM main.articles m JOIN loc.articles l ON l.url=m.url "
-                "JOIN bse.articles b ON b.url=m.url WHERE " +
+                "LEFT JOIN bse.articles b ON b.url=m.url WHERE " +
                 " OR ".join(f"l.{c} IS NOT b.{c}" for c in cols)).fetchall():
             values = tuple(row)[2:]
             local, before, published = (values[i * count:(i + 1) * count] for i in range(3))
             if local == published:
                 continue
-            if published != before:
-                overridden.add(row["url"])
+            if restoring and _unfinished(dict(zip(cols, local)), dict(zip(cols, published))):
+                kept.add(row["url"])
+                continue
+            if published != before and not (
+                    row["url"] not in known and _unfilled(dict(zip(cols, published)))):
+                if names is ANALYSIS_GROUP:
+                    kept.add(row["url"])    # its categories stay with it
                 continue
             con.execute("UPDATE main.articles SET " + ", ".join(c + "=?" for c in cols)
                         + " WHERE id=?", [*local, row["id"]])
-            carried += 1
 
-    def categories(schema):
-        found = {}
-        for url, category in con.execute(
-                f"SELECT a.url, c.category_id FROM {schema}.article_categories c "
-                f"JOIN {schema}.articles a ON a.id=c.article_id"):
-            found.setdefault(url, set()).add(category)
-        return found
-
-    local, before, published = (categories(s) for s in ("loc", "bse", "main"))
-    ids = dict(con.execute("SELECT a.url, a.id FROM main.articles a JOIN bse.articles b "
-                           "ON b.url=a.url JOIN loc.articles l ON l.url=a.url"))
-    none = set()
-    for url, article_id in ids.items():
-        mine, base, theirs = (side.get(url, none) for side in (local, before, published))
-        if mine == base or mine == theirs:
-            continue
-        if theirs != base:
-            overridden.add(url)
+    local, before, published = (_categories(con, s) for s in ("loc", "bse", "main"))
+    slugs = {slug: i for i, slug in con.execute("SELECT id, slug FROM main.categories")}
+    shared_ids = con.execute("SELECT m.url, m.id FROM main.articles m "
+                             "JOIN loc.articles l ON l.url=m.url").fetchall()
+    for url, article_id in shared_ids:
+        mine, base, theirs = (side.get(url, set()) for side in (local, before, published))
+        if mine in (base, theirs) or theirs != base or url in kept or not mine <= set(slugs) or (
+                restoring and not mine):
             continue
         con.execute("DELETE FROM main.article_categories WHERE article_id=?", (article_id,))
         con.executemany("INSERT INTO main.article_categories (article_id, category_id) "
-                        "VALUES (?,?)", [(article_id, c) for c in sorted(mine)])
-        carried += 1
-    return carried, sorted(overridden)
+                        "VALUES (?,?)", [(article_id, slugs[c]) for c in sorted(mine)])
 
 
-def merge_attempts(con):
+def _unfilled(values):
+    """True for a group nobody had filled: no decision, or no text at all."""
+    if "passed_relevance" in values:
+        return values["passed_relevance"] is None and values.get("analyzed_at") is None
+    return all(v in (None, "") for v in values.values())
+
+
+def _unfinished(then, now):
+    """True when nobody had filled a group then, or its analysis was finished since."""
+    return _unfilled(then) or (
+        then.get("passed_relevance") == 1 and then.get("analyzed_at") is None
+        and now.get("analyzed_at") is not None)
+
+
+def _categories(con, schema):
+    """{article url: category slugs}"""
+    found = {}
+    for url, slug in con.execute(
+            f"SELECT a.url, k.slug FROM {schema}.article_categories c "
+            f"JOIN {schema}.articles a ON a.id=c.article_id "
+            f"JOIN {schema}.categories k ON k.id=c.category_id"):
+        found.setdefault(url, set()).add(slug)
+    return found
+
+
+def merge_attempts(con, restoring=False):
     """Carry local attempts and headline receipts onto shared articles.
 
-    Only where the published side still holds what both started from: counts
-    never go down, and an article the other side also worked on keeps its own.
-    A headline receipt follows its headline; without the headline it is void.
+    Only where the published side still holds what both started from, or where
+    the local analysis that ended the attempts was carried. A headline receipt
+    follows its headline; without the headline it is void.
     """
-    local_cols = set(_attached_columns(con, "loc", "articles"))
-    base_cols = set(_attached_columns(con, "bse", "articles"))
-    shared = local_cols & base_cols & set(columns(con, "articles"))
-    carried = 0
+    shared = (set(_attached_columns(con, "loc", "articles"))
+              & set(_attached_columns(con, "bse", "articles")) & set(columns(con, "articles")))
     for names in (PROCESSING_COLS, TITLE_ATTEMPT_COLS, TITLE_RECEIPT_COLS):
         group = [c for c in names if c in shared]
         if not group:
@@ -576,80 +345,277 @@ def merge_attempts(con):
 
         def differs(a, b):
             return "(" + " OR ".join(f"{a}.{c} IS NOT {b}.{c}" for c in group) + ")"
-        receipt = " AND l.title_english IS m.title_english" if names is TITLE_RECEIPT_COLS else ""
+        where = f"{differs('l', 'b')} AND NOT {differs('m', 'b')}"
+        if restoring and names is not TITLE_RECEIPT_COLS:
+            where = "0"     # attempts made since then were made
+        if names is TITLE_RECEIPT_COLS:
+            where += " AND l.title_english IS m.title_english"
+        elif names is PROCESSING_COLS and "analyzed_at" in shared:
+            # An analysis ends its attempts: they go with it, or stay without it.
+            where = (f"({where} AND (l.analyzed_at IS b.analyzed_at OR m.analyzed_at IS l.analyzed_at)) "
+                     "OR (l.analyzed_at IS NOT NULL AND b.analyzed_at IS NULL "
+                     f"AND m.analyzed_at IS l.analyzed_at AND {differs('m', 'l')})")
         for row in con.execute(
                 f"SELECT m.id, {','.join('l.' + c for c in group)} FROM main.articles m "
-                "JOIN loc.articles l ON l.url=m.url JOIN bse.articles b ON b.url=m.url "
-                f"WHERE {differs('l', 'b')} AND NOT {differs('m', 'b')}{receipt}").fetchall():
+                "JOIN loc.articles l ON l.url=m.url LEFT JOIN bse.articles b ON b.url=m.url "
+                f"WHERE {where}").fetchall():
             con.execute(f"UPDATE main.articles SET {','.join(c + '=?' for c in group)} WHERE id=?",
                         [*tuple(row)[1:], row[0]])
-            carried += 1
-    return carried
 
 
-def merge_keyed_tables(con):
-    """Carry what the local side added or changed in KEYED_TABLES.
+#: What identifies a row when its number is only a local counter.
+NATURAL_KEYS = {"articles": ("url",), "sources": ("slug",), "categories": ("slug",),
+                "source_run_results": ("scrape_run_id", "source_slug")}
+#: Columns that move only with their group.
+GROUPED = {c for g in (*EDIT_GROUPS, PROCESSING_COLS, TITLE_ATTEMPT_COLS, TITLE_RECEIPT_COLS)
+           for c in g}
+#: Merged above or by rules of their own below.
+NOT_ROWS = {"article_categories", "retired_article_urls", "schema_migrations",
+            "daily_record_originals"}
+#: When and by which run a row was taken in. Two runs that took in the same
+#: thing differ here without disagreeing.
+INTAKE = {"scraped_at", "scrape_run_id", "admitted_at_utc", "released_at_utc", "first_seen_run",
+          "first_seen_at_utc", "updated_at_utc", "observed_at_utc", "applied_at", "created_at"}
+#: Values that keep a record from readers, in whichever column says so.
+WITHHELD = {"held", "withdrawn"}
 
-    The output starts as the published database. Until 19 December 2026 the
-    rows a Daily had admitted here were dropped, or stopped the merge outright
-    when a machine record lost its link, whenever another writer committed
-    while that Daily ran. A row both sides changed differently is a conflict.
-    Article ids are the published side's, found through the article URL.
+
+def merge_rows(con, run_map, restoring=False):
+    """Carry the local side's changes to every table, and prove that none is left.
+
+    Reads what differs between the base and the local side in every table there
+    is, so a table added later is covered without being listed. Articles come
+    last and are only checked: the rules above have moved them. Returns
+    (what both sides changed, where the published version stays;
+    local edits to articles the published side retired).
     """
-    published = dict(con.execute("SELECT url, id FROM main.articles"))
-    merged = {}
-    for table, keys in KEYED_TABLES:
-        if not (_has_table(con, "main", table) and _has_table(con, "loc", table)):
-            continue
-        local_cols = _attached_columns(con, "loc", table)
-        cols = [c for c in columns(con, table) if c in local_cols]
-        if _has_table(con, "bse", table):
-            base_cols = _attached_columns(con, "bse", table)
-        else:
-            base_cols = []
+    both, retired, lost = [], set(), []
+    out_ids = dict(con.execute("SELECT url, id FROM main.articles"))
+    out_sources = dict(con.execute("SELECT slug, id FROM main.sources"))
+    urls = {s: dict(con.execute(f"SELECT id, url FROM {s}.articles")) for s in ("bse", "loc")}
+    slugs = {s: dict(con.execute(f"SELECT id, slug FROM {s}.sources")) for s in ("bse", "loc")}
 
-        def rows(schema, names):
-            ids = {}
-            if "article_id" in names and schema != "main":
-                ids = {i: published.get(url) for i, url in con.execute(
-                    f"SELECT id, url FROM {schema}.articles")}
+    def tables(schema):
+        return {r[0] for r in con.execute(f"SELECT name FROM {schema}.sqlite_master WHERE "
+                                          "type='table' AND name NOT LIKE 'sqlite_%'")}
+
+    points_at = {}
+
+    def refused_row(table, label, exc):
+        """An explanation whose source main withdrew, held or revised goes with it."""
+        gone = table == "daily_machine_records" and any(
+            reason in str(exc) for reason in ("parent_missing", "machine publication held"))
+        (both if gone else lost).append(f"{label} ({exc})")
+
+    def translated(table, row, schema):
+        """A row as the output would number it, or None when its article is retired."""
+        if table not in points_at:
+            points_at[table] = {"article_id": "articles", "scrape_run_id": "scrape_runs", **{
+                f[3]: f[2] for f in con.execute(f'PRAGMA main.foreign_key_list("{table}")')
+                if f[4] in (None, "id")}}       # a slug or a URL means the same on both sides
+        row = dict(row)
+        for col, target in points_at[table].items():
+            if row.get(col) is None:
+                continue
+            if target == "sources":
+                row[col] = out_sources.get(slugs[schema].get(row[col]))
+            elif target == "articles":
+                url = urls[schema].get(row[col])
+                if url not in out_ids and url and is_retired(con, url):
+                    if schema == "loc":
+                        retired.add(url)
+                    return None
+                row[col] = out_ids.get(url)
+            elif target == "scrape_runs":
+                row[col] = run_map.get(row[col], row[col])
+        if table == "scrape_runs":
+            row["id"] = run_map.get(row["id"], row["id"])
+        return row
+
+    def write(rows):
+        """Carry these out; returns the refused ones with what refused them."""
+        refused = []
+        for row in rows:
+            try:
+                con.execute(row[2], row[3])
+            except sqlite3.IntegrityError as exc:
+                refused.append((row, exc))
+        return refused
+
+    ours, theirs, before_all = tables("main"), tables("loc"), tables("bse")
+    waiting = []
+    # Runs and sources first: other rows point at them.
+    order = sorted((theirs | (before_all & ours)) - NOT_ROWS,
+                   key=lambda t: (t == "articles", t not in ("scrape_runs", "sources"), t))
+    for table in order:
+        if table not in ours or table not in theirs:
+            if not restoring:
+                lost.append(f"table {table}")
+            continue
+        quoted = f'"{table}"'
+        info = con.execute(f"PRAGMA main.table_info({quoted})").fetchall()
+        local_cols = _attached_columns(con, "loc", table)
+        unknown = set(local_cols) - {c[1] for c in info}
+        if unknown and not restoring:
+            lost += [f"column {table}.{c}" for c in sorted(unknown)]
+            continue
+        cols = [c[1] for c in info if c[1] in local_cols]
+        numbered = NATURAL_KEYS.get(table)
+        key = numbered or tuple(c[1] for c in sorted(info, key=lambda c: c[5]) if c[5]) or tuple(cols)
+        # Two sides give the same number to different rows of such a table.
+        counter = not numbered and len(key) == 1 and key != ("article_id",) and any(
+            c[1] == key[0] and c[2].upper() == "INTEGER" for c in info)
+        compared = [c for c in cols if not (numbered and c == "id")]
+        names, base_cols = ",".join(f'"{c}"' for c in cols), _attached_columns(con, "bse", table)
+
+        def differing(side, other):
+            if not base_cols and side == "bse":
+                return {}
+            query = f"SELECT {names} FROM loc.{quoted}"
+            if base_cols:
+                known = ",".join(f'"{c}"' if c in base_cols else f'NULL AS "{c}"' for c in cols)
+                pick = {"loc": names, "bse": known}
+                query = (f"SELECT {pick[side]} FROM {side}.{quoted} EXCEPT "
+                         f"SELECT {pick[other]} FROM {other}.{quoted}")
             found = {}
-            for r in con.execute(f"SELECT {','.join(names)} FROM {schema}.{table}"):
-                row = dict(zip(names, r))
-                if row.get("source_family") in OWN_RULE_FAMILIES and "article_id" not in row:
-                    continue
-                if schema != "main" and row.get("article_id") is not None:
-                    row["article_id"] = ids.get(row["article_id"])
-                    if row["article_id"] is None:
-                        raise ValueError(f"{table}_article_unresolved")
-                found[tuple(row[k] for k in keys)] = row
+            for values in con.execute(query).fetchall():
+                original = dict(zip(cols, values))
+                row = translated(table, original, side)
+                if row is not None:
+                    found[tuple(row[k] for k in key)] = (row, original)
             return found
 
-        base = rows("bse", [c for c in cols if c in base_cols]) if base_cols else {}
-        local, origin = rows("loc", cols), rows("main", cols)
-        where = " AND ".join(f"{k}=?" for k in keys)
-        for key in list(base) + [k for k in local if k not in base]:
-            before, after, remote = base.get(key), local.get(key), origin.get(key)
+        after, before = differing("loc", "bse"), differing("bse", "loc")
+        where = " AND ".join(f'"{k}" IS ?' for k in key)
 
-            def same(a, b):
-                if a is None or b is None:
-                    return a is b
-                return all(a[c] == b[c] for c in a.keys() & b.keys())
+        def finished_here(row):
+            """True when the article this row belongs to took its decision from the local side."""
+            return table == "korea_corpus_admissions" and con.execute(
+                "SELECT 1 FROM main.articles m JOIN loc.articles l ON l.url=m.url "
+                "LEFT JOIN bse.articles b ON b.url=m.url WHERE m.id=? AND l.passed_relevance IS NOT NULL "
+                "AND m.text_english IS l.text_english AND m.summary_english IS l.summary_english "
+                "AND m.passed_relevance IS l.passed_relevance AND m.analyzed_at IS l.analyzed_at AND "
+                "(l.passed_relevance IS NOT b.passed_relevance OR l.analyzed_at IS NOT b.analyzed_at)",
+                (row["article_id"],)).fetchone()
 
-            if same(before, after) or same(after, remote):
+        def not_carried(row):
+            """True when main's text stays on an article whose analysis was finished here."""
+            return table == "korea_corpus_admissions" and con.execute(
+                "SELECT 1 FROM main.articles m JOIN loc.articles l ON l.url=m.url "
+                "JOIN bse.articles b ON b.url=m.url WHERE m.id=? AND l.analyzed_at IS NOT NULL "
+                "AND l.analyzed_at IS NOT b.analyzed_at AND m.analyzed_at IS NOT l.analyzed_at",
+                (row["article_id"],)).fetchone()
+
+        def update(changed, row, ident):
+            return (f"UPDATE main.{quoted} SET " + ",".join(f'"{c}"=?' for c in changed)
+                    + f" WHERE {where}", [row[c] for c in changed] + list(ident))
+
+        for ident in list(before) + [k for k in after if k not in before]:
+            mine, old = (side.get(ident, (None, None))[0] for side in (after, before))
+            label = f"{table} {'/'.join(map(str, ident))}"
+            stored = con.execute(f"SELECT {names} FROM main.{quoted} WHERE {where}", ident).fetchone()
+            now = dict(zip(cols, stored)) if stored else None
+            if table == "articles" and now is None and is_retired(con, ident[0]):
+                retired.add(ident[0])
                 continue
-            if not same(before, remote):
-                raise ValueError(f"{table}_changed_on_both_sides")
-            if after is None:
-                con.execute(f"DELETE FROM main.{table} WHERE {where}", key)
-            elif remote is None:
-                con.execute(f"INSERT INTO main.{table} ({','.join(cols)}) "
-                            f"VALUES ({','.join('?' * len(cols))})", [after[c] for c in cols])
+            if mine is None:
+                if now is None or restoring:
+                    continue
+                if table == "articles":
+                    lost.append(label + " (deleted here)")
+                elif any(now[c] != old[c] for c in compared):
+                    both.append(label + ": deleted here")
+                else:
+                    con.execute(f"DELETE FROM main.{quoted} WHERE {where}", ident)
+                continue
+            missing = [c for c in compared if (old is None or mine[c] != old[c])
+                       and (now is None or now[c] != mine[c])]
+            if now and old is None:     # nothing here is not another opinion
+                missing = [c for c in missing if c not in INTAKE and mine[c] not in (None, "")]
+            if restoring and now:
+                if any(now[c] in WITHHELD and mine[c] not in WITHHELD for c in cols):
+                    both.append(label + ": held or withdrawn since")
+                    continue
+                missing = [c for c in missing if mine[c] not in (None, "")]
+                if table == "articles":
+                    skip = {*PROCESSING_COLS, *TITLE_ATTEMPT_COLS} | (
+                        set(ANALYSIS_COLS) if _unfinished(mine, now) else set())
+                    missing = [c for c in missing if c not in skip]
+                elif any((now[c] or 0) > (mine[c] or 0) for c in cols if c.endswith("_attempts")):
+                    both.append(label + ": attempts made since")
+                    continue
+            if table == "articles" and now:
+                label = f"article {now['id']}"
+                for group, count in ((PROCESSING_COLS, "processing_attempts"),
+                                     (TITLE_ATTEMPT_COLS, "title_translation_attempts")):
+                    # Both tried it: the higher count stands, with its own times.
+                    # A count that was lowered here is a decision, and is named.
+                    if (now.get(count) or 0) >= (mine.get(count) or 0) >= (
+                            old and old.get(count) or 0):
+                        missing = [c for c in missing if c not in group
+                                   or not c.endswith(("_attempts", "_at"))]
+                alone = [c for c in missing if old and now[c] == old[c] and c not in GROUPED]
+                if alone:
+                    con.execute(*update(alone, mine, ident))
+                    missing = [c for c in missing if c not in alone]
+            if not missing:
+                continue
+            if now and old and not_carried(now):
+                # The work is still owed. What it cost is carried, and a hold made here.
+                held = mine["state"] in WITHHELD and all(
+                    now[c] == old[c] for c in ("state", "hold_reason"))
+                carried = [c for c in missing if held and c in ("state", "hold_reason")
+                           or c.endswith("_attempts") and mine[c] > (now[c] or 0)]
+                if carried:
+                    con.execute(*update(carried, mine, ident))
+                both.append(f"{label}: {', '.join(c for c in missing if c not in carried)}")
+            elif now and table != "articles" and old and all(now[c] == old[c] for c in missing):
+                waiting.append((label, table, *update(missing, mine, ident)))
+            elif now and now.get("state") not in WITHHELD and finished_here(now):
+                # The article's analysis was carried, so the state of that work goes with it.
+                con.execute(*update([c for c in missing if not c.endswith("_attempts")
+                                     or mine[c] > now[c]], mine, ident))
+            elif now and (old or not counter):
+                both.append(f"{label}: {', '.join(missing)}")
+            elif now or table == "articles":
+                lost.append(label)
+            elif old:
+                both.append(label + ": deleted on main")
             else:
-                con.execute(f"UPDATE main.{table} SET {','.join(c + '=?' for c in cols)} "
-                            f"WHERE {where}", [after[c] for c in cols] + list(key))
-            merged[table] = merged.get(table, 0) + 1
-    return merged
+                free = numbered and con.execute(f"SELECT 1 FROM main.{quoted} WHERE id=?",
+                                                (after[ident][1]["id"],)).fetchone() is None
+                row = {c: mine[c] for c in cols if c in compared or free}
+                waiting.append((label, table, "INSERT INTO main.%s (%s) VALUES (%s)" % (
+                    quoted, ",".join(f'"{c}"' for c in row), ",".join("?" * len(row))),
+                    list(row.values())))
+        # Triggers refuse a row whose parent is not there or not open yet, so it waits.
+        waiting = [w for w, _ in write(waiting)]
+
+    while waiting:
+        refused = write(waiting)
+        if len(refused) == len(waiting):
+            for (label, table, _, _), exc in refused:
+                refused_row(table, label, exc)
+            break
+        waiting = [w for w, _ in refused]
+
+    base, local, output = (_categories(con, s) for s in ("bse", "loc", "main"))
+    for url in sorted(base.keys() | local.keys()):
+        mine = local.get(url, set())
+        if mine == base.get(url, set()) or mine == output.get(url, set()) or (
+                restoring and not mine):
+            continue
+        if url in out_ids:
+            both.append(f"article {out_ids[url]}: categories")
+        elif is_retired(con, url):
+            retired.add(url)
+    if "retired_article_urls" in before_all & theirs and not restoring:
+        lost += [f"retirement {row[0]} (removed or changed here)" for row in con.execute(
+            "SELECT * FROM bse.retired_article_urls EXCEPT SELECT * FROM loc.retired_article_urls")]
+    if lost:
+        raise ValueError("the merge would lose %d change(s) made here: %s" % (
+            len(lost), ", ".join(lost[:20])))
+    return both, sorted(retired)
 
 
 def normalize_schema(out_path):
@@ -678,8 +644,7 @@ def normalize_schema(out_path):
     Only the OUTPUT copy is touched. base/origin/local are read-only inputs.
 
     The import is local to this function and the whole migration chain is
-    stdlib-only (verified), so `--install-driver` still runs on a CI runner
-    before `pip install`.
+    stdlib-only, so a merge runs on a CI runner before `pip install`.
     """
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     if repo_root not in sys.path:
@@ -689,7 +654,10 @@ def normalize_schema(out_path):
 
     con = connect(out_path)
     try:
-        report = apply_all(con)
+        # A run may still be on older code than main: rows made from the desk
+        # manifests are merged like any others, not written again from here.
+        has_desks = _has_table(con, "main", "desks")
+        apply_all(con, sync_config=not has_desks)
         ledger = set(applied_versions(con))
         expected = {m.version for m in discover()}
         missing = sorted(expected - ledger)
@@ -703,17 +671,22 @@ def normalize_schema(out_path):
         con.close()
 
     _cleanup_sqlite_sidecars(out_path)
-    return report
 
 
-def reconcile(base_path, origin_path, local_path, out_path):
+def reconcile(base_path, origin_path, local_path, out_path, restoring=False):
+    """Origin with the local side's changes since the base.
+
+    `restoring` puts an earlier database's values back: it is the local side, and
+    the present one is both base and origin. What the earlier one did not have
+    yet, be it a row, a value, an attempt or a retirement, then stays.
+    """
     # Nothing is copied or written until every input has been proven readable.
     validate_inputs(base_path, origin_path, local_path)
 
     shutil.copyfile(origin_path, out_path)
 
     # Schema first, rows second. See normalize_schema().
-    migration_report = normalize_schema(out_path)
+    normalize_schema(out_path)
 
     con = sqlite3.connect(out_path)
     con.row_factory = sqlite3.Row
@@ -729,8 +702,8 @@ def reconcile(base_path, origin_path, local_path, out_path):
             "SELECT url_sha256 FROM main.retired_article_urls")}
         if local_tombstones - published_tombstones:
             raise SystemExit(
-                "FATAL: local retirement ledger has entries absent from "
-                "the published origin; manual retirement reconciliation required")
+                "FATAL: this side retired articles and main's database has moved since. Make the "
+                "retirement again on a branch from the current main")
     verify_no_active_retired_urls(con)
 
     art_cols = columns(con, "articles")
@@ -740,11 +713,6 @@ def reconcile(base_path, origin_path, local_path, out_path):
             f"FATAL: schema lacks expected analysis columns {absent} — refusing "
             "to merge a database whose shape has changed underneath this script."
         )
-
-    report = {
-        "migrations_applied": migration_report.get("applied", []),
-        "migrations_already_present": migration_report.get("already_present", []),
-    }
 
     # ── 1. scrape_runs ────────────────────────────────────────────────────
     # Runs in local but not in base are local-authored. Origin may have reused
@@ -770,7 +738,6 @@ def reconcile(base_path, origin_path, local_path, out_path):
             [next_run if c == "id" else r[c] for c in run_cols],
         )
         next_run += 1
-    report["scrape_runs_remapped"] = len(run_map)
 
     # ── 2. local-only articles ────────────────────────────────────────────
     new_rows = con.execute(
@@ -830,7 +797,7 @@ def reconcile(base_path, origin_path, local_path, out_path):
             "SELECT slug FROM main.sources WHERE id = ?", (r["msid"],)
         ).fetchone()
         origin_slug = origin_row[0] if origin_row else None
-        if local_slug != origin_slug:
+        if local_slug != origin_slug and not restoring:
             raise SystemExit(
                 f"FATAL: {r['url']} is attributed to {origin_slug!r} in origin "
                 f"and {local_slug!r} in local. A shared URL with conflicting "
@@ -840,10 +807,8 @@ def reconcile(base_path, origin_path, local_path, out_path):
     next_id = next_available_article_id(con)
 
     art_map = {}
-    retired_reinsertions_skipped = 0
     for r in new_rows:
         if is_retired(con, r["url"]):
-            retired_reinsertions_skipped += 1
             continue
         art_map[r["id"]] = next_id
         con.execute(
@@ -856,90 +821,25 @@ def reconcile(base_path, origin_path, local_path, out_path):
             + [r[c] for c in insert_cols],
         )
         next_id += 1
-    report["articles_inserted"] = len(art_map)
-    report["retired_url_reinsertions_skipped"] = retired_reinsertions_skipped
 
     # ── 3. categories for inserted rows ───────────────────────────────────
-    ac_new = 0
     for old_id, new_id in art_map.items():
         for (cat_id,) in con.execute(
             "SELECT category_id FROM loc.article_categories WHERE article_id=?", (old_id,)
         ):
-            cur = con.execute(
+            con.execute(
                 "INSERT OR IGNORE INTO article_categories (article_id, category_id) "
-                "VALUES (?,?)",
-                (new_id, cat_id),
-            )
-            ac_new += max(cur.rowcount, 0)
-    report["categories_for_new_rows"] = ac_new
+                "VALUES (?,?)", (new_id, cat_id))
 
-    # ── 4. analysis backfill onto shared rows ─────────────────────────────
-    # Gating this on analyzed_at alone loses every screening decision that did
-    # not end in a full analysis (found 2026-08-04): a relevance *rejection*
-    # writes passed_relevance and leaves analyzed_at NULL, as do translation and
-    # summary failures. Merging origin into a branch that had screened 156
-    # articles silently returned 46 of them — 43 rejections + 3 failures — to
-    # the unscored pool, discarding their scores and reasonings, which are the
-    # audit record, and queueing them to be screened (and paid for) again.
-    # passed_relevance is the decision column, so it is what the predicate must
-    # test. Rows where origin already holds a decision are left alone, exactly
-    # as before.
-    set_clause = ",".join(f"{c}=?" for c in ANALYSIS_COLS)
-    from core.title_translation import english_title, receipts
-    title_receipts = receipts(con, metadata=True)
-    pending_shared = con.execute(
-        f"SELECT l.id AS lid, l.url AS url, {','.join('l.' + c for c in ANALYSIS_COLS)} "
-        "FROM loc.articles l JOIN main.articles m ON m.url = l.url "
-        "WHERE (l.analyzed_at IS NOT NULL AND m.analyzed_at IS NULL) "
-        "   OR (l.passed_relevance IS NOT NULL AND m.passed_relevance IS NULL)"
-    ).fetchall()
-    for r in pending_shared:
-        values = [r[c] for c in ANALYSIS_COLS]
-        # Analysis/relevance merging must not erase an independently completed
-        # China headline (or an existing human edit) with an empty local field.
-        held = con.execute(
-            "SELECT a.id,a.title_english,a.title_original,s.desk_id,s.language_tag "
-            "FROM articles a JOIN sources s ON s.id=a.source_id WHERE a.url=?",
-            (r["url"],)).fetchone()
-        if held and held["desk_id"] == "china":
-            current = dict(held)
-            current.update(title_receipts.get(held["id"], {}))
-            if english_title(current):
-                values[ANALYSIS_COLS.index("title_english")] = english_title(current)
-        con.execute(
-            f"UPDATE articles SET {set_clause} WHERE url=?",
-            values + [r["url"]],
-        )
-    report["analysis_backfilled"] = len(pending_shared)
-    report["edits_carried"], report["edits_overridden"] = merge_edits(con)
-    if report["edits_overridden"]:
-        logger.warning("reconcile-db: main also changed %d article(s) edited here; main's "
-                       "version is kept: %s", len(report["edits_overridden"]),
-                       ", ".join(report["edits_overridden"][:5]))
-    from storage.title_translation import reconcile_titles
-    reconcile_titles(con)
-    report["attempts_carried"] = merge_attempts(con)
-
-    # ── 5. categories for newly-analyzed shared rows ──────────────────────
-    ac_shared = 0
-    for r in pending_shared:
-        row = con.execute("SELECT id FROM articles WHERE url=?", (r["url"],)).fetchone()
-        if not row:
-            continue
-        for (cat_id,) in con.execute(
-            "SELECT category_id FROM loc.article_categories WHERE article_id=?", (r["lid"],)
-        ):
-            cur = con.execute(
-                "INSERT OR IGNORE INTO article_categories (article_id, category_id) "
-                "VALUES (?,?)",
-                (row["id"], cat_id),
-            )
-            ac_shared += max(cur.rowcount, 0)
-    report["categories_for_shared_rows"] = ac_shared
+    # ── 4. articles both sides hold ───────────────────────────────────────
+    # A decision includes a rejection, which writes passed_relevance and leaves
+    # analyzed_at NULL: 46 of those were once lost here (2026-08-04).
+    merge_articles(con, restoring)
+    merge_attempts(con, restoring)
     # Check both after inserting and after the shared-row backfill.
     verify_no_active_retired_urls(con)
 
-    # ── 6. per-source collection results ──────────────────────────────────
+    # ── 5. per-source collection results ──────────────────────────────────
     # Origin's rows are already in the output (it was the base copy). Local rows
     # are merged in on top. Without this, every per-source observation written
     # locally since the last push was silently deleted by the merge while every
@@ -961,8 +861,6 @@ def reconcile(base_path, origin_path, local_path, out_path):
     # present in base), where each side independently recorded the same source.
     # Published/origin wins, consistent with origin being authoritative for
     # identity everywhere else in this script. Local-only rows are always kept.
-    srr_merged = 0
-    srr_conflicts = 0
     if _has_table(con, "main", "source_run_results"):
         out_srr_cols = columns(con, "source_run_results")
         # Substantive payload: everything except the surrogate key. Two sides
@@ -976,7 +874,6 @@ def reconcile(base_path, origin_path, local_path, out_path):
                 tuple(r[c] for c in cmp_cols)
             for r in con.execute("SELECT * FROM source_run_results")
         }
-        origin_keys = set(expected)
 
         if _has_table(con, "loc", "source_run_results"):
             loc_srr_cols = set(_attached_columns(con, "loc", "source_run_results"))
@@ -1020,7 +917,7 @@ def reconcile(base_path, origin_path, local_path, out_path):
 
                 key = (mapped_run, r["source_slug"])
                 if key in expected:
-                    srr_conflicts += 1              # true conflict: origin wins
+                    # A true conflict: origin wins, and merge_rows() names it.
                     continue
                 payload = []
                 for c in cmp_cols:
@@ -1032,7 +929,6 @@ def reconcile(base_path, origin_path, local_path, out_path):
                     f"VALUES ({','.join('?' * (len(copy_cols) + 1))})",
                     [mapped_run] + [r[c] for c in copy_cols],
                 )
-                srr_merged += 1
 
             if unmappable:
                 raise SystemExit(
@@ -1060,67 +956,46 @@ def reconcile(base_path, origin_path, local_path, out_path):
                 "FATAL: source_run_results accounting failed — "
                 f"missing={missing[:5]} unexpected={extra[:5]} altered={altered[:5]}"
             )
-        report["source_results_expected"] = len(expected)
-        report["source_results_from_origin"] = len(origin_keys)
 
-    merge_government_document_metadata(con)
-    merge_japan_official_links(con)
-    report["keyed_rows_merged"] = merge_keyed_tables(con)
+    # ── 6. every other table, and the accounting ──────────────────────────
+    both, retired = merge_rows(con, run_map, restoring)
 
-    # Shared machine explanations use stable source identities, never numeric
-    # article IDs. Preserve local admissions across Daily's normal main rebase.
-    # A conflict or changed parent version stops reconciliation atomically.
-    if _has_table(con, "loc", "daily_machine_records"):
-        machine_cols = [r[1] for r in con.execute("PRAGMA main.table_info(daily_machine_records)")]
-        local_columns = [r[1] for r in con.execute("PRAGMA loc.table_info(daily_machine_records)")]
-        if machine_cols != local_columns:
-            raise ValueError("daily_machine_record_schema_conflict")
-        for row in con.execute("SELECT * FROM loc.daily_machine_records").fetchall():
-            existing = con.execute("SELECT * FROM daily_machine_records WHERE source_family=? AND source_identity=?",
-                                   (row["source_family"], row["source_identity"])).fetchone()
-            if existing is not None:
-                if tuple(existing) == tuple(row):
-                    continue
-                before = con.execute(
-                    "SELECT * FROM bse.daily_machine_records WHERE source_family=? AND source_identity=?",
-                    (row["source_family"], row["source_identity"])).fetchone() if _has_table(
-                        con, "bse", "daily_machine_records") else None
-                if before is not None and tuple(before) == tuple(row):
-                    continue    # only the published side changed it
-                if before is None or tuple(before) != tuple(existing):
-                    raise ValueError("daily_machine_record_version_conflict")
-                # Only this side changed it, as when a Daily holds one.
-                con.execute("DELETE FROM daily_machine_records WHERE source_family=? AND source_identity=?",
-                            (row["source_family"], row["source_identity"]))
-            from core.daily_sources import source_for
-            source = source_for(row["source_family"])
-            if source is not None and source.parent:
-                link = source.parent_link(con, row["source_identity"])
-                parent = link and (link["metadata_version_sha256"],)
-            else:
-                parent = con.execute("SELECT metadata_version_sha256 FROM regional_official_source_links "
-                                     "WHERE source_family=? AND source_identity=?",
-                                     (row["source_family"], row["source_identity"])).fetchone()
-            if parent is None or parent[0] != row["metadata_version_sha256"]:
-                raise ValueError("daily_machine_record_parent_version_conflict")
-            con.execute("INSERT INTO daily_machine_records VALUES (" + ",".join("?" for _ in machine_cols) + ")", tuple(row))
-
+    # An original stays while its record on the output is released. The pins of
+    # this checkout may be older than main's, so they do not judge main's rows.
     from core import daily_record_originals
     from migrations.versions.m0025_daily_record_originals import FIELDS
     pins = daily_record_originals.load_pins()
-    daily_record_originals.prune(con, pins)
-    if _has_table(con, "loc", "daily_record_originals"):
-        for row in con.execute("SELECT " + ", ".join(FIELDS) + " FROM loc.daily_record_originals"):
-            component = dict(zip(FIELDS, row))
-            if component["source_identity"] in pins.get(component["source_family"], {}):
-                if daily_record_originals.store(con, component, pins) == "held":
-                    raise ValueError("daily_original_component_reconciliation_held")
+    con.execute("PRAGMA secure_delete=ON")     # a withdrawn text leaves the file too
 
-    report["source_results_merged"] = srr_merged
-    report["source_results_origin_won"] = srr_conflicts
+    def originals(schema):
+        return {} if not _has_table(con, schema, "daily_record_originals") else {
+            tuple(r)[:2]: tuple(r) for r in con.execute(
+                f"SELECT {', '.join(FIELDS)} FROM {schema}.daily_record_originals")}
+
+    def drop(ident):
+        con.execute("DELETE FROM main.daily_record_originals WHERE source_family=? AND "
+                    "source_identity=?", ident)
+    before, mine, published = (originals(s) for s in ("bse", "loc", "main"))
+    for ident in sorted(before.keys() | mine.keys()):
+        old, new, now = (side.get(ident) for side in (before, mine, published))
+        if new in (old, now) or restoring and new is None:
+            continue
+        label = "daily_record_originals %s/%s: " % ident
+        if now != old:
+            both.append(label + "changed or withdrawn on main")
+            continue
+        drop(ident)
+        if new and daily_record_originals.store(con, dict(zip(FIELDS, new)), pins) == "held":
+            both.append(label + "not allowed by its record or its pin")
+            if now:
+                con.execute("INSERT INTO main.daily_record_originals VALUES (?,?,?,?,?)", now)
+    for family, ident in con.execute(
+            "SELECT source_family, source_identity FROM main.daily_record_originals").fetchall():
+        if not daily_record_originals.released_parent(con, family, ident):
+            drop((family, ident))
 
     con.commit()
-    return con, report
+    return con, {"both_changed": both, "retired_edits": retired}
 
 
 REQUIRED_TABLES = (
@@ -1371,13 +1246,26 @@ def gates(con, origin_path, local_path, out_path):
 
             def differs(a, b):
                 return "(" + " OR ".join(f"{a}.{c} IS NOT {b}.{c}" for c in cols) + ")"
+            # Attempts stay on main when the analysis that ended them does not land.
+            carried = " AND l.analyzed_at IS b.analyzed_at" if names is PROCESSING_COLS else ""
             dropped = con.execute(
                 "SELECT COUNT(*) FROM main.articles m JOIN loc.articles l ON l.url=m.url "
                 "JOIN bse.articles b ON b.url=m.url JOIN pub.articles p ON p.url=m.url "
                 f"WHERE {differs('l', 'b')} AND NOT {differs('p', 'b')} "
-                f"AND {differs('m', 'l')}").fetchone()[0]
+                f"AND {differs('m', 'l')}{carried}").fetchone()[0]
             if dropped:
                 problems.append(f"{dropped} local edit(s) to {cols[0]} lost in the merge")
+        # And the mirror image: nothing on main may change unless the local side
+        # changed it. An analysis that is carried brings its attempts with it.
+        for col in sorted(shared - {"id", "source_id", "scrape_run_id"}):
+            carried = " AND m.analyzed_at IS p.analyzed_at" if (
+                col in PROCESSING_COLS and "analyzed_at" in shared) else ""
+            changed = con.execute(
+                "SELECT COUNT(*) FROM main.articles m JOIN loc.articles l ON l.url=m.url "
+                "JOIN bse.articles b ON b.url=m.url JOIN pub.articles p ON p.url=m.url "
+                f"WHERE m.{col} IS NOT p.{col} AND l.{col} IS b.{col}{carried}").fetchone()[0]
+            if changed:
+                problems.append(f"{changed} published value(s) of {col} changed by the merge")
     finally:
         con.execute("DETACH pub")
 
@@ -1400,6 +1288,14 @@ def gates(con, origin_path, local_path, out_path):
         # asked only whether a slug appeared *somewhere* in the output, so a
         # dropped row was invisible whenever any other row shared its slug.
         origin_payloads = _srr_payloads(origin_path, payload_cols)
+        # What only the local side changed or removed since the base is its own.
+        inherited = {(r[0], r[1]): tuple(r[2:]) for r in con.execute(
+            "SELECT scrape_run_id, source_slug, %s FROM bse.source_run_results"
+            % ", ".join(payload_cols))} if _has_table(con, "bse", "source_run_results") and set(
+            payload_cols) <= set(_attached_columns(con, "bse", "source_run_results")) else {}
+        mine = _srr_payloads(local_path, payload_cols) or {}
+        origin_payloads = {k: v for k, v in (origin_payloads or {}).items()
+                           if not (inherited.get(k) == v and mine.get(k) != v)}
         if origin_payloads:
             lost = sorted(set(origin_payloads) - set(merged_keys))
             if lost:
@@ -1512,63 +1408,3 @@ def gates(con, origin_path, local_path, out_path):
         )
 
     return problems
-
-
-def main():
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--from-git", action="store_true",
-                    help="derive base/origin/local from merge-base, origin/main, HEAD")
-    ap.add_argument("--merge-driver", nargs=3, metavar=("ANCESTOR", "CURRENT", "OTHER"),
-                    help="git merge driver mode (%%O %%A %%B); result is written to CURRENT")
-    ap.add_argument("--install-driver", action="store_true",
-                    help="register the driver in .git/config (needed once per clone)")
-    ap.add_argument("--base")
-    ap.add_argument("--origin")
-    ap.add_argument("--local")
-    ap.add_argument("--out")
-    ap.add_argument("--workdir", default="/tmp",
-                    help="where --from-git writes its extracted copies")
-    args = ap.parse_args()
-
-    if args.install_driver:
-        raise SystemExit(install_driver())
-
-    if args.merge_driver:
-        raise SystemExit(merge_driver(*args.merge_driver))
-
-    if not args.out:
-        ap.error("--out is required unless using --merge-driver or --install-driver")
-
-    if args.from_git:
-        base, origin, local = extract_from_git(args.workdir)
-    elif args.base and args.origin and args.local:
-        base, origin, local = args.base, args.origin, args.local
-    else:
-        ap.error("pass --from-git, or all of --base/--origin/--local")
-
-    con, report = reconcile(base, origin, local, args.out)
-
-    logger.info("--- reconcile report ---")
-    for k, v in report.items():
-        logger.info("%-26s %s", k, v)
-    totals = con.execute(
-        "SELECT COUNT(*), SUM(analyzed_at IS NOT NULL), MAX(id) FROM articles"
-    ).fetchone()
-    logger.info("%-26s %s rows, %s analyzed, max id %s", "merged", *totals)
-
-    problems = gates(con, origin, local, args.out)
-    con.close()
-
-    logger.info("--- gates ---")
-    if problems:
-        for p in problems:
-            logger.error("FAIL: %s", p)
-        raise SystemExit(1)
-    logger.info("PASS: fk, integrity, duplicate urls, id drift, url loss (both sides)")
-    logger.info("merged database written to %s — not landed", args.out)
-
-
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
-    main()

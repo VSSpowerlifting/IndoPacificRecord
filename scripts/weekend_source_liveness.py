@@ -428,7 +428,9 @@ def main(argv=None):
     try:
         if args.db is None:
             from config import DB_PATH
+            from core.corpus_store import ensure
             args.db = Path(DB_PATH)
+            ensure(args.db)
         payload = compute(args.db, today)
         _validated(payload, args.today)
     except SourceLivenessUnavailable as exc:

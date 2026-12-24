@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from core.corpus_store import ensure  # noqa: E402
 from scripts.reconcile_db import read_only  # noqa: E402
 
 DEFAULT_DB = ROOT / "pla_watch.db"
@@ -171,6 +172,7 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--source", default=DEFAULT_SOURCE)
     args = parser.parse_args(argv)
+    ensure(args.db)
     report = audit_generated_record_text(args.db, args.output, args.source)
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0

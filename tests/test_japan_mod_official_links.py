@@ -162,25 +162,6 @@ class JapanModAdmission(unittest.TestCase):
             self.admit(changed)
         self.assertEqual(self.stored(), before)
 
-    def test_daily_rebase_preserves_japan_rows_over_unrelated_writer(self):
-        from scripts.reconcile_db import merge_japan_official_links
-        self.admit()
-        with tempfile.TemporaryDirectory() as tmp:
-            local = Path(tmp) / "local.sqlite"
-            target = sqlite3.connect(local)
-            self.con.backup(target)
-            target.close()
-            self.con.execute("ATTACH ':memory:' AS bse")
-            self.con.execute("ATTACH ? AS loc", (str(local),))
-            self.con.execute("CREATE TABLE bse.regional_official_source_links AS SELECT * FROM main.regional_official_source_links WHERE 0")
-            self.con.execute("DELETE FROM main.regional_official_source_links")
-            self.con.row_factory = sqlite3.Row
-            merge_japan_official_links(self.con)
-            self.assertEqual(len(self.stored()), 7)
-            before = [tuple(r) for r in self.stored()]
-            merge_japan_official_links(self.con)
-            self.assertEqual([tuple(r) for r in self.stored()], before)
-
     def test_missing_owner_decision_cannot_be_replaced_by_boolean(self):
         self.approved["owner_decision_reference"] = None
         with self.assertRaisesRegex(RegionalLinkHold, "authorization_missing"):

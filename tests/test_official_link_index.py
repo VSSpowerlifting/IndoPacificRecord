@@ -1814,29 +1814,29 @@ class WriterWorkflowTextTests(unittest.TestCase):
         "indonesia_verified_official_link_production.yml":
             ("verify_regional_source_index_readback --db pla_watch.db \\\n"
              "            --print-routes indonesia",
-             "git add -- pla_watch.db output/indonesia.html"),
+             "git add -- corpus/ output/indonesia.html"),
         "korea_verified_official_link_production.yml":
             ('--print-routes > "$RUNNER_TEMP/korea-routes"',
-             "git add -- pla_watch.db output/korea.html"),
+             "git add -- corpus/ output/korea.html"),
         "korea_standing_original_text_production.yml":
             ('--print-routes > "$RUNNER_TEMP/korea-text-routes"',
              "git add -A -- research/korea_published_original_texts.json"),
         "ph_afp_verified_official_link_production.yml":
             ('--print-routes philippines > "$RUNNER_TEMP/ph-routes"',
-             "git add -- pla_watch.db output/philippines.html"),
+             "git add -- corpus/ output/philippines.html"),
         "ph_nsc_verified_official_link_production.yml":
             ('--print-routes philippines > "$RUNNER_TEMP/nsc-routes"',
-             "git add -- pla_watch.db output/philippines.html"),
+             "git add -- corpus/ output/philippines.html"),
         "vietnam_ministry_shadow.yml":
             ('--print-routes vietnam > "$RUNNER_TEMP/vn-routes"',
-             "git add -- pla_watch.db output/vietnam.html"),
+             "git add -- corpus/ output/vietnam.html"),
     }
     PH_WRITERS = ("ph_afp_verified_official_link_production.yml",
                   "ph_nsc_verified_official_link_production.yml")
     # U.S. file-only writers: (first desk staging, whether main may stage the DB).
     US_WRITERS = {
         "us_bis_verified_official_links_release.yml":
-            ("git add -- pla_watch.db output/us-indopacific.html", True),
+            ("git add -- corpus/ output/us-indopacific.html", True),
     }
 
     def test_us_writers_gate_and_stage_the_full_index(self):
@@ -1863,12 +1863,12 @@ class WriterWorkflowTextTests(unittest.TestCase):
                 for path in ("output/us-indopacific.html", "output/us-indopacific-official-links.html",
                              "output/us-indopacific-official-links/2026-11.html"):
                     self.assertTrue(main.match(path), (name, path))
-                self.assertEqual(bool(main.match("pla_watch.db")), stages_db, name)
+                self.assertEqual(bool(main.match("corpus/pages/0-3-4.part")), stages_db, name)
                 for path in ("output/index.html", "output/philippines.html", "output/sitemap.xml",
                              "output/us-indopacific-official-links/2026-11.json",
                              "output/us-indopacific-official-links/2026-11xhtml",
                              "output/us-indopacific-official-links/x/2026-11.html",
-                             "output/us-indopacific-official-links.html.bak", "pla_watchxdb"):
+                             "output/us-indopacific-official-links.html.bak", "pla_watch.db"):
                     self.assertFalse(main.match(path), (name, path))
 
     def flow(self, name):
@@ -1924,7 +1924,7 @@ class WriterWorkflowTextTests(unittest.TestCase):
             patterns = re.findall(r"grep -vE '(\^\(.*?\)\$)'", self.flow(name))
             self.assertEqual(len(patterns), 1, name)
             main = re.compile(patterns[0])
-            good_main = ["pla_watch.db", "output/%s.html" % desk,
+            good_main = ["corpus/manifest.json", "corpus/pages/0-3-4.part", "output/%s.html" % desk,
                          "output/%s-official-links.html" % desk,
                          "output/%s-official-links/2026-11.html" % desk,
                          "output/%s-official-links/2026-11-2.html" % desk]
@@ -1934,7 +1934,8 @@ class WriterWorkflowTextTests(unittest.TestCase):
                         "output/%s-official-links/2026-11xhtml" % desk,
                         "output/%s-official-links/2026-11-x.html" % desk,
                         "output/%s-official-links/x/2026-11.html" % desk,
-                        "pla_watchxdb", "output/%s-official-links.html.bak" % desk]
+                        "pla_watch.db", "corpus/pages/34.part", "corpus/x.py",
+                        "output/%s-official-links.html.bak" % desk]
             for path in good_main:
                 self.assertTrue(main.match(path), (name, path))
             for path in bad_main:
@@ -1960,7 +1961,8 @@ class WriterWorkflowTextTests(unittest.TestCase):
         patterns = re.findall(r"grep -vE '(\^\(.*?\)\$)'", job)
         self.assertEqual(len(patterns), 1)
         main = re.compile(patterns[0])
-        for line in ("M  pla_watch.db", "M  output/vietnam.html",
+        for line in ("M  corpus/manifest.json", "A  corpus/pages/0-3-5.part",
+                     "D  corpus/pages/0-3-4.part", "M  output/vietnam.html",
                      "A  output/vietnam-official-links.html",
                      "M  output/vietnam-official-links.html",
                      "A  output/vietnam-official-links/2026-12.html",
@@ -1974,7 +1976,7 @@ class WriterWorkflowTextTests(unittest.TestCase):
                      "A  output/vietnam-official-links/2026-11.json",
                      "A  output/vietnam-official-links/x/2026-11.html",
                      "A  output/vietnam-official-links/2026-1.html",
-                     "D  output/vietnam.html", "M  pla_watchxdb",
+                     "D  output/vietnam.html", "A  pla_watch.db", " M corpus/manifest.json",
                      "A  output/vietnam-official-links.html.bak"):
             self.assertFalse(main.match(line), line)
 

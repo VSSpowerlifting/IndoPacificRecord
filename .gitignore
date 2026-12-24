@@ -4,8 +4,8 @@
 # Runtime artifacts
 cache/
 /briefs/.approval.lock
-pla_watch.db-shm
-pla_watch.db-wal
+# Made from corpus/ by core/corpus_store.py; never committed.
+/pla_watch.db*
 graphify-out/
 
 # Claude Code / agent tooling

@@ -1,5 +1,6 @@
 """Fictional review seals on disposable databases; no real source approval."""
 import gc
+import os
 import shutil
 import sqlite3
 import unittest
@@ -51,6 +52,14 @@ class AtomicAdmission(unittest.TestCase):
         after = self.db.read_bytes()
         self.run_admit()
         self.assertEqual(self.db.read_bytes(), after)
+
+    def test_an_opened_checkouts_own_database_is_admitted(self):
+        """core/corpus_store.py keeps a second link to it in Git's folder."""
+        os.link(str(self.db), str(self.db.parent / 'second-link'))
+        self.run_admit()
+        with closing(sqlite3.connect(str(self.db))) as conn:
+            self.assertEqual(conn.execute("select count(*) from regional_official_source_links "
+                                          "where source_family=?", (fixtures.MPS,)).fetchone()[0], 2)
 
     def test_wal_failure_cleanup_and_replay_do_not_depend_on_garbage_collection(self):
         with closing(sqlite3.connect(str(self.db))) as conn:

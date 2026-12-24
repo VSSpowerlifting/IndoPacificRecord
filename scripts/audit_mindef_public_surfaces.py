@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from core.corpus_store import ensure
 from core.mindef_permissions import MINDEF_SOURCE_SLUG, source_link_approved
 from core.mindef_public_boundary import EXTRA_RESTRICTED, permitted_machine_sql
 from scripts.audit_generated_record_text import CapturedTextParser
@@ -198,6 +199,7 @@ def main(argv=None):
     parser.add_argument("--enforce", action="store_true",
                         help="Fail the release gate unless current files are safe")
     args = parser.parse_args(argv)
+    ensure(args.db)
     report = audit(args.db, args.output)
     print(json.dumps(report, indent=2, sort_keys=True))
     if args.enforce and not report["release_eligible_from_this_scan"]:

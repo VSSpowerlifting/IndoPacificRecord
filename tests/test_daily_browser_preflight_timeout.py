@@ -97,7 +97,7 @@ class DailyBrowserPreflightTimeout(unittest.TestCase):
         persist = all_steps["Persist scraped articles (if pipeline failed)"]
         self.assertIn("failure()", persist)
         self.assertIn("steps.pipeline.outcome == 'failure'", persist)
-        self.assertNotIn("git add pla_watch.db output/", persist)
+        self.assertNotIn("git add -- corpus/ output/", persist)
         success_marker = all_steps["Record successful run"]
         self.assertNotIn("failure()", success_marker)
         self.assertNotIn("always()", success_marker)

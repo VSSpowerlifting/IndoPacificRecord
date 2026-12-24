@@ -7,7 +7,7 @@ is checked out or executed. API/identity/availability failures require the old
 offline suite, and cannot authorize collection or publication themselves.
 
 Execution inputs are every tracked path except:
-  * data: regular non-executable blobs at pla_watch.db, output/** and
+  * data: regular non-executable blobs at corpus/, output/** and
     .github/state/**. Daily, desk writers and bot commits change these every
     day; the post-render validator and page-budget check gate them instead.
   * non-execution documentation: regular non-executable Markdown at the top
@@ -40,7 +40,8 @@ RECEIPT = re.compile(r"Qualification environment ([0-9a-f]{64})")
 ENVIRONMENT_VERSION = 2
 
 DATA_PREFIXES = ("output/", ".github/state/")
-DATA_FILES = {"pla_watch.db"}
+DATA_FILES = {"corpus/manifest.json"}
+DATA_PART = re.compile(r"corpus/pages/[0-9]-[0-9]-[0-9]\.part")
 
 DOCUMENT = "document"  # Map value for a non-execution document: presence only.
 
@@ -55,7 +56,8 @@ def require(condition, reason):
 
 
 def data(path, mode="100644"):
-    return mode == "100644" and (path in DATA_FILES or path.startswith(DATA_PREFIXES))
+    return mode == "100644" and (path in DATA_FILES or path.startswith(DATA_PREFIXES)
+                                 or bool(DATA_PART.fullmatch(path)))
 
 
 def documentation(path):
@@ -208,7 +210,8 @@ class GitHub:
 
 REQUIRED_STEPS = (
     "Check out the pull request", "Set up Python 3.13",
-    "Record tracked database baseline", "Classify changed paths against PR base",
+    "Open the database and record its baseline", "Classify changed paths against PR base",
+    "Check the stored corpus",
     "Verify GPG and restore frozen historical replay objects", "Install dependencies",
     "Install Chromium for the browser-backed tests", "Verify Chromium launches",
     "Measure qualification environment", "Run offline test suite",

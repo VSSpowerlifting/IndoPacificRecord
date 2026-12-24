@@ -54,7 +54,9 @@ class QualificationSnapshots(unittest.TestCase):
             "pipeline.py": "# original code\n",
             q.WORKFLOW: (ROOT / q.WORKFLOW).read_text(),
             ".github/workflows/daily_update.yml": (ROOT / ".github/workflows/daily_update.yml").read_text(),
-            "pla_watch.db": "original snapshot",
+            ".gitignore": "/pla_watch.db*\n",
+            "corpus/manifest.json": "original manifest",
+            "corpus/pages/0-0-0.part": "original part",
             "output/index.html": "original render",
             "output/data/articles.json": "[]",
             "docs/NOTE.md": "Synthetic operating note.\n",
@@ -101,6 +103,12 @@ class QualificationSnapshots(unittest.TestCase):
     def decision(self, environment=ENVIRONMENT, workflow=None):
         return q.decide(self.api, self.git, environment, workflow or self.current)
 
+    def test_every_required_step_is_a_step_of_the_workflow(self):
+        """A renamed step would send every Daily to the full suite."""
+        workflow = (Path(q.__file__).resolve().parents[1] / q.WORKFLOW).read_text()
+        for name in q.REQUIRED_STEPS:
+            self.assertEqual(workflow.count("      - name: " + name + "\n"), 1, name)
+
     def test_trusted_full_main_push_with_exact_equivalent_inputs(self):
         result = self.decision()
         self.assertTrue(result["reused"], result)
@@ -111,7 +119,8 @@ class QualificationSnapshots(unittest.TestCase):
 
     def test_data_growth_and_operational_state_do_not_requalify_code(self):
         before = self.git.inputs(self.current)
-        for path in ("pla_watch.db", "output/index.html", "output/data/articles.json",
+        for path in ("corpus/manifest.json", "corpus/pages/0-0-0.part", "corpus/pages/0-0-1.part",
+                     "output/index.html", "output/data/articles.json",
                      "output/record/new-98765.html", "output/week-2026-11-02.html",
                      ".github/state/last_daily_run_date.txt", ".github/state/llm_usage.jsonl"):
             self.write(path, "legitimate later snapshot")
@@ -126,7 +135,7 @@ class QualificationSnapshots(unittest.TestCase):
                  "docs/source-rights.md", "state/unknown.json", "scripts/new_tool.py",
                  ".github/workflows/new.yml", "requirements-dev.txt", "docs/tool.py",
                  "docs/evidence/receipt/README.md", "README.md", "docs/SITE_MODES.md",
-                 "briefs/NOTE.md", "site/NOTE.md")
+                 "briefs/NOTE.md", "site/NOTE.md", "corpus/loader.py", "corpus/pages/x.part")
         for path in paths:
             with self.subTest(path=path):
                 prior = self.git.revision()
@@ -319,7 +328,6 @@ class QualificationSnapshots(unittest.TestCase):
         from tests.test_migrations import build_legacy_db
         from tests.test_reconcile import migrate, add_run, add_article
         db = self.root / "pla_watch.db"
-        db.unlink()
         build_legacy_db(db)
         migrate(db)
         add_run(db, 98765)
@@ -329,6 +337,7 @@ class QualificationSnapshots(unittest.TestCase):
             conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         for sidecar in self.root.glob("pla_watch.db-*"):
             sidecar.unlink()
+        self.write("corpus/pages/0-0-0.part", "grown")
         self.commit("valid production snapshot growth")
         self.assertTrue(self.decision()["reused"])
         checked = subprocess.run([sys.executable, str(ROOT / "scripts/verify_db_current.py"),
@@ -378,9 +387,9 @@ class QualificationSnapshots(unittest.TestCase):
         self.assertTrue(any("does not parse" in e for e in errors))
 
     def test_qualified_code_does_not_validate_broken_current_database(self):
-        (self.root / "pla_watch.db").unlink()
         with sqlite3.connect(self.root / "pla_watch.db") as db:
             db.execute("CREATE TABLE incorrect (id INTEGER)")
+        self.write("corpus/pages/0-0-0.part", "wrong")
         self.commit("invalid production schema")
         self.assertTrue(self.decision()["reused"])
         result = subprocess.run([sys.executable, str(ROOT / "scripts/verify_db_current.py"),
