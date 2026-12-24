@@ -562,7 +562,8 @@ def merge_rows(con, run_map, restoring=False):
                 continue
             if now and old and not_carried(now):
                 # The work is still owed. What it cost is carried, and a hold made here.
-                held = mine["state"] in WITHHELD and now["state"] == old["state"]
+                held = mine["state"] in WITHHELD and all(
+                    now[c] == old[c] for c in ("state", "hold_reason"))
                 carried = [c for c in missing if held and c in ("state", "hold_reason")
                            or c.endswith("_attempts") and mine[c] > (now[c] or 0)]
                 if carried:

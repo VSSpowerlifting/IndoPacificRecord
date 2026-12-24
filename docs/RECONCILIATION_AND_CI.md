@@ -69,9 +69,10 @@ Daily's rows could not be saved. Two warnings come first:
 More sources bring these dates forward. To raise the limit:
 
 1. Branch `scratch/corpus-scale-4` holds the size test. Merge main into a copy of
-   it, set `LIMIT` there and the sizes in its workflow, and push. It grows a copy
-   of the database, opens it, lands a Daily on a moved main, and compares every
-   row.
+   it, set `LIMIT` there, set the branch name and the sizes in
+   `.github/workflows/scratch_corpus_scale.yml`, and push. It grows a copy of the
+   database, compares every row after opening it and after the next day's commit,
+   and lands a Daily on a moved main.
 2. Raise `LIMIT` on main to a size at which no row differs, a Daily lands within
    a few minutes, and memory stays under half of the runner's 16 GB.
    These steps were tried on 24 December 2026 at 900 MiB: no row differed,

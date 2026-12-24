@@ -630,13 +630,19 @@ class OvertakenDaily(unittest.TestCase):
         add_run(self.base, 60)
         add_article(self.base, 7000, 60, "korea")
         insert(self.base, "korea_corpus_admissions", **korea(7000, 1, "retryable"))
-        self.fork()
-        run(self.origin, "UPDATE articles SET text_english='corrected' WHERE id=7000")
-        run(self.local, "UPDATE articles SET text_english='t', analyzed_at='t' WHERE id=7000")
-        run(self.local, "UPDATE korea_corpus_admissions SET processing_state='processed', state='withdrawn'")
-        self.merge()
-        self.assertEqual(run(self.out, "SELECT state, processing_state FROM korea_corpus_admissions"),
-                         [("withdrawn", "retryable")])
+        for theirs, reason in ((None, "here"), ("main", "main")):
+            self.fork()
+            self.out.unlink(missing_ok=True)
+            run(self.origin, "UPDATE articles SET text_english='corrected' WHERE id=7000")
+            if theirs:      # main's own reason is not replaced
+                run(self.origin, "UPDATE korea_corpus_admissions SET state='held', hold_reason='main'")
+            run(self.local, "UPDATE articles SET text_english='t', analyzed_at='t' WHERE id=7000")
+            run(self.local, "UPDATE korea_corpus_admissions SET processing_state='processed', "
+                            "state='held', hold_reason='here'")
+            both = " ".join(self.merge()["both_changed"])
+            self.assertEqual("hold_reason" in both, bool(theirs))
+            self.assertEqual(run(self.out, "SELECT state, hold_reason, processing_state FROM "
+                                           "korea_corpus_admissions"), [("held", reason, "retryable")])
 
     def test_a_korean_ledger_row_stays_with_the_text_main_kept(self):
         """Both runs translated it. Main's summary is held, so nothing pays for another."""
