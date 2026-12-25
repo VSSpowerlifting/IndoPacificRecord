@@ -296,6 +296,7 @@ class WeekendCollectionTrigger(unittest.TestCase):
             text = str(refused.exception)
             self.assertIn({"saturday": "write it yourself and import it with --independent",
                            "sunday": "run the Sunday recheck yourself"}[mode], text)
+            self.assertEqual("If this week has a Saturday draft" in text, mode == "sunday")
             self.assertNotIn({"saturday": "Sunday recheck",
                               "sunday": "--independent"}[mode], text)
             self.assertNotIsInstance(refused.exception, NoNewCollection)

@@ -818,6 +818,46 @@ class ImportNeverLosesContent(unittest.TestCase):
         self.assertIn("bullets or numbers are not carried: paragraph(s) 3", shown)
         self.assertIn("NOT imported, page header: 'Draft for review'", shown)
 
+    def test_a_section_heading_in_the_body_is_refused_and_named(self):
+        styles = ('<w:styles xmlns:w="' + importer.W[1:-1] + '">'
+                  '<w:style w:styleId="H2"><w:name w:val="heading 2"/></w:style>'
+                  '<w:style w:styleId="Mine"><w:basedOn w:val="H2"/></w:style>'
+                  '<w:style w:styleId="Level"><w:pPr><w:outlineLvl w:val="1"/></w:pPr></w:style>'
+                  '<w:style w:styleId="Plain"><w:name w:val="Body Text"/><w:basedOn w:val="H2"/>'
+                  '<w:pPr><w:outlineLvl w:val="9"/></w:pPr></w:style></w:styles>')
+        named = '<w:pPr><w:pStyle w:val="%s"/></w:pPr>' + self.run_xml("What comes next")
+        direct = '<w:pPr><w:outlineLvl w:val="0"/></w:pPr>' + self.run_xml("What comes next")
+        for xml in (named % "H2", named % "Mine", named % "Level", direct):
+            with self.subTest(xml), self.assertRaisesRegex(
+                    ValueError, r"body, paragraph 3 \('What comes next'\): a section heading"):
+                self.extract(self.build(xml, parts=[("word/styles.xml", styles)]))
+        result = self.extract(self.build(named % "Plain", parts=[("word/styles.xml", styles)]))
+        self.assertEqual(result["body_paragraphs"][1], [{"text": "What comes next"}])
+
+    def test_the_headings_of_our_own_editor_document_are_refused(self):
+        from docx import Document
+        data = render_editor_docx(render_packet(
+            scaffold(), manuscript=manuscript(), as_of=SAT,
+            research_evidence=load_editorial_evidence(SAT, SAT)))
+        paragraphs = Document(io.BytesIO(data)).paragraphs
+        headings = [i for i, p in enumerate(paragraphs)
+                    if i > 1 and p.text.strip() and p.style.name.startswith("Heading")]
+        self.assertTrue(headings)
+        path = self.tmp / "editor.docx"
+        path.write_bytes(data)
+        with self.assertRaises(ValueError) as refused:
+            extract(path, expected_sha256=hashlib.sha256(data).hexdigest(), title_index=0,
+                    subtitle_index=1, body_start=2, body_stop=len(paragraphs), independent=True)
+        for index in headings:
+            self.assertRegex(str(refused.exception),
+                             r"body, paragraph %d \(.*\): a section heading" % index)
+
+    def test_a_line_break_inside_a_paragraph_is_reported(self):
+        report = []
+        self.extract(self.build("<w:r><w:t>one</w:t><w:br/><w:t>two</w:t></w:r>"), report=report)
+        self.assertIn("(Shift+Enter) shows as a space on the page; use Enter to start a new "
+                      "paragraph: paragraph(s) 3", "\n".join(report))
+
     def test_blocks_between_body_paragraphs_are_refused_and_named(self):
         cell = "<w:p>%s</w:p>" % self.run_xml("Cell words")
         for expected, xml in (

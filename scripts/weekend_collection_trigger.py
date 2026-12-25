@@ -116,9 +116,10 @@ class CollectedByHand(CollectionTriggerRefused):
         # scheduled Daily skips, so the next step is the owner's own.
         step = {"saturday": "No automatic draft will be made for this week, so if you want a "
                             "Brief, write it yourself and import it with --independent",
-                "sunday": "Next, update your checkout to the current main and run the Sunday "
-                          "recheck yourself, as described in "
-                          "docs/IPR_SUNDAY_EDITORIAL_HANDOFF.md"}[mode]
+                "sunday": "If this week has a Saturday draft, update your checkout to the "
+                          "current main and run the Sunday recheck yourself, as described in "
+                          "docs/IPR_SUNDAY_EDITORIAL_HANDOFF.md; otherwise there is nothing to "
+                          "recheck"}[mode]
         super().__init__(
             "{} was collected by a Daily run started by hand, so the scheduled runs that day "
             "skip and none of them hands the week ending {} over. No Brief job starts from a "

@@ -147,6 +147,15 @@ def _paragraph_chain(styles, paragraph, part):
         and style.get(W + "default") in ("1", "true", "on")), None), part)
 
 
+def _is_heading(styles, paragraph, layout):
+    """Word's own outline level decides; a file that states none is judged by style name."""
+    level = _setting(layout, "outlineLvl")
+    if level is not None:
+        return level.get(W + "val") != "9"      # 9 is Word's level for body text
+    return any(name.get(W + "val", "").lower().startswith(("heading", "title", "subtitle"))
+               for name in _paragraph_chain(styles, paragraph, "name"))
+
+
 def _chain(styles, ident, part):
     chain, seen = [], set()
     while ident in styles and ident not in seen:
@@ -415,7 +424,7 @@ def extract(path, *, expected_sha256, title_index, subtitle_index, body_start, b
                          "last body paragraph" % (total, total - 1))
 
     problems, internal, styled, listed, blank = [], 0, [], [], 0
-    capitals, highlighted, reformatted = [], [], []
+    capitals, highlighted, reformatted, line_breaks = [], [], [], []
     for marks, what in ((REVISIONS, "tracked changes: accept or reject each one"),
                         (COMMENTS, "comments: resolve and delete each one")):
         marked = {W + name for name in marks}
@@ -453,8 +462,14 @@ def extract(path, *, expected_sha256, title_index, subtitle_index, body_start, b
             continue
         layout = paragraphs[index].findall(W + "pPr") + _paragraph_chain(
             styles, paragraphs[index], "pPr")
+        if _is_heading(styles, paragraphs[index], layout):
+            problems.append("body, paragraph %d (%r): a section heading, which would be published "
+                            "as an ordinary paragraph; take it out of the body and enter it as a "
+                            "section heading of the page instead" % (index, _opening(paragraph.text)))
         if _setting(layout, "numPr") is not None:
             listed.append(str(index))
+        if "\n" in paragraph.text.strip():
+            line_breaks.append(str(index))
         runs = []
         for value, url in paragraph.runs:
             run = {"text": value}
@@ -527,6 +542,10 @@ def extract(path, *, expected_sha256, title_index, subtitle_index, body_start, b
         if listed:
             report.append("  automatic bullets or numbers are not carried: paragraph(s) "
                           + ", ".join(listed))
+        if line_breaks:
+            report.append("  a line break inside a paragraph (Shift+Enter) shows as a space on the "
+                          "page; use Enter to start a new paragraph: paragraph(s) "
+                          + ", ".join(line_breaks))
         if left_out:
             report.append("NOT imported, outside the chosen title, subtitle and body. If any of "
                           "this belongs to the article, correct the positions and import again:")
