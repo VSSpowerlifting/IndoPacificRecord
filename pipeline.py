@@ -471,7 +471,39 @@ def _admit_korea_mnd(run_id: Optional[int]) -> dict:
         # The bridge issues BEGIN IMMEDIATE itself; the connection's implicit
         # transaction handling must not open one first.
         conn.isolation_level = None
-        return korea_corpus_bridge.apply(conn, run_id=run_id)
+        receipt = korea_corpus_bridge.apply(conn, run_id=run_id)
+        receipt["originals_waiting"] = _korea_originals_waiting(conn)
+        return receipt
+
+
+def _korea_originals_waiting(conn) -> Optional[str]:
+    """How many verified MND originals the upstream release has not published,
+    from what this repository already holds; None when there are none.
+
+    The metadata records name every release whose original was verified, and
+    the release index names the published ones. The upstream writer publishes
+    oldest-posted first, so an original that a release since its verification
+    went past (a later one was published) is held there individually: it is
+    counted but not dated. The oldest of the rest is named. Reporting only.
+    """
+    from core import korea_corpus_bridge, korea_published_originals
+    index = korea_published_originals.read_release_index()
+    settled = {rec["source_identity"] for rec in index}
+    settled.update(korea_corpus_bridge.excluded_identities())
+    waiting = [(posted, identity, admitted) for identity, posted, admitted in conn.execute(
+        "SELECT source_identity, publisher_posted_date, admitted_at_utc "
+        "FROM korea_official_source_records "
+        "WHERE official_issuer='kr_mnd' AND public_scope='official_link_only' "
+        "AND original_text_sha256 IS NOT NULL")
+        if identity not in settled]
+    if not waiting:
+        return None
+    queued = [admitted for posted, identity, admitted in waiting
+              if not any(rec["released_at_utc"] > admitted
+                         and (rec["publisher_posted_date"], rec["source_identity"])
+                         > (posted, identity) for rec in index)]
+    return "originals_waiting: %d" % len(waiting) + (
+        ", oldest waiting since %s" % min(queued)[:10] if queued else "")
 
 
 def _korea_admission(bridge=None) -> GovernedAdmission:
@@ -496,8 +528,10 @@ def _korea_admission(bridge=None) -> GovernedAdmission:
                            item["reason"])
         # Held and withdrawn Korea items are logged individually above and are
         # not a filter on this run's new material, so the status keeps its
-        # established meaning: OK / all duplicates / nothing new.
-        return _receipt_outcome(admitted, unchanged)
+        # established meaning: OK / all duplicates / nothing new. Originals still
+        # waiting upstream are named beside it.
+        return _receipt_outcome(admitted, unchanged)._replace(
+            error_detail=receipt.get("originals_waiting"))
 
     return GovernedAdmission("korea_corpus_bridge", inactive_reason, admit,
                              holds=(BridgeHold, PublishedKoreaHold))
@@ -528,12 +562,15 @@ def _with_links(base: GovernedOutcome, links, explained: int = 0) -> GovernedOut
     Signers repeat links, so an unchanged link is not news and leaves a quiet
     day quiet. A new link is new material; a failure stays a failure and keeps
     the count. `explained` new links are already in base as records admitted by
-    the same run, so each release counts once.
+    the same run, so each release counts once. The count is stored, so the health
+    check can tell a run that admitted records from one that admitted links only.
     """
     if not isinstance(links, dict):
         return base
     new = links.get("new", 0)
     parts = ["%d new" % new] if new else []
+    if new and explained:
+        parts.append("%d explained" % explained)
     parts += ["%d held (%s)" % (n, _vn_code(k[5:])) for k, n in sorted(links.items())
               if k.startswith("held:")]
     if not parts:
@@ -821,11 +858,18 @@ def _us_metadata_admission(slug: str, *, admit_metadata=None) -> GovernedAdmissi
         # One link whose URL or date no longer matches its admitted record is
         # held alone: the record stands and every other link is admitted.
         held = receipt["held_identities"]
-        detail = None
+        parts = []
         if held:
             logger.warning("%s: held as admitted_source_identity_changed: %s",
                            slug, ", ".join(held))
-            detail = "held: admitted_source_identity_changed (%d)" % len(held)
+            parts.append("held: admitted_source_identity_changed (%d)" % len(held))
+        # The history replays in full however old it is, so the row names its
+        # newest capture day (the importer has just validated every file name):
+        # the health check must not read a stopped collector as "nothing new".
+        captures = sorted(p.name[:10] for p in (checkout / "observations").glob("*.json"))
+        parts.append("capture as of %s" % captures[-1] if captures
+                     else "capture date unknown")
+        detail = "; ".join(parts) or None
         if new:
             return GovernedOutcome(collection_status.OK, new_documents=new,
                                    error_detail=detail)
@@ -834,7 +878,7 @@ def _us_metadata_admission(slug: str, *, admit_metadata=None) -> GovernedAdmissi
         # The whole preserved history was re-examined and is already admitted.
         # The receipt counts observation files, not records, so no duplicate
         # figure is claimed for the row.
-        return GovernedOutcome(collection_status.OK_ALL_DUPLICATES)
+        return GovernedOutcome(collection_status.OK_ALL_DUPLICATES, error_detail=detail)
 
     return GovernedAdmission(family.label, inactive_reason, admit, holds=(hold,))
 
@@ -862,9 +906,10 @@ _VN_METADATA_LANE = "vpcp_bibliographic_metadata"
 
 def _vn_code(value) -> str:
     """A receipt's reason only when it is a fixed machine code."""
-    # GitHub did not give the handoff: a refused token, no answer, a missing
-    # file or a malformed answer. The step log prints the HTTP status;
-    # scripts/check_credential_expiry.py names a token that is the cause.
+    # GitHub did not give the handoff: a refused token, a missing file or a
+    # malformed answer. The step log prints the HTTP status;
+    # scripts/check_credential_expiry.py names a token that is the cause. A read
+    # GitHub never answered arrives as private_repository_unanswered.
     if value == "GitHub API unavailable, denied or malformed":
         return "private_repository_unreadable"
     return value if isinstance(value, str) and _VN_CODE.fullmatch(value) else "unclassified_hold"
@@ -882,14 +927,16 @@ def _vn_handoff_inactive() -> Optional[str]:
 def _vn_dispositions_detail(family: str, run: str, by_family,
                             crossed: int = 0) -> Optional[str]:
     """The private bridge's signed outcome counts for this family, as a fixed-code
-    detail; None when the receipt carries none (an older signer) or nothing
-    beyond published records, which by_family already reports. Signed published
-    outcomes beyond the records that crossed in the envelope (``crossed``: an
-    owner-withheld recovery, or a record the size budget deferred) are counted
-    so the health check can tell a publication gap from a quiet source."""
+    detail; None when there is nothing beyond published records, which by_family
+    already reports, or the signer is switched off. A receipt that should carry
+    the counts and does not says so. Signed published
+    outcomes beyond the records that crossed in the envelope (``crossed``) wait
+    for a later one; they are counted so the health check can tell a publication
+    gap from a quiet source. Items the owner withholds have their own code."""
+    from core.vietnam_daily_handoff import (DISPOSITIONS, SIGN_DISPOSITIONS,
+                                            valid_dispositions)
     if not isinstance(by_family, dict) or by_family.get(family) is None:
-        return None
-    from core.vietnam_daily_handoff import DISPOSITIONS, valid_dispositions
+        return "private bridge: dispositions_missing" if SIGN_DISPOSITIONS else None
     from core.vietnam_daily_qa import PUBLISHED
     block = by_family[family]
     if not valid_dispositions(block):
@@ -901,8 +948,7 @@ def _vn_dispositions_detail(family: str, run: str, by_family,
     parts = ["%d %s" % (block[code], code) for code in DISPOSITIONS
              if code != PUBLISHED and block.get(code)]
     if block.get(PUBLISHED, 0) > crossed:
-        parts.append("%d published not delivered (owner-withheld or deferred)"
-                     % (block[PUBLISHED] - crossed))
+        parts.append("%d published not delivered" % (block[PUBLISHED] - crossed))
     return "private bridge: " + ", ".join(parts) if parts else None
 
 
@@ -1055,7 +1101,10 @@ def _combine_lanes(lanes: list) -> GovernedOutcome:
     """
     new = sum(o.new_documents for _, o in lanes)
     dups = sum(o.duplicates for _, o in lanes)
-    details = ["%s: %s" % (name, o.error_detail) for name, o in lanes if o.error_detail]
+    # A handoff detail already starts with its lane name.
+    details = [o.error_detail if o.error_detail.startswith(name + ": ")
+               else "%s: %s" % (name, o.error_detail)
+               for name, o in lanes if o.error_detail]
     detail = "; ".join(details) or None
     statuses = [o.status for _, o in lanes]
     for status in statuses:

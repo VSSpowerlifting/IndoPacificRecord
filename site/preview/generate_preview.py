@@ -449,7 +449,11 @@ _LINKS_COUNTED = re.compile(r"\d+ (?:new\Z|new, |held \()")
 _CHECKS_HELD = re.compile(r"(?:\A|; |: )held: ([^;]+)")
 _OFF_TOPIC = re.compile(r"collection_all_filtered|\d+ first seen outside the subject index")
 _BRIDGE_HELD = re.compile(r"(\d+) held_[a-z]+")
-_NOT_PASSED_ON = re.compile(r"(\d+) published not delivered")
+#: The longer form is stored in runs up to 24 December 2026 and does not say
+#: which of the two reasons applies.
+_NOT_PASSED_ON = re.compile(r"(\d+) published not delivered"
+                            r"( \(owner-withheld or deferred\))?")
+_WITHHELD = re.compile(r"(\d+) owner_withheld")
 _NOT_A_FAULT = re.compile(r"(?:[a-z_]+: )?(?:signed_held: |held: |private bridge: "
                           r"|\d+ first seen outside|%s)" % _RECORDS_OFF.pattern)
 
@@ -549,8 +553,19 @@ def _governed_reading(status, detail, label, note, new) -> tuple:
     if bridge:
         notes.append(_counted(bridge, "{} release it processed is held back.",
                               "{} releases it processed are held back."))
+    withheld = _WITHHELD.search(records)
+    if withheld:
+        notes.append(_counted(
+            int(withheld.group(1)),
+            "{} finished machine explanation is withheld by IPR's own decision.",
+            "{} finished machine explanations are withheld by IPR's own decision."))
     waiting = _NOT_PASSED_ON.search(records)
-    if waiting:
+    if waiting and not waiting.group(2):
+        notes.append(_counted(
+            int(waiting.group(1)),
+            "{} finished machine explanation was not passed on and waits for a later run.",
+            "{} finished machine explanations were not passed on and wait for a later run."))
+    elif waiting:
         notes.append(_counted(
             int(waiting.group(1)),
             "{} finished machine explanation was not passed on: it is withheld or "

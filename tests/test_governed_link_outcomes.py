@@ -77,7 +77,7 @@ class LinkOutcomes(Base):
                 [values.get(c, "synthetic") for c in columns])
         # Two releases: one link with its explanation, one link alone.
         self.assertEqual(self.row({"records": 1, "admitted": 1, "holds": []})[0],
-                         (st.OK, 2, 0, "official_links: 2 new"))
+                         (st.OK, 2, 0, "official_links: 2 new, 1 explained"))
 
     def test_links_admitted_while_the_record_lane_is_inactive(self):
         # Run 202.
