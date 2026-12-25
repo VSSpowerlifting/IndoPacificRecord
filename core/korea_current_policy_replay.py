@@ -57,6 +57,25 @@ class PolicyHold(ValueError):
     """Fixed codes only; do not echo publisher response bytes."""
 
 
+def policy_failure(code):
+    """("unread" or "changed", page host or None) for a refusal code, else None.
+
+    It only words the message; every code refuses publication alike.
+    """
+    host = next((urlsplit(url).hostname for url in (PUBLISHER_POLICY, KOGL_TERMS)
+                 if _host(url) in code), None)
+    if code.startswith(("official_policy_terms_changed",
+                        "official_policy_contains_conflicting")):
+        return "changed", host
+    if code.startswith(("official_policy_unavailable",
+                        "official_policy_http_identity_failed",
+                        "official_policy_content_type",
+                        "official_policy_response",
+                        "official_policy_capture")):
+        return "unread", host
+    return None
+
+
 def must(ok, why):
     if not ok:
         raise PolicyHold(why)

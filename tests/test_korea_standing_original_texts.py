@@ -405,6 +405,96 @@ class KoreaStandingAutoTextsTests(unittest.TestCase):
         self.assertEqual(self.run_with_archive()[0]["status"],
                          "NO_NEW_FUTURE_KOREA_ORIGINALS")
 
+    def move_to_unverified(self, identity):
+        """What the archive packet looks like when one original fails."""
+        self.packet["records"] = [r for r in self.packet["records"]
+                                  if r["source_identity"] != identity]
+        self.packet["source_original_count"] = len(self.packet["records"])
+        self.packet["held_originals"] = [{
+            "source_identity": identity,
+            "reason": "korea_original_pdf_replay_failed"}]
+
+    def test_a_failed_original_is_named_and_the_others_are_published(self):
+        # One of them is in the frozen baseline: still preserved, never released.
+        for bad in (SECOND, "korea-policy:160000003"):
+            with self.subTest(bad=bad):
+                self.setUp()
+                self.add(NEW)
+                if bad == SECOND:
+                    self.add(SECOND)
+                self.add(HELD)
+                self.move_to_unverified(bad)
+                result = self.run_admit()
+                self.assertEqual(result["source_identities"], [NEW])
+                self.assertEqual(result["held"], {
+                    bad: "korea_original_pdf_replay_failed",
+                    HELD: "source_item_excluded_by_rights_or_scope"})
+
+    def test_a_published_original_that_fails_still_holds_the_run(self):
+        self.add(NEW)
+        self.packet["records"].append(dict(self.packet["records"][0],
+                                           source_identity=SECOND))
+        self.move_to_unverified(SECOND)
+        rows = [entry(OLD_ID, date="2026-10-06"), entry(SECOND)]
+        (self.texts / "156990002.txt").write_bytes(RAW)
+        self.index.write_bytes(registry.index_payload(rows))
+        before = self.snapshot()
+        with self.assertRaisesRegex(sut.AutoTextHold,
+                                    "previously_published_korea_original_changed"):
+            self.run_admit()
+        self.assertEqual(self.snapshot(), before)
+
+    def cli(self, **admit):
+        output, errors = io.StringIO(), io.StringIO()
+        with patch.object(sut, "validate_standing_context", return_value=self.context), \
+                patch.object(sut, "admit_eligible", **admit), \
+                redirect_stdout(output), redirect_stderr(errors):
+            code = sut.main(["--source-checkout", str(self.root),
+                             "--standing-owner-approval-original-text-only"])
+        lines = errors.getvalue().splitlines()
+        self.assertEqual(len(lines), 1, lines)
+        return code, lines[0]
+
+    def test_a_held_run_says_why_in_one_annotation(self):
+        unread = "could not be read"
+        changed = "changed: it answered without"
+        for reason, says, never, host in (
+                ("official_policy_unavailable_www_korea_kr_connect_timeout",
+                 unread, changed, "www.korea.kr"),
+                ("official_policy_http_identity_failed_www_kogl_or_kr_status_503",
+                 unread, changed, "www.kogl.or.kr"),
+                ("official_policy_terms_changed_or_incomplete_www_kogl_or_kr",
+                 changed, unread, "www.kogl.or.kr"),
+                ("official_policy_contains_conflicting_restriction",
+                 changed, unread, "an official licence page")):
+            with self.subTest(reason=reason):
+                code, line = self.cli(side_effect=sut.PolicyHold(reason))
+                self.assertEqual(code, 2)
+                self.assertTrue(line.startswith("::error::"))
+                for expected in (reason, says, host, "stay live", "publish"):
+                    self.assertIn(expected, line)
+                self.assertNotIn(never, line)
+        code, line = self.cli(side_effect=OSError("PRIVATE SOURCE CONTENT"))
+        self.assertIn("korea_original_publication_check_failed", line)
+        self.assertNotIn("licence", line)
+        self.assertNotIn("PRIVATE SOURCE CONTENT", line)
+
+        def held_then_refused(*args, **kwargs):
+            sut.stage._report_held([{"source_identity": NEW,
+                                     "reason": "korea_original_hwpx_replay_failed"}])
+            raise sut.PolicyHold("official_policy_unavailable_www_korea_kr_dns")
+        code, line = self.cli(side_effect=held_then_refused)
+        self.assertIn(NEW + " (korea_original_hwpx_replay_failed)", line)
+
+    def test_a_partial_run_warns_once_and_stays_green(self):
+        code, line = self.cli(return_value={
+            "status": "STANDING_LICENSE_TEXT_READY_FOR_KOREA_PUBLIC_RELEASE",
+            "held": {SECOND: "korea_original_pdf_replay_failed"}})
+        self.assertEqual(code, 0)
+        self.assertTrue(line.startswith("::warning::"))
+        self.assertIn(SECOND + " (korea_original_pdf_replay_failed)", line)
+        self.assertIn("proceeds", line)
+
     def test_untrusted_context_not_authorized(self):
         env = {"GITHUB_REPOSITORY": "VSSpowerlifting/IndoPacificRecord",
                "GITHUB_REF": "refs/heads/main",

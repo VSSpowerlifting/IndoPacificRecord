@@ -8,12 +8,15 @@ import sqlite3
 import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from datetime import date
 from pathlib import Path
+from unittest.mock import patch
 
 from bs4 import BeautifulSoup
 
 from core import korea_official_metadata_admission as admission
+from core.korea_archived_kogl_replay import AuthenticatedKoreaArchive, MarkHold
 from core.korea_official_live_links import load_live_korea_official_links
 from core.manifests import load_manifest
 from scraper.sources.kr_policy_briefing import KoreaPolicyAdapter
@@ -207,7 +210,7 @@ class KoreaProductionCandidateBridgeTests(BridgeFixture):
                 con.close()
                 with self.assertRaisesRegex(stage.IntakeHold,
                                             "wrong_korea_publisher_or_content_scope"):
-                    stage._normalized(stage._rows(self.source)[0])
+                    stage._normalized(stage._all_rows(self.source)[0])
                 con = sqlite3.connect(db)
                 con.execute("UPDATE shadow_records SET metadata_json=? "
                             "WHERE source_identity=?", (old, ident))
@@ -239,8 +242,59 @@ class KoreaProductionCandidateBridgeTests(BridgeFixture):
             "WHERE source_identity=?",
             (text, hashlib.sha256(text.encode()).hexdigest(),
              sorted(self.hwpx_by_id)[0]))
+        packet = stage.build(str(self.source), frozen=self.frozen)
+        self.assertNotIn(sorted(self.hwpx_by_id)[0],
+                         [r["source_identity"] for r in packet["records"]])
+        self.assertEqual(packet["held_originals"], [{
+            "source_identity": sorted(self.hwpx_by_id)[0],
+            "reason": "korea_original_hwpx_replay_failed"}])
+
+    def test_one_releases_failed_check_holds_only_that_release(self):
+        bad = sorted(self.hwpx_by_id)[3]
+        metadata = json.loads(next(
+            r["metadata_json"] for r in stage._all_rows(self.source)
+            if r["source_identity"] == bad))
+        metadata["issuer"] = "wrong issuer"
+        self.update("UPDATE shadow_records SET metadata_json=? "
+                    "WHERE source_identity=?",
+                    (json.dumps(metadata, ensure_ascii=False), bad))
+        errors = io.StringIO()
+        with patch.object(stage, "_announced", set()), redirect_stderr(errors):
+            packet = stage.build(str(self.source), frozen=self.frozen)
+            stage.build(str(self.source), frozen=self.frozen)
+        others = sorted(set(self.hwpx_by_id) - {bad})
+        self.assertEqual([r["source_identity"] for r in packet["records"]], others)
+        self.assertEqual(packet["source_original_count"], 4)
+        self.assertEqual(packet["candidate_count"], 4)
+        # The archive adapter's loader agrees, so no caller can read the text.
+        self.assertEqual([r["source_identity"] for r in stage._rows(self.source)],
+                         others)
+        self.assertEqual(packet["page_only_links"], [])
+        self.assertEqual(errors.getvalue().count("::warning::"), 1)
+        self.assertIn(bad + " (korea_original_hwpx_replay_failed)", errors.getvalue())
+        self.assertNotIn("Synthetic original", errors.getvalue())
+        with patch.object(stage, "build", lambda checkout, real=stage.build:
+                          real(checkout, frozen=self.frozen)), \
+                stage.collect_held() as held:
+            archive = AuthenticatedKoreaArchive(self.source)
+            archive.reverify()
+            with self.assertRaisesRegex(MarkHold, "verified_korea_source_not_found"):
+                archive.adapter(self.source, bad)
+        self.assertEqual(held, {bad: "korea_original_hwpx_replay_failed"})
+
+    def test_an_archive_custody_fault_still_holds_every_release(self):
+        # The stored text no longer matches its recorded custody hash.
+        self.update("UPDATE shadow_records SET text_original=text_original||'.' "
+                    "WHERE source_identity=?", (sorted(self.hwpx_by_id)[2],))
         with self.assertRaisesRegex(stage.IntakeHold,
-                                    "korea_original_hwpx_replay_failed"):
+                                    "korea_source_archive_not_verified"):
+            stage.build(str(self.source), frozen=self.frozen)
+
+    def test_a_fault_in_every_release_holds_the_archive(self):
+        with patch.object(stage, "source_compare",
+                          return_value={"machine_fidelity": "FAIL"}), \
+                self.assertRaisesRegex(stage.IntakeHold,
+                                       "^korea_original_hwpx_replay_failed$"):
             stage.build(str(self.source), frozen=self.frozen)
 
     def test_corrupted_historical_capture_or_forged_clock_refused(self):
