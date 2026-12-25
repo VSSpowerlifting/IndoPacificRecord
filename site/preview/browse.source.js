@@ -10,7 +10,7 @@
    KEYS = "scope q desk source status sort institution language from to trail keywords record_type issuer".split(" "),
    FK = KEYS.filter(k => k !== "scope" && k !== "sort"), F = form.elements, PER = 50,
    DEFAULTS = {sort:"new", scope:"focus"}, storage = "ipr/1";
- let research, display, prepared, pending, view = [], page = 1, selected = new Set();
+ let research, display, prepared, pending, own, view = [], page = 1, selected = new Set();
  const saved = () => JSON.parse(sessionStorage.getItem(storage) || "[]");
  function get(k) { return F[k].type === "checkbox" ? (F[k].checked ? "1" : "") : F[k].value.trim(); }
  function put(k, value) {
@@ -24,15 +24,22 @@
    }
   }
  }
+ // A scope the reader or the address named is kept (`own`). Otherwise a search
+ // or a filter covers all published material, and neither leaves the opening list.
+ function scoped() { if (!own) F.scope.value = filtered() ? "published" : "focus"; }
  function readUrl() {
   const p = new URLSearchParams(location.search);
   KEYS.forEach(k => put(k, p.get(k))); page = Math.max(1, parseInt(p.get("page"), 10) || 1);
+  own = p.has("scope"); scoped();
  }
  function writeUrl(push) {
   const p = new URLSearchParams();
-  KEYS.forEach(k => { const v = get(k); if (v && v !== DEFAULTS[k]) p.set(k, v); });
+  KEYS.forEach(k => { const v = get(k); if (k === "scope" ? own : v && v !== DEFAULTS[k]) p.set(k, v); });
   if (page > 1) p.set("page", page);
   history[push ? "pushState" : "replaceState"](null, "", location.pathname + (p.size ? "?" + p : ""));
+  // The wider-search links under the list carry the search and filters.
+  p.delete("page");
+  document.querySelectorAll("[data-scope]").forEach(a => { p.set("scope", a.dataset.scope); a.search = p; });
  }
  function el(tag, cls, txt) {
   const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e;
@@ -40,8 +47,11 @@
  const fmt = n => n.toLocaleString("en-US"), clone = id => $(id).content.firstElementChild.cloneNode(true);
  function card(r) {
   const li = clone("archive-row"), find = q => li.querySelector(q), meta = display[r.id],
-    fields = {...r, hold:research.holds[r.id], ...(meta || {who:r.issuer || r.source, via:r.source, state:r.processing}),
+    fields = {...r, hold:research.holds[r.id], ...(meta || {who:r.issuer || r.source, via:r.source, state:r.processing,
+      title_note:/^Week/.test(r.date_kind) && r.date_kind}),
       title:r.title || r.original_title || r.id,
+      // "m" is machine_explanation: its words are labelled, not read as the source's.
+      summary:r.record_type[0] === "m" ? "Machine explanation: " + r.summary : r.summary,
       original:r.title && r.original_title && r.title.trim() !== r.original_title.trim() && r.original_title,
       date_info:[r.date_kind,r.date].filter(Boolean).join(" · ")};
   li.querySelectorAll("[data-text]").forEach(e => { const text = fields[e.dataset.text]; if (text) e.textContent = text; else e.remove(); });
@@ -69,12 +79,13 @@
   else { time.dateTime = date; sec.querySelectorAll("span").forEach((e,i) => { e.textContent = research.days[date][i]; }); }
   return sec;
  }
- // A query with a dot or a slash can also be part of the official web address.
+ // The box reads titles, source and issuer names and the summaries the rows
+ // show, not desk names. A query with a dot or a slash can also be part of the official web address.
  // Publishers answer on http and https, so the scheme is left out of the match.
  // `s` is a scope: the empty state also asks whether the widest one has matches.
  function matches(r, s) {
   const m = display[r.id], q = get("q").toLowerCase().split("://").pop();
-  return [m && !m.english ? "" : r.title, r.original_title, /[./]/.test(q) ? r.source_url || m?.url : ""].join(" ").toLowerCase().includes(q) &&
+  return [m && !m.english ? "" : r.title, r.original_title, r.summary, r.source, r.issuer, /[./]/.test(q) ? r.source_url || m?.url : ""].join(" ").toLowerCase().includes(q) &&
    (s === "published" || m && (s === "all" || m.focus)) &&
    ["source","status","institution","language"].every(k => !get(k) || get(k) === (m || r)[k]) && (!get("trail") || m && m.trail);
  }
@@ -137,6 +148,7 @@
  }
  function go(push, first) {
   if (first) page = 1;
+  scoped();
   load().then(() => {
    try {
     error.hidden = true;
@@ -168,13 +180,14 @@
  $("selection-clear").onclick = () => { selected.clear(); updateList(); out.querySelectorAll("input").forEach(e => { e.checked = false; }); };
  let timer;
  F.q.onfocus = load; F.q.oninput = F.keywords.oninput = () => { clearTimeout(timer); timer = setTimeout(() => go(false, true), 200); };
- KEYS.filter(k => F[k].type !== "search").forEach(k => { F[k].onchange = () => go(true, true); });
+ KEYS.filter(k => F[k].type !== "search").forEach(k => { F[k].onchange = () => { own ||= k === "scope"; go(true, true); }; });
  form.onsubmit = e => { e.preventDefault(); go(true, true); };
- reset.onclick = () => { KEYS.forEach(k => put(k, "")); again(); };
+ reset.onclick = () => { own = false; KEYS.forEach(k => put(k, "")); again(); };
  // The empty state offers one recovery that fits the search: all published
  // material when it has matches (see go), or clearing the search and filters.
  // Like the other filter controls, it returns focus to the search box.
- none.onclick = e => { const v = e.target.value; if (v) { v === "clear" ? FK.forEach(k => put(k, "")) : put("scope", v); again(); } };
+ // Clearing goes back to the opening list.
+ none.onclick = e => { const v = e.target.value; if (v === "clear") reset.onclick(); else if (v) { own = true; put("scope", v); again(); } };
  function turn(d) { page += d; go(true); range.focus(); }
  prev.onclick = () => turn(-1); next.onclick = () => turn(1);
  onpopstate = () => { readUrl(); go(false); };

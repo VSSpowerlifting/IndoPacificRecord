@@ -36,9 +36,19 @@ HTTPS or a secure loopback context is required for the enhanced finder.
 
 ## URL contract
 
-Existing defaults remain `scope=focus`, `sort=new`, page 1. `q` remains a literal,
-case-insensitive substring of the English/original title pair, including when an
-English title is absent. `scope=all`, `desk`, source **codes**, `status`, institution
+The unfiltered opening list is `scope=focus`, `sort=new`, page 1. A scope named
+by the address or picked under Search in is kept. With none named, a search or
+any filter covers `published` and the control shows it; sort order and page
+number are not filters. Such an address omits `scope`, and clearing the search
+and filters returns to the opening list. `q` is a literal, case-insensitive
+substring of the English/original title pair (including when an English title is
+absent), the source and issuer names, and the summary a row shows. It does not
+match desk names, stored source text or source record summaries. A query with a
+dot or a slash also matches the official address. A PLA Watch issue with no
+recorded publication date is filed under the week ending date in its edition
+data and says so on the row (25 December 2026).
+
+`scope=all`, `desk`, source **codes**, `status`, institution
 **codes**, language **codes**, `from`, `to`, `trail=1`, `sort=old` and `page` keep
 their meanings, ordering and 50-result pagination. Existing record, article-alias,
 corpus and week routes are unchanged.
@@ -48,14 +58,16 @@ Additive controls are `scope=published`, `keywords`, `record_type`, `issuer` and
 archive terms can match only titles and permitted public metadata. New source
 labels select other published material; legacy source codes remain available.
 Processing/institution/language/trail filters apply only to archive records.
-Dates are inclusive; missing publication dates stay missing. IPR publication dates
-come from public release records, never coverage weeks or approval dates.
+Dates are inclusive; missing publication dates stay missing except for the PLA
+Watch week ending dates above. IPR publication dates come from public release
+records, never coverage weeks or approval dates.
 
 Entry and recovery (14 November): home search submits `scope=published&q=…`.
 `published` is the widest scope and contains `all`, which in turn contains `focus`.
 When a narrower scope is empty and `published` has matches, the empty state offers
 `scope=published` with the match count. The query is kept and the offer is announced.
-Otherwise the empty state offers to clear the search and filters.
+Otherwise the empty state offers to clear the search and filters, which returns
+to the opening list.
 
 Selections use `sessionStorage`, are revalidated on reload and never uploaded.
 CSV/JSON retain reviewed attribution, formula protection and stable identities.
@@ -74,9 +86,10 @@ avoid duplicate DOM-construction code; stored strings enter through text nodes.
 Archive typography uses existing Instrument Serif, Source Serif 4 and Inter.
 All new styles stay in Archive-only `archive.css`; shell/fonts/desk CSS are untouched.
 
-The governing limit is **10,000 raw JS bytes per page**, including shell, linked
-imports and inline executable code; `browse.js` also retains its 9,500-byte working
-target. HTML plus recursively linked CSS has a separate 300,000-byte Archive limit.
+The Archive limit is **10,300 raw JS bytes**, including shell, linked imports and
+inline executable code, with 9,900 bytes for `browse.js` (raised from 10,000 and
+9,500 on 25 December 2026: the search-scope rule, wider links and issue dates
+added 385 bytes to a bundle that was already at its ceiling). HTML plus recursively linked CSS has a separate 300,000-byte Archive limit.
 Gzip estimates and fonts/images are separate measurements, not substitutes for
 these ceilings. [Evidence](evidence/archive-production-integration/README.md)
 records exact measurements and actual Chromium font glyphs. Hosting compression

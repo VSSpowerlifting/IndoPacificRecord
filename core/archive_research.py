@@ -287,9 +287,13 @@ def analysis_records(collection, catalog, historical, *, brief_publication_dates
         issued = publication['published_on'] if publication else stored.get('published_date')
         if row['kind'] == 'brief':
             issued = brief_publication_dates.get(e['slug'], issued)
+        # An issue with no recorded publication date keeps the week ending
+        # date its own edition data states, and says that is what it is.
+        week = None if issued else stored.get('week_ending')
         yield projection(id='analysis:' + e['slug'], title=e['title'] or None,
-            summary=e['dek'] or None, date=issued,
-            date_kind='IPR publication' if issued else 'Publication date unrecorded; week ending ' + e['date'],
+            summary=e['dek'] or None, date=issued or week,
+            date_kind='IPR publication' if issued else 'Week ending date; publication date unrecorded' if week
+            else 'Publication date unrecorded; week ending ' + e['date'],
             desks=desks, source=e.get('series_name'), issuer=author,
             record_type='human_analysis', processing='Human-controlled analytical collection',
             ipr_url=ipr, citation=citation)
