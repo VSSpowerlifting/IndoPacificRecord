@@ -3423,7 +3423,7 @@ class TestTransitionalArchiveIsTruthful(PreviewCase):
     def test_completeness_is_backed_by_a_reachable_complete_path(self):
         html = re.sub(r"\s+", " ", self.page("archive.html"))
         self.assertIn("Every record ({:,})".format(self.corpus_size), html)
-        self.assertIn("all {:,} stored records".format(self.corpus_size), html)
+        self.assertIn("all stored records ({:,})".format(self.corpus_size), html)
         self.assertIn("Every record is also reachable by publication week",
                       html)
 

@@ -159,6 +159,27 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
         self.open(page, dict(q='US Desk'))
         self.assertEqual(self.total(page), len(self.title_matches('US Desk')))
 
+    def test_stored_source_text_is_not_searched_by_the_box(self):
+        """The page says the box does not search stored source text."""
+        def only_in_text():
+            for row in self.index['records']:
+                text = ' '.join((row.get('text') or '').split(' '))
+                for start in range(0, len(text) - 24, 24):
+                    words = text[start:start + 24].strip()
+                    # No dot or slash, so the web address is not read either.
+                    if (words and not set(words) & set('./\n\r\t')
+                            and words.lower() in row['text'].lower()
+                            and not self.title_matches(words)):
+                        return words
+        words = only_in_text()
+        self.assertTrue(words, 'no record has words found only in its stored text')
+        page = self.context().new_page()
+        for query in (dict(q=words), dict(q=words, scope='published'),
+                      dict(q=words, scope='all')):
+            with self.subTest(scope=query.get('scope')):
+                self.open(page, query)
+                self.assertEqual(self.total(page), 0)
+
     def test_the_note_is_true_and_its_wider_links_keep_the_search(self):
         page = self.context().new_page(); self.open(page, {})
         note = page.locator('.focus-note')
