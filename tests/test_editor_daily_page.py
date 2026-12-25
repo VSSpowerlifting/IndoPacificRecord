@@ -485,6 +485,9 @@ class KoreaOriginals(unittest.TestCase):
                 self.assertIn(ACT + "1. **An official licence page changed", text)
                 self.assertIn("The owner should act: Read the changed page", text)
                 self.assertIn("send each numbered item above", text)
+        late = page.render(facts(originals=(27, "2026-12-11"), licence="changed",
+                                 marker=date(2026, 12, 22)))
+        self.assertIn(ACT + "1. **An official licence page changed", late)
         for change in ({"licence": "could not be read", "originals": (27, "2026-12-11")},
                        {"licence": "changed", "originals": (0, None)}):
             with self.subTest(change):
