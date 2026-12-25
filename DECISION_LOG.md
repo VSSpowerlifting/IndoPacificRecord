@@ -22,8 +22,8 @@ Correction, 25 December 2026: the three replayed passages open with
 listed as a word of the same kind without an observed false hold. Review also
 narrowed the rule (`id-quality-v10`): a period after an abbreviation or a single
 line break does not start a sentence, and the word is set aside only before an
-institution word, a unit word, or an initialism, so a name such as one beginning
-with "Bersama" is not shortened.
+institution word, an office word, a unit word, or an initialism, so a name such
+as one beginning with "Bersama" is not shortened.
 
 ## 2026-12-24 — Engineering: Git stores the database in parts
 

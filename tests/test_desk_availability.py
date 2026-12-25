@@ -157,7 +157,7 @@ class LeadingItem(unittest.TestCase):
         from core.daily_machine_records import SELECTED_POINTS_FAMILIES, archive_rows
         self.assertEqual(SELECTED_POINTS_FAMILIES, {
             "sg_mindef_releases", "jp_jcg_press_en", "us_uscc_press_en", "ph_afp_articles",
-            "ph_nsc_official_statements", "id_kemhan_news"})
+            "ph_nsc_official_statements", "id_kemhan_news", "kr_policy_dapa_releases"})
         templates = jinja2.Environment(autoescape=True, loader=jinja2.FileSystemLoader(
             str(REPO_ROOT / "site/preview/templates")))
         card = templates.from_string(
@@ -169,7 +169,9 @@ class LeadingItem(unittest.TestCase):
                     source="S")], [d.slug for d in desks]))
         for family, label, row_says in (
                 ("ph_afp_articles", "Machine explanation of selected points, first sentence", True),
-                ("kr_policy_dapa_releases", "Machine explanation, first sentence", False)):
+                ("kr_policy_dapa_releases",
+                 "Machine explanation of selected points, first sentence", True),
+                ("unlisted_family", "Machine explanation, first sentence", False)):
             with self.subTest(family=family):
                 machine = {"record_path": "record/x.html", "source_family": family,
                            "source_identity": "synthetic", "summary": "One point. Another point.",
@@ -179,6 +181,25 @@ class LeadingItem(unittest.TestCase):
                 self.assertIn(label, card.render(i=item))
                 row, = archive_rows([machine])
                 self.assertEqual("Covers selected points only." in row["processing"], row_says)
+
+
+class KoreaCountsNote(unittest.TestCase):
+    def test_the_note_agrees_in_number(self):
+        import jinja2
+        templates = jinja2.Environment(autoescape=True, loader=jinja2.FileSystemLoader(
+            str(REPO_ROOT / "site/preview/templates")))
+        templates.filters["reader_date"] = str  # used by the other notes in the file
+        note = templates.from_string('{% from "_source_notes.html" import korea_counts_note %}'
+                                     '{{ korea_counts_note(shown, on_records) }}')
+        one = note.render(shown=2, on_records=1)
+        self.assertIn("1 of them is an archive record, counted only as that.", one)
+        self.assertIn("The other 1 is counted as a licensed original text and is also "
+                      "among the official links.", one)
+        many = note.render(shown=5, on_records=2)
+        self.assertIn("2 of them are archive records, counted only as that.", many)
+        self.assertIn("The other 3 are counted as licensed original texts and are also "
+                      "among the official links.", many)
+        self.assertNotIn("The other", note.render(shown=2, on_records=2))
 
 
 class LastCollected(unittest.TestCase):
@@ -326,11 +347,14 @@ class RenderedSurfaces(DeskCase):
                 notes = self.soup(name).select("[data-korea-counts]")
                 self.assertEqual(len(notes), 1)
                 text = notes[0].get_text()
-                self.assertIn("original text for %d releases; %d of them are archive records"
-                              % (originals, on_records), text)
+                self.assertIn("original text for %d releases; %d of them %s"
+                              % (originals, on_records, "is an archive record"
+                                 if on_records == 1 else "are archive records"), text)
                 # The rest are listed twice: as a text and as an official link.
-                self.assertIn("The other %d are counted as licensed original texts and are "
-                              "also among the official links." % (originals - on_records), text)
+                rest = originals - on_records
+                self.assertIn("The other %d %s also among the official links." % (
+                    rest, "is counted as a licensed original text and is" if rest == 1
+                    else "are counted as licensed original texts and are"), text)
         index = json.loads(self.page("archive-research-index.json"))["records"]
         urls = {kind: {r["source_url"] for r in index
                        if "korea" in r["desks"] and r["record_type"] == kind}

@@ -209,12 +209,13 @@ def leading_forms(local_forms):
 # institution's own name (Badan, Pusat, Komando, ...) never belongs here.
 SENTENCE_OPENERS = ("Bersama", "Kehadiran", "Keberadaan")
 # A listed word can also begin a proper name ("Bersama Lima"). It is set aside
-# only when what follows begins a name on its own: an institution or unit word,
-# or an initialism.
+# only when what follows begins a name on its own: an institution, office or unit
+# word, or an initialism.
 OPENS_A_NAME = re.compile(
     r"(?:Kemen\w*|Kemhan|Puskeshan|Kapuskeshan|Pusat|Rumah Sakit|Badan|Lembaga|"
     r"Direktorat|Universitas|Institut|Dewan|Sekretariat|Inspektorat|Komando|"
-    r"Satuan|Satgas|Yonif)\b|(?:[a-z]*[A-Z]){2}")
+    r"Satuan|Satgas|Yonif|Kodam|"
+    r"Panglima|Menhan|Wamenhan|Sekjen|Irjen|Dirjen|Menteri)\b|(?:[a-z]*[A-Z]){2}")
 
 
 def starts_sentence(before):

@@ -210,7 +210,8 @@ SELECTED_POINTS_FAMILIES = frozenset(
     family for family, source in SOURCES.items() if source.quality in (
         "processing.claim_grounding:claims_quality",
         "processing.daily_intake:english_official_quality",
-        "processing.indonesia_quality:quality_check"))
+        "processing.indonesia_quality:quality_check",
+        "processing.korea_dapa_quality:quality_check"))
 #: Said on such a family's Archive rows. scripts/publish_site.py ignores it when
 #: it compares rows.
 SELECTED_POINTS_ROW = " Covers selected points only."

@@ -268,6 +268,28 @@ class NameAfterASentenceOpeningWord(unittest.TestCase):
             with self.subTest(new=new), self.assertRaisesRegex(d.IntakeHold, code):
                 self.check(passage, sentence.replace(old, new), translation)
 
+    OFFICES = ('Panglima TNI', 'Menhan RI', 'Wamenhan', 'Sekjen Kemhan', 'Irjen Kemhan',
+               'Dirjen Contoh', 'Menteri Contoh', 'Kodam XVII')
+
+    def test_an_office_or_command_after_the_opening_word_is_local(self):
+        for opener in iq.SENTENCE_OPENERS:
+            for name in self.OFFICES:
+                with self.subTest(opener=opener, name=name):
+                    self.assertEqual(len(self.check(
+                        opener + ' ' + name + ' di desa itu membantu warga setempat.',
+                        name + ' helps village residents.',
+                        name + ' helps local residents in the village.')), 64)
+
+    def test_a_replaced_office_or_name_after_the_opening_word_still_holds(self):
+        for name, replaced in (('Panglima TNI', 'Panglima TTT'), ('Menhan RI', 'Wamenhan RI'),
+                               ('Sekjen Kemhan', 'Irjen Kemhan'), ('Kodam XVII', 'Kodam XVI'),
+                               ('Menteri Contoh', 'Menteri Lain')):
+            with self.subTest(replaced=replaced), \
+                    self.assertRaisesRegex(d.IntakeHold, FORM + '|' + NAME):
+                self.check('Bersama ' + name + ' di desa itu membantu warga setempat.',
+                           replaced + ' helps village residents.',
+                           name + ' helps local residents in the village.')
+
     def test_only_listed_openers_at_a_sentence_start_are_set_aside(self):
         # A first word that belongs to the institution's name is never dropped.
         for name, shorter in (('Badan Pusat Contoh', 'Pusat Contoh'),
