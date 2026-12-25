@@ -27,7 +27,7 @@ Open the [daily page](https://github.com/VSSpowerlifting/ipr-source-evidence-pri
 - **Leave alone:** items that the site's publication checks have stopped. The page calls them stopped items.
 - **Who acts:** you read and report; the engineer repairs.
 - **When to look again:** the next page. If a repair item is still listed after a week, ask the engineer for a date.
-- **Korea original texts:** the page counts those waiting to be published and sometimes says why. Leave the hold in place; the ministry's official links remain available. If it says an official licence page changed, tell the owner.
+- **Korea original texts:** the page counts those waiting to be published and sometimes says why. Leave the hold in place; the ministry's official links remain available. If it says an official licence page changed, the page also lists this as a numbered item. Send it to the owner. If it says a licence page could not be read, and the next page still says so, tell the owner.
 
 ## Late publication
 - **You see:** "Daily update: Not finished" or "No", or "Public site: Partly", "No", or "Unknown".
@@ -78,7 +78,7 @@ A key is a password that one of the site's automatic jobs uses. A permission is 
 - **Still works:** the site, and the earlier backup copies.
 - **Do:** if you see or are forwarded a failure email, send it to the engineer.
 - **Leave alone:** do not ask for an older copy to be restored. Restoring needs the owner's decision.
-- **Who acts:** the engineer. The backup is current only if the `backup` job, one part of that task, passed within about 30 hours. A passing mark on the whole task does not show that, because some runs skip that job.
+- **Who acts:** the engineer. GitHub runs the backup as a task made of several jobs. The backup is current only if the job named `backup` passed within about 30 hours. A passing mark on the whole task does not show that, because some runs skip that job.
 - **When to look again:** ask the engineer the next day.
 
 ## Missed schedule

@@ -31,8 +31,9 @@ run only when stored runs show none for it. It also counts the Korea MND origina
 waiting for release, by the Daily's own rule, whether or not a warning exists.
 Under "Waiting for repair" it marks an item NEW when the same check, run on the
 corpus as committed when the previous night's page was due, did not report that
-fault for that desk and source; a changed count or date is not new, and if that
-reading fails the page says so.
+fault for that desk and source; a changed count or date is not new. If that
+reading fails, or the code or settings have changed since that commit, the page
+says it cannot tell which items are new.
 
 A green Daily run is not evidence of a collection. Most scheduled runs stop at the
 once-a-day guard and still succeed. The run marker,

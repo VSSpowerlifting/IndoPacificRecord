@@ -3,6 +3,7 @@ import io
 import json
 import re
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -304,8 +305,7 @@ class NewRepairs(unittest.TestCase):
         old, new = self.repair("Old"), self.repair("Fresh")
         text = page.render(facts(gaps=[old, new], faults_before={page.fault(old)}))
         self.assertIn(ACT + '**No repair is urgent.** Send each item marked NEW under "Waiting '
-                      'for repair" to the site\'s engineer today. Nothing else is asked of you.',
-                      text)
+                      'for repair" to the site\'s engineer today.\n', text)
         self.assertIn("1. **NEW: Fresh (South Korea Desk)", text)
         self.assertIn("2. **Old (South Korea Desk)", text)
 
@@ -347,7 +347,7 @@ class NewRepairs(unittest.TestCase):
                     page.previous_page_due(datetime.fromisoformat(now).replace(
                         tzinfo=timezone.utc)))
 
-    def gather(self, revision, gaps=None):
+    def gather(self, revision, gaps=None, changed=b"", problem=None):
         calls = []
 
         def git(*args):
@@ -356,18 +356,24 @@ class NewRepairs(unittest.TestCase):
                 return b"true\n" if "--is-shallow-repository" in args else b"abc\n"
             if args[0] == "rev-list":
                 return revision
+            if args[0] == "diff":
+                return changed
             if args[0] == "fetch":
                 return b""
             raise OSError
 
-        found = {"acceptance_problem": None, "gaps": gaps or []}
+        found = {"acceptance_problem": problem, "gaps": gaps or []}
         with mock.patch("sys.stderr"), mock.patch.object(page, "git", side_effect=git), \
                 mock.patch.object(page.urllib.request, "urlopen", side_effect=OSError), \
                 mock.patch("core.corpus_store.ensure"), \
                 mock.patch("core.corpus_store.tracked", return_value=b"db") as tracked, \
-                mock.patch("weekend_source_liveness.compute", return_value=found), \
+                mock.patch("weekend_source_liveness.compute", return_value=found) as compute, \
                 mock.patch.object(page.sqlite3, "connect", side_effect=page.sqlite3.Error):
-            return page.gather("x.db", NIGHT)["faults_before"], calls, tracked
+            before = page.gather("x.db", NIGHT)["faults_before"]
+        # Every reading of a database other than today's: (file name, date).
+        self.judged = [(call.args[0].name, call.args[1]) for call in compute.call_args_list
+                       if str(call.args[0]) != "x.db"]
+        return before, calls, tracked
 
     def test_a_shallow_checkout_fetches_the_earlier_corpus(self):
         entry = self.repair()
@@ -375,6 +381,49 @@ class NewRepairs(unittest.TestCase):
         self.assertEqual({page.fault(entry)}, before)
         self.assertEqual(("old", page.ROOT), tracked.call_args.args)
         self.assertEqual(1, sum(call[0] == "fetch" for call in calls))
+
+    def test_the_earlier_corpus_is_judged_as_of_the_previous_page(self):
+        _, calls, _ = self.gather(b"old\n")
+        self.assertEqual([("pla_watch.db", date(2026, 12, 23))], self.judged)
+        self.assertIn(("rev-list", "-1", "--first-parent", "--before=2026-12-24T01:17:00+00:00",
+                       "HEAD"), calls)
+
+    def test_an_unreadable_acceptance_list_is_unknown(self):
+        self.assertIsNone(self.gather(b"old\n", problem="acceptances unreadable")[0])
+
+    def test_changed_rules_make_the_comparison_unknown(self):
+        before, calls, _ = self.gather(b"old\n", changed=b"config/x.json\n")
+        self.assertIsNone(before)
+        self.assertEqual([], self.judged)
+        self.assertIn(("diff", "--name-only", "--no-renames", "old", "HEAD", "--", "."),
+                      [call[:7] for call in calls])
+
+    def test_every_tracked_path_but_collected_material_counts_as_a_rule(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            def run(*args):
+                return subprocess.run(
+                    ["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@example.com",
+                     "-c", "commit.gpgsign=false", *args], check=True, capture_output=True).stdout
+
+            def commit(path):
+                Path(tmp, path).parent.mkdir(parents=True, exist_ok=True)
+                Path(tmp, path).write_text(path)
+                run("add", "-f", path)
+                run("commit", "-qm", path)
+
+            run("init", "-q")
+            commit("start")
+            for path, rules in (
+                    ("corpus/a", False), ("output/a", False), ("research/a.json", False),
+                    (".github/state/a", False), ("docs/a", False), ("tests/a.py", False),
+                    ("core/a.md", False), ("core/a.py", True), ("config/a.json", True),
+                    ("config.py", True), ("desks/a.json", True), ("something_new/a.py", True)):
+                with self.subTest(path):
+                    commit(path)
+                    out = run("diff", "--name-only", "HEAD~1", "HEAD", "--", ".",
+                              *(":(exclude)" + p for p in page.NOT_RULES),
+                              ":(exclude,glob)**/*.md")
+                    self.assertEqual(rules, bool(out))
 
     def test_no_earlier_commit_is_unknown(self):
         self.assertIsNone(self.gather(b"")[0])
@@ -417,13 +466,29 @@ class KoreaOriginals(unittest.TestCase):
         waiting = (27, "2026-12-11")
         text = page.render(facts(originals=waiting, licence="could not be read"))
         for phrase in ("licence page could not be read", "Leave the hold in place.",
-                       "official links remain available", "engineer acts"):
+                       "official links remain available", "tell the owner"):
             self.assertIn(phrase, text)
         self.assertIn("owner must read",
                       page.render(facts(originals=waiting, licence="changed")))
         for change in ({"originals": waiting}, {"originals": (0, None), "licence": "changed"}):
             with self.subTest(change):
                 self.assertNotIn("licence", page.render(facts(**change)))
+
+
+    def test_a_changed_licence_page_is_the_owner_s_to_decide_in_the_first_answer(self):
+        old = gap(failure_class="processing")
+        for waiting in ((27, "2026-12-11"), None):
+            with self.subTest(waiting):
+                text = page.render(facts(originals=waiting, licence="changed", gaps=[old],
+                                         faults_before={page.fault(old)}))
+                self.assertNotIn("nothing to send", text)
+                self.assertIn(ACT + "1. **An official licence page changed", text)
+                self.assertIn("The owner should act: Read the changed page", text)
+                self.assertIn("send each numbered item above", text)
+        for change in ({"licence": "could not be read", "originals": (27, "2026-12-11")},
+                       {"licence": "changed", "originals": (0, None)}):
+            with self.subTest(change):
+                self.assertIn(ACT + "**No.**", page.render(facts(**change)))
 
 
 class Readers(unittest.TestCase):

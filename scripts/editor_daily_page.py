@@ -6,7 +6,9 @@ or ``output/``: the private daily copy job posts it where the owner can read it.
 
 A repair is marked NEW when the same check, run on the corpus as committed when
 the previous night's page was due, did not report it. That corpus comes from the
-public Git history, which the script fetches when its checkout is shallow.
+public Git history, which the script fetches when its checkout is shallow. If
+the code or settings differ between that commit and this one, the two readings
+are not comparable, and the page says it cannot tell which repairs are new.
 
 It decides nothing itself. Source health comes from
 ``scripts.check_source_liveness`` through ``weekend_source_liveness.compute``,
@@ -49,13 +51,16 @@ LICENCE_HOLD = re.compile(r"Korea original text: (?:the licence page on [a-z0-9.
 LICENCE_TEXT = {
     "could not be read": (
         "The latest attempt to publish them stopped because an official licence page could "
-        "not be read. The site tries again every day, and the site's engineer acts if it "
-        "keeps failing."),
+        "not be read. The site tries again every day. If the next page still says this, "
+        "tell the owner."),
     "changed": (
         "The latest attempt to publish them stopped because an official licence page changed. "
         "The owner must read the page and decide."),
 }
 MARKER = ".github/state/last_daily_run_date.txt"
+# Tracked paths that hold what was collected or written about it. Every other
+# path may decide a verdict, so a new directory counts without being listed.
+NOT_RULES = (".github", "corpus", "docs", "output", "pla_watch.db", "research", "tests")
 NEW_YORK = ZoneInfo("America/New_York")
 # The latest of the last 14 updates finished at 4:48 p.m. New York time.
 OVERDUE_HOUR = 20
@@ -258,6 +263,14 @@ def actions(facts):
     A repair that was not on the previous page starts with "NEW: ". With no
     reading of that page's faults, none is marked, and the page says so."""
     found, queued = [], []
+    waiting = facts["originals"] is None or facts["originals"][0]
+    if facts["licence"] == "changed" and waiting:
+        found.append(("An official licence page changed, so Korea Ministry of National Defense "
+                      "original texts are not being published.",
+                      "The ministry's official links remain available.",
+                      "Read the changed page and decide. The site's engineer can say which "
+                      "page it is.",
+                      "Do not publish by hand or use a substitute page.", OWNER))
     if update_missed(facts):
         due = day(judged_day(facts["marker"], facts["now"]))
         found.append(("The update for %s did not finish, or its record cannot be read." % due,
@@ -425,11 +438,11 @@ def render(facts):
     fresh = any(entry[0].startswith("NEW: ") for entry in queued)
     if not found and fresh:
         out += ["**No repair is urgent.** Send each item marked NEW under \"Waiting for repair\" "
-                "to the site's engineer today. Nothing else is asked of you."]
+                "to the site's engineer today."]
     elif not found and unread:
         out += ["**No repair is urgent.** This page could not tell which items under \"Waiting "
                 "for repair\" are new. Send the site's engineer any item there that you have not "
-                "sent before. Nothing else is asked of you."]
+                "sent before."]
     elif not found:
         out += ["**No.** You have nothing to send today."]
     out += listed(found, "on the next page, after the next daily update.")
@@ -460,7 +473,8 @@ def render(facts):
             "- Public site: %s" % site_status(facts)[0],
             originals_line(facts["originals"], facts["licence"])]
     if facts["last_run"]:
-        out += ["- Latest check of the sources for new material: finished %s." %
+        out += ["- Latest daily update: it finished checking the sources on %s. Other jobs can "
+                "add links after that." %
                 facts["last_run"].astimezone(NEW_YORK).strftime("%-d %B at %-I:%M %p New York time")]
     out += ["- Next check of the sources: due every day from 7:23 a.m. New York time in winter and "
             "8:23 a.m. in summer. It often starts hours late and still finishes the same day.",
@@ -545,7 +559,10 @@ def gather(db_path, now, pages="origin/gh-pages"):
                 "origin", git("rev-parse", "HEAD").decode().strip()))
         revision = git("rev-list", "-1", "--first-parent", "--before=%s" % due.isoformat(),
                        "HEAD").decode().strip()
-        if not revision:
+        if not revision or git(
+                "diff", "--name-only", "--no-renames", revision, "HEAD", "--", ".",
+                *(":(exclude)" + path for path in NOT_RULES), ":(exclude,glob)**/*.md"):
+            # Today's rules on an older corpus are not what the previous page showed.
             return None
         with tempfile.TemporaryDirectory() as tmp:
             old = Path(tmp, "pla_watch.db")
