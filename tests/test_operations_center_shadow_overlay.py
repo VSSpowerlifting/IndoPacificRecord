@@ -339,7 +339,7 @@ class OverlayContracts(unittest.TestCase):
             with self.assertRaisesRegex(overlay.OverlayError, "retired collector"):
                 overlay.attach(snapshot, forged, [], root=ops.ROOT)
         other = copy.deepcopy(native)
-        target = next(r for r in other["sources"] if r["source_slug"] == "sg_mindef_releases")
+        target = next(r for r in other["sources"] if r["source_slug"] == "jp_joint_staff_en")
         target.update(trigger="retired_public_collector", workflow=None, cron=None,
                       evidence="public_collector_retired_state_branch_kept")
         with self.assertRaisesRegex(overlay.OverlayError, "retired collector"):

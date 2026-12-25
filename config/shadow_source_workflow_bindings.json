@@ -86,9 +86,9 @@
       "manifest": "shadow/singapore_mindef/manifest.json",
       "source_slug": "sg_mindef_releases",
       "state_branch": "shadow/singapore-mindef",
-      "workflow": ".github/workflows/singapore_shadow.yml",
-      "cron": "10 21 * * *",
-      "trigger": "scheduled"
+      "workflow": null,
+      "cron": null,
+      "trigger": "retired_public_collector"
     },
     {
       "manifest": "shadow/us_indopacom/manifest.json",

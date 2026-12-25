@@ -193,9 +193,9 @@ screenshots at 1280 and 375 widths.
   starts no scheduled workflow at all, this check does not run either, and
   nothing on the Actions page says so.
 - `pr_offline_checks.yml` — offline checks on pull requests.
-- `singapore_shadow.yml`, `japan_shadow.yml` — daily shadow collection into
-  isolated orphan state branches. They publish nothing, deploy nothing, and
-  never open `pla_watch.db` or `output/`. See `docs/SHADOW_COLLECTION.md`.
+- `japan_shadow.yml` — daily shadow collection into an
+  isolated orphan state branch. It publishes nothing, deploys nothing, and
+  never opens `pla_watch.db` or `output/`. See `docs/SHADOW_COLLECTION.md`.
 
 **One program writes `gh-pages`: `scripts/publish_site.py`.** Collectors and
 reviewed releases commit to main and stop. The publisher renders the whole of

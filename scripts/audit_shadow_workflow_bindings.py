@@ -27,6 +27,9 @@ RETIRED_PUBLIC_COLLECTORS = {
         "shadow/jp_jcg/manifest.json", "shadow/japan-jcg",
         (".github/workflows/jcg_guarded_daily_shadow.yml",
          ".github/workflows/japan_jcg_shadow_manual.yml")),
+    "sg_mindef_releases": (
+        "shadow/singapore_mindef/manifest.json", "shadow/singapore-mindef",
+        (".github/workflows/singapore_shadow.yml",)),
 }
 FIELDS = frozenset(("manifest", "source_slug", "state_branch", "workflow", "cron", "trigger"))
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]*\Z")
@@ -174,6 +177,9 @@ def validate(root=ROOT, contract_path=None):
             # workflows retired on 6 Dec 2026: JCG has been collected through
             # the shared private-custody Daily lane since 13 Nov 2026, and the
             # guarded schedule never ran (its enabling variable was never set).
+            # The Singapore shadow workflow retired in December 2026: its job
+            # had been disabled since the October private cutover, and
+            # scripts/shadow_collect.py remains for private custody.
             # No collector may be declared and the files must not return.
             require(slug in RETIRED_PUBLIC_COLLECTORS
                     and (binding["manifest"], branch) == RETIRED_PUBLIC_COLLECTORS[slug][:2],
