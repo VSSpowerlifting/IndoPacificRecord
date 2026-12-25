@@ -6,7 +6,9 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from scripts import verify_korea_original_deployed_readback as readback
 from scripts.verify_korea_original_deployed_readback import (
     ReadbackHold, main, validate_branch_parity, verify_readback,
 )
@@ -14,6 +16,13 @@ from core.korea_published_originals import read_release_index, render_original_p
 
 ID = "156784297"
 RAW = ("국방부의 가상 시험 공표 문장입니다. " * 16).encode("utf-8")
+
+
+def setUpModule():
+    # These prove branch parity on fictional pages, so no configured withdrawal
+    # applies. tests/test_record_withdrawals.py covers the readback with one.
+    unittest.enterModuleContext(
+        mock.patch.object(readback, "load_withdrawals", return_value={}))
 
 
 class Response:
@@ -111,6 +120,20 @@ class KoreaOriginalReadbackTests(unittest.TestCase):
         (self.pages / "korea.html").write_text("No sources", encoding="utf-8")
         with self.assertRaisesRegex(ReadbackHold, "korea_desk_main_pages_bytes_differ"):
             validate_branch_parity(self.main, self.pages)
+
+    def test_a_withdrawal_elsewhere_lets_only_the_desk_bytes_differ(self):
+        url = "https://example.gov/gone"
+        desk = (self.pages / "korea.html").read_bytes()
+        (self.pages / "korea.html").write_bytes(desk + b"<p>3,679 records</p>")
+        listed = mock.patch.object(readback, "load_withdrawals", return_value={url: {}})
+        with listed:
+            validate_branch_parity(self.main, self.pages)
+            (self.pages / "korea.html").write_bytes(desk + url.encode())
+            with self.assertRaisesRegex(ReadbackHold, "korea_desk_shows_a_withdrawn_record"):
+                validate_branch_parity(self.main, self.pages)
+            (self.pages / "korea.html").write_text("No sources", encoding="utf-8")
+            with self.assertRaisesRegex(ReadbackHold, "original_links_count_drift"):
+                validate_branch_parity(self.main, self.pages)
 
     def test_source_txt_changed_even_with_old_pages_is_held(self):
         (self.main / "research/korea_published_original_texts" /

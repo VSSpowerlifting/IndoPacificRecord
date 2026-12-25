@@ -5,7 +5,8 @@ import json
 from scripts.reconcile_db import read_only
 from core import daily_record_originals
 from core.daily_sources import SOURCES, source_for
-from core.record_corrections import apply as apply_correction, load_corrections
+from core.record_corrections import (apply as apply_correction, load_corrections,
+                                     publishing_withdrawals)
 from core.mindef_permissions import MINDEF_SOURCE_SLUG
 from processing.daily_intake import load_policy, policy_binding, validate_output
 
@@ -35,7 +36,9 @@ def _released_visibility_policy(family, policy):
     return None
 
 
-def load(db_path):
+def load(db_path, withdrawn=None):
+    """Released explanations, less ``withdrawn`` (default: what this run leaves off)."""
+    withdrawn = publishing_withdrawals() if withdrawn is None else withdrawn
     policy = load_policy()
     result = []
     pins = daily_record_originals.load_pins()
@@ -78,7 +81,8 @@ def load(db_path):
                 link = conn.execute("SELECT canonical_official_url,publisher_posted_date,"
                     "metadata_version_sha256,official_publisher FROM regional_official_source_links "
                     "WHERE source_family=? AND source_identity=?", (family, r["source_identity"])).fetchone()
-            if not link or link[2] != r["metadata_version_sha256"]:
+            if (not link or link[2] != r["metadata_version_sha256"]
+                    or link[0] in withdrawn):
                 continue
             if source.release_hold():
                 continue
@@ -151,7 +155,7 @@ def _metadata_parents(conn):
                 yield parent["source_family"], parent["source_identity"], parent
 
 
-def load_metadata(db_path, explained=()):
+def load_metadata(db_path, explained=(), withdrawn=None):
     """One metadata-only Record per admitted link-only parent with no released explanation.
 
     Source-specific readers verify the official-link scope and provenance.
@@ -161,6 +165,7 @@ def load_metadata(db_path, explained=()):
     """
     from core.mindef_public_boundary import HELD_IDENTITIES
     from core.mindef_permissions import source_link_approved
+    withdrawn = publishing_withdrawals() if withdrawn is None else withdrawn
     policy = load_policy()
     explained = set(explained)
     result = []
@@ -173,7 +178,7 @@ def load_metadata(db_path, explained=()):
                     or (family == MINDEF_SOURCE_SLUG and identity in HELD_IDENTITIES)):
                 continue
             url = parent["canonical_official_url"]
-            if not source_link_approved(family, url):
+            if url in withdrawn or not source_link_approved(family, url):
                 continue
             day = parent["publisher_posted_date"]
             result.append({
@@ -188,14 +193,15 @@ def load_metadata(db_path, explained=()):
     return sorted(result, key=lambda r: (r["published_date"], r["source_identity"]), reverse=True)
 
 
-def load_all(db_path):
+def load_all(db_path, withdrawn=None):
     """Every Daily Record page: released explanations, then metadata-only parents.
 
     Exactly one entry per Record path. An identity whose explanation is held,
     withdrawn or stale falls back to its metadata page at the same URL.
     """
-    machine = load(db_path)
-    metadata = load_metadata(db_path, {(r["source_family"], r["source_identity"]) for r in machine})
+    machine = load(db_path) if withdrawn is None else load(db_path, withdrawn)
+    metadata = load_metadata(db_path, {(r["source_family"], r["source_identity"]) for r in machine},
+                             withdrawn)
     records = machine + metadata
     paths = [r["record_path"] for r in records]
     if len(paths) != len(set(paths)):

@@ -112,6 +112,7 @@ EDITORIAL_TEST_PATTERNS = (
     "tests.test_public_chrome_is_truthful",
     "tests.test_public_editorial_render_gate",
     "tests.test_public_editorial_research",
+    "tests.test_record_withdrawals",
     "tests.test_relief_primitives",
     "tests.test_singapore_daily_completion",
     "tests.test_site_mode_contract",
