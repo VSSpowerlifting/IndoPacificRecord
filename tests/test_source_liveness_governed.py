@@ -1272,6 +1272,12 @@ class FailureClassesAndAcceptedGaps(unittest.TestCase):
                 self.assertEqual("UNHEALTHY", v.state)
                 self.assertIn("acceptance not applied: attempt not attested", v.detail)
 
+    def test_a_collector_crash_is_never_covered_by_the_accepted_gap(self):
+        v = self.assess(self.history(HEALTHY_RUN, gap(
+            None, status=st.FETCH_FAILURE,
+            detail="collector exited 1 without a ledger (run 46296575187-1)")))
+        self.assertEqual(("UNHEALTHY", "collection"), (v.state, v.failure_class))
+
     def test_a_gap_that_lasts_for_weeks_stays_accepted_while_it_is_that_gap(self):
         week = [gap("2026-11-%d" % (d - 1), started="2026-11-%d 15:00:00" % d)
                 for d in range(24, 31)]
