@@ -77,6 +77,25 @@ class UnattributedSentences(unittest.TestCase):
         "waters of Huangyan Dao.",
         "The drill, officials said, and cutters held the territorial waters of Huangyan "
         "Dao.",
+        # No listed feature, other formulas, and verbs that report an act.
+        "A US destroyer illegally intruded into China's territorial waters in the "
+        "South China Sea.",
+        "Cutters patrolled the territorial waters of Zhongjian Dao.",
+        "Boats entered the territorial waters of Niu'e Jiao.",
+        "A patrol sailed the territorial sea of Huangwei Yu.",
+        "China has indisputable sovereignty over the Nansha Islands.",
+        "A patrol safeguarded China's territorial sovereignty over Huangyan Dao.",
+        "Cutters patrolled China's waters off Diaoyu Dao.",
+        "The group entered Chinese airspace over the East China Sea.",
+        "An aircraft approached China's territorial sea baseline near the Xisha "
+        "Islands.",
+        "Three cutters asserted control over the territorial waters of Huangyan "
+        "Dao.",
+        "The navy declared a successful patrol of the territorial waters of "
+        "Huangyan Dao.",
+        "The patrol showed that Huangyan Dao is China's inherent territory.",
+        "The mission ensured that China's territorial sovereignty over Diaoyu Dao "
+        "was protected.",
     )
     PASSED = (
         "Both services patrolled what they call the territorial waters of Huangyan Dao.",
@@ -118,6 +137,20 @@ class UnattributedSentences(unittest.TestCase):
         "territorial waters of Huangyan Dao.",
         "In a statement, the command said cutters patrolled the territorial waters of "
         "Huangyan Dao.",
+        "The ministry asserted China's indisputable sovereignty over the Nansha "
+        "Islands.",
+        "The spokesperson declared Huangyan Dao to be China's inherent territory.",
+        "The spokesperson vowed to defend China's territorial sovereignty over "
+        "Huangyan Dao.",
+        "The spokesperson urged Manila to respect China's territorial sovereignty "
+        "over Ren'ai Jiao.",
+        "The tribunal ruled that Mischief Reef has no territorial sea.",
+        "Mischief Reef has no territorial sea.",
+        "China's Mischief Reef runway handled a transport flight.",
+        "China published territorial sea baselines around Huangyan Dao.",
+        "The two sides discussed cooperation in the South China Sea.",
+        "Japan's coast guard said the vessels left Japan's territorial waters near "
+        "the Senkaku Islands.",
     )
 
     def test_unattributed_claims_are_found(self):
@@ -128,6 +161,14 @@ class UnattributedSentences(unittest.TestCase):
     def test_attributed_and_unrelated_sentences_pass(self):
         for text in self.PASSED:
             with self.subTest(text=text):
+                self.assertEqual(unattributed_sentences(text), [])
+
+    def test_reported_speech_verbs_attribute(self):
+        for verb in ("reiterated", "argued", "argues", "maintained", "emphasized",
+                     "emphasised", "reaffirmed", "added", "pointed out", "told reporters",
+                     "contended", "asserted", "declared", "explained", "repeated"):
+            text = f"The spokesperson {verb} that Huangyan Dao is China's inherent territory."
+            with self.subTest(verb=verb):
                 self.assertEqual(unattributed_sentences(text), [])
 
     def test_later_sentences_are_checked_too(self):
@@ -202,6 +243,13 @@ class SummaryRetry(unittest.TestCase):
         with self.assertRaisesRegex(engine.AttributionHold, "retry was unusable"):
             analyzer_for(client).summarize("Title", "Body.")
         self.assertEqual(len(client.create_kwargs), 2)
+
+    def test_a_retry_that_is_not_an_object_holds(self):
+        for value in ("[1, 2]", '"text"', "null"):
+            with self.subTest(value=value):
+                client = FakeClient(creates=[reply(BAD), text_response(value, usage(100, 20))])
+                with self.assertRaisesRegex(engine.AttributionHold, "retry was unusable"):
+                    analyzer_for(client).summarize("Title", "Body.")
 
     def test_an_unusable_retry_does_not_spend_the_fallback_model(self):
         client = FakeClient(creates=[reply(BAD), reply("  "), reply(GOOD)])

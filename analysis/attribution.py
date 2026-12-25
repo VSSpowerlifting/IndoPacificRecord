@@ -2,10 +2,10 @@
 
 One narrow rule, applied sentence by sentence. A sentence fails when it
 
-* names a disputed feature, and
-* calls waters or airspace "territorial", calls the feature "China's", states
-  Chinese sovereignty, jurisdiction or territory, or says a vessel "illegally"
-  entered, and
+* names a disputed feature or the South or East China Sea, and
+* calls waters or airspace "territorial" or China's, calls the feature "China's",
+  states Chinese sovereignty, jurisdiction or territory, or says a vessel
+  "illegally" entered, and
 * does not attribute that wording to anyone.
 
 Attributed means: the wording is inside quotation marks or marked "so-called"
@@ -29,31 +29,53 @@ _FEATURE = (
     r"Ren['’]ai (?:Jiao|Reef)|Second Thomas|Xianbin|Sabina|Tiexian|Sandy Cay|"
     r"Meiji (?:Jiao|Reef)|Mischief Reef|Yongshu|Fiery Cross|Zhubi|Subi Reef|"
     r"Zhongye|Thitu)")
+# Any other reef or island by its Chinese name ("Zhongjian Dao"), other English
+# names, and the two disputed seas. A sentence about one of these is read too.
+_PLACE = (r"(?:" + _FEATURE + r"|(?-i:\b[A-Z][\w'’]+ (?:Dao|Jiao|Yu|Qundao|Ansha)\b)|"
+          r"(?:Triton|Woody|Pag-asa) Island|(?:Whitsun|Johnson South|Cuarteron|Gaven|"
+          r"Hughes) Reef|Itu Aba|Macclesfield|Union Banks|South China Sea|East China Sea)")
 # "China's Senkaku claims" and "China's Scarborough Shoal baselines" say what
 # China asserts or built, not whose the feature is.
 _NOT_A_CLAIM = (r"(?!\w*(?:\s+(?:Shoal|Islands?|Dao|Reef|Qundao|Jiao))?\s+"
-                r"(?:claims?|baselines?|outposts?|bases?|dispute)\b)")
-_FEATURE_RE = re.compile(r"\b" + _FEATURE, re.IGNORECASE)
+                r"(?:claims?|baselines?|outposts?|bases?|dispute|runway|airstrip|"
+                r"airfield|harbou?r|facilities|installations?|garrisons?)\b)")
+_PLACE_RE = re.compile(r"\b" + _PLACE, re.IGNORECASE)
 _TERM_RE = re.compile(
-    r"\bterritorial\s+(?:seas?|waters?|airspace)\b"
+    r"(?<!\bno )\bterritorial\s+(?:seas?|waters?|airspace)\b"
+    r"(?!\s+(?:baselines?|claims?|disputes?)\b)"
+    r"|\bChina['’]s\s+territorial\s+sea\s+baselines?\b"
     r"|\bChina['’]s\s+(?:own\s+)?" + _FEATURE + _NOT_A_CLAIM +
     r"|\b(?:China['’]s|Chinese)\s+(?:(?:inherent|sovereign|lawful|legitimate|"
     r"indisputable|undisputed|own)\s+){0,2}(?:territory|sovereignty|jurisdiction)\b"
     r"(?!\s+(?:claims?|disputes?)\b)"
+    r"|\b(?:China['’]s|Chinese)\s+(?:territorial\s+sovereignty|waters|airspace)\b"
+    r"|\b(?:indisputable|undisputed|territorial)\s+sovereignty\s+over\b"
     r"|\billegal(?:ly)?\s+(?:enter|intrud|trespass|intrusion|entry)", re.IGNORECASE)
 
 _REPORTING_RE = re.compile(
     r"\b(?:said|says|saying|stated|stating|states that|according to|"
     r"announced|announces|announcing|claimed|claiming|"
     r"(?<!sovereignty )(?<!territorial )(?<!its )(?<!['’]s )claims|"
-    r"asserted|asserts|asserting|alleged|alleges|alleging|accused|accuses|"
-    r"accusing|insisted|insists|insisting|declared|declares|declaring|"
+    r"alleged|alleges|alleging|accused|accuses|"
+    r"accusing|insisted|insists|insisting|"
+    # "reiterated that", "argued that", and any other "-ed that" is reported
+    # speech, except after a verb that vouches for what follows.
+    r"(?!(?:show|prov|demonstrat|ensur|establish|verifi|confirm|prevent|need|so-call)\w*ed\b)"
+    r"\w+ed\s+that|(?:argues|maintains|emphasi[sz]es|contends|adds|holds|reiterates|"
+    r"explains|affirms|repeats|believes)\s+that|reiterat(?:ed|es|ing)|emphasi[sz](?:ed|es|ing)|"
+    r"told|tells|telling|point(?:ed|s|ing)\s+out|vow(?:ed|s|ing)|pledg(?:ed|es|ing)|"
+    r"wrote|writes|denounc(?:ed|es|ing)|urg(?:ed|es|ing)|demanded|demands|"
     r"noted|noting|notes that|warn(?:ed|s|ing)\s+that|stressed|stresses|"
     r"condemned|condemns|refer(?:s|red) to|report(?:s|ed)?\s+that|"
     r"report(?:s|ed)?\s+(?!(?:during|morning|evening|nothing)\b)\w+ing|described|describes|describing|"
     r"called(?! (?:for|on|upon|in)\b)|calls(?! (?:for|on|upon)\b)|calling|"
     r"characterized|characterizes|characterizing|framed|frames|"
     r"(?<!the )(?<!this )framing|considers|regards|protested)\b"
+    # "asserted control over the territorial waters" and "declared a patrol of
+    # ..." report an act. These two verbs count before "that", right before the
+    # wording, or in "declared Huangyan Dao to be China's territory".
+    r"|\b(?:assert|declar)(?:ed|es|s|ing)\s+(?:that\b|(?:China['’]s\s+)?$|" + _PLACE +
+    r"[\w'’ ]*?\s+(?:to be\s+)?$|(?:[\w'’.-]+\s+){1,8}to be\s+$)"
     r"|\bsay\b|\bwhat (?:[\w'’.-]+ ){1,4}?(?:call|term|consider|regard|claim|describe)\b"
     r"|\bwhat (?:it|he|she|they|[\w'’.-]+(?: [\w'’.-]+){0,3}) (?:called|termed|described)\b"
     r"|\bso-called\b|\bself-(?:declared|proclaimed)\b|\bpurported\b",
@@ -125,7 +147,7 @@ def unattributed_sentences(summary):
     """The sentences of ``summary`` that fail the rule, verbatim and in order."""
     failed = []
     for sentence in sentences(summary or ""):
-        if not _FEATURE_RE.search(sentence):
+        if not _PLACE_RE.search(sentence):
             continue
         quoted = [m.span() for m in _QUOTED_RE.finditer(sentence)]
         if any(not _attributed(sentence, term, quoted)

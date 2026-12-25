@@ -811,7 +811,7 @@ class Analyzer:
                            "(%d sentence(s)); asking once more", len(failed))
             try:
                 summary = self._summary_once(build_summary_attribution_retry_messages(
-                    messages, summary, failed), source)
+                    messages, summary, failed), source, retry=True)
             except InvalidModelResponse as exc:
                 # An outage is not a verdict and keeps its ordinary route.
                 raise AttributionHold("Summary states a territorial claim without "
@@ -822,8 +822,11 @@ class Analyzer:
                     "Summary states a territorial claim without attribution")
         return summary
 
-    def _summary_once(self, messages: list[dict], source: str) -> str:
-        """One summary request, with its JSON repair and source checks."""
+    def _summary_once(self, messages: list[dict], source: str, retry: bool = False) -> str:
+        """One summary request, with its JSON repair and source checks.
+
+        On the attribution retry a reply that is not an object is unusable text.
+        """
         raw = self._call(messages, max_tokens=1000, temperature=0.3,
                          task=TASK_SUMMARY, model=self.task_model(TASK_SUMMARY))
         try:
@@ -841,7 +844,8 @@ class Analyzer:
             data = self._call_tool(
                 messages, self._SUMMARY_TOOL, max_tokens=1000,
                 temperature=0.0, task=TASK_SUMMARY, model=self.task_model(TASK_SUMMARY))
-        summary = (None if MODEL_FIDELITY_CANDIDATE_ENABLED and not isinstance(data, dict)
+        strict = retry or MODEL_FIDELITY_CANDIDATE_ENABLED
+        summary = (None if strict and not isinstance(data, dict)
                    else data.get("summary"))
         if not isinstance(summary, str) or not summary.strip():
             self.usage.mark_failed(TASK_SUMMARY, self.task_model(TASK_SUMMARY))
