@@ -52,6 +52,15 @@ class SourceLinkedTests(unittest.TestCase):
         env.filters["brief_prose"] = brief_collection.linked_prose
         return env.get_template("brief.html").render(brief=view)
 
+    def test_reference_note_does_not_deny_records_the_page_cannot_see(self):
+        # A held publisher can have a collected Record that the Brief does not
+        # link, so the note describes the links and never says none exists.
+        page = self.render()
+        self.assertIn("A reference without one links to the publisher only.", page)
+        for claim in ("without a separate Record", "holds the citation only",
+                      "part of IPR's collected records"):
+            self.assertNotIn(claim, page)
+
     def test_role_specific_credits_keep_a_single_author(self):
         draft = copy.deepcopy(self.value)
         draft["editorial_status"] = "draft"
