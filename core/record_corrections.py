@@ -144,7 +144,11 @@ def load_withdrawals(path=None):
         if not w["decision"].startswith("DECISION_LOG.md: "):
             refuse(where + "decision must be 'DECISION_LOG.md: ' followed by the heading.")
         notice = w["notice"]
-        if (len(notice) > 240 or "\n" in notice or not notice.endswith(".")
+        # A template mark, markup or a path in a notice holds the whole site.
+        if not notice.isprintable() or set("{}<>/\\") & set(notice):
+            refuse(where + "write the notice in plain words, with no line break or hidden "
+                   "character and none of { } < > / \\ (so no web address).")
+        if (len(notice) > 240 or not notice.endswith(".")
                 or len(re.split(r"(?<=[.!?])\s+", notice)) > 2):
             refuse(where + "notice must be one or two short sentences (240 characters at "
                    "most) ending with a full stop.")

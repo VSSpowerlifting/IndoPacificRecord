@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -189,6 +190,43 @@ def withdrawal_problems(withdrawn, root=REPO_ROOT):
     return problems
 
 
+def publisher_hold(entries):
+    """Why the publisher would hold a desk or the site with this list, or None.
+
+    Its own render and gates run on a throwaway copy of this checkout, so
+    nothing is pushed, fetched or written here. An empty list costs nothing.
+    """
+    if not entries:
+        return None
+    from scripts import publish_site
+    said = []
+
+    def passes(worktree, command, env):
+        run = subprocess.run([sys.executable, *command], cwd=worktree, env=env,
+                             capture_output=True, text=True, errors="replace")
+        if run.returncode:
+            said.extend((run.stdout + run.stderr).strip().splitlines()[-12:])
+        return run.returncode == 0
+
+    def held(worktree, desk, *_):
+        # The publisher would keep this desk's last pages; here that is a failure.
+        raise publish_site.PublishHold("held: %s failed its check" % desk)
+
+    with tempfile.TemporaryDirectory(prefix="ipr-hold-") as tmp:
+        tree = Path(tmp) / "tree"
+        shutil.copytree(REPO_ROOT, tree, symlinks=True,
+                        ignore=shutil.ignore_patterns(".git", "__pycache__"))
+        with configured(entries):
+            shutil.copyfile(rc.PATH, tree / "config" / rc.PATH.name)
+        with mock.patch.object(publish_site, "passes", passes), \
+                mock.patch.object(publish_site, "keep_last_published", held):
+            try:
+                publish_site.render(tree, None)
+            except (publish_site.PublishHold, ValueError) as error:
+                return "\n".join([str(error), *said])
+    return None
+
+
 #: Where hand-written and already issued pages live. A withdrawal edits none.
 HUMAN_PAGES = ("output/the-pla-watch/**/*.html", "output/the-pla-watch/**/*.xml",
                "briefs/*.json", "dossiers/*.json", "timelines/*.json")
@@ -236,6 +274,16 @@ class Configuration(unittest.TestCase):
         for note in other_places(withdrawn):
             print("\n::warning title=Withdrawal::%s" % note)
         self.assertEqual(withdrawal_problems(withdrawn), [])
+        self.assertIsNone(publisher_hold(list(withdrawn.values())))
+
+    def test_the_publisher_hold_is_reported(self):
+        # A well formed entry the publisher cannot publish: a Dossier needs the record.
+        with _read_only(str(TRACKED_DB)) as con:
+            url = con.execute("SELECT url FROM articles WHERE id=?",
+                              (min(evidence_ids()),)).fetchone()[0]
+        with configured([entry(url)]):
+            self.assertEqual(set(rc.load_withdrawals()), {url})
+        self.assertRegex(publisher_hold([entry(url)]) or "", "^held: ")
 
     def test_only_the_publisher_applies_the_list(self):
         with configured([entry("https://example.gov/a")]):
@@ -256,7 +304,12 @@ class Configuration(unittest.TestCase):
             ([dict(good, decision=DECISION + " ")], "give exactly"),
             ([dict(good, notice="")], "give exactly"),
             ([list(good)], "give exactly"),
-            ([dict(good, notice="One.\nTwo.")], "one or two short sentences"),
+            ([dict(good, notice="One.\nTwo.")], "plain words"),
+            ([dict(good, notice="The record quoted a template mark {{ in error.")], "plain words"),
+            ([dict(good, notice="The record gave 40%} in error.")], "plain words"),
+            ([dict(good, notice="See assets/editorial/x.webp for this.")], "plain words"),
+            ([dict(good, notice="The record gave \ud83d in error.")], "plain words"),
+            ([dict(good, notice="See https://example.gov/a instead.")], "plain words"),
             ([dict(good, notice="No full stop")], "one or two short sentences"),
             ([dict(good, decision="the owner said so")], "DECISION_LOG.md: "),
             ([dict(good, notice="One. Two. Three.")], "one or two short sentences"),

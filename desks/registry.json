@@ -199,7 +199,7 @@
         "blockers": [
           [
             "Broader Korean source interpretation and coverage remain incomplete.",
-            "Three specifically reviewed English translations and source-grounded analytical releases are publicly registered. Future drafts require source-specific rights and editor approval; DAPA metadata permission alone does not authorize original text, translation or analysis."
+            "Specifically reviewed English translations and source-grounded analytical releases are publicly registered. Future drafts require source-specific rights and editor approval; DAPA metadata permission alone does not authorize original text, translation or analysis."
           ],
           [
             "Original files, third-party media and unreviewed sources remain excluded.",
@@ -213,7 +213,7 @@
         "resolved": [
           [
             "A SHA-pinned reader and real-source verification operate.",
-            "Those October 11 verification stages were followed by production MND metadata admission, owner-approved Korean-text publication and exact public HTTPS readback. Three original-text source identities and their three separately reviewed English/analysis pairs are in current approved release registries. Publisher evidence, rights and editorial status are source-specific."
+            "Those October 11 verification stages were followed by production MND metadata admission, owner-approved Korean-text publication and exact public HTTPS readback. Original-text source identities and their separately reviewed English/analysis pairs are in current approved release registries. Publisher evidence, rights and editorial status are source-specific."
           ],
           [
             "Bounded public official-link directory authorized.",
