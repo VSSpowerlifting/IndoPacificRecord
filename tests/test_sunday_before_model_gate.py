@@ -15,6 +15,7 @@ from tests.test_sunday_corpus_readiness import assess, row
 SAT = "2026-10-10"
 SUN = "2026-10-11"
 ROOT = Path(__file__).resolve().parents[1]
+READINESS_STEP = "Require Sunday source readiness with verified editorial research"
 
 
 def invoke(day=SUN, cutoff=SAT):
@@ -178,10 +179,19 @@ class SundayBeforeModelContracts(unittest.TestCase):
             [row(1, "china", "2026-10-08"), row(2, "singapore", "2026-10-07", chars=40)])
         self.assertEqual((code, output), (0, "draft=false\n"))
         self.assertIn("No Saturday draft was made for the week ending 2026-10-10", summary)
-        self.assertIn("only china has it", summary)
+        self.assertIn("or from one desk and a typed research note from a second.", summary)
+        self.assertIn("Only china has usable source text, and this run has no research "
+                      "note from another desk.", summary)
         self.assertIn("china 1 of 1, singapore 0 of 1", summary)
+        self.assertIn("Records screened as not selected are not counted as usable.", summary)
         self.assertNotIn("Official original text", summary)
         self.assertNotIn("https://", summary)
+
+    def test_screened_out_text_does_not_make_a_second_desk(self):
+        code, output, summary = self.run_cli(
+            [row(1, "china", "2026-10-08"), row(2, "singapore", "2026-10-07", passed=0)])
+        self.assertEqual((code, output), (0, "draft=false\n"))
+        self.assertIn("china 1 of 1, singapore 0 of 1", summary)
 
     def test_two_usable_desks_on_saturday_ask_for_the_draft(self):
         code, output, summary = self.run_cli(
@@ -209,20 +219,61 @@ class SundayBeforeModelContracts(unittest.TestCase):
                   "--github-output", "/nonexistent/never-written"])
         self.assertEqual(raised.exception.code, 2)
 
-    def test_workflow_skips_every_draft_step_when_there_is_no_draft(self):
+    def handoff_steps(self):
+        """The draft job's steps in order: (name, its lines without comments)."""
         source = (ROOT / ".github/workflows/sunday_briefs_editorial_handoff.yml").read_text(
             encoding="utf-8")
-        steps = {block.split("\n", 1)[0]: block for block in source.split("\n      - name: ")}
-        ready = steps["Require Sunday source readiness with verified editorial research"]
-        self.assertIn("id: readiness", ready)
-        self.assertIn('--github-output "$GITHUB_OUTPUT"', ready)
-        for name in ("Create read-only full Saturday-ending week source scaffold",
-                     "Model attempt ${{ needs.weekend-collection.outputs.reservation }}",
-                     "Generate source-cited Sunday manuscript and optionally email Dylan"):
-            self.assertIn("steps.readiness.outputs.draft == 'true'", steps[name], name)
-        # The quiet week still reports which sources were deficient.
-        self.assertNotIn("if: steps.readiness",
-                         steps["Compute source liveness for the draft (offline, no model)"])
+        job = source[source.index("\n  sunday-editor-handoff:\n"):]
+        steps = []
+        for block in job.split("\n      - ")[1:]:
+            lines = [line for line in block.split("\n")
+                     if line.strip() and not line.strip().startswith("#")]
+            steps.append((lines[0].removeprefix("name: "), lines[1:]))
+        return job, steps
+
+    def test_workflow_skips_every_draft_step_when_there_is_no_draft(self):
+        _, steps = self.handoff_steps()
+        names = [name for name, _ in steps]
+        after = steps[names.index(READINESS_STEP) + 1:]
+        # The whole tail of the job: a new step here must decide what a week
+        # with no draft means for it. None means the step always runs.
+        self.assertEqual(
+            [(name, [line.strip() for line in lines if line.startswith("        if:")])
+             for name, lines in after],
+            [("Create read-only full Saturday-ending week source scaffold",
+              ["if: steps.readiness.outputs.draft == 'true'"]),
+             ("Compute source liveness for the draft (offline, no model)", []),
+             ("Model attempt ${{ needs.weekend-collection.outputs.reservation }}",
+              ["if: env.IPR_SATURDAY_PROVISIONAL == 'true' && "
+               "steps.readiness.outputs.draft == 'true'"]),
+             ("Generate source-cited Sunday manuscript and optionally email Dylan",
+              ["if: steps.readiness.outputs.draft == 'true'"])])
+        # The one unconditional step reads nothing that a quiet week lacks.
+        liveness = "\n".join(after[1][1])
+        for absent in ("ipr-sunday-scaffold", "PRIVATE_WEEK_PACKET", "IPR-Briefs-Editorial",
+                       "steps."):
+            self.assertNotIn(absent, liveness)
+
+    def test_workflow_cannot_swallow_a_gate_refusal(self):
+        job, steps = self.handoff_steps()
+        self.assertNotIn("continue-on-error", job)
+        ready = dict(steps)[READINESS_STEP]
+        self.assertIn("        id: readiness", ready)
+        self.assertIn("        shell: bash", ready)
+        script = [line.strip() for line in ready[ready.index("        run: |") + 1:]]
+        # The whole script, so that the gate's exit status is the step's: nothing
+        # follows the command, and nothing before it can override the status.
+        self.assertEqual(script, [
+            "set -euo pipefail",
+            'args=(--week-ending "$IPR_SUNDAY_WEEK_END"',
+            '--as-of "$IPR_SUNDAY_AS_OF"',
+            '--research-packet "$PRIVATE_WEEK_PACKET")',
+            'if [[ "$IPR_SATURDAY_PROVISIONAL" == "true" ]]; then',
+            'args+=(--saturday-provisional --review-local-day "$IPR_COLLECTION_DAY")',
+            "fi",
+            'args+=(--github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY")',
+            'python -m scripts.sunday_before_model_gate "${args[@]}"',
+        ])
 
     def test_workflow_gate_precedes_research_and_model(self):
         path = ROOT / ".github/workflows/sunday_briefs_editorial_handoff.yml"

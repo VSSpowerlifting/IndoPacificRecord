@@ -14,8 +14,8 @@ reporting Saturday itself, requires that Saturday's own Daily success marker,
 and reports a provisional scope. It never claims a Sunday collection.
 
 A weekend with usable source text on only one desk is not a fault. With
-``--github-output``, a Saturday draft whose sole unmet gate is that shortfall
-ends successfully with ``draft=false`` and a summary that says why, and the
+``--github-output``, a Saturday draft whose sole unmet gate is that shortfall,
+with no typed research note from a second desk, ends successfully with ``draft=false`` and a summary that says why, and the
 workflow skips the draft. Every other refusal still fails, including a week
 with no usable source text on any desk.
 """
@@ -153,12 +153,15 @@ def no_draft_summary(report):
         "### No automatic draft this week",
         "",
         "No Saturday draft was made for the week ending {}. A draft needs usable "
-        "source text from two desks, and only {} has it.".format(
+        "source text from two desks, or from one desk and a typed research note from a "
+        "second. Only {} has usable source text, and this run has no research note "
+        "from another desk.".format(
             report["reporting_saturday"],
             ", ".join(report["desks_with_usable_text"])),
         "",
         "Full-text archive records for the week with usable text, by desk: {}. "
-        "Official link records are not counted.".format(counts),
+        "Records screened as not selected are not counted as usable. Official link "
+        "records are not counted.".format(counts),
         "",
         "No model was called and no email was sent. This does not show that the other "
         "desks had a quiet week. Check the source liveness findings below and the "
