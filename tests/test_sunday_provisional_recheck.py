@@ -13,6 +13,8 @@ import os
 import re
 import shutil
 import stat
+import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import ExitStack, nullcontext, redirect_stdout
@@ -823,16 +825,46 @@ class ImportNeverLosesContent(unittest.TestCase):
                   '<w:style w:styleId="H2"><w:name w:val="heading 2"/></w:style>'
                   '<w:style w:styleId="Mine"><w:basedOn w:val="H2"/></w:style>'
                   '<w:style w:styleId="Level"><w:pPr><w:outlineLvl w:val="1"/></w:pPr></w:style>'
+                  '<w:style w:styleId="Top"><w:name w:val="Title"/></w:style>'
+                  '<w:style w:styleId="Under"><w:name w:val="Subtitle"/></w:style>'
+                  '<w:style w:styleId="Free"><w:name w:val="Heading-free body"/></w:style>'
+                  '<w:style w:styleId="Case"><w:name w:val="Title case body"/></w:style>'
                   '<w:style w:styleId="Plain"><w:name w:val="Body Text"/><w:basedOn w:val="H2"/>'
                   '<w:pPr><w:outlineLvl w:val="9"/></w:pPr></w:style></w:styles>')
         named = '<w:pPr><w:pStyle w:val="%s"/></w:pPr>' + self.run_xml("What comes next")
         direct = '<w:pPr><w:outlineLvl w:val="0"/></w:pPr>' + self.run_xml("What comes next")
-        for xml in (named % "H2", named % "Mine", named % "Level", direct):
+        for xml in (named % "H2", named % "Mine", named % "Level", named % "Top",
+                    named % "Under", direct):
             with self.subTest(xml), self.assertRaisesRegex(
                     ValueError, r"body, paragraph 3 \('What comes next'\): a section heading"):
                 self.extract(self.build(xml, parts=[("word/styles.xml", styles)]))
-        result = self.extract(self.build(named % "Plain", parts=[("word/styles.xml", styles)]))
-        self.assertEqual(result["body_paragraphs"][1], [{"text": "What comes next"}])
+        for style in ("Plain", "Free", "Case"):
+            with self.subTest(style=style):
+                result = self.extract(self.build(named % style, parts=[("word/styles.xml", styles)]))
+                self.assertEqual(result["body_paragraphs"][1], [{"text": "What comes next"}])
+
+    def test_the_script_runs_by_the_path_the_guide_gives(self):
+        done = subprocess.run([sys.executable, "scripts/import_brief_manuscript.py", "--help"],
+                              cwd=Path(importer.__file__).resolve().parents[1],
+                              env={k: v for k, v in os.environ.items() if k != "PYTHONPATH"},
+                              capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_the_heading_refusal_does_not_invite_restyling_it_as_body_text(self):
+        styles = [("word/styles.xml", '<w:styles xmlns:w="%s"><w:style w:styleId="H2">'
+                   '<w:name w:val="heading 2"/></w:style></w:styles>' % importer.W[1:-1])]
+        heading = '<w:pPr><w:pStyle w:val="H2"/></w:pPr>' + self.run_xml("What comes next")
+        with self.assertRaises(ValueError) as refused:
+            self.extract(self.build(heading, parts=styles))
+        message = str(refused.exception)
+        self.assertIn("Delete each section heading from the Word file; do not only change its "
+                      "style", message)
+        self.assertIn("count --body-start and --body-stop again", message)
+        self.assertNotIn("Correct each in Word", message)
+        with self.assertRaises(ValueError) as refused:
+            self.extract(self.build('<w:r><w:rPr><w:vanish/></w:rPr><w:t>hidden</w:t></w:r>'))
+        self.assertIn("Correct each in Word", str(refused.exception))
+        self.assertNotIn("section heading", str(refused.exception))
 
     def test_the_headings_of_our_own_editor_document_are_refused(self):
         from docx import Document

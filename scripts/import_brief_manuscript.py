@@ -20,14 +20,21 @@ A snapshot holds plain text and web links only. Anything else in the chosen
 paragraphs (a note, table, picture, comment, tracked change, citation-manager
 field) stops the import, and the message names each one and where it is. A
 successful import prints what it carried over and every passage it left out.
+Section headings are recognized by Word's heading styles and outline levels
+only, so check that no bold line in the body is meant as a heading.
 """
 import argparse
 import hashlib
 import json
 import re
+import sys
 from pathlib import Path
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from core.brief_editorial_cycle import (
     DOCX_CYCLE_PROPERTY, DOCX_CYCLE_VARIABLE, PROVENANCE_KEY,
@@ -148,11 +155,15 @@ def _paragraph_chain(styles, paragraph, part):
 
 
 def _is_heading(styles, paragraph, layout):
-    """Word's own outline level decides; a file that states none is judged by style name."""
+    """Word's own outline level decides; a file that states none is judged by style name.
+
+    Only these two signs are read. A line that merely looks like a heading (bold
+    or larger type in an ordinary style) is imported as an ordinary paragraph.
+    """
     level = _setting(layout, "outlineLvl")
     if level is not None:
         return level.get(W + "val") != "9"      # 9 is Word's level for body text
-    return any(name.get(W + "val", "").lower().startswith(("heading", "title", "subtitle"))
+    return any(re.fullmatch(r"heading [1-9]|title|subtitle", name.get(W + "val", "").lower())
                for name in _paragraph_chain(styles, paragraph, "name"))
 
 
@@ -454,7 +465,7 @@ def extract(path, *, expected_sha256, title_index, subtitle_index, body_start, b
         if any(url for _, url in paragraph.runs):
             problems.append("%s, paragraph %d: a web link, which a %s cannot carry"
                             % (what, index, what))
-    sources, first_use, body, linked = {}, {}, [], 0
+    sources, first_use, body, linked, headings = {}, {}, [], 0, False
     for index in range(body_start, body_stop):
         paragraph = read(index, "body")
         if not paragraph.text.strip():
@@ -463,9 +474,9 @@ def extract(path, *, expected_sha256, title_index, subtitle_index, body_start, b
         layout = paragraphs[index].findall(W + "pPr") + _paragraph_chain(
             styles, paragraphs[index], "pPr")
         if _is_heading(styles, paragraphs[index], layout):
+            headings = True
             problems.append("body, paragraph %d (%r): a section heading, which would be published "
-                            "as an ordinary paragraph; take it out of the body and enter it as a "
-                            "section heading of the page instead" % (index, _opening(paragraph.text)))
+                            "as an ordinary paragraph" % (index, _opening(paragraph.text)))
         if _setting(layout, "numPr") is not None:
             listed.append(str(index))
         if "\n" in paragraph.text.strip():
@@ -504,8 +515,13 @@ def extract(path, *, expected_sha256, title_index, subtitle_index, body_start, b
         raise ValueError(
             "nothing was imported. The manuscript has content the import cannot carry "
             "(paragraphs are counted from 0):\n  - " + "\n  - ".join(problems)
-            + "\nCorrect each in Word, as ordinary paragraphs with web links, or remove it; then "
-              "save, take the new SHA-256 and import again.")
+            + ("\nDelete each section heading from the Word file; do not only change its style, "
+               "because it would then be published as body text. Keep its words for the page "
+               "outline (docs/BRIEFS_EDITORIAL_ARCHITECTURE_V2.md, step 2). Paragraphs after it "
+               "move up, so count --body-start and --body-stop again." if headings else "")
+            + "\nCorrect %s in Word, as ordinary paragraphs with web links, or remove it; then "
+              "save, take the new SHA-256 and import again."
+            % ("anything else listed" if headings else "each"))
 
     result = {"title": heads["title"],
               "dek": heads["subtitle"],
