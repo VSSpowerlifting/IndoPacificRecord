@@ -1138,6 +1138,17 @@ class EveryReleasedComponentDatesDelivery(unittest.TestCase):
         self.assertEqual(
             [("UNHEALTHY", "newest official link released 2026-09-10 (11d ago, limit 10d)")],
             dapa(date(2026, 9, 21)))
+        self.assertEqual("UNHEALTHY", dapa(date(2026, 9, 8))[0][0],
+                         "a release dated in the future is not evidence of health")
+
+    def test_a_source_outside_the_desk_manifests_still_names_its_desk(self):
+        from core.desk_registry import load_registry
+        from scripts.weekend_source_liveness import desks_by_source
+        desks = desks_by_source()
+        self.assertEqual(["korea"], desks["kr_policy_dapa_releases"])
+        self.assertEqual(["us-indopacific"], desks["us_bis_official_links"])
+        self.assertLessEqual(set(liveness.UNLISTED_SOURCE_DESKS.values()),
+                             {desk.slug for desk in load_registry()})
 
 
 class OfficialLinksDoNotHideHeldExplanations(unittest.TestCase):

@@ -262,6 +262,10 @@ BIS_CAPTURE_LIMIT_DAYS = 7
 #: release days were more than 10 days apart, and none more than 7 after the
 #: first of those gaps.
 DAPA_RELEASE_LIMIT_DAYS = 10
+
+# Sources judged here that no desk manifest lists, and the desk they belong to.
+UNLISTED_SOURCE_DESKS = {"us_bis_official_links": "us-indopacific",
+                         "kr_policy_dapa_releases": "korea"}
 #: Days a verified original may wait for its upstream release. Of those
 #: released by 24 December 2026, none waited more than 7 after verification.
 ORIGINALS_LIMIT_DAYS = 7
@@ -1171,7 +1175,8 @@ def _dapa_release(db_path: Path, today: date) -> list:
     days = (today - _day(newest)).days
     detail = "newest official link released %s (%dd ago, limit %dd)" % (
         newest, days, DAPA_RELEASE_LIMIT_DAYS)
-    late = days > DAPA_RELEASE_LIMIT_DAYS
+    # One day ahead is a local clock behind UTC; more is not a release date.
+    late = days > DAPA_RELEASE_LIMIT_DAYS or days < -1
     return [Finding("kr_policy_dapa_releases", "DAPA releases — official links", 0, newest,
                     Verdict("UNHEALTHY" if late else "HEALTHY", days, detail),
                     NO_GOVERNED_RUNS)]
