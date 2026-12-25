@@ -4,12 +4,6 @@ One Markdown page of fixed wording, counts, and public links, written for a
 reader who does not use Git, SQL, or Actions. It never enters this repository
 or ``output/``: the private daily copy job posts it where the owner can read it.
 
-A repair is marked NEW when the same check, run on the corpus as committed when
-the previous night's page was due, did not report it. That corpus comes from the
-public Git history, which the script fetches when its checkout is shallow. If
-the code or settings differ between that commit and this one, the two readings
-are not comparable, and the page says it cannot tell which repairs are new.
-
 It decides nothing itself. Source health comes from
 ``scripts.check_source_liveness`` through ``weekend_source_liveness.compute``,
 the completed update from the run marker, and what readers have from the
@@ -27,10 +21,10 @@ import re
 import sqlite3
 import subprocess
 import sys
-import tempfile
 import urllib.parse
 import urllib.request
 from datetime import date, datetime, time, timedelta, timezone
+from itertools import takewhile
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -51,16 +45,27 @@ LICENCE_HOLD = re.compile(r"Korea original text: (?:the licence page on [a-z0-9.
 LICENCE_TEXT = {
     "could not be read": (
         "The latest attempt to publish them stopped because an official licence page could "
-        "not be read. The site tries again every day. If the next page still says this, "
-        "tell the owner."),
+        "not be read. The site tries again every day. Leave the hold in place."),
     "changed": (
         "The latest attempt to publish them stopped because an official licence page changed. "
-        "The owner must read the page and decide."),
+        "The owner must read the page and decide. Leave the hold in place."),
+    "": ("The latest attempt to publish them failed. This page has no record of the reason. "
+         "The site tries again every day."),
+    None: ("The latest attempt to publish them failed, and the reason could not be read. "
+           "The site tries again every day."),
+}
+# Why two or more failed attempts in a row wait for repair: (the reason as said, who, do).
+# A changed licence page is not here: it is a task for today after one attempt.
+REPEATED_FAILURE = {
+    "could not be read": (
+        "and the latest one could not read an official licence page", "owner",
+        "Decide what to do about it. Leave the hold in place. The site's engineer can say "
+        "which page it is."),
+    "": ("and this page has no record of the reason", "engineer",
+         "Find out why the attempts fail."),
+    None: ("and the reason could not be read", "engineer", "Find out why the attempts fail."),
 }
 MARKER = ".github/state/last_daily_run_date.txt"
-# Tracked paths that hold what was collected or written about it. Every other
-# path may decide a verdict, so a new directory counts without being listed.
-NOT_RULES = (".github", "corpus", "docs", "output", "pla_watch.db", "research", "tests")
 NEW_YORK = ZoneInfo("America/New_York")
 # The latest of the last 14 updates finished at 4:48 p.m. New York time.
 OVERDUE_HOUR = 20
@@ -152,10 +157,23 @@ def day(value):
     return "%d %s" % (value.day, value.strftime("%B %Y"))
 
 
-def source_names(entries, desks):
+def last_item(entry):
+    return "last new item: %s" % day(date.fromisoformat(entry["last_seen"]))
+
+
+def source_names(entries, desks, dated=False):
     """Each source under its desk, because a reader knows the desks."""
-    names = ["%s (%s)" % (spelled_out(entry["name"]), desks[entry["desk"]])
-             if entry["desk"] in desks else spelled_out(entry["name"]) for entry in entries]
+    names = []
+    for entry in entries:
+        notes = [desks[entry["desk"]]] if entry["desk"] in desks else []
+        if dated and entry["last_seen"]:
+            notes.append(last_item(entry))
+        names.append(spelled_out(entry["name"])
+                     + (" (%s)" % "; ".join(notes) if notes else ""))
+    return joined(names)
+
+
+def joined(names):
     if len(names) < 3:
         return " and ".join(names)
     return "%s, and %s" % (", ".join(names[:-1]), names[-1])
@@ -178,19 +196,6 @@ def expires(now):
     local = due.astimezone(NEW_YORK)
     end = local.replace(hour=FIRST_DUE_HOUR, minute=0)
     return end if end > local else end + timedelta(days=1)
-
-
-def previous_page_due(now):
-    """When the page before this one was due. GitHub never starts a job early,
-    so whatever the corpus held by then, that page could show."""
-    due = datetime.combine(now.astimezone(timezone.utc).date(), PAGE_SCHEDULE, timezone.utc)
-    return due - timedelta(days=1 if due <= now else 2)
-
-
-def fault(entry):
-    """What makes a problem the same one tomorrow: desk, source, and kind of fault.
-    Counts, dates, and a failed latest run do not."""
-    return entry["desk"], entry["slug"], entry["state"], entry["failure_class"]
 
 
 def update_status(marker, now, run_days=None):
@@ -257,20 +262,60 @@ def cause(entry, facts):
     return state, cls
 
 
-def actions(facts):
-    """(for today, for repair): one entry per cause, (what, still works, do, avoid, who).
+def unread(facts):
+    """The evidence with no item of its own that could not be read."""
+    missing = []
+    if facts["originals"] is None:
+        missing.append("the count of Korea Ministry of National Defense original texts waiting "
+                       "to be published")
+    if facts["korea_run"] is None:
+        missing.append("the result of the latest attempt to publish those original texts")
+    elif facts["korea_run"] == (1, None) and originals_waiting(facts):
+        missing.append("why the latest attempt to publish those original texts failed")
+    if facts["index"] is None or facts["index_before"] is None:
+        missing.append("the list of what is on the site")
+    if facts["run_days"] is None:
+        missing.append("the dates of past updates")
+    return missing
 
-    A repair that was not on the previous page starts with "NEW: ". With no
-    reading of that page's faults, none is marked, and the page says so."""
-    found, queued = [], []
-    waiting = facts["originals"] is None or facts["originals"][0]
-    if facts["licence"] == "changed" and waiting:
-        found.append(("An official licence page changed, so Korea Ministry of National Defense "
-                      "original texts are not being published.",
-                      "The ministry's official links remain available.",
-                      "Read the changed page and decide. The site's engineer can say which "
-                      "page it is.",
-                      "Do not publish by hand or use a substitute page.", OWNER))
+
+def originals_waiting(facts):
+    """True also when the count is unknown."""
+    return facts["originals"] is None or bool(facts["originals"][0])
+
+
+def waiting_since(originals):
+    if originals and originals[1]:
+        return "oldest waiting since %s" % day(date.fromisoformat(originals[1]))
+    return None
+
+
+def korea_actions(facts):
+    """(for today, for repair) from the attempts to publish the Korea originals."""
+    failed, why = facts["korea_run"] or (0, "")
+    if not originals_waiting(facts) or not failed:
+        return [], []
+    name = "Korea Ministry of National Defense original texts are not being published"
+    works = "The ministry's official links remain available."
+    avoid = "Do not publish by hand or use a substitute page."
+    if why == "changed":
+        return [("An official licence page changed, so Korea Ministry of National Defense "
+                 "original texts are not being published.", works,
+                 "Read the changed page and decide. The site's engineer can say which "
+                 "page it is.", avoid, OWNER)], []
+    if failed < 2:
+        return [], []
+    said, who, do = REPEATED_FAILURE[why]
+    since = waiting_since(facts["originals"])
+    return [], [("%s: the latest attempts failed, %s%s." % (
+        name, said, " (%s)" % since if since else ""),
+        works, do, avoid, OWNER if who == "owner" else ENGINEERING)]
+
+
+def actions(facts):
+    """(for today, for repair): one entry per cause, (what, still works, do, avoid, who)."""
+    found, queued = korea_actions(facts)
+    korea_listed = bool(found or queued)
     if update_missed(facts):
         due = day(judged_day(facts["marker"], facts["now"]))
         found.append(("The update for %s did not finish, or its record cannot be read." % due,
@@ -303,19 +348,27 @@ def actions(facts):
         found.append(("The health of the sources could not be checked.", "The public site.",
                       "Run the source health check and repair it.",
                       "Do not treat any desk as complete today.", ENGINEERING))
+    missing = unread(facts)
+    if missing:
+        found.append(("Part of what this page checks could not be read: %s." % joined(missing),
+                      "The public site.", "Find out why the page could not read it.",
+                      "Do not take an unknown to mean that there is no problem.", ENGINEERING))
     groups, desks = {}, {slug: name for slug, name, _ in facts["desks"]}
     for entry in facts["gaps"] or ():
         if entry["state"] not in KNOWN_TEXT:
             key = cause(entry, facts)
-            new = (key[1] in REPAIR_QUEUE and facts["faults_before"] is not None
-                   and fault(entry) not in facts["faults_before"])
-            groups.setdefault((key, new), []).append(entry)
-    for (key, new), entries in sorted(groups.items(), key=lambda item: not item[0][1]):
+            if not (key[1] == "korea_originals" and korea_listed):
+                groups.setdefault(key, []).append(entry)
+    for key, entries in groups.items():
         meaning, works, do, avoid = SOURCE_TEXT.get(key, SOURCE_TEXT[("UNHEALTHY", None)])
         since = {entry["last_seen"] for entry in entries}
-        tail = " (last new item: %s)" % day(date.fromisoformat(since.pop())) \
-            if len(since) == 1 and None not in since else ""
-        names = source_names(entries, desks)
+        # The date helps the editor tell an item that was already sent.
+        if key[1] == "korea_originals":
+            note, dated = waiting_since(facts["originals"]), False
+        else:
+            dated = len(since) > 1
+            note = None if dated or None in since else last_item(entries[0])
+        names = source_names(entries, desks, dated)
         if not meaning.startswith("has "):
             what = "%s: %s" % (names, meaning)
         elif len(entries) == 1:
@@ -323,7 +376,7 @@ def actions(facts):
         else:
             what = "%s each have %s" % (names, meaning[4:])
         (queued if key[1] in REPAIR_QUEUE else found).append(
-            ("%s%s%s." % ("NEW: " if new else "", what, tail), works, do, avoid, ENGINEERING))
+            ("%s%s." % (what, " (%s)" % note if note else ""), works, do, avoid, ENGINEERING))
     return found, queued
 
 
@@ -364,7 +417,7 @@ def confirmed(facts):
     return facts["live_matches"] is True and facts["published_cleanly"] is True
 
 
-def originals_line(originals, licence):
+def originals_line(originals, korea_run):
     """A reason is given only when the latest attempt's own warning names one."""
     label = "- Korea Ministry of National Defense original texts waiting to be published: "
     if originals is None:
@@ -372,12 +425,14 @@ def originals_line(originals, licence):
     count, oldest = originals
     if not count:
         return label + "none."
-    since = ("the oldest waiting since %s" % day(date.fromisoformat(oldest)) if oldest
+    since = ("the " + waiting_since(originals) if oldest
              else "with no date recorded for the oldest")
     line = label + "%d, %s." % (count, since)
-    if licence:
-        line += (" %s Leave the hold in place. The ministry's official links remain "
-                 "available." % LICENCE_TEXT[licence])
+    if korea_run is None:
+        line += " Whether the latest attempt to publish them worked could not be read."
+    elif korea_run[0]:
+        line += (" %s The ministry's official links remain available."
+                 % LICENCE_TEXT[korea_run[1]])
     return line
 
 
@@ -434,35 +489,28 @@ def render(facts):
            "below as unknown, and tell the site's engineer.**"
            % (day(local), local.strftime("%-I:%M %p"), end.strftime("%A"), day(end)), "",
            "## Does anyone need to do something today?", ""]
-    unread = bool(queued) and facts["faults_before"] is None
-    fresh = any(entry[0].startswith("NEW: ") for entry in queued)
-    if not found and fresh:
-        out += ["**No repair is urgent.** Send each item marked NEW under \"Waiting for repair\" "
-                "to the site's engineer today."]
-    elif not found and unread:
-        out += ["**No repair is urgent.** This page could not tell which items under \"Waiting "
-                "for repair\" are new. Send the site's engineer any item there that you have not "
-                "sent before."]
+    if not found and queued:
+        send = ('Send the site\'s engineer any item under "Waiting for repair" that you have '
+                'not sent before.')
+        if any(entry[4] == OWNER for entry in queued):
+            send = ('Send any item under "Waiting for repair" that you have not sent before to '
+                    'the person it names, the site\'s engineer or the owner.')
+        out += ["**No repair is urgent.** " + send]
     elif not found:
         out += ["**No.** You have nothing to send today."]
     out += listed(found, "on the next page, after the next daily update.")
     if found:
-        also = (" Also send the engineer each item marked NEW under \"Waiting for repair\"."
-                if fresh else " Also send the engineer any item under \"Waiting for repair\" "
-                "that you have not sent before." if unread else "")
+        also = (' Also send any item under "Waiting for repair" that you have not sent before.'
+                if queued else "")
         out += ["", "**What the editor does:** send each numbered item above to the person it "
                 "names, the site's engineer or the owner.%s Nothing on this page asks the editor "
                 "to change a setting or a file." % also]
     if queued:
         out += ["", "## Waiting for repair", "",
-                "Nothing here is lost, and nothing here is urgent. %s An item stays on this page "
-                "until it is repaired." % (
-                    "This page could not tell which items are new, so send the engineer any item "
-                    "that you have not sent before." if unread else
-                    "NEW marks an item that was not on yesterday's page. Send it to the engineer "
-                    "today."), ""]
-        out += listed(queued, "once a week. If it is still here after a week, ask the "
-                              "engineer for a date.")
+                "Nothing here is lost, and nothing here is urgent. An item stays on this page "
+                "until it is repaired.", ""]
+        out += listed(queued, "once a week. If it is still here after a week, ask the person "
+                              "named for a date.")
     if known:
         out += ["", "Already known, with nothing to do today:", ""]
         desks = {slug: name for slug, name, _ in facts["desks"]}
@@ -471,7 +519,7 @@ def render(facts):
     out += ["", "## Did it run, and can readers see it?", "",
             "- Daily update: %s" % update_status(facts["marker"], now, facts["run_days"])[0],
             "- Public site: %s" % site_status(facts)[0],
-            originals_line(facts["originals"], facts["licence"])]
+            originals_line(facts["originals"], facts["korea_run"])]
     if facts["last_run"]:
         out += ["- Latest daily update: it finished checking the sources on %s. Other jobs can "
                 "add links after that." %
@@ -513,7 +561,7 @@ def utc(text):
 
 def gather(db_path, now, pages="origin/gh-pages"):
     import weekend_source_liveness
-    from core.corpus_store import ensure, tracked
+    from core.corpus_store import ensure
     from core.desk_registry import get_desk_registry
 
     def liveness():
@@ -547,29 +595,6 @@ def gather(db_path, now, pages="origin/gh-pages"):
             raise ValueError("unreadable originals count")
         return found
 
-    def faults_before():
-        """The faults the previous page could show, from the corpus as committed then."""
-        due = previous_page_due(now)
-        if git("rev-parse", "--is-shallow-repository").strip() == b"true":
-            # The private job clones one commit. A failed fetch leaves no
-            # earlier commit to find, which reads as unknown.
-            attempt(lambda: git(
-                "fetch", "--quiet", "--filter=blob:none",
-                "--shallow-since=%s" % (due - timedelta(days=3)).isoformat(),
-                "origin", git("rev-parse", "HEAD").decode().strip()))
-        revision = git("rev-list", "-1", "--first-parent", "--before=%s" % due.isoformat(),
-                       "HEAD").decode().strip()
-        if not revision or git(
-                "diff", "--name-only", "--no-renames", revision, "HEAD", "--", ".",
-                *(":(exclude)" + path for path in NOT_RULES), ":(exclude,glob)**/*.md"):
-            # Today's rules on an older corpus are not what the previous page showed.
-            return None
-        with tempfile.TemporaryDirectory() as tmp:
-            old = Path(tmp, "pla_watch.db")
-            old.write_bytes(tracked(revision, ROOT))
-            found = weekend_source_liveness.compute(old, due.astimezone(NEW_YORK).date())
-        return None if found["acceptance_problem"] else {fault(e) for e in found["gaps"]}
-
     def index(revision):
         return json.loads(git("show", "%s:%s" % (revision, INDEX)))["records"]
 
@@ -590,32 +615,37 @@ def gather(db_path, now, pages="origin/gh-pages"):
         with urllib.request.urlopen(request, timeout=60) as reply:
             return json.load(reply)
 
-    def latest_run(url):
-        return next(run for run in github(url)["workflow_runs"]
-                    if run["conclusion"] not in ("skipped", "cancelled"))
-
     def published_cleanly():
         """The publisher's run fails when it holds a desk at its last good pages."""
-        return latest_run(PUBLISH_RUNS)["conclusion"] == "success"
+        latest = next(run for run in github(PUBLISH_RUNS)["workflow_runs"]
+                      if run["conclusion"] not in ("skipped", "cancelled"))
+        return latest["conclusion"] == "success"
 
-    def licence():
-        """Why the latest Korea original-text run published nothing, or None."""
-        run = latest_run(KOREA_ORIGINAL_RUNS)
-        if run["conclusion"] == "success":
-            return None
+    def why(run):
+        """The licence reason the failed run's own warning names, or "" for none."""
         for job in github(run["jobs_url"])["jobs"]:
             if job["conclusion"] == "failure":
                 for note in github(ANNOTATIONS % job["id"]):
                     found = LICENCE_HOLD.match(note["message"])
                     if found:
                         return found.group(1)
-        return None
+        return ""
+
+    def korea_run():
+        """(failed attempts in a row, newest first; why the latest failed, None if unread)."""
+        # A pull request from a branch also named main matches the branch filter.
+        runs = [run for run in github(KOREA_ORIGINAL_RUNS)["workflow_runs"]
+                if run["conclusion"] not in ("skipped", "cancelled")
+                and run.get("event") != "pull_request"]
+        if not runs:
+            raise ValueError("no completed run")
+        failed = len(list(takewhile(lambda run: run["conclusion"] != "success", runs)))
+        return failed, attempt(lambda: why(runs[0])) if failed else ""
 
     gaps = attempt(liveness)
     run = attempt(last_run)
     return {
-        "now": now, "gaps": gaps, "faults_before": attempt(faults_before),
-        "licence": attempt(licence),
+        "now": now, "gaps": gaps, "korea_run": attempt(korea_run),
         "run_days": attempt(run_days), "originals": attempt(originals),
         "marker": attempt(lambda: date.fromisoformat((ROOT / MARKER).read_text().strip())),
         "last_run": utc(run[0]) if run else None,

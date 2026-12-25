@@ -7,7 +7,7 @@ Open the [daily page](https://github.com/VSSpowerlifting/ipr-source-evidence-pri
 
 - **Access:** reading it needs a GitHub account with access to that private repository. Whether the editor gets that access is an owner decision that has not been made. Until then, ask the owner or the engineer to send you the page. Keep its text private.
 - **Read the first line first.** It gives the time after which the page is out of date. After that time, or if no such issue exists, treat everything as unknown and tell the engineer.
-- **Then read** "Does anyone need to do something today?" and do what it says. A numbered item there goes to the person it names. An item marked NEW under "Waiting for repair" goes to the engineer.
+- **Then read** "Does anyone need to do something today?" and do what it says. A numbered item there goes to the person it names. Also send any item under "Waiting for repair" that you have not sent before, to the person it names.
 - **If the page does not open,** treat everything as unknown and tell the engineer. Check the public site yourself, and use "Urgent escalation" below if it is down.
 - **If the page and another place disagree** (the public site, an email, or a message), tell the engineer both statements and act on neither.
 - The page sends no alert. It does not report backups or expiring keys, and it does not judge whether a summary or a Brief is right.
@@ -23,11 +23,11 @@ Open the [daily page](https://github.com/VSSpowerlifting/ipr-source-evidence-pri
 ## Ordinary week
 - **You see:** "No. You have nothing to send today." or "No repair is urgent." under the first question on most days, a table of what is new on each desk, and sometimes "Waiting for repair".
 - **Still works:** the site gathers new material, writes machine summaries, and publishes without you.
-- **Do:** read the page each weekday. Open a few of the new items and check that each one reads sensibly and links to the official source. Send each item marked NEW to the engineer. NEW means that it was not on the previous night's page. If you missed a day, or see an item without NEW that you have never sent, send it too. If the page says it could not tell which items are new, send any item you have not sent before.
+- **Do:** read the page each weekday. Open a few of the new items and check that each one reads sensibly and links to the official source. Send any item under "Waiting for repair" that you have not sent before. It goes to the person it names, the engineer or the owner. The page does not mark which items are new. Where the page holds a date for an item, use it to recognize what you already sent.
 - **Leave alone:** items that the site's publication checks have stopped. The page calls them stopped items.
 - **Who acts:** you read and report; the engineer repairs.
-- **When to look again:** the next page. If a repair item is still listed after a week, ask the engineer for a date.
-- **Korea original texts:** the page counts those waiting to be published and sometimes says why. Leave the hold in place; the ministry's official links remain available. If it says an official licence page changed, the page also lists this as a numbered item. Send it to the owner. If it says a licence page could not be read, and the next page still says so, tell the owner.
+- **When to look again:** the next page. If a repair item is still listed after a week, ask the person it names for a date.
+- **Korea original texts:** the page counts those waiting to be published and sometimes says why. Leave the hold in place; the ministry's official links remain available. If an official licence page changed, the page lists a numbered item for the owner. If the latest two or more attempts failed, the page lists one item under "Waiting for repair". It names the owner when the latest attempt could not read a licence page, and the engineer otherwise. After one failed attempt there is nothing to send: the site tries again every day.
 
 ## Late publication
 - **You see:** "Daily update: Not finished" or "No", or "Public site: Partly", "No", or "Unknown".
@@ -50,7 +50,7 @@ There is no takedown button.
 ## Failed source
 - **You see:** a numbered item or a "Waiting for repair" item naming a source, for example "new material is not coming in".
 - **Still works:** everything already published, and the other sources.
-- **Do:** send a numbered item to the engineer. Send a "Waiting for repair" item when it is marked NEW or you have not sent it before.
+- **Do:** send a numbered item to the engineer. Send a "Waiting for repair" item when you have not sent it before.
 - **Leave alone:** do not write that the publisher was quiet, and do not treat that desk as complete.
 - **Who acts:** the engineer.
 - **When to look again:** the next page.
