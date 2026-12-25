@@ -50,6 +50,8 @@ class FetchOutputs(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
+        # The fetcher prints workflow annotations; a test run must not raise them.
+        self.enterContext(redirect_stdout(StringIO()))
 
     @staticmethod
     def response(body=b'{"packet":{},"mac":"test-only"}', code=0):

@@ -5,7 +5,9 @@ synthetic keys; no test reaches the network. HTTP is a stub session on a real
 ``GlobalTimesMilScraper``; ``git`` runs only against temporary repositories.
 """
 import ast
+import contextlib
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -1469,7 +1471,9 @@ class Wiring(Isolated):
                                      side_effect=lambda *a: calls.append(a) or "fetch_failed"):
                     if value is None:
                         os.environ.pop("CN_GLOBAL_TIMES_HANDOFF_ENABLED", None)
-                    results = fetch.main()
+                    # The stubbed failures print workflow annotations.
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        results = fetch.main()
                 gt_calls = [c for c in calls if c[0] == handoff.ENVELOPE_NAME]
                 self.assertFalse(stale.exists())
                 if value == "true":
