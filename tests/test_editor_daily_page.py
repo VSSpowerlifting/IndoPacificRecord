@@ -116,7 +116,7 @@ class Reassurance(unittest.TestCase):
 
 
 class MissedDays(unittest.TestCase):
-    """The page is scheduled at 01:17 UTC and GitHub can start it hours late."""
+    """The page is scheduled at 01:27 UTC and GitHub can start it hours late."""
 
     # (UTC time of the build, New York date then, what is said for a marker of
     # that date, the date before, and two days before)
@@ -185,11 +185,11 @@ class MissedDays(unittest.TestCase):
 class Expiry(unittest.TestCase):
     def test_a_page_lasts_until_the_next_one_should_have_replaced_it(self):
         for now, end in (
-                ("2026-12-24T01:17", "2026-12-25T08:00"),   # built on time, the evening before
-                ("2026-12-25T01:20", "2026-12-26T08:00"),   # built a few minutes late
+                ("2026-12-24T01:27", "2026-12-25T08:00"),   # built on time, the evening before
+                ("2026-12-25T01:30", "2026-12-26T08:00"),   # built a few minutes late
                 ("2026-12-24T08:00", "2026-12-25T08:00"),   # built seven hours late
                 ("2026-12-24T18:00", "2026-12-25T08:00"),   # built by hand in the afternoon
-                ("2026-07-01T01:20", "2026-07-02T08:00")):  # summer time
+                ("2026-07-01T01:30", "2026-07-02T08:00")):  # summer time
             with self.subTest(now=now):
                 built = datetime.fromisoformat(now).replace(tzinfo=timezone.utc)
                 self.assertEqual(datetime.fromisoformat(end).replace(tzinfo=page.NEW_YORK),
