@@ -25,10 +25,15 @@ Excluded identities:
     strand an eligible release. If a reviewed release is published later, the
     machine record is withdrawn (`superseded_by_reviewed_english`).
 
-`title_original` is the document's own heading line in the released text, not
-the private portal listing title, which has no public release. The heading is
-the first line after the `배포` distribution timestamp; if that structure is
-absent the record is held, never guessed.
+`title_original` is the document's own headline in the released text, not the
+private portal listing title, which has no public release. The headline starts
+on the first line after the `배포` distribution timestamp; if that structure is
+absent the record is held, never guessed. A headline printed over several lines
+is taken whole when the SHA-256 of the official listing title
+(`korea_official_source_records.original_title_sha256`) shows which lines it
+covers. When the listing words the title differently, nothing in the text says
+whether the next line continues the headline or is a subtitle, so only the
+first line is taken.
 
 Exactly once per source version: `korea_corpus_admissions` (migration 0016)
 pins each admitted identity to its text, release-decision and policy digests.
@@ -69,6 +74,11 @@ _TIMESTAMP = re.compile(
     r"\([월화수목금토일]\)\s*[0-9]{1,2}:[0-9]{2}\Z")
 _HANGUL = re.compile(r"[가-힣]")
 _NOT_HEADING = ("-", "□", "○", "※", "▲", "◆", "■", "*", "<", "[")
+# How the portal listing prints a title that the document writes differently:
+# straight quotes, and one kind of mark dropped or replaced. Used only to
+# compare digests; the stored headline keeps the document's own characters.
+_STRAIGHT_QUOTES = str.maketrans("“”‘’", "\"\"''")
+_LISTING_MARKS = (("·", ""), ("·", "-"), (",", ""), ("!", ""))
 _IDENTITY = re.compile(r"korea-policy:[0-9]{9}\Z")
 
 
@@ -104,32 +114,75 @@ def source_lines(text: str):
     return text.split("\n")
 
 
-def document_heading(text: str):
+def headline_runs(text: str):
+    """[(line numbers, their lines)] the headline can cover, first line first.
+
+    Every run of whole lines between the distribution timestamp and the first
+    blank line or line opening with a bullet. Empty when the text has no
+    identifiable headline.
+    """
+    lines = source_lines(text)
+    if lines is None:
+        return []
+    window = [line.strip() for line in lines[:HEADING_SEARCH_LINES]]
+    try:
+        label = window.index(_DIST_LABEL)
+    except ValueError:
+        return []
+    if label + 1 >= len(window) or not _TIMESTAMP.fullmatch(window[label + 1]):
+        return []
+    start = label + 2
+    while start < len(window) and not window[start]:
+        start += 1
+    end = start
+    while (end < len(window) and window[end]
+           and not window[end].startswith(_NOT_HEADING)):
+        end += 1
+    runs = [(range(first, last), window[first:last])
+            for first in range(start, end) for last in range(first + 1, end + 1)]
+    usable = [run for run in runs if _HANGUL.search(" ".join(run[1]))
+              and len(" ".join(run[1])) <= HEADING_MAX_CHARS]
+    # Without a usable first line the record is held, as an unheaded statement.
+    return usable if usable and usable[0][0] == range(start, start + 1) else []
+
+
+def _listing_digests(lines: List[str]):
+    """SHA-256 of each way the portal listing prints a title of these lines."""
+    for joint in (" ", "  "):
+        title = joint.join(lines)
+        for spelling in (title, title.translate(_STRAIGHT_QUOTES)):
+            yield _sha(spelling)
+            for mark, shown in _LISTING_MARKS:
+                yield _sha(spelling.replace(mark, shown))
+
+
+def listed_run(runs, title_sha256: Optional[str]):
+    """The run whose lines are the official listing title, or None."""
+    return next((run for run in runs if title_sha256 is not None
+                 and title_sha256 in _listing_digests(run[1])), None)
+
+
+def document_heading(text: str, title_sha256: Optional[str] = None):
     """(line_index, heading) of the released document, or None.
 
     Anchored on the exact `배포` label, not the first timestamp: the 보도시점
     embargo line can carry its own timestamp (e.g. 156785286). The index is
     0-based into source_lines(); translation entries are 1-based (index + 1).
+
+    `title_sha256` is the digest of the official listing title. The heading is
+    the lines it matches, joined by a space, or else the first line alone.
     """
-    lines = source_lines(text)
-    if lines is None:
+    runs = headline_runs(text)
+    if not runs:
         return None
-    window = [line.strip() for line in lines[:HEADING_SEARCH_LINES]]
-    try:
-        label = window.index(_DIST_LABEL)
-    except ValueError:
-        return None
-    if label + 1 >= len(window) or not _TIMESTAMP.fullmatch(window[label + 1]):
-        return None
-    for idx in range(label + 2, len(window)):
-        line = window[idx]
-        if not line:
-            continue
-        if (line.startswith(_NOT_HEADING) or len(line) > HEADING_MAX_CHARS
-                or not _HANGUL.search(line)):
-            return None
-        return idx, line
-    return None
+    at, lines = listed_run(runs, title_sha256) or runs[0]
+    return at[0], " ".join(lines)
+
+
+def heading_lines(text: str, heading: Optional[str]) -> Optional[range]:
+    """The 0-based line numbers a stored heading was taken from, or None."""
+    return next((at for at, lines in headline_runs(text)
+                 if " ".join(lines) == heading), None)
 
 
 # ── excluded identities ───────────────────────────────────────────────────────
@@ -205,8 +258,8 @@ def check_gates(conn: sqlite3.Connection, *, registry=None) -> int:
 def _db_records(conn: sqlite3.Connection) -> Dict[str, sqlite3.Row]:
     cur = conn.execute(
         "SELECT source_identity, canonical_official_url, publisher_posted_date, "
-        "original_text_sha256, official_issuer, public_scope "
-        "FROM korea_official_source_records")
+        "original_text_sha256, original_title_sha256, official_issuer, "
+        "public_scope FROM korea_official_source_records")
     cols = [c[0] for c in cur.description]
     return {r[0]: dict(zip(cols, r)) for r in cur.fetchall()}
 
@@ -287,10 +340,13 @@ def plan(conn: sqlite3.Connection, *, index=INDEX, original_dir=ORIGINAL_DIR,
             decisions.append({"source_identity": ident, "action": "excluded",
                               "reason": "excluded_not_mnd_identity"})
             continue
-        reason = _candidate_hold(rec, db.get(ident))
+        meta = db.get(ident)
+        reason = _candidate_hold(rec, meta)
         decision = {"source_identity": ident,
                     "action": "hold" if reason else "admit",
-                    "reason": reason, "_record": rec}
+                    "reason": reason, "_record": {
+                        **rec, "original_title_sha256":
+                        meta["original_title_sha256"] if meta else None}}
         decisions.append(decision)
     return decisions
 
@@ -298,7 +354,7 @@ def plan(conn: sqlite3.Connection, *, index=INDEX, original_dir=ORIGINAL_DIR,
 # ── applying ──────────────────────────────────────────────────────────────────
 
 def _ledger_values(rec: dict, now: str) -> dict:
-    found = document_heading(rec["text_original"])
+    found = document_heading(rec["text_original"], rec["original_title_sha256"])
     return {
         "source_identity": rec["source_identity"],
         "canonical_official_url": rec["official_url"],
@@ -346,7 +402,8 @@ def _admit(conn, rec: dict, source_id: int, run_id: Optional[int], now: str):
         return None, "korea_url_retired"
     if conn.execute("SELECT 1 FROM articles WHERE url=?", (url,)).fetchone():
         return None, "korea_url_already_in_corpus"
-    _, heading = document_heading(rec["text_original"])
+    _, heading = document_heading(rec["text_original"],
+                                  rec["original_title_sha256"])
     article_id = next_available_article_id(conn)
     conn.execute(
         "INSERT INTO articles (id, url, content_hash, source_id, scrape_run_id, "

@@ -17,11 +17,11 @@ These tests pin the repair and its limits:
     batch, and the two governed holds are still never discovered;
   * the shadow collector, which calls `extract()`, is unchanged.
 
-The fixtures in `tests/fixtures/sg_mindef_recovery/` are verbatim slices of
-pages captured from mindef.gov.sg on 2026-09-29 (see the README there), and the
-`content_sha256` of the three recovered releases is asserted to equal the value
-the shadow collector recorded for the same release. A few filler pages are
-synthetic, built in the real layout, and are named so. Everything is offline.
+The fixtures in `tests/fixtures/sg_mindef_recovery/` keep the markup of pages
+captured from mindef.gov.sg on 2026-09-29, with synthetic text of the same
+length in place of the ministry's (see the README there). The digest of each
+extracted text is pinned, so a change to extraction still shows. The filler
+pages are synthetic throughout. Everything is offline.
 """
 
 from __future__ import annotations
@@ -51,14 +51,16 @@ SG_SLUG = "sg_mindef_releases"
 INFOGRAPHIC = "22sep26-infographic"
 HELD = ("15aug26-speech", "16sep26-speech")
 
-#: content_sha256 prefixes the shadow collector recorded for the three
-#: releases production missed (docs/DESK_CONSOLIDATION_AND_BRIEF_PREP_2026-09-28.md).
-SHADOW_SHA = {"22sep26-nr": "10866200805d",
-              "22sep26-speech": "0c40feac8102",
-              "23sep26-mq": "2d0e1a352cba"}
+#: content_sha256 prefixes of the synthetic text in the three pages modelled on
+#: the releases production missed. With the ministry's text in place the same
+#: extraction gave the digests the shadow collector had recorded
+#: (docs/DESK_CONSOLIDATION_AND_BRIEF_PREP_2026-09-28.md).
+TEXT_SHA = {"22sep26-nr": "2df8bb8131ee",
+            "22sep26-speech": "45e7f2654938",
+            "23sep26-mq": "cdeec65c0894"}
 
 #: The slugs the 2026-09-28 run discovers (window 09-22 .. 09-28), in the real
-#: sitemap. Four are captured pages; the other seven are synthetic fillers.
+#: sitemap. Four keep a captured page's markup; the other seven are built below.
 CAPTURED = (INFOGRAPHIC, "22sep26-nr", "22sep26-speech", "23sep26-mq")
 FILLERS = ("23sep26-nr", "24sep26-nr", "25sep26-speech", "27sep26-nr",
            "27sep26-nr2", "28sep26-mq", "28sep26-speech")
@@ -166,7 +168,7 @@ def sha12(text):
 # ── The page itself ──────────────────────────────────────────────────────────
 
 class TestTheCapturedInfographicPage(unittest.TestCase):
-    """What the real 22sep26-infographic response contains."""
+    """What the 22sep26-infographic page contains: real markup, synthetic text."""
 
     def test_its_only_words_are_page_furniture_not_release_text(self):
         page = captured(INFOGRAPHIC)
@@ -177,9 +179,8 @@ class TestTheCapturedInfographicPage(unittest.TestCase):
         self.assertLess(len(body), sg.MIN_BODY_CHARS)
         self.assertEqual(
             body,
-            "22 September 2026 More Resources Largest ASEAN Defence Ministers’ "
-            "Meeting (ADMM)-Plus Exercise in a Decade with the Participation of "
-            "2,200 Personnel from 19 Countries Back to top")
+            "22 September 2026 More Resources "
+            + sg.document_title(captured("22sep26-nr")) + " Back to top")
 
     def test_its_article_container_holds_one_image_and_no_prose(self):
         evidence = sg.article_evidence(captured(INFOGRAPHIC))
@@ -206,7 +207,7 @@ class TestImageOnlyRelease(unittest.TestCase):
         self.assertEqual(res.status, st.OK)
         doc, = res.documents
         self.assertEqual(doc.url, url(INFOGRAPHIC))
-        self.assertEqual(doc.title_original, "Infographic: Ex Trident Resolve 2026")
+        self.assertEqual(doc.title_original, "Infographic: Ex Synthetic Drill 2026")
         self.assertEqual(doc.published_date, "2026-09-22")
         self.assertEqual(doc.text_original, "")
         self.assertFalse(doc.has_usable_text)
@@ -217,7 +218,9 @@ class TestImageOnlyRelease(unittest.TestCase):
         doc = adapter()._extract(capture(INFOGRAPHIC), structural=True).documents[0]
         blob = " ".join(str(v) for v in (doc.title_original, doc.text_original,
                                          doc.extra))
-        for leaked in ("Ex Trident Resolve Infogx", ".jpg", "isomer-user-content"):
+        for leaked in ("Synthetic alt text", "Synthetic_infographic file name", ".jpg",
+                       "isomer-user-content"):
+            self.assertIn(leaked, captured(INFOGRAPHIC))
             self.assertNotIn(leaked, blob)
 
     def test_the_shadow_path_is_unchanged_and_still_refuses_it(self):
@@ -229,7 +232,7 @@ class TestImageOnlyRelease(unittest.TestCase):
 
     def test_a_missing_title_or_slug_date_still_refuses_an_image_only_page(self):
         no_title = captured(INFOGRAPHIC).replace(
-            '<meta property="og:title" content="Infographic: Ex Trident Resolve 2026"/>', "")
+            '<meta property="og:title" content="Infographic: Ex Synthetic Drill 2026"/>', "")
         no_title = no_title.replace("<h1", "<h2").replace("</h1>", "</h2>")
         res = adapter()._extract(capture(no_title), structural=True)
         self.assertEqual(res.status, st.EXTRACTION_FAILURE)
@@ -241,14 +244,14 @@ class TestImageOnlyRelease(unittest.TestCase):
 
 class TestGenuineShortTextIsNotImageOnly(unittest.TestCase):
 
-    def test_the_real_short_release_extracts_as_text(self):
-        # 23sep26-mq is 391 characters: short, and real prose.
+    def test_a_short_release_of_real_size_extracts_as_text(self):
+        # 23sep26-mq is 391 characters, as the real release was: short, and prose.
         for structural in (False, True):
             res = adapter()._extract(capture("23sep26-mq", url("23sep26-mq")),
                                      structural=structural)
             doc, = res.documents
             self.assertEqual(len(doc.text_original), 391)
-            self.assertEqual(sha12(doc.text_original), SHADOW_SHA["23sep26-mq"])
+            self.assertEqual(sha12(doc.text_original), TEXT_SHA["23sep26-mq"])
             self.assertNotIn("content_verdict", doc.extra)
             self.assertTrue(doc.has_usable_text)
 
@@ -323,12 +326,12 @@ class TestExtractionDefectsStillFail(unittest.TestCase):
 
     def test_a_body_at_or_above_the_floor_is_extracted_as_before(self):
         # Long pages never reach the structural branch: both paths agree
-        # byte for byte, and match the shadow collector's recorded hashes.
+        # byte for byte, and match the pinned digests.
         for slug in ("22sep26-nr", "22sep26-speech"):
             a = adapter()._extract(capture(slug, url(slug)), structural=False)
             b = adapter()._extract(capture(slug, url(slug)), structural=True)
             self.assertEqual(a.documents[0].text_original, b.documents[0].text_original)
-            self.assertEqual(sha12(b.documents[0].text_original), SHADOW_SHA[slug])
+            self.assertEqual(sha12(b.documents[0].text_original), TEXT_SHA[slug])
             self.assertNotIn("content_verdict", b.documents[0].extra)
 
 
@@ -352,7 +355,7 @@ class TestRecoveryBatch(unittest.TestCase):
         self.assertEqual({d.url for d in docs}, {url(s) for s in WINDOW_SLUGS})
 
         by_slug = {sg.release_slug(d.url): d for d in docs}
-        for slug, want in SHADOW_SHA.items():
+        for slug, want in TEXT_SHA.items():
             self.assertEqual(sha12(by_slug[slug].text_original), want, slug)
         self.assertEqual(by_slug[INFOGRAPHIC].text_original, "")
         self.assertEqual([s for s, d in by_slug.items() if not d.has_usable_text],

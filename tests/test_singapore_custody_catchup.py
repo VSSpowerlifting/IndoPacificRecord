@@ -54,9 +54,10 @@ def page(slug):
 class Ministry:
     """A listing and its pages. `broken` maps a slug to the status it returns."""
 
-    def __init__(self, slugs, broken=None, robots=ROBOTS_ALLOW):
+    def __init__(self, slugs, broken=None, robots=ROBOTS_ALLOW, edited=None):
         self.slugs, self.broken, self.robots = list(slugs), dict(broken or {}), robots
         self.asked = []
+        self.edited = dict(edited or {})        # slug -> the page it serves now
 
     def get(self, u, timeout=None, headers=None):
         if u == sg.ROBOTS:
@@ -69,7 +70,7 @@ class Ministry:
         self.asked.append(slug)
         if slug in self.broken:
             return FakeResponse("", self.broken[slug], url=u)
-        return FakeResponse(page(slug), 200, url=u)
+        return FakeResponse(self.edited.get(slug, page(slug)), 200, url=u)
 
 
 class CatchUpCase(unittest.TestCase):
@@ -289,6 +290,48 @@ class TestTheLedgerNamesWhatIsMissing(CatchUpCase):
         self.assertEqual(ministry.asked, ["30oct26-nr"])
 
 
+class TestAnEditedReleaseLeavesAReceipt(CatchUpCase):
+
+    SLUG = "16dec26-mq"
+
+    def rows(self):
+        with sqlite3.connect(str(self.state / "shadow.db")) as con:
+            return con.execute("SELECT * FROM shadow_records ORDER BY url").fetchall()
+
+    def refetch(self, now):
+        self.go(Ministry(RECENT))
+        before = self.rows()
+        entry = self.go(Ministry(RECENT, edited={self.SLUG: now}))
+        # Whatever the page says now, custody keeps the first capture and the
+        # run is the quiet, healthy day it was.
+        self.assertEqual(self.rows(), before)
+        self.assertEqual((entry["result"], entry["health"], entry["inserted"], entry["duplicates"]),
+                         (st.OK_ALL_DUPLICATES, "ok", 0, 3))
+        self.assertEqual(entry["changed_original_holds"], len(entry["changed_original_items"]))
+        return entry
+
+    def test_changed_words_are_recorded_by_hash_and_the_first_capture_stays(self):
+        entry = self.refetch(page(self.SLUG).replace("offline test", "corrected test"))
+        (item,) = entry["changed_original_items"]
+        self.assertEqual((item["source_identity"], item["url"], item["changed_fields"],
+                          item["stored_first_seen_run"]),
+                         (self.SLUG, url(self.SLUG), ["text_original"], "1001-1"))
+        self.assertNotEqual(item["observed_content_sha256"], item["stored_content_sha256"])
+        ledger = "".join(p.read_text(encoding="utf-8")
+                         for p in (self.state / "ledger").glob("*.json"))
+        self.assertIn(item["observed_content_sha256"], ledger)
+        self.assertNotIn("corrected test", ledger)
+
+    def test_a_changed_headline_is_named_as_such(self):
+        entry = self.refetch(page(self.SLUG).replace("<h1>Synthetic", "<h1>Amended synthetic"))
+        self.assertIn("title_original", entry["changed_original_items"][0]["changed_fields"])
+
+    def test_a_page_that_differs_only_in_markup_is_not_a_change(self):
+        entry = self.refetch(page(self.SLUG).replace(
+            "<h1>", '<script nonce="synthetic">1</script><h1 class="new">'))
+        self.assertEqual(entry["changed_original_items"], [])
+
+
 class TestARecoveredReleaseBecomesALink(CatchUpCase):
 
     def test_custody_rows_sign_and_admit_once_without_any_explanation(self):
@@ -322,6 +365,68 @@ class TestARecoveredReleaseBecomesALink(CatchUpCase):
         shown = {r["source_identity"]: r for r in load_metadata(public)}
         self.assertEqual(set(shown), set(GAP + RECENT))
         self.assertTrue(all(r["metadata_only"] for r in shown.values()))
+
+
+class TestCustodyOutgrowsOneEnvelope(unittest.TestCase):
+    """SYNTHETIC records past the envelope bound, signed and admitted for real."""
+
+    KEY = "synthetic-link-key-" + "x" * 24
+
+    def record(self, n, run, day="2026-11-01"):
+        rec = links.link_from_row("synthetic-%d" % n, url("synthetic-%d" % n), day, run,
+                                  links.sha256_text("capture %d" % n),
+                                  links.sha256_text("content %d" % n), "Synthetic %d" % n)
+        return {**rec, "content_sha256": links.sha256_text("content %d" % n),
+                "capture_sha256": links.sha256_text("capture %d" % n),
+                "title_sha256": links.sha256_text("Synthetic %d" % n),
+                "source_git_commit": "a" * 40, "source_run": run}
+
+    def public(self):
+        from migrations.versions import m0022_singapore_mindef_source_records as m22
+        conn = sqlite3.connect(":memory:")
+        self.addCleanup(conn.close)
+        conn.executescript(m22.DDL)
+        return conn
+
+    def send(self, conn, custody):
+        return links.admit_signed_links(conn, links.sign_links(custody, key=self.KEY), key=self.KEY)
+
+    def test_a_new_release_is_linked_after_the_bound_and_no_link_is_lost(self):
+        # Run ids of different length: they must be ordered as numbers.
+        custody = [self.record(n, "%d-1" % (99900 + n // 10)) for n in range(links.MAX_LINKS)]
+        conn = self.public()
+        self.assertEqual(len(self.send(conn, custody)["admitted"]), links.MAX_LINKS)
+        # Collected last, although it is the oldest release by date.
+        custody.insert(0, self.record(9001, "100000-1", day="2026-10-30"))
+        receipt = self.send(conn, custody)
+        self.assertEqual((receipt["admitted"], len(receipt["unchanged"]), receipt["held"]),
+                         (["synthetic-9001"], links.MAX_LINKS - 1, []))
+        self.assertEqual(conn.execute(
+            "SELECT count(*) FROM " + links.TABLE + " WHERE public_scope='official_link_only'"
+            ).fetchone()[0], links.MAX_LINKS + 1)
+
+    def test_a_full_envelope_of_the_longest_identities_fits_its_byte_bound(self):
+        custody = [self.record(n, "99999999999-99") for n in range(links.MAX_LINKS + 5)]
+        for n, rec in enumerate(custody):
+            rec["source_identity"] = ("%03d" % n).ljust(63, "a")
+            rec["canonical_official_url"] = url(rec["source_identity"])
+            rec["metadata_version_sha256"] = links.version_hash(rec)
+        sent = links.sign_links(custody, key=self.KEY)["packet"]["links"]
+        self.assertEqual(len(sent), links.MAX_LINKS)
+
+    def test_a_bad_record_outside_the_envelope_still_stops_signing(self):
+        custody = [self.record(n, "%d-1" % (1000 + n)) for n in range(links.MAX_LINKS + 5)]
+        custody[0]["title_sha256"] = "0" * 64
+        with self.assertRaisesRegex(links.LinkRefused, "singapore_link_version_mismatch"):
+            links.sign_links(custody, key=self.KEY)
+
+    def test_admission_still_refuses_more_than_one_envelope_holds(self):
+        custody = [self.record(n, "1000-1") for n in range(links.MAX_LINKS + 1)]
+        packet = {"schema": links.LINKS_SCHEMA, "family": links.FAMILY,
+                  "links": [{k: r[k] for k in links.LINK_FIELDS} for r in custody]}
+        envelope = {"packet": packet, "mac": links._mac(self.KEY, links._canonical(packet))}
+        with self.assertRaisesRegex(links.LinkRefused, "singapore_link_envelope_invalid"):
+            links.admit_signed_links(self.public(), envelope, key=self.KEY)
 
 
 if __name__ == "__main__":

@@ -11,10 +11,13 @@ Running it late, twice or at the same time as another run is safe:
   * the Pages tip is read first, main second, and the push is fast-forward
     only. A push that succeeds therefore carries a main at least as new as the
     one behind the tip it replaced. A push that loses the race starts again.
-  * an identical tree is not published again, but its live bytes are checked,
-    so an interruption after the push is finished by the next run.
+  * an identical tree is not published again, but every run also reads back
+    what the publication before it changed. An interruption after the push is
+    finished by the next run, and a change the host missed is reported again
+    until it is served.
   * a failed check on the whole site leaves the published site as it was. A
-    desk whose pages disagree with the database keeps its last published pages
+    desk whose pages disagree with the database keeps its last published pages,
+    without the rows the site has since withdrawn, corrected or relabelled,
     while every other desk goes out, and the run names it.
 """
 from __future__ import annotations
@@ -28,7 +31,9 @@ import subprocess
 import sys
 import tempfile
 import time
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urldefrag, urljoin
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -50,7 +55,8 @@ LIVE_TRIES, LIVE_WAIT = 24, 10
 # The largest file GitHub accepts, so nothing published can be too big to read back.
 LIVE_LIMIT = 100_000_000
 NESTED_SAMPLE = 150
-ALWAYS_LIVE = ("index.html", "archive-research-index.json", "sitemap.xml")
+INDEX = "archive-research-index.json"   # every item the site publishes
+ALWAYS_LIVE = ("index.html", INDEX, "sitemap.xml")
 
 # Run inside the checkout of the main being published, with its own code.
 CORPUS = ["scripts/corpus_commit.py"]
@@ -132,9 +138,79 @@ def passes(worktree, command, env):
     return subprocess.run([sys.executable, *command], cwd=worktree, env=env).returncode == 0
 
 
+def published_items(index):
+    """Each address the site gives an item, with the words, date and status it shows."""
+    return {(urldefrag(link)[0], *(item.get(key) for key in
+                                   ("title", "original_title", "date", "summary", "text",
+                                    "processing")))
+            for item in json.loads(index)["records"]
+            for link in (item.get("ipr_url"), item.get("source_url")) if link}
+
+
+class ListRows(HTMLParser):
+    """Where each <li> of a page lies, and the addresses it links itself."""
+
+    def __init__(self, page, route):
+        super().__init__()
+        self.base = LIVE_ORIGIN + "/" + route
+        self.lines = [0] + [end.end() for end in re.finditer("\n", page)]
+        self.open, self.rows, self.links = [], [], set()
+        self.feed(page)
+
+    def position(self):
+        line, column = self.getpos()
+        return self.lines[line - 1] + column
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "li":
+            self.open.append((self.position(), set()))
+        elif tag == "a":
+            link = urldefrag(urljoin(self.base, dict(attrs).get("href") or ""))[0]
+            self.links.add(link)
+            if self.open:
+                self.open[-1][1].add(link)
+
+    def handle_endtag(self, tag):
+        if tag == "li" and self.open:
+            start, links = self.open.pop()
+            self.rows.append((start, self.position() + len("</li>"), links))
+
+
+def without_rows(page, route, withdrawn):
+    """`page` without the list rows that link a withdrawn address."""
+    while True:
+        listed = ListRows(page, route)
+        left = listed.links & withdrawn
+        if not left:
+            return page
+        row = next((row for row in listed.rows if row[2] & withdrawn), None)
+        if row is None:
+            raise PublishHold("held: the last published %s still links %s, which the site has "
+                              "withdrawn; the published site is unchanged" % (route, min(left)))
+        page = page[:row[0]] + page[row[1]:]
+
+
+def desk_pages(site, desk):
+    """The desk page and the pages of its official-link index, as (route, text)."""
+    for path in [site / (desk + ".html"), site / (desk + "-official-links.html"),
+                 *sorted((site / (desk + "-official-links")).glob("*.html"))]:
+        if path.is_file():
+            yield path.relative_to(site).as_posix(), path.read_bytes().decode("utf-8")
+
+
 def keep_last_published(worktree, desk, before):
-    """Put back the desk page and official-link index that `before` served."""
+    """Put back the desk page and official-link index that `before` served.
+
+    An item stays listed only if this render still publishes it with the same
+    words, date and status, so a retired, withdrawn or held item does not come
+    back. The status counts because it can be all that changes when a record's
+    summary is withheld. A reworded status therefore drops rows until the desk
+    passes. The index names a link that a Brief also cites only as a citation,
+    so such a link stays only if this render's desk pages still show it.
+    Returns how many rows were left out.
+    """
     site = worktree / "output"
+    linked = set().union(*(ListRows(page, route).links for route, page in desk_pages(site, desk)))
     for route in (desk + ".html", desk + "-official-links.html", desk + "-official-links"):
         path = site / route
         if path.is_dir():
@@ -146,10 +222,23 @@ def keep_last_published(worktree, desk, before):
                 "--", route)
     if not (site / (desk + ".html")).is_file():
         raise PublishHold("held: %s failed its check and was never published" % desk)
+    old, new = (published_items(index) for index in (
+        git(worktree, "show", before + ":" + INDEX), (site / INDEX).read_text("utf-8")))
+    cited = {urldefrag(item[link])[0]
+             for item in json.loads((site / INDEX).read_text("utf-8"))["records"]
+             if item["id"].startswith("cited:") for link in ("ipr_url", "source_url")}
+    withdrawn = {item[0] for item in old - new} | (cited - linked)
+    left_out = 0
+    for route, page in dict(desk_pages(site, desk)).items():
+        kept = without_rows(page, route, withdrawn)
+        left_out += page.count("<li") - kept.count("<li")
+        (site / route).write_bytes(kept.encode("utf-8"))
+    return left_out
 
 
 def render(worktree, before):
-    """Render and check output/; returns the desks held at their last pages."""
+    """Render and check output/. Returns each desk held at its last pages, with
+    the number of rows left out of them."""
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     env.pop(DAILY_RUN_DATE_ENV, None)
     date = run_date(worktree)
@@ -157,9 +246,9 @@ def render(worktree, before):
         env[DAILY_RUN_DATE_ENV] = date
     if not passes(worktree, RENDER, env):
         raise PublishHold("held: the site did not render; the published site is unchanged")
-    held = [desk for desk, gate in DESK_GATES.items() if not passes(worktree, gate, env)]
+    held = {desk: 0 for desk, gate in DESK_GATES.items() if not passes(worktree, gate, env)}
     for desk in held:
-        keep_last_published(worktree, desk, before)
+        held[desk] = keep_last_published(worktree, desk, before)
     for gate in GATES:
         if not passes(worktree, gate, env):
             raise PublishHold("held: %s failed; the published site is unchanged"
@@ -197,25 +286,46 @@ def push(repo, commit):
     return fetch(repo, "gh-pages", PAGES) == commit
 
 
+def changes(repo, before, after):
+    """{route: "A", "M" or "D"} between two states of the site."""
+    lines = git(repo, "diff-tree", "-r", "--no-renames", "--name-status", "-z",
+                before, after).split("\0")
+    return dict(zip(lines[1::2], lines[0::2]))
+
+
+def last_changes(repo, tip):
+    """What the newest publication behind `tip` changed; a rebuild changes nothing."""
+    known = 0
+    while True:
+        history = [line.split() for line in git(
+            repo, "log", "--first-parent", "--format=%H %T", tip).splitlines()]
+        for commit, tree in history:
+            if tree != history[0][1]:
+                return changes(repo, commit, tip)
+        if len(history) == known or git(repo, "rev-parse", "--is-shallow-repository") != "true":
+            return {}
+        known = len(history)
+        git(repo, "fetch", "--quiet", "--no-tags", "--depth=%d" % (2 * known), "origin", tip)
+
+
 def live_routes(repo, before, after):
     """(route, expected) pairs to read back: None means it must be gone."""
-    changed = []
-    if before != after:
-        lines = git(repo, "diff-tree", "-r", "--no-renames", "--name-status", "-z",
-                    before, after).split("\0")
-        changed = list(zip(lines[1::2], lines[0::2]))
-    # Withdrawals, top-level pages, new pages and index months are read back.
-    # The rest of a full Daily redeploy is thousands of pages and is sampled.
-    removed = [route for route, status in changed if status == "D"]
-    top = [r for r, status in changed if status != "D" and "/" not in r]
-    nested = sorted((status != "A", "-official-links/" not in r, r)
-                    for r, status in changed if status != "D" and "/" in r)
     listed = set(git(repo, "ls-tree", "--name-only", after).splitlines())
-    keep = dict.fromkeys([r for r in ALWAYS_LIVE if r in listed] + top
-                         + [r for _, _, r in nested[:NESTED_SAMPLE]])
-    skip = {"CNAME", ".nojekyll"}
-    return ([(r, True) for r in keep if r not in skip]
-            + [(r, None) for r in removed[:NESTED_SAMPLE] if r not in skip])
+    routes = dict.fromkeys((r for r in ALWAYS_LIVE if r in listed), True)
+    own = changes(repo, before, after)
+    # The run that published `before` may have found it stale or been stopped,
+    # so what that publication changed is read back as well.
+    earlier = {r: s for r, s in last_changes(repo, before).items() if r not in own}
+    for changed in (own, earlier):
+        # Withdrawals, top-level pages, new pages and index months are read back.
+        # The rest of a full Daily redeploy is thousands of pages and is sampled.
+        removed = [r for r, status in changed.items() if status == "D"]
+        top = [r for r, status in changed.items() if status != "D" and "/" not in r]
+        nested = sorted((status != "A", "-official-links/" not in r, r)
+                        for r, status in changed.items() if status != "D" and "/" in r)
+        routes.update(dict.fromkeys(top + [r for _, _, r in nested[:NESTED_SAMPLE]], True))
+        routes.update(dict.fromkeys(removed[:NESTED_SAMPLE]))
+    return [(r, live) for r, live in routes.items() if r not in {"CNAME", ".nojekyll"}]
 
 
 def serves(worktree, route, expected, get):
@@ -286,7 +396,7 @@ def publish(repo, worktree, *, get=None, sleep=time.sleep):
         state, final = confirm(repo, worktree, before, commit, get=get, sleep=sleep)
         return {"main": source, "pages_before": before, "pages": final,
                 "published": commit != before, "attempt": attempt, "state": state,
-                "held_desks": held,
+                "held_desks": list(held), "held_rows_left_out": held,
                 "added": counts["A"], "changed": counts["M"], "removed": counts["D"]}
     raise PublishHold("gh-pages kept moving; the next run publishes the newest main")
 
@@ -310,7 +420,9 @@ def main(argv=None):
         args.receipt.write_text(text + "\n", encoding="utf-8")
     for desk in result["held_desks"]:
         print("::error title=Desk held at its last published pages::%s: the new pages "
-              "do not match the database; every other page was published" % desk)
+              "do not match the database; every other page was published. %d of its rows "
+              "were left out because the site has withdrawn, corrected or relabelled them"
+              % (desk, result["held_rows_left_out"][desk]))
     return 1 if result["held_desks"] and args.fail_on_held_desk else 0
 
 

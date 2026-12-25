@@ -923,12 +923,12 @@ class TestWorkflowStepScope(unittest.TestCase):
         self.assertNotRegex(body, r">>\s*\S*\$FILE|>>\s*\S*llm_usage")
         self.assertIn('RECORD="$LLM_USAGE_RECORD_PATH"', body)
 
-    def test_an_absent_record_is_quiet_unless_the_pipeline_failed(self):
+    def test_an_absent_record_is_quiet_only_after_a_finished_pipeline(self):
         body = self.body
         self.assertIn("PIPELINE_OUTCOME: ${{ steps.pipeline.outcome }}", body)
         empty = body[body.index('if [ ! -s "$RECORD" ]; then'):
                      body.index("git config user.name")]
-        self.assertIn('if [ "$PIPELINE_OUTCOME" = "failure" ]; then', empty)
+        self.assertIn('if [ "$PIPELINE_OUTCOME" != "success" ]; then', empty)
         self.assertIn("::warning title=LLM usage not recorded::", empty)
         self.assertIn("No LLM usage record this run.", empty)
         self.assertTrue(empty.rstrip().endswith("fi"), empty)
