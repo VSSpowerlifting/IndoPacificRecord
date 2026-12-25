@@ -234,7 +234,7 @@
       "route": "philippines.html",
       "scope": "Bounded first-party Armed Forces of the Philippines (AFP) public-affairs publications and Philippine National Security Council (NSC) official statements. Not a comprehensive defense, military, foreign-policy or whole-of-government archive.",
       "status": "shadow",
-      "status_explanation": "AFP and NSC are collected daily. Verified neutral official links and short, attributed, machine-labeled explanations are then published automatically, with no per-record human review. Where available, AFP Records also include version-verified original titles and text. NSC originals and publisher media are not published on this site.",
+      "status_explanation": "IPR collects AFP releases daily. A separate collector is scheduled to ask the NSC website once a day. Items that pass IPR's checks are published automatically as verified neutral official links. Only some also receive a short, attributed, machine-labeled explanation, and others are held. No person reviews each record. Where available, AFP Records also include version-verified original titles and text. NSC originals and publisher media are not published on this site.",
       "public": true,
       "manifest": "desks/philippines/manifest.json",
       "has_production_records": false,
@@ -242,15 +242,15 @@
         "source_families": [
           {
             "name": "Armed Forces of the Philippines — first-party publications",
-            "format": "Official English-language news releases; daily collection, link metadata and machine explanations published automatically",
+            "format": "Official English-language news releases; daily collection, with links published for items that pass checks and machine explanations for only some",
             "publisher_url": "https://www.afp.mil.ph/",
             "note": "Verified neutral link metadata (official URL, publisher date, attributed issuer) is published automatically. Qualifying English releases also receive a short, independently worded explanation labeled as machine output and attributed to AFP. Selected AFP-owned text appears on the same Record after version and rights checks."
           },
           {
             "name": "Philippine National Security Council — official statements",
-            "format": "Official English-language statements; daily collection, link metadata and machine explanations published automatically",
+            "format": "Official English-language statements; collector scheduled once a day, with links published for items that pass checks and machine explanations for only some",
             "publisher_url": "https://nsc.gov.ph/category/official-statements/",
-            "note": "Checked daily. The source posts infrequently. When its site refuses IPR's collector, this page says so and gives the date the refusals began. The same lanes apply under NSC's own checks. The NSC site hosts statements from several offices, so NSC hosting is not treated as proof of authorship: explanations are attributed to the NSC website or the issuing institution."
+            "note": "A collector is scheduled to ask once a day. The source posts infrequently. When its site refuses that collector, this page says so and gives the dates that IPR's public run history shows. The refusals may have started earlier. The same lanes apply under NSC's own checks. The NSC site hosts statements from several offices, so NSC hosting is not treated as proof of authorship: explanations are attributed to the NSC website or the issuing institution."
           }
         ],
         "observed_volume": [],

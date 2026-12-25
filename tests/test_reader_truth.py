@@ -336,6 +336,22 @@ class MissedRuns(unittest.TestCase):
                          {"spans": [], "singles": []})
 
 
+class UniversalClaims(unittest.TestCase):
+    def test_the_philippines_desk_does_not_say_everything_read_is_published(self):
+        desk = next(d for d in load_registry().public_entries if d.slug == "philippines")
+        words = json.dumps([desk.status_explanation, desk.research["source_families"]])
+        self.assertNotIn("What they read is published", words)
+        self.assertNotIn("machine explanations published automatically", words)
+        self.assertNotIn("of what it reads published automatically", words)
+        self.assertIn("Only some also receive", desk.status_explanation)
+        self.assertIn("others are held", desk.status_explanation)
+
+    def test_a_challenge_is_not_solved_but_the_publisher_is_asked_again(self):
+        words = gp.STATUS_PROSE["access_challenged"][1]
+        self.assertNotIn("retried", words)
+        self.assertIn("IPR asks the publisher again at its next scheduled collection", words)
+
+
 class StateVocabulary(unittest.TestCase):
     def test_every_ledger_state_has_its_own_processing_state(self):
         for code, label in ENGLISH_STATUS_LABELS.items():
@@ -459,10 +475,13 @@ class SourceNotes(unittest.TestCase):
             return text_of(str(self.notes.nsc_check_note(refusal, read)))
         for read in (True, False, None):
             refused = note(refusal, read)
-            self.assertIn("The National Security Council website has refused IPR's collector since "
-                          "18 November 2026, and no update has been able to read it since then. "
-                          "The last recorded refusal was in the update of 18 December 2026.", refused)
-            self.assertIn("IPR asks again in each daily update.", refused)
+            self.assertIn("The National Security Council website has refused IPR's collector. "
+                          "IPR's public run history shows these refusals from the update of "
+                          "18 November 2026 to the update of 18 December 2026, but they may have "
+                          "started earlier. No update since 18 November 2026 has read the site.",
+                          refused)
+            self.assertNotIn("refused IPR's collector since", refused)
+            self.assertIn("IPR's collector is scheduled to ask again once a day.", refused)
             self.assertNotIn("quiet days", refused)
         self.assertIn("quiet days are expected", note(None, True))
         self.assertIn("did not complete this check, so newer statements may be missing",
@@ -1061,16 +1080,24 @@ class RenderedTruth(DeskCase):
         if nsc:
             day = date.fromisoformat(nsc["since"])
             words = "%d %s" % (day.day, day.strftime("%B %Y"))
-            self.assertIn("The National Security Council website has refused IPR's collector "
-                          "since %s, and no update has been able to read it" % words, desk)
+            self.assertIn("IPR's public run history shows these refusals from the update of "
+                          "%s to" % words, desk)
+            self.assertIn("No update since %s has read the site." % words, desk)
             self.assertIn('. <span data-publisher-refusal="ph_nsc_official_statements">',
                           self.page("philippines.html"))
             for name in ("desks.html", "coverage.html"):
-                self.assertIn("National Security Council: refusing our collector since " + words,
-                              text_of(self.page(name)))
+                shown = text_of(self.page(name))
+                self.assertIn("National Security Council: IPR's public run history shows its "
+                              "website refusing IPR's collector from the update of %s to" % words,
+                              shown)
+                self.assertNotIn("refusing our collector since", shown)
             self.assertNotIn("quiet days", desk)
         else:
             self.assertNotIn("has refused IPR's collector", desk)
+        for denied in ("AFP and NSC are collected daily", "date the refusals began",
+                       "asks again in each daily update"):
+            self.assertNotIn(denied, desk)
+        self.assertIn("A separate collector is scheduled to ask the NSC website once a day.", desk)
         latest = history["ph_nsc_official_statements"][-1][0]
         self.assertEqual("quiet days are expected" in desk, latest in SUCCESS_STATUSES)
         self.assertNotIn("A quiet source is not a failure", desk)

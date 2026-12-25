@@ -92,7 +92,8 @@ def judge(name, status, header, now):
     renew = ("Create a fine-grained token for %s with %s, and save it as the secret %s. "
              "Until then %s." % (repository, permission, name, stops))
     if status is None:
-        return True, "%s could not be checked: GitHub did not answer (%s)." % (name, header)
+        return True, ("%s could not be checked: GitHub did not answer (%s). Run this check "
+                      "again later. If it fails again, tell the site's engineer." % (name, header))
     if status == 0:
         return True, "%s is not saved, or holds a line break or other stray character. %s" % (
             name, renew)
@@ -110,7 +111,8 @@ def judge(name, status, header, now):
     try:
         end = expires(header)
     except ValueError:
-        return True, "%s works, but its expiry date could not be read." % name
+        return True, ("%s works, but its expiry date could not be read. Tell the site's "
+                      "engineer." % name)
     days = (end - now).days
     if days <= WARN_DAYS:
         return True, "%s runs out on %s, in %d day(s). %s" % (

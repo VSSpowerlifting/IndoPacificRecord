@@ -14,10 +14,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
 import editor_daily_page as page  # noqa: E402
+# Imported before any test patches `ensure`, which these modules would keep.
+from tests import test_source_liveness_governed as governed  # noqa: E402
 
 NOON = datetime(2026, 12, 24, 17, 0, tzinfo=timezone.utc)  # 12:00 in New York
 NIGHT = datetime(2026, 12, 25, 2, 0, tzinfo=timezone.utc)  # 21:00 in New York, same day
 TODAY, YESTERDAY = date(2026, 12, 24), date(2026, 12, 23)
+GAINED = "IPR's records last gained something new from it on"
 ACT = "## Does anyone need to do something today?\n\n"
 NOTHING = ACT + "**No.** You have nothing to send today."
 WAITING_ONLY = (ACT + "**No repair is urgent.** Send the site's engineer any item under "
@@ -38,7 +41,7 @@ def gap(state="UNHEALTHY", failure_class=None, desk="korea", name="Ministry rele
 
 def facts(**changes):
     return {"now": NIGHT, "marker": TODAY, "gaps": [], "analysis_blocked": False,
-            "last_run": NIGHT - timedelta(hours=4), "korea_run": (0, ""),
+            "key_check": (True, TODAY, None), "korea_run": (0, ""),
             "published_at": NIGHT - timedelta(hours=3), "live_matches": True,
             "published_cleanly": True, "run_days": set(), "originals": (0, None),
             "index_before": [row("1")], "index": [row("1"), row("2")],
@@ -56,7 +59,7 @@ class Reassurance(unittest.TestCase):
     def test_every_missing_piece_of_evidence_withholds_the_no(self):
         for name in ("marker", "gaps", "analysis_blocked", "published_at", "live_matches",
                      "published_cleanly", "originals", "korea_run", "index", "index_before",
-                     "run_days"):
+                     "run_days", "key_check"):
             with self.subTest(name):
                 text = page.render(facts(**{name: None}))
                 self.assertNotIn(ACT + "**No.**", text)
@@ -112,7 +115,7 @@ class Reassurance(unittest.TestCase):
         self.assertNotIn("only cause", page.render(facts(published_cleanly=False)))
 
     def test_the_page_never_claims_complete_coverage(self):
-        self.assertIn("It is not proof that every release is on the site", page.render(facts()))
+        self.assertIn("That does not prove that every release is on the site", page.render(facts()))
 
 
 class MissedDays(unittest.TestCase):
@@ -208,12 +211,13 @@ class Sources(unittest.TestCase):
         self.assertIn(WAITING_ONLY, text)
         self.assertNotIn("nothing to send", text)
         self.assertIn("## Waiting for repair", text)
+        self.assertIn("Send each item once, and again if the sources, problem, or person it names "
+                      "change.", text)
         self.assertNotIn("What the editor does", text)
         both = page.render(facts(gaps=[gap(failure_class="processing"),
                                        gap(failure_class="collection")]))
         self.assertNotIn("**No", both)
-        self.assertIn('Also send any item under "Waiting for repair" that you have not sent '
-                      "before.", both)
+        self.assertIn('Also send any unsent item under "Waiting for repair".', both)
         self.assertNotIn("Also send", page.render(facts(gaps=[gap(failure_class="collection")])))
         self.assertLess(both.index("What the editor does"), both.index("## Waiting for repair"))
 
@@ -246,10 +250,10 @@ class Sources(unittest.TestCase):
 
     def test_the_wording_is_plain(self):
         what = page.actions(facts(gaps=[gap(failure_class="processing")]))[1][0][0]
-        self.assertIn("new items arrive, but some have no published explanation yet", what)
+        self.assertIn("some items have no published explanation yet", what)
         failed = page.actions(facts(gaps=[gap(failure_class="processing",
                                               latest_failed_run="2026-12-24")]))[0][0][0]
-        self.assertNotIn("new items arrive", failed)
+        self.assertNotIn("no published explanation", failed)
         korea = gap(failure_class="publication", slug="kr_policy_mnd_releases",
                     last_seen="2026-12-24")
         what = page.actions(facts(gaps=[korea], originals=(27, "2026-12-11")))[1][0][0]
@@ -258,6 +262,14 @@ class Sources(unittest.TestCase):
         for count in (None, (0, None)):
             self.assertNotIn("links are appearing",
                              page.actions(facts(gaps=[korea], originals=count))[1][0][0])
+
+    def test_waiting_korea_originals_have_their_own_wording(self):
+        korea = gap(failure_class="publication", slug="kr_policy_mnd_releases",
+                    last_seen="2026-12-24")
+        do = page.actions(
+            facts(gaps=[korea], originals=(27, "2026-12-11")))[1][0][2]
+        self.assertEqual("Use the private processing records to tell stopped items from stuck "
+                         "ones.", do)
 
     def test_waiting_korea_originals_are_shown_without_a_warning(self):
         text = page.render(facts(originals=(27, "2026-12-11")))
@@ -285,14 +297,14 @@ class Sources(unittest.TestCase):
 
     def test_a_waiting_item_carries_the_stored_date_that_identifies_it(self):
         one = page.actions(facts(gaps=[gap(failure_class="processing")]))[1][0][0]
-        self.assertTrue(one.endswith("(last new item: 11 December 2026)."), one)
+        self.assertTrue(one.endswith("(%s 11 December 2026)." % GAINED), one)
         two = page.actions(facts(gaps=[
             gap(name="First", failure_class="processing"),
             gap(name="Second", failure_class="processing", last_seen="2026-12-19")]))[1][0][0]
-        self.assertIn("First (South Korea Desk; last new item: 11 December 2026) and Second "
-                      "(South Korea Desk; last new item: 19 December 2026)", two)
+        self.assertIn("First (South Korea Desk; %s 11 December 2026) and Second (South Korea "
+                      "Desk; %s 19 December 2026)" % (GAINED, GAINED), two)
         none = page.actions(facts(gaps=[gap(failure_class="processing", last_seen=None)]))
-        self.assertNotIn("last new item", none[1][0][0])
+        self.assertNotIn(GAINED, none[1][0][0])
         korea = gap(failure_class="publication", slug="kr_policy_mnd_releases",
                     last_seen="2026-12-24")
         what = page.actions(facts(gaps=[korea], originals=(27, "2026-12-11")))[1][0][0]
@@ -447,8 +459,9 @@ class KoreaOriginals(unittest.TestCase):
                 self.assertNotIn("nothing to send", text)
                 self.assertIn(ACT + "1. **", text)
                 self.assertIn("**An official licence page changed", text)
+                self.assertIn("Avoid: Leave the hold in place.", text)
                 self.assertIn("The owner should act: Read the changed page", text)
-                self.assertIn("send each numbered item above", text)
+                self.assertIn("send each numbered item to the person it names", text)
         late = page.render(facts(originals=self.WAITING, korea_run=(3, "changed"),
                                  marker=date(2026, 12, 22)))
         self.assertIn(ACT + "1. **An official licence page changed", late)
@@ -520,6 +533,329 @@ class Readers(unittest.TestCase):
         self.assertEqual(page.LINKS_PER_DESK, text.count("\n- China Desk: "))
 
 
+class DailyPageFacts(unittest.TestCase):
+    def test_the_date_of_an_arrival_is_not_called_the_items_date(self):
+        what = page.actions(facts(gaps=[gap(failure_class="collection")]))[0][0][0]
+        self.assertIn("%s 11 December 2026" % GAINED, what)
+        # The public database cannot see what was collected and not released.
+        self.assertNotIn("reached IPR", what)
+        bis = gap(failure_class="collection", slug="us_bis_official_links")
+        what = page.actions(facts(gaps=[bis]))[0][0][0]
+        self.assertIn("the newest reading of its list in IPR's records is from 11 December 2026",
+                      what)
+        self.assertNotIn(GAINED, what)
+
+    def test_every_source_with_an_unexplained_link_is_named(self):
+        def link(identity, issuer, source, desk="indonesia", kind="official_link"):
+            return row(identity, desk, kind, issuer=issuer, source=source,
+                       source_url="https://example.org/" + identity)
+
+        explained = link("5", "Armed Forces of the Philippines", "AFP")
+        cited = link("6", "A cited body", "Cited")
+        cited["desks"] = []
+        index = [link("1", None, "Kemhan"),
+                 link("2", "Republic of Korea Ministry of National Defense", "Policy Briefing",
+                      "korea", "preserved_original"),
+                 link("3", "Ministry of Defence, Singapore", "MINDEF", "singapore"),
+                 link("4", "A new publisher", "New"), explained,
+                 {**explained, "id": "5e", "record_type": "machine_explanation"}, cited]
+        line = page.unexplained_line(index)
+        self.assertIn(": A new publisher, Indonesia Ministry of Defense, Korea Ministry of "
+                      "National Defense, and Singapore Ministry of Defence. This page cannot see "
+                      "whether each is waiting, stopped on purpose, stuck, or never planned.", line)
+        self.assertNotIn("Philippines", line)
+        self.assertNotIn("cited", line.lower())
+        self.assertIn(line, page.render(facts(index=index)))
+        self.assertTrue(page.unexplained_line([explained, index[-2]]).endswith(": none."))
+        for unreadable in (None, []):
+            self.assertTrue(page.unexplained_line(unreadable).endswith(": Unknown."), unreadable)
+
+    def test_only_links_and_originals_count_and_any_explanation_explains(self):
+        def item(identity, kind, url):
+            return row(identity, "japan", kind, issuer=identity, source=identity, source_url=url)
+
+        url = "https://example.org/release"
+        for kind in page.KINDS:
+            line = page.unexplained_line([item("Body", kind[0], url)])
+            listed = kind[0] in ("official_link", "preserved_original")
+            self.assertEqual(listed, "Body" in line, kind[0])
+        for kind in ("machine_explanation", "reviewed_analysis", "reviewed_translation"):
+            with self.subTest(kind):
+                line = page.unexplained_line([item("Body", "official_link", url),
+                                              item("Reader", kind, url)])
+                self.assertTrue(line.endswith(": none."), line)
+
+    def test_unread_source_health_claims_nothing_about_quiet_desks(self):
+        claim = "A desk with no warning is checked for new material from the sources IPR collects."
+        self.assertIn(claim, page.render(facts()))
+        self.assertNotIn(claim, page.render(facts(gaps=None)))
+
+    def test_a_stopped_item_task_says_how_and_others_do_not_borrow_it(self):
+        for cls in ("processing", "publication"):
+            with self.subTest(cls):
+                do = page.actions(facts(gaps=[gap(failure_class=cls)]))[1][0][2]
+                self.assertEqual("Use the private processing records to tell stopped items from "
+                                 "stuck ones.", do)
+        do = page.actions(facts(gaps=[gap(failure_class="collection")]))[0][0][2]
+        self.assertNotIn("processing records", do)
+
+    def test_the_key_check_is_passed_failed_or_unknown(self):
+        passed = page.render(facts())
+        self.assertIn("- Access keys: three of the four GitHub access keys passed their check on 24 "
+                      "December 2026. The fourth is not on this page.", passed)
+        self.assertIn(ACT + "**No.**", passed)
+        failed = page.render(facts(key_check=(False, YESTERDAY, None)))
+        # The check exits 1 for one bad key, or for none: never say all three failed.
+        self.assertIn("- Access keys: the check of three of the four GitHub access keys **failed** "
+                      "on 23 December 2026, so at least one of them, or the check itself, needs "
+                      "attention.", failed)
+        self.assertNotIn("keys **failed** their check", failed)
+        self.assertIn("**The daily check of three access keys failed on 23 December 2026.**",
+                      failed)
+        self.assertIn("The owner should act", failed)
+        self.assertIn('Open the failed "GitHub token expiry check" run. ', failed)
+        self.assertIn("Create a new key only if the run says to.", failed)
+        self.assertNotIn("renew that key", failed)
+        url = "https://github.com/VSSpowerlifting/IndoPacificRecord/actions/runs/1"
+        self.assertIn('Open the failed "GitHub token expiry check" run at %s. ' % url,
+                      page.render(facts(key_check=(False, YESTERDAY, url))))
+        unknown = page.render(facts(key_check=None))
+        self.assertIn("- Access keys: **Unknown.**", unknown)
+        self.assertNotIn("passed their check", unknown)
+        self.assertIn("a recent result of the daily check of access keys", unknown)
+        for text in (passed, failed, unknown):
+            self.assertIn('- Private backup: not covered here. See "Failed backup" in the '
+                          "operator guide.", text)
+
+    def test_only_a_recent_real_run_is_evidence_about_the_keys(self):
+        def read(*runs):
+            with mock.patch("sys.stderr"), mock.patch.object(page, "git", side_effect=OSError), \
+                    mock.patch.object(page.urllib.request, "urlopen",
+                                      side_effect=lambda *a, **k: io.BytesIO(
+                                          json.dumps({"workflow_runs": runs}).encode())), \
+                    mock.patch("core.corpus_store.ensure", side_effect=OSError), \
+                    mock.patch.object(page.sqlite3, "connect", side_effect=page.sqlite3.Error):
+                return page.gather("x.db", NIGHT)["key_check"]
+
+        def run(conclusion, hours, event="schedule"):
+            at = (NIGHT - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            return {"conclusion": conclusion, "created_at": at, "event": event,
+                    "html_url": "https://example.org/runs/%d" % hours}
+
+        self.assertEqual((True, TODAY, "https://example.org/runs/9"), read(run("success", 9)))
+        self.assertEqual((False, TODAY, "https://example.org/runs/9"),
+                         read(run("cancelled", 1), run("success", 2, "pull_request"),
+                              run("failure", 9), run("success", 33)))
+        for skipped in ("skipped", "cancelled"):
+            self.assertEqual((True, TODAY), read(run(skipped, 1), run("success", 9))[:2], skipped)
+        self.assertEqual((True, TODAY - timedelta(days=1)), read(run("success", 35))[:2])
+        self.assertIsNone(read(run("success", 37)))
+        self.assertIsNone(read())
+
+    def test_a_reason_given_by_an_item_is_not_repeated(self):
+        waiting = {"originals": (27, "2026-12-11")}
+        once = page.render(facts(korea_run=(1, ""), **waiting))
+        self.assertIn("This page has no record of the reason.", once)
+        twice = page.render(facts(korea_run=(2, ""), **waiting))
+        self.assertIn("waiting since 11 December 2026.\n", twice)
+        self.assertNotIn("The site tries again every day.", twice)
+        self.assertEqual(1, twice.count("official links remain available"))
+
+
+class Refusals(unittest.TestCase):
+    def refused(self, state="LATEST_RUN_FAILED", last_good="2026-12-20", **extra):
+        return gap(state=state, latest_failed_status="access_challenged",
+                   last_good_run=last_good, **extra)
+
+    def test_a_refusal_nobody_accepted_is_a_task(self):
+        for state in ("LATEST_RUN_FAILED", "INERT"):
+            text = page.render(facts(gaps=page.mark_refusals([self.refused(state)], {})))
+            self.assertNotIn(ACT + "**No.**", text, state)
+            self.assertNotIn("Already known", text, state)
+            self.assertIn("refused IPR's collector at the latest check", text, state)
+
+    def test_only_an_acceptance_that_covers_the_gap_keeps_it_quiet(self):
+        from check_source_liveness import Acceptance
+        accepted = {"Ministry releases": Acceptance(
+            frozenset({"access_challenged"}), "decision", "2026-12-01")}
+        for last_good, state in (("2026-11-17", "LATEST_RUN_FAILED"),
+                                 ("2026-12-20", "REFUSED"), (None, "REFUSED")):
+            found = page.mark_refusals([self.refused(last_good=last_good)], accepted)
+            self.assertEqual(state, found[0]["state"], last_good)
+
+    def test_gathering_marks_a_refusal_from_the_health_check(self):
+        import weekend_source_liveness
+        entry = self.refused()
+        with mock.patch("sys.stderr"), mock.patch.object(page, "git", side_effect=OSError), \
+                mock.patch.object(page.urllib.request, "urlopen", side_effect=OSError), \
+                mock.patch("core.corpus_store.ensure"), \
+                mock.patch.object(weekend_source_liveness, "compute", return_value={
+                    "acceptance_problem": None, "gaps": [entry]}), \
+                mock.patch.object(page.sqlite3, "connect", side_effect=page.sqlite3.Error):
+            found = page.gather("x.db", NIGHT)
+        self.assertEqual("REFUSED", found["gaps"][0]["state"])
+
+
+class PersistingRefusals(unittest.TestCase):
+    """The health check calls a refusal a failed run first and UNHEALTHY later.
+    These run its own verdict on stored runs, on each day the refusal lasts."""
+
+    SAID = "refused IPR's collector at the latest check"
+    TELL = "Tell the owner, who has not accepted this gap."
+    DAYS = (1, 2, 3, 5, 9, 12)
+
+    def setUp(self):
+        self.health = governed.liveness
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp, self.n = Path(tmp.name), 0
+
+    def verdict(self, days, status="access_challenged", accepted=False, extra="",
+                first=None, expectation=None, slot_lag=0, unread=""):
+        """(finding, page) after `days` failed daily runs that began on 2 December."""
+        good = first or ("gov_mil", "2026-11-30 12:00:00", "ok", 0, None)
+        runs = [good]
+        for n in range(1, days + 1):
+            run = date(2026, 12, 1) + timedelta(days=n)
+            target = run - timedelta(days=1 + slot_lag)
+            runs.append(("gov_mil", "%s 15:25:55" % run, status, 1,
+                         "collection %s (run 1-1, target %s)%s" % (status, target, extra)))
+        self.n += 1
+        history = self.health.governed_runs(governed.run_db(
+            self.tmp / ("%d.db" % self.n), runs))["gov_mil"]
+        today = date(2026, 12, 1) + timedelta(days=days)
+        acceptance = governed.ACCEPTED if accepted else None
+        found = self.health.assess(
+            "gov_mil", 0, None, today, 7, expectation or governed.NSC_LIKE,
+            runs=history, acceptance=acceptance)
+        finding = self.health.Finding("gov_mil", "Ministry releases", 0, None, found, history)
+        import weekend_source_liveness
+        entry = weekend_source_liveness._entry(finding)
+        gaps = page.mark_refusals(
+            [{"desk": "korea", **entry}], {"gov_mil": acceptance} if acceptance else {},
+            {"gov_mil": self.health.other_faults(finding, today)})
+        return finding, page.render(facts(gaps=gaps))
+
+    def test_a_refusal_is_said_on_every_day_it_lasts(self):
+        states = []
+        for days in self.DAYS:
+            with self.subTest(days=days):
+                finding, text = self.verdict(days)
+                states.append(finding.verdict.state)
+                self.assertEqual(1, text.count(self.SAID))
+                self.assertEqual(1, text.count(self.TELL))
+                self.assertNotIn("Already known", text)
+                self.assertNotIn("new material is not coming in", text)
+                self.assertNotIn("has a problem getting new material", text)
+                self.assertNotIn("Waiting for repair", text)
+        self.assertEqual(["HEALTHY"] * 2 + ["UNHEALTHY"] * 4, states)
+
+    def test_an_accepted_refusal_stays_already_known(self):
+        for days in self.DAYS:
+            with self.subTest(days=days):
+                text = self.verdict(days, accepted=True)[1]
+                self.assertIn(ACT + "**No.**", text)
+                self.assertIn("Already known", text)
+                self.assertNotIn(self.SAID, text)
+
+    def test_an_accepted_refusal_whose_collector_stopped_is_still_a_task(self):
+        # The health check withholds the acceptance from a stale attempt.
+        finding, text = self.verdict(5, accepted=True, slot_lag=4)
+        self.assertEqual("UNHEALTHY", finding.verdict.state)
+        self.assertIn("new material is not coming in", text)
+        self.assertNotIn(self.SAID, text)
+
+    def test_another_failure_keeps_its_own_wording(self):
+        for status, said in (("fetch_failure", "new material is not coming in"),
+                             ("adapter_error", "new material is not coming in")):
+            with self.subTest(status):
+                finding, text = self.verdict(5, status=status)
+                self.assertEqual("UNHEALTHY", finding.verdict.state)
+                self.assertIn(said, text)
+                self.assertNotIn(self.SAID, text)
+                self.assertNotIn(self.TELL, text)
+
+    def test_a_refusal_does_not_hide_held_explanations_or_the_reverse(self):
+        admitted = ("gov_mil", "2026-11-20 12:00:00", "ok", 0, "signed_held: 2", 1)
+        for days in self.DAYS:
+            with self.subTest(days=days):
+                text = self.verdict(days, first=admitted, extra="; signed_held: 5")[1]
+                self.assertEqual(1, text.count(self.SAID))
+                self.assertEqual(1, text.count(self.TELL))
+                self.assertIn("some items also have no published explanation yet", text)
+                self.assertNotIn("The latest collection worked", text)
+                self.assertLess(text.index(self.SAID), text.index("## Waiting for repair"))
+
+    def test_each_second_fault_of_a_refused_source_has_wording(self):
+        for cls in (self.health.PROCESSING, self.health.PUBLICATION,
+                    self.health.PARTIAL_LISTING):
+            self.assertIn(("REFUSED", cls), page.SOURCE_TEXT)
+        entry = gap(latest_failed_status="access_challenged", latest_failed_run="2026-12-24",
+                    last_good_run=None, failure_class="partial_listing")
+        text = page.render(facts(gaps=page.mark_refusals(
+            [entry], {}, {entry["slug"]: ("partial_listing",)})))
+        self.assertIn(self.SAID, text)
+        self.assertIn("some listing pages also did not load", text)
+
+    def test_gathering_passes_the_health_check_s_other_faults_on(self):
+        import weekend_source_liveness
+        finding = self.verdict(5, first=("gov_mil", "2026-11-20 12:00:00", "ok", 0,
+                                         "signed_held: 2", 1), extra="; signed_held: 5")[0]
+
+        import check_source_liveness
+
+        def compute(_db, _today, evaluate):
+            evaluate()
+            return {"acceptance_problem": None, "gaps": [
+                {"desk": "korea", **weekend_source_liveness._entry(finding)}]}
+
+        with mock.patch("sys.stderr"), mock.patch.object(page, "git", side_effect=OSError), \
+                mock.patch.object(page.urllib.request, "urlopen", side_effect=OSError), \
+                mock.patch("core.corpus_store.ensure"), \
+                mock.patch.object(check_source_liveness, "evaluate",
+                                  return_value=([finding], None)), \
+                mock.patch.object(weekend_source_liveness, "compute", compute), \
+                mock.patch.object(page.sqlite3, "connect", side_effect=page.sqlite3.Error):
+            found = page.gather("x.db", NIGHT)
+        self.assertEqual([None, "processing"], [g["failure_class"] for g in found["gaps"]])
+
+
+class EmptyList(unittest.TestCase):
+    def test_an_empty_published_list_is_not_good_news(self):
+        for name in ("index", "index_before"):
+            with self.subTest(name):
+                text = page.render(facts(**{name: []}))
+                self.assertNotIn("nothing to send", text)
+                self.assertIn("could not be read: the list of what is on the site", text)
+                self.assertIn("Find out why the page could not read it.", text)
+                self.assertNotIn("Nothing new", text)
+
+
+class Timestamps(unittest.TestCase):
+    """GitHub ends times in Z, which datetime.fromisoformat rejects before Python 3.11."""
+
+    def test_a_time_ending_in_z_is_read_as_python_3_9_reads_it(self):
+        class Old(datetime):
+            @classmethod
+            def fromisoformat(cls, text):
+                if text.endswith("Z"):
+                    raise ValueError("Invalid isoformat string")
+                return datetime.fromisoformat(text)
+
+        runs = {"workflow_runs": [{"conclusion": "success", "event": "schedule",
+                                   "created_at": "2026-12-25T01:00:00Z"}]}
+        with mock.patch("sys.stderr"), mock.patch.object(page, "datetime", Old), \
+                mock.patch.object(page, "git", return_value=b"2026-12-25T01:00:00Z\n"), \
+                mock.patch.object(page.urllib.request, "urlopen",
+                                  side_effect=lambda *a, **k: io.BytesIO(
+                                      json.dumps(runs).encode())), \
+                mock.patch("core.corpus_store.ensure", side_effect=OSError), \
+                mock.patch.object(page.sqlite3, "connect", side_effect=page.sqlite3.Error):
+            found = page.gather("x.db", NIGHT)
+        self.assertIsNotNone(found["key_check"])
+        self.assertIsNotNone(found["published_at"])
+
+
 class Gathering(unittest.TestCase):
     def test_a_cancelled_publish_run_is_not_a_failure(self):
         runs = {"workflow_runs": [{"conclusion": "cancelled"}, {"conclusion": "skipped"},
@@ -543,7 +879,7 @@ class Gathering(unittest.TestCase):
                 mock.patch("core.corpus_store.ensure", side_effect=OSError), \
                 mock.patch.object(page.sqlite3, "connect", side_effect=page.sqlite3.Error):
             found = page.gather("absent.db", NIGHT)
-        for name in ("gaps", "last_run", "analysis_blocked", "published_at", "live_matches",
+        for name in ("gaps", "key_check", "analysis_blocked", "published_at", "live_matches",
                      "published_cleanly", "index", "index_before", "run_days", "originals",
                      "korea_run"):
             self.assertIsNone(found[name], name)

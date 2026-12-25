@@ -2,13 +2,18 @@
    and dates come from generate_preview.py; nothing here is a cause the stored
    results do not show. #}
 {%- macro refusal_note(r) -%}
-The {{ r.name }} website has refused IPR's collector since {{ r.since | reader_date }}, and no update has been able to read it since then. The last recorded refusal was in the update of {{ r.last | reader_date }}. The site may have published items that IPR has not seen.
+The {{ r.name }} website has refused IPR's collector. IPR's public run history shows these refusals from the update of {{ r.since | reader_date }} to the update of {{ r.last | reader_date }}, but they may have started earlier. No update since {{ r.since | reader_date }} has read the site. The site may have published items that IPR has not seen.
+{%- endmacro %}
+
+{# The same facts in one line, for a desk card or ledger row. #}
+{%- macro refusal_line(r) -%}
+{{ r.name }}: IPR's public run history shows its website refusing IPR's collector from the update of {{ r.since | reader_date }} to the update of {{ r.last | reader_date }}, but the refusals may have started earlier. No update since {{ r.since | reader_date }} has read the site.
 {%- endmacro %}
 
 {# `read`: whether the latest stored result was a success; none if there is no
    stored result. A quiet day is only expected of a site that was read. #}
 {%- macro nsc_check_note(refusal, read) -%}
-{% if refusal %}<span data-publisher-refusal="{{ refusal.slug }}">{{ refusal_note(refusal) }}</span> IPR asks again in each daily update.{% else %}Checked daily in private custody under NSC's own source checks.{% if read %} The source posts infrequently, so quiet days are expected.{% elif read is false %} The latest update did not complete this check, so newer statements may be missing here.{% endif %}{% endif %}
+{% if refusal %}<span data-publisher-refusal="{{ refusal.slug }}">{{ refusal_note(refusal) }}</span> IPR's collector is scheduled to ask again once a day.{% else %}Checked daily in private custody under NSC's own source checks.{% if read %} The source posts infrequently, so quiet days are expected.{% elif read is false %} The latest update did not complete this check, so newer statements may be missing here.{% endif %}{% endif %}
 {%- endmacro %}
 
 {%- macro unlisted_note(x) -%}

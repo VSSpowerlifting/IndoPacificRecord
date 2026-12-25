@@ -297,8 +297,10 @@ STATUS_PROSE = {
                           "instead of serving the document. The site is up and "
                           "the request was well formed — this collector simply "
                           "is not being served that page. The item is recorded "
-                          "so the gap is visible; the challenge is not solved, "
-                          "retried, or worked around."),
+                          "so the gap is visible; the challenge is not solved "
+                          "or worked around. IPR asks the publisher again at its "
+                          "next scheduled collection, although not always for "
+                          "the same page."),
     "timeout": ("Timed out",
                 "The request ran past its time limit. Whether the source had "
                 "anything to offer is unknown."),
