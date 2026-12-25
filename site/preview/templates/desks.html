@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_records.html" import original_line, title_attrs, holdings, front_link %}
 {% from "_geo.html" import atlas_figure %}
-{% from "_source_notes.html" import refusal_note, unlisted_note, us_links_note, korea_counts_note %}
+{% from "_source_notes.html" import refusal_note, refusal_line, unlisted_note, us_links_note, korea_counts_note %}
 {% block title %}Desks — {{ title }}{% endblock %}
 {% block head_scripts %}<link rel="stylesheet" href="desk-map.css">{% endblock %}
 {% block content %}
@@ -100,7 +100,7 @@
     {% if f.link %}{{ front_link(f.link) }}{% endif %}
     {% if d.slug == 'korea' and korea_text_gap | default(none) %}{% set shown = korea_text_gap.linked - korea_text_gap.missing %}{% set on_records = shown - d.availability.counts.get('preserved_original', 0) %}{% if on_records > 0 %}<p class="desks-none" data-korea-counts>{{ korea_counts_note(shown, on_records) }}</p>{% endif %}{% endif %}
     {% for x in d.source_restrictions %}<p class="desks-none">{{ x.source }}: {{ x.label }}.</p>{% endfor %}
-    {% for r in (publisher_refusals | default({})).get(d.slug, []) %}<p class="desks-none">{{ r.name }}: refusing our collector since {{ r.since | reader_date }}.</p>{% endfor %}
+    {% for r in (publisher_refusals | default({})).get(d.slug, []) %}<p class="desks-none">{{ refusal_line(r) }}</p>{% endfor %}
     {% if d.slug == 'japan' and (not_retrieved | default({})).jp_mod_news_ja %}<p class="desks-none" data-not-retrieved>Japan Ministry of Defense news feed: {{ not_retrieved.jp_mod_news_ja.text }}</p>{% endif %}
     {% if not f %}
     <p class="desks-none"><a href="#scope-{{ d.slug }}">Sources and collection limits</a></p>

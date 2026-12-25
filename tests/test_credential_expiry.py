@@ -112,6 +112,12 @@ class Judging(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertIn(words, text)
 
+    def test_an_unanswered_or_unreadable_check_says_what_to_do(self):
+        for status, header in ((None, None), (200, "soon")):
+            with self.subTest(status=status):
+                self.assertIn("tell the site's engineer.",
+                              self.run_main(status, header)[1].lower())
+
     def test_a_private_read_needs_the_permission_the_desk_needs(self):
         # Repository metadata answers any token that can see the repository.
         reads = {"Contents: read": check.PRIVATE + "/git/ref/heads/main",
