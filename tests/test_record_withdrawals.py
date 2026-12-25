@@ -94,19 +94,24 @@ def evidence_ids():
     return cited
 
 
-def static_links():
+def counted_links():
+    """The fixed link lists whose desk page states how many links it has."""
     from core.indonesia_official_index import load as indonesia
     from core.indonesia_press_index import load as press
     from core.korea_additional_public_links import load_additional_korea_official_links
     from core.korea_public_bibliography import load_public_korea_links
+    from core.us_pacom_official_links import load_us_pacom_official_links
+    return [r["source_url"] for r in
+            indonesia() + press() + load_us_pacom_official_links()
+            + load_public_korea_links() + load_additional_korea_official_links()]
+
+
+def static_links():
     from core.korea_published_originals import read_release_index
     from core.reviewed_source_links import load_public_desk_references
-    from core.us_pacom_official_links import load_us_pacom_official_links
-    rows = (indonesia() + press() + load_us_pacom_official_links()
-            + load_public_korea_links() + load_additional_korea_official_links())
-    for desk in ("philippines", "indonesia", "vietnam"):
-        rows += load_public_desk_references(desk)
-    return ([r["source_url"] for r in rows]
+    references = [r["source_url"] for desk in ("philippines", "indonesia", "vietnam")
+                  for r in load_public_desk_references(desk)]
+    return (counted_links() + references
             + [r["official_url"] for r in read_release_index()])
 
 
@@ -165,7 +170,12 @@ def other_places(withdrawn):
         # A title IPR made up from the source and date identifies no document.
         if url and title and day and day not in title and "official source —" not in title:
             copies.setdefault((title.strip(), day[:10]), set()).add(url)
+    counted = set(counted_links())
     for url in withdrawn:
+        if url in counted:
+            notes.append("%s is in a fixed link list whose desk page states the number of "
+                         "links. That number will be one too high; ask an engineer to reword "
+                         "it." % url)
         for name, text in pages:
             if names(url).search(text):
                 notes.append("%s is still shown by %s, which a person wrote. It is not "
@@ -236,9 +246,10 @@ class Configuration(unittest.TestCase):
                 "SELECT MIN(url), MAX(url) FROM articles WHERE title_original != '' "
                 "GROUP BY title_original, published_date HAVING COUNT(DISTINCT url) > 1 "
                 "LIMIT 1").fetchone()
-        notes = "\n".join(other_places({cited: {}, first: {}}))
+        notes = "\n".join(other_places({cited: {}, first: {}, counted_links()[0]: {}}))
         self.assertIn(edition.relative_to(REPO_ROOT).as_posix(), notes)
         self.assertIn(second + " has the same original title and date", notes)
+        self.assertIn("states the number of links", notes)
 
 
 def _pick():

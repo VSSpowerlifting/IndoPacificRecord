@@ -137,7 +137,7 @@ Brief steps: [publish-edition](../.claude/commands/publish-edition.md) and the [
    ```
 
 3. Run `python -m unittest tests.test_record_withdrawals`, then open a pull request. The check fails, and says why, if an entry is mistyped, if the address matches no record, if the heading is missing, or if an approved Dossier or timeline cites the record. In the last case the editor must revise that work first.
-4. Read the warnings in the check's output. They name each page a person wrote, such as a weekly edition or a Brief, that still shows the record. Changing those is the owner's decision. They also name other addresses with the same original title and date. If one is the same document, give it its own entry. The warnings cannot find a copy whose title or date differs, so search the site as well.
+4. Read the warnings in the check's output. They name each page a person wrote, such as a weekly edition or a Brief, that still shows the record. Changing those is the owner's decision. They also name other addresses with the same original title and date. If one is the same document, give it its own entry. The warnings cannot find a copy whose title or date differs, so search the site as well. A warning about a fixed link list means a count written on the desk page will be wrong until an engineer rewords it, so get that done first.
 5. Merge when the checks pass. Merging publishes it: **Publish site** runs on a schedule several times a day and applies the list. To publish at once, run that workflow by hand.
 6. Open the old address, the desk page, and the search page on the live site and check them.
 
