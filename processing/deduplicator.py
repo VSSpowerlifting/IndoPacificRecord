@@ -257,6 +257,15 @@ def set_aside_stored_duplicates(articles: list[dict], catchup_slugs,
     return [a for p, a in enumerate(articles) if p not in removed]
 
 
+def _without_end_marker(text: str) -> str:
+    """
+    `text` without Xinhua's closing "（完）" ("end"). The marker is not content:
+    counting it made a second copy of a complete 197-character item look like
+    the full text of a stub (stored article 7919, 22 December 2026).
+    """
+    return text.rstrip().removesuffix("（完）").rstrip()
+
+
 def _is_superseded_stub(row, article) -> bool:
     """
     True when stored `row` is an unanalyzed stub of `article` of the SAME
@@ -271,7 +280,7 @@ def _is_superseded_stub(row, article) -> bool:
         return False
     if row.get("slug") == "global_times_mil" or article.get("text_held"):
         return False
-    new_len = len(article.get("text_original") or "")
+    new_len = len(_without_end_marker(article.get("text_original") or ""))
     stored_len = int(row.get("body_len") or 0)
     if new_len < STUB_BODY_CHARS:
         return False
