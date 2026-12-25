@@ -817,7 +817,7 @@ class ImportNeverLosesContent(unittest.TestCase):
                                 parts=[("word/styles.xml", self.STYLES),
                                        ("word/header1.xml", header)]), report=report)
         shown = "\n".join(report)
-        self.assertIn("bullets or numbers are not carried: paragraph(s) 3", shown)
+        self.assertIn("bullets or numbers are not carried; type any the text relies on: paragraph(s) 3", shown)
         self.assertIn("NOT imported, page header: 'Draft for review'", shown)
 
     def test_a_section_heading_in_the_body_is_refused_and_named(self):
