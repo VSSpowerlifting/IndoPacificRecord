@@ -23,7 +23,6 @@
 .finder-quick .finder-field{display:flex;align-items:center;gap:.55rem}
 .finder-quick label{margin:0;white-space:nowrap}
 .finder-quick select{width:auto;max-width:100%;min-height:40px;padding-block:.35rem;font-size:.875rem}
-.finder-quick #f-scope{max-width:19rem}.finder-quick #f-desk{max-width:14rem}.finder-quick #f-sort{max-width:13rem}
 .archive-page :is(.finder-more,.archive-actions details,.archive-research-list,.archive-more)>summary{list-style:none;cursor:pointer}
 .archive-page :is(.finder-more,.archive-actions details,.archive-research-list,.archive-more)>summary::-webkit-details-marker{display:none}
 .archive-page :is(.finder-more,.archive-actions details,.archive-research-list,.archive-more)>summary::before{content:"+";flex:none;width:1ch;text-align:center;font-weight:400}
@@ -38,15 +37,15 @@
 .finder-check{display:inline-flex;align-items:center;gap:.55rem;min-height:44px;cursor:pointer}
 .finder-check input,.keep-record input{flex:none;width:18px;height:18px;min-height:0;margin:0;accent-color:var(--accent)}
 .finder-more-foot a{display:inline-flex;align-items:center;min-height:40px}
-/* Wide screens: the disclosure sits at the end of the filter row and opens
-   beneath the whole row. It shares the row's grid cell and lets the pointer
-   through everywhere except its own summary and body. */
+/* Wide screens: the closed disclosure sits at the end of the filter row, or
+   under it when the row has no room. Open, it takes a line of its own, so the
+   panel starts below the controls however many lines they use. */
 @media(min-width:1100px){
-.finder-filters>*{grid-area:1/1}
-.finder-quick{align-self:start;padding-right:9.5rem}
-.finder-more{pointer-events:none}
+.finder-filters{display:flex;flex-wrap:wrap;align-items:flex-start;column-gap:.6rem}
+.finder-quick{flex:0 1 auto;min-width:0}
+.finder-more{margin-left:auto}
+.finder-more[open]{flex:0 0 100%}
 .archive-page .finder-more>summary{margin-left:auto}
-.finder-more>summary,.finder-more-body{pointer-events:auto}
 }
 .finder-status{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .9rem}
 .chips{display:flex;flex-wrap:wrap;gap:.4rem;list-style:none;margin:.75rem 0 0;padding:0}
@@ -161,11 +160,12 @@ body:has(#f-scope option[value="focus"]:not(:checked)) .focus-note{display:none}
 }
 @media(max-width:600px){
 .finder-row>.btn{min-width:0;padding-inline:1.1rem}
-.finder-quick{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-.finder-quick .finder-field--scope{grid-column:1/-1}
+/* One control to a line: a half-width select cuts off its option text. */
+.finder-quick{display:grid;grid-template-columns:minmax(0,1fr)}
+.finder-quick .finder-field--scope{flex-wrap:wrap;row-gap:.35rem}
 .finder-quick .finder-field:not(.finder-field--scope){display:block}
-.finder-quick .finder-field--scope select{flex:1;overflow:hidden}
-.finder-quick select,.finder-quick #f-scope,.finder-quick #f-desk,.finder-quick #f-sort{width:100%;overflow:hidden;text-overflow:ellipsis;max-width:none;min-height:44px;font-size:1rem}
+.finder-quick .finder-field--scope select{flex:1 1 15rem;overflow:hidden}
+.finder-quick select,.finder-quick #f-scope,.finder-quick #f-desk,.finder-quick #f-sort{width:100%;overflow:hidden;text-overflow:ellipsis;max-width:none;min-height:44px;font-size:1rem;padding-left:.5rem;padding-right:1.5rem}
 .finder-more-body{grid-template-columns:minmax(0,1fr)}
 .finder-field--wide{grid-column:auto}
 .finder-more-body :is(input,select){font-size:1rem}
@@ -178,6 +178,13 @@ body:has(#f-scope option[value="focus"]:not(:checked)) .focus-note{display:none}
 .states-count{font-size:2.25rem}
 .archive-page .archive-more>:not(summary){margin-left:0}
 }
+/* Beside the button the search box is too narrow to show its placeholder. */
+@media(max-width:480px){.finder-row{grid-template-columns:minmax(0,1fr);gap:.5rem}}
+/* The longest desk option at 16px only just fits on a phone, too little to
+   spare for a scrollbar or a wider fallback font. The selects give up their
+   padding, and on the narrowest phones the finder gives up its sides too. */
+@media(max-width:420px){.finder-quick #f-scope,.finder-quick #f-desk,.finder-quick #f-sort{padding-inline:.25rem}}
+@media(max-width:374px){.archive-page .finder{padding-inline:0;border-inline:0;background:none}}
 @media print{
 .archive-research-list,.keep-record,.archive-page .archive-actions button,.no-results,.focus-note{display:none!important}
 .archive-page .archive-actions details{display:block}
