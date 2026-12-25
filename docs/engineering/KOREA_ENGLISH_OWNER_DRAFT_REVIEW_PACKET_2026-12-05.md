@@ -166,6 +166,8 @@ Nothing below has been run. Each step is the founder's.
 5. Verify the live page. `korea_english_deployed_readback.yml` is the
    existing readback.
 
+   Superseded, 19 December 2026 (#1229): that workflow is retired, and `publish_site.yml` reads the live pages back.
+
 ## 6. Rights and attribution (identical for all 24)
 
 - Source family `kr_policy_mnd_releases`, policy

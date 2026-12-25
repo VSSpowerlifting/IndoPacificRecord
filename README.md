@@ -217,9 +217,9 @@ evidence that the pipeline executed.** To tell the two apart, open the run and
 look at the `Scheduling guard` step: it prints `should_run=true` or
 `should_run=false`, and every later step is skipped when it is false.
 
-Two shadow-collection workflows (`singapore_shadow.yml`, `japan_shadow.yml`)
-run daily into isolated orphan state branches. They publish nothing, deploy
-nothing, and never touch `pla_watch.db` or `output/`. See
+The Japan shadow-collection workflow (`japan_shadow.yml`) runs daily into an
+isolated orphan state branch. It publishes nothing, deploys
+nothing, and never touches `pla_watch.db` or `output/`. See
 `docs/SHADOW_COLLECTION.md`.
 
 This deployment serves:

@@ -5,10 +5,8 @@ Conforms to `core.collection.contract.SourceAdapter`. Registered in
 `desks/singapore/manifest.json`, which `load_all_desks()` discovers, so this
 adapter is reachable from `pla_watch.db` and `output/` through the ordinary
 scheduled pipeline (`pipeline.py`, invoked by `.github/workflows/daily_update.yml`)
-the same way every other source is. It is also still run, unchanged, by the
-separate shadow evaluation workflow (`scripts/shadow_collect.py`,
-`.github/workflows/singapore_shadow.yml`), which writes to isolated shadow
-state and never touches production.
+the same way every other source is. `scripts/shadow_collect.py` also uses it,
+unchanged, to write isolated custody state that never touches production.
 
 Scope, inclusions, exclusions and rules are in
 `shadow/singapore_mindef/README.md`. The rules that matter to this file:

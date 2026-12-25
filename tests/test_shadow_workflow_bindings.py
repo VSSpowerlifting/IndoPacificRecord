@@ -156,7 +156,7 @@ class BindingContracts(unittest.TestCase):
         # No real binding is manual-only since the US and VGP shadow workflows
         # were retired (1 Dec 2026); the rule still holds for a new one.
         item = next(s for s in self.config["sources"]
-                    if s["source_slug"] == "sg_mindef_releases")
+                    if s["source_slug"] == "jp_joint_staff_en")
         item["trigger"], item["cron"] = "manual_only", None
         with self.assertRaisesRegex(audit.BindingError, "manual-only binding"):
             self.report()
@@ -174,7 +174,7 @@ class BindingContracts(unittest.TestCase):
                          ("research_only", None, None))
         item = next(s for s in self.config["sources"]
                     if s["source_slug"] == "us_dvids_indopacom")
-        item["workflow"] = ".github/workflows/singapore_shadow.yml"
+        item["workflow"] = ".github/workflows/japan_shadow.yml"
         with self.assertRaisesRegex(audit.BindingError, "retired collector cannot claim"):
             self.report()
         item["workflow"], item["cron"] = None, "40 8 * * *"
@@ -197,7 +197,7 @@ class BindingContracts(unittest.TestCase):
                 self.report()
             revived.unlink()
         other = next(s for s in self.config["sources"]
-                     if s["source_slug"] == "sg_mindef_releases")
+                     if s["source_slug"] == "jp_joint_staff_en")
         other.update(trigger="retired_public_collector", workflow=None, cron=None)
         with self.assertRaisesRegex(audit.BindingError, "retired collector limited"):
             self.report()
@@ -227,6 +227,23 @@ class BindingContracts(unittest.TestCase):
         unrelated.update(trigger="private_handoff_pending", workflow=None, cron=None)
         with self.assertRaisesRegex(audit.BindingError,
                                     "limited to exact Indonesia Kemhan or Philippines AFP/NSC"):
+            self.report()
+
+    def test_retired_singapore_collector_keeps_branch_and_workflow_stays_gone(self):
+        row = next(r for r in self.original["sources"]
+                   if r["source_slug"] == "sg_mindef_releases")
+        self.assertEqual((row["trigger"], row["state_branch"], row["workflow"], row["cron"],
+                          row["evidence"]),
+                         ("retired_public_collector", "shadow/singapore-mindef", None, None,
+                          "public_collector_retired_state_branch_kept"))
+        # The neighbouring Japan shadow collector is still declared as running.
+        japan = next(r for r in self.original["sources"]
+                     if r["source_slug"] == "jp_joint_staff_en")
+        self.assertEqual(japan["trigger"], "scheduled")
+        returned = self.root / ".github/workflows/singapore_shadow.yml"
+        returned.parent.mkdir(parents=True, exist_ok=True)
+        returned.write_text("on: workflow_dispatch\n", encoding="utf-8")
+        with self.assertRaisesRegex(audit.BindingError, "retired shadow workflow is present"):
             self.report()
 
     def test_nsc_source_is_pending_private_handoff(self):
@@ -298,7 +315,7 @@ class BindingContracts(unittest.TestCase):
     def test_research_only_journal_cannot_claim_hidden_workflow(self):
         item = next(s for s in self.config["sources"]
                     if s["source_slug"] == "vn_national_defence_journal_en")
-        item["workflow"] = ".github/workflows/singapore_shadow.yml"
+        item["workflow"] = ".github/workflows/japan_shadow.yml"
         with self.assertRaisesRegex(audit.BindingError, "research-only source"):
             self.report()
 
