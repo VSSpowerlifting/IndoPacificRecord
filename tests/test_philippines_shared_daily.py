@@ -99,13 +99,16 @@ class SharedDaily(unittest.TestCase):
         a = Analyzer.__new__(Analyzer)
         r = reading()
         reply = dict(summary=r["summary_english"], flag=False, flag_reason=None,
-                     categories=r["categories"], facts=r["facts"], flag_evidence=None)
+                     categories=r["categories"], flag_evidence_id=None,
+                     facts=[{"sentence": f["sentence"], "evidence_id": "P1"}
+                            for f in r["facts"]])
         with patch.object(a, "_call", side_effect=[json.dumps(dict(score=.9, reasoning="Synthetic relevance.")), json.dumps(reply)]) as call, \
              patch.object(a, "translate", side_effect=AssertionError("translation prohibited")), \
              patch.object(a, "categorize", side_effect=AssertionError("China categories prohibited")):
             result = a.analyze_record(record()["title"], record()["body"], PHILIPPINES_PROFILE)
         self.assertEqual(result["categories"], ["exercises"])
-        self.assertEqual(result["facts"], r["facts"])
+        self.assertEqual(result["facts"], [
+            {"sentence": f["sentence"], "evidence": record()["body"]} for f in r["facts"]])
         self.assertFalse(result["requires_translation"])
         self.assertIn("Philippines", call.call_args_list[0].kwargs["system"][0]["text"])
         self.assertIsNone(result["text_english"])
@@ -150,6 +153,101 @@ class SharedDaily(unittest.TestCase):
                                       PHILIPPINES_PROFILE)
         self.assertTrue(result["passed_relevance"])
         self.assertNotIn("summary_english", result)
+        a.usage.mark_failed.assert_called_once()
+
+    def reply_to(self, payload, item, profile=None):
+        from analysis.analyzer import Analyzer
+        a = Analyzer.__new__(Analyzer)
+        a._usage = Mock()
+        with patch.object(a, "_call", side_effect=[
+                json.dumps(dict(score=.9, reasoning="Synthetic relevance.")),
+                json.dumps(payload)]):
+            result = a.analyze_record(item["title"], item["body"],
+                                      profile or PHILIPPINES_PROFILE)
+        return result, a.usage.mark_failed
+
+    @staticmethod
+    def passage_reply(**changes):
+        r = reading()
+        reply = dict(summary=r["summary_english"], flag=False, flag_reason=None,
+                     flag_evidence_id=None, categories=r["categories"],
+                     facts=[{"sentence": f["sentence"], "evidence_id": "P1"}
+                            for f in r["facts"]])
+        reply.update(changes)
+        return reply
+
+    def test_only_a_passage_reference_supports_a_fact_or_a_flag(self):
+        item = record()
+        written = [{"sentence": f["sentence"], "evidence": f["evidence"]}
+                   for f in reading()["facts"]]
+        cited = self.passage_reply()["facts"]
+        flag = dict(flag=True, flag_reason="AFP reports a planned exercise.")
+        cases = {
+            "no_reference": dict(facts=written),
+            "mixed": dict(facts=[cited[0], written[1]]),
+            "reference_and_own_text": dict(facts=[
+                cited[0], dict(cited[1], evidence=written[1]["evidence"])]),
+            "bare_sentence": dict(facts=[cited[0], "AFP describes plans."]),
+            "own_flag_text": dict(flag, flag_evidence=written[0]["evidence"]),
+            "own_flag_text_beside_reference": dict(
+                flag, flag_evidence_id="P1", flag_evidence=written[0]["evidence"]),
+            "unknown_flag_reference": dict(flag, flag_evidence_id="P999"),
+        }
+        for name, changes in cases.items():
+            with self.subTest(name):
+                result, failed = self.reply_to(self.passage_reply(**changes), item)
+                self.assertTrue(result["passed_relevance"])
+                self.assertNotIn("summary_english", result)
+                failed.assert_called_once()
+        for name, changes, evidence in (
+                ("unflagged", {}, None),
+                ("flagged", dict(flag, flag_evidence_id="P1"), item["body"]),
+                # The prompt asks for a null ID when the passages contradict
+                # each other. The explanation is then held by the quality check.
+                ("flag_to_hold", flag, None)):
+            with self.subTest(name):
+                result, failed = self.reply_to(self.passage_reply(**changes), item)
+                self.assertEqual(result["flag_evidence"], evidence)
+                self.assertEqual([f["evidence"] for f in result["facts"]], [item["body"]] * 2)
+                failed.assert_not_called()
+
+    def test_model_window_cannot_turn_a_plan_into_a_completed_action(self):
+        item = record()
+        item["body"] = ("Personnel of the command will be deployed to coastal "
+                        "communities for the relief operation.")
+        sentences = ["AFP reports that personnel were deployed to coastal communities.",
+                     "According to AFP, the deployment supports a relief operation."]
+        window = "deployed to coastal communities for the relief operation."
+        self.assertIn(window, item["body"])
+        payload = self.passage_reply(
+            summary=" ".join(sentences),
+            facts=[{"sentence": s, "evidence": window} for s in sentences])
+        result, failed = self.reply_to(payload, item)
+        self.assertNotIn("facts", result)
+        failed.assert_called_once()
+        # With a passage reference the whole sentence is the evidence.
+        payload["facts"] = [{"sentence": s, "evidence_id": "P1"} for s in sentences]
+        result, _ = self.reply_to(payload, item)
+        with self.assertRaisesRegex(d.IntakeHold, "daily_modality_or_contradiction_hold"):
+            d.quality_check(item, result)
+
+    def test_unreferenced_fact_keeps_its_billed_attempt(self):
+        from analysis.analyzer import Analyzer
+        a = Analyzer.__new__(Analyzer)
+        a._usage = Mock()
+        a._usage.rows.return_value = []
+        a._client = Mock()
+        payload = self.passage_reply(facts=[
+            {"sentence": f["sentence"], "evidence": f["evidence"]}
+            for f in reading()["facts"]])
+        with patch.object(a, "_call", side_effect=[
+                json.dumps(dict(score=.9, reasoning="Synthetic relevance.")),
+                json.dumps(payload)]):
+            state, _ = d.process([record()], {}, family="ph_afp_articles",
+                                 policy=policy(), analyzer_factory=lambda: a)
+        entry = state["ph_afp_articles:afp:1"]
+        self.assertEqual((entry["status"], entry["attempts"]), ("retriable", 1))
+        self.assertNotIn("output", entry)
         a.usage.mark_failed.assert_called_once()
 
     def test_long_paragraph_windows_are_exact_bounded_original_spans(self):
