@@ -85,7 +85,9 @@ def export_unpublished(args, production_db=ROOT / "pla_watch.db", today=None):
     keeps a single waiting dispatch. The starting attempt changes with the day,
     so one that is signed but refused on the public side cannot block the rest.
     An attempt that cannot be signed is reported by public URL and the next one
-    is tried.
+    is tried. If nothing is signed, the command fails unless every waiting
+    attempt is from a collector run that failed: that refusal is final, and the
+    run was red when it happened.
     """
     checkout = Path(args.private_checkout).resolve(strict=True)
     ensure(production_db)  # Git stores it in parts; a fresh checkout has none.
@@ -93,7 +95,9 @@ def export_unpublished(args, production_db=ROOT / "pla_watch.db", today=None):
     attempts.pop(args.skip_attempt, None)
     waiting = list(attempts.items())
     start = (today or datetime.now(timezone.utc).date()).toordinal() % max(1, len(waiting))
+    failed_runs = 0
     for attempt, urls in waiting[start:] + waiting[:start]:
+        failed_run = False
         try:
             b.need(b.valid_run(attempt), "dapa_private_checkout_or_run_invalid")
             receipt = "state/private_attempts/" + attempt + ".json"
@@ -104,15 +108,25 @@ def export_unpublished(args, production_db=ROOT / "pla_watch.db", today=None):
                 b._git(checkout, "clone", "--quiet", "--shared", "--branch", b.REF,
                        str(checkout), str(replay))
                 b._git(replay, "reset", "--quiet", "--hard", commit)
-                collector = b._json(replay / receipt).get("collector_commit")
+                stored = b._json(replay / receipt)
+                status = stored.get("collector_exit_status")
+                # Only the attempt's own preserved receipt can make it final.
+                failed_run = (
+                    type(status) is int and status != 0
+                    and stored.get("run_attempt") == attempt
+                    and b._git(replay, "log", "-1", "--format=%s")
+                    == "private-dapa: preserve source attempt " + attempt)
+                collector = stored.get("collector_commit")
                 # The collector that stored it must be in this exporter's history.
-                b.need(b.valid_commit(collector), "dapa_private_run_attempt_not_eligible")
+                b.need(not failed_run and b.valid_commit(collector),
+                       "dapa_private_run_attempt_not_eligible")
                 b._git(ROOT, "merge-base", "--is-ancestor", collector, "HEAD")
                 packet = b.export_from_private_checkout(replay, attempt)
         except (b.DAPABridgeHold, subprocess.TimeoutExpired) as exc:
             reason = str(exc) if isinstance(exc, b.DAPABridgeHold) else "dapa_bridge_io_hold"
             print("::warning::stored DAPA release not published: %s (%s)"
                   % ("; ".join(urls), reason))
+            failed_runs += failed_run
             continue
         mac = b.sign(packet, os.getenv("DAPA_BRIDGE_KEY", ""))
         safe_new(args.packet_output, base64.b64encode(b.canonical(packet)))
@@ -120,8 +134,9 @@ def export_unpublished(args, production_db=ROOT / "pla_watch.db", today=None):
         print("DAPA_UNPUBLISHED_ATTEMPT_SIGNED; attempt=%s; attempts_waiting=%d"
               % (attempt, len(attempts)))
         return 0
-    print("DAPA_NO_UNPUBLISHED_ATTEMPT_SIGNED; attempts_waiting=%d" % len(attempts))
-    return 0
+    print("DAPA_NO_UNPUBLISHED_ATTEMPT_SIGNED; attempts_waiting=%d; failed_run_holds=%d"
+          % (len(attempts), failed_runs))
+    return 1 if len(attempts) > failed_runs else 0
 
 
 def export_historical(args):
