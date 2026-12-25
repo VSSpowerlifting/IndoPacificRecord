@@ -30,7 +30,8 @@ _PH_PROMPTS = ("ph-relevance-v1+ph-analysis-v10",
                "ph-relevance-v1+ph-analysis-v11",
                "ph-relevance-v1+ph-analysis-v12",
                "ph-relevance-v1+ph-analysis-v13",
-               "ph-relevance-v1+ph-analysis-v14")
+               "ph-relevance-v1+ph-analysis-v14",
+               "ph-relevance-v1+ph-analysis-v15")
 _THIRD_PARTY_CREDIT = re.compile(r"(?im)^\s*(?:sumber|source|credit)\s*:")
 
 
