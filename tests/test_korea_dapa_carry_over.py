@@ -1006,7 +1006,7 @@ class CarryOver(unittest.TestCase):
         for day in portal.days:
             self.commit_attempt(self.collect(day, portal, commit=head),
                                 broken=day == "2026-11-27")
-        good = self.run_id
+        failed, good = "40000000001-1", self.run_id
         database = Path(self.root).parent / "public.db"
         conn = self.public_table(database)
         key = "k" * 40
@@ -1037,6 +1037,21 @@ class CarryOver(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertIn(summary % (2, 1), log)
                 self.assertFalse((out / "packet").exists())
+            # A fault before the good attempt's receipt is read does not inherit
+            # the failed run's final hold. Two days in a row try both orders.
+            real_git = bridge._git
+
+            def no_commit_lookup(path, *args):
+                if args[-1] == "state/private_attempts/%s.json" % good:
+                    raise subprocess.TimeoutExpired("git", 20)
+                return real_git(path, *args)
+            for day in (1, 2):
+                with unittest.mock.patch.object(bridge, "_git", no_commit_lookup), \
+                        unittest.mock.patch.object(cli.export_unpublished, "__defaults__",
+                                                   (database, date.fromordinal(day))):
+                    code, log, out = command("early%d" % day)
+                self.assertEqual(code, 1)
+                self.assertIn(summary % (2, 1), log)
             # The fault is gone: the same attempt is signed and admitted.
             code, log, out = command("repaired")
             self.assertEqual(code, 0)
@@ -1052,6 +1067,26 @@ class CarryOver(unittest.TestCase):
                 self.assertIn(summary % (1, 1), log)
                 self.assertIn("(dapa_private_run_attempt_not_eligible)", log)
                 self.assertFalse((out / "packet").exists())
+            # Without its own preserved receipt and a real nonzero exit status,
+            # the same attempt is not final: the command fails.
+            receipt = self.root / "state/private_attempts" / (failed + ".json")
+            original = json.loads(receipt.read_text())
+            own = "private-dapa: preserve source attempt " + failed
+            missing = {k: v for k, v in original.items() if k != "collector_exit_status"}
+            for number, (stored, subject) in enumerate((
+                    (dict(original, run_attempt=good), own),
+                    (dict(original, note="edited"), "private-dapa: edit a receipt"),
+                    (missing, own),
+                    (dict(original, collector_exit_status="1"), own))):
+                with self.subTest(stored=stored, subject=subject):
+                    receipt.write_text(json.dumps(stored))
+                    subprocess.run(
+                        ["git", "-C", str(self.root), "-c", "user.name=t",
+                         "-c", "user.email=t@example.invalid", "commit", "-q",
+                         "-m", subject, "--", str(receipt)], check=True, capture_output=True)
+                    code, log, out = command("unproven%d" % number)
+                    self.assertEqual(code, 1)
+                    self.assertIn(summary % (1, 0), log)
 
     def commit_attempt(self, entry, broken=False):
         def git(*args):
