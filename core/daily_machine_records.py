@@ -235,7 +235,12 @@ def archive_rows(records):
             yield projection(id="metadata:" + r["source_family"] + ":" + r["source_identity"],
                 title=r["metadata_label"], original_title=None, summary=None,
                 date=r["published_date"], date_kind="source-stated publication",
-                desks=[r["desk_id"]], source=r["source_label"], issuer=r["issuer"],
+                desks=[r["desk_id"]], source=r["source_label"],
+                # Kemhan's news is its own institutional writing, so the Archive
+                # lists the ministry as issuer or author, as it does for Kemhan's
+                # explained Records. No other family borrows its publisher here.
+                issuer=r["issuer"] or (r["publisher"] if r["source_family"] == "id_kemhan_news"
+                                       else None),
                 record_type="official_link",
                 processing="Official-link metadata only; no source text or machine explanation. Not independent verification.",
                 ipr_url=ipr_url, source_url=r["url"], citation=citation)

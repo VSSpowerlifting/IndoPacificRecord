@@ -214,9 +214,13 @@ def publisher_hold(entries):
 
     with tempfile.TemporaryDirectory(prefix="ipr-hold-") as tmp:
         tree = Path(tmp) / "tree"
+        # The publisher opens the committed corpus. A copied working database has
+        # no .git state beside it, so the corpus guard rightly refuses one that
+        # differs from the commit, as it does under the growth canary.
         shutil.copytree(REPO_ROOT, tree, symlinks=True,
                         ignore=shutil.ignore_patterns(
-                            ".git", "__pycache__", ".venv", "venv", "cache", "worktrees"))
+                            ".git", "__pycache__", ".venv", "venv", "cache", "worktrees",
+                            "pla_watch.db*"))
         with configured(entries):
             shutil.copyfile(rc.PATH, tree / "config" / rc.PATH.name)
         with mock.patch.object(publish_site, "passes", passes), \
