@@ -400,7 +400,7 @@ class PublisherRefusal(unittest.TestCase):
     """A refusal is read from stored results and ends when the site answers."""
 
     REFUSED, HELD, DOWN = "access_challenged", "ok_all_duplicates", "fetch_failure"
-    REFUSALS = {"access_challenged", "auth_failure", "disallowed_redirect"}
+    REFUSALS = {"access_challenged", "auth_failure"}
 
     def read(self, *results):
         found = current_refusal([(status, "2026-11-%02dT21:00:00Z" % day)
@@ -422,6 +422,11 @@ class PublisherRefusal(unittest.TestCase):
         self.assertIsNone(self.read(self.HELD, self.DOWN))
         self.assertEqual(self.read(self.HELD, self.DOWN, self.REFUSED, self.DOWN),
                          ("2026-11-03", "2026-11-03", 1))
+
+    def test_a_redirect_ipr_did_not_follow_is_not_a_refusal(self):
+        self.assertIsNone(self.read(self.HELD, "disallowed_redirect", "disallowed_redirect"))
+        self.assertEqual(self.read(self.HELD, self.REFUSED, "disallowed_redirect"),
+                         ("2026-11-02", "2026-11-02", 1))
 
     def test_only_a_successful_run_ends_a_refusal(self):
         for status in sorted(ALL_STATUSES - self.REFUSALS):
