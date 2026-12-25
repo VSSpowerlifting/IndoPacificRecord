@@ -345,6 +345,20 @@ class KoreaProductionCandidateBridgeTests(BridgeFixture):
         self.assertIsNone(packet["unreadable_since"])
         self.assertEqual(len(packet["held_originals"]), 1)
 
+    def test_failures_from_a_run_with_a_readable_release_are_not_reported(self):
+        packet = self.unreadable(0, earlier=3)
+        self.assertIsNone(packet["unreadable_since"])
+        self.assertEqual(len(packet["held_originals"]), 3)
+
+    def test_a_readable_release_from_a_later_run_clears_the_report(self):
+        self.assertIsNotNone(self.unreadable(3)["unreadable_since"])
+        self.update("UPDATE shadow_records SET first_seen_run='newest-run' "
+                    "WHERE source_identity=?", (sorted(self.hwpx_by_id)[3],))
+        with redirect_stderr(io.StringIO()):
+            packet = stage.build(str(self.source), frozen=self.frozen)
+        self.assertIsNone(packet["unreadable_since"])
+        self.assertEqual(len(packet["held_originals"]), 3)
+
     def test_failures_beside_a_readable_release_of_that_run_are_not_reported(self):
         # Every row shares one run, so the passing one shows the format reads.
         ids = sorted(self.hwpx_by_id)

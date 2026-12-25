@@ -269,7 +269,8 @@ class NameAfterASentenceOpeningWord(unittest.TestCase):
                 self.check(passage, sentence.replace(old, new), translation)
 
     OFFICES = ('Panglima TNI', 'Menhan RI', 'Wamenhan', 'Sekjen Kemhan', 'Irjen Kemhan',
-               'Dirjen Contoh', 'Menteri Contoh', 'Kodam XVII')
+               'Dirjen Contoh', 'Menteri Contoh', 'Kodam XVII',
+               'Wakil Menhan RI', 'Kepala Staf TNI AD', 'Pangdam XVII')
 
     def test_an_office_or_command_after_the_opening_word_is_local(self):
         for opener in iq.SENTENCE_OPENERS:
@@ -283,7 +284,9 @@ class NameAfterASentenceOpeningWord(unittest.TestCase):
     def test_a_replaced_office_or_name_after_the_opening_word_still_holds(self):
         for name, replaced in (('Panglima TNI', 'Panglima TTT'), ('Menhan RI', 'Wamenhan RI'),
                                ('Sekjen Kemhan', 'Irjen Kemhan'), ('Kodam XVII', 'Kodam XVI'),
-                               ('Menteri Contoh', 'Menteri Lain')):
+                               ('Menteri Contoh', 'Menteri Lain'),
+                               ('Pangdam XVII', 'Pangdam XVI'),
+                               ('Wakil Menhan RI', 'Kepala Menhan RI')):
             with self.subTest(replaced=replaced), \
                     self.assertRaisesRegex(d.IntakeHold, FORM + '|' + NAME):
                 self.check('Bersama ' + name + ' di desa itu membantu warga setempat.',

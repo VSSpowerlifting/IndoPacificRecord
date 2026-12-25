@@ -215,7 +215,7 @@ OPENS_A_NAME = re.compile(
     r"(?:Kemen\w*|Kemhan|Puskeshan|Kapuskeshan|Pusat|Rumah Sakit|Badan|Lembaga|"
     r"Direktorat|Universitas|Institut|Dewan|Sekretariat|Inspektorat|Komando|"
     r"Satuan|Satgas|Yonif|Kodam|"
-    r"Panglima|Menhan|Wamenhan|Sekjen|Irjen|Dirjen|Menteri)\b|(?:[a-z]*[A-Z]){2}")
+    r"Panglima|Pangdam|Menhan|Wamenhan|Wakil|Kepala|Sekjen|Irjen|Dirjen|Menteri)\b|(?:[a-z]*[A-Z]){2}")
 
 
 def starts_sentence(before):

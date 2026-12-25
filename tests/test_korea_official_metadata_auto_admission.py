@@ -384,8 +384,10 @@ class UnreadableRunExitTests(unittest.TestCase):
         flow = (Path(__file__).resolve().parents[1] / ".github/workflows"
                 / "korea_verified_official_link_production.yml").read_text(encoding="utf-8")
         self.assertIn('if [ "$status" = %d ]; then' % lane.UNREADABLE_EXIT, flow)
-        self.assertLess(flow.index("git push origin HEAD:main"),
-                        flow.index("if: steps.admit.outputs.unreadable == 'true'"))
+        self.assertIn('echo "unreadable=true" >> "$GITHUB_OUTPUT"', flow)
+        published, final = flow.split("if: steps.admit.outputs.unreadable == 'true'")
+        self.assertIn("git push origin HEAD:main", published)
+        self.assertEqual(final.split(), ["run:", "exit", "1"])
 
     def test_an_ordinary_run_exits_zero(self):
         self.assertEqual(self.run_lane(None),
