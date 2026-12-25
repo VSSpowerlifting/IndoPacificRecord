@@ -1151,7 +1151,7 @@ source's own outcome is recorded every run.</p>
 {% endif %}
 
 {% if desk.qualification %}
-<h2>What qualification requires</h2>
+<h2>{% if desk.is_collecting %}How this desk qualified before it went live{% else %}What qualification requires{% endif %}</h2>
 <p>{{ desk.qualification.explanation }}</p>
 <dl class="stat-rows">
   <div class="stat-row"><dt>Consecutive days required</dt><dd>{{ desk.qualification.required_consecutive_days }}</dd></div>
