@@ -106,10 +106,10 @@ def validate_branch_parity(main_root, pages_root):
     main_desk = _html(main_root / "output/korea.html")
     pages_desk = _html(pages_root / "korea.html")
     # main holds the whole corpus; only the publisher leaves a withdrawn record
-    # off Pages. So after a Korean withdrawal the two desk pages differ.
+    # off Pages. The desk page lists Korean records and prints the site-wide
+    # record count, so after any withdrawal the two desk pages can differ.
     withdrawn = load_withdrawals()
-    hidden = main_desk != pages_desk and any(
-        (urlsplit(url).hostname or "").endswith((".go.kr", "korea.kr")) for url in withdrawn)
+    hidden = bool(withdrawn) and main_desk != pages_desk
     need(hidden or main_desk == pages_desk, "korea_desk_main_pages_bytes_differ")
     desk_text = pages_desk.decode("utf-8", "strict")
     if hidden:

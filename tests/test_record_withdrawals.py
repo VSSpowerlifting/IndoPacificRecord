@@ -15,6 +15,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+import urllib.parse
 from pathlib import Path
 from unittest import mock
 
@@ -65,9 +66,41 @@ def configured(entries, publishing=False):
 
 
 def names(url):
-    """Matches the address in a page, not a longer address that starts with it."""
-    return re.compile("(?:%s|%s)(?![\\w%%/?=&.-])"
-                      % (re.escape(url), re.escape(html.escape(url))))
+    """The address as a page or its source can write it, and no longer address."""
+    forms = {url, urllib.parse.unquote(url),
+             urllib.parse.quote(url, safe=":/?&=#%+,;@!$'()*")}
+    forms |= {html.escape(f, quote=q) for f in forms for q in (False, True)}
+    end = r"""(?=[.,;:!?)\]}]*(?:$|[\s"'<>#`\\]|&(?:quot|lt|gt|#)))"""
+    # As the value of another address's query, where "&" ends it.
+    whole = re.escape(urllib.parse.quote(url, safe=""))
+    pattern = "(?:%s)%s|%s(?=$|[\\s\"'<>#&])" % (
+        "|".join(map(re.escape, sorted(forms))), end, whole)
+    # Percent codes may be written in either case.
+    return re.compile(re.sub(r"%([0-9A-F]{2})", r"%(?i:\1)", pattern))
+
+
+#: Hand-written sources the public build puts into pages. Briefs, editions,
+#: Dossiers and timelines have their own rule, and the record lists that the
+#: publisher filters are not here.
+PAGE_SOURCES = ("site/preview/templates/**/*.html", "site/preview/*.py",
+                "site/preview/*.js", "site/preview/staff.json", "desks/**/*.json",
+                "research/approved_desk_research.json", "site/assets/**/*.json")
+#: In an image manifest only these fields reach a page.
+CREDIT_FIELD = re.compile(r'"(?:source_page|original_url|license_url)":')
+
+
+def typed_into(url, root=REPO_ROOT):
+    """["file line N", ...] wherever a page source spells the address out."""
+    found, pattern = [], names(url)
+    for source in PAGE_SOURCES:
+        for path in sorted(root.glob(source)):
+            name = path.relative_to(root).as_posix()
+            lines = path.read_text(encoding="utf-8").splitlines()
+            found += ["%s line %d" % (name, number)
+                      for number, line in enumerate(lines, 1)
+                      if pattern.search(line) and (not name.startswith("site/assets/")
+                                                   or CREDIT_FIELD.search(line))]
+    return found
 
 
 def brief_urls():
@@ -122,7 +155,7 @@ def published_urls():
     return set(stored) | set(static_links()) | set(brief_urls())
 
 
-def withdrawal_problems(withdrawn):
+def withdrawal_problems(withdrawn, root=REPO_ROOT):
     """Why a configured withdrawal cannot be published, in plain words."""
     if not withdrawn:
         return []
@@ -132,7 +165,15 @@ def withdrawal_problems(withdrawn):
     log = (REPO_ROOT / "DECISION_LOG.md").read_text(encoding="utf-8").splitlines()
     headings = {line.lstrip("# ").strip() for line in log if line.startswith("#")}
     for url, item in withdrawn.items():
-        if url not in known:
+        typed = typed_into(url, root)
+        if typed:
+            problems.append(
+                "%s is typed by hand at %s. Delete that item in this pull request and "
+                "correct any count in the sentences around it. %s"
+                % (url, ", ".join(typed), "Keep the list entry." if url in known else
+                   "The address belongs to no record, so no list entry is needed: remove "
+                   "its entry too."))
+        elif url not in known:
             problems.append("%s matches no record. Copy the exact official address." % url)
         heading = item["decision"].split(": ", 1)[1]
         if heading not in headings:
@@ -250,6 +291,61 @@ class Configuration(unittest.TestCase):
         self.assertIn(edition.relative_to(REPO_ROOT).as_posix(), notes)
         self.assertIn(second + " has the same original title and date", notes)
         self.assertIn("states the number of links", notes)
+
+
+class TypedAddresses(unittest.TestCase):
+    """An address written by hand is out of the list's reach, so the check fails."""
+
+    def test_the_item_has_to_be_deleted_first(self):
+        desk = "site/preview/templates/desk.html"
+        text = (REPO_ROOT / desk).read_text(encoding="utf-8")
+        hrefs = re.findall(r'href="(https://[^"{}]+)"', text)
+        known, cited = published_urls(), evidence_ids()
+        with _read_only(str(TRACKED_DB)) as con:
+            cited_urls = {url for record_id, url in con.execute("SELECT id, url FROM articles")
+                          if record_id in cited}
+        record = next(u for u in hrefs if u in known and u not in cited_urls)
+        other = next(u for u in hrefs if u not in known)
+        log = (REPO_ROOT / "DECISION_LOG.md").read_text(encoding="utf-8")
+        decision = "DECISION_LOG.md: " + re.search(r"^## (.+?)\s*$", log, re.M).group(1)
+        for url, ending in ((record, "Keep the list entry."),
+                            (other, "so no list entry is needed: remove its entry too.")):
+            number = next(n for n, line in enumerate(text.splitlines(), 1) if url in line)
+            [problem] = withdrawal_problems({url: entry(url, decision=decision)})
+            self.assertIn("%s line %d" % (desk, number), problem)
+            self.assertIn("Delete that item in this pull request and correct any count",
+                          problem)
+            self.assertTrue(problem.endswith(ending), problem)
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / desk
+            copy.parent.mkdir(parents=True)
+            copy.write_text("\n".join(line for line in text.splitlines() if record not in line),
+                            encoding="utf-8")
+            self.assertEqual(withdrawal_problems(
+                {record: entry(record, decision=decision)}, Path(tmp)), [])
+
+    def test_every_page_source_and_written_form_is_searched(self):
+        url = "https://example.gov/a b?x=1&y=2"
+        lines = [  # (file, line, found)
+            ("site/preview/templates/deep/x.html", '<a href="%s">' % url, True),
+            ("site/preview/templates/x.html", '<a href="%s">' % html.escape(url), True),
+            ("site/preview/x.py", "See %s." % url.replace(" ", "%20"), True),
+            ("site/preview/x.js", "?u=" + urllib.parse.quote(url, safe="") + "&z=1", True),
+            ("site/preview/staff.json", '"%s"' % url, True),
+            ("desks/x/manifest.json", '"%s#top"' % url, True),
+            ("research/approved_desk_research.json", '"%s",' % url, True),
+            ("site/assets/x/manifest.json", '"source_page": "%s"' % url, True),
+            ("site/assets/y/manifest.json", '"article_urls": ["%s"]' % url, False),
+            ("site/preview/templates/long.html",
+             '"%s0" "%s/b" "%s.pdf" "%s&amp;z=3"' % (url, url, url, url), False),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, line, _found in lines:
+                path = Path(tmp) / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("first\n" + line + "\n", encoding="utf-8")
+            self.assertEqual(sorted(typed_into(url, Path(tmp))),
+                             sorted(name + " line 2" for name, _, found in lines if found))
 
 
 def _pick():
@@ -493,9 +589,10 @@ class PlantedWithdrawals(unittest.TestCase):
             japan.verify(TRACKED_DB, self.site / "japan.html")
             self._retirement_gate()
 
-    def _korea_original_readback(self):
+    def test_korea_readback_accepts_a_publisher_built_pages_tree(self):
         """main keeps the whole corpus; Pages is what the publisher built."""
         from scripts import verify_korea_original_deployed_readback as readback
+        (self.site / "CNAME").write_text("indopacificrecord.org", encoding="utf-8")
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "research").symlink_to(REPO_ROOT / "research")
             (Path(tmp) / "output").symlink_to(self.site.parent / "plain")
@@ -510,10 +607,6 @@ class PlantedWithdrawals(unittest.TestCase):
         for name, text in (("CNAME", "indopacificrecord.org"), (".nojekyll", "")):
             (self.site / name).write_text(text, encoding="utf-8")
         return verify(self.site, self.site, TRACKED_DB)
-
-    def test_korea_readback_accepts_a_publisher_built_pages_tree(self):
-        (self.site / "CNAME").write_text("indopacificrecord.org", encoding="utf-8")
-        self._korea_original_readback()
 
     def test_an_unlisted_missing_record_still_fails(self):
         # The same pages with no list: the missing records are unexplained.

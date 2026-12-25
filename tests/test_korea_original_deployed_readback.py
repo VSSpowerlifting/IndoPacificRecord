@@ -121,6 +121,20 @@ class KoreaOriginalReadbackTests(unittest.TestCase):
         with self.assertRaisesRegex(ReadbackHold, "korea_desk_main_pages_bytes_differ"):
             validate_branch_parity(self.main, self.pages)
 
+    def test_a_withdrawal_elsewhere_lets_only_the_desk_bytes_differ(self):
+        url = "https://example.gov/gone"
+        desk = (self.pages / "korea.html").read_bytes()
+        (self.pages / "korea.html").write_bytes(desk + b"<p>3,679 records</p>")
+        listed = mock.patch.object(readback, "load_withdrawals", return_value={url: {}})
+        with listed:
+            validate_branch_parity(self.main, self.pages)
+            (self.pages / "korea.html").write_bytes(desk + url.encode())
+            with self.assertRaisesRegex(ReadbackHold, "korea_desk_shows_a_withdrawn_record"):
+                validate_branch_parity(self.main, self.pages)
+            (self.pages / "korea.html").write_text("No sources", encoding="utf-8")
+            with self.assertRaisesRegex(ReadbackHold, "original_links_count_drift"):
+                validate_branch_parity(self.main, self.pages)
+
     def test_source_txt_changed_even_with_old_pages_is_held(self):
         (self.main / "research/korea_published_original_texts" /
          (ID + ".txt")).write_bytes(RAW + b"x")

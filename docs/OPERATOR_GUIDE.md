@@ -137,13 +137,15 @@ Brief steps: [publish-edition](../.claude/commands/publish-edition.md) and the [
    ```
 
 3. Run `python -m unittest tests.test_record_withdrawals`, then open a pull request. The check fails, and says why, if an entry is mistyped, if the address matches no record, if the heading is missing, or if an approved Dossier or timeline cites the record. In the last case the editor must revise that work first.
+
+   The check also fails if the address is typed by hand into a page source, and names the file and line. Delete that item in the same pull request, correct any count in the sentences around it, and update any test or script that expects the item or the count. An address that belongs to no record then needs no list entry.
 4. Read the warnings in the check's output. They name each page a person wrote, such as a weekly edition or a Brief, that still shows the record. Changing those is the owner's decision. They also name other addresses with the same original title and date. If one is the same document, give it its own entry. The warnings cannot find a copy whose title or date differs, so search the site as well. A warning about a fixed link list means a count written on the desk page will be wrong until an engineer rewords it, so get that done first.
 5. Merge when the checks pass. Merging publishes it: **Publish site** runs on a schedule several times a day and applies the list. To publish at once, run that workflow by hand.
 6. Open the old address, the desk page, and the search page on the live site and check them.
 
-To reverse it, remove the entry and merge. The next **Publish site** run restores the page.
+To reverse it, remove the entry, put back anything you deleted by hand, and merge. The next **Publish site** run restores the page.
 
-Only the publisher leaves the record off. The copy of the site kept in the repository still holds it, and so does a preview built on your computer. The record, its source address, and the entry itself stay in the public repository and its history.
+Only the publisher applies the list. The copy of the site kept in the repository still holds the record, and so does a preview built on your computer, except for an item you deleted by hand. The record, its source address, and the entry itself stay in the public repository and its history.
 
 Other mechanisms, each narrow:
 
