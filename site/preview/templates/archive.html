@@ -41,7 +41,7 @@
       <div class="finder-field finder-field--q">
         <label for="f-q">Title, source or summary</label>
         <input id="f-q" name="q" type="search" autocomplete="off"
-               placeholder="Words, or an address like pacom.mil">
+               placeholder="Words or a web address">
       </div>
       <button type="submit" class="btn btn--primary">Search</button>
     </div>
@@ -61,7 +61,7 @@
             <option value="">All desks</option>
             {# The counts do not change with Search in, so the group says what they count. #}
             <optgroup label="Counts of all published items">
-            {% for d in desks %}<option value="{{ d.slug }}">{{ d.name }} ({{ archive_desk_totals[d.slug] | count }})</option>{% endfor %}
+            {% for d in desks %}<option value="{{ d.slug }}">{{ d.name | replace(' Desk', '') }} ({{ archive_desk_totals[d.slug] | count }})</option>{% endfor %}
             </optgroup>
           </select>
         </div>

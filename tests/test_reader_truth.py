@@ -1084,6 +1084,11 @@ class RenderedTruth(DeskCase):
                          "are not republished", words)
         if shown:
             self.assertRegex(words, r"\b%d AFP Records? shows? the original title and text" % len(shown))
+        page = self.page("philippines.html")
+        for rec in shown:
+            self.assertIn('<a href="%s">' % rec["record_path"],
+                          page.split("<dt><strong>Not covered</strong></dt>")[1].split("</dd>")[0])
+            self.assertIn('<h2 id="record-text">Original text</h2>', self.page(rec["record_path"]))
 
     def test_no_desk_page_names_an_internal_file(self):
         pages = {p.name for p in self.out.glob("*.html")}
