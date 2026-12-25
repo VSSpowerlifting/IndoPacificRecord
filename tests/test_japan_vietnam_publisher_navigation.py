@@ -195,8 +195,8 @@ class CountryPublisherNavigationTests(DeskCase):
             held_phrases(bool(load_admitted_links(TRACKED_DB, "japan")), bool(admitted)).get(
                 "All Japan production records remain held", "All Japan production records remain held"),
             "repository gate was observed unset or unavailable",
-            "October 8 shadow capture is HTML text only",
-            "Published after the October 8 shadow capture",
+            "October 8 private capture is HTML text only",
+            "Published after the October 8 private capture",
         ):
             self.assertIn(phrase, html)
         self.assertIn("https://www.kaiho.mlit.go.jp/questions/post-1.html", html)

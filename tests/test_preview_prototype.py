@@ -1480,9 +1480,9 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
 
     def test_japan_scope_claims_no_coverage(self):
         japan = self.page("japan.html")
-        self.assertIn("Shadow preservation does not enter the public corpus", japan)
+        self.assertIn("Private trial preservation does not enter the public corpus", japan)
         self.assertIn("No source is fetched in production.", japan)
-        self.assertIn("Corpus records</dt><dd>Not admitted", japan)
+        self.assertIn("Archive records</dt><dd>None", japan)
         # The directory must carry the claim too, not defer all of it.
         desks = self.page("desks.html")
         plate = desks.split('id="desk-japan"', 1)[1].split("</section>", 1)[0]
@@ -5569,7 +5569,7 @@ class TestCorpusGuide(PreviewCase):
         row = {r["label"]: r for r in gp.dictionary_rows(self.stats)}["Collection run"]
         self.assertNotIn("Never absent", row["absent"])
         self.assertIn("{:,}".format(len(no_run)), row["absent"])
-        self.assertIn("governed shadow promotion", row["absent"])
+        self.assertIn("governed promotion from trial collection", row["absent"])
         self.assertIn("%s Singapore records" % format(len(promoted), ","), row["absent"])
         self.assertIn("%s Vietnam records" % format(len(private), ","), row["absent"])
         self.assertIn("authenticated private handoff", row["absent"])

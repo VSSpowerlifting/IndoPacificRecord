@@ -101,6 +101,7 @@
     {% if d.slug == 'korea' and korea_text_gap | default(none) %}{% set shown = korea_text_gap.linked - korea_text_gap.missing %}{% set on_records = shown - d.availability.counts.get('preserved_original', 0) %}{% if on_records > 0 %}<p class="desks-none" data-korea-counts>{{ korea_counts_note(shown, on_records) }}</p>{% endif %}{% endif %}
     {% for x in d.source_restrictions %}<p class="desks-none">{{ x.source }}: {{ x.label }}.</p>{% endfor %}
     {% for r in (publisher_refusals | default({})).get(d.slug, []) %}<p class="desks-none">{{ r.name }}: refusing our collector since {{ r.since | reader_date }}.</p>{% endfor %}
+    {% if d.slug == 'japan' and (not_retrieved | default({})).jp_mod_news_ja %}<p class="desks-none" data-not-retrieved>Japan Ministry of Defense news feed: {{ not_retrieved.jp_mod_news_ja.text }}</p>{% endif %}
     {% if not f %}
     <p class="desks-none"><a href="#scope-{{ d.slug }}">Sources and collection limits</a></p>
     {% endif %}
@@ -160,7 +161,7 @@
         <td data-label="Meaning">The desk's sources are in the collection schedule and what they publish is added to the archive as records, where its rights and IPR's checks allow.</td></tr>
     <tr><td data-label="State"><span class="desk-state desk-state--publishing">Publishing official links and machine explanations</span></td>
         <td data-label="Meaning">IPR publishes verified links to the official pages and, where every check passes, its own short machine explanation. The originals are not copied into the archive, so these items are counted apart from archive records. A desk that added records before keeps them, and they stay in its count. The label names only what the desk has published.</td></tr>
-    <tr><td data-label="State"><span class="desk-state desk-state--shadow">Shadow evaluation — not in corpus</span></td>
+    <tr><td data-label="State"><span class="desk-state desk-state--shadow">Private trial — not in the archive</span></td>
         <td data-label="Meaning">Trial collection, with nothing published from it yet.</td></tr>
     <tr><td data-label="State"><span class="desk-state desk-state--access_blocked">Access blocked — not collecting</span></td>
         <td data-label="Meaning">Researched and reachable in principle, but no source the desk declares admits an automated reader that identifies itself honestly. When one publisher refuses and others do not, the refusal is listed beside that publisher and the desk keeps its own state.</td></tr>
