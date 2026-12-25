@@ -15,6 +15,7 @@ from unittest import mock
 
 from core import brief_contract as contract
 from core import brief_collection as collection
+from core.brief_source_linked import PREDATES
 from storage.db import get_articles_for_desks
 from core.desk_registry import load_registry
 from scripts import author_brief
@@ -113,9 +114,18 @@ class PublicationChecks(unittest.TestCase):
              contextlib.redirect_stdout(io.StringIO()), \
              contextlib.redirect_stderr(io.StringIO()):
             argv = list(args)
-            if argv and argv[0] in ('approve', 'ready', 'scaffold'):
+            if argv and argv[0] in ('approve', 'check', 'ready', 'scaffold'):
                 argv.extend(['--db', str(self.db)])
             return author_brief.main(argv)
+
+    def said(self, *args, conflicts=()):
+        """(exit code, everything printed) for one command."""
+        out = io.StringIO()
+        with mock.patch.object(author_brief, 'number_conflicts', return_value=list(conflicts)), \
+             mock.patch.object(author_brief, 'BRIEFS_DIR', self.briefs), \
+             mock.patch.object(author_brief, 'POSTS_DIR', self.posts), \
+             contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            return author_brief.main(list(args) + ['--db', str(self.db)]), out.getvalue()
 
     def approve(self, path=None, reference='human approval (simulated test)'):
         return self.run_command('approve', str(path or self.path), '--approved-by', 'Fixture owner',
@@ -229,16 +239,9 @@ class PublicationChecks(unittest.TestCase):
         before = self.path.read_bytes()
         for command in ('check', 'ready'):
             with self.subTest(command=command):
-                said = io.StringIO()
-                with mock.patch.object(author_brief.sys, 'stderr', said), \
-                     mock.patch.object(author_brief, 'BRIEFS_DIR', self.briefs), \
-                     mock.patch.object(author_brief, 'POSTS_DIR', self.posts), \
-                     contextlib.redirect_stdout(io.StringIO()):
-                    extra = ['--db', str(self.db)] if command == 'ready' else []
-                    self.assertEqual(author_brief.main([command, str(self.path)] + extra), 0,
-                                     said.getvalue())
-                self.assertIn('not the approved text of No. %d' % approved['issue_number'],
-                              said.getvalue())
+                code, said = self.said(command, str(self.path))
+                self.assertEqual(code, 0, said)
+                self.assertIn('not the approved text of No. %d' % approved['issue_number'], said)
         self.assertEqual(self.path.read_bytes(), before)
         with self.assertRaisesRegex(collection.CollectionError, 'changed after it was approved'):
             collection.load_briefs(self.briefs, self.registry)
@@ -252,6 +255,64 @@ class PublicationChecks(unittest.TestCase):
         approved = json.loads(self.path.read_text())
         self.assertIsNone(contract.unapproved_correction(approved))
         self.assertIsNone(contract.unapproved_correction(self.pending))
+
+    def test_check_gives_every_refusal_approve_would_give_before_the_reply(self):
+        self.assertEqual(self.approve(), 0)
+        approved = json.loads(self.path.read_text())
+        revised = dict(approved, opening_note=approved['opening_note'] + ' Corrected.')
+
+        def same_refusal(expected, **kwargs):
+            before = self.path.read_bytes()
+            asked = self.said('approve', str(self.path), '--approved-by', 'Fixture owner',
+                              '--approved-on', '2026-10-05', '--approval-reference',
+                              'correction reply (simulated test)', **kwargs)
+            self.assertNotEqual(asked[0], 0, asked[1])
+            self.assertIn(expected, asked[1])
+            for command in ('check', 'ready'):
+                code, said = self.said(command, str(self.path), **kwargs)
+                self.assertEqual(code, asked[0], said)
+                self.assertIn(asked[1], said)     # the same words
+            self.assertEqual(self.path.read_bytes(), before)
+
+        # A record changed since approval, after a text change.
+        with sqlite3.connect(str(self.db)) as conn:
+            conn.execute("UPDATE articles SET title_english = title_english || ' (revised)'")
+        self.write(self.path, revised)
+        same_refusal('conflicts with stored source state')
+        # The same records, after a cover change alone.
+        manifest = self.root / 'site/assets/editorial/manifest.json'
+        manifest.parent.mkdir(parents=True)
+        self.write(manifest, [{'match': {'briefs': [self.path.stem]}, 'sha256': '1', 'credit': 'd'}])
+        self.write(self.path, approved)
+        same_refusal('conflicts with stored source state')
+        # A number that another branch holds.
+        with sqlite3.connect(str(self.db)) as conn:
+            conn.execute("UPDATE articles SET title_english = "
+                         "substr(title_english, 1, length(title_english) - 10)")
+        self.write(self.path, revised)
+        same_refusal('No. 15 is already taken', conflicts=['No. 15 is already taken by another'])
+        self.assertEqual(self.said('check', str(self.path))[0], 0)
+
+    def test_an_earlier_record_backed_approval_is_never_sent_for_a_new_reply(self):
+        sidecar = json.loads(SOURCE.read_text(encoding='utf-8'))    # No. 15 as committed
+        self.write(self.path, sidecar)
+        code, said = self.said('check', str(self.path))
+        self.assertEqual(code, 0, said)
+        self.assertIn(PREDATES, said)
+        revised = dict(sidecar, opening_note=sidecar['opening_note'] + ' Corrected.')
+        messages = [self.refused_by_loader(revised)]
+        before = self.path.read_bytes()
+        for command in (['check'], ['ready'],
+                        ['approve', '--approved-by', 'Fixture owner', '--approved-on', '2026-10-05',
+                         '--approval-reference', 'correction reply (simulated test)']):
+            code, said = self.said(command[0], str(self.path), *command[1:])
+            self.assertNotEqual(code, 0, said)
+            messages.append(said)
+        for said in messages:
+            self.assertIn(PREDATES, said)
+            self.assertNotIn('new reply', said)
+            self.assertNotIn('new preview', said)
+        self.assertEqual(self.path.read_bytes(), before)
 
     def test_the_approval_binds_the_text_the_number_and_the_approval_details(self):
         self.assertEqual(self.approve(), 0)

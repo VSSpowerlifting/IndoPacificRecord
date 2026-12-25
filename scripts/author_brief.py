@@ -3,13 +3,16 @@
 scaffold: source candidates and per-desk coverage from a read-only corpus copy.
 check: schema/collection validity; empty drafts may pass and remain withheld.
 ready: complete prose, citations, chronology and parity with preserved records.
+For an approved Brief whose text or cover changed, check and ready both run
+everything approve would, short of the owner's reply, and write nothing.
 approve: record explicit human authorization and assign the next collection
 number, atomically under a local lock. Repeating the same approval is a no-op;
 a different approval, conflicting collection or existing scaffold is refused.
 The one exception: when a Brief or its cover no longer matches what its approval
 recorded, a new approval reference for the current version is recorded. The
 number stays and the earlier approval is kept under `replaces`. approve also
-refuses a work that is already approved under another file name.
+refuses a work that is already approved under another file name. A Brief whose
+approval stores no fingerprint predates it, and its correction needs an engineer.
 approve first compares the number with the current main on the remote and with
 Briefs on other branches and local checkouts, and refuses one already taken;
 check repeats that comparison for a numbered Brief. An unpushed Brief in another
@@ -41,11 +44,13 @@ from core.brief_contract import (                              # noqa: E402
     coverage_by_desk, eligible_desks, screening_state, trail_entry,
     validate_brief, validate_readiness, approve, NumberingBlocked,
     approval_binding_problems, approval_fingerprint, repeated_work,
-    check_numbering, unapproved_correction, BriefContractError)
+    check_numbering, unapproved_correction, predates_fingerprint, predating_correction,
+    BriefContractError)
 from core import brief_cover
 from core.article_media import cover_view
 from core.brief_collection import load_briefs, SLUG_RE, RESERVED_SLUGS
-from core.brief_source_linked import is_source_linked
+from core.brief_source_linked import (                     # noqa: E402
+    CHECKS, PREDATES, fingerprint, is_source_linked)
 from core.desk_registry import load_registry                   # noqa: E402
 from core.edition_identity import (                            # noqa: E402
     TIMING_REGULAR, TIMING_RETROSPECTIVE, brief_identity_fields)
@@ -278,20 +283,22 @@ def readiness_problems(sidecar, issues, db):
 def _private_view(path):
     """(the Brief as saved, what to check, the other issues) for check and ready.
 
-    A changed approved Brief is checked as the unapproved draft it now is. The
-    draft has no number, so the saved number is held against the others here.
+    A changed approved Brief is checked as the unapproved draft it now is. A
+    changed Brief that predates the fingerprint is refused in approve's words.
     """
     path = path.resolve()
     recorded = json.loads(path.read_text(encoding="utf-8"))
+    engineer = predating_correction(recorded)
+    if engineer:
+        raise BriefContractError([engineer])
+    if predates_fingerprint(recorded):
+        print("NOTE: No. %s %s. It still reads as approved."
+              % (recorded.get("issue_number"), PREDATES), file=sys.stderr)
     correction = unapproved_correction(recorded)
     if correction is None:
         return recorded, recorded, existing_issues(path)
     print(correction[1], file=sys.stderr)
-    issues = existing_issues(path, unread=True)
-    clash = check_numbering(issues + [recorded])
-    if clash:
-        raise BriefContractError(clash)
-    return recorded, correction[0], issues
+    return recorded, correction[0], existing_issues(path, unread=True)
 
 
 def _report(path, problems):
@@ -301,6 +308,101 @@ def _report(path, problems):
             print("  - " + problem, file=sys.stderr)
         return 1
     return 0
+
+
+def _misplaced(path):
+    """Why approve cannot take this file, or None."""
+    if path.parent != BRIEFS_DIR.resolve() or not SLUG_RE.fullmatch(path.stem) or path.stem in RESERVED_SLUGS:
+        return "approve a canonical briefs/<slug>.json source, never output/ or another directory"
+    return None
+
+
+def _cover_now(slug):
+    return shown_cover(brief_cover.load_manifest(BRIEFS_DIR.parent), slug)
+
+
+def _changed(sidecar, cover) -> bool:
+    """True when an approved Brief or its cover differs from what was approved."""
+    recorded = sidecar.get("approval") or {}
+    return (bool(approval_binding_problems(sidecar))
+            or ("cover" in recorded and recorded["cover"] != cover))
+
+
+def _corrected(sidecar, given, cover) -> dict:
+    """The Brief as approve would save it over an earlier approval."""
+    result = dict(sidecar, approval=dict(given, cover=cover, replaces=sidecar.get("approval") or {}))
+    result["approval"]["fingerprint"] = approval_fingerprint(result)
+    return result
+
+
+def _number_refused(path, number) -> int:
+    try:
+        conflicts = number_conflicts(path.stem, number)
+    except OSError as exc:
+        return _refuse("No. %s could not be compared with the current main and other Brief "
+                       "branches (%s). Nothing was changed; run approve again, and check "
+                       "the connection to the remote if it keeps failing." % (number, exc))
+    if conflicts:
+        return _refuse("%s was not approved or numbered:\n  - %s" % (path, "\n  - ".join(conflicts)))
+    return 0
+
+
+def _correction_refused(path, saved, result, db, *, awaiting_reply=False) -> int:
+    """Everything approve holds against saving `result` over `saved`, printed in
+    its words; 0 when nothing. approve, check and ready all come through here.
+    """
+    issues = existing_issues(path, unread=True)
+    clash = check_numbering(issues + [saved])
+    if clash:
+        raise BriefContractError(clash)
+    if _report(path, repeated_work(result, _other_briefs(path))
+               + readiness_problems(result, issues, db)):
+        return 1
+    # Before the reply the layout is rightly a draft; approve needs it approved.
+    if _report(path, presentation_problems(
+            path, dict(result, editorial_status=STATUS_DRAFT), release=not awaiting_reply)):
+        return 1
+    return _number_refused(path, result["issue_number"])
+
+
+def _dry_run(path, sidecar, cover, db) -> int:
+    """approve for a changed, approved Brief, short of the owner's reply.
+
+    The reply, its approver and its date are stood in for in memory only, and
+    nothing is written. A review or ruling already recorded for the current
+    text is judged as it stands.
+    """
+    misplaced = _misplaced(path)
+    if misplaced:
+        return _refuse(misplaced)
+    recorded = sidecar.get("approval") or {}
+    day = max(date.today().isoformat(), str(recorded.get("approved_on") or ""))
+    pending = "(owner reply pending)"
+    replied = dict(sidecar)
+    if is_source_linked(sidecar):
+        for key in ("editorial_review", "policy_ruling"):
+            held = sidecar.get(key)
+            if not isinstance(held, dict) or held.get("fingerprint") != fingerprint(sidecar):
+                replied[key] = {"reviewed_by": pending, "reviewed_on": day, "reference": pending,
+                                "fingerprint": fingerprint(sidecar)}
+                if key == "editorial_review":
+                    replied[key]["checks"] = {name: True for name in CHECKS}
+    given = {"approved_by": pending, "approved_on": day, "reference": pending}
+    return _correction_refused(path, sidecar, _corrected(replied, given, cover), db,
+                               awaiting_reply=True)
+
+
+def _awaiting_correction(path, recorded):
+    """The cover to record when check or ready face a changed approved Brief, else None."""
+    if recorded.get("editorial_status") != "approved" or predates_fingerprint(recorded):
+        return None
+    cover = _cover_now(path.stem)
+    return (cover,) if _changed(recorded, cover) else None
+
+
+def _passes_dry_run(path, recorded):
+    print("%s: approve has nothing against No. %s except the owner's reply, which is not "
+          "recorded yet." % (path, recorded.get("issue_number")))
 
 
 def build_draft(records, *, desks, week_start: str, week_ending: str,
@@ -426,8 +528,14 @@ def cmd_scaffold(args) -> int:
 
 
 def cmd_check(args) -> int:
-    path = Path(args.path)
+    path = Path(args.path).resolve()
     recorded, sidecar, issues = _private_view(path)
+    awaiting = _awaiting_correction(path, recorded)
+    if awaiting:
+        refused = _dry_run(path, recorded, awaiting[0], args.db)
+        if not refused:
+            _passes_dry_run(path, recorded)
+        return refused
     number = recorded.get("issue_number")
     if number is not None and not issues:
         # A number cannot be checked against issues that cannot be read; say so
@@ -461,7 +569,13 @@ def cmd_check(args) -> int:
 
 def cmd_ready(args):
     path = Path(args.path).resolve()
-    _, sidecar, issues = _private_view(path)
+    recorded, sidecar, issues = _private_view(path)
+    awaiting = _awaiting_correction(path, recorded)
+    if awaiting:
+        refused = _dry_run(path, recorded, awaiting[0], args.db)
+        if not refused:
+            _passes_dry_run(path, recorded)
+        return refused
     problems = readiness_problems(sidecar, issues, args.db)
     problems += presentation_problems(path, sidecar)
     if _report(path, problems):
@@ -496,19 +610,22 @@ def cmd_approve(args):
     path = Path(args.path).resolve()
     if not args.approved_by.strip() or not args.approval_reference.strip():
         return _refuse("name the approving human and the actual approval reference")
-    if path.parent != BRIEFS_DIR.resolve() or not SLUG_RE.fullmatch(path.stem) or path.stem in RESERVED_SLUGS:
-        return _refuse("approve a canonical briefs/<slug>.json source, never output/ or another directory")
+    misplaced = _misplaced(path)
+    if misplaced:
+        return _refuse(misplaced)
     # ponytail: one lock per clone; separate clones need a shared transaction.
     with _approval_lock().open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         sidecar = json.loads(path.read_text(encoding="utf-8"))
         given = {"approved_by": args.approved_by.strip(), "approved_on": args.approved_on,
                  "reference": args.approval_reference.strip()}
-        cover = shown_cover(brief_cover.load_manifest(BRIEFS_DIR.parent), path.stem)
+        cover = _cover_now(path.stem)
         if sidecar.get("editorial_status") == "approved":
+            engineer = predating_correction(sidecar)
+            if engineer:
+                raise BriefContractError([engineer])
             recorded = sidecar.get("approval") or {}
-            changed = (bool(approval_binding_problems(sidecar))
-                       or ("cover" in recorded and recorded["cover"] != cover))
+            changed = _changed(sidecar, cover)
             if {k: str(recorded.get(k) or "").strip() for k in given} == given:
                 issues = existing_issues(path)
                 if _report(path, validate_brief(sidecar, load_registry(), collection=issues)):
@@ -516,7 +633,8 @@ def cmd_approve(args):
                 print("Already approved as No. %s; unchanged." % sidecar["issue_number"])
                 return 0
             if not changed:
-                return _refuse("already approved; approval evidence and number cannot be overwritten")
+                return _refuse("already approved; approval evidence and number cannot be overwritten"
+                               + (". This Brief " + PREDATES if predates_fingerprint(sidecar) else ""))
             used, earlier = set(), recorded
             while earlier:
                 used.add(str(earlier.get("reference") or "").strip())
@@ -524,15 +642,10 @@ def cmd_approve(args):
             if given["reference"] in used or args.approved_on < str(recorded.get("approved_on")):
                 return _refuse("the Brief or its cover changed after approval, so it needs a new reply: give its "
                                "own --approval-reference and a date no earlier than the recorded one")
-            issues = existing_issues(path, unread=True)
-            result = dict(sidecar, approval=dict(given, cover=cover, replaces=recorded))
-            result["approval"]["fingerprint"] = approval_fingerprint(result)
-            if _report(path, repeated_work(result, _other_briefs(path))
-                       + readiness_problems(result, issues, args.db)):
-                return 1
-            if _report(path, presentation_problems(
-                    path, dict(result, editorial_status=STATUS_DRAFT), release=True)):
-                return 1
+            result = _corrected(sidecar, given, cover)
+            refused = _correction_refused(path, sidecar, result, args.db)
+            if refused:
+                return refused
         else:
             issues = existing_issues(path)
             if _report(path, readiness_problems(sidecar, issues, args.db)):
@@ -541,16 +654,9 @@ def cmd_approve(args):
                 return 1
             result = approve(sidecar, collection=issues, registry=load_registry(),
                              cover=cover, others=_other_briefs(path), **given)
-        try:
-            conflicts = number_conflicts(path.stem, result["issue_number"])
-        except OSError as exc:
-            return _refuse("No. %s could not be compared with the current main and other Brief "
-                           "branches (%s). Nothing was changed; run approve again, and check "
-                           "the connection to the remote if it keeps failing."
-                           % (result["issue_number"], exc))
-        if conflicts:
-            return _refuse("%s was not approved or numbered:\n  - %s"
-                           % (path, "\n  - ".join(conflicts)))
+            refused = _number_refused(path, result["issue_number"])
+            if refused:
+                return refused
         pending = None
         try:
             with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
@@ -600,6 +706,8 @@ def main(argv=None) -> int:
 
     check = sub.add_parser("check", help="validate a brief against the contract")
     check.add_argument("path")
+
+    check.add_argument("--db", default=str(DB_PATH), help="read only to check a changed approved Brief")
 
     ready = sub.add_parser("ready", help="check complete prose, citations and stored source state; no approval")
     ready.add_argument("path")

@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
 from core.brief_contract import unapproved_correction, validate_brief, validate_readiness
 from core.brief_presentation import (DIRECTORY, VERSION, load_presentation,
                                      presentation_fingerprint, presentation_view, validate_presentation)
-from core.brief_source_linked import fingerprint, is_source_linked
+from core.brief_source_linked import PREDATES, fingerprint, is_source_linked
 from core.desk_registry import load_registry
 
 
@@ -42,8 +42,7 @@ def rebind(path, article, slug, *, changed_after_approval):
                          "Nothing was changed")
     if article.get("editorial_status") == "approved" and not changed_after_approval:
         if "fingerprint" not in (article.get("approval") or {}):
-            raise ValueError("this Brief was approved before approvals stored a fingerprint, so "
-                             "`approve` cannot approve a new text. Ask an engineer. Nothing was changed")
+            raise ValueError("this Brief %s. Nothing was changed" % PREDATES)
         raise ValueError("the Brief still has its approved text, so restore this presentation "
                          "file from Git. Nothing was changed")
     draft = dict(manifest, manuscript_fingerprint=current, status="draft", approval=None)

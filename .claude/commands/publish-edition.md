@@ -78,17 +78,19 @@ addresses and attribution; no new issue is authored as The PLA Watch.
    refuses a work that another approved Brief already holds.
 
    To correct an approved Brief, follow the numbered correction steps in §7 of
-   `docs/ARCHITECTURE_AND_PUBLISHING.md`. For a source-linked Brief, run
+   `docs/ARCHITECTURE_AND_PUBLISHING.md`. Those steps cover a Brief whose
+   approval stores a fingerprint. Nos. 15 to 31 store none, so any correction to
+   their text or cover is work for an engineer, as is removing or renaming a
+   published Brief. For a source-linked Brief, run
    `scripts/brief_presentation.py rebind briefs/presentation/<slug>.json` after
    changing the text. It keeps the layout and pictures and returns the
-   presentation to draft, so the reply must approve the presentation again.
-   Preview from a throwaway copy, send one new request as in step 5, record the
-   reply as in step 6, and run `approve` with it. The number stays and the
-   earlier approval is kept under `replaces`. A changed or added cover also
-   needs a new reply and `approve`. An engineer is still needed to change the
-   text of a source-linked Brief whose approval stores no fingerprint, to change
-   the cover of a Brief whose approval records none because it predates that
-   record, and to remove or rename a published Brief.
+   presentation to draft, so the reply must approve the presentation again. Run
+   `author_brief.py check briefs/<slug>.json`, and ask the owner only after it
+   passes; anything it still refuses is work for an engineer, apart from a
+   remote that cannot be reached. Preview from a throwaway copy, send one new
+   request as in step 5, record the reply as in step 6, and run `approve` with
+   it. The number stays and the earlier approval is kept under `replaces`. A
+   changed or added cover also needs `check`, a new reply, and `approve`.
 8. Run the production renderer and deploy validator. Separate source/docs/output
    commits, prepare the PR and follow recorded merge/deploy authorization.
    Existing deploy workflows publish committed output from main; no new

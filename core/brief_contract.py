@@ -63,7 +63,7 @@ from urllib.parse import urlsplit
 
 from core.brief_external_evidence import validate_external_evidence
 from core.brief_source_linked import (
-    fingerprint, is_source_linked, validate_source_linked)
+    CHANGED_PREDATES, fingerprint, is_source_linked, validate_source_linked)
 
 from core.edition_identity import (
     COLLECTION_NAME, SERIES_NAME, IdentityError, is_brief,
@@ -564,9 +564,38 @@ def approval_binding_problems(sidecar: Mapping) -> list:
                     "obtain a new reply and record it with scripts/author_brief.py approve"]
     if recorded == current:
         return []
+    if predates_fingerprint(sidecar):
+        return [CHANGED_PREDATES]
     return ["the Brief changed after it was approved: its text, number, or approval record "
             "no longer matches (recorded %.12s, current %.12s); restore what was approved, or "
             "prepare a new preview and obtain a new reply" % (recorded, current)]
+
+
+def predates_fingerprint(sidecar: Mapping) -> bool:
+    """
+    True for an approval recorded before approvals stored a fingerprint: any
+    source-linked approval without one, and the closed record-backed list. A
+    record-backed Brief outside that list has lost its fingerprint instead, and
+    `approve` can record a new one.
+    """
+    approval = sidecar.get("approval")
+    return (sidecar.get("editorial_status") == STATUS_APPROVED
+            and isinstance(approval, Mapping) and "fingerprint" not in approval
+            and (is_source_linked(sidecar)
+                 or assigned_number(sidecar) in APPROVALS_WITHOUT_FINGERPRINT))
+
+
+def predating_correction(sidecar: Mapping):
+    """CHANGED_PREDATES when such a Brief no longer reads as approved, else None."""
+    if not predates_fingerprint(sidecar):
+        return None
+    if is_source_linked(sidecar):     # its text is bound by the review and ruling
+        attested = (sidecar.get("editorial_review"), sidecar.get("policy_ruling"))
+        changed = any(not isinstance(a, Mapping) or a.get("fingerprint") != fingerprint(sidecar)
+                      for a in attested)
+    else:
+        changed = bool(approval_binding_problems(sidecar))
+    return CHANGED_PREDATES if changed else None
 
 
 def unapproved_correction(sidecar: Mapping):
@@ -578,6 +607,7 @@ def unapproved_correction(sidecar: Mapping):
     """
     if (sidecar.get("editorial_status") != STATUS_APPROVED
             or assigned_number(sidecar) is None
+            or predates_fingerprint(sidecar)    # no draft of it can be approved
             or not approval_binding_problems(sidecar)):
         return None
     draft = dict(sidecar, editorial_status=STATUS_DRAFT, issue_number=None)
