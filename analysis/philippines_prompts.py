@@ -28,6 +28,53 @@ def _windows(text, offset):
     return spans
 
 
+# Read only to find the whole sentence around a cut passage (here and in
+# claim_grounding). _NOT_AN_END also numbers the passages the model sees, so it
+# cannot grow without renumbering them. These are further full stops that do not
+# end a sentence. A longer sentence here can only add a hold, never remove one.
+_ALSO_NOT_AN_END = re.compile(
+    r"\b(?:Brgy|BGen|MGen|LtGen|BrigGen|RAdm|VAdm|LtCol|LCdr|SSgt|TSgt|MSgt|Ens|"
+    r"Supt|Pres|Amb|Rev|Fr|Sta|Sto|Mt|Ft|Ave|Rd|Bldg|Dept|Prov|Pfc|approx|etc|"
+    r"a\.m|p\.m|e\.g|i\.e|Jan|Feb|Mar|Apr|Aug|Sep|Sept|Oct|Nov|Dec)\.$")
+
+
+def false_end(text):
+    """Whether text ends in a full stop that does not end its sentence."""
+    return bool(_NOT_AN_END.search(text) or _ALSO_NOT_AN_END.search(text))
+
+
+def cut_sentence(body, evidence):
+    """The whole sentence a cited span holds only part of.
+
+    Empty for a span of whole sentences. A span that starts or ends inside a
+    sentence gives that sentence, cited words included. Every occurrence counts.
+    """
+    cut = []
+    evidence = evidence.strip()
+    for paragraph in re.split(r"\r?\n[ \t]*\r?\n+", body):
+        # As evidence_passages reads it: a leading space is not part of a sentence.
+        paragraph = paragraph.strip()
+        at = paragraph.find(evidence)
+        if at < 0:
+            continue
+        spans, start = [], 0
+        for match in _SENTENCE_END.finditer(paragraph):
+            if false_end(paragraph[start:match.start(1)]):
+                continue
+            spans.append((start, match.start(1)))
+            start = match.end(1)
+        spans.append((start, len(paragraph)))
+        while at >= 0:
+            stop = at + len(evidence)
+            first = [span for span in spans if span[0] <= at][-1]
+            last = next((span for span in spans if span[1] >= stop), spans[-1])
+            for s, e in dict.fromkeys((first, last)):
+                if s < at or e > stop:
+                    cut.append(paragraph[s:e])
+            at = paragraph.find(evidence, at + 1)
+    return " ".join(cut)
+
+
 def evidence_passages(body):
     """Number exact excerpts of the original, never model-transcribed citations.
 

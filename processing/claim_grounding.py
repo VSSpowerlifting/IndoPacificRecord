@@ -80,7 +80,12 @@ reading written before QA.
 import datetime
 import re
 
-from analysis.philippines_prompts import _NOT_AN_END, _SENTENCE_END
+from analysis.philippines_prompts import _NOT_AN_END, _SENTENCE_END, false_end
+
+# A line ending this way closes its sentence; see _carries_on.
+_CLOSED = re.compile(r"[.!?][\"')\]\u201d\u2019]*$")
+# A line stopping here is unfinished, whatever the next line starts with.
+_OPEN = re.compile(r"(?:,|\b(?:a|an|the|to|of|and|or|its|their|with|by|from))$")
 
 QUALITY_VERSION = "ipr-claims-v3"
 PASSAGE_LIMIT = 480
@@ -377,6 +382,37 @@ def _units(body, lo, cuts):
     return trimmed
 
 
+def _carries_on(body, sentence, s, boundary):
+    """Whether the unit at s continues the sentence (start, end) before it.
+
+    Read only for ``cut_sentence``: passages are numbered from the units. A line
+    with no closing punctuation carries on to a lower-case line. It also carries
+    on to a capital on the very next line, or across a blank line when it stops
+    on a word that cannot end one. The very next line also carries on when it
+    opens with , ; : or ), and, after no closing punctuation, with a digit, "("
+    or a quotation mark. No capital, digit or mark carries on into a caption or
+    boilerplate (``boundary``).
+    """
+    start, end = sentence
+    gap = body[end:s]
+    if false_end(body[start:end]):
+        return gap.count("\n") < 2
+    if "\n" not in gap:
+        return False
+    closed = _CLOSED.search(body[start:end]) is not None
+    if gap.count("\n") == 1 and not boundary:
+        if body[s] in ",;:)":
+            return True
+        if not closed and (body[s].isdigit() or body[s] in "(\"'\u201c\u2018"):
+            return True
+    if closed:
+        return False
+    if body[s].islower():
+        return True
+    return (body[s].isupper() and not boundary
+            and (gap.count("\n") == 1 or _OPEN.search(body[start:end]) is not None))
+
+
 def _split_long(body, s, e):
     """Split one over-long sentence at clause punctuation only (else a space)."""
     pieces = []
@@ -401,6 +437,9 @@ def build_pack(body):
 
     Every passage text is an exact slice of ``body``. Passage IDs depend on
     ``body`` alone, so the prompt and the verifier build the same pack.
+    A passage that holds only part of a sentence (over-long, wrapped onto the
+    next line, or ended at a false full stop) also keeps the whole sentence in
+    ``cut_sentence``, for the verifier.
     """
     dateline, lo = None, 0
     match = _DATELINE.match(body)
@@ -424,6 +463,23 @@ def build_pack(body):
             boiler = tail.start()
             cuts.add(boiler)
     units = _units(body, lo, cuts)
+    sentences = []  # a unit, joined with the lines that carry it on
+    for s, e in units:
+        if sentences and _carries_on(body, sentences[-1], s, s in cuts or s == boiler):
+            sentences[-1][1] = e
+        else:
+            sentences.append([s, e])
+
+    def add(a, b, unit_start, split):
+        passage = {"id": "P%d" % (len(passages) + 1), "text": body[a:b],
+                   "kind": kind(unit_start), "split": split}
+        first = next(x for x in sentences if x[0] <= a < x[1])
+        last = next(x for x in sentences if x[0] < b <= x[1])
+        cut = [body[s:e] for s, e in dict.fromkeys((tuple(first), tuple(last)))
+               if s < a or e > b]
+        if cut:
+            passage["cut_sentence"] = " ".join(cut)
+        passages.append(passage)
 
     def kind(start):
         if start >= boiler:
@@ -436,17 +492,14 @@ def build_pack(body):
 
     def flush():
         if group:
-            passages.append({"id": "P%d" % (len(passages) + 1),
-                             "text": body[group[0][0]:group[-1][1]],
-                             "kind": kind(group[0][0]), "split": False})
+            add(group[0][0], group[-1][1], group[0][0], False)
             del group[:]
 
     for s, e in units:
         if e - s > PASSAGE_LIMIT:
             flush()
             for a, b in _split_long(body, s, e):
-                passages.append({"id": "P%d" % (len(passages) + 1), "text": body[a:b],
-                                 "kind": kind(s), "split": True})
+                add(a, b, s, True)
             continue
         if group and (kind(s) != kind(group[0][0]) or "\n" in body[group[-1][1]:s]
                       or e - group[0][0] > PASSAGE_LIMIT):
@@ -738,7 +791,7 @@ def _occurs(span, cited):
 def verify_claim(claim, pack, record, daily):
     """Raise IntakeHold with the first failing fixed code; return None on a pass."""
     from processing.daily_intake import (
-        check_attribution, check_completion_and_modality, check_evidence_span,
+        check_attribution, check_completion_and_modality, check_cut_sentence, check_evidence_span,
         check_names, check_no_excerpt, check_no_original_sentence, check_numbers,
         need, COMPLETION_WORDS)
     need(valid_claim(claim), "daily_evidence_invalid")
@@ -840,6 +893,7 @@ def verify_claim(claim, pack, record, daily):
     check_no_original_sentence(sentence, record["body"])
     # Last, so every earlier hold keeps its code: wording, then relation.
     check_wording_and_relation(claim, primary["text"], daily)
+    check_cut_sentence(sentence, primary.get("cut_sentence", ""))
 
 
 # ── Stage 5: deterministic selection; quality adapter ──────────────────────
