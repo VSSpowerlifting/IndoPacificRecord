@@ -15,9 +15,10 @@ and reports a provisional scope. It never claims a Sunday collection.
 
 A weekend with usable source text on only one desk is not a fault. With
 ``--github-output``, a Saturday draft whose sole unmet gate is that shortfall,
-with no typed research note from a second desk, ends successfully with ``draft=false`` and a summary that says why, and the
-workflow skips the draft. Every other refusal still fails, including a week
-with no usable source text on any desk.
+with no typed research note from a second desk, ends successfully with
+``draft=false`` and a summary that says why, and the workflow skips the draft.
+Every other refusal still fails, including a week with no usable source text on
+any desk.
 """
 from __future__ import annotations
 
