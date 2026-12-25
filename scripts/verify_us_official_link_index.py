@@ -18,6 +18,7 @@ from pathlib import Path
 
 from core import official_link_index as link_index
 from core.corpus_store import ensure
+from core.record_corrections import not_withdrawn
 from scripts.verify_regional_source_index_readback import (
     ReadbackHold, hub_link_count, https_exact, index_partition, need, read_page,
     verify_index,
@@ -43,7 +44,8 @@ def us_group_rows(db_path):
     from core.us_bis_authenticated_metadata import load_public_links as bis
     from core.us_treasury_official_metadata import load_public_links as treasury
     from core.uscc_official_metadata import load_public_links as uscc
-    return (uscc(db_path), treasury(db_path), bis(db_path))
+    return tuple(not_withdrawn(rows) for rows in
+                 (uscc(db_path), treasury(db_path), bis(db_path)))
 
 
 def merged_rows(groups):
