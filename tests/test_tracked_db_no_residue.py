@@ -2,9 +2,9 @@
 A read-only tool must be read-only on the file system too.
 
 The defect (measured 2026-09-21). `scripts/verify_db_current.py` is documented
-"Read-only by default" and `scripts/source_health_report.py` says "Read-only.
-Performs no network I/O and no model calls, so it is safe to run anywhere and
-cheap to run often." Both opened the tracked database with a plain
+"Read-only by default" and `scripts/source_health_report.py`, since removed, said
+"Read-only. Performs no network I/O and no model calls, so it is safe to run
+anywhere and cheap to run often." Both opened the tracked database with a plain
 `sqlite3.connect()`. On a WAL database that creates `-wal` and `-shm` beside
 the file, and — measured, not assumed — `close()` does **not** remove them.
 They outlive the process.
@@ -44,7 +44,6 @@ SIDECARS = ("-wal", "-shm")
 #: residue in somebody's checkout.
 READ_ONLY_COMMANDS = (
     ("verify_db_current", ["scripts/verify_db_current.py", "--quiet"]),
-    ("source_health_report", ["scripts/source_health_report.py"]),
     ("check_source_liveness", ["scripts/check_source_liveness.py"]),
     ("author_brief", ["scripts/author_brief.py", "scaffold",
                       "--desks", "china,singapore",

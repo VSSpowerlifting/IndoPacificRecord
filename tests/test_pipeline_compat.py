@@ -29,7 +29,7 @@ if str(REPO_ROOT) not in sys.path:
 from core.collection import status as st                       # noqa: E402
 from core.collection.contract import SourceRunResult           # noqa: E402
 from core.collection.health import (                           # noqa: E402
-    aggregate_status, human_report, machine_report, silence_verdict,
+    aggregate_status, human_report, machine_report,
 )
 from core.registry import SourceRegistry, sync_desk_config     # noqa: E402
 from migrations.runner import (                                # noqa: E402
@@ -182,32 +182,6 @@ class TestSilenceIsNotFailure(unittest.TestCase):
                           error_detail="boom")]
         for line in human_report(results).splitlines():
             self.assertLess(len(line), 400)
-
-
-class TestSilenceThresholds(unittest.TestCase):
-    """
-    A source that publishes twice a month is not sick after seven quiet days
-    (DECISION_LOG 2026-08-09 §8). Thresholds come from the manifest.
-    """
-
-    def setUp(self):
-        self.registry = SourceRegistry()
-
-    def test_mod_china_tolerates_a_quiet_fortnight(self):
-        src = self.registry.get_source("mod_china")
-        self.assertEqual(src.silence_threshold_days, 21)
-        self.assertEqual(silence_verdict(14, src), "within_cadence")
-
-    def test_mod_china_overdue_past_its_own_threshold(self):
-        src = self.registry.get_source("mod_china")
-        self.assertEqual(silence_verdict(33, src), "overdue")
-
-    def test_daily_source_is_overdue_sooner(self):
-        src = self.registry.get_source("pla_daily")
-        self.assertEqual(silence_verdict(14, src), "overdue")
-
-    def test_unknown_silence_is_reported_as_unknown(self):
-        self.assertEqual(silence_verdict(None), "unknown")
 
 
 class TestNoSourceStarvesAnother(unittest.TestCase):
