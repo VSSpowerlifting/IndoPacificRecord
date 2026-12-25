@@ -215,7 +215,8 @@ def publisher_hold(entries):
     with tempfile.TemporaryDirectory(prefix="ipr-hold-") as tmp:
         tree = Path(tmp) / "tree"
         shutil.copytree(REPO_ROOT, tree, symlinks=True,
-                        ignore=shutil.ignore_patterns(".git", "__pycache__"))
+                        ignore=shutil.ignore_patterns(
+                            ".git", "__pycache__", ".venv", "venv", "cache", "worktrees"))
         with configured(entries):
             shutil.copyfile(rc.PATH, tree / "config" / rc.PATH.name)
         with mock.patch.object(publish_site, "passes", passes), \
@@ -283,7 +284,7 @@ class Configuration(unittest.TestCase):
                               (min(evidence_ids()),)).fetchone()[0]
         with configured([entry(url)]):
             self.assertEqual(set(rc.load_withdrawals()), {url})
-        self.assertRegex(publisher_hold([entry(url)]) or "", "^held: ")
+        self.assertRegex(publisher_hold([entry(url)]) or "", r"(?s)^held: .*ineligible_source")
 
     def test_only_the_publisher_applies_the_list(self):
         with configured([entry("https://example.gov/a")]):

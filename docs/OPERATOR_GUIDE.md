@@ -136,7 +136,7 @@ Brief steps: [publish-edition](../.claude/commands/publish-edition.md) and the [
     "decision": "DECISION_LOG.md: ...", "notice": "..."}
    ```
 
-3. Run `python -m unittest tests.test_record_withdrawals`, then open a pull request. The check fails, and says why, if an entry is mistyped, if the address matches no record, if the heading is missing, or if an approved Dossier or timeline cites the record. In the last case the editor must revise that work first.
+3. Run `python -m unittest tests.test_record_withdrawals`, then open a pull request. The check fails, and says why, if an entry is mistyped, if the address matches no record, if the heading is missing, or if an approved Dossier or timeline cites the record. In the last case the editor must revise that work first. When the list has an entry, the check also builds the site as the publisher would, which adds about a minute. If the check says `held:`, the site cannot be published with this entry. Do not merge, and ask an engineer.
 
    The check also fails if the address is typed by hand into a page source, and names the file and line. Delete that item in the same pull request. If the line is a comment about a note, delete or reword the words it describes, then delete the comment. Correct any count in the sentences around it. If a test or script expects the item or the count, updating it needs an engineer. Nothing changes on the live site until the pull request merges. An address that belongs to no record then needs no list entry.
 
