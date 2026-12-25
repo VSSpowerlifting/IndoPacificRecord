@@ -175,6 +175,9 @@ The first matching rule decides the verdict:
   (`capture as of D`), a capture older than 3 days is `UNHEALTHY[collection]`.
   BIS has no governed run, so its stored observations get a line of their own
   with a limit of 7 days; an empty table is unhealthy too.
+- **DAPA's official links are judged by their newest release.** They have no
+  source row and no governed run, and a stopped collector sends nothing, so a
+  newest release more than 10 days old is `UNHEALTHY`.
 - **Links do not stand for explanations.** A source whose newest article or
   document version is past its threshold, with `held_*` items reported by any
   run since, is `UNHEALTHY[processing]` while its official links stay current.
