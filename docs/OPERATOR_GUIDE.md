@@ -128,7 +128,7 @@ Not executed when this guide was written, with the reason:
 Brief steps: [publish-edition](../.claude/commands/publish-edition.md) and the [editorial checklist](../EDITORIAL_QA_CHECKLIST.md). Failure classes: [collection health](COLLECTION_HEALTH.md).
 
 ### Withdrawing one record
-1. Get the owner's decision and notice. Record the decision under its own heading in [`DECISION_LOG.md`](../DECISION_LOG.md).
+1. Get the owner's decision and notice. The notice must not repeat the withdrawn title, because no check looks for that. Record the decision under its own heading in [`DECISION_LOG.md`](../DECISION_LOG.md).
 2. Add one entry to `withdrawals` in [`config/record_corrections.json`](../config/record_corrections.json) with exactly these four fields. `source_url` is the exact official address. `decision` is `DECISION_LOG.md: ` followed by that heading.
 
    ```json
