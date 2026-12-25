@@ -401,6 +401,8 @@ def build_pack(body):
 
     Every passage text is an exact slice of ``body``. Passage IDs depend on
     ``body`` alone, so the prompt and the verifier build the same pack.
+    A passage that holds only part of a sentence (over-long, or wrapped onto
+    a lower-case line) also keeps the rest in ``left_out``, for the verifier.
     """
     dateline, lo = None, 0
     match = _DATELINE.match(body)
@@ -424,6 +426,23 @@ def build_pack(body):
             boiler = tail.start()
             cuts.add(boiler)
     units = _units(body, lo, cuts)
+    sentences = []  # a unit, joined with the lines that carry it on
+    for s, e in units:
+        if (sentences and "\n" in body[sentences[-1][1]:s] and body[s].islower()
+                and body[sentences[-1][1] - 1] not in ".!?"):
+            sentences[-1][1] = e
+        else:
+            sentences.append([s, e])
+
+    def add(a, b, unit_start, split):
+        passage = {"id": "P%d" % (len(passages) + 1), "text": body[a:b],
+                   "kind": kind(unit_start), "split": split}
+        first = next(s for s, e in sentences if s <= a < e)
+        last = next(e for s, e in sentences if s < b <= e)
+        left_out = (body[first:a] + " " + body[b:last]).strip()
+        if left_out:
+            passage["left_out"] = left_out
+        passages.append(passage)
 
     def kind(start):
         if start >= boiler:
@@ -436,17 +455,14 @@ def build_pack(body):
 
     def flush():
         if group:
-            passages.append({"id": "P%d" % (len(passages) + 1),
-                             "text": body[group[0][0]:group[-1][1]],
-                             "kind": kind(group[0][0]), "split": False})
+            add(group[0][0], group[-1][1], group[0][0], False)
             del group[:]
 
     for s, e in units:
         if e - s > PASSAGE_LIMIT:
             flush()
             for a, b in _split_long(body, s, e):
-                passages.append({"id": "P%d" % (len(passages) + 1), "text": body[a:b],
-                                 "kind": kind(s), "split": True})
+                add(a, b, s, True)
             continue
         if group and (kind(s) != kind(group[0][0]) or "\n" in body[group[-1][1]:s]
                       or e - group[0][0] > PASSAGE_LIMIT):
@@ -835,7 +851,7 @@ def verify_claim(claim, pack, record, daily):
     # a passage's "Jun" never supplies a name "June".
     check_names(text, _characters(primary["text"]), daily)
     need(not wrong_month, "daily_quantity_or_date_unsupported")
-    check_completion_and_modality(sentence, primary["text"])
+    check_completion_and_modality(sentence, primary["text"], primary.get("left_out", ""))
     check_no_excerpt(sentence, source)
     check_no_original_sentence(sentence, record["body"])
     # Last, so every earlier hold keeps its code: wording, then relation.

@@ -28,6 +28,40 @@ def _windows(text, offset):
     return spans
 
 
+def rest_of_sentence(body, evidence):
+    """The text a cited span leaves out of the sentence it starts or ends in.
+
+    Empty for a span of whole sentences, so it has text only for a cut piece
+    of a sentence. Every occurrence counts.
+    """
+    rest = []
+    for paragraph in re.split(r"\r?\n[ \t]*\r?\n+", body):
+        at = paragraph.find(evidence)
+        if at < 0:
+            continue
+        starts, ends, start = [0], [], 0
+        for match in _SENTENCE_END.finditer(paragraph):
+            if _NOT_AN_END.search(paragraph[start:match.start(1)]):
+                continue
+            ends.append(match.start(1))
+            start = match.end(1)
+            starts.append(start)
+        ends.append(len(paragraph.rstrip()))
+        while at >= 0:
+            stop = at + len(evidence)
+            first = max(s for s in starts if s <= at)
+            last = min((e for e in ends if e >= stop), default=stop)
+            # A window can start or end inside a word: keep that word whole.
+            before, after = at, stop
+            if at and not paragraph[at - 1].isspace():
+                before += len(re.match(r"\S*", paragraph[at:]).group())
+            if stop < len(paragraph) and not paragraph[stop].isspace():
+                after = re.search(r"\S*\Z", paragraph[:stop]).start()
+            rest += [paragraph[first:before].strip(), paragraph[after:last].strip()]
+            at = paragraph.find(evidence, at + 1)
+    return " ".join(part for part in rest if part)
+
+
 def evidence_passages(body):
     """Number exact excerpts of the original, never model-transcribed citations.
 

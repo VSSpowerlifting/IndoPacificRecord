@@ -19,6 +19,7 @@ from functools import partial
 from pathlib import Path
 from typing import Optional
 
+from analysis.philippines_prompts import rest_of_sentence
 from core import daily_record_originals, processing_state
 from core.crossdesk_official_metadata_candidates import canonical
 from core.daily_sources import SOURCES, attended_only, source_for
@@ -375,6 +376,14 @@ NAME_TOKEN = r"\b[A-Z][A-Za-z'-]+\b"
 NAME_EXEMPT = frozenset({"The", "According", "It", "This"})
 COMPLETION_WORDS = ("completed", "delivered", "signed", "acquired", "agreed", "deployed")
 MODALITY = r"\b(will|plans?|planned|intends?|proposed|not|never|denied)\b"
+# Words that make a statement planned, possible, conditional, negated, or
+# someone else's claim. Read only in the part of a sentence that a cut passage
+# leaves out. "May" is the month, so only "may" counts.
+CUT_QUALIFIER = (
+    r"\b(?:will|would|shall|might|could|plans?|planned|planning|intends?|intended|"
+    r"proposed|scheduled|expected|not|never|none|neither|nor|cannot|deny|denies|"
+    r"denied|denying|if|unless|alleges?|alleged|allegedly|reportedly|claims?|claimed)\b"
+    r"|(?-i:\bmay\b)|\bno\b(?!\.\s*\d)|n't\b|\baccording\b(?: to(?: (?:the )?[\w-]+)?)?")
 # "P500 million", "P20/kilo" and "P500 per soldier" are peso amounts, not labels.
 PASSAGE_LABEL = (r"\bP\d+\b(?![\s-]*(?:million|billion|trillion|thousand|per|a|each)\b|/|[.,]\d"
                  r"|\s+to\s+P?\d[\d.,]*\s+(?:million|billion|trillion|thousand)\b)"
@@ -497,7 +506,13 @@ def check_names(name_text, evidence, daily, exempt=frozenset()):
             need(token in evidence, "daily_name_or_office_unsupported")
 
 
-def check_completion_and_modality(sentence, evidence):
+def check_completion_and_modality(sentence, evidence, left_out=""):
+    """left_out is the rest of a sentence the cited passage holds only part of."""
+    said, rest = (
+        {word.casefold().replace("to the ", "to ") for word in
+         re.findall(CUT_QUALIFIER, text.replace("\u2019", "'"), re.I)}
+        for text in (sentence, left_out))
+    need(rest <= said, "daily_modality_or_contradiction_hold")
     for word in COMPLETION_WORDS:
         if re.search(r"\b" + word + r"\b", sentence, re.I):
             need(re.search(r"\b" + word + r"\b", evidence, re.I) is not None,
@@ -603,7 +618,8 @@ def english_official_quality(record, reading):
                 name_text = re.sub(r"(?<![\w'-])" + place + r"(?![\w'-])",
                                    dateline.group(), name_text)
         check_names(name_text, evidence, daily)
-        check_completion_and_modality(sentence, evidence)
+        check_completion_and_modality(
+            sentence, evidence, rest_of_sentence(record["body"], evidence))
         # No copied sentence or long excerpt in the output, even with attribution.
         check_no_excerpt(sentence, source)
         check_no_original_sentence(sentence, record["body"])

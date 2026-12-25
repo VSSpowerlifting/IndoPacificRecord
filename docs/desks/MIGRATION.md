@@ -129,6 +129,17 @@ outside its primary passage; the claim is true to the full release. Its
 recovered output was signed before this change, and admission does not
 re-verify claims.
 
+A later fix covers cited passages that hold only part of a sentence: a
+sentence over 480 characters, or, for claim-grounded families, a sentence
+wrapped onto a lower-case line. The unchanged checks saw only the cited piece,
+so "will", "plans", or "not" elsewhere in the sentence was lost. Now a word in
+the left-out text that marks a plan, a possibility, a condition, a negation, or
+someone else's claim must also appear in the output sentence, or it holds as
+`daily_modality_or_contradiction_hold`. Cited evidence, passage IDs, prompts,
+and quality digests are unchanged. A replay of 145 retained readings changed no
+verdict. The rule reads a word list, so it does not see who "said" something,
+and it does not add new checks to a complete sentence.
+
 Measurement (13–14 December, blind generators given only the ten stored
 claims and their source text). A first round of 40 unsupported and 30
 faithful variants shaped the inflection and passive rules, so only the
