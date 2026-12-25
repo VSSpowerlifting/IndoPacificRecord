@@ -13,6 +13,8 @@ import os
 import re
 import shutil
 import stat
+import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import ExitStack, nullcontext, redirect_stdout
@@ -28,6 +30,7 @@ from core.brief_editorial_cycle import (
     KEY, PROVENANCE_KEY, SCHEMA, cycle_provenance, digest, receipt_problems,
 )
 from core.brief_editorial_evidence import load_editorial_evidence
+from scripts import import_brief_manuscript as importer
 from scripts.import_brief_manuscript import VISIBLE_SIGNALS, cycle_signals, extract
 from scripts.import_brief_manuscript import main as import_main
 from scripts.sunday_editor_docx import render_editor_docx
@@ -659,6 +662,460 @@ class ImportCarriesCycleProvenance(unittest.TestCase):
             self.assertFalse(out.exists())
         import_main(args + ["--saturday-packet", str(packet)])
         self.assertEqual(json.loads(out.read_text())[PROVENANCE_KEY], cycle_provenance(PRIMARY))
+
+
+class ImportNeverLosesContent(unittest.TestCase):
+    """Whatever a snapshot cannot hold stops the import and is named with its place."""
+
+    LINK = "https://ministry.example/statement"
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def build(self, second="", *, blocks="", parts=(), rels=""):
+        """A synthetic manuscript; ``second`` is the inside of body paragraph 3."""
+        def p(inner):
+            return "<w:p>%s</w:p>" % inner
+        body = (p(self.run_xml("A title")) + p(self.run_xml("A standfirst"))
+                + p(self.run_xml("First passage.")) + p(second or self.run_xml("Second passage."))
+                + blocks + p(self.run_xml("Third passage.")))
+        out = io.BytesIO()
+        with ZipFile(out, "w") as archive:
+            archive.writestr("word/document.xml", (
+                '<w:document xmlns:w="%s" xmlns:r="%s" xmlns:mc="urn:mc" xmlns:a="urn:a">'
+                "<w:body>%s<w:sectPr/></w:body></w:document>") % (
+                    importer.W[1:-1], importer.R[1:-1], body))
+            archive.writestr("word/_rels/document.xml.rels", (
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                '<Relationship Id="rId9" Type="http://x/hyperlink" Target="%s" TargetMode="External"/>'
+                "%s</Relationships>") % (self.LINK, rels))
+            for name, text in parts:
+                archive.writestr(name, text)
+        path = self.tmp / "manuscript.docx"
+        path.write_bytes(out.getvalue())
+        return path
+
+    @staticmethod
+    def run_xml(text, properties=""):
+        return '<w:r>%s<w:t xml:space="preserve">%s</w:t></w:r>' % (properties, text)
+
+    def extract(self, path, body_stop=5, **options):
+        return extract(path, expected_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                       title_index=0, subtitle_index=1, body_start=2, body_stop=body_stop,
+                       independent=True, **options)
+
+    def field(self, code, shown="the ministry said"):
+        mark = '<w:r><w:fldChar w:fldCharType="%s"/></w:r>'
+        half = code.index(" ", 1)  # Word splits long instructions across runs
+        return (mark % "begin"
+                + "".join("<w:r><w:instrText>%s</w:instrText></w:r>" % part
+                          for part in (code[:half], code[half:]))
+                + mark % "separate" + self.run_xml(shown) + mark % "end")
+
+    def test_every_form_of_web_link_is_carried(self):
+        quoted = "HYPERLINK &quot;%s&quot;" % self.LINK
+        cases = {
+            "link": ('<w:hyperlink r:id="rId9">%s</w:hyperlink>', self.LINK),
+            "page locator": ('<w:hyperlink r:id="rId9" w:anchor="page=4">%s</w:hyperlink>',
+                             self.LINK + "#page=4"),
+            "simple field": ('<w:fldSimple w:instr=" ' + quoted + ' ">%s</w:fldSimple>', self.LINK),
+            "field code": (self.field(" " + quoted + " \\o &quot;A tip&quot; \\t &quot;_blank&quot; "),
+                           self.LINK),
+            "field code locator": (self.field(quoted + " \\l &quot;page=4&quot;"),
+                                   self.LINK + "#page=4"),
+            "content control": ("<w:sdt><w:sdtPr/><w:sdtContent>"
+                                '<w:hyperlink r:id="rId9">%s</w:hyperlink>'
+                                "</w:sdtContent></w:sdt>", self.LINK),
+        }
+        for label, (xml, url) in cases.items():
+            with self.subTest(label):
+                xml = xml.replace("%s", self.run_xml("the ministry said"))
+                result = self.extract(self.build(self.run_xml("On Monday ") + xml + self.run_xml(".")))
+                self.assertEqual(result["body_paragraphs"][1], [
+                    {"text": "On Monday "}, {"text": "the ministry said", "source": "s1"},
+                    {"text": "."}])
+                self.assertEqual(result["publisher_references"], [{"id": "s1", "url": url}])
+
+    def test_a_link_inside_the_manuscript_keeps_its_words(self):
+        for xml in ('<w:hyperlink w:anchor="_Ref1">%s</w:hyperlink>',
+                    self.field("HYPERLINK \\l &quot;_Ref1&quot;", "see above")):
+            report = []
+            result = self.extract(self.build(xml.replace("%s", self.run_xml("see above"))),
+                                  report=report)
+            self.assertEqual(result["body_paragraphs"][1], [{"text": "see above"}])
+            self.assertEqual(result["publisher_references"], [])
+            self.assertIn("1 link(s) to another place in the manuscript", "\n".join(report))
+
+    def test_breaks_tabs_and_special_hyphens_never_join_or_drop_words(self):
+        result = self.extract(self.build(
+            "<w:r><w:t>one</w:t><w:br/><w:t>two</w:t><w:tab/><w:t>F</w:t>"
+            '<w:noBreakHyphen/><w:t>16</w:t><w:br w:type="page"/></w:r>'))
+        self.assertEqual(result["body_paragraphs"][1], [{"text": "one\ntwo\tF\u201116"}])
+
+    def test_what_a_snapshot_cannot_hold_is_refused_by_name_and_place(self):
+        notes = ('<w:%ss xmlns:w="' + importer.W[1:-1] + '"><w:%s w:id="2"><w:p><w:r>'
+                 "<w:t>Synthetic note text.</w:t></w:r></w:p></w:%s></w:%ss>")
+        said = self.run_xml("The minister spoke.")
+        drawing = "<w:r><mc:AlternateContent><mc:Choice><w:drawing>%s</w:drawing></mc:Choice>" \
+                  "</mc:AlternateContent></w:r>"
+        cases = {
+            "a footnote ('Synthetic note text.')": said + '<w:r><w:footnoteReference w:id="2"/></w:r>',
+            "an endnote ('Synthetic note text.')": said + '<w:r><w:endnoteReference w:id="2"/></w:r>',
+            "a Word field (ADDIN ZOTERO_ITEM)": said + self.field("ADDIN ZOTERO_ITEM CSL_CITATION {}"),
+            "a text box ('Boxed words')": said + drawing % (
+                "<w:txbxContent><w:p>%s</w:p></w:txbxContent>" % self.run_xml("Boxed words")),
+            "a picture or drawing": said + drawing % "",
+            "an equation": said + "<m:oMath xmlns:m='urn:m'/>",
+            "struck-through text ('gone')": said + self.run_xml("gone", "<w:rPr><w:strike/></w:rPr>"),
+            "hidden text ('secret')": said + self.run_xml("secret", "<w:rPr><w:vanish/></w:rPr>"),
+            "a link whose address is missing": said + (
+                '<w:hyperlink r:id="rId404">%s</w:hyperlink>' % self.run_xml("lost")),
+            "a Word element this import does not know (ruby)": said + "<w:r><w:ruby/></w:r>",
+        }
+        parts = [("word/%ss.xml" % kind, notes % ((kind,) * 4)) for kind in ("footnote", "endnote")]
+        for expected, xml in cases.items():
+            with self.subTest(expected), self.assertRaises(ValueError) as refused:
+                self.extract(self.build(xml, parts=parts))
+            self.assertIn("body, paragraph 3 ('The minister spoke.", str(refused.exception))
+            self.assertIn(expected, str(refused.exception))
+
+    STYLES = ('<w:styles xmlns:w="' + importer.W[1:-1] + '">'
+              '<w:style w:styleId="Gone"><w:rPr><w:strike/></w:rPr></w:style>'
+              '<w:style w:styleId="Power"><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>'
+              '<w:style w:styleId="Heir"><w:basedOn w:val="Power"/></w:style>'
+              '<w:style w:styleId="Dots"><w:pPr><w:numPr/></w:pPr></w:style></w:styles>')
+
+    def test_type_that_changes_what_plain_text_says_is_refused(self):
+        parts = [("word/styles.xml", self.STYLES)]
+        raised = '<w:rPr><w:vertAlign w:val="%s"/></w:rPr>'
+        styled = '<w:rPr><w:rStyle w:val="%s"/></w:rPr>'
+        for expected, properties, words in (
+                ("raised text ('6')", raised % "superscript", "6"),
+                ("lowered text ('2')", raised % "subscript", "2"),
+                ("raised text ('6')", styled % "Heir", "6"),
+                ("struck-through text ('gone')", styled % "Gone", "gone")):
+            with self.subTest(expected, properties=properties), \
+                    self.assertRaises(ValueError) as refused:
+                self.extract(self.build(self.run_xml("about 10") + self.run_xml(words, properties),
+                                        parts=parts))
+            self.assertIn("body, paragraph 3 ('about 10", str(refused.exception))
+            self.assertIn(expected, str(refused.exception))
+        for properties, words in ((raised % "superscript", "th"), (raised % "baseline", "6"),
+                                  ('<w:rPr><w:rStyle w:val="Gone"/><w:strike w:val="0"/></w:rPr>',
+                                   "kept")):
+            with self.subTest(words, properties=properties):
+                result = self.extract(self.build(
+                    self.run_xml("the 5") + self.run_xml(words, properties), parts=parts))
+                self.assertEqual(result["body_paragraphs"][1], [{"text": "the 5" + words}])
+
+    def test_list_styles_and_page_headers_are_reported(self):
+        report = []
+        header = '<w:hdr xmlns:w="%s"><w:p>%s</w:p></w:hdr>' % (
+            importer.W[1:-1], self.run_xml("Draft for review"))
+        self.extract(self.build('<w:pPr><w:pStyle w:val="Dots"/></w:pPr>' + self.run_xml("A point"),
+                                parts=[("word/styles.xml", self.STYLES),
+                                       ("word/header1.xml", header)]), report=report)
+        shown = "\n".join(report)
+        self.assertIn("bullets or numbers are not carried; type any the text relies on: paragraph(s) 3", shown)
+        self.assertIn("NOT imported, page header: 'Draft for review'", shown)
+
+    def test_a_section_heading_in_the_body_is_refused_and_named(self):
+        styles = ('<w:styles xmlns:w="' + importer.W[1:-1] + '">'
+                  '<w:style w:styleId="H2"><w:name w:val="heading 2"/></w:style>'
+                  '<w:style w:styleId="Mine"><w:basedOn w:val="H2"/></w:style>'
+                  '<w:style w:styleId="Level"><w:pPr><w:outlineLvl w:val="1"/></w:pPr></w:style>'
+                  '<w:style w:styleId="Top"><w:name w:val="Title"/></w:style>'
+                  '<w:style w:styleId="Under"><w:name w:val="Subtitle"/></w:style>'
+                  '<w:style w:styleId="Free"><w:name w:val="Heading-free body"/></w:style>'
+                  '<w:style w:styleId="Case"><w:name w:val="Title case body"/></w:style>'
+                  '<w:style w:styleId="Plain"><w:name w:val="Body Text"/><w:basedOn w:val="H2"/>'
+                  '<w:pPr><w:outlineLvl w:val="9"/></w:pPr></w:style></w:styles>')
+        named = '<w:pPr><w:pStyle w:val="%s"/></w:pPr>' + self.run_xml("What comes next")
+        direct = '<w:pPr><w:outlineLvl w:val="0"/></w:pPr>' + self.run_xml("What comes next")
+        for xml in (named % "H2", named % "Mine", named % "Level", named % "Top",
+                    named % "Under", direct):
+            with self.subTest(xml), self.assertRaisesRegex(
+                    ValueError, r"body, paragraph 3 \('What comes next'\): a section heading"):
+                self.extract(self.build(xml, parts=[("word/styles.xml", styles)]))
+        for style in ("Plain", "Free", "Case"):
+            with self.subTest(style=style):
+                result = self.extract(self.build(named % style, parts=[("word/styles.xml", styles)]))
+                self.assertEqual(result["body_paragraphs"][1], [{"text": "What comes next"}])
+
+    def test_the_script_runs_by_the_path_the_guide_gives(self):
+        done = subprocess.run([sys.executable, "scripts/import_brief_manuscript.py", "--help"],
+                              cwd=Path(importer.__file__).resolve().parents[1],
+                              env={k: v for k, v in os.environ.items() if k != "PYTHONPATH"},
+                              capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_the_heading_refusal_does_not_invite_restyling_it_as_body_text(self):
+        styles = [("word/styles.xml", '<w:styles xmlns:w="%s"><w:style w:styleId="H2">'
+                   '<w:name w:val="heading 2"/></w:style></w:styles>' % importer.W[1:-1])]
+        heading = '<w:pPr><w:pStyle w:val="H2"/></w:pPr>' + self.run_xml("What comes next")
+        with self.assertRaises(ValueError) as refused:
+            self.extract(self.build(heading, parts=styles))
+        message = str(refused.exception)
+        self.assertIn("Delete each section heading from the Word file; do not only change its "
+                      "style", message)
+        self.assertIn("count --body-start and --body-stop again", message)
+        self.assertNotIn("Correct each in Word", message)
+        with self.assertRaises(ValueError) as refused:
+            self.extract(self.build('<w:r><w:rPr><w:vanish/></w:rPr><w:t>hidden</w:t></w:r>'))
+        self.assertIn("Correct each in Word", str(refused.exception))
+        self.assertNotIn("section heading", str(refused.exception))
+
+    def test_the_headings_of_our_own_editor_document_are_refused(self):
+        from docx import Document
+        data = render_editor_docx(render_packet(
+            scaffold(), manuscript=manuscript(), as_of=SAT,
+            research_evidence=load_editorial_evidence(SAT, SAT)))
+        paragraphs = Document(io.BytesIO(data)).paragraphs
+        headings = [i for i, p in enumerate(paragraphs)
+                    if i > 1 and p.text.strip() and p.style.name.startswith("Heading")]
+        self.assertTrue(headings)
+        path = self.tmp / "editor.docx"
+        path.write_bytes(data)
+        with self.assertRaises(ValueError) as refused:
+            extract(path, expected_sha256=hashlib.sha256(data).hexdigest(), title_index=0,
+                    subtitle_index=1, body_start=2, body_stop=len(paragraphs), independent=True)
+        for index in headings:
+            self.assertRegex(str(refused.exception),
+                             r"body, paragraph %d \(.*\): a section heading" % index)
+
+    def test_a_line_break_inside_a_paragraph_is_reported(self):
+        report = []
+        self.extract(self.build("<w:r><w:t>one</w:t><w:br/><w:t>two</w:t></w:r>"), report=report)
+        self.assertIn("(Shift+Enter) shows as a space on the page; use Enter to start a new "
+                      "paragraph: paragraph(s) 3", "\n".join(report))
+
+    def test_blocks_between_body_paragraphs_are_refused_and_named(self):
+        cell = "<w:p>%s</w:p>" % self.run_xml("Cell words")
+        for expected, xml in (
+                ("a table", "<w:tbl><w:tr><w:tc>%s</w:tc></w:tr></w:tbl>" % cell),
+                ("a content control", "<w:sdt><w:sdtContent>%s</w:sdtContent></w:sdt>" % cell)):
+            with self.subTest(expected), self.assertRaisesRegex(
+                    ValueError, r"body, before paragraph 4: %s \('Cell words'\)" % expected):
+                self.extract(self.build(blocks=xml))
+
+    def test_unresolved_changes_and_comments_are_refused(self):
+        for name, wanted in (("ins", "tracked changes"), ("moveFrom", "tracked changes"),
+                             ("moveTo", "tracked changes")):
+            with self.subTest(name), self.assertRaisesRegex(
+                    ValueError, wanted + r".*\(paragraph 3\)"):
+                self.extract(self.build("<w:%s>%s</w:%s>" % (name, self.run_xml("moved"), name)))
+        with self.assertRaisesRegex(ValueError, "comments"):
+            self.extract(self.build(self.run_xml("x") + '<w:r><w:commentReference w:id="0"/></w:r>'))
+        # Every problem is listed at once, so one pass in Word can settle them.
+        with self.assertRaisesRegex(ValueError, r"(?s)tracked changes.*comments.*a footnote"):
+            self.extract(self.build(
+                "<w:ins>%s</w:ins>" % self.run_xml("new") + '<w:r><w:commentReference w:id="0"/>'
+                '<w:footnoteReference w:id="7"/></w:r>'))
+        # A drawing's own outline uses the word moveTo; it is not a revision.
+        with self.assertRaisesRegex(ValueError, "a picture or drawing"):
+            self.extract(self.build("<w:r><w:drawing><a:moveTo/></w:drawing></w:r>"))
+
+    def test_text_outside_the_chosen_positions_is_reported(self):
+        report = []
+        result = self.extract(self.build(), body_stop=4, report=report)
+        self.assertEqual(len(result["body_paragraphs"]), 2)
+        self.assertIn("NOT imported", "\n".join(report))
+        self.assertIn("paragraph 4: 'Third passage.'", report[-1])
+        for stop in (6, 2):
+            with self.subTest(stop=stop), self.assertRaisesRegex(ValueError, "5 paragraphs"):
+                self.extract(self.build(), body_stop=stop)
+
+    def test_type_moved_up_or_down_by_position_is_refused_like_superscript(self):
+        parts = [("word/styles.xml", '<w:styles xmlns:w="%s"><w:style w:styleId="Up"><w:rPr>'
+                  '<w:position w:val="8"/></w:rPr></w:style></w:styles>' % importer.W[1:-1])]
+        moved = '<w:rPr><w:position w:val="%s"/></w:rPr>'
+        for expected, properties in (
+                ("raised text ('6')", moved % "12"),
+                ("lowered text ('6')", moved % "-6"),
+                ("raised text ('6')", '<w:rPr><w:rStyle w:val="Up"/></w:rPr>'),
+                ("raised text ('6')",
+                 '<w:rPr><w:position w:val="4"/><w:vertAlign w:val="baseline"/></w:rPr>')):
+            with self.subTest(expected, properties=properties), \
+                    self.assertRaises(ValueError) as refused:
+                self.extract(self.build(self.run_xml("10") + self.run_xml("6", properties),
+                                        parts=parts))
+            self.assertIn(expected, str(refused.exception))
+        # Unmoved type, an ordinal and a moved run without words lose nothing.
+        for words, properties in (("6", moved % "0"), ("th", moved % "6"), (" ", moved % "6"),
+                                  ("6", '<w:rPr><w:rStyle w:val="Up"/><w:position w:val="0"/></w:rPr>')):
+            with self.subTest(words, properties=properties):
+                result = self.extract(self.build(
+                    self.run_xml("the 5") + self.run_xml(words, properties), parts=parts))
+                self.assertEqual(result["body_paragraphs"][1], [{"text": "the 5" + words}])
+
+    def test_a_page_or_column_break_inside_a_paragraph_keeps_words_apart(self):
+        for kind in ("page", "column"):
+            mark = '<w:r><w:br w:type="%s"/></w:r>' % kind
+            with self.subTest(kind):
+                result = self.extract(self.build(
+                    self.run_xml("end of page") + mark + mark + self.run_xml("next page") + mark))
+                self.assertEqual(result["body_paragraphs"][1], [{"text": "end of page\nnext page"}])
+                for before, after in (("one ", "two"), ("one", " two")):
+                    result = self.extract(self.build(
+                        self.run_xml(before) + mark + self.run_xml(after)))
+                    self.assertEqual(result["body_paragraphs"][1], [{"text": "one two"}])
+                # A break before the first word adds nothing; beside a link it stays outside.
+                result = self.extract(self.build(
+                    mark + '<w:hyperlink r:id="rId9">%s</w:hyperlink>' % self.run_xml("linked")
+                    + mark + self.run_xml("after")))
+                self.assertEqual(result["body_paragraphs"][1], [
+                    {"text": "linked", "source": "s1"}, {"text": "\nafter"}])
+
+    def test_formatting_that_plain_text_drops_is_reported_not_refused(self):
+        parts = [("word/styles.xml", '<w:styles xmlns:w="%s">'
+                  '<w:style w:styleId="Lean"><w:rPr><w:i/></w:rPr></w:style>'
+                  '<w:style w:styleId="Loud"><w:rPr><w:caps/></w:rPr></w:style></w:styles>'
+                  % importer.W[1:-1])]
+        styled = '<w:rPr><w:rStyle w:val="%s"/></w:rPr>'
+        caps = "shown in capitals"
+        changed = "tracked formatting changes"
+        lit = "highlighted text"
+        italic = "bold, italic or underlined type is not carried: paragraph(s) 3"
+        for expected, xml in (
+                (italic, self.run_xml("word", styled % "Lean")),
+                (italic, '<w:pPr><w:pStyle w:val="Lean"/></w:pPr>' + self.run_xml("word")),
+                (caps, self.run_xml("word", styled % "Loud")),
+                (caps, self.run_xml("word", "<w:rPr><w:smallCaps/></w:rPr>")),
+                (changed, self.run_xml("word", '<w:rPr><w:rPrChange w:id="1"><w:rPr><w:strike/>'
+                                               "</w:rPr></w:rPrChange></w:rPr>")),
+                (changed, '<w:pPr><w:pPrChange w:id="1"><w:pPr/></w:pPrChange></w:pPr>'
+                          + self.run_xml("word")),
+                (lit, self.run_xml("word", '<w:rPr><w:highlight w:val="yellow"/></w:rPr>'))):
+            with self.subTest(expected, xml=xml):
+                report = []
+                result = self.extract(self.build(xml, parts=parts), report=report)
+                self.assertEqual(result["body_paragraphs"][1], [{"text": "word"}])
+                line = next(line for line in report if expected in line)
+                self.assertTrue(line.endswith("paragraph(s) 3"), line)
+        report = []
+        self.extract(self.build(self.run_xml("word", '<w:rPr><w:highlight w:val="none"/></w:rPr>')),
+                     report=report)
+        for absent in (caps, changed, lit, "underlined type"):
+            self.assertNotIn(absent, "\n".join(report))
+
+    def test_emphasis_from_a_character_style_or_underline_is_reported(self):
+        parts = [("word/styles.xml", '<w:styles xmlns:w="%s">'
+                  '<w:style w:type="character" w:styleId="Strong"><w:rPr><w:b/></w:rPr></w:style>'
+                  '<w:style w:type="character" w:styleId="Scored"><w:rPr><w:u w:val="double"/>'
+                  '</w:rPr></w:style>'
+                  '<w:style w:type="character" w:styleId="Hyperlink"><w:rPr><w:u w:val="single"/>'
+                  '</w:rPr></w:style>'
+                  '<w:style w:type="paragraph" w:styleId="Head"><w:rPr><w:b/></w:rPr></w:style>'
+                  '</w:styles>' % importer.W[1:-1])]
+        styled = '<w:rPr><w:rStyle w:val="%s"/></w:rPr>'
+        lined = '<w:rPr><w:u w:val="%s"/></w:rPr>'
+        linked = '<w:hyperlink r:id="rId9">%s</w:hyperlink>'
+
+        def dropped(xml):
+            report = []
+            self.extract(self.build(xml, parts=parts), report=report)
+            return [line for line in report if "underlined type is not carried" in line]
+
+        for xml in (self.run_xml("never", styled % "Strong"), self.run_xml("never", styled % "Scored"),
+                    self.run_xml("never", lined % "single")):
+            with self.subTest(xml=xml):
+                line, = dropped(xml)
+                self.assertTrue(line.endswith("paragraph(s) 3"), line)
+        for xml in (self.run_xml("word", lined % "none"), self.run_xml(" ", lined % "single"),
+                    linked % self.run_xml("a link", styled % "Hyperlink"),
+                    linked % self.run_xml("a link", lined % "single"),
+                    '<w:pPr><w:pStyle w:val="Head"/></w:pPr>' + self.run_xml("A heading")):
+            with self.subTest(xml=xml):
+                self.assertEqual(dropped(xml), [])
+
+    def test_a_paragraph_with_no_style_has_the_default_styles_formatting(self):
+        def styles(properties):
+            return [("word/styles.xml", '<w:styles xmlns:w="%s">'
+                     '<w:style w:type="paragraph" w:default="1" w:styleId="Base">'
+                     '<w:rPr>%s</w:rPr></w:style>'
+                     '<w:style w:type="paragraph" w:styleId="Clean"/></w:styles>'
+                     % (importer.W[1:-1], properties))]
+        for properties, expected in (("<w:strike/>", "struck-through text"),
+                                     ("<w:vanish/>", "hidden text")):
+            with self.subTest(expected), self.assertRaisesRegex(ValueError, expected):
+                self.extract(self.build(parts=styles(properties)))
+        # A paragraph that names another style does not take the default's.
+        clean = '<w:pPr><w:pStyle w:val="Clean"/></w:pPr>'
+        with self.assertRaises(ValueError) as refused:
+            self.extract(self.build(clean + self.run_xml("kept"), parts=styles("<w:strike/>")))
+        self.assertNotIn("paragraph 3", str(refused.exception))
+
+    def test_a_struck_run_with_nothing_to_read_is_not_refused(self):
+        struck = "<w:rPr><w:strike/></w:rPr>"
+        for xml, expected in (("<w:r>%s</w:r>" % struck, "ab"),
+                              (self.run_xml("", struck), "ab"),
+                              (self.run_xml(" ", struck), "a b")):
+            with self.subTest(xml=xml):
+                result = self.extract(self.build(self.run_xml("a") + xml + self.run_xml("b")))
+                self.assertEqual(result["body_paragraphs"][1], [{"text": expected}])
+        with self.assertRaisesRegex(ValueError, "struck-through text"):
+            self.extract(self.build(self.run_xml("a") + "<w:r>%s<w:noBreakHyphen/></w:r>" % struck))
+
+    def moved_main_part(self, name):
+        """The synthetic manuscript with its text stored under ``name``."""
+        source, out = ZipFile(self.build()), io.BytesIO()
+        folder, _, base = name.rpartition("/")
+        with ZipFile(out, "w") as target:
+            for info in source.infolist():
+                renamed = {"word/document.xml": name,
+                           "word/_rels/document.xml.rels": folder + "/_rels/" + base + ".rels"}
+                target.writestr(renamed.get(info.filename, info.filename),
+                                source.read(info.filename))
+            target.writestr("_rels/.rels", (
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/'
+                'relationships/officeDocument" Target="/%s"/></Relationships>') % name)
+        path = self.tmp / "moved.docx"
+        path.write_bytes(out.getvalue())
+        return path
+
+    def test_the_main_part_is_found_through_the_package_relationship(self):
+        result = self.extract(self.moved_main_part("word/document2.xml"))
+        self.assertEqual(result["body_paragraphs"][0], [{"text": "First passage."}])
+        with self.assertRaisesRegex(ValueError, "unusual place.*Save"):
+            self.extract(self.moved_main_part("content/main.xml"))
+
+    def test_the_command_says_what_it_carried_and_refuses_in_plain_words(self):
+        def run(path, out):
+            streams = io.StringIO(), io.StringIO()
+            args = [str(path), "--expected-sha256", hashlib.sha256(path.read_bytes()).hexdigest(),
+                    "--title-index", "0", "--subtitle-index", "1", "--body-start", "2",
+                    "--body-stop", "5", "--independent", "--out", str(out)]
+            with redirect_stdout(streams[0]), patch("sys.stderr", streams[1]):
+                try:
+                    import_main(args)
+                    code = 0
+                except SystemExit as stop:
+                    code = stop.code
+            return code, streams[0].getvalue(), streams[1].getvalue()
+
+        out = self.tmp / "out.json"
+        path = self.build('<w:hyperlink r:id="rId9">%s</w:hyperlink>' % self.run_xml("A linked line"))
+        code, shown, _ = run(path, out)
+        self.assertEqual(code, 0)
+        for line in ("body: 3 paragraph(s)", "links: 1, to 1 web address(es)", "s1 " + self.LINK,
+                     "notes: 0"):
+            self.assertIn(line, shown)
+        before = out.read_bytes()
+        code, _, error = run(path, out)
+        self.assertEqual((code, out.read_bytes()), (2, before))
+        self.assertIn("already exists", error)
+        other = self.tmp / "other.json"
+        path = self.build(self.run_xml("x") + '<w:r><w:footnoteReference w:id="7"/></w:r>')
+        code, _, error = run(path, other)
+        self.assertEqual(code, 2)
+        self.assertTrue(error.startswith("REFUSED: nothing was imported."))
+        path.write_bytes(b"an old .doc file")
+        code, _, error = run(path, other)
+        self.assertEqual(code, 2)
+        self.assertIn("not a readable Word .docx", error)
+        self.assertFalse(other.exists())
 
 
 if __name__ == "__main__":

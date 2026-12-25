@@ -8,8 +8,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from scripts.weekend_collection_trigger import (
-    ALERT_JOB, ATTEMPT_STEP, CollectionTriggerRefused, NoNewCollection, REQUIRED_STEPS,
-    already_attempted, main, reservation_name, verify,
+    ALERT_JOB, ATTEMPT_STEP, CollectedByHand, CollectionTriggerRefused, NoNewCollection, REQUIRED_STEPS,
+    SUNDAY_NOTICE_JOB, already_attempted, main, reservation_name, verify,
 )
 
 REPO = "VSSpowerlifting/IndoPacificRecord"
@@ -272,13 +272,97 @@ class WeekendCollectionTrigger(unittest.TestCase):
                 verify(parent(), case, repo=REPO, marker="2026-10-24", now=SATURDAY)
 
     def test_manual_runs_reruns_branches_and_failures_refused(self):
-        for field, value in (("event", "workflow_dispatch"), ("run_attempt", 2),
-                             ("conclusion", "failure"), ("head_branch", "candidate"),
+        for field, value in (("event", "push"), ("run_attempt", 2),
+                             ("conclusion", "failure"), ("conclusion", "cancelled"),
+                             ("conclusion", "timed_out"), ("head_branch", "candidate"),
                              ("path", ".github/workflows/other.yml")):
             data = parent()
             data["workflow_run"][field] = value
-            with self.subTest(field=field), self.assertRaises(CollectionTriggerRefused):
+            with self.subTest(field=field, value=value), \
+                    self.assertRaises(CollectionTriggerRefused) as refused:
                 verify(data, jobs(), repo=REPO, marker="2026-10-24", now=SATURDAY)
+            self.assertNotIsInstance(refused.exception, NoNewCollection)
+
+    def test_a_manual_run_never_hands_over_but_a_weekend_it_recorded_is_named(self):
+        for started, now, mode in ((SATURDAY_GUARD, SATURDAY, "saturday"),
+                                   (SUNDAY_GUARD, SUNDAY, "sunday")):
+            data = parent(started)
+            data["workflow_run"]["event"] = "workflow_dispatch"
+            with self.subTest(mode=mode), self.assertRaisesRegex(
+                    CollectedByHand, "week ending 2026-10-24") as refused:
+                verify(data, jobs(started), repo=REPO,
+                       marker=started.date().isoformat(), now=now)
+            self.assertEqual(refused.exception.mode, mode)
+            text = str(refused.exception)
+            self.assertIn({"saturday": "write it yourself and import it with --independent",
+                           "sunday": "run the Sunday recheck yourself"}[mode], text)
+            self.assertEqual("If this week has a Saturday draft" in text, mode == "sunday")
+            self.assertNotIn({"saturday": "Sunday recheck",
+                              "sunday": "--independent"}[mode], text)
+            self.assertNotIsInstance(refused.exception, NoNewCollection)
+        weekday = SATURDAY_GUARD - timedelta(days=1)
+        data = parent(weekday)
+        data["workflow_run"]["event"] = "workflow_dispatch"
+        with self.assertRaises(NoNewCollection):
+            verify(data, jobs(weekday), repo=REPO, marker="2026-10-23", now=SATURDAY)
+
+    def test_runs_with_nothing_to_hand_over_end_normally_with_a_reason(self):
+        import contextlib
+        import io
+        import json
+        import os
+        from unittest.mock import patch
+        queued = {"total_count": 0, "jobs": []}     # as GitHub lists a run dropped in the queue
+
+        def recorded_nothing(entry):
+            for step in entry["jobs"][0]["steps"]:
+                if step["name"] == "Record successful run":
+                    step["conclusion"] = "skipped"
+            return entry
+
+        def handoff(data, entry, **changes):
+            data["workflow_run"].update(changes)
+            shown = io.StringIO()
+            with tempfile.TemporaryDirectory() as tmp, \
+                    patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO}), \
+                    contextlib.redirect_stdout(shown), contextlib.redirect_stderr(shown):
+                paths = [Path(tmp) / name for name in ("e.json", "m.txt", "o.txt")]
+                paths[0].write_text(json.dumps(data), encoding="utf-8")
+                paths[1].write_text("2026-10-24\n", encoding="utf-8")
+                paths[2].write_text("")
+                try:
+                    code = main(["--event", str(paths[0]), "--marker", str(paths[1]),
+                                 "--github-output", str(paths[2])], now=SATURDAY,
+                                jobs_reader=lambda **_: entry,
+                                history_reader=lambda **_: self.fail("nothing to reserve"))
+                except SystemExit as stop:
+                    code = stop.code
+                return code, paths[2].read_text(), shown.getvalue()
+
+        for reason, data, entry, changes in (
+                ("cancelled while waiting", parent(), queued, {"conclusion": "cancelled"}),
+                ("started by hand", parent(), recorded_nothing(jobs()),
+                 {"event": "workflow_dispatch"}),
+                ("started by hand", health_failed_parent(), recorded_nothing(
+                    health_failed_jobs()), {"event": "workflow_dispatch"})):
+            with self.subTest(reason=reason, **changes):
+                code, output, shown = handoff(data, entry, **changes)
+                self.assertEqual((code, output), (0, "mode=none\n"))
+                self.assertIn(reason, shown)
+                # The Daily itself may have failed, so only this handoff is described.
+                self.assertIn("No Brief job runs from this handoff.", shown)
+                self.assertNotIn("repair", shown)
+        # A job that began, an unread listing, and a run that failed with no
+        # jobs are real failures.
+        for data, entry, changes in (
+                (parent(), jobs(), {"conclusion": "cancelled"}),
+                (parent(), {}, {"conclusion": "cancelled"}),
+                (parent(), {"total_count": 1, "jobs": []}, {"conclusion": "cancelled"}),
+                (parent(), queued, {"conclusion": "failure"})):
+            with self.subTest(entry=str(entry)[:30], **changes):
+                code, output, shown = handoff(data, entry, **changes)
+                self.assertEqual((code, output), (2, ""))
+                self.assertIn("HELD", shown)
 
     def test_wrong_repository_or_ambiguous_jobs_refused(self):
         for event, entry in (
@@ -427,11 +511,12 @@ class HealthGateOnlyFailure(unittest.TestCase):
                         self.assertRaisesRegex(CollectionTriggerRefused, "original attempt"):
                     self.check(event, entry)
 
-    def test_refuses_workflow_dispatch(self):
-        for field, value in (("event", "workflow_dispatch"), ("head_branch", "candidate")):
+    def test_never_accepts_a_manual_run_or_another_branch(self):
+        for field, value, outcome in (("event", "workflow_dispatch", CollectedByHand),
+                                      ("head_branch", "candidate", CollectionTriggerRefused)):
             event = health_failed_parent()
             event["workflow_run"][field] = value
-            with self.subTest(field=field), self.assertRaises(CollectionTriggerRefused):
+            with self.subTest(field=field), self.assertRaises(outcome):
                 self.check(event)
 
     def test_refuses_billing_block_or_unknown_billing_state(self):
@@ -537,13 +622,15 @@ class HealthGateOnlyFailure(unittest.TestCase):
 
 
 class OnceOnlyReservation(unittest.TestCase):
-    def run_cli(self, reader, run_id="700"):
+    def run_cli(self, reader, run_id="700", started_by="schedule"):
         import json
         import os
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as tmp:
             event, marker, out = (Path(tmp) / name for name in ("e.json", "m.txt", "o.txt"))
-            event.write_text(json.dumps(parent()), encoding="utf-8")
+            data = parent()
+            data["workflow_run"]["event"] = started_by
+            event.write_text(json.dumps(data), encoding="utf-8")
             marker.write_text("2026-10-24\n", encoding="utf-8")
             argv = ["--event", str(event), "--marker", str(marker), "--github-output", str(out)]
             env = {"GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "t", "GITHUB_RUN_ID": run_id}
@@ -571,6 +658,13 @@ class OnceOnlyReservation(unittest.TestCase):
             with self.subTest(conclusion=conclusion):
                 self.assertEqual(self.run_cli(lambda **_: history(
                     attempt(650, conclusion=conclusion))), 2)
+
+    def test_a_saturday_collected_by_hand_is_reported_unless_its_draft_already_began(self):
+        last_week = attempt(601, week="ipr-weekend-saturday-2026-10-17")
+        self.assertEqual(self.run_cli(lambda **_: history(last_week),
+                                      started_by="workflow_dispatch"), 2)
+        self.assertEqual(self.run_cli(lambda **_: history(last_week, attempt(650)),
+                                      started_by="workflow_dispatch"), 0)
 
     def test_skipped_marker_other_weeks_and_this_run_do_not_reserve(self):
         for runs in ((), (attempt(650, conclusion="skipped"),),
@@ -619,6 +713,31 @@ class OnceOnlyReservation(unittest.TestCase):
         with self.assertRaises(CollectionTriggerRefused):
             trigger.fetch_history(repo=REPO, since=datetime(2026, 10, 22).date(), token="")
 
+    def test_a_weekend_of_runs_is_read_in_full_but_answers_stay_bounded(self):
+        import io
+        import json
+        from unittest.mock import patch
+        from scripts import weekend_collection_trigger as trigger
+
+        def read(runs, listing):
+            def fake(request, timeout):
+                body = runs if "/workflows/" in request.full_url else listing
+                return io.BytesIO(json.dumps(body).encode())
+            with patch.object(trigger, "urlopen", fake):
+                return trigger.fetch_history(repo=REPO, since=datetime(2026, 10, 22).date(),
+                                             token="t")
+
+        def listed(count, size):
+            return {"total_count": count, "workflow_runs": [
+                {"id": 600 + i, "padding": "x" * size} for i in range(count)]}
+        empty = {"total_count": 0, "jobs": []}
+        self.assertEqual(len(read(listed(25, 14_000), empty)["workflow_runs"]), 25)
+        with self.assertRaisesRegex(CollectionTriggerRefused, "oversized reservation history"):
+            read(listed(1, 3_000_000), empty)
+        # Only the run list has the larger limit.
+        with self.assertRaisesRegex(CollectionTriggerRefused, "oversized reservation history"):
+            read(listed(1, 10), dict(empty, padding="x" * 260_000))
+
     def test_only_the_exact_week_name_reserves(self):
         name = reservation_name("saturday", "2026-10-24")
         self.assertEqual(name, WEEK)
@@ -630,6 +749,57 @@ class OnceOnlyReservation(unittest.TestCase):
         for bad in (("draft", "2026-10-24"), ("saturday", "2026-10-24/x")):
             with self.subTest(bad=bad), self.assertRaises(CollectionTriggerRefused):
                 reservation_name(*bad)
+
+
+def notice(run_id, conclusion="success"):
+    """One earlier handoff run whose Sunday notice job reached the given conclusion."""
+    return {"id": run_id, "jobs": {"total_count": 2, "jobs": [
+        {"name": "weekend-collection", "conclusion": "success",
+         "steps": [{"name": "Set up job", "conclusion": "success"}]},
+        {"name": SUNDAY_NOTICE_JOB, "conclusion": conclusion, "steps": []}]}}
+
+
+class SundayByHandAfterTheHandoff(unittest.TestCase):
+    def run_cli(self, reader):
+        import json
+        import os
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            event, marker, out = (Path(tmp) / name for name in ("e.json", "m.txt", "o.txt"))
+            data = parent(SUNDAY_GUARD)
+            data["workflow_run"]["event"] = "workflow_dispatch"
+            event.write_text(json.dumps(data), encoding="utf-8")
+            marker.write_text("2026-10-25\n", encoding="utf-8")
+            env = {"GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "t", "GITHUB_RUN_ID": "700"}
+            with patch.dict(os.environ, env):
+                try:
+                    code = main(["--event", str(event), "--marker", str(marker),
+                                 "--github-output", str(out)], now=SUNDAY,
+                                jobs_reader=lambda **_: jobs(SUNDAY_GUARD), history_reader=reader)
+                except SystemExit as stop:
+                    code = stop.code
+            return code, out.read_text() if out.exists() else ""
+
+    def test_it_ends_normally_when_a_scheduled_run_already_handed_the_week_over(self):
+        seen = []
+
+        def reader(**kwargs):
+            seen.append(kwargs["since"])
+            return history(notice(650, "skipped"), notice(651))
+        self.assertEqual(self.run_cli(reader), (0, "mode=none\n"))
+        self.assertEqual(seen, [datetime(2026, 10, 22).date()])
+
+    def test_it_stays_held_without_an_earlier_successful_handoff(self):
+        for runs in ((), (notice(650, "skipped"),), (notice(650, "failure"),),
+                     (notice(650, None),), (notice(700),), (attempt(650),)):
+            with self.subTest(runs=runs):
+                self.assertEqual(self.run_cli(lambda **_: history(*runs)), (2, ""))
+        self.assertEqual(self.run_cli(lambda **_: {"total_count": 3, "workflow_runs": []}), (2, ""))
+
+    def test_the_notice_job_name_is_the_workflows(self):
+        workflow = (Path(__file__).resolve().parents[1]
+                    / ".github/workflows/sunday_briefs_editorial_handoff.yml").read_text()
+        self.assertIn("\n  %s:\n" % SUNDAY_NOTICE_JOB, workflow)
 
 
 class SourceHealthAlertJob(unittest.TestCase):

@@ -6,6 +6,10 @@ ready: complete prose, citations, chronology and parity with preserved records.
 approve: record explicit human authorization and assign the next collection
 number, atomically under a local lock. Repeating the same approval is a no-op;
 a different approval, conflicting collection or existing scaffold is refused.
+approve first compares the number with the current main on the remote and with
+Briefs on other branches and local checkouts, and refuses one already taken;
+check repeats that comparison for a numbered Brief. An unpushed Brief in another
+person's clone cannot be seen, so push an approval's branch promptly.
 
 Canonical source is briefs/<slug>.json. Nothing here writes generated output,
 merges, deploys, or establishes editorial approval on the owner's behalf.
@@ -17,6 +21,7 @@ import argparse
 import fcntl
 import json
 import os
+import subprocess
 import sys
 import tempfile
 from datetime import date, timedelta
@@ -51,6 +56,133 @@ def existing_issues(exclude=None) -> list:
         s["issue_number"] for s in historical])
     return historical + [s for slug, s in published
                          if exclude is None or (BRIEFS_DIR / (slug + ".json")).resolve() != exclude]
+
+
+def _git(*args, given=None) -> str:
+    """Read-only git in the checkout that holds BRIEFS_DIR; never prompts."""
+    try:
+        done = subprocess.run(["git", "-C", str(BRIEFS_DIR.parent), *args], input=given,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=300,
+                              env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    except subprocess.TimeoutExpired as exc:
+        raise OSError("git %s did not finish" % args[0]) from exc
+    if done.returncode:
+        raise OSError("git %s failed: %s" % (args[0], done.stderr.strip() or "no reason given"))
+    return done.stdout
+
+
+def _numbers(texts) -> dict:
+    """{slug: issue number} for the numbered Briefs among (slug, JSON text) pairs.
+
+    An unreadable Brief is kept with the number None: it may hold any number.
+    """
+    found = {}
+    for slug, text in texts:
+        try:
+            number = json.loads(text).get("issue_number")
+        except (ValueError, AttributeError):
+            found[slug] = None
+            continue
+        if number is not None:
+            found[slug] = number
+    return found
+
+
+def _files(directory) -> list:
+    return [(p.stem, p.read_text(encoding="utf-8", errors="replace"))
+            for p in sorted(directory.glob("*.json"))]
+
+
+def numbers_elsewhere() -> tuple:
+    """(Briefs on the remote main, {place: Briefs there}) as {slug: issue number}.
+
+    Places are the remote's branches, this clone's branches and its other
+    checkouts, saved files included. OSError when the remote cannot be read.
+    The published-site branch is skipped: it holds no Brief sources.
+    """
+    heads = {name.removeprefix("refs/heads/"): sha for sha, name in (
+        line.split("\t") for line in _git("ls-remote", "--heads", "origin").splitlines())}
+    heads.pop("gh-pages", None)
+    if "main" not in heads:
+        raise OSError("the remote has no main branch")
+    def missing():
+        held = _git("cat-file", "--batch-check=%(objectname)", given="\n".join(heads.values()))
+        return {line.split()[0] for line in held.splitlines() if line.endswith(" missing")}
+
+    absent = missing()
+    if absent:
+        _git("fetch", "--quiet", "--no-tags", "origin",
+             *("refs/heads/" + name for name, sha in heads.items() if sha in absent))
+        if missing():       # rewritten since it was listed, so what it holds is unknown
+            raise OSError("a branch on the remote changed while it was being read")
+    revisions = {"branch %s on the remote" % name: sha for name, sha in heads.items()}
+    for line in _git("for-each-ref", "--format=%(objectname) %(refname:short)",
+                     "refs/heads").splitlines():
+        sha, name = line.split(" ", 1)
+        revisions["local branch " + name] = sha
+    # Hundreds of branches share a few versions of briefs/, so read each once.
+    trees = _git("cat-file", "--batch-check=%(objectname)",
+                 given="\n".join(sha + ":briefs" for sha in revisions.values())).splitlines()
+    read = {}
+    for tree in {t for t in trees if not t.endswith(" missing")}:
+        entries = [line.split("\t") for line in _git("ls-tree", tree).splitlines()]
+        read[tree] = _numbers((name[:-5], _git("cat-file", "blob", meta.split()[2]))
+                              for meta, name in entries if name.endswith(".json"))
+    places = {place: read.get(tree, {}) for place, tree in zip(revisions, trees)}
+    for line in _git("worktree", "list", "--porcelain").splitlines():
+        if line.startswith("worktree "):
+            checkout = Path(line[len("worktree "):])
+            if checkout.resolve() != BRIEFS_DIR.parent.resolve():
+                places["the checkout at %s" % checkout] = _numbers(_files(checkout / "briefs"))
+    return places.pop("branch main on the remote"), places
+
+
+def number_conflicts(slug, number) -> list:
+    """Why ``slug`` may not take ``number``, given Briefs outside this checkout."""
+    main_numbers, places = numbers_elsewhere()
+    here = _numbers(_files(BRIEFS_DIR))
+    if main_numbers.get(slug) == number == here.get(slug):
+        return []               # already issued; an old branch cannot dispute it
+    behind = ["main already has %s as No. %s, and this checkout does not; bring the current main "
+              "into this checkout first" % (other, taken)
+              for other, taken in sorted(main_numbers.items(), key=lambda item: str(item[1]))
+              if taken is not None and here.get(other) != taken]
+    if behind:
+        return behind
+    unreadable = {}
+    for place, numbers in [("branch main on the remote", main_numbers), *places.items()]:
+        for other, taken in numbers.items():
+            # A Brief that main has numbered keeps that number, so a broken copy
+            # of it elsewhere cannot hold another one.
+            if taken is None and other != slug and main_numbers.get(other) is None:
+                unreadable.setdefault(other, []).append(place)
+    if unreadable:
+        return [
+            "briefs/%s.json on %s cannot be read as a Brief, so it is not known whether it "
+            "already holds No. %s. Nothing was changed. If that branch or checkout is abandoned, "
+            "ask the engineer to delete it; otherwise repair the named file there. Then run the "
+            "command again" % (other, ", ".join(where[:3]) + (
+                " and %d more" % (len(where) - 3) if where[3:] else ""), number)
+            for other, where in sorted(unreadable.items())]
+    claims = {}
+    for place, numbers in places.items():
+        for other, taken in numbers.items():
+            if taken == number and other != slug:
+                claims.setdefault(other, []).append(place)
+    return ["No. %s is already taken by %s (%s); publish that Brief first and bring main into this "
+            "checkout, or withdraw its number there" % (
+                number, other, where[0] + (" and %d more" % (len(where) - 1) if where[1:] else ""))
+            for other, where in sorted(claims.items())]
+
+
+def _approval_lock() -> Path:
+    """One lock for every checkout of this clone, in the Git directory they share."""
+    try:
+        shared = _git("rev-parse", "--git-common-dir").strip()
+    except OSError:     # no repository: number_conflicts will refuse the approval anyway
+        return BRIEFS_DIR / ".approval.lock"
+    return (BRIEFS_DIR.parent / shared).resolve() / "brief-approval.lock"
 
 
 def readiness_problems(sidecar, issues, db):
@@ -228,6 +360,18 @@ def cmd_check(args) -> int:
         for problem in problems:
             print("  - " + problem)
         return 1
+    if sidecar.get("issue_number") is not None:
+        try:
+            conflicts = number_conflicts(path.stem, sidecar["issue_number"])
+        except OSError as exc:
+            conflicts = []
+            print("NOTE: No. %s was compared only with this checkout; other branches could not be "
+                  "read (%s)." % (sidecar["issue_number"], exc))
+        if conflicts:
+            print("%s has a conflicting issue number:" % path)
+            for conflict in conflicts:
+                print("  - " + conflict)
+            return 1
     print("%s satisfies the brief contract (%s)."
           % (path, sidecar.get("editorial_status")))
     print("Schema validity is not release readiness or editorial approval.")
@@ -273,8 +417,8 @@ def cmd_approve(args):
         return _refuse("name the approving human and the actual approval reference")
     if path.parent != BRIEFS_DIR.resolve() or not SLUG_RE.fullmatch(path.stem) or path.stem in RESERVED_SLUGS:
         return _refuse("approve a canonical briefs/<slug>.json source, never output/ or another directory")
-    # ponytail: one local publication lock; distributed publishers need a shared transaction.
-    with (BRIEFS_DIR / ".approval.lock").open("a") as lock:
+    # ponytail: one lock per clone; separate clones need a shared transaction.
+    with _approval_lock().open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         sidecar = json.loads(path.read_text(encoding="utf-8"))
         issues = existing_issues(path)
@@ -291,6 +435,16 @@ def cmd_approve(args):
         result = approve(sidecar, collection=issues, registry=load_registry(),
                          approved_by=args.approved_by, approved_on=args.approved_on)
         result["approval"]["reference"] = args.approval_reference
+        try:
+            conflicts = number_conflicts(path.stem, result["issue_number"])
+        except OSError as exc:
+            return _refuse("No. %s could not be compared with the current main and other Brief "
+                           "branches (%s). Nothing was changed; run approve again, and check "
+                           "the connection to the remote if it keeps failing."
+                           % (result["issue_number"], exc))
+        if conflicts:
+            return _refuse("%s was not approved or numbered:\n  - %s"
+                           % (path, "\n  - ".join(conflicts)))
         pending = None
         try:
             with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
@@ -305,6 +459,8 @@ def cmd_approve(args):
             if pending and pending.exists():
                 pending.unlink()
         print("Approved No. %s in %s. Render and validate before release." % (result["issue_number"], path))
+        print("Commit and push this branch now, so another checkout can see that No. %s is taken; "
+              "run `check` again before merging." % result["issue_number"])
     return 0
 
 

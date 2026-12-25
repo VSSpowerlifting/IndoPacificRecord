@@ -4,12 +4,29 @@ This allow-list covers the reviewed historical/native Brief shells, the
 catalogue, No. 17 cover assets and the shared journal stylesheet/disclosure defaults. A Pages
 deploy ships the entire output tree, so every changed, staged, untracked, and
 ignored output path is checked before a release may commit or deploy.
+
+From No. 30 on, a Brief's own approval admits its files: its page, the
+derivatives and card of the cover that names it, and the citation Records its
+references may create. The list below stays the record for earlier releases.
 """
 from __future__ import annotations
 
 import argparse
+import json
 import subprocess
+import sys
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from core.brief_cover import (                                       # noqa: E402
+    _DERIVATIVES, ROUTE_PREFIX, SLUG_PATTERN, cover_entries, derivative_path, load_manifest)
+from core.catalogue_media import MEDIA_ROUTE_PREFIX, load_admissions   # noqa: E402
+from core.cited_source_records import cited_path, omission              # noqa: E402
+
+#: Earlier Briefs keep the exact paths their release review listed.
+FIRST_ADMITTED_BY_APPROVAL = 30
 
 REVIEWED_OUTPUT_PATHS = frozenset({
     "output/index.html",
@@ -53,67 +70,6 @@ REVIEWED_OUTPUT_PATHS = frozenset({
     "output/briefs/japan-australia-philippines-trilateral-agreements-2026.html",
     "output/briefs/viettel-vietnam-defense-industrial-ambitions.html",
     "output/briefs/philippines-vietnam-military-logistics-memorandum.html",
-    "output/briefs/taiwan-f16-deliveries-costs-of-delay.html",
-    "output/assets/editorial/derivatives/duncan-kirk-tucson-f16v-93-0814-1600.jpg",
-    "output/assets/editorial/derivatives/duncan-kirk-tucson-f16v-93-0814-800.webp",
-    "output/assets/editorial/derivatives/duncan-kirk-tucson-f16v-93-0814-1600.webp",
-    "output/assets/catalogue/media/taiwan-f16-deliveries-costs-of-delay.jpg",
-    # No. 30 publisher metadata Records.
-    "output/record/cited-27e1d4afb0fbe793.html",
-    "output/record/cited-2fcc6f7c8ac5af32.html",
-    "output/record/cited-34b86c7d5e016385.html",
-    "output/record/cited-38512f391e658e90.html",
-    "output/record/cited-3a27be997132070b.html",
-    "output/record/cited-4c8f05e4857e03ed.html",
-    "output/record/cited-5107ec475c3b594b.html",
-    "output/record/cited-7da6ae3becee1f8a.html",
-    "output/record/cited-8ccbbc47577c01cf.html",
-    "output/record/cited-978559174411e646.html",
-    "output/record/cited-9b4a547711a955fa.html",
-    "output/record/cited-9b78be903dcb0e68.html",
-    "output/record/cited-a1a09fec7ae4dbde.html",
-    "output/record/cited-a499511b841d6c50.html",
-    "output/record/cited-a573d468f6af738c.html",
-    "output/record/cited-ae7c8127fd71eb3f.html",
-    "output/record/cited-af824e372ebee181.html",
-    "output/record/cited-b0daf1437ceebc68.html",
-    "output/record/cited-b180aad21f946626.html",
-    "output/record/cited-b77b88fd6ca6b575.html",
-    "output/record/cited-b8a8187b2e3b781a.html",
-    "output/record/cited-be058deae9128109.html",
-    "output/record/cited-c48eb8e22fa7c918.html",
-    "output/record/cited-c5a8cd546c09a4fb.html",
-    "output/record/cited-ce6da4f14c9ea883.html",
-    "output/record/cited-d3890c253c465d04.html",
-    "output/record/cited-def39d7835788770.html",
-    "output/record/cited-dfd1505f475f0e56.html",
-    "output/record/cited-e3a64ebe5e6dbb44.html",
-    "output/record/cited-e5609a9d14174bb8.html",
-    "output/record/cited-f3685511e9842db0.html",
-    "output/record/cited-f3ea88f325d69229.html",
-    # No. 31, paired cover derivatives and eligible citation metadata Records.
-    "output/briefs/singapore-rules-on-fighting-abroad.html",
-    "output/assets/editorial/derivatives/chainwit-parliament-house-singapore-2025-1600.jpg",
-    "output/assets/editorial/derivatives/chainwit-parliament-house-singapore-2025-800.webp",
-    "output/assets/editorial/derivatives/chainwit-parliament-house-singapore-2025-1600.webp",
-    "output/assets/catalogue/media/singapore-rules-on-fighting-abroad.jpg",
-    "output/record/cited-67f58bdf1be1feaf.html",
-    "output/record/cited-20dd62dc11d8d9ca.html",
-    "output/record/cited-c0aeff9ed6388a07.html",
-    "output/record/cited-a3a18c96b9ddce45.html",
-    "output/record/cited-1e68c1eb665beeb1.html",
-    "output/record/cited-bfa7c2ddfc6536af.html",
-    "output/record/cited-3aca2e290be6837a.html",
-    "output/record/cited-e493f9aaa14b9d13.html",
-    "output/record/cited-0d6268a096b8a291.html",
-    "output/record/cited-82783789943d019b.html",
-    "output/record/cited-be3dc4923b9c755e.html",
-    "output/record/cited-f42eb5f920b3b9e6.html",
-    "output/record/cited-1dba3e7c1901153a.html",
-    "output/record/cited-d5629abec6fae870.html",
-    "output/record/cited-795a8d3b2f4d1515.html",
-    "output/record/cited-135f0aa92db68280.html",
-    "output/record/cited-e04b2528bf8a149e.html",
     "output/the-pla-watch/posts/2026-05-09.html",
     "output/the-pla-watch/posts/2026-05-16.html",
     "output/the-pla-watch/posts/2026-05-23.html",
@@ -131,9 +87,45 @@ REVIEWED_OUTPUT_PATHS = frozenset({
 })
 
 
+def _cover_files(entry) -> set[str]:
+    """The derivatives a cover records under its own names, and no other path."""
+    ident = entry.get("id")
+    if not (isinstance(ident, str) and SLUG_PATTERN.fullmatch(ident)):
+        return set()
+    own = {derivative_path(entry, suffix) for suffix in _DERIVATIVES}
+    return {item.get("file") for item in entry.get("derivatives") or ()} & own
+
+
+def approved_brief_paths(root: Path) -> set[str]:
+    """Output paths belonging to approved, numbered Briefs from No. 30 on."""
+    root = Path(root)
+    manifest = load_manifest(root)
+    cards = load_admissions(repo_root=root)
+    paths = set()
+    for source in sorted((root / "briefs").glob("*.json")):
+        brief = json.loads(source.read_text(encoding="utf-8"))
+        number = brief.get("issue_number")
+        approval = brief.get("approval")
+        if (brief.get("editorial_status") != "approved" or type(number) is not int
+                or number < FIRST_ADMITTED_BY_APPROVAL or not isinstance(approval, dict)
+                or not (approval.get("approved_by") and approval.get("approved_on"))):
+            continue
+        paths.add("briefs/%s.html" % source.stem)
+        paths.update(ROUTE_PREFIX + name for entry in cover_entries(manifest, source.stem)
+                     for name in _cover_files(entry))
+        card = cards.get((number, brief.get("week_ending"))) or {}
+        served = str(card.get("served") or "")
+        name = served.removeprefix(MEDIA_ROUTE_PREFIX)
+        if card.get("status") == "admitted" and name != served and name and "/" not in name:
+            paths.add(served)
+        paths.update(cited_path(ref["url"]) for ref in brief.get("publisher_references") or ()
+                     if omission(ref) is None)
+    return {"output/" + path for path in paths}
+
+
 def is_reviewed_path(path: str) -> bool:
-    """True only for a route explicitly reviewed for this release."""
-    return path in REVIEWED_OUTPUT_PATHS
+    """True only for a listed route or one an approved Brief admits."""
+    return path in REVIEWED_OUTPUT_PATHS or path in approved_brief_paths(ROOT)
 
 
 def _git_paths(root: Path, *args: str) -> set[str]:
@@ -159,7 +151,7 @@ def classify_output_changes(root: Path) -> tuple[set[str], set[str]]:
         | _git_paths(root, "diff", "--cached", "--name-only", "--no-renames")
         | _git_paths(root, "ls-files", "--others")
     )
-    return changed, changed - REVIEWED_OUTPUT_PATHS
+    return changed, changed - REVIEWED_OUTPUT_PATHS - approved_brief_paths(root)
 
 
 
@@ -240,7 +232,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         changed, unexpected = classify_output_changes(Path.cwd())
-    except (OSError, subprocess.CalledProcessError) as exc:
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         print(f"BLOCKED: cannot audit generated output paths: {exc}")
         return 2
 

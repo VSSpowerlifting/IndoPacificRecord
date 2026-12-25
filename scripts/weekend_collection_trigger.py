@@ -25,6 +25,14 @@ The reporting day is the New York date on which the upstream run's
 its success marker. It is never the time this event happens to be delivered:
 a Saturday collection that finishes after midnight is still Saturday's, and a
 delayed event is refused once a later collection has moved the marker on.
+A run that never could hand a collection over is a normal outcome (mode=none)
+with its reason printed: a weekday run, a green run whose guard skipped, a
+manual run that recorded no weekend day, or a run that GitHub cancelled in the
+queue before any job started. A scheduled run cancelled after a job started is
+refused. So is a manual run that recorded a weekend day: later scheduled runs
+that day skip, so nothing would hand the weekend over. It is a normal outcome
+only when this week's Saturday draft had already been started, or, for Sunday,
+an earlier run's Sunday notice had succeeded.
 No manuscript generation, mail or publication occurs here; output is metadata.
 
 The Saturday draft is paid and emailed, so it runs at most once per reporting
@@ -48,15 +56,19 @@ from zoneinfo import ZoneInfo
 
 NY = ZoneInfo("America/New_York")
 MAX_JSON_BYTES = 250_000
+# The handoff run list is the one large answer: about 14 KB a run, up to 100 runs
+# on a page, and every Daily since Thursday adds one.
+MAX_RUN_LIST_BYTES = 3_000_000
 UPSTREAM_NAME = "Daily PLA Watch Update"
 UPSTREAM_PATH = ".github/workflows/daily_update.yml"
 GUARD_STEP = "Scheduling guard"
+RECORD_STEP = "Record successful run"
 REQUIRED_STEPS = (
     "Run pipeline",
     "Validate rendered output",
     "Commit updated database and site output",
     "Deploy to GitHub Pages",
-    "Record successful run",
+    RECORD_STEP,
 )
 # The Daily's final, notification-only step. Its failure alone does not
 # disqualify an otherwise complete collection (see the module docstring).
@@ -80,6 +92,8 @@ HANDOFF_WORKFLOW = "sunday_briefs_editorial_handoff.yml"
 # Must equal the draft job's marker step name in that workflow, which appends
 # the evaluated reservation name.
 ATTEMPT_STEP = "Model attempt "
+# That workflow's Sunday job: its success is the record that Sunday was handed over.
+SUNDAY_NOTICE_JOB = "weekend-sunday-recheck-notice"
 # A run can draft week W only after W's Saturday guard (lag bound above), so
 # runs created before the preceding Thursday cannot hold that week's attempt.
 HISTORY_LOOKBACK = timedelta(days=2)
@@ -90,7 +104,26 @@ class CollectionTriggerRefused(ValueError):
 
 
 class NoNewCollection(CollectionTriggerRefused):
-    """A weekday run, or a green run that did not actually collect anything."""
+    """The run is healthy or never began, and has no weekend collection to hand over."""
+
+
+class CollectedByHand(CollectionTriggerRefused):
+    """A manual run recorded this weekend day, so no scheduled run will collect it again."""
+
+    def __init__(self, mode, week_ending):
+        self.mode, self.week_ending = mode, week_ending
+        # No Brief job can be started afterwards: reruns are refused and a later
+        # scheduled Daily skips, so the next step is the owner's own.
+        step = {"saturday": "No automatic draft will be made for this week, so if you want a "
+                            "Brief, write it yourself and import it with --independent",
+                "sunday": "If this week has a Saturday draft, update your checkout to the "
+                          "current main and run the Sunday recheck yourself, as described in "
+                          "docs/IPR_SUNDAY_EDITORIAL_HANDOFF.md; otherwise there is nothing to "
+                          "recheck"}[mode]
+        super().__init__(
+            "{} was collected by a Daily run started by hand, so the scheduled runs that day "
+            "skip and none of them hands the week ending {} over. No Brief job starts from a "
+            "manual run. {}".format(mode.capitalize(), week_ending, step))
 
 
 def _instant(value, label):
@@ -204,6 +237,11 @@ def daily_outcome(run, update, alert):
     return "health_gate_only"
 
 
+def week_ending_of(mode, day):
+    """ISO date of the Saturday that closes the week a weekend collection covers."""
+    return (day if mode == "saturday" else day - timedelta(days=1)).isoformat()
+
+
 def verify(event, jobs, *, repo, marker, now, billing_marker=None):
     """Reconfirm one original, live, scheduled weekend collection.
 
@@ -223,9 +261,9 @@ def verify(event, jobs, *, repo, marker, now, billing_marker=None):
     run = event["workflow_run"]
     if (run.get("name") != UPSTREAM_NAME
             or run.get("path") != UPSTREAM_PATH
-            or run.get("event") != "schedule"
+            or run.get("event") not in ("schedule", "workflow_dispatch")
             or run.get("head_branch") != "main"
-            or run.get("conclusion") not in ("success", "failure")
+            or run.get("conclusion") not in ("success", "failure", "cancelled")
             or run.get("status") != "completed"
             or type(run.get("run_attempt")) is not int
             or run["run_attempt"] != 1
@@ -236,7 +274,30 @@ def verify(event, jobs, *, repo, marker, now, billing_marker=None):
         raise CollectionTriggerRefused("not the original successful main scheduled collection")
     if type(run.get("id")) is not int or run["id"] <= 0:
         raise CollectionTriggerRefused("missing upstream run id")
+    if run["conclusion"] == "cancelled":
+        # Five cron windows share one queue; GitHub drops a waiting run when a
+        # newer one arrives, and such a run has no jobs at all.
+        if (isinstance(jobs, dict) and jobs.get("jobs") == []
+                and type(jobs.get("total_count")) is int and jobs["total_count"] == 0):
+            raise NoNewCollection("the Daily run was cancelled while waiting in the queue and "
+                                  "never started, usually because a newer run took its place")
+        if run["event"] == "schedule":
+            raise CollectionTriggerRefused(
+                "the scheduled Daily run was cancelled after it started")
     job, alert = daily_jobs(run, jobs)
+    if run["event"] == "workflow_dispatch":
+        # A manual run never unlocks a draft. Once it writes the day's success
+        # marker, though, every later scheduled run that day skips, so a weekend
+        # collected by hand is reported instead of passing as nothing to do.
+        recorded = any(isinstance(step, dict) and step.get("name") == RECORD_STEP
+                       and step.get("conclusion") == "success" for step in job["steps"])
+        if recorded:
+            day, _ = collection_day_of(job)
+            mode = MODES.get(day.weekday())
+            if mode is not None:
+                raise CollectedByHand(mode, week_ending_of(mode, day))
+        raise NoNewCollection("the Daily run was started by hand and recorded no weekend "
+                              "collection, so the scheduled runs still decide the weekend")
     outcome = daily_outcome(run, job, alert)
     health_only = outcome == "health_gate_only"
     day, guard_started = collection_day_of(job)
@@ -265,8 +326,7 @@ def verify(event, jobs, *, repo, marker, now, billing_marker=None):
         # No Friday substitution, and no draft from a corpus that a later
         # collection has already extended: the marker must still be this run's.
         raise CollectionTriggerRefused(mode.capitalize() + " marker not fresh and complete")
-    saturday = day if mode == "saturday" else day - timedelta(days=1)
-    return {"mode": mode, "week_ending": saturday.isoformat(),
+    return {"mode": mode, "week_ending": week_ending_of(mode, day),
             "collection_day": day.isoformat(), "upstream_id": run["id"],
             # Disclosed in the draft with the source-liveness findings; a
             # source-health alert never reaches the editor as a green run.
@@ -285,17 +345,17 @@ def candidate(event):
     return started.astimezone(NY).weekday() in CANDIDATE_START_DAYS
 
 
-def _read_json(url, *, token, what):
+def _read_json(url, *, token, what, limit=MAX_JSON_BYTES):
     request = Request(url, headers={"Accept": "application/vnd.github+json",
                                     "Authorization": "Bearer " + token,
                                     "User-Agent": "ipr-weekend-editorial-collector-gate"},
                       method="GET")
     try:
         with urlopen(request, timeout=15) as response:
-            raw = response.read(MAX_JSON_BYTES + 1)
+            raw = response.read(limit + 1)
     except Exception as exc:
         raise CollectionTriggerRefused("GitHub {} read failed".format(what)) from exc
-    if len(raw) > MAX_JSON_BYTES:
+    if len(raw) > limit:
         raise CollectionTriggerRefused("oversized {}".format(what))
     try:
         return json.loads(raw)
@@ -319,13 +379,8 @@ def reservation_name(mode, week_ending):
     return "ipr-weekend-{}-{}".format(mode, week_ending)
 
 
-def already_attempted(history, name, *, current_run_id):
-    """True when an earlier run of this workflow started this week's model step.
-
-    Any marker step that was not skipped counts, whatever its outcome, so a
-    failed or cancelled attempt still reserves the week. An unevaluated or
-    incomplete listing is refused rather than read as "no attempt".
-    """
+def _earlier_jobs(history, current_run_id):
+    """Every job of every earlier run; an incomplete listing is refused."""
     if (not isinstance(history, dict) or not isinstance(history.get("workflow_runs"), list)
             or type(history.get("total_count")) is not int):
         raise CollectionTriggerRefused("reservation history unavailable")
@@ -341,19 +396,36 @@ def already_attempted(history, name, *, current_run_id):
                 or type(listing.get("total_count")) is not int
                 or listing["total_count"] > len(listing["jobs"])):
             raise CollectionTriggerRefused("reservation history incomplete")
-        for job in listing["jobs"]:
-            steps = job.get("steps") if isinstance(job, dict) else None
-            if not isinstance(steps, list):
-                raise CollectionTriggerRefused("reservation history incomplete")
-            for step in steps:
-                label = step.get("name") if isinstance(step, dict) else None
-                if not isinstance(label, str) or not label.startswith(ATTEMPT_STEP):
-                    continue
-                if "${{" in label:
-                    raise CollectionTriggerRefused("reservation step name was not evaluated")
-                if label[len(ATTEMPT_STEP):] == name and step.get("conclusion") != "skipped":
-                    return True
+        yield from listing["jobs"]
+
+
+def already_attempted(history, name, *, current_run_id):
+    """True when an earlier run of this workflow started this week's model step.
+
+    Any marker step that was not skipped counts, whatever its outcome, so a
+    failed or cancelled attempt still reserves the week. An unevaluated or
+    incomplete listing is refused rather than read as "no attempt".
+    """
+    for job in _earlier_jobs(history, current_run_id):
+        steps = job.get("steps") if isinstance(job, dict) else None
+        if not isinstance(steps, list):
+            raise CollectionTriggerRefused("reservation history incomplete")
+        for step in steps:
+            label = step.get("name") if isinstance(step, dict) else None
+            if not isinstance(label, str) or not label.startswith(ATTEMPT_STEP):
+                continue
+            if "${{" in label:
+                raise CollectionTriggerRefused("reservation step name was not evaluated")
+            if label[len(ATTEMPT_STEP):] == name and step.get("conclusion") != "skipped":
+                return True
     return False
+
+
+def handed_over(history, *, current_run_id):
+    """True when an earlier run's Sunday notice succeeded in the history read."""
+    return any(isinstance(job, dict) and job.get("name") == SUNDAY_NOTICE_JOB
+               and job.get("conclusion") == "success"
+               for job in _earlier_jobs(history, current_run_id))
 
 
 def fetch_history(*, repo, since, token):
@@ -364,7 +436,7 @@ def fetch_history(*, repo, since, token):
         "https://api.github.com/repos/{}/actions/workflows/{}/runs"
         "?event=workflow_run&per_page=100&created=%3E%3D{}".format(
             repo, HANDOFF_WORKFLOW, since.isoformat()),
-        token=token, what="reservation history")
+        token=token, what="reservation history", limit=MAX_RUN_LIST_BYTES)
     if isinstance(runs, dict) and isinstance(runs.get("workflow_runs"), list):
         for run in runs["workflow_runs"]:
             if isinstance(run, dict) and type(run.get("id")) is int and run["id"] > 0:
@@ -415,25 +487,51 @@ def main(argv=None, *, now=None, jobs_reader=fetch_jobs, history_reader=fetch_hi
             billing = None
         jobs = jobs_reader(repo=repo, run_id=run.get("id"),
                            token=os.environ.get("GITHUB_TOKEN", ""))
-        try:
-            report = verify(event, jobs, repo=repo, marker=marker, now=now,
-                            billing_marker=billing)
-        except NoNewCollection:
-            _write(args.github_output, mode="none")
-            print("Daily run did not collect for a weekend day. No Brief job.")
-            return 0
-        name = reservation_name(report["mode"], report["week_ending"])
-        if report["mode"] in RESERVED_MODES:
+        def earlier_runs(week_ending):
+            """This run's id and the handoff history that can hold that week."""
             current = os.environ.get("GITHUB_RUN_ID", "")
             if not current.isdigit():
                 raise CollectionTriggerRefused("current run id unavailable")
-            since = datetime.fromisoformat(report["collection_day"]).date() - HISTORY_LOOKBACK
+            since = datetime.fromisoformat(week_ending).date() - HISTORY_LOOKBACK
             history = history_reader(repo=repo, since=since,
                                      token=os.environ.get("GITHUB_TOKEN", ""))
-            if already_attempted(history, name, current_run_id=int(current)):
-                raise CollectionTriggerRefused(
-                    "this week's Saturday draft was already attempted; it is never "
-                    "regenerated automatically")
+            return int(current), history
+
+        def attempted(mode, week_ending):
+            """True when this week's Saturday draft step already ran."""
+            current, history = earlier_runs(week_ending)
+            return already_attempted(history, reservation_name(mode, week_ending),
+                                     current_run_id=current)
+
+        try:
+            try:
+                report = verify(event, jobs, repo=repo, marker=marker, now=now,
+                                billing_marker=billing)
+            except CollectedByHand as exc:
+                # Saturday leaves its draft step in the history, Sunday its notice job.
+                if exc.mode in RESERVED_MODES:
+                    if attempted(exc.mode, exc.week_ending):
+                        raise NoNewCollection(
+                            "a scheduled run already started this week's draft, and the later "
+                            "run by hand changes nothing") from exc
+                else:
+                    current, history = earlier_runs(exc.week_ending)
+                    if handed_over(history, current_run_id=current):
+                        raise NoNewCollection(
+                            "a scheduled run already handed this Sunday over, and the later run "
+                            "by hand changes nothing") from exc
+                raise
+        except NoNewCollection as exc:
+            _write(args.github_output, mode="none")
+            print("::notice title=No new weekend collection::Nothing to hand over: {}. No Brief "
+                  "job runs from this handoff.".format(exc))
+            return 0
+        name = reservation_name(report["mode"], report["week_ending"])
+        if report["mode"] in RESERVED_MODES and attempted(
+                report["mode"], report["week_ending"]):
+            raise CollectionTriggerRefused(
+                "this week's Saturday draft was already attempted; it is never "
+                "regenerated automatically")
     except (OSError, ValueError, TypeError) as exc:
         parser.exit(2, "Weekend collector handoff HELD: {}\n".format(exc))
     _write(args.github_output, mode=report["mode"], week_ending=report["week_ending"],

@@ -87,7 +87,7 @@
       <h3><a href="{{ rec.record_path }}">{% if rec.original_title %}{{ rec.original_title }}{% else %}{{ rec.source_label }} · {{ rec.published_date }} · {{ rec.source_identity }}{% endif %}</a></h3>
       <p>{{ rec.summary }}</p>
       <p class="meta"><span class="evidence evidence--model">Machine explanation</span>{% if rec.original_text %} · Original text available ·{% endif %}
-        Publisher: {{ rec.publisher }} · Official date <time datetime="{{ rec.published_date }}">{{ rec.published_date }}</time> · {% if rec.model_flagged %}Model-flagged for closer reading: {{ rec.flag_reason }}{% else %}Not model-flagged{% endif %} · Topics (machine-assigned): {{ rec.categories | map('replace', '_', ' ') | map('title') | join(', ') }} · <a href="{{ rec.url }}" target="_blank" rel="noopener noreferrer">Official source</a></p>
+        Publisher: {{ rec.publisher }} · Official date <time datetime="{{ rec.published_date }}">{{ rec.published_date }}</time> · {% if rec.model_flagged %}Model-flagged for closer reading{% else %}Not model-flagged{% endif %} · Topics (machine-assigned): {{ rec.categories | map('replace', '_', ' ') | map('title') | join(', ') }} · <a href="{{ rec.url }}" target="_blank" rel="noopener noreferrer">Official source</a></p>
     </li>
     {% endfor %}
   </ol>

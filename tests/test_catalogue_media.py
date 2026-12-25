@@ -28,25 +28,17 @@ from core.desk_registry import load_registry                  # noqa: E402
 ADMISSIONS = REPO_ROOT / "site/assets/catalogue/admissions.json"
 MANIFEST = REPO_ROOT / "site/assets/editorial/manifest.json"
 MEDIA = REPO_ROOT / "site/assets/catalogue/media"
-PHOTO_ISSUES = {1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31}
-#: Where each admitted card's source page may be. No. 17 is the paired DVIDS
-#: cover (treatment B, owner-selected 2026-10-12); the others are Commons files.
-SOURCE_HOSTS = {1: "https://commons.wikimedia.org/", 2: "https://commons.wikimedia.org/", 3: "https://www.dvidshub.net/", 4: "https://www.dvidshub.net/", 5: "https://commons.wikimedia.org/", 6: "https://commons.wikimedia.org/", 7: "https://www.dvidshub.net/", 8: "https://commons.wikimedia.org/", 9: "https://commons.wikimedia.org/", 11: "https://commons.wikimedia.org/",
-                13: "https://commons.wikimedia.org/",
-                14: "https://commons.wikimedia.org/", 15: "https://www.dvidshub.net/", 16: "https://www.dvidshub.net/",
-                17: "https://www.dvidshub.net/image/",
-                18: "https://commons.wikimedia.org/",
-                19: "https://www.dvidshub.net/",
-                20: "https://www.dvidshub.net/",
-                21: "https://www.dvidshub.net/",
-                22: "https://commons.wikimedia.org/",
-                23: "https://commons.wikimedia.org/",
-                24: "https://www.dvidshub.net/",
-                25: "https://www.dvidshub.net/image/",
-                26: "https://www.dvidshub.net/image/",
-                27: "https://www.dvidshub.net/image/",
-                28: "https://www.dvidshub.net/image/", 29: "https://commons.wikimedia.org/",
-                30: "https://www.flickr.com/", 31: "https://commons.wikimedia.org/"}
+#: Issues whose card may not show a photograph: No. 10 is held, No. 12 denied.
+#: Every other issue, including each new Brief, must have an admitted one.
+PLATE_ISSUES = {10, 12}
+ISSUED = set(range(1, 15)) | {
+    side["issue_number"] for side in (json.loads(p.read_text(encoding="utf-8"))
+                                      for p in (REPO_ROOT / "briefs").glob("*.json"))
+    if side.get("editorial_status") == "approved"}
+PHOTO_ISSUES = ISSUED - PLATE_ISSUES
+#: Where a card's source page must be, by the source its credit names.
+SOURCE_SITES = {"Wikimedia Commons": "https://commons.wikimedia.org/",
+                "DVIDS": "https://www.dvidshub.net/", "Flickr": "https://www.flickr.com/"}
 HELD_ISSUES = {10}
 
 
@@ -476,7 +468,11 @@ class CommittedRecordTests(unittest.TestCase):
                 self.assertIn(e["license"], cm.ALLOWED_LICENCES)
                 if e["license"] in cm.LICENCE_NEEDS_LINK:
                     self.assertTrue(e["license_url"].startswith("https://"))
-                self.assertTrue(e["source_page"].startswith(SOURCE_HOSTS[e["issue"]]))
+                self.assertTrue(e["source_page"].startswith(tuple(SOURCE_SITES.values())),
+                                "a card may come only from a listed source site")
+                for name, site in SOURCE_SITES.items():
+                    self.assertEqual(e["source_label"].endswith(name),
+                                     e["source_page"].startswith(site))
                 self.assertEqual((e["width"], e["height"]), (720, 480))
                 self.assertTrue(e["alt"] and e["caption"] and e["change_note"])
 
