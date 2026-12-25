@@ -237,7 +237,10 @@ def published_artifacts(originals, english_publications):
     """Only public-register results supplied by the renderer, never review packs."""
     for r in originals:
         ipr = ORIGIN + '/' + r['route']
-        yield projection(id='original:' + r['source_identity'], title=None,
+        # IPR's own description, the heading of the original's page; without
+        # a title the Archive would head the entry with its internal id.
+        yield projection(id='original:' + r['source_identity'],
+            title='Korean MND official release ' + r['news_id'],
             text=r['text_original'], date=r['publisher_posted_date'], date_kind='source-stated publication',
             desks=['korea'], source=r['publisher_label'], issuer=r['issuer_label'],
             record_type='preserved_original', processing='Published original source text; source statements are not independently verified',

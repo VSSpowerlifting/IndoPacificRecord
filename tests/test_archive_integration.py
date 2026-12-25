@@ -264,6 +264,23 @@ class SnapshotRefreshTests(unittest.TestCase):
             self.assertEqual(after['archive_sha256'], c.digest(c.encoded(after_compact)))
             self.assertNotEqual(compact['snapshot']['records'],after_compact['snapshot']['records'])
 
+    def test_preserved_original_is_headed_like_its_page_not_by_internal_id(self):
+        from core.archive_research import published_artifacts
+        from core.korea_published_originals import read_release_index, render_original_page
+        originals = read_release_index()
+        rows = list(published_artifacts(originals, []))
+        self.assertTrue(rows)
+        for original, row in zip(originals, rows):
+            self.assertIn('<h1 lang="en">%s</h1>' % row['title'], render_original_page(original))
+            self.assertEqual(row['id'], 'original:' + original['source_identity'])
+            self.assertNotIn(row['title'], row['citation'])
+            # An IPR description is never offered as the publisher's title.
+            self.assertIsNone(row['original_title'])
+        self.assertEqual(list(published_artifacts(originals, [])), rows)
+        other = dict(originals[0], source_identity='korea-policy:1', news_id='1')
+        self.assertEqual(next(published_artifacts([other], []))['title'],
+                         'Korean MND official release 1')
+
     def test_renderer_has_no_generated_search_input_or_dynamic_import(self):
         source = (ROOT / 'core/archive_research.py').read_text()
         self.assertNotIn('importlib', source)
