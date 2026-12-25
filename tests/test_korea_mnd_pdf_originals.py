@@ -845,7 +845,7 @@ class PdfOnlyOfficialLinks(unittest.TestCase):
 
 
 class StagingReplayFailure(unittest.TestCase):
-    """A failing replay fails the whole packet; the code names the lane."""
+    """When no release passes, the packet fails; the code names the lane."""
 
     def build_with(self, body_scope):
         row = {"metadata_json": json.dumps({"body_scope": body_scope})}
@@ -853,7 +853,7 @@ class StagingReplayFailure(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, \
                 patch.object(stage, "source_contract", lambda: None), \
                 patch.object(stage, "inventory", lambda *a, **k: {"original_count": 1}), \
-                patch.object(stage, "_rows", lambda path: [row]), \
+                patch.object(stage, "_all_rows", lambda path: [row]), \
                 patch.object(stage, "source_compare", lambda *a: failed), \
                 patch.object(stage, "_normalized", side_effect=AssertionError("staged")):
             stage.build(str(Path(folder).resolve()))

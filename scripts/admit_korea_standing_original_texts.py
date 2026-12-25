@@ -21,7 +21,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from core.korea_archived_kogl_replay import AuthenticatedKoreaArchive, MarkHold
-from core.korea_current_policy_replay import CurrentKoreaPolicyReplay, PolicyHold
+from core.korea_current_policy_replay import (
+    CurrentKoreaPolicyReplay, PolicyHold, policy_failure)
 from core import korea_published_originals as registry
 from core.korea_published_originals import (
     DOCUMENT_FORMAT, FIELDS, INDEX, ORIGINAL_DIR, PDF_FORMAT, TEXT_MAX_BYTES,
@@ -55,6 +56,55 @@ class AutoTextHold(ValueError):
 def require(ok, reason):
     if not ok:
         raise AutoTextHold(reason)
+
+
+def safe_code(exc, default):
+    """Gate exceptions carry fixed codes; nothing else is ever logged."""
+    reason = str(exc) if isinstance(exc, (
+        AutoTextHold, MarkHold, PolicyHold, PublishedKoreaHold,
+        ExceptionHold, StandingLicenseHold, stage.IntakeHold)) else ""
+    return reason if re.fullmatch(r"[a-z][a-z0-9_]{0,127}", reason) else default
+
+
+def listed(held):
+    return ", ".join("%s (%s)" % pair for pair in sorted(held.items()))
+
+
+def held_notice(held):
+    return ("Korea original text held for " + listed(held) + ". Every other "
+            "eligible release proceeds and published pages stay live. A rights "
+            "or editorial hold needs no action unless the owner rules on it; for "
+            "a failed check, compare the release with its preserved capture. Do "
+            "not publish a held text by hand.")
+
+
+def hold_notice(reason, held):
+    """What a run that published nothing tells the operator."""
+    failure = policy_failure(reason)
+    if failure is None:
+        text = ("Korea original-text run held (" + reason + "): no new original "
+                "text was published. Published pages stay live. Read the failed "
+                "step and check the private source archive and registry; do not "
+                "edit or reset them to clear the hold.")
+    else:
+        kind, host = failure
+        page = "the licence page on " + host if host else "an official licence page"
+        if kind == "unread":
+            text = ("Korea original text: " + page + " could not be read ("
+                    + reason + "), so no new original text was published. "
+                    "Published pages stay live and official-link updates do not "
+                    "depend on this check. The next scheduled run asks again; if "
+                    "it repeats, open the page in a browser and tell the owner. "
+                    "Do not publish by hand or use a substitute page.")
+        else:
+            text = ("Korea original text: " + page + " changed: it answered "
+                    "without the reviewed terms or with a conflicting one ("
+                    + reason + "). No new original text was published; published "
+                    "pages stay live. The owner must read the page and decide. "
+                    "Do not edit the clause list or publish by hand.")
+    if held:
+        text += " Also held by their own original check: " + listed(held) + "."
+    return text
 
 
 def digest(value):
@@ -123,14 +173,22 @@ def admit_eligible(checkout, *, index=INDEX, original_dir=ORIGINAL_DIR, context,
         archive = AuthenticatedKoreaArchive(checkout)
         packet = archive.packet
         adapter_type = archive.adapter if adapter_type is None else adapter_type
+    # Releases whose own original failed the archive check are not in
+    # `records`, but they are still preserved in the archive.
+    unverified = {h["source_identity"]: h["reason"]
+                  for h in packet.get("held_originals", ())}
     require(packet["source_git_commit"] and
             packet["source_original_count"] == len(packet["records"]) and
-            len(packet["records"]) >= len(historical) and
+            len(packet["records"]) + len(unverified) >= len(historical) and
             len(set(r["source_identity"] for r in packet["records"])) ==
             len(packet["records"]),
             "korea_frozen_archive_changed_or_incomplete")
-    require({r["source_identity"] for r in packet["records"]} >= historical,
+    require({r["source_identity"] for r in packet["records"]} | set(unverified)
+            >= historical,
             "korea_frozen_fourteen_not_preserved")
+    # A published text that no longer verifies is not one release's hold.
+    require(not set(lookup) & set(unverified),
+            "previously_published_korea_original_changed")
     for row in current:
         adapter = adapter_type(checkout, row["source_identity"])
         src = adapter.source
@@ -158,6 +216,7 @@ def admit_eligible(checkout, *, index=INDEX, original_dir=ORIGINAL_DIR, context,
         return {"schema": RECEIPT, "status": "NO_NEW_FUTURE_KOREA_ORIGINALS",
                 "new_original_texts": 0, "held_candidates": 0,
                 "historical_baseline_excluded": len(historical),
+                "held": unverified,
                 "production_db_changed": False}
     policy = POLICIES["kr_policy_mnd_releases"]
     verified_policy = (CurrentKoreaPolicyReplay()(policy)
@@ -172,14 +231,14 @@ def admit_eligible(checkout, *, index=INDEX, original_dir=ORIGINAL_DIR, context,
         require(expected == policy, "korea_standing_policy_family_changed")
         return verified_policy
 
-    added, held = [], []
+    added, held = [], {}
     capacity_waiting = 0
     for position, item in enumerate(candidates):
         if len(added) >= max_new:
             break
         identity = item["source_identity"]
         if item.get("editorial_exception") is not None:
-            held.append(identity)
+            held[identity] = "editorial_exception_unresolved"
             continue
         try:
             adapter = adapter_type(checkout, identity)
@@ -205,8 +264,8 @@ def admit_eligible(checkout, *, index=INDEX, original_dir=ORIGINAL_DIR, context,
                     and rights_checker.last_screen is not None,
                     "candidate_source_license_or_exception_failed")
         except (AutoTextHold, MarkHold, ExceptionHold, StandingLicenseHold,
-                ValueError, UnicodeError, OSError):
-            held.append(identity)
+                ValueError, UnicodeError, OSError) as exc:
+            held[identity] = safe_code(exc, "korea_original_item_check_failed")
             continue
         decision = digest(canonical({
             "scope": SCOPE, "run": context["run_id"],
@@ -246,11 +305,13 @@ def admit_eligible(checkout, *, index=INDEX, original_dir=ORIGINAL_DIR, context,
                 "index_capacity_waiting": capacity_waiting,
                 "index_max_bytes": registry.INDEX_MAX_BYTES,
                 "index_max_records": registry.INDEX_MAX_RECORDS,
+                "held": {**unverified, **held},
                 "historical_baseline_excluded": len(historical),
                 "production_db_changed": False}
     if not added:
         return {"schema": RECEIPT, "status": "FUTURE_KOREA_CANDIDATES_HELD",
                 "new_original_texts": 0, "held_candidates": len(held),
+                "held": {**unverified, **held},
                 "historical_baseline_excluded": len(historical),
                 "production_db_changed": False}
 
@@ -284,6 +345,7 @@ def admit_eligible(checkout, *, index=INDEX, original_dir=ORIGINAL_DIR, context,
     return {"schema": RECEIPT, "status": "STANDING_LICENSE_TEXT_READY_FOR_KOREA_PUBLIC_RELEASE",
             "new_original_texts": len(added), "held_candidates": len(held),
             "index_capacity_waiting": capacity_waiting,
+            "held": {**unverified, **held},
             "historical_baseline_excluded": len(historical),
             "production_db_changed": False,
             "source_identities": [r["source_identity"] for r, _ in added]}
@@ -294,12 +356,16 @@ def main(argv=None):
     p.add_argument("--source-checkout", required=True)
     p.add_argument("--standing-owner-approval-original-text-only", action="store_true")
     args = p.parse_args(argv)
+    unverified = {}
     try:
         require(args.standing_owner_approval_original_text_only,
                 "automatic_korea_text_scope_not_authorized")
         ctx = validate_standing_context(os.environ)
-        result = admit_eligible(args.source_checkout, context=ctx)
+        with stage.collect_held() as unverified:
+            result = admit_eligible(args.source_checkout, context=ctx)
         print(json.dumps(result, sort_keys=True))
+        if result.get("held"):
+            print("::warning::" + held_notice(result["held"]), file=sys.stderr)
         # Registry-format capacity is a signal to use the existing Archive /
         # pagination mechanism, not a corpus ceiling. Fixed text only.
         if result.get("status") == CAPACITY_HOLD:
@@ -313,17 +379,14 @@ def main(argv=None):
     except (AutoTextHold, MarkHold, PolicyHold, PublishedKoreaHold,
             ExceptionHold, StandingLicenseHold, stage.IntakeHold,
             UnicodeError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
-        # Gate exceptions contain fixed codes. Never log arbitrary exception
-        # text from filesystem/network/parsing errors or private source bytes.
-        reason = str(exc) if isinstance(exc, (
-            AutoTextHold, MarkHold, PolicyHold, PublishedKoreaHold,
-            ExceptionHold, StandingLicenseHold, stage.IntakeHold)) else ""
-        if re.fullmatch(r"[a-z][a-z0-9_]{0,127}", reason) is None:
-            reason = "korea_original_publication_check_failed"
+        # Never log arbitrary exception text from filesystem, network or
+        # parsing errors, or private source bytes.
+        reason = safe_code(exc, "korea_original_publication_check_failed")
         print(json.dumps({"schema": RECEIPT, "status": "HOLD",
                           "reason": reason,
                           "production_db_changed": False,
                           "source_bodies_logged": False}, sort_keys=True))
+        print("::error::" + hold_notice(reason, unverified), file=sys.stderr)
         return 2
 
 

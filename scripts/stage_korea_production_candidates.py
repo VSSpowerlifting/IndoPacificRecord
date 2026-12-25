@@ -14,6 +14,8 @@ import os
 import re
 import sqlite3
 import stat
+import sys
+from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 
@@ -188,7 +190,7 @@ def _normalized(record):
     return row
 
 
-def _rows(state):
+def _all_rows(state):
     path = state / "state" / "shadow.db"
     need(path.is_file() and not path.is_symlink(),
          "korea_shadow_database_missing")
@@ -210,6 +212,82 @@ def _rows(state):
         raise IntakeHold("incompatible_korea_shadow_schema") from None
     need(5 <= len(rows) <= ROWS, "korea_original_record_count_out_of_bounds")
     return [dict(row) for row in rows]
+
+
+def _checked(path, row):
+    """One release's candidate, or IntakeHold naming what its original failed."""
+    # An SHA-named document is insufficient on its own: reparse the preserved
+    # original and compare every Korean text paragraph against the database's
+    # full source text before staging a candidate.
+    failed = "korea_original_hwpx_replay_failed"
+    try:
+        raw = dict(row, metadata=json.loads(row["metadata_json"]))
+        if type(raw["metadata"]) is dict and \
+                raw["metadata"].get("body_scope") == PDF_SCOPE:
+            failed = "korea_original_pdf_replay_failed"
+        proof = source_compare(raw, path / "state")
+    except (ValueError, OSError, UnicodeError):
+        raise IntakeHold(failed) from None
+    need(proof["machine_fidelity"] == "PASS", failed)
+    return _normalized(row)
+
+
+def _split(path):
+    """The originals that pass their own check, and the releases held by it.
+
+    A release that fails is left out of everything built from this checkout and
+    listed by identity and reason; the others proceed. `inventory` has already
+    held the whole archive for any fault in its custody. When no release passes,
+    the fault is not one release's, and the archive is held.
+    """
+    passed, held = [], []
+    for row in _all_rows(path):
+        try:
+            passed.append((row, _checked(path, row)))
+        except IntakeHold as exc:
+            ident = row.get("source_identity")
+            need(type(ident) is str and ARTICLE.fullmatch(ident) is not None,
+                 str(exc))
+            held.append({"source_identity": ident, "reason": str(exc)})
+    if held and not passed:
+        raise IntakeHold(held[0]["reason"])
+    return passed, held
+
+
+def _rows(state):
+    """Stored rows of the originals that are in the packet, held ones left out."""
+    return [row for row, _ in _split(state)[0]]
+
+
+_collector = None
+_announced = set()
+
+
+@contextmanager
+def collect_held():
+    """Let a caller report the held releases itself, in its own one message."""
+    global _collector
+    previous, _collector = _collector, {}
+    try:
+        yield _collector
+    finally:
+        _collector = previous
+
+
+def _report_held(held):
+    found = {item["source_identity"]: item["reason"] for item in held}
+    if _collector is not None:
+        _collector.update(found)
+        return
+    new = sorted(set(found.items()) - _announced)
+    _announced.update(new)
+    if new:
+        print("::warning::Korea originals held: "
+              + ", ".join("%s (%s)" % pair for pair in new)
+              + ". They get no new text or link from this run. Other releases "
+              "proceed and published pages stay live. Check each against its "
+              "preserved capture; do not edit or delete the archive record.",
+              file=sys.stderr)
 
 
 def _held_reason(item):
@@ -342,34 +420,17 @@ def build(source_checkout, *, frozen=FROZEN_14):
         before = inventory(path, frozen_commit=frozen)
     except (CustodyHold, OSError, ValueError):
         raise IntakeHold("korea_source_archive_not_verified") from None
-    source_rows = _rows(path)
-    normalized = []
-    for row in source_rows:
-        # An SHA-named document is insufficient on its own: reparse the
-        # preserved original HWPX and compare every Korean text paragraph
-        # against the database's full source text before staging a candidate.
-        #
-        # A PDF row whose replay differs still fails the WHOLE packet: the
-        # packet's count invariants (inventory == source_original_count ==
-        # len(records)) admit no per-row hold, and a dropped row must never be
-        # staged. Only the reason code names the PDF lane for the operator.
-        failed = "korea_original_hwpx_replay_failed"
-        try:
-            raw = dict(row, metadata=json.loads(row["metadata_json"]))
-            if type(raw["metadata"]) is dict and \
-                    raw["metadata"].get("body_scope") == PDF_SCOPE:
-                failed = "korea_original_pdf_replay_failed"
-            proof = source_compare(raw, path / "state")
-        except (ValueError, OSError, UnicodeError):
-            raise IntakeHold(failed) from None
-        need(proof["machine_fidelity"] == "PASS", failed)
-        normalized.append(_normalized(row))
-    need(len(normalized) == before["original_count"],
+    passed, held = _split(path)
+    normalized = [candidate for _, candidate in passed]
+    _report_held(held)
+    need(len(normalized) + len(held) == before["original_count"],
          "shadow_inventory_count_mismatch")
     ids = [r["source_identity"] for r in normalized]
     need(len(ids) == len(set(ids)), "duplicate_normalized_source_identity")
+    # A held original was captured, so it is never relabeled "not captured".
     page_only, page_only_refused = _page_only_links(
-        path / "state", {r["canonical_source_url"] for r in normalized})
+        path / "state", {r["canonical_source_url"] for r in normalized}
+        | {URL + h["source_identity"].partition(":")[2] for h in held})
     # Rehash all captures and the Git state once more to detect a moving
     # checkout while staging. The output contains identities, not raw evidence.
     try:
@@ -384,6 +445,8 @@ def build(source_checkout, *, frozen=FROZEN_14):
         "source_db_sha256": before["files"]["shadow.db"],
         "source_original_count": len(normalized),
         "records": normalized,
+        # Releases whose own original failed its check: identity and code only.
+        "held_originals": held,
         "candidate_count": len(normalized),
         # Releases held for their attachment. They are no originals, so they
         # stay outside the counts above.
@@ -430,6 +493,7 @@ def create(source, output, *, frozen=FROZEN_14):
         "source_git_commit": data["source_git_commit"],
         "source_original_count": data["source_original_count"],
         "held_production_candidate_count": data["candidate_count"],
+        "held_originals": data["held_originals"],
         "packet_sha256": digest(result),
         "source_bodies_exported": False,
         "source_titles_exported": False,
