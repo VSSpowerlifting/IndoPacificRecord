@@ -53,7 +53,9 @@ SOURCE_TEXT = {
     ("UNHEALTHY", "processing"): (
         "is collected, but some of its releases or explanations are stopped in processing",
         "Collection and everything already on the site.",
-        "Find the step that stops them.", "Do not ask for the whole update to be run again."),
+        "Find out which are held on purpose and which are stuck.",
+        "Do not release a held item to clear this message, and do not ask for the whole "
+        "update to be run again."),
     ("UNHEALTHY", "publication"): (
         "is collected, but some of its releases are still waiting to reach readers",
         "Collection and everything already on the site.",
