@@ -2,7 +2,7 @@
    and dates come from generate_preview.py; nothing here is a cause the stored
    results do not show. #}
 {%- macro refusal_note(r) -%}
-The {{ r.name }} website has refused IPR's collector since {{ r.since | reader_date }}, and no update has been able to read it since then. The last recorded refusal was in the update of {{ r.last | reader_date }}. The site may have published items that IPR has not seen.
+The {{ r.name }} website has refused IPR's collector. IPR's public run history shows these refusals from the update of {{ r.since | reader_date }} to the update of {{ r.last | reader_date }}, but they may have started earlier. No update since {{ r.since | reader_date }} has read the site. The site may have published items that IPR has not seen.
 {%- endmacro %}
 
 {# `read`: whether the latest stored result was a success; none if there is no

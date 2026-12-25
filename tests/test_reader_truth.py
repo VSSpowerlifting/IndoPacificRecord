@@ -459,9 +459,12 @@ class SourceNotes(unittest.TestCase):
             return text_of(str(self.notes.nsc_check_note(refusal, read)))
         for read in (True, False, None):
             refused = note(refusal, read)
-            self.assertIn("The National Security Council website has refused IPR's collector since "
-                          "18 November 2026, and no update has been able to read it since then. "
-                          "The last recorded refusal was in the update of 18 December 2026.", refused)
+            self.assertIn("The National Security Council website has refused IPR's collector. "
+                          "IPR's public run history shows these refusals from the update of "
+                          "18 November 2026 to the update of 18 December 2026, but they may have "
+                          "started earlier. No update since 18 November 2026 has read the site.",
+                          refused)
+            self.assertNotIn("refused IPR's collector since", refused)
             self.assertIn("IPR asks again in each daily update.", refused)
             self.assertNotIn("quiet days", refused)
         self.assertIn("quiet days are expected", note(None, True))
@@ -1061,8 +1064,9 @@ class RenderedTruth(DeskCase):
         if nsc:
             day = date.fromisoformat(nsc["since"])
             words = "%d %s" % (day.day, day.strftime("%B %Y"))
-            self.assertIn("The National Security Council website has refused IPR's collector "
-                          "since %s, and no update has been able to read it" % words, desk)
+            self.assertIn("IPR's public run history shows these refusals from the update of "
+                          "%s to" % words, desk)
+            self.assertIn("No update since %s has read the site." % words, desk)
             self.assertIn('. <span data-publisher-refusal="ph_nsc_official_statements">',
                           self.page("philippines.html"))
             for name in ("desks.html", "coverage.html"):
