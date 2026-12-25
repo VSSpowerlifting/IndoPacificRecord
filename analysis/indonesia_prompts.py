@@ -28,6 +28,10 @@ def context_dependent(text):
     return bool(_BACK_REFERENCE.match(text))
 
 
+# One run of capitalised words, with "of/the/for" allowed inside it.
+NAME_RUN = r"[A-Z][A-Za-z'-]*(?:[ \t]+(?:(?:of|the|for)[ \t]+)*[A-Z][A-Za-z'-]*)*"
+
+
 def institutional_forms(text):
     """Literal formal names/initialisms, not an alias or entity resolver.
 
@@ -36,8 +40,7 @@ def institutional_forms(text):
     Office labels are checked separately, against their named holder.
     """
     text = re.sub(r"\bNo\.(?=\s*\d)", " ", text, flags=re.I)
-    word = r"[A-Z][A-Za-z'-]*"
-    runs = re.findall(r"\b" + word + r"(?:[ \t]+(?:(?:of|the|for)[ \t]+)*" + word + r")*\b", text)
+    runs = re.findall(r"\b" + NAME_RUN + r"\b", text)
     forms = set()
     for form in runs:
         form = re.sub(r"^(?:The |A |An |Meanwhile |Menurut )", "", form)
