@@ -511,10 +511,39 @@ class Readers(unittest.TestCase):
                 self.assertNotIn(bad, text)
 
     def test_a_placeholder_label_is_replaced_and_a_stored_title_is_used(self):
-        item = row("2", "korea", title="DAPA official press release 156787009")
-        self.assertEqual("Korea Defense Acquisition Program Administration press release "
-                         "(no title available)", page.title_of(item))
-        self.assertEqual("Stored", page.title_of({**item, "original_title": "Stored"}))
+        for desk, label, issuer, said in (
+                ("korea", "DAPA official press release 156787009",
+                 "Republic of Korea Defense Acquisition Program Administration",
+                 "Korea Defense Acquisition Program Administration"),
+                ("japan", "Source metadata — Japan Coast Guard record 9802",
+                 "Japan Coast Guard", "Japan Coast Guard"),
+                ("indonesia", "Source metadata — Kemhan release of 2026-12-24",
+                 "Kementerian Pertahanan Republik Indonesia", "Indonesia Ministry of Defense")):
+            with self.subTest(label):
+                item = row("2", desk, title=label, issuer=issuer)
+                self.assertEqual("%s release dated 24 December 2026 (no title available)" % said,
+                                 page.title_of(item))
+                self.assertEqual("Stored", page.title_of({**item, "original_title": "Stored"}))
+                self.assertIn("release with no date recorded (no title available)",
+                              page.title_of({**item, "date": None}))
+
+    def test_an_example_with_no_title_links_to_its_page_on_the_site(self):
+        item = row("2", title="Source metadata — AFP release 77",
+                   issuer="Armed Forces of the Philippines")
+        self.assertIn("- China Desk: [Armed Forces of the Philippines release dated 24 December "
+                      "2026 (no title available)](https://indopacificrecord.org/record/2.html)\n",
+                      page.render(facts(index=[item])))
+
+    def test_an_item_with_no_stored_title_is_described_and_linked(self):
+        for stored in (None, "", "  "):
+            with self.subTest(stored=stored):
+                item = row("2", "korea", title=stored,
+                           issuer="Republic of Korea Ministry of National Defense")
+                said = ("Korea Ministry of National Defense release dated 24 December 2026 "
+                        "(no title available)")
+                self.assertEqual(said, page.title_of(item))
+                self.assertIn("[%s](https://indopacificrecord.org/record/2.html)" % said,
+                              page.render(facts(index=[item])))
 
     def test_an_unconfirmed_site_is_not_described_as_reaching_readers(self):
         for change in ({"live_matches": False}, {"live_matches": None},
@@ -666,6 +695,13 @@ class Refusals(unittest.TestCase):
     def refused(self, state="LATEST_RUN_FAILED", last_good="2026-12-20", **extra):
         return gap(state=state, latest_failed_status="access_challenged",
                    last_good_run=last_good, **extra)
+
+    def test_a_redirect_ipr_did_not_follow_is_not_called_a_refusal(self):
+        entry = gap(state="LATEST_RUN_FAILED", latest_failed_status="disallowed_redirect",
+                    last_good_run="2026-12-20")
+        found = page.mark_refusals([entry], {})
+        self.assertEqual([entry], found)
+        self.assertNotIn("refused IPR's collector", page.render(facts(gaps=found)))
 
     def test_a_refusal_nobody_accepted_is_a_task(self):
         for state in ("LATEST_RUN_FAILED", "INERT"):

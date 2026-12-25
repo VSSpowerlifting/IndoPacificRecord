@@ -104,7 +104,7 @@ PUBLISHERS = {
     "Government Office of Vietnam": "Vietnam Government Office",
 }
 # A stored label that stands in for a title and tells a reader nothing.
-NO_TITLE = re.compile(r"([A-Z]{2,10}) official press release [0-9]+")
+NO_TITLE = re.compile(r"Source metadata — .*|[A-Z]{2,10} official press release [0-9]+")
 KOREA_MND = "kr_policy_mnd_releases"
 # Source and label names carry these; a reader may not know them.
 AGENCIES = {
@@ -472,12 +472,17 @@ def newly_listed(before, after):
 
 def title_of(row):
     """A publisher title as inert text: cut first, then escaped, so no cut can
-    remove an escape. Bare web addresses and mentions cannot become links."""
-    title = " ".join((row["title"] or row["original_title"] or "Untitled").split())
-    placeholder = NO_TITLE.fullmatch(title)
-    if placeholder and "korea" in row["desks"]:
-        title = " ".join((row["original_title"] or "").split()) or spelled_out(
-            "Korea %s press release (no title available)" % placeholder.group(1))
+    remove an escape. Bare web addresses and mentions cannot become links.
+
+    The published index holds a publisher's title only where the site may show
+    it, so an item with no such title is described, never retitled."""
+    title = " ".join((row["title"] or row["original_title"] or "").split())
+    if not title or NO_TITLE.fullmatch(title):
+        issuer = row.get("issuer")
+        title = " ".join((row["original_title"] or "").split()) or "%s release %s %s" % (
+            spelled_out(PUBLISHERS.get(issuer, issuer or "Official")),
+            "dated " + day(date.fromisoformat(row["date"][:10])) if row["date"]
+            else "with no date recorded", "(no title available)")
     title = re.sub(r"(?i)\b(https?|ftp):/*", r"\1 ", title)
     title = re.sub(r"(?i)\bwww\.", "www ", title)[:140]
     for mark in "\\[]|<>`*_@#~":

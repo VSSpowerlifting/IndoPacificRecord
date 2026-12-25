@@ -42,7 +42,9 @@ COMPONENTS = (
 _KINDS = frozenset(kind for kind, _one, _many in COMPONENTS)
 
 #: Stored results in which the publisher's site turned the collector away.
-REFUSAL_RESULTS = frozenset({"access_challenged", "auth_failure", "disallowed_redirect"})
+#: `disallowed_redirect` is not one: the collectors store it for a redirect or an
+#: address that IPR itself does not follow, which refuses nothing.
+REFUSAL_RESULTS = frozenset({"access_challenged", "auth_failure"})
 
 #: The reader-facing state of a desk that publishes official material without
 #: adding to the article corpus. It is computed, so it is not a registry status.
