@@ -19,6 +19,56 @@ sys.path.insert(0, str(ROOT / 'site/preview'))
 import generate_preview as gp
 
 
+# A select is as wide as it needs to be when it holds only its longest
+# option and may size itself; an input when its placeholder fits.
+CUT_OFF = '''() => ['f-q', 'f-scope', 'f-desk', 'f-sort'].filter(id => {
+    const e = document.getElementById(id), s = getComputedStyle(e);
+    const ink = document.createElement('canvas').getContext('2d');
+    ink.font = s.fontWeight + ' ' + s.fontSize + ' ' + s.fontFamily;
+    // Not clientWidth: on a search input Chrome already leaves the padding out.
+    if (!e.options) return ink.measureText(e.placeholder).width >
+        e.offsetWidth - ['borderLeftWidth', 'borderRightWidth', 'paddingLeft', 'paddingRight']
+            .reduce((sum, side) => sum + parseFloat(s[side]), 0);
+    return [...e.options].some(option => {
+        const probe = e.cloneNode(false);
+        probe.removeAttribute('id');
+        probe.style.cssText = 'position:absolute;width:auto;max-width:none;font:'
+            + ink.font + ';padding:' + s.padding;
+        probe.add(new Option(option.text));
+        e.parentNode.append(probe);
+        const need = probe.offsetWidth;
+        probe.remove();
+        return need > e.offsetWidth;
+    });
+})'''
+
+# Every pair among the finder's controls, and the open panel, that share pixels;
+# and every control that a pointer at its centre or near a corner would miss.
+FINDER_CLASHES = '''() => {
+    const parts = ['#f-q', '.finder-row>.btn', '#f-scope', '#f-desk', '#f-sort',
+        '.finder-more>summary', '.finder-more[open]>.finder-more-body']
+        .map(q => [q, document.querySelector(q)]).filter(([, e]) => e);
+    const clashes = [];
+    parts.forEach(([name, e], i) => {
+        const a = e.getBoundingClientRect();
+        parts.slice(i + 1).forEach(([other, f]) => {
+            const b = f.getBoundingClientRect();
+            if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > .5 &&
+                Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > .5)
+                clashes.push(name + ' overlaps ' + other);
+        });
+        if (name.endsWith('body')) return;
+        e.scrollIntoView({block: 'center'});
+        const r = e.getBoundingClientRect();
+        for (const [x, y] of [[.5, .5], [.05, .15], [.95, .15], [.05, .85], [.95, .85]]) {
+            const hit = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y);
+            if (!e.contains(hit)) { clashes.push(name + ' is covered'); break; }
+        }
+    });
+    return clashes;
+}'''
+
+
 class Quiet(SimpleHTTPRequestHandler):
     def log_message(self, *_):
         pass
@@ -463,33 +513,52 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
                 self.assertLessEqual(page.evaluate('document.documentElement.scrollWidth'),width)
 
     def test_finder_controls_show_their_whole_text(self):
-        # A select is as wide as it needs to be when it holds only its longest
-        # option and may size itself; an input when its placeholder fits.
-        cut_off = '''() => ['f-q', 'f-scope', 'f-desk', 'f-sort'].filter(id => {
-            const e = document.getElementById(id), s = getComputedStyle(e);
-            const ink = document.createElement('canvas').getContext('2d');
-            ink.font = s.fontWeight + ' ' + s.fontSize + ' ' + s.fontFamily;
-            // Not clientWidth: on a search input Chrome already leaves the padding out.
-            if (!e.options) return ink.measureText(e.placeholder).width >
-                e.offsetWidth - ['borderLeftWidth', 'borderRightWidth', 'paddingLeft', 'paddingRight']
-                    .reduce((sum, side) => sum + parseFloat(s[side]), 0);
-            return [...e.options].some(option => {
-                const probe = e.cloneNode(false);
-                probe.removeAttribute('id');
-                probe.style.cssText = 'position:absolute;width:auto;max-width:none;font:'
-                    + ink.font + ';padding:' + s.padding;
-                probe.add(new Option(option.text));
-                e.parentNode.append(probe);
-                const need = probe.offsetWidth;
-                probe.remove();
-                return need > e.offsetWidth;
-            });
-        })'''
         for width in (320, 340, 356, 360, 374, 375, 600, 768, 1280):
             with self.subTest(width=width):
                 page = self.context(viewport={'width': width, 'height': 900}).new_page()
                 self.open(page, {})
-                self.assertEqual(page.evaluate(cut_off), [])
+                self.assertEqual(page.evaluate(CUT_OFF), [])
+
+    def test_finder_text_survives_a_scrollbar(self):
+        # A desktop window this narrow loses 17px to a classic scrollbar, which
+        # headless Chrome hides; the padding takes the same width away.
+        for width in (375, 390):
+            with self.subTest(width=width):
+                page = self.context(viewport={'width': width, 'height': 900}).new_page()
+                self.open(page, {})
+                page.add_style_tag(content='html{padding-right:17px}')
+                self.assertEqual(page.evaluate(CUT_OFF), [])
+
+    def test_open_more_filters_leaves_every_control_clickable(self):
+        controls = ('#f-q', '#f-scope', '#f-desk', '#f-sort', '.finder-row>.btn')
+        # The added letter spacing stands for a wider fallback font, which
+        # puts the filters on more than one line.
+        for width in (768, 1100, 1126, 1200, 1280):
+            for spacing in ('normal', '.12em'):
+                with self.subTest(width=width, spacing=spacing):
+                    page = self.context(viewport={'width': width, 'height': 900}).new_page()
+                    self.open(page, {})
+                    page.add_style_tag(content='.finder *{letter-spacing:%s!important}' % spacing)
+                    page.locator('.finder-more>summary').click()
+                    self.assertEqual(page.evaluate(FINDER_CLASHES), [])
+                    for control in controls:
+                        page.locator(control).click(trial=True, timeout=2000)
+
+    def test_finder_holds_together_at_every_width(self):
+        page = self.context().new_page()
+        self.open(page, {})
+        longest = page.locator('#f-desk option').evaluate_all(
+            'xs => xs.reduce((a, b) => b.text.length > a.text.length ? b : a).value')
+        page.locator('#f-desk').select_option(longest)
+        page.wait_for_url('**desk=' + longest)
+        for width in range(320, 1401, 10):
+            page.set_viewport_size({'width': width, 'height': 900})
+            for opened in (False, True):
+                with self.subTest(width=width, opened=opened):
+                    page.locator('.finder-more').evaluate('(e, open) => e.open = open', opened)
+                    self.assertEqual(page.evaluate(FINDER_CLASHES), [])
+                    self.assertEqual(page.evaluate(CUT_OFF), [])
+                    self.assertLessEqual(page.evaluate('document.documentElement.scrollWidth'), width)
 
     def test_stale_research_index_fails_closed_without_erasing_server_content(self):
         page=self.context().new_page()

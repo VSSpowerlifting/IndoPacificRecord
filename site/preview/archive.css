@@ -37,15 +37,15 @@
 .finder-check{display:inline-flex;align-items:center;gap:.55rem;min-height:44px;cursor:pointer}
 .finder-check input,.keep-record input{flex:none;width:18px;height:18px;min-height:0;margin:0;accent-color:var(--accent)}
 .finder-more-foot a{display:inline-flex;align-items:center;min-height:40px}
-/* Wide screens: the disclosure sits at the end of the filter row and opens
-   beneath the whole row. It shares the row's grid cell and lets the pointer
-   through everywhere except its own summary and body. */
+/* Wide screens: the closed disclosure sits at the end of the filter row, or
+   under it when the row has no room. Open, it takes a line of its own, so the
+   panel starts below the controls however many lines they use. */
 @media(min-width:1100px){
-.finder-filters>*{grid-area:1/1}
-.finder-quick{align-self:start;padding-right:9.5rem}
-.finder-more{pointer-events:none}
+.finder-filters{display:flex;flex-wrap:wrap;align-items:flex-start;column-gap:.6rem}
+.finder-quick{flex:0 1 auto;min-width:0}
+.finder-more{margin-left:auto}
+.finder-more[open]{flex:0 0 100%}
 .archive-page .finder-more>summary{margin-left:auto}
-.finder-more>summary,.finder-more-body{pointer-events:auto}
 }
 .finder-status{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .9rem}
 .chips{display:flex;flex-wrap:wrap;gap:.4rem;list-style:none;margin:.75rem 0 0;padding:0}
@@ -180,12 +180,11 @@ body:has(#f-scope option[value="focus"]:not(:checked)) .focus-note{display:none}
 }
 /* Beside the button the search box is too narrow to show its placeholder. */
 @media(max-width:480px){.finder-row{grid-template-columns:minmax(0,1fr);gap:.5rem}}
-/* The longest desk option at 16px does not fit inside the finder's side
-   padding on the narrowest phones, so the finder gives its sides up there. */
-@media(max-width:374px){
-.archive-page .finder{padding-inline:0;border-inline:0;background:none}
-.finder-quick #f-scope,.finder-quick #f-desk,.finder-quick #f-sort{padding-inline:.25rem}
-}
+/* The longest desk option at 16px only just fits on a phone, too little to
+   spare for a scrollbar or a wider fallback font. The selects give up their
+   padding, and on the narrowest phones the finder gives up its sides too. */
+@media(max-width:420px){.finder-quick #f-scope,.finder-quick #f-desk,.finder-quick #f-sort{padding-inline:.25rem}}
+@media(max-width:374px){.archive-page .finder{padding-inline:0;border-inline:0;background:none}}
 @media print{
 .archive-research-list,.keep-record,.archive-page .archive-actions button,.no-results,.focus-note{display:none!important}
 .archive-page .archive-actions details{display:block}
