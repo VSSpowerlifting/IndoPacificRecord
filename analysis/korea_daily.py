@@ -12,7 +12,9 @@ from analysis.korea_prompts import (
 )
 from analysis.usage import TASK_TRANSLATION
 from config import ANALYSIS_MODEL, RELEVANCE_THRESHOLD, TRANSLATION_MAX_TOKENS
-from core.korea_corpus_bridge import document_heading, source_lines
+from core.korea_corpus_bridge import (
+    document_heading, heading_lines, source_lines,
+)
 from processing import korea_translation_qa as qa
 
 logger = logging.getLogger(__name__)
@@ -65,7 +67,8 @@ def analyze(analyzer, title, body, profile):
             body, max_output_tokens=TRANSLATION_MAX_TOKENS):
         logger.error("Korea source hold before any model call")
         return None
-    heading_index = found[0]
+    # The admitted title can cover several source lines; its English is those.
+    heading_index = heading_lines(body, title) or found[0]
     try:
         score, reason = analyzer.score_relevance(title, body, profile=profile)
     except FatalAPIError:
@@ -95,7 +98,7 @@ def analyze(analyzer, title, body, profile):
         return {**partial, "translation_entries": entries,
                 "translation_qa": checked}
     english = qa.align(entries, len(source_lines(body)))
-    heading = english[heading_index].strip()
+    heading = qa.english_heading(english, heading_index)
     text = "\n".join(english)
     translated = {
         **partial,

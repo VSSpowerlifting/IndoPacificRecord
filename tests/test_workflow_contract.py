@@ -238,7 +238,16 @@ class TestPreservedSemantics(unittest.TestCase):
         self.assertNotIn("push -f ", self.text)
 
     def test_persist_on_failure_still_gated_on_failure(self):
-        self.assertIn("failure() &&", self.text)
+        self.assertIn("(failure() || cancelled()) &&", self.text)
+
+    def test_the_pipeline_reaches_its_limit_before_the_job_does(self):
+        """Otherwise GitHub ends the job, and the salvage has minutes at most."""
+        limits = [int(n) for n in re.findall(
+            r"^ {4}(?: {4})?timeout-minutes: (\d+)$", job_text(self.text, "update"), re.M)]
+        step = self.text.split("- name: Run pipeline\n")[1].split("- name:")[0]
+        pipeline = int(re.search(r"^ {8}timeout-minutes: (\d+)$", step, re.M).group(1))
+        self.assertGreaterEqual(limits[0] - pipeline, 60)
+        self.assertGreaterEqual(pipeline, 60)      # the longest whole run so far: 58
 
     def test_billing_marker_still_runs_always(self):
         self.assertIn("always() &&", self.text)

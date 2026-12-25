@@ -320,6 +320,46 @@ class TestKoreaLane(LaneCase):
         report = self.run_lane(fake_analyzer())
         self.assertEqual(report.qa_held, [(PASS[0], "pin_heading_mismatch")])
 
+    def test_two_line_headline_is_processed_whole(self):
+        from tests.test_korea_corpus_bridge import (
+            EXPECTED_HEADING_LINE, admit_metadata, digest, folded, released)
+        ident = PASS[1]
+        nid = ident.split(":")[1]
+        at = EXPECTED_HEADING_LINE[nid]
+        rec = next(r for r in released() if r["source_identity"] == ident)
+        path = self.originals / (nid + ".txt")
+        text = path.read_text(encoding="utf-8")
+        english = [e["text_en"] for e in
+                   reviewed_by_lines()[tuple(bridge.source_lines(text))]]
+        whole, whole_english = text.split("\n")[at].strip(), english[at].strip()
+        text = folded(text, at)
+        english = folded("\n".join(english), at).split("\n")
+        path.write_text(text, encoding="utf-8")
+        rec["original_text_sha256"] = digest(text)
+        index = Path(self.tmp.name) / "index.json"
+        index.write_text(json.dumps({
+            "schema": json.loads(INDEX.read_text(encoding="utf-8"))["schema"],
+            "records": [rec]}), encoding="utf-8")
+        with sqlite3.connect(str(self.db_path)) as conn:
+            admit_metadata(conn, rec, original_title_sha256=digest(whole))
+            bridge.apply(conn, index=index, original_dir=self.originals,
+                         excluded={}, registry=LIVE)
+        table = {tuple(text.split("\n")): [
+            {"index": i, "text_en": line} for i, line in enumerate(english, 1)]}
+        with mock.patch(__name__ + ".reviewed_by_lines", lambda: table):
+            report = self.run_lane(fake_analyzer())
+        self.assertEqual(report.processed, [ident])
+        art = self.article(ident)
+        self.assertEqual((art["title_original"], art["title_english"]),
+                         (whole, whole_english))
+        row = {**self.ledger()[ident], **art}
+        self.assertIsNone(lane.stored_translation_hold(row))
+        # The pin still covers the exact headline, not just any of its lines.
+        self.assertIsNone(lane.pin_hold(row))
+        for title in (text.split("\n")[at], text.split("\n")[at + 1], None):
+            self.assertEqual(lane.pin_hold({**row, "title_original": title}),
+                             lane.PIN_HEADING_MISMATCH)
+
     def test_withdrawn_rows_are_never_dispatched(self):       # scenario 6-style
         self.admit(only={PASS[0]})
         conn = sqlite3.connect(str(self.db_path))

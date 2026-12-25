@@ -39,7 +39,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from core import processing_state
-from core.korea_corpus_bridge import document_heading
+from core.korea_corpus_bridge import heading_lines
 from processing import korea_translation_qa as qa
 
 logger = logging.getLogger(__name__)
@@ -162,9 +162,9 @@ def pin_hold(row: dict) -> Optional[str]:
     pin = row["original_text_sha256"]
     if _sha(text) != pin or row.get("content_hash") != pin:
         return PIN_TEXT_MISMATCH
-    found = document_heading(text)
-    if (found is None or _sha(found[1]) != row["document_heading_sha256"]
-            or row.get("title_original") != found[1]):
+    heading = row.get("title_original")
+    if (heading_lines(text, heading) is None
+            or _sha(heading) != row["document_heading_sha256"]):
         return PIN_HEADING_MISMATCH
     return None
 
@@ -444,9 +444,9 @@ def stored_translation_hold(row: dict) -> Optional[str]:
         return "qa_schema"
     entries = [{"index": i, "text_en": line}
                for i, line in enumerate(english.split("\n"), 1)]
-    found = document_heading(row["text_original"])
     checked = qa.check_translation_stage(
-        row["text_original"], found[0] if found else -1,
+        row["text_original"],
+        heading_lines(row["text_original"], row.get("title_original")),
         {"translation_entries": entries, "title_english": row.get("title_english"),
          "text_english": english, "relevance_score": 1.0})
     return None if checked.passed else checked.reason_string()
