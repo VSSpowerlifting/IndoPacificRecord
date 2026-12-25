@@ -55,11 +55,12 @@ def main(argv=None):
         print(json.dumps(dict(receipt, unreadable_since=unreadable), sort_keys=True))
         if unreadable:
             print("::error::Korea originals: %(releases)d releases since the last "
-                  "readable collection run all failed %(reason)s, so the publisher "
-                  "format may have changed. Other official links were admitted and "
+                  "readable collection run all failed their own check (%(reasons)s), "
+                  "so the publisher format may have changed. Other official links were admitted and "
                   "published pages stay live. Compare one held release with its "
                   "preserved capture; do not edit or delete the archive record."
-                  % unreadable, file=sys.stderr)
+                  % dict(unreadable, reasons=", ".join(unreadable["reasons"])),
+                  file=sys.stderr)
             return UNREADABLE_EXIT
         return 0
     except (admission.MetadataHold, stage.IntakeHold, sqlite3.Error,

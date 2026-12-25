@@ -374,10 +374,13 @@ class UnreadableRunExitTests(unittest.TestCase):
 
     def test_every_new_release_failing_exits_nonzero_and_names_the_check(self):
         code, receipt, errors = self.run_lane(
-            {"reason": "korea_original_hwpx_replay_failed", "releases": 9})
+            {"reasons": ["korea_original_hwpx_replay_failed",
+                         "korea_original_pdf_replay_failed"], "releases": 9})
         self.assertEqual((code, receipt["status"]), (lane.UNREADABLE_EXIT, "OK"))
         self.assertIn("::error::", errors)
         self.assertIn("9 releases", errors)
+        self.assertIn("(korea_original_hwpx_replay_failed, "
+                      "korea_original_pdf_replay_failed)", errors)
         flow = (Path(__file__).resolve().parents[1] / ".github/workflows"
                 / "korea_verified_official_link_production.yml").read_text(encoding="utf-8")
         self.assertIn('if [ "$status" = %d ]; then' % lane.UNREADABLE_EXIT, flow)

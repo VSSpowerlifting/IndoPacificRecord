@@ -290,19 +290,25 @@ class KoreaProductionCandidateBridgeTests(BridgeFixture):
                                     "korea_source_archive_not_verified"):
             stage.build(str(self.source), frozen=self.frozen)
 
-    def unreadable(self, bad, earlier=0):
-        """Releases 0..bad-1 of a later run fail replay; `earlier` of an old one."""
+    def unreadable(self, bad, earlier=0, pdf=(), newest=0):
+        """Releases 0..bad-1 of a later run fail replay; `earlier` of an old one.
+
+        Positions in `pdf` claim a PDF original, so they fail under the PDF code.
+        The last `newest` failing releases belong to a run after that later one.
+        """
         ids = sorted(self.hwpx_by_id)
         ledger = self.source / "state/ledger"
         ledger.mkdir(exist_ok=True)
         for stamp, run in (("20261001T000000.000000+0000", "old-run"),
-                           ("20261002T000000.000000+0000", "new-run")):
+                           ("20261002T000000.000000+0000", "new-run"),
+                           ("20261003T000000.000000+0000", "newest-run")):
             (ledger / (stamp + "-" + run + ".json")).write_text(
                 json.dumps({"desk": "korea", "run_id": run,
                             "target_date": stamp[:4] + "-10-" + stamp[6:8]}),
                 encoding="utf-8")
         for position, ident in enumerate(ids):
-            run = "new-run" if position < bad else "old-run"
+            run = ("old-run" if position >= bad else
+                   "newest-run" if position >= bad - newest else "new-run")
             self.update("UPDATE shadow_records SET first_seen_run=? "
                         "WHERE source_identity=?", (run, ident))
         failing = ids[:bad] + ids[len(ids) - earlier:] if earlier else ids[:bad]
@@ -311,6 +317,8 @@ class KoreaProductionCandidateBridgeTests(BridgeFixture):
                 r["metadata_json"] for r in stage._all_rows(self.source)
                 if r["source_identity"] == ident))
             metadata["issuer"] = "wrong issuer"
+            if ids.index(ident) in pdf:
+                metadata["body_scope"] = stage.PDF_SCOPE
             self.update("UPDATE shadow_records SET metadata_json=? "
                         "WHERE source_identity=?",
                         (json.dumps(metadata, ensure_ascii=False), ident))
@@ -319,7 +327,18 @@ class KoreaProductionCandidateBridgeTests(BridgeFixture):
 
     def test_every_release_of_the_newest_run_failing_is_reported(self):
         self.assertEqual(self.unreadable(3)["unreadable_since"], {
-            "reason": "korea_original_hwpx_replay_failed", "releases": 3})
+            "reasons": ["korea_original_hwpx_replay_failed"], "releases": 3})
+
+    MIXED = ["korea_original_hwpx_replay_failed", "korea_original_pdf_replay_failed"]
+
+    def test_hwpx_and_pdf_originals_failing_together_are_reported(self):
+        self.assertEqual(self.unreadable(3, pdf=(2,))["unreadable_since"],
+                         {"reasons": self.MIXED, "releases": 3})
+
+    def test_a_later_pdf_failure_does_not_clear_the_report(self):
+        self.assertEqual(
+            self.unreadable(3, pdf=(2,), newest=1)["unreadable_since"],
+            {"reasons": self.MIXED, "releases": 3})
 
     def test_one_failing_release_is_held_and_not_reported(self):
         packet = self.unreadable(1)

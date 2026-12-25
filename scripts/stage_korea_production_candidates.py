@@ -255,11 +255,13 @@ def _split(path):
 
 
 def _unreadable_since(path, passed, held):
-    """The one check every release since the newest readable run failed, or None.
+    """The checks failed by every release since the newest readable run, or None.
 
     One release failing its own check is its own fault and is only held. Two or
     more, with none passing from the same or a later collection run, point at a
-    changed publisher format, which no later run would report by itself.
+    changed publisher format, which no later run would report by itself. The
+    codes may differ: one format change fails HWPX and PDF originals under
+    different codes.
     """
     if not held:
         return None
@@ -270,9 +272,9 @@ def _unreadable_since(path, passed, held):
     readable = max(order.get(row["first_seen_run"], -1) for row, _ in passed)
     since = [item["reason"] for item in held
              if order.get(runs[item["source_identity"]], -1) > readable]
-    if len(since) < 2 or len(set(since)) != 1:
+    if len(since) < 2:
         return None
-    return {"reason": since[0], "releases": len(since)}
+    return {"reasons": sorted(set(since)), "releases": len(since)}
 
 
 def _rows(state):

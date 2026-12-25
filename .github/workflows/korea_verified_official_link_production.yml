@@ -119,7 +119,7 @@ jobs:
             --production-db "$GITHUB_WORKSPACE/pla_watch.db" \
             --standing-official-links-approval || status=$?
           # 3: admitted, but every release since the last readable run failed
-          # one check. Publish what passed, then fail at the end.
+          # its own check. Publish what passed, then fail at the end.
           if [ "$status" = 3 ]; then
             echo "unreadable=true" >> "$GITHUB_OUTPUT"
           else
