@@ -29,6 +29,10 @@ The page judges the newest New York date whose update should be complete: before
 8 a.m. that is the day before. It says that the day before the judged one did not
 run only when stored runs show none for it. It also counts the Korea MND originals
 waiting for release, by the Daily's own rule, whether or not a warning exists.
+Under "Waiting for repair" it marks an item NEW when the same check, run on the
+corpus as committed when the previous night's page was due, did not report that
+fault for that desk and source; a changed count or date is not new, and if that
+reading fails the page says so.
 
 A green Daily run is not evidence of a collection. Most scheduled runs stop at the
 once-a-day guard and still succeed. The run marker,

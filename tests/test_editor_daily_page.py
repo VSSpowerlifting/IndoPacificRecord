@@ -35,7 +35,7 @@ def gap(state="UNHEALTHY", failure_class=None, desk="korea", name="Ministry rele
 
 def facts(**changes):
     return {"now": NIGHT, "marker": TODAY, "gaps": [], "analysis_blocked": False,
-            "last_run": (NIGHT - timedelta(hours=4), 48),
+            "last_run": NIGHT - timedelta(hours=4), "faults_before": set(), "licence": None,
             "published_at": NIGHT - timedelta(hours=3), "live_matches": True,
             "published_cleanly": True, "run_days": None, "originals": (0, None),
             "index_before": [row("1")], "index": [row("1"), row("2")],
@@ -200,8 +200,9 @@ class Expiry(unittest.TestCase):
 
 class Sources(unittest.TestCase):
     def test_a_repair_that_can_wait_is_not_a_task_for_today(self):
-        text = page.render(facts(gaps=[gap(failure_class="processing")]))
-        self.assertIn("**No.**", text)
+        old = gap(failure_class="processing")
+        text = page.render(facts(gaps=[old], faults_before={page.fault(old)}))
+        self.assertIn(ACT + "**No.** You have nothing to send today.", text)
         self.assertIn("## Waiting for repair", text)
         self.assertNotIn("What the editor does", text)
         both = page.render(facts(gaps=[gap(failure_class="processing"),
@@ -226,15 +227,15 @@ class Sources(unittest.TestCase):
         entry = gap(last_seen="2026-12-24", latest_failed_run="2026-12-24",
                     latest_failed_status="adapter_error")
         text = page.render(facts(gaps=[entry]))
-        self.assertIn("Ministry releases (South Korea Desk) has a collection problem that "
-                      "needs checking", text)
+        self.assertIn("Ministry releases (South Korea Desk) has a problem getting new material "
+                      "that needs checking", text)
         self.assertNotIn("added nothing new", text)
         self.assertNotIn("publisher is quiet or", text)
 
     def test_three_sources_take_a_serial_comma_and_agree(self):
         what = page.actions(facts(gaps=[gap(name=n) for n in ("A", "B", "C")]))[0][0][0]
         self.assertIn("A (South Korea Desk), B (South Korea Desk), and C (South Korea Desk) "
-                      "each have a collection problem", what)
+                      "each have a problem getting new material", what)
 
     def test_the_wording_is_plain(self):
         what = page.actions(facts(gaps=[gap(failure_class="processing")]))[1][0][0]
@@ -293,6 +294,138 @@ class Sources(unittest.TestCase):
             self.assertIn(("UNHEALTHY", name), page.SOURCE_TEXT)
 
 
+class NewRepairs(unittest.TestCase):
+    """A repair is sent once: NEW says which were not on the previous page."""
+
+    def repair(self, name="Ministry releases", failure_class="processing", **extra):
+        return gap(name=name, failure_class=failure_class, **extra)
+
+    def test_a_new_repair_is_marked_and_the_first_answer_says_to_send_it(self):
+        old, new = self.repair("Old"), self.repair("Fresh")
+        text = page.render(facts(gaps=[old, new], faults_before={page.fault(old)}))
+        self.assertIn(ACT + '**No repair is urgent.** Send each item marked NEW under "Waiting '
+                      'for repair" to the site\'s engineer today. Nothing else is asked of you.',
+                      text)
+        self.assertIn("1. **NEW: Fresh (South Korea Desk)", text)
+        self.assertIn("2. **Old (South Korea Desk)", text)
+
+    def test_a_changed_count_or_date_or_a_failed_run_is_not_new(self):
+        yesterday = {page.fault(self.repair(last_seen="2026-12-01", reason="3 waiting"))}
+        today = self.repair(last_seen="2026-12-11", reason="4 waiting")
+        text = page.render(facts(gaps=[today], faults_before=yesterday))
+        self.assertIn("**No.** You have nothing to send today.", text)
+        self.assertNotIn("NEW:", text)
+        failed = self.repair(latest_failed_run="2026-12-24")
+        self.assertNotIn("NEW:", page.render(facts(gaps=[failed], faults_before=yesterday)))
+
+    def test_another_fault_of_the_same_source_or_desk_is_new(self):
+        yesterday = {page.fault(self.repair())}
+        for change in ({"failure_class": "publication"}, {"desk": "china"}):
+            with self.subTest(change):
+                text = page.render(facts(gaps=[self.repair(**change)], faults_before=yesterday))
+                self.assertIn("1. **NEW: ", text)
+
+    def test_no_comparison_is_unknown_and_never_not_new(self):
+        text = page.render(facts(gaps=[self.repair()], faults_before=None))
+        self.assertIn("could not tell which items under", text)
+        self.assertIn("that you have not sent before", text)
+        self.assertNotIn("nothing to send", text)
+        self.assertNotIn("NEW:", text)
+        both = page.render(facts(gaps=[self.repair(), gap(failure_class="collection")],
+                                 faults_before=None))
+        self.assertIn("Also send the engineer any item under", both)
+        self.assertIn("**No.** You have nothing to send today.",
+                      page.render(facts(faults_before=None)))
+
+    def test_the_comparison_is_with_the_previous_night_s_page(self):
+        for now, due in (("2026-12-25T02:00", "2026-12-24T01:17"),
+                         ("2026-12-25T01:00", "2026-12-23T01:17"),
+                         ("2026-12-25T09:00", "2026-12-24T01:17")):
+            with self.subTest(now):
+                self.assertEqual(
+                    datetime.fromisoformat(due).replace(tzinfo=timezone.utc),
+                    page.previous_page_due(datetime.fromisoformat(now).replace(
+                        tzinfo=timezone.utc)))
+
+    def gather(self, revision, gaps=None):
+        calls = []
+
+        def git(*args):
+            calls.append(args)
+            if args[0] == "rev-parse":
+                return b"true\n" if "--is-shallow-repository" in args else b"abc\n"
+            if args[0] == "rev-list":
+                return revision
+            if args[0] == "fetch":
+                return b""
+            raise OSError
+
+        found = {"acceptance_problem": None, "gaps": gaps or []}
+        with mock.patch("sys.stderr"), mock.patch.object(page, "git", side_effect=git), \
+                mock.patch.object(page.urllib.request, "urlopen", side_effect=OSError), \
+                mock.patch("core.corpus_store.ensure"), \
+                mock.patch("core.corpus_store.tracked", return_value=b"db") as tracked, \
+                mock.patch("weekend_source_liveness.compute", return_value=found), \
+                mock.patch.object(page.sqlite3, "connect", side_effect=page.sqlite3.Error):
+            return page.gather("x.db", NIGHT)["faults_before"], calls, tracked
+
+    def test_a_shallow_checkout_fetches_the_earlier_corpus(self):
+        entry = self.repair()
+        before, calls, tracked = self.gather(b"old\n", [entry])
+        self.assertEqual({page.fault(entry)}, before)
+        self.assertEqual(("old", page.ROOT), tracked.call_args.args)
+        self.assertEqual(1, sum(call[0] == "fetch" for call in calls))
+
+    def test_no_earlier_commit_is_unknown(self):
+        self.assertIsNone(self.gather(b"")[0])
+
+
+class KoreaOriginals(unittest.TestCase):
+    """The reason comes from the failed run's own warning, or none is given."""
+
+    def licence(self, message, conclusion="failure"):
+        def reply(request, **_):
+            url = request.full_url
+            if url.endswith("/annotations"):
+                body = [{"message": "Node.js is deprecated."}, {"message": message}]
+            elif url.endswith("/jobs"):
+                body = {"jobs": [{"id": 7, "conclusion": "failure"}]}
+            else:
+                body = {"workflow_runs": [{"conclusion": conclusion,
+                                           "jobs_url": "https://api.example/jobs"}]}
+            return io.BytesIO(json.dumps(body).encode())
+
+        with mock.patch("sys.stderr"), mock.patch.object(page, "git", side_effect=OSError), \
+                mock.patch.object(page.urllib.request, "urlopen", side_effect=reply), \
+                mock.patch("core.corpus_store.ensure", side_effect=OSError), \
+                mock.patch.object(page.sqlite3, "connect", side_effect=page.sqlite3.Error):
+            return page.gather("x.db", NIGHT)["licence"]
+
+    def test_the_publisher_s_own_warning_is_read(self):
+        from scripts.admit_korea_standing_original_texts import hold_notice
+        for code, wanted in (
+                ("official_policy_unavailable_www_kogl_or_kr_connection_closed",
+                 "could not be read"),
+                ("official_policy_terms_changed_www_kogl_or_kr", "changed"),
+                ("previously_published_korea_original_changed", None)):
+            with self.subTest(code):
+                self.assertEqual(wanted, self.licence(hold_notice(code, {})))
+        unread = hold_notice("official_policy_unavailable_www_kogl_or_kr", {})
+        self.assertIsNone(self.licence(unread, conclusion="success"))
+
+    def test_the_line_gives_a_reason_only_on_that_evidence(self):
+        waiting = (27, "2026-12-11")
+        text = page.render(facts(originals=waiting, licence="could not be read"))
+        for phrase in ("licence page could not be read", "Leave the hold in place.",
+                       "official links remain available", "engineer acts"):
+            self.assertIn(phrase, text)
+        self.assertIn("owner must read",
+                      page.render(facts(originals=waiting, licence="changed")))
+        for change in ({"originals": waiting}, {"originals": (0, None), "licence": "changed"}):
+            with self.subTest(change):
+                self.assertNotIn("licence", page.render(facts(**change)))
+
+
 class Readers(unittest.TestCase):
     def test_an_explanation_that_replaces_a_link_is_not_a_new_release(self):
         url = "https://publisher.example/release"
@@ -338,7 +471,8 @@ class Readers(unittest.TestCase):
 
     def test_a_placeholder_label_is_replaced_and_a_stored_title_is_used(self):
         item = row("2", "korea", title="DAPA official press release 156787009")
-        self.assertEqual("Korea DAPA press release (no title available)", page.title_of(item))
+        self.assertEqual("Korea Defense Acquisition Program Administration press release "
+                         "(no title available)", page.title_of(item))
         self.assertEqual("Stored", page.title_of({**item, "original_title": "Stored"}))
 
     def test_an_unconfirmed_site_is_not_described_as_reaching_readers(self):
@@ -346,7 +480,8 @@ class Readers(unittest.TestCase):
                        {"published_cleanly": False}):
             with self.subTest(change):
                 text = page.render(facts(**change))
-                self.assertIn("| Collected, not yet confirmed on the site |", text)
+                self.assertIn("| Saved in the last 24 hours, not yet confirmed on the site |",
+                              text)
                 self.assertNotIn("New on the site", text)
                 self.assertNotIn("What reached readers", text)
         self.assertIn("| New on the site in the last 24 hours |", page.render(facts()))
@@ -381,7 +516,8 @@ class Gathering(unittest.TestCase):
                 mock.patch.object(page.sqlite3, "connect", side_effect=page.sqlite3.Error):
             found = page.gather("absent.db", NIGHT)
         for name in ("gaps", "last_run", "analysis_blocked", "published_at", "live_matches",
-                     "published_cleanly", "index", "index_before", "run_days", "originals"):
+                     "published_cleanly", "index", "index_before", "run_days", "originals",
+                     "faults_before", "licence"):
             self.assertIsNone(found[name], name)
         self.assertEqual(8, len(found["desks"]))
         self.assertNotIn(ACT + "**No.**", page.render(found))
