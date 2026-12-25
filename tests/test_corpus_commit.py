@@ -99,7 +99,9 @@ class Repo:
         subprocess.run(["git", "clone", "-q", str(self.tmp / "origin.git"), str(path)],
                        check=True, stderr=subprocess.DEVNULL)
         for key, value in (("user.name", "t"), ("user.email", "t@example.invalid"),
-                           ("commit.gpgsign", "false")):
+                           ("commit.gpgsign", "false"),
+                           # Git's background upkeep adds and removes files while a test copies .git.
+                           ("maintenance.auto", "false")):
             self.git("config", key, value, at=path)
 
     def git(self, *args, at=None):
