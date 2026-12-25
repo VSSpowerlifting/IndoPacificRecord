@@ -15,8 +15,9 @@ said it; or the sentence says Beijing claims it.
 This is not a general bias or legality check. A wider term list held correct
 summaries when measured against the stored China corpus, so words such as
 "illegal", "sovereignty" and "jurisdiction" are left to the prompt. It does
-not parse grammar: a reporting verb that governs something else earlier in
-the same clause passes.
+not parse grammar. A reporting verb inside an opening or inserted phrase
+("After Manila announced new baselines, cutters ...") does not count; one that
+governs something else in the main clause itself still passes.
 """
 import re
 
@@ -34,7 +35,8 @@ _REPORTING_RE = re.compile(
     r"(?<!sovereignty )(?<!territorial )(?<!its )(?<!['’]s )claims|"
     r"asserted|asserts|asserting|alleged|alleges|alleging|accused|accuses|"
     r"accusing|insisted|insists|insisting|declared|declares|declaring|"
-    r"noted|noting|notes that|reported that|described|describes|describing|"
+    r"noted|noting|notes that|report(?:s|ed)?\s+that|"
+    r"report(?:s|ed)?\s+(?!(?:during|morning|evening|nothing)\b)\w+ing|described|describes|describing|"
     r"called(?! (?:for|on|upon|in)\b)|calls(?! (?:for|on|upon)\b)|calling|"
     r"characterized|characterizes|characterizing|framed|frames|"
     r"(?<!the )(?<!this )framing|considers|regards|protested)\b"
@@ -44,6 +46,20 @@ _REPORTING_RE = re.compile(
 # What ends the clause a reporting verb governs.
 _CLAUSE_BREAK_RE = re.compile(
     r";|\s[—–]\s|—|,\s+(?:and|but|while|whereas)\b", re.IGNORECASE)
+# A phrase set off by a comma, whose verbs do not govern the main clause: "After
+# Manila announced new baselines, ..." / "..., which protested the transit, ...".
+# "As the command said, ..." does attribute, so "as" is not in the list.
+_SET_OFF_RE = re.compile(
+    r"(?:^|(?<=,)\s)\s*(?:(?:(?:just|shortly|soon|immediately|a|an|the|one|two|three|"
+    r"several|\d+|minutes?|hours?|days?|weeks?|months?)\s+){0,3}"
+    r"(?:after|before|following|when|once|since|because|although|though|while|"
+    r"despite|amid|in response to|in what|which|who|whose)\b"
+    r"|(?<!,\s)(?!according\b)\w+ing\b)[^,;]*,", re.IGNORECASE)
+_DASH_ASIDE_RE = re.compile(r"\s?[—–]\s?[^—–;]*[—–]\s?")
+# The last comma of a list of short items: "its naval, air, and ... forces".
+_LIST_COMMA_RE = re.compile(
+    r"(?<=,)(\s+(?!(?:its|the|a|an|on|in)\b)[\w'’-]+(?:\s+[\w'’-]+){0,2}),"
+    r"(?=\s+and\b)", re.IGNORECASE)
 # "..., the spokesperson said." / "..., according to the statement."
 _TRAILING_RE = re.compile(
     r",\s+(?:according to [^,;]+"
@@ -72,10 +88,17 @@ def sentences(text):
     return [s for s in result if s]
 
 
+def _main_clause(text):
+    """``text`` without set-off phrases and asides, and with list commas joined."""
+    text = _DASH_ASIDE_RE.sub(" ", _SET_OFF_RE.sub(" ", text))
+    return _LIST_COMMA_RE.sub(
+        lambda m: m.group() if _REPORTING_RE.search(m.group(1)) else m.group(1), text)
+
+
 def _attributed(sentence, term, quoted):
     if any(a < term.start() and term.end() < b for a, b in quoted):
         return True
-    before = sentence[:term.start()]
+    before = _main_clause(sentence[:term.start()])
     breaks = [m.end() for m in _CLAUSE_BREAK_RE.finditer(before)]
     if _REPORTING_RE.search(before, breaks[-1] if breaks else 0):
         return True

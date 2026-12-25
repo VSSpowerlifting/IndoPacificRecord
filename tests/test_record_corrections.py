@@ -3,6 +3,7 @@
 See core/record_corrections.py and DECISION_LOG.md (2026-12-14, Kendari).
 """
 import hashlib
+import importlib.util
 import json
 import shutil
 import sqlite3
@@ -243,6 +244,85 @@ class ArticleCorrections(unittest.TestCase):
                 rec = _article(id=ident, content_hash=row[0], summary_english=row[1])
                 rc.apply_to_article(rec, {ident: entry})
                 self.assertEqual(rec["summary_english"], entry["summary"])
+
+
+class CarriedExport(unittest.TestCase):
+    """``data/articles.json`` is carried forward, so corrections are written into it."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="carried-export-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.db = self.tmp / "fixture.db"
+        self.export = self.tmp / "data" / "articles.json"
+        self.export.parent.mkdir()
+        self.other = {"id": 8, "title": "\u8b66\u544a", "summary": STORED, "score": 0.85}
+        self._export(self.other, {"id": 7, "summary": STORED, "score": 0.8})
+        self._store((7, CONTENT_HASH, STORED))
+
+    def _export(self, *entries):
+        self.export.write_text(json.dumps(entries, ensure_ascii=False, separators=(",", ":")),
+                               encoding="utf-8")
+
+    def _store(self, *rows):
+        con = sqlite3.connect(self.db)
+        con.execute("DROP TABLE IF EXISTS articles")
+        con.execute("CREATE TABLE articles (id INTEGER, content_hash TEXT, summary_english TEXT)")
+        con.executemany("INSERT INTO articles VALUES (?, ?, ?)", rows)
+        con.commit()
+        con.close()
+
+    def _corrections(self):
+        path = _write([_article_entry()])
+        self.addCleanup(path.unlink)
+        return rc.load_article_corrections(path)
+
+    def test_the_corrected_summary_replaces_the_carried_one_once(self):
+        before = self.export.read_text(encoding="utf-8")
+        self.assertEqual(rc.correct_carried_export(self.export, self.db, self._corrections()), [7])
+        after = self.export.read_text(encoding="utf-8")
+        head, _, tail = before.rpartition(STORED)
+        self.assertEqual(after, head + CORRECTED + tail)
+        self.assertEqual(rc.correct_carried_export(self.export, self.db, self._corrections()), [])
+        self.assertEqual(self.export.read_text(encoding="utf-8"), after)
+
+    def test_a_drifted_or_missing_article_leaves_no_superseded_summary(self):
+        for reason, rows in (("content hash", [(7, "b" * 64, STORED)]),
+                             ("stored summary", [(7, CONTENT_HASH, STORED + " Changed.")]),
+                             ("missing", [])):
+            with self.subTest(reason=reason):
+                self._export(self.other, {"id": 7, "summary": STORED})
+                self._store(*rows)
+                with self.assertLogs(rc.logger, "WARNING"):
+                    rc.correct_carried_export(self.export, self.db, self._corrections())
+                self.assertEqual(json.loads(self.export.read_text(encoding="utf-8")),
+                                 [self.other, {"id": 7, "summary": ""}])
+
+    def test_without_corrections_or_an_export_nothing_is_written(self):
+        before = self.export.read_bytes()
+        self.assertEqual(rc.correct_carried_export(self.export, self.tmp / "absent.db", {}), [])
+        self.assertEqual(self.export.read_bytes(), before)
+        self.export.unlink()
+        self.assertEqual(rc.correct_carried_export(self.export, self.db, self._corrections()), [])
+        self.assertFalse(self.export.exists())
+
+    def test_the_production_render_corrects_the_file_it_carried_forward(self):
+        spec = importlib.util.spec_from_file_location("carried_renderer",
+                                                      REPO_ROOT / "site" / "render.py")
+        renderer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(renderer)
+        order = []
+        with mock.patch.dict(sys.modules), \
+                mock.patch.object(renderer, "OUTPUT_DIR", self.tmp), \
+                mock.patch.object(renderer, "publish",
+                                  side_effect=lambda *a: order.append("publish") or ([], [], [])), \
+                mock.patch.object(renderer, "correct_carried_export",
+                                  side_effect=lambda *a: order.append(a) or [7]), \
+                mock.patch("importlib.util.module_from_spec", return_value=mock.MagicMock()), \
+                mock.patch("importlib.util.spec_from_file_location"):
+            report = renderer.render_site(renderer.INDO_PACIFIC_RECORD, db_path=self.db,
+                                          environ={}, snapshot={})
+        self.assertEqual(order, ["publish", (self.export.resolve(), self.db)])
+        self.assertEqual(report["corrected_in_data_export"], [7])
 
 
 class ArticleCorrectionRender(unittest.TestCase):

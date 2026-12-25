@@ -102,6 +102,13 @@ class InvalidModelResponse(AnalysisError):
     """
 
 
+class AttributionHold(InvalidModelResponse):
+    """A summary still states a territorial claim as fact after its one retry.
+
+    Not sent to the fallback model: that would pay for two more summaries.
+    """
+
+
 #: Values of `Analyzer.last_relevance_failure` after analyze()/analyze_desk()
 #: returns None. Anything else (or None) is treated as a possible outage.
 RELEVANCE_FAILURE_INVALID_RESPONSE = "invalid_response"
@@ -225,7 +232,7 @@ def task_route(task):
                 token = _ACTIVE_TASK_MODEL.set((task, model))
                 try:
                     return operation(self, *args, **kwargs)
-                except FatalAPIError:
+                except (FatalAPIError, AttributionHold):
                     raise
                 except AnalysisError:
                     if index == len(models) - 1:
@@ -806,7 +813,7 @@ class Analyzer:
                 messages, summary, failed), source)
             if unattributed_sentences(summary):
                 self.usage.mark_failed(TASK_SUMMARY, self.task_model(TASK_SUMMARY))
-                raise AnalysisError(
+                raise AttributionHold(
                     "Summary states a territorial claim without attribution")
         return summary
 

@@ -17,12 +17,14 @@ the machine summary the site prints for that article and is pinned to the
 article's ``content_hash`` and to the SHA-256 of the summary it supersedes.
 The database row is not altered. If either pin no longer matches, or the new
 text states an unattributed territorial claim, the correction is not applied:
-no summary is printed and the build logs which check failed.
+no summary is printed and the build logs which check failed. The same rule is
+applied to the ``data/articles.json`` export that the renderer carries forward.
 """
 import datetime
 import hashlib
 import json
 import logging
+import sqlite3
 from pathlib import Path
 
 from analysis.attribution import unattributed_sentences
@@ -117,6 +119,43 @@ def apply_to_article(rec, corrections):
     rec["correction"] = {
         "date": c["corrected_on"], "notice": c["notice"], "decision": c["decision"],
         "superseded_summary_sha256": c["superseded_summary_sha256"]}
+
+
+def correct_carried_export(path, db_path, corrections=None):
+    """Apply article corrections to the carried-forward ``data/articles.json``.
+
+    The site renderer keeps that file as published and does not rebuild it, so
+    a corrected summary has to be written into it. The pins are judged against
+    the stored article, never against the export, so repeating this changes
+    nothing. An entry whose article is missing or whose pins no longer match is
+    left with an empty summary. Returns the ids whose summary changed.
+    """
+    path = Path(path)
+    corrections = load_article_corrections() if corrections is None else corrections
+    if not corrections or not path.exists():
+        return []
+    entries = json.loads(path.read_text(encoding="utf-8"))
+    changed = []
+    con = sqlite3.connect("file:%s?mode=ro" % Path(db_path).resolve(), uri=True)
+    try:
+        for entry in entries:
+            if entry["id"] not in corrections:
+                continue
+            row = con.execute("SELECT content_hash, summary_english FROM articles "
+                              "WHERE id = ?", (entry["id"],)).fetchone()
+            rec = {"id": entry["id"], "content_hash": row and row[0],
+                   "summary_english": row and row[1]}
+            apply_to_article(rec, corrections)
+            summary = rec["summary_english"] or ""
+            if entry["summary"] != summary:
+                entry["summary"] = summary
+                changed.append(entry["id"])
+    finally:
+        con.close()
+    if changed:
+        path.write_text(json.dumps(entries, ensure_ascii=False, separators=(",", ":")),
+                        encoding="utf-8")
+    return changed
 
 
 def apply(row, corrections, validate):

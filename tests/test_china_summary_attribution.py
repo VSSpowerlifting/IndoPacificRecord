@@ -57,6 +57,26 @@ class UnattributedSentences(unittest.TestCase):
         "Patrols over the territorial waters of Huangyan Dao respond to what "
         "Beijing terms provocations.",
         "The patrol reinforces its claims in the territorial sea of the Xisha Islands.",
+        "Following the Philippines' declared baselines, PLA Southern Theater Command "
+        "forces patrolled the territorial waters of Huangyan Dao on August 1.",
+        "After Manila announced new baselines, naval and air units patrolled the "
+        "territorial sea of Huangyan Dao.",
+        "After Manila announced new baselines, naval, air, and coast guard units "
+        "patrolled the territorial sea of Huangyan Dao.",
+        "Hours after the Philippines protested, cutters sailed into the territorial "
+        "waters of Diaoyu Dao.",
+        "On Monday, after Manila announced new baselines, cutters patrolled the "
+        "territorial waters of Huangyan Dao.",
+        "Rejecting what it called provocations, the PLA patrolled the territorial "
+        "waters of Huangyan Dao.",
+        "The PLA, which protested the transit, patrolled the territorial waters of "
+        "Huangyan Dao.",
+        "In what the PLA said was a routine drill, cutters patrolled the territorial "
+        "waters of Huangyan Dao.",
+        "The command said the drill had ended — cutters stayed in the territorial "
+        "waters of Huangyan Dao.",
+        "The drill, officials said, and cutters held the territorial waters of Huangyan "
+        "Dao.",
     )
     PASSED = (
         "Both services patrolled what they call the territorial waters of Huangyan Dao.",
@@ -80,6 +100,24 @@ class UnattributedSentences(unittest.TestCase):
         "Cutters patrolled the waters around Huangyan Dao.",
         # The rule is one sentence at a time.
         "Cutters patrolled Huangyan Dao. Crews also trained in territorial waters.",
+        "The PLA Southern Theater Command said its naval, air, and coast guard forces "
+        "patrolled the territorial waters of Huangyan Dao.",
+        "The command said its forces — including two frigates — patrolled the "
+        "territorial waters of Huangyan Dao.",
+        "The China Coast Guard said it tracked, warned, and expelled a vessel from the "
+        "territorial waters of Huangyan Dao.",
+        "The China Coast Guard reported patrolling the territorial waters of Huangyan "
+        "Dao.",
+        "The PLA reports that cutters patrolled the territorial waters of Huangyan Dao.",
+        "After Manila announced new baselines, the command said its cutters patrolled "
+        "the territorial waters of Huangyan Dao.",
+        "As the command said, cutters patrolled the territorial waters of Huangyan Dao.",
+        "Cutters, as the command stated, patrolled the territorial waters of Huangyan "
+        "Dao.",
+        "The command said, after Manila protested, that cutters patrolled the "
+        "territorial waters of Huangyan Dao.",
+        "In a statement, the command said cutters patrolled the territorial waters of "
+        "Huangyan Dao.",
     )
 
     def test_unattributed_claims_are_found(self):
@@ -151,6 +189,13 @@ class SummaryRetry(unittest.TestCase):
         self.assertEqual(len(client.create_kwargs), 2)
         row = self.row(a)
         self.assertEqual((row["calls"], row["failed_calls"], row["succeeded_calls"]), (2, 2, 0))
+
+    def test_a_hold_does_not_spend_the_fallback_model(self):
+        client = FakeClient(creates=[reply(BAD), reply(BAD), reply(GOOD)])
+        with mock.patch.object(engine, "FALLBACK_MODEL", "claude-fallback"):
+            with self.assertRaises(engine.AttributionHold):
+                analyzer_for(client).summarize("Title", "Body.")
+        self.assertEqual(len(client.create_kwargs), 2)
 
     def test_an_unusable_retry_holds(self):
         client = FakeClient(creates=[reply(BAD), reply("  ")])
