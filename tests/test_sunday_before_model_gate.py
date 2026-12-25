@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -154,23 +155,35 @@ class SundayBeforeModelContracts(unittest.TestCase):
         self.assertNotIn("https://", stdout.getvalue())
         self.assertNotIn("Official original text", stdout.getvalue())
 
-    def run_cli(self, rows, marker=SAT, outputs=True):
-        """The Saturday CLI as the workflow runs it: exit code, output, summary."""
+    def run_cli(self, rows, marker=SAT, outputs=True, *, day=SAT, error=None):
+        """The CLI as the workflow runs it: exit code, output, summary.
+
+        ``day`` is the review day, and only Saturday's run is provisional.
+        ``error`` makes the inspection raise; if it escapes main, it is the code.
+        """
         report = evaluate(rows=rows, desks=["china", "singapore"], week_ending=SAT,
                           as_of=SAT, review_day=SAT, marker=marker, provisional=True)
         with tempfile.TemporaryDirectory() as folder:
             output, summary = Path(folder, "out"), Path(folder, "summary")
-            args = ["--week-ending", SAT, "--as-of", SAT, "--review-local-day", SAT,
-                    "--saturday-provisional"]
+            args = ["--week-ending", SAT, "--as-of", SAT, "--review-local-day", day]
+            if day == SAT:
+                args.append("--saturday-provisional")
             if outputs:
                 args += ["--github-output", str(output), "--summary", str(summary)]
-            with patch("scripts.sunday_before_model_gate.inspect", return_value=report), \
+            with patch("scripts.sunday_before_model_gate.inspect",
+                       return_value=report, side_effect=error) as audit, \
                     patch("sys.stdout", new_callable=io.StringIO), \
                     patch("sys.stderr", new_callable=io.StringIO):
                 try:
                     code = main(args)
                 except SystemExit as exc:
                     code = exc.code
+                except Exception as exc:
+                    if exc is not error:
+                        raise
+                    code = exc
+            if error is not None:
+                audit.assert_called_once()
             return (code, output.read_text() if output.is_file() else "",
                     summary.read_text() if summary.is_file() else "")
 
@@ -210,6 +223,17 @@ class SundayBeforeModelContracts(unittest.TestCase):
         # Without the workflow's output flag the command refuses as before.
         self.assertEqual(self.run_cli(one, outputs=False), (2, "", ""))
 
+    def test_unreadable_database_or_unexpected_error_never_reads_as_a_quiet_week(self):
+        for day in (SAT, SUN):
+            for error in (OSError("unreadable"),
+                          sqlite3.DatabaseError("file is not a database"),
+                          RuntimeError("unexpected")):
+                with self.subTest(day=day, error=type(error).__name__):
+                    code, output, summary = self.run_cli([], day=day, error=error)
+                    # A usage refusal or the error itself: never a success.
+                    self.assertIn(code, (2, error))
+                    self.assertEqual((output, summary), ("", ""))
+
     def test_sunday_shortfall_is_still_a_refusal(self):
         with patch("scripts.sunday_before_model_gate.inspect",
                    return_value=assess(rows=[row(1, "china", "2026-10-08")])), \
@@ -218,6 +242,18 @@ class SundayBeforeModelContracts(unittest.TestCase):
             main(["--week-ending", SAT, "--as-of", SAT, "--review-local-day", SUN,
                   "--github-output", "/nonexistent/never-written"])
         self.assertEqual(raised.exception.code, 2)
+
+    def test_sunday_and_historical_successes_ask_for_the_draft(self):
+        for review_day in ("2026-10-11", "2026-10-14"):
+            report = assess(review_day=review_day, marker=review_day)
+            with self.subTest(review_day=review_day), tempfile.TemporaryDirectory() as folder:
+                output = Path(folder, "out")
+                with patch("scripts.sunday_before_model_gate.inspect", return_value=report), \
+                        patch("sys.stdout", new_callable=io.StringIO):
+                    code = main(["--week-ending", SAT, "--as-of", SAT,
+                                 "--review-local-day", review_day,
+                                 "--github-output", str(output)])
+                self.assertEqual((code, output.read_text()), (0, "draft=true\n"))
 
     def handoff_steps(self):
         """The draft job's steps in order: (name, its lines without comments)."""
