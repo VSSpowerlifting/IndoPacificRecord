@@ -25,7 +25,8 @@ if str(REPO_ROOT) not in sys.path:
 
 from core.collection import status as st
 from core.collection.contract import CandidateReference, CollectionWindow
-from core.shadow_schedule import SOURCE_EXPLICIT, SOURCE_SCHEDULE, ScheduleError, resolve_target_date
+from core.shadow_schedule import (SOURCE_EXPLICIT, SOURCE_MANUAL, SOURCE_SCHEDULE, ScheduleError,
+                                  resolve_target_date)
 from scraper.sources.ph_nsc import PHNscAdapter, USER_AGENT
 
 MANIFEST = REPO_ROOT / "shadow" / "ph_nsc" / "manifest.json"
@@ -162,13 +163,15 @@ def _collect(adapter, ref, conn, state_dir, run_id, entry):
     return capture
 
 
-def _collect_older(adapter, conn, state_dir, run_id, window_start):
+def _collect_older(adapter, conn, state_dir, run_id, window_start, target):
     """Read listed statements that custody lacks. Never changes the run result."""
     note = {"unheld": 0, "read": 0, "failed": 0}
     try:
         oldest = adapter.listed[-1].published_date
+        # An undated manual run reads no older items, and a later date says nothing about now.
         healthy = [e["target_date"] for e in (json.loads(p.read_text(encoding="utf-8"))
-                   for p in (state_dir / "ledger").glob("*.json")) if e.get("health") == "ok"]
+                   for p in (state_dir / "ledger").glob("*.json")) if e.get("health") == "ok"
+                   and e.get("target_date_source") != SOURCE_MANUAL and e["target_date"] <= target]
         if healthy and oldest > max(healthy):
             note["earlier_days_may_have_left_after"] = max(healthy)
             print("warning: the listing now starts at %s; statements after %s may have left it"
@@ -262,7 +265,8 @@ def run(state_dir: Path, target: date, lookback: int, cap: int,
         failed = (entry["access_failures"] or entry["fetch_failures"]
                   or entry["extraction_failures"])
         older = (not failed and target_source in (SOURCE_EXPLICIT, SOURCE_SCHEDULE)
-                 and _collect_older(adapter, conn, state_dir, run_id, entry["window_start"]))
+                 and _collect_older(adapter, conn, state_dir, run_id,
+                                    entry["window_start"], entry["target_date"]))
         if older:
             entry["older_items"] = older
         entry["stored_total"] = conn.execute("SELECT COUNT(*) FROM shadow_records").fetchone()[0]

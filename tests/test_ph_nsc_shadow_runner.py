@@ -12,12 +12,14 @@ import tempfile
 import textwrap
 import unittest
 from contextlib import redirect_stdout, redirect_stderr
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
 from core.collection import status as st
 from core import ph_nsc_official_link_admission as admission
+from scraper.sources import ph_nsc
 from scripts import shadow_collect_ph_nsc as runner
 from tests.test_ph_nsc_adapter import (
     ARTICLE_URL, ARTICLE_BIN, CHALLENGE, LISTING_URL, ROBOTS_URL, FakeResponse, Rig,
@@ -424,24 +426,83 @@ class TestOlderItems(RunnerCase):
         self.read(old + [NEW], run_id="r2", target_source="schedule-slot")
         self.assertEqual(self.asked(), [NEW[2], old[0][2]])
 
-    def test_a_listing_that_moved_past_the_last_healthy_run_is_said_once(self):
+    def moved_on(self, run_id, **kw):
+        """The older listing page is gone: the listing now starts at 2026-11-30."""
+        self.rig = site([post(50, "2026-11-30"), NEW])
+        with redirect_stderr(io.StringIO()) as self.err:
+            return runner.run(self.state, kw.pop("target", NOW), 6, 40, run_id, "sha",
+                              adapter=self.rig.adapter, **kw)
+
+    def healthy_then_refused(self):
         seen = post(40, "2026-10-20")
         self.read([seen], run_id="r0", target=date(2026, 10, 21))
         self.read([seen], {ROBOTS_URL: FakeResponse(status=403)}, run_id="r1")
 
-        def moved_on(run_id):
-            self.rig = site([post(50, "2026-11-30"), NEW])     # the older page is gone
-            with redirect_stderr(io.StringIO()) as self.err:
-                return runner.run(self.state, NOW, 6, 40, run_id, "sha", adapter=self.rig.adapter)
-
-        entry = moved_on("r2")
-        self.assertGreen(entry)
+    def assertWarned(self, entry):
+        self.assertEqual(entry["health"], "ok", entry)
         self.assertEqual(entry["older_items"]["earlier_days_may_have_left_after"], "2026-10-21")
         self.assertEqual(entry["older_items"]["oldest_listed"], "2026-11-30")
         self.assertEqual(self.err.getvalue().count("warning:"), 1)
-        again = moved_on("r3")
+
+    def test_a_listing_that_moved_past_the_last_healthy_run_is_said_once(self):
+        self.healthy_then_refused()
+        self.assertWarned(self.moved_on("r2"))
+        again = self.moved_on("r3")
         self.assertNotIn("older_items", again)
         self.assertEqual(self.err.getvalue(), "")
+
+    def test_an_undated_manual_run_does_not_silence_the_warning(self):
+        self.healthy_then_refused()
+        self.assertGreen(self.moved_on("manual", target_source="manual-utc-date"))
+        self.assertWarned(self.moved_on("r2", target_source="schedule-slot"))
+
+    def test_a_run_named_for_a_later_date_does_not_silence_the_warning(self):
+        self.healthy_then_refused()
+        ahead = self.read([post(40, "2026-10-20")], run_id="ahead", target=date(2027, 6, 1))
+        self.assertEqual(ahead["health"], "ok", ahead)
+        self.assertWarned(self.moved_on("r2"))
+
+    def test_a_listing_starting_on_the_last_healthy_date_is_not_warned(self):
+        self.read([post(40, "2026-10-20")], run_id="r0", target=date(2026, 11, 30))
+        entry = self.moved_on("r1")
+        self.assertGreen(entry)
+        self.assertNotIn("earlier_days_may_have_left_after", entry.get("older_items", {}))
+        self.assertEqual(self.err.getvalue(), "")
+
+    def test_a_failure_on_the_first_older_item_keeps_the_ordinary_insert(self):
+        old = older_posts(1)
+        real = runner._collect
+
+        def break_older(adapter, ref, conn, *rest):
+            capture = real(adapter, ref, conn, *rest)
+            if ref.url == old[0][2]:
+                raise ValueError("invented storage fault after the insert")
+            return capture
+
+        with mock.patch.object(runner, "_collect", side_effect=break_older):
+            entry = self.read(old + [NEW])
+        self.assertGreen(entry)
+        self.assertEqual((entry["inserted"], entry["stored_total"]), (1, 1))
+        self.assertEqual(self.counts(entry), (1, 0, 1))
+        self.assertEqual(self.held(), [NEW[2]])
+
+    def test_an_older_page_that_disagrees_with_its_listed_date_is_not_stored(self):
+        # The address check catches this first today, so the parser is replaced
+        # to prove that the listed date still reaches the adapter.
+        old = older_posts(1)
+        real = ph_nsc.parse_article
+
+        def redated(text, url):
+            art = real(text, url)
+            if url != old[0][2]:
+                return art
+            return replace(art, published=("2026-12-09",) + art.published[1:])
+
+        with mock.patch.object(ph_nsc, "parse_article", side_effect=redated):
+            entry = self.read(old + [NEW])
+        self.assertGreen(entry)
+        self.assertEqual(self.counts(entry), (1, 0, 1))
+        self.assertEqual(self.held(), [NEW[2]])
 
 
 class TestSchedule(RunnerCase):
