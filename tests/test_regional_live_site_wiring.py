@@ -5,6 +5,7 @@ No production DB, shadow checkout, website or live publisher is read or written.
 from __future__ import annotations
 
 import hashlib
+import re
 import sqlite3
 import sys
 import tempfile
@@ -151,6 +152,32 @@ class RegionalLiveSiteWiring(unittest.TestCase):
         self.assertEqual(self._digest(), before)
         self.assertFalse(Path(str(self.db) + "-wal").exists())
         self.assertFalse(Path(str(self.db) + "-shm").exists())
+
+    def test_each_record_said_to_show_original_text_is_linked(self):
+        def record(number, original):
+            return {"source_identity": "afp:%d" % number, "source_label": "AFP",
+                    "source_family": "ph_afp_articles", "publisher": "Fictional",
+                    "record_path": "record/source-%d.html" % number,
+                    "published_date": "2026-10-%02d" % number, "url": "#",
+                    "summary": "Fictional.", "categories": [], "model_flagged": False,
+                    "original_title": None, "original_text": original}
+
+        def not_covered(records):
+            page = html_for("philippines", [], daily_machine_records=records)
+            cell = re.search(r"<dt><strong>Not covered</strong></dt>\s*<dd>(.*?)</dd>",
+                             page, re.S).group(1)
+            return cell, re.findall(r'<a href="([^"]+)">([^<]+)</a>', cell)
+
+        cell, links = not_covered([record(1, None)])
+        self.assertIn("No Record shows an original title or text yet.", cell)
+        self.assertEqual(links, [])
+        cell, links = not_covered([record(2, None), record(1, "Text.")])
+        self.assertIn("1 AFP Record shows", cell)
+        self.assertEqual(links, [("record/source-1.html", "AFP Record of 2026-10-01")])
+        cell, links = not_covered([record(3, "Text."), record(2, None), record(1, "Text.")])
+        self.assertIn("2 AFP Records show", cell)
+        self.assertEqual(links, [("record/source-3.html", "AFP Record of 2026-10-03"),
+                                 ("record/source-1.html", "AFP Record of 2026-10-01")])
 
     def test_only_correct_desk_can_render_admitted_link(self):
         conn = self.migrate()

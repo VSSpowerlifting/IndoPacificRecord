@@ -462,6 +462,33 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
                 self.assertEqual(page.evaluate('getSelection().toString()'),row.locator('.archive-citation').inner_text())
                 self.assertLessEqual(page.evaluate('document.documentElement.scrollWidth'),width)
 
+    def test_finder_controls_show_their_whole_text(self):
+        # A select is as wide as it needs to be when it holds only its longest
+        # option and may size itself; an input when its placeholder fits.
+        cut_off = '''() => ['f-q', 'f-scope', 'f-desk', 'f-sort'].filter(id => {
+            const e = document.getElementById(id), s = getComputedStyle(e);
+            const ink = document.createElement('canvas').getContext('2d');
+            ink.font = s.fontWeight + ' ' + s.fontSize + ' ' + s.fontFamily;
+            if (!e.options) return ink.measureText(e.placeholder).width >
+                e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+            return [...e.options].some(option => {
+                const probe = e.cloneNode(false);
+                probe.removeAttribute('id');
+                probe.style.cssText = 'position:absolute;width:auto;max-width:none;font:'
+                    + ink.font + ';padding:' + s.padding;
+                probe.add(new Option(option.text));
+                e.parentNode.append(probe);
+                const need = probe.offsetWidth;
+                probe.remove();
+                return need > e.offsetWidth;
+            });
+        })'''
+        for width in (360, 375, 600, 768, 1280):
+            with self.subTest(width=width):
+                page = self.context(viewport={'width': width, 'height': 900}).new_page()
+                self.open(page, {})
+                self.assertEqual(page.evaluate(cut_off), [])
+
     def test_stale_research_index_fails_closed_without_erasing_server_content(self):
         page=self.context().new_page()
         stale=dict(self.index); stale['records']=[]

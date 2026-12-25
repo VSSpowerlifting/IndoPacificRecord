@@ -55,7 +55,8 @@
 {% set ph_afp = ph_links | selectattr('publisher_label', 'equalto', 'Armed Forces of the Philippines') | list %}
 {% set ph_nsc = ph_links | selectattr('publisher_label', 'equalto', 'National Security Council') | list %}
 {% set ph_machine = daily_machine_records | default([]) %}
-{% set ph_original_count = ph_machine | selectattr('original_text') | list | length %}
+{% set ph_originals = ph_machine | selectattr('original_text') | list %}
+{% set ph_original_count = ph_originals | length %}
 {% set ph_explained = ph_machine | map(attribute='source_identity') | list %}
 {# Only the newest five explanations are listed (each costs about 900 bytes
    of the 120,000-byte budget); counts stay totals and the published archive
@@ -317,7 +318,7 @@
     <dt><strong>Briefs from this desk</strong></dt>
       <dd>{% if published_research | default([]) %}{{ published_research | length }} published — listed under research from this desk.{% else %}None published yet. An AFP-sourced dossier separating the Pagsasanay Sanlakas inter-agency exercise from the September 29 JPSCC coordination meeting awaits independent human review; its venue and name-spelling questions remain open.{% endif %}</dd>
     <dt><strong>Not covered</strong></dt>
-      <dd>The Department of National Defense, the Philippine Navy, Army, Air Force and Coast Guard as publishers, and all other institutions. Photographs and translations are not republished. {% if ph_original_count %}{{ ph_original_count }} AFP {{ 'Record shows' if ph_original_count == 1 else 'Records show' }} the original title and text under AFP's terms. The other Records do not.{% else %}No Record shows an original title or text yet.{% endif %}</dd>
+      <dd>The Department of National Defense, the Philippine Navy, Army, Air Force and Coast Guard as publishers, and all other institutions. Photographs and translations are not republished. {% if ph_original_count %}{{ ph_original_count }} AFP {{ 'Record shows' if ph_original_count == 1 else 'Records show' }} the original title and text under AFP's terms: {% for rec in ph_originals %}{% if not loop.first %}, {% endif %}<a href="{{ rec.record_path }}">{{ rec.source_label }} Record of {{ rec.published_date }}</a>{% endfor %}. The other Records do not.{% else %}No Record shows an original title or text yet.{% endif %}</dd>
   </dl>
 </section>
 {% endif %}

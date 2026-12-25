@@ -23,7 +23,6 @@
 .finder-quick .finder-field{display:flex;align-items:center;gap:.55rem}
 .finder-quick label{margin:0;white-space:nowrap}
 .finder-quick select{width:auto;max-width:100%;min-height:40px;padding-block:.35rem;font-size:.875rem}
-.finder-quick #f-scope{max-width:19rem}.finder-quick #f-desk{max-width:14rem}.finder-quick #f-sort{max-width:13rem}
 .archive-page :is(.finder-more,.archive-actions details,.archive-research-list,.archive-more)>summary{list-style:none;cursor:pointer}
 .archive-page :is(.finder-more,.archive-actions details,.archive-research-list,.archive-more)>summary::-webkit-details-marker{display:none}
 .archive-page :is(.finder-more,.archive-actions details,.archive-research-list,.archive-more)>summary::before{content:"+";flex:none;width:1ch;text-align:center;font-weight:400}
@@ -161,11 +160,12 @@ body:has(#f-scope option[value="focus"]:not(:checked)) .focus-note{display:none}
 }
 @media(max-width:600px){
 .finder-row>.btn{min-width:0;padding-inline:1.1rem}
-.finder-quick{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-.finder-quick .finder-field--scope{grid-column:1/-1}
+/* One control to a line: a half-width select cuts off its option text. */
+.finder-quick{display:grid;grid-template-columns:minmax(0,1fr)}
+.finder-quick .finder-field--scope{flex-wrap:wrap;row-gap:.35rem}
 .finder-quick .finder-field:not(.finder-field--scope){display:block}
-.finder-quick .finder-field--scope select{flex:1;overflow:hidden}
-.finder-quick select,.finder-quick #f-scope,.finder-quick #f-desk,.finder-quick #f-sort{width:100%;overflow:hidden;text-overflow:ellipsis;max-width:none;min-height:44px;font-size:1rem}
+.finder-quick .finder-field--scope select{flex:1 1 15rem;overflow:hidden}
+.finder-quick select,.finder-quick #f-scope,.finder-quick #f-desk,.finder-quick #f-sort{width:100%;overflow:hidden;text-overflow:ellipsis;max-width:none;min-height:44px;font-size:1rem;padding-left:.5rem;padding-right:1.5rem}
 .finder-more-body{grid-template-columns:minmax(0,1fr)}
 .finder-field--wide{grid-column:auto}
 .finder-more-body :is(input,select){font-size:1rem}
@@ -178,6 +178,8 @@ body:has(#f-scope option[value="focus"]:not(:checked)) .focus-note{display:none}
 .states-count{font-size:2.25rem}
 .archive-page .archive-more>:not(summary){margin-left:0}
 }
+/* Beside the button the search box is too narrow to show its placeholder. */
+@media(max-width:480px){.finder-row{grid-template-columns:minmax(0,1fr);gap:.5rem}}
 @media print{
 .archive-research-list,.keep-record,.archive-page .archive-actions button,.no-results,.focus-note{display:none!important}
 .archive-page .archive-actions details{display:block}
