@@ -271,6 +271,27 @@ class SnapshotRefreshTests(unittest.TestCase):
         self.assertNotIn('read_release_index(', source)
         self.assertNotIn('public_registry(', source)
 
+    def test_issues_without_a_publication_date_keep_their_own_week_ending_date(self):
+        with tempfile.TemporaryDirectory(prefix='ipr-archive-issue-dates-') as temp:
+            output = Path(temp) / 'site'
+            gp.build(output, gp.PUBLIC_TITLE, gp.TRACKED_DB,
+                     snapshot=gp.snapshot_from_corpus(gp.TRACKED_DB))
+            index = json.loads((output / 'archive-research-index.json').read_text())
+        issues = [r for r in index['records'] if r['source'] == 'The PLA Watch']
+        self.assertGreaterEqual(len(issues), 14)
+        for row in issues:
+            slug = row['id'].split(':', 1)[1]
+            sidecar = json.loads((ROOT / 'output/the-pla-watch/posts' / (slug + '.json'))
+                                 .read_text(encoding='utf-8'))
+            with self.subTest(issue=slug):
+                if sidecar.get('published_date'):
+                    self.assertEqual((row['date'], row['date_kind']),
+                                     (sidecar['published_date'], 'IPR publication'))
+                else:
+                    self.assertEqual((row['date'], row['date_kind']), (
+                        sidecar['week_ending'], 'Week ending date; publication date unrecorded'))
+                self.assertIn(row['date'], index['days'])
+
     def test_rendered_archive_uses_verified_brief_publication_dates(self):
         from core.brief_collection import load_publication_dates
 

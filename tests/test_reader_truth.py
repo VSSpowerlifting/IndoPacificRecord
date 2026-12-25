@@ -643,7 +643,7 @@ class RenderedTruth(DeskCase):
     def in_view(self, href):
         """How many items the Archive lists for an address, as browse.js decides."""
         q = {k: v[0] for k, v in parse_qs(urlsplit(html_lib.unescape(href)).query).items()}
-        scope = q.pop("scope", "focus")
+        scope = q.pop("scope", "published" if q else "focus")
         focus = set(self.index["focus_ids"])
         corpus = {r["id"]: r for r in self.data["corpus"]}
         total = 0
@@ -750,7 +750,7 @@ class RenderedTruth(DeskCase):
         note = re.search(r'<p class="focus-note">(.*?)</p>', self.page("archive.html"), re.S).group(1)
         self.assertIn("links to official pages", text_of(note).lower())
         self.assertIn("not in this list", text_of(note))
-        total = int(re.search(r'href="archive\.html\?scope=published">\D*([\d,]+)', note)
+        total = int(re.search(r'href="archive\.html\?scope=published" data-scope="published">\D*([\d,]+)', note)
                     .group(1).replace(",", ""))
         self.assertEqual(total, self.in_view("archive.html?scope=published"))
         self.assertEqual(total, len(self.records))
@@ -1312,7 +1312,8 @@ class RenderedTruth(DeskCase):
 
     def test_the_archive_help_matches_what_the_search_reads(self):
         words = text_of(self.page("archive.html"))
-        self.assertIn("Title or web address", words)
+        self.assertIn("Title, source or summary", words)
+        self.assertIn("It does not match a desk's name", words)
         self.assertNotIn("cannot be found by address", words)
         self.assertIn("No records match. Include a dot or a slash to search by web address. "
                       "An item another outlet also carried may be held under that outlet's "

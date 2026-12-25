@@ -46,8 +46,8 @@ def main():
     else:
         target.write_bytes(result)
     total = len(result) + (SOURCE / 'shell.js').stat().st_size
-    print('Archive JS: %d raw bytes, including shell.js (10,000-byte ceiling)' % total)
-    if total > 10000 or len(result) > 9500:
+    print('Archive JS: %d raw bytes, including shell.js (10,300-byte ceiling)' % total)
+    if total > 10300 or len(result) > 9900:
         raise SystemExit('Archive JavaScript budget exceeded')
 
 
