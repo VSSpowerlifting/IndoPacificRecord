@@ -27,6 +27,7 @@ from typing import Optional
 
 import anthropic
 
+from analysis.attribution import unattributed_sentences
 from analysis.prompts import (
     PROMPT_VERSION,
     RELEVANCE_SCHEMA,
@@ -34,6 +35,7 @@ from analysis.prompts import (
     VALID_CATEGORIES,
     build_category_messages,
     build_relevance_messages,
+    build_summary_attribution_retry_messages,
     build_summary_messages,
     build_translation_messages,
 )
@@ -97,6 +99,13 @@ class InvalidModelResponse(AnalysisError):
     article-level bad response as a billing/API outage (run 43103361840,
     2026-11-11: one HTTP 200 with malformed relevance JSON wrote the billing
     marker and stopped render and deploy).
+    """
+
+
+class AttributionHold(InvalidModelResponse):
+    """A summary still states a territorial claim as fact after its one retry.
+
+    Not sent to the fallback model: that would pay for two more summaries.
     """
 
 
@@ -223,7 +232,7 @@ def task_route(task):
                 token = _ACTIVE_TASK_MODEL.set((task, model))
                 try:
                     return operation(self, *args, **kwargs)
-                except FatalAPIError:
+                except (FatalAPIError, AttributionHold):
                     raise
                 except AnalysisError:
                     if index == len(models) - 1:
@@ -791,6 +800,33 @@ class Analyzer:
         if MODEL_FIDELITY_CANDIDATE_ENABLED:
             from analysis.fidelity import build_summary_messages as builder
         messages = builder(title_en, body_en)
+        source = title_en + "\n" + body_en
+        summary = self._summary_once(messages, source)
+        failed = unattributed_sentences(summary)
+        if failed:
+            # One more summary request before holding: a hold discards the
+            # paid translation and the article is analyzed again from the start.
+            self.usage.mark_failed(TASK_SUMMARY, self.task_model(TASK_SUMMARY))
+            logger.warning("Summary states a territorial claim without attribution "
+                           "(%d sentence(s)); asking once more", len(failed))
+            try:
+                summary = self._summary_once(build_summary_attribution_retry_messages(
+                    messages, summary, failed), source, retry=True)
+            except InvalidModelResponse as exc:
+                # An outage is not a verdict and keeps its ordinary route.
+                raise AttributionHold("Summary states a territorial claim without "
+                                      "attribution, and the retry was unusable") from exc
+            if unattributed_sentences(summary):
+                self.usage.mark_failed(TASK_SUMMARY, self.task_model(TASK_SUMMARY))
+                raise AttributionHold(
+                    "Summary states a territorial claim without attribution")
+        return summary
+
+    def _summary_once(self, messages: list[dict], source: str, retry: bool = False) -> str:
+        """One summary request, with its JSON repair and source checks.
+
+        On the attribution retry a reply that is not an object is unusable text.
+        """
         raw = self._call(messages, max_tokens=1000, temperature=0.3,
                          task=TASK_SUMMARY, model=self.task_model(TASK_SUMMARY))
         try:
@@ -808,12 +844,13 @@ class Analyzer:
             data = self._call_tool(
                 messages, self._SUMMARY_TOOL, max_tokens=1000,
                 temperature=0.0, task=TASK_SUMMARY, model=self.task_model(TASK_SUMMARY))
-        summary = (None if MODEL_FIDELITY_CANDIDATE_ENABLED and not isinstance(data, dict)
+        strict = retry or MODEL_FIDELITY_CANDIDATE_ENABLED
+        summary = (None if strict and not isinstance(data, dict)
                    else data.get("summary"))
         if not isinstance(summary, str) or not summary.strip():
             self.usage.mark_failed(TASK_SUMMARY, self.task_model(TASK_SUMMARY))
-            raise AnalysisError("Summary response contains no usable text")
-        self._check_fidelity(TASK_SUMMARY, title_en + "\n" + body_en, summary)
+            raise InvalidModelResponse("Summary response contains no usable text")
+        self._check_fidelity(TASK_SUMMARY, source, summary)
         return summary
 
     @task_route(TASK_CATEGORIZATION)
@@ -917,6 +954,7 @@ class Analyzer:
 
         # ── Steps 3 + 4: Summary and categories (parallel) ───────────────────
         summary             = ""
+        attribution_held    = False
         categories: list[str]   = []
         is_significant          = False
         significance_reason: Optional[str] = None
@@ -931,6 +969,9 @@ class Analyzer:
                 summary = f_summary.result()
             except FatalAPIError as exc:
                 fatal = exc
+            except AttributionHold as exc:
+                attribution_held = True
+                logger.error("Summary held: %s", exc)
             except AnalysisError as exc:
                 logger.error("Summary generation failed: %s", exc)
 
@@ -964,6 +1005,7 @@ class Analyzer:
             "categories":             categories,
             "is_significant":         is_significant,
             "significance_reasoning": significance_reason,
+            "attribution_held":       attribution_held,
             "model_id":               ANALYSIS_MODEL,
             "prompt_version":         self._china_prompt_version,
         }
