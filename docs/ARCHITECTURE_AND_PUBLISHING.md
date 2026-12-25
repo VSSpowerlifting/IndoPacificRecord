@@ -336,8 +336,9 @@ It does not amend canonical manuscript approvals or the native Sunday anatomy.
    approval details, and the cover record that the editorial manifest holds for
    the Brief. That record covers the words, licence, creator, and source shown,
    the retained source file of the cover, and the three resized images made for
-   the opened Brief. A source photograph under `briefs/media` and the catalogue
-   card image are not tied to the approval. So attach the cover before you run `approve`. Scaffold
+   the opened Brief. A source photograph under `briefs/media`, the catalogue
+   card image, and the crop position of the cover (`focal`) are not tied to the
+   approval. So attach the cover before you run `approve`. Scaffold
    refuses an existing destination. The command records authorization supplied
    by its caller; it cannot independently establish that a human gave it.
    Approval freezes the reviewed evidence snapshot. Later pipeline screening
@@ -352,6 +353,10 @@ It does not amend canonical manuscript approvals or the native Sunday anatomy.
    Work on a branch for a pull request. The number stays, and the earlier
    approval is kept under `replaces`. The pull-request checks fail until the new
    approval is recorded.
+
+   Correct one approved Brief at a time. While a second approved Brief differs
+   from its approval, `check` and `approve` refuse both. Restore the second from
+   Git, finish the first, and then make the second change again.
 
    1. Change the text in `briefs/<slug>.json`. Leave the approval as it is.
    2. For a source-linked Brief, move its presentation to the new text:
@@ -399,7 +404,8 @@ It does not amend canonical manuscript approvals or the native Sunday anatomy.
       reference and a date no earlier than the recorded one.
 
    The same `check` and `approve` steps apply when the cover changes, or when a
-   cover is attached after approval. The build refuses a changed text. It refuses
+   cover is attached after approval. The build does not refuse a changed cover:
+   only the pull-request check does. The build refuses a changed text. It refuses
    a changed number or approval detail too, except for a source-linked Brief
    approved before approvals stored a fingerprint, where only the pull-request
    check does.

@@ -379,6 +379,31 @@ class PublicationChecks(unittest.TestCase):
         self.assertEqual(self.approve(second, reference='correction reply (simulated test)'), 1)
         self.assertEqual(second.read_bytes(), before)
 
+    def test_two_changed_briefs_are_corrected_one_at_a_time(self):
+        self.assertEqual(self.approve(), 0)
+        second = self.briefs / 'second-fixture.json'
+        self.write(second, dict(self.pending, title='A second work; never published',
+                                opening_note=self.pending['opening_note'] + ' A second work.'))
+        self.assertEqual(self.approve(second), 0)
+        approved = second.read_bytes()
+        for path in (self.path, second):
+            changed = json.loads(path.read_text())
+            self.write(path, dict(changed, opening_note=changed['opening_note'] + ' Corrected.'))
+        for path, other in ((self.path, second), (second, self.path)):
+            for command in (('check',), ('approve', '--approved-by', 'Fixture owner', '--approved-on',
+                                         '2026-10-05', '--approval-reference', 'reply (simulated test)')):
+                with self.subTest(path=path.name, command=command[0]):
+                    before = path.read_bytes()
+                    code, said = self.said(command[0], str(path), *command[1:])
+                    self.assertEqual(code, 2, said)
+                    self.assertIn(other.name, said)
+                    self.assertIn('correct one approved Brief at a time', said)
+                    self.assertEqual(path.read_bytes(), before)
+        # The way out that the message gives.
+        second.write_bytes(approved)
+        self.assertEqual(self.said('check', str(self.path))[0], 0)
+        self.assertEqual(self.approve(reference='first correction (simulated test)'), 0)
+
     def test_no_work_is_approved_twice_in_this_repository(self):
         real = {p.stem: json.loads(p.read_text(encoding='utf-8'))
                 for p in (ROOT / 'briefs').glob('*.json')}

@@ -48,7 +48,7 @@ from core.brief_contract import (                              # noqa: E402
     BriefContractError)
 from core import brief_cover
 from core.article_media import cover_view
-from core.brief_collection import load_briefs, SLUG_RE, RESERVED_SLUGS
+from core.brief_collection import CollectionError, load_briefs, SLUG_RE, RESERVED_SLUGS
 from core.brief_source_linked import (                     # noqa: E402
     CHECKS, PREDATES, fingerprint, is_source_linked)
 from core.desk_registry import load_registry                   # noqa: E402
@@ -60,6 +60,9 @@ from storage.db import get_articles_for_desks                  # noqa: E402
 OUTPUT_DIR = REPO_ROOT / "output"
 POSTS_DIR = OUTPUT_DIR / "the-pla-watch" / "posts"
 BRIEFS_DIR = REPO_ROOT / "briefs"
+ONE_CORRECTION_AT_A_TIME = (
+    "correct one approved Brief at a time: restore the other one from Git, finish this one, "
+    "then make the other change again")
 
 
 def existing_issues(exclude=None, *, unread=False) -> list:
@@ -77,8 +80,14 @@ def existing_issues(exclude=None, *, unread=False) -> list:
             for path in BRIEFS_DIR.glob("*.json"):
                 if path.resolve() != exclude:
                     (directory / path.name).write_bytes(path.read_bytes())
-        published, _ = load_briefs(directory, load_registry(), historical_numbers=[
-            s["issue_number"] for s in historical])
+        try:
+            published, _ = load_briefs(directory, load_registry(), historical_numbers=[
+                s["issue_number"] for s in historical])
+        except CollectionError as exc:
+            if not unread:
+                raise
+            raise CollectionError(["another Brief stops this one: %s" % exc,
+                                   ONE_CORRECTION_AT_A_TIME]) from exc
     return historical + [s for slug, s in published
                          if exclude is None or (BRIEFS_DIR / (slug + ".json")).resolve() != exclude]
 
