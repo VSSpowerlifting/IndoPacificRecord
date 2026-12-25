@@ -219,7 +219,9 @@ class Configuration(unittest.TestCase):
         with _read_only(str(TRACKED_DB)) as con:
             cited_url = con.execute("SELECT url FROM articles WHERE id=?",
                                     (cited_id,)).fetchone()[0]
-        with configured([entry("https://example.gov/no-such-page"), entry(cited_url)]):
+        unrecorded = "DECISION_LOG.md: 2099-01-01 — No such heading"
+        with configured([entry("https://example.gov/no-such-page", decision=unrecorded),
+                         entry(cited_url)]):
             text = " ".join(withdrawal_problems(rc.load_withdrawals()))
         self.assertIn("matches no record", text)
         self.assertIn("The editor must revise it first", text)

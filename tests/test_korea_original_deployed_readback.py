@@ -6,7 +6,9 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from scripts import verify_korea_original_deployed_readback as readback
 from scripts.verify_korea_original_deployed_readback import (
     ReadbackHold, main, validate_branch_parity, verify_readback,
 )
@@ -14,6 +16,13 @@ from core.korea_published_originals import read_release_index, render_original_p
 
 ID = "156784297"
 RAW = ("국방부의 가상 시험 공표 문장입니다. " * 16).encode("utf-8")
+
+
+def setUpModule():
+    # These prove branch parity on fictional pages, so no configured withdrawal
+    # applies. tests/test_record_withdrawals.py covers the readback with one.
+    unittest.enterModuleContext(
+        mock.patch.object(readback, "load_withdrawals", return_value={}))
 
 
 class Response:
