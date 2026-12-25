@@ -111,7 +111,7 @@ class JapanOfficialReferenceReleaseTests(unittest.TestCase):
             self.assertEqual(template.count('href="' + url + '"'), 1)
         self.assertNotIn('href="https://www.mod.go.jp/j/press/news/2026/10/02b.pdf"', template)
         self.assertIn("Seven independently inspected original Ministry PDFs", template)
-        self.assertIn("Five are text-bearing shadow source originals", template)
+        self.assertIn("Five are source originals with text, not published on this site", template)
         self.assertIn("visual original review only", template.lower())
         self.assertIn("not machine-extracted records", template.lower())
         self.assertIn("seven reviewed Japanese PDFs", template)

@@ -2930,7 +2930,7 @@ DICTIONARY_FIELDS = [
         "meaning": "The pipeline run that stored the record, for records "
                    "the daily pipeline collected.",
         "absent": "Absent for {without_run} records: {promoted_without_run} "
-                  "Singapore records arrived through a governed shadow promotion; "
+                  "Singapore records arrived through a governed promotion from trial collection; "
                   "{private_handoff_without_run} Vietnam records arrived through "
                   "an authenticated private handoff; {other_without_run} other "
                   "records have no run association.",

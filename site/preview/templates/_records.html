@@ -159,10 +159,10 @@
     <h3{{ title_attrs(r) }}><a href="{{ root }}record/{{ r.id }}.html">{{ r.title_english or r.title_original }}</a></h3>
     {{- original_line(r) }}
     {%- if lead and r.summary_lead %}
-    <p class="row-summary">{% if r.correction is defined and r.correction %}<span class="evidence evidence--analysis">Corrected summary, first sentence</span>{% else %}<span class="evidence evidence--model">Machine summary, first sentence</span>{% endif %} {{ r.summary_lead }}</p>
+    <p class="row-summary">{% if r.correction is defined and r.correction %}<span class="evidence evidence--analysis">Corrected summary of what {{ r.source_name }} says, first sentence</span>{% else %}<span class="evidence evidence--model">Machine summary of what {{ r.source_name }} says, first sentence</span>{% endif %} {{ r.summary_lead }}</p>
     {%- endif %}
     {% if r.state == 'analyzed' or r.in_trails %}
-    <p class="row-tags">{% if r.state == 'analyzed' %}<span class="state state--analyzed">{{ r.state_label }}</span>{% endif %}{{ trail_tag(r) }}</p>
+    <p class="row-tags">{% if r.state == 'analyzed' %}<span class="state state--analyzed">{{ r.state_label }}{% if r.source_slug is defined and r.source_slug == 'sg_mindef_releases' %}, analysis not published{% endif %}</span>{% endif %}{{ trail_tag(r) }}</p>
     {% endif %}
   </div>
   <p class="row-side">{% if dated and r.published_date %}<time datetime="{{ r.published_date }}">{{ r.published_date[8:10] | int }} {{ months[(r.published_date[5:7] | int) - 1] }} {{ r.published_date[:4] }}</time>

@@ -62,7 +62,7 @@
       "route": "singapore.html",
       "scope": "One publication family: official releases from the Singapore Ministry of Defence, which publishes for itself and for the Singapore Armed Forces.",
       "status": "live",
-      "status_explanation": "Promoted 2026-09-21, after 33 elapsed shadow-collection days, completed Day 7 and Day 14 human checkpoint reviews, and owner sign-off. The corpus began as a one-time governed promotion of 57 corrected shadow records; the same adapter had previously operated in scheduled collection. Since 22 November new releases are collected privately each day; a new release is published as its official link and, only when every factual check passes, an independently written MINDEF-attributed machine explanation, never the original text or media. Historical public identities and provenance remain. Two releases stay out because the Chinese characters in IPR's saved copies were damaged.",
+      "status_explanation": "Promoted 2026-09-21, after 33 elapsed days of trial collection, completed Day 7 and Day 14 human checkpoint reviews, and the owner's approval. The corpus began as a one-time governed promotion of 57 corrected trial records; the same adapter had previously operated in scheduled collection. Since 22 November new releases are collected each day; a new release is published as its official link and, only when every factual check passes, an independently written MINDEF-attributed machine explanation, never the original text or media. Historical public identities and provenance remain. Two releases stay out because the Chinese characters in IPR's saved copies were damaged.",
       "public": true,
       "manifest": "desks/singapore/manifest.json",
       "new_items_become_records": false,
@@ -70,13 +70,13 @@
       "limits": [
         "This is not whole-of-government coverage, not armed-forces-wide, and not comprehensive Singapore defense coverage.",
         "Other ministries, the parliamentary Hansard record, unit and recruitment pages, magazine features, social media, and procurement notices are all outside the declared scope.",
-        "The corpus began as a one-time governed promotion. Since 22 November new releases are collected privately each day. A public page carries the official link and, only when every factual check passes, an independently written MINDEF-attributed machine explanation within fixed ceilings (one release and USD 0.35 per run, 90 words); original text and media are never republished.",
+        "The corpus began as a one-time governed promotion. Since 22 November new releases are collected each day. A public page carries the official link and, only when every factual check passes, an independently written MINDEF-attributed machine explanation within fixed ceilings (one release and USD 0.35 per run, 90 words); original text and media are never republished.",
         "Two releases are left out. An early fault in IPR's software damaged the Chinese characters in its saved copies, and the damage could not be safely repaired. They stay out until IPR has checked a clean copy and decided to publish them."
       ],
       "qualification": {
         "required_consecutive_days": 30,
         "checkpoints": 3,
-        "explanation": "Historical qualification record, retained after promotion rather than deleted: this is evidence for how the desk reached live status, not a current gate. Day zero was 2026-08-19T23:03:09Z. Day 7 and Day 14 human checkpoint reviews are complete, both pass_with_findings, published to review/singapore-mindef. No separate Day 30 human checkpoint review is on record; the review kit's computed Day-30 packet reproduces byte-for-byte and reports publishable: yes. Owner sign-off promoting the desk to live is dated 2026-09-21."
+        "explanation": "Historical qualification record, retained after promotion rather than deleted: this is evidence for how the desk reached live status, not a current gate. Day zero was 2026-08-19T23:03:09Z. Day 7 and Day 14 human checkpoint reviews are complete, both passed with findings, published to review/singapore-mindef. No separate Day 30 human checkpoint review is on record; the review kit's computed Day-30 packet reproduces byte-for-byte and reports publishable: yes. The owner's approval promoting the desk to live is dated 2026-09-21."
       }
     },
     {
@@ -85,7 +85,7 @@
       "route": "japan.html",
       "scope": "Official Japanese-language Ministry of Defense RSS discovery from its news and site-update streams, plus Japan Coast Guard English press releases, collected separately. Neither covers all Japanese defense or maritime-security publications, and neither MOD feed represents Joint Staff or English MOD releases.",
       "status": "shadow",
-      "status_explanation": "Two official source families publish here through the shared Daily system, as official links and machine explanations. No Japanese source text enters the archive as a record, and public Daily itself fetches no Japanese site. Japan Coast Guard English press releases are collected by a separate private collector; only signed official links and independently written, JCG-attributed machine explanations made from the published HTML text are admitted, and Japan Coast Guard titles, article text, linked documents and media are not republished. The Ministry of Defense Japanese-language news feed supplies official PDF link metadata only: body retrieval is partial, some PDF-published originals yield extractable text while most HTML articles are access-challenged, and the Ministry of Defense original-text corpus remains in shadow. Neither family proves complete Japanese defense or maritime-security coverage.",
+      "status_explanation": "Two official source families publish here through the shared Daily system, as official links and machine explanations. No Japanese source text enters the archive as a record, and public Daily itself fetches no Japanese site. Japan Coast Guard English press releases are collected by a separate collector; only signed official links and independently written, JCG-attributed machine explanations made from the published HTML text are admitted, and Japan Coast Guard titles, article text, linked documents and media are not republished. The Ministry of Defense Japanese-language news feed supplies official PDF link metadata only: body retrieval is partial, some PDF-published originals yield extractable text while most HTML articles are access-challenged, and the Ministry of Defense original texts are not published on this site. Neither family proves complete Japanese defense or maritime-security coverage.",
       "public": true,
       "manifest": "desks/japan/manifest.json",
       "has_production_records": false,
@@ -105,8 +105,8 @@
           },
           {
             "name": "Japan Coast Guard — English press releases",
-            "format": "First-party English HTML press-release index, read by a separate private collector",
-            "note": "The publisher's official index leads to HTML originals and separately linked PDF/media. Signed official links are admitted and published here. An AI model writes a short explanation from the HTML text, and it is published only if it passes IPR's automatic checks. No human reviews it first. Titles, article text, PDFs and media are not published, and no reuse right in the media is established. Collection began as a shadow pilot with a manual October 8 Day 0; the repository gate was observed unset or unavailable on October 12, before any link was admitted. No daily qualification or human source signoff is recorded. The English copyright footer and central PDL1.0 default require per-version rights review. IPR makes it with an automatic check of each release version against the publisher's reuse terms, and holds a release that does not pass.",
+            "format": "First-party English HTML press-release index, read by a separate collector",
+            "note": "The publisher's official index leads to HTML originals and separately linked PDF/media. Signed official links are admitted and published here. An AI model writes a short explanation from the HTML text, and it is published only if it passes IPR's automatic checks. No human reviews it first. Titles, article text, PDFs and media are not published, and no reuse right in the media is established. Collection began as a trial with a manual October 8 Day 0; the repository gate was observed unset or unavailable on October 12, before any link was admitted. No daily qualification or human source signoff is recorded. The English copyright footer and central PDL1.0 default require per-version rights review. IPR makes it with an automatic check of each release version against the publisher's reuse terms, and holds a release that does not pass.",
             "publisher_url": "https://www.kaiho.mlit.go.jp/e/topics_archive/index.html"
           },
           {
@@ -135,7 +135,7 @@
             "895"
           ]
         ],
-        "volume_caveat": "These figures describe what the ministry published and what its feeds carry. They are not a record count and nothing here has been collected into the public record. Only PDF-format originals have yielded usable MOD text in the current shadow archive; on the news feed that was 8 of 142 items in the 2026-08-26 baseline. The October 11 ledger preserves just five text-bearing originals and 158 unretrieved URLs; extracted text is not certified as the complete PDF including imagery.",
+        "volume_caveat": "These figures describe what the ministry published and what its feeds carry. They are not a record count and nothing here has been collected into the public record. Only PDF-format originals have yielded usable MOD text in the current trial archive; on the news feed that was 8 of 142 items in the 2026-08-26 baseline. The October 11 ledger preserves just five text-bearing originals and 158 unretrieved URLs; extracted text is not certified as the complete PDF including imagery.",
         "blockers": [
           [
             "Documents published as HTML cannot be retrieved.",
@@ -153,7 +153,7 @@
           ],
           [
             "PDF text extraction wired to a collector — resolved 2026-08-26.",
-            "The dormant extractor is now used by the Japan shadow adapter, and by nothing on the production collection path."
+            "The dormant extractor is now used by the Japan trial adapter, and by nothing on the production collection path."
           ],
           [
             "Repeated titles — resolved 2026-08-26.",
@@ -162,10 +162,10 @@
         ]
       },
       "limits": [
-        "No source is fetched in production. Both registered sources are manual, so public Daily never fetches either publisher: the Ministry of Defense news-feed row exists so that governed official-link registration under the standing grant has a production source row, and the Japan Coast Guard row admits signed official links and machine explanations from a separate private collector. No original title, article body or document text from shadow or private custody enters the production database or the public site.",
+        "No source is fetched in production. Both registered sources are manual, so public Daily never fetches either publisher: the Ministry of Defense news-feed row exists so that governed official-link registration under the standing grant has a production source row, and the Japan Coast Guard row admits signed official links and machine explanations from a separate collector. No original title, article body or document text from trial collection enters the production database or the public site.",
         "Retrieval is partial. On 2026-08-26, 8 of 142 news-feed items (6 percent) were PDF-format candidates and 134 were HTML; the PDF count did not establish usable or complete full text, while challenged HTML bodies were recorded as unretrieved metadata. This is not complete Ministry of Defense or Joint Staff coverage.",
         "The MOD feeds are Japanese-language. The Ministry's English press releases and Joint Staff remain access-challenged and uncollected. The manual October 8, 2026 JCG Day 0 established no daily continuity. Japan Coast Guard admission is limited to signed official links and machine explanations derived from its English press-release HTML text; linked PDFs, photographs and other media are never collected, and an item carrying a rights notation, third-party prose or a privacy marker is held rather than published.",
-        "MOD RSS shadow testing began 2026-08-26, and 30 scheduled MOD collection slots from September 12 to October 11 were independently verified but all partial; named Day 7/14/30 human source reviews remain unsigned. That collection history confers no Ministry of Defense original-text publication authority."
+        "Trial collection from the MOD RSS began 2026-08-26, and 30 scheduled MOD collection slots from September 12 to October 11 were independently verified but all partial; named Day 7/14/30 human source reviews remain unsigned. That collection history confers no Ministry of Defense original-text publication authority."
       ]
     },
     {
@@ -182,14 +182,14 @@
         "source_families": [
           {
             "name": "Ministry of National Defense — Policy Briefing republications (Korean)",
-            "format": "Original Korean HWPX attached to government-portal press releases; separately preserved isolated shadow Git state",
-            "note": "Exact source family kr_policy_mnd_releases; original issuer 국방부, publisher 대한민국 정책브리핑. It is not direct MND.gov.kr or DAPA material. Private reader checks source identity and SHA; five October 11 originals separately passed real HWPX parity.",
+            "format": "Original Korean HWPX attached to government-portal press releases; collected on trial; the HWPX files are not published on this site",
+            "note": "Exact source family kr_policy_mnd_releases; original issuer 국방부, publisher 대한민국 정책브리핑. It is not direct MND.gov.kr or DAPA material. The research reader checks source identity and SHA; five October 11 originals separately passed real HWPX parity.",
             "publisher_url": "https://www.korea.kr/briefing/pressReleaseList.do?pWiseMinistry=ministryNews&repCode=A00005&repCodeType=%EC%A0%95%EB%B6%80%EB%B6%80%EC%B2%98"
           },
           {
             "name": "Defense Acquisition Program Administration (방위사업청) — Policy Briefing releases",
-            "format": "DAPA-filtered official releases and HWPX originals preserved privately; authenticated official-link metadata admitted publicly",
-            "note": "Publisher 대한민국 정책브리핑; distinct original issuer 방위사업청 (B00008), source family kr_policy_dapa_releases. The October 15 release passed signed private-to-public metadata admission. Once-daily robots-compliant private collection is owner-authorized for one UTC day and up to five articles/HWPX. Original text, HWPX/PDF, media, translation and analysis have no automatic public reuse approval. This is not direct dapa.go.kr collection.",
+            "format": "DAPA-filtered official releases and HWPX collected on trial, files not published on this site; authenticated official-link metadata admitted publicly",
+            "note": "Publisher 대한민국 정책브리핑; distinct original issuer 방위사업청 (B00008), source family kr_policy_dapa_releases. The October 15 release passed signed metadata admission. Once-daily robots-compliant trial collection is owner-authorized for one UTC day and up to five articles/HWPX. Original text, HWPX/PDF, media, translation and analysis have no automatic public reuse approval. This is not direct dapa.go.kr collection.",
             "publisher_url": "https://www.korea.kr/briefing/pressReleaseList.do?pWiseMinistry=ministryNews&repCode=B00008&repCodeType=%EC%A0%95%EB%B6%80%EB%B6%80%EC%B2%98"
           }
         ],
@@ -211,8 +211,8 @@
         ],
         "resolved": [
           [
-            "Private SHA-pinned reader and real-source verification operate.",
-            "Those October 11 private verification stages were followed by production MND metadata admission, owner-approved Korean-text publication and exact public HTTPS readback. Three original-text source identities and their three separately reviewed English/analysis pairs are in current approved release registries. Publisher evidence, rights and editorial status are source-specific."
+            "A SHA-pinned reader and real-source verification operate.",
+            "Those October 11 verification stages were followed by production MND metadata admission, owner-approved Korean-text publication and exact public HTTPS readback. Three original-text source identities and their three separately reviewed English/analysis pairs are in current approved release registries. Publisher evidence, rights and editorial status are source-specific."
           ],
           [
             "Bounded public official-link directory authorized.",
@@ -233,7 +233,7 @@
       "route": "philippines.html",
       "scope": "Bounded first-party Armed Forces of the Philippines (AFP) public-affairs publications and Philippine National Security Council (NSC) official statements. Not a comprehensive defense, military, foreign-policy or whole-of-government archive.",
       "status": "shadow",
-      "status_explanation": "AFP and NSC are collected daily into private custody. Verified neutral official links and short, attributed, machine-labeled explanations are then published automatically, with no per-record human review. Where available, AFP Records also include version-verified original titles and text. NSC originals and publisher media stay in private custody.",
+      "status_explanation": "AFP and NSC are collected daily. Verified neutral official links and short, attributed, machine-labeled explanations are then published automatically, with no per-record human review. Where available, AFP Records also include version-verified original titles and text. NSC originals and publisher media are not published on this site.",
       "public": true,
       "manifest": "desks/philippines/manifest.json",
       "has_production_records": false,
@@ -241,23 +241,23 @@
         "source_families": [
           {
             "name": "Armed Forces of the Philippines — first-party publications",
-            "format": "Official English-language news releases; private daily collection, link metadata and machine explanations published automatically",
+            "format": "Official English-language news releases; daily collection, link metadata and machine explanations published automatically",
             "publisher_url": "https://www.afp.mil.ph/",
             "note": "Verified neutral link metadata (official URL, publisher date, attributed issuer) is published automatically. Qualifying English releases also receive a short, independently worded explanation labeled as machine output and attributed to AFP. Selected AFP-owned text appears on the same Record after version and rights checks."
           },
           {
             "name": "Philippine National Security Council — official statements",
-            "format": "Official English-language statements; private daily collection, link metadata and machine explanations published automatically",
+            "format": "Official English-language statements; daily collection, link metadata and machine explanations published automatically",
             "publisher_url": "https://nsc.gov.ph/category/official-statements/",
-            "note": "Checked daily in private custody. The source posts infrequently. When its site refuses IPR's collector, this page says so and gives the date the refusals began. The same lanes apply under NSC's own checks. The NSC site hosts statements from several offices, so NSC hosting is not treated as proof of authorship: explanations are attributed to the NSC website or the issuing institution."
+            "note": "Checked daily. The source posts infrequently. When its site refuses IPR's collector, this page says so and gives the date the refusals began. The same lanes apply under NSC's own checks. The NSC site hosts statements from several offices, so NSC hosting is not treated as proof of authorship: explanations are attributed to the NSC website or the issuing institution."
           }
         ],
         "observed_volume": [],
-        "volume_caveat": "The desk counts published links, explanations and original texts. Collection into private custody is tracked separately.",
+        "volume_caveat": "The desk counts published links, explanations and original texts. Collection is tracked separately.",
         "blockers": [
           [
             "Original-text coverage is selective.",
-            "AFP titles and prose require a verified first-party source version. NSC originals and publisher media remain private."
+            "AFP titles and prose require a verified first-party source version. NSC originals and publisher media are not published on this site."
           ],
           [
             "Each record still passes its own checks.",
@@ -275,14 +275,14 @@
           ],
           [
             "Collection, processing and publication use the existing shared Daily path.",
-            "Private collectors preserve originals, the shared Daily processes eligible English records once, signed public-safe output is admitted, and the existing site build publishes it. No separate Philippines pipeline exists."
+            "Collectors preserve originals, the shared Daily processes eligible English records once, signed public-safe output is admitted, and the existing site build publishes it. No separate Philippines pipeline exists."
           ]
         ]
       },
       "limits": [
         "AFP titles and text can appear on version-verified Records. The link lists give official URLs, dates and publisher names.",
         "Machine explanations are short, independently worded model output attributed to the publisher. They are not human-reviewed IPR analysis and do not verify the institution's claims. IPR analysis appears only in Briefs an editor has approved.",
-        "NSC original titles and bodies remain in private custody. Images and translations are outside this release.",
+        "NSC original titles and bodies are not published on this site. Images and translations are outside this release.",
         "AFP and NSC are independently governed institutional sources, not comprehensive Philippine defense coverage."
       ]
     },
@@ -292,7 +292,7 @@
       "route": "vietnam.html",
       "scope": "Public Security foreign-affairs releases and eligible Government Office administrative documents use separate source-use decisions and the shared Daily. Bibliographic references remain. Other source families are restricted or inactive; coverage is selective. Government News is a tag that editors apply, not a complete defense category.",
       "status": "live",
-      "status_explanation": "Approved records enter from private custody after source, rights, factual-QA and spending gates. Public output is attributed English machine explanation; Government Office output is capped at 90 words. Originals, PDFs, full translations and images stay private. Bibliographic references remain. Counts exclude private captures; MOIT remains held.",
+      "status_explanation": "Approved records pass source, rights, factual-QA and spending gates. Public output is attributed English machine explanation; Government Office output is capped at 90 words. Originals, PDFs, full translations and images are not published on this site. Bibliographic references remain. Counts exclude unpublished captures; MOIT remains held.",
       "public": true,
       "manifest": "desks/vietnam/manifest.json",
       "has_production_records": true,
@@ -321,26 +321,26 @@
           },
           {
             "name": "Ministry of Public Security — foreign affairs (Vietnamese)",
-            "format": "Vietnamese original reports from official RSS 34; authenticated private collection and shared Daily AI processing",
-            "note": "bocongan.gov.vn, Thông tin Đối ngoại only. Publication dates are taken from visible article stamps; RSS instants are kept separately. Authenticated private originals undergo bounded source-grounded English analysis and per-record QA. The published source text, original headlines, full translations, photos and attachments remain withheld. No claim of broad police-news or defense-ministry coverage.",
+            "format": "Vietnamese original reports from official RSS 34; authenticated trial collection and shared Daily AI processing",
+            "note": "bocongan.gov.vn, Thông tin Đối ngoại only. Publication dates are taken from visible article stamps; RSS instants are kept separately. Authenticated originals undergo bounded source-grounded English analysis and per-record QA. The published source text, original headlines, full translations, photos and attachments remain withheld. No claim of broad police-news or defense-ministry coverage.",
             "publisher_url": "https://bocongan.gov.vn/chuyen-muc/thong-tin-doi-ngoai-1751367399"
           },
           {
             "name": "Ministry of Industry and Trade — energy (Vietnamese)",
-            "format": "Official Phát triển năng lượng listing and linked ministry reports; scheduled isolated shadow collection",
+            "format": "Official Phát triển năng lượng listing and linked ministry reports; scheduled trial collection",
             "note": "moit.gov.vn. Phát triển năng lượng is a separate source family and reliability clock from foundational industry. Printed publication dates govern; conflicting metadata is retained. Script-only older pagination is not requested. Reports are not legal instruments; MOIT robots-policy and publisher-rights review remain held.",
             "publisher_url": "https://moit.gov.vn/tin-tuc/phat-trien-nang-luong"
           },
           {
             "name": "Ministry of Industry and Trade — foundational industry (Vietnamese)",
-            "format": "Official Công nghiệp nền tảng listing and linked ministry reports; scheduled isolated shadow collection",
+            "format": "Official Công nghiệp nền tảng listing and linked ministry reports; scheduled trial collection",
             "note": "moit.gov.vn. Công nghiệp nền tảng has its own isolated source family and reliability clock, separate from energy despite the shared host gate. Printed publication dates govern; conflicting metadata is retained. The linked trade-remedies host disallows collection. Ministry robots-policy and publisher-rights review remain held.",
             "publisher_url": "https://moit.gov.vn/tin-tuc/phat-trien-cong-nghiep/cong-nghiep-nen-tang"
           },
           {
             "name": "National Defence Journal — English edition (military journal)",
             "format": "HTML English desktop and mobile presentations, one publication, disabled source candidate",
-            "note": "tapchiqptd.vn/en/default.html and m.tapchiqptd.vn/en. The two interfaces publish the same article IDs and are one National Defence Journal source, not two ministry feeds. Military-journal doctrine, commentary and defense scholarship are Tier B institutional media, not MOD-issued directives. Offline ID-based canonicalization is implemented; date-bounded discovery, robots permissions, extraction integrity and rights to preserve original text are not established. Footer states all rights reserved. No shadow or production collection is authorized."
+            "note": "tapchiqptd.vn/en/default.html and m.tapchiqptd.vn/en. The two interfaces publish the same article IDs and are one National Defence Journal source, not two ministry feeds. Military-journal doctrine, commentary and defense scholarship are Tier B institutional media, not MOD-issued directives. Offline ID-based canonicalization is implemented; date-bounded discovery, robots permissions, extraction integrity and rights to preserve original text are not established. Footer states all rights reserved. No trial or production collection is authorized."
           },
           {
             "name": "Ministry of Finance",
@@ -377,7 +377,7 @@
         "blockers": [
           [
             "Government News remote dispatch remains unapproved.",
-            "The Government News English defense-tag collector has no approved remote dispatch and is separate from the operating Vietnamese MPS and MOIT ministry shadow families. Its pilot does not establish production readiness."
+            "The Government News English defense-tag collector has no approved remote dispatch and is separate from the operating Vietnamese MPS and MOIT ministry trial families. Its pilot does not establish production readiness."
           ],
           [
             "A tag is not a category.",
@@ -393,15 +393,15 @@
           ],
           [
             "Collection-health thresholds remain unset.",
-            "Publication cadence and silence thresholds are calibrated only after shadow collection has run. On a tag this sparse a long quiet stretch is ordinary, so guessing now would create false alarms or hide real silence."
+            "Publication cadence and silence thresholds are calibrated only after trial collection has run. On a tag this sparse a long quiet stretch is ordinary, so guessing now would create false alarms or hide real silence."
           ]
         ]
       },
       "limits": [
-        "MPS Foreign Affairs and eligible Government Office administrative documents use private custody and the signed shared-Daily handoff under separate source-use decisions. The public corpus count reflects actual admitted articles, not private captures or links without an explanation. Both MOIT families remain separate, restricted private research sources; the National Defence Journal has no active collection or production analysis.",
+        "MPS Foreign Affairs and eligible Government Office administrative documents use the signed shared-Daily handoff under separate source-use decisions. The public corpus count reflects actual admitted articles, not unpublished captures or links without an explanation. Both MOIT families remain separate, restricted research sources; the National Defence Journal has no active collection or production analysis.",
         "Bounded newsroom and ministry publication families only. No comprehensive Vietnamese defense coverage, no complete ministry archive, no People’s Army Newspaper collection and a bounded Government Office administrative-document family; no complete formal-document archive.",
         "Government News is the Government's newsroom. Its reports are not ministry statements, and a report that names a resolution or quotes a minister remains a newsroom report about it.",
-        "Original Vietnamese text is private; qualifying public machine output consists of independent English factual headlines/explanations, explicit publisher attribution and original links, not public source text or complete translations.",
+        "Original Vietnamese text is not published on this site; qualifying public machine output consists of independent English factual headlines/explanations, explicit publisher attribution and original links, not public source text or complete translations.",
         "The owner approved the standing MPS Foreign Affairs bounded model-input and nonverbatim factual release on 2026-10-22. The separately authorized Government Office family is limited to verified Công văn and Thông báo; administrative Quyết định require individual classification. Other Vietnam families have no inherited permission. Historical 7/14/30-day checkpoints are reliability evidence, not a new launch waiting gate."
       ]
     },
@@ -411,7 +411,7 @@
    "route": "indonesia.html",
    "scope": "A bounded institutional-news research desk focused initially on Kementerian Pertahanan Republik Indonesia (Kemhan) Berita, in original Indonesian. Coverage excludes the armed forces' wider publications, ministerial decrees, and national defense-policy documents.",
    "status": "shadow",
-   "status_explanation": "Kemhan Berita is collected daily into a private evidence archive. Its original Indonesian articles are not in the public IPR corpus. Verified Berita links are admitted automatically as official link metadata, and some receive independently written machine explanations that are not human-reviewed; the original text and working translations stay private. Fifteen dated Berita links and two historical Siaran Pers press links, in fixed lists dated October 12, 2026, provide attributed outbound navigation only; neither group constitutes human-reviewed IPR citations or public archive records. Five preserved originals received preliminary review; independent Indonesian-language signoff remains outstanding.",
+   "status_explanation": "Kemhan Berita is collected daily into an evidence archive. Its original Indonesian articles are not in the public IPR corpus. Verified Berita links are admitted automatically as official link metadata, and some receive independently written machine explanations that are not human-reviewed; the original text and working translations are not published on this site. Fifteen dated Berita links and two historical Siaran Pers press links, in fixed lists dated October 12, 2026, provide attributed outbound navigation only; neither group constitutes human-reviewed IPR citations or public archive records. Five preserved originals received preliminary review; independent Indonesian-language signoff remains outstanding.",
    "public": true,
    "manifest": "desks/indonesia/manifest.json",
    "has_production_records": false,
@@ -419,8 +419,8 @@
     "source_families": [
      {
       "name": "Indonesian Ministry of Defense — Berita (Indonesian)",
-      "format": "Dated ministry news HTML; isolated shadow preservation and private research reader",
-      "note": "Institutional Berita statements on www.kemhan.go.id, not verbatim official decrees, treaties or independent verification of military capability. Original-language article text stays in shadow state. No publisher bodies, photographs or translations are displayed here."
+      "format": "Dated ministry news HTML; trial preservation and research reader",
+      "note": "Institutional Berita statements on www.kemhan.go.id, not verbatim official decrees, treaties or independent verification of military capability. Original-language article text is not published on this site. No publisher bodies, photographs or translations are displayed here."
      },
      {
       "name": "Indonesian Ministry of Defense — Siaran Pers (Indonesian)",
@@ -431,7 +431,7 @@
     "blockers": [
      [
       "Original-language editorial review",
-      "Private captured Berita originals have undergone assistant-assisted integrity and focused factual checks, not named Indonesian-language editorial certification. A publisher geographic inconsistency on one article and other factual qualifications require independent review before reviewed citations, translated analysis or corpus admission."
+      "Captured Berita originals have undergone assistant-assisted integrity and focused factual checks, not named Indonesian-language editorial certification. A publisher geographic inconsistency on one article and other factual qualifications require independent review before reviewed citations, translated analysis or corpus admission."
      ],
      [
       "Source-specific publisher rights",
@@ -448,8 +448,8 @@
     ]
    },
    "limits": [
-    "Fifteen Berita and two Siaran Pers first-party links are available for navigation in fixed lists dated October 12, 2026. The fifteen are also among the Berita links admitted since, which have their own list. No article body or independently reviewed citation is published, machine explanations are automatic output that is not human-reviewed, and Indonesia has no admitted public corpus records.",
-    "Isolated shadow collection is not production collection. A daily collection-success ledger does not establish completeness of ministry releases.",
+    "Fifteen Berita and two Siaran Pers first-party links are available for navigation in fixed lists dated October 12, 2026. The fifteen are also among the Berita links admitted since, which have their own list. No article body or independently reviewed citation is published, machine explanations are automatic output that is not human-reviewed, and Indonesia has no archive records.",
+    "Trial collection is not production collection. A daily collection-success ledger does not establish completeness of ministry releases.",
     "Original Berita reports represent the ministry's communication, not independent confirmation of outcomes, agreements, force readiness or project completion.",
     "Named Indonesian-language and content-rights decisions still govern reviewed citation releases and production admission; outbound official links are not article-republication approval."
    ]
@@ -470,7 +470,7 @@
         {
           "source": "DVIDS",
           "state": "paused",
-          "note": "Its shadow trial is off; nothing that trial collected is published."
+          "note": "Its trial is off; nothing that trial collected is published."
         }
       ],
       "public": true,

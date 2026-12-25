@@ -206,7 +206,7 @@ For a source with its own collector, the note beside its result says what that c
   <thead><tr><th scope="col">Result</th><th scope="col">Meaning</th></tr></thead>
   <tbody>
   {% for code, pair in status_prose.items() %}
-    <tr><td data-label="Result"><strong>{{ pair[0] }}</strong><br><span class="meta token">{{ code }}</span></td>
+    <tr><td data-label="Result" data-result-code="{{ code }}"><strong>{{ pair[0] }}</strong></td>
         <td data-label="Meaning">{{ pair[1] }}</td></tr>
   {% endfor %}
     <tr><td data-label="Result"><strong>{{ partly_read[0] }}</strong><br><span class="meta">sources IPR reads directly</span></td>

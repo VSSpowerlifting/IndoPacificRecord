@@ -80,7 +80,7 @@ class IndonesiaOfficialSourceIndexTests(unittest.TestCase):
             entry["limits"][0],
         )
         self.assertNotIn("four berita", json.dumps(entry).lower())
-        self.assertIn("no admitted public corpus records", entry["limits"][0])
+        self.assertIn("Indonesia has no archive records", entry["limits"][0])
 
     def test_corrupt_forged_or_excessive_links_are_not_published(self):
         mutations = [
@@ -211,7 +211,7 @@ class IndonesiaOfficialSourceIndexTests(unittest.TestCase):
         self.assertTrue(all(a.get("rel") == ["noopener", "noreferrer"]
                             and a.get("target") == "_blank"
                             for a in notes[0].select("a[href]")))
-        self.assertIn("<dt>Corpus records</dt><dd>Not admitted</dd>", page)
+        self.assertIn("<dt>Archive records</dt><dd>None</dd>", page)
         self.assertNotIn("<dt>Records</dt><dd>None collected</dd>", page)
         self.assertNotIn("Four dated Berita links", page)
         self.assertNotIn(load()[0]["source_url"],

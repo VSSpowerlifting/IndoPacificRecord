@@ -143,7 +143,7 @@ class IndonesiaPublicLinkGate(unittest.TestCase):
         assert_rendered(self, approved_fixture["source_url"], html)
         assert_rendered(self, approved_fixture["title_original"], html)
         # Shadow collection may exist, but no record has entered the public corpus.
-        self.assertIn("Corpus records</dt><dd>Not admitted", html)
+        self.assertIn("Archive records</dt><dd>None", html)
         self.assertNotIn("Records</dt><dd>None collected", html)
         self.assertNotIn("text_original", html)
         self.assertNotIn("body_original", html)
