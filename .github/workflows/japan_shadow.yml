@@ -113,7 +113,7 @@ jobs:
           else
             set --
           fi
-          # See the Singapore workflow and core/shadow_schedule.py: the
+          # See core/shadow_schedule.py: the
           # logical date is the nominal 22:40 UTC slot, not the execution date.
           # Japan's cron sits eighty minutes from midnight, so it is the more
           # exposed of the two. Keep --cron-utc equal to the cron above.

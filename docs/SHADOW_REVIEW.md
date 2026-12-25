@@ -181,11 +181,14 @@ attempt above 1 that carries no explicit date, and say so on stderr rather than
 recording a plausible-looking wrong day.
 
 Recover by dispatching the desk's workflow by hand and naming the day the
-failed run was meant to cover:
+failed run was meant to cover. For Japan:
 
-> Actions → **Singapore Shadow Collection** or **Japan Shadow Collection** →
-> **Run workflow** → set **target_date** to the intended logical date
-> (`YYYY-MM-DD`, UTC) → **Run workflow**.
+> Actions → **Japan Shadow Collection** → **Run workflow** → set
+> **target_date** to the intended logical date (`YYYY-MM-DD`, UTC) →
+> **Run workflow**.
+
+Singapore's public shadow workflow is retired. Dispatch the private
+collector's daily Singapore workflow with the same **target_date** input.
 
 Leaving `target_date` empty is the ordinary manual collection: the run records
 the UTC date it actually ran on, as `manual-utc-date`. Filling it in records

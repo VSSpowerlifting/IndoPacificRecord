@@ -34,7 +34,7 @@
    "title_original": "Minister for Defence to Visit China for the 13th Beijing Xiangshan Forum",
    "text_original": "Synthetic test text, not a ministry release. A fictional defence official made an introductory visit to a partner country, met counterparts and discussed military training, maritime security and future exchanges. Both sides described the talks in general terms. The text invents its events, names no real person, and exists only so the screening tests have an English defence record to read. This sentence is filler that keeps the excerpt near its earlier length. This sentence is filler that keeps the excerpt near its earlier length. This sentence is filler that keeps the excerpt near its earlier length. This sentence is filler that keeps the excerpt near its earlier length. This sentence is filler that keeps the excerpt near its earlier length. This sentence is filler that keeps the excerpt near its earlier length. This sentence is filler that keeps the excerpt near its earlier length. This",
    "label": "relevant",
-   "label_basis": "Minister for Defence visit to China for the Xiangshan Forum",
+   "label_basis": "Introductory defence visit to a partner country: military training and maritime security discussed",
    "stored_passed_relevance": 0,
    "stored_reasoning": "Article is primarily an announcement of a diplomatic visit and forum attendance; while it names PLA leadership (ADM Dong Jun) and mentions the PLA, it contains no substantive information about military activities, decisions, developments, or security issues—only that a defense minister will attend a conference and meet with Chinese officials."
   },
@@ -45,7 +45,7 @@
    "title_original": "Minister for Defence Speaks at 13th Beijing Xiangshan Forum and Meets China Minister for National Defense",
    "text_original": "Synthetic test text, not a ministry release. Fictional defence officials held an invented annual policy dialogue, reviewed military cooperation and agreed to continue exchanges between their armed forces, including exercises and courses. The text names no real person or place of meeting and exists only so the screening tests have an English defence record to read. This sentence is filler that keeps the excerpt near its earlier length. This sentence is filler that keeps the excerpt near its earlier length. This sentence is filler that keeps the excerpt near its earlier length. This sentence is filler that keeps the excerpt near its earlier length. This sentence is filler that keeps the excerpt near its earlier length. This sentence is filler that keeps the excerpt near its earlier length. This sentence is filler that keeps the excerpt near its earlier length. This sentence is filler that ",
    "label": "relevant",
-   "label_basis": "Minister for Defence speech and meeting with China's defence minister",
+   "label_basis": "Defence policy dialogue: military cooperation reviewed and exchanges to continue",
    "stored_passed_relevance": 0,
    "stored_reasoning": "Article is primarily about a Singapore defense minister's diplomatic visit and speeches at a Chinese forum; while it mentions PLA institutions (National Defense University, Strategic Support Force context) and names one PLA official (VADM Xia Zhihe), the substantive content focuses on bilateral relations, diplomatic messaging, and regional security dialogue rather than PLA activities, decisions, or military developments."
   },
@@ -56,7 +56,7 @@
    "title_original": "Media Reply on 1SG N M Pranesh",
    "text_original": "Synthetic test text, not a ministry release. An invented notice says a member of the SAF is assisting an inquiry into a disciplinary matter. The armed forces hold personnel to high standards and will take action under their rules if the facts support it. No real person or incident is described. This sentence is filler that keeps the excerpt near its earlier length. This sentence is filler that keeps the excerpt near its earlier length. This sentence is filler that keeps the excerpt near its earlier ",
    "label": "relevant",
-   "label_basis": "SAF discipline: conviction and discharge action against a serviceman",
+   "label_basis": "SAF discipline: a serviceman assisting an inquiry into a disciplinary matter",
    "stored_passed_relevance": 0,
    "stored_reasoning": "failed keyword pre-filter"
   },
