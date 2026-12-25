@@ -28,14 +28,16 @@ Open the [daily page](https://github.com/VSSpowerlifting/ipr-source-evidence-pri
 - **When to look again:** the next page. The site is also scheduled to be republished every three hours, but GitHub has recently started only about three of those runs a day.
 
 ## Wrong content on the site
-There is no takedown button.
+There is no takedown button. A published record can be hidden from the site, but only by an engineer, after the owner decides.
 
 - **You see:** a wrong fact, name, date, translation, link, picture, or credit on a public page.
 - **Still works:** the rest of the site.
-- **Do:** record the page address, what is wrong (quote the words), and the address of the official source. Send all three to the engineer. Send it to the owner as well if it is in a Brief or could harm a person.
+- **Do:** tell the owner. Give the page address, quote the wrong words, and add the address of the official source. Send the same three to the engineer.
 - **Leave alone:** do not promise a reader a removal or a correction, and do not edit anything.
-- **Who acts:** the owner decides every correction or withdrawal; the engineer carries it out. Some kinds of content need new engineering first.
-- **When to look again:** ask the engineer when to reload the page, then reload it and check the words.
+- **Who acts:** the owner decides whether to correct, withdraw, or leave the page. For a withdrawal, the owner also approves the public notice of one or two short sentences. The engineer carries it out ([steps](#withdrawing-one-record)). Some corrections need new engineering first.
+- **What a withdrawal does:** the record leaves the lists, desk pages, and search. Its old address shows the date and the notice. Nothing is deleted, so the owner can reverse it.
+- **What it does not do:** it does not erase anything. The text and the source address stay in the public repository and its history, and copies made by others stay too. A Brief that quotes or cites the record keeps its own words and its outside link, and only the owner can change a Brief.
+- **When to look again:** ask the engineer when to reload the page, then reload it and check it.
 
 ## Failed source
 - **You see:** a numbered item or a "Waiting for repair" item naming a source, for example "could not be collected".
@@ -122,7 +124,23 @@ Not executed when this guide was written, with the reason:
 
 Brief steps: [publish-edition](../.claude/commands/publish-edition.md) and the [editorial checklist](../EDITORIAL_QA_CHECKLIST.md). Failure classes: [collection health](COLLECTION_HEALTH.md).
 
-Withdrawal mechanisms, each narrow:
+### Withdrawing one record
+1. Get the owner's decision and notice. Record the decision under its own heading in [`DECISION_LOG.md`](../DECISION_LOG.md).
+2. Add one entry to `withdrawals` in [`config/record_corrections.json`](../config/record_corrections.json) with exactly these four fields. `source_url` is the exact official address. `decision` is `DECISION_LOG.md: ` followed by that heading.
+
+   ```json
+   {"source_url": "https://...", "withdrawn_on": "YYYY-MM-DD",
+    "decision": "DECISION_LOG.md: ...", "notice": "..."}
+   ```
+
+3. The same official document can have a second address, for example on another government site. Each address needs its own entry.
+4. Run `python -m unittest tests.test_record_withdrawals`, then open a pull request. The test fails if the address matches no record, if the heading is missing, or if an approved Dossier or timeline cites the record. In the last case the editor must revise that work first.
+5. Merge when the checks pass. A merge alone does not publish: run the **Publish site** workflow.
+6. Open the old address, the desk page, and the search page on the live site and check them.
+
+To reverse it, remove the entry, merge, and run **Publish site** again.
+
+Other mechanisms, each narrow:
 
 - [`config/record_corrections.json`](../config/record_corrections.json) replaces one machine summary, under an owner decision: the explanation of a released shared-Daily Record, or the stored summary of a China article named by `article_id`. A pin mismatch withholds that text and leaves the page.
 - [`config/daily_public_originals.json`](../config/daily_public_originals.json) pins the AFP original texts that may be shown.

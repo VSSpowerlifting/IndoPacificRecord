@@ -39,6 +39,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from core.record_corrections import drop_from_export, load_withdrawals  # noqa: E402
 from core.viewmodel import DAILY_RUN_DATE_ENV, normalize_daily_run_date  # noqa: E402
 from scripts.verify_regional_source_index_readback import https_fetcher  # noqa: E402
 
@@ -246,6 +247,11 @@ def render(worktree, before):
         env[DAILY_RUN_DATE_ENV] = date
     if not passes(worktree, RENDER, env):
         raise PublishHold("held: the site did not render; the published site is unchanged")
+    # The renderer carries data/articles.json forward, so a withdrawn entry is
+    # taken out of this throwaway copy only (core/record_corrections.py).
+    config = worktree / "config/record_corrections.json"
+    if config.is_file():
+        drop_from_export(worktree / "output/data/articles.json", load_withdrawals(config))
     held = {desk: 0 for desk, gate in DESK_GATES.items() if not passes(worktree, gate, env)}
     for desk in held:
         held[desk] = keep_last_published(worktree, desk, before)

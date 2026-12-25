@@ -83,7 +83,8 @@ from core.collection import unread_pages                             # noqa: E40
 from core.title_translation import english_title, receipts, processing_note  # noqa: E402
 from core.china_discovery import build_focus                        # noqa: E402
 from core.daily_sources import SOURCES as DAILY_SOURCES             # noqa: E402
-from core.record_corrections import apply_to_article, load_article_corrections  # noqa: E402
+from core.record_corrections import (apply_to_article, load_article_corrections,  # noqa: E402
+                                     load_withdrawals, not_withdrawn)
 from scripts.reconcile_db import _read_only                         # noqa: E402
 from core.korea_corpus_bridge import (  # noqa: E402,F401
     ENGLISH_STATUS_DEFINITIONS as LEDGER_ENGLISH_DEFINITIONS,
@@ -2026,32 +2027,33 @@ def desk_official_rows(slug, db_path, machine_records, corpus):
     the pages that describe all desks together read one set of rows. Returns
     (rows by name, the groups `archive_research.build_index` takes).
     """
-    references = load_public_desk_references(slug)
+    references = not_withdrawn(load_public_desk_references(slug))
     # A separate first-party link index is NOT an independently reviewed
     # reference, production record, publisher-content copy or source feed.
-    indonesia_official_links = (load_indonesia_official_index()
-                                if slug == "indonesia" else [])
-    indonesia_press_links = (load_indonesia_press_index()
-                             if slug == "indonesia" else [])
+    indonesia_official_links = not_withdrawn(load_indonesia_official_index()
+                                             if slug == "indonesia" else [])
+    indonesia_press_links = not_withdrawn(load_indonesia_press_index()
+                                          if slug == "indonesia" else [])
     from core.us_pacom_official_links import load_us_pacom_official_links
-    us_pacom_links = (load_us_pacom_official_links()
-                      if slug == "us-indopacific" else [])
+    us_pacom_links = not_withdrawn(load_us_pacom_official_links()
+                                   if slug == "us-indopacific" else [])
     # Only actually admitted congressional commission metadata are shown.
     # PACOM's static index and blocked collector remain distinct.
     from core.uscc_official_metadata import load_public_links as load_uscc_live_links
-    uscc_links = (load_uscc_live_links(db_path)
-                  if slug == "us-indopacific" else [])
+    uscc_links = not_withdrawn(load_uscc_live_links(db_path)
+                               if slug == "us-indopacific" else [])
     # Executive-branch Treasury links are a distinct admitted source family.
     # No headline, article body, media or topic inference enters this view.
     from core.us_treasury_official_metadata import load_public_links as load_treasury_live_links
-    treasury_links = (load_treasury_live_links(db_path)
-                      if slug == "us-indopacific" else [])
+    treasury_links = not_withdrawn(load_treasury_live_links(db_path)
+                                   if slug == "us-indopacific" else [])
     # BIS belongs to Commerce, not Treasury, USCC, PACOM or DVIDS.
     # Only the separately authenticated scheduled-run metadata table can
     # appear here; unauthenticated scratch receipts remain inaccessible.
     from core.us_bis_authenticated_metadata import load_public_links as load_bis_live_links
     bis_links = (load_bis_live_links(db_path)
                  if slug == "us-indopacific" else [])
+    bis_links = not_withdrawn(bis_links)
     # Only already-admitted database metadata, never archived bodies.
     from core.regional_official_link_render import load_admitted_links
     from core.daily_machine_records import load as load_daily_machine_records
@@ -3822,6 +3824,38 @@ def write_official_link_index(env, out_dir, desk, rows, **ctx):
     return list(pages)
 
 
+def withdrawal_pages(db_path, withdrawn, collection, extra_routes=()) -> dict:
+    """The addresses that show a withdrawal notice.
+
+    ``pages``: {site-relative route: withdrawal entry}. ``article_ids``: stored
+    articles that also had an /article/ address.
+    """
+    pages, article_ids = {}, []
+    if not withdrawn:
+        return {"pages": pages, "article_ids": article_ids}
+    from core.cited_source_records import cited_path, url_key
+    from core.daily_machine_records import load_all
+    with _read_only(str(db_path)) as con:
+        for article_id, url, analysed in con.execute(
+                "SELECT id, url, analyzed_at IS NOT NULL AND passed_relevance = 1 "
+                "FROM articles ORDER BY id"):
+            if url in withdrawn:
+                pages["record/%d.html" % article_id] = withdrawn[url]
+                if analysed:
+                    article_ids.append(article_id)
+    for record in load_all(db_path, withdrawn={}):
+        if record["url"] in withdrawn:
+            pages[record["record_path"]] = withdrawn[record["url"]]
+    keys = {url_key(url): entry for url, entry in withdrawn.items()}
+    for brief in collection.briefs:
+        for ref in collection.sidecars[brief["slug"]].get("publisher_references") or []:
+            if url_key(ref["url"]) in keys:
+                pages[cited_path(ref["url"])] = keys[url_key(ref["url"])]
+    for url, route in extra_routes:
+        pages[route] = withdrawn[url]
+    return {"pages": pages, "article_ids": article_ids}
+
+
 def build(out_dir: Path, title: str, db_path: Path,
           snapshot: dict = DECLARED_SNAPSHOT,
           legacy_routes: bool = False, mode: str = BUILD_MODE,
@@ -3872,6 +3906,7 @@ def build(out_dir: Path, title: str, db_path: Path,
     korea_dapa_production_link_count = 0
     korea_published_original_rows = []
     korea_english_publication_rows = []
+    korea_withdrawn_routes = []
     if korea_release_state is not None:
         # Two states only. The shadow declaration, or the owner-activated
         # shared-Daily desk: live, its own production manifest, and corpus
@@ -3921,10 +3956,26 @@ def build(out_dir: Path, title: str, db_path: Path,
                 item for item in korea_admitted_official_rows
                 if item["source_identity"] not in frozen_ids
             ]
+            korea_public_rows = not_withdrawn(korea_public_rows)
+            korea_additional_rows = not_withdrawn(korea_additional_rows)
             from core.korea_published_originals import read_release_index
-            korea_published_original_rows = read_release_index()
+            originals = read_release_index()
+            korea_published_original_rows = not_withdrawn(originals, "official_url")
             from core.korea_english_publication import public_registry
-            korea_english_publication_rows = public_registry()
+            english = public_registry()
+            withdrawn_urls = load_withdrawals()
+            korea_english_publication_rows = [
+                row for row in english if row[2]["official_url"] not in withdrawn_urls]
+            # The addresses that now hold a withdrawal notice instead.
+            for r in originals:
+                if r["official_url"] in withdrawn_urls:
+                    korea_withdrawn_routes.append((r["official_url"], r["route"]))
+            for _release, _editorial, source in english:
+                if source["official_url"] in withdrawn_urls:
+                    number = source["source_identity"].split(":")[1]
+                    korea_withdrawn_routes.extend(
+                        (source["official_url"], "%s/%s.html" % (folder, number))
+                        for folder in ("korea-translations", "korea-analysis"))
     if korea_review_packet is not None:
         if not review_korea:
             raise ValueError("Korean approval packet is allowed only in private review mode")
@@ -4911,6 +4962,19 @@ def build(out_dir: Path, title: str, db_path: Path,
             LEGACY_REDIRECT % {"target": Path(target).name}, encoding="utf-8")
         written.append(route)
 
+    # ── Withdrawal notices ───────────────────────────────────────────────────
+    # Each address a withdrawn Record had keeps answering, with the date and
+    # the owner's notice only. The readers above have already left it out.
+    notices = withdrawal_pages(
+        db_path, load_withdrawals(), public_archive_collection,
+        korea_withdrawn_routes)
+    notice_tmpl = env.get_template("record_withdrawn.html")
+    for route, entry in sorted(notices["pages"].items()):
+        (out_dir / route).parent.mkdir(parents=True, exist_ok=True)
+        (out_dir / route).write_text(
+            notice_tmpl.render(page="archive.html", entry=entry, **ctx), encoding="utf-8")
+        written.append(route)
+
     # ── Week shards ──────────────────────────────────────────────────────────
     # Ordinary static pages. Every record is reachable from corpus.html through
     # plain links with JavaScript disabled — no facets, no result-count script,
@@ -5146,6 +5210,11 @@ def build(out_dir: Path, title: str, db_path: Path,
             (legacy_dir / ("%d.html" % rec["id"])).write_text(
                 LEGACY_REDIRECT % {"target": target}, encoding="utf-8")
             redirects += 1
+        for article_id in notices["article_ids"]:
+            (legacy_dir / ("%d.html" % article_id)).write_text(
+                LEGACY_REDIRECT % {"target": "../record/%d.html" % article_id},
+                encoding="utf-8")
+            redirects += 1
         written.append("article/*.html")
 
     # ── Crawl directives and the sitemap ─────────────────────────────────
@@ -5200,7 +5269,7 @@ def build(out_dir: Path, title: str, db_path: Path,
     if origin:
         for path in sorted(out_dir.rglob("*.html")):
             rel = path.relative_to(out_dir).as_posix()
-            if rel.startswith("article/"):
+            if rel.startswith("article/") or rel in notices["pages"]:
                 continue
             page = path.read_text(encoding="utf-8")
             if NOINDEX_TAG not in page:
@@ -5257,7 +5326,8 @@ def build(out_dir: Path, title: str, db_path: Path,
         locs, seen = [], set()
         for path in sorted(out_dir.rglob("*.html")):
             rel = path.relative_to(out_dir).as_posix()
-            if rel.startswith("article/") or rel in cited_moved:
+            if (rel.startswith("article/") or rel in cited_moved
+                    or rel in notices["pages"]):
                 continue
             loc = "%s/%s" % (origin, canonical_route(rel))
             if loc not in seen:

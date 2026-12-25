@@ -1,4 +1,4 @@
-"""Owner-approved corrections of released shared-Daily machine explanations.
+"""Owner-approved corrections and withdrawals of published Records.
 
 A correction replaces only the public explanation of one Record, under an
 owner decision named in the entry. It is pinned to that Record's signed row
@@ -19,11 +19,17 @@ The database row is not altered. If either pin no longer matches, or the new
 text states an unattributed territorial claim, the correction is not applied:
 no summary is printed and the build logs which check failed. The same rule is
 applied to the ``data/articles.json`` export that the renderer carries forward.
+
+A withdrawal takes one official URL off the site. Every reader that feeds the
+site skips it, and each page it had shows a dated notice instead. No row, text
+or history is deleted, so removing the entry restores the Record. This hides a
+Record; it does not erase it from the public repository.
 """
 import datetime
 import hashlib
 import json
 import logging
+import re
 import sqlite3
 from pathlib import Path
 
@@ -89,6 +95,53 @@ def load_article_corrections(path=PATH):
             raise ValueError("record_correction_duplicate")
         result[c["article_id"]] = c
     return result
+
+
+_WITHDRAWAL_FIELDS = {"source_url", "withdrawn_on", "decision", "notice"}
+
+
+def load_withdrawals(path=None):
+    """{official URL: entry}; a malformed file is an error, not a skip."""
+    result = {}
+    data = json.loads(Path(path or PATH).read_text(encoding="utf-8"))
+    for w in data.get("withdrawals", []):
+        if (type(w) is not dict or set(w) != _WITHDRAWAL_FIELDS
+                or not all(type(v) is str and v and v == v.strip() for v in w.values())
+                or not w["source_url"].startswith(("https://", "http://"))):
+            raise ValueError("record_withdrawal_schema_invalid")
+        datetime.date.fromisoformat(w["withdrawn_on"])
+        if not w["decision"].startswith("DECISION_LOG.md: "):
+            raise ValueError("record_withdrawal_decision_missing")
+        notice = w["notice"]
+        if (len(notice) > 240 or "\n" in notice or not notice.endswith(".")
+                or len(re.split(r"(?<=[.!?])\s+", notice)) > 2):
+            raise ValueError("record_withdrawal_notice_not_one_or_two_short_sentences")
+        if w["source_url"] in result:
+            raise ValueError("record_withdrawal_duplicate")
+        result[w["source_url"]] = w
+    return result
+
+
+def not_withdrawn(rows, field="source_url"):
+    """``rows`` without those whose official URL is withdrawn."""
+    withdrawn = load_withdrawals()
+    return [r for r in rows if r[field] not in withdrawn]
+
+
+def drop_from_export(path, withdrawn):
+    """Take withdrawn entries out of a served copy of ``data/articles.json``.
+
+    Only the publisher calls this, on its throwaway checkout. The committed
+    export is never changed, so removing the withdrawal restores the entry.
+    """
+    path = Path(path)
+    if not withdrawn or not path.exists():
+        return
+    entries = json.loads(path.read_text(encoding="utf-8"))
+    kept = [e for e in entries if e["url"] not in withdrawn]
+    if len(kept) != len(entries):
+        path.write_text(json.dumps(kept, ensure_ascii=False, separators=(",", ":")),
+                        encoding="utf-8")
 
 
 def apply_to_article(rec, corrections):

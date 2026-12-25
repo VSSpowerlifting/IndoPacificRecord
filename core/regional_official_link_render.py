@@ -13,6 +13,7 @@ from datetime import date
 from urllib.parse import urlsplit
 
 from core.crossdesk_official_metadata_candidates import FAMILIES, exact_source_url
+from core.record_corrections import not_withdrawn
 from core.regional_official_link_release import (
     EXPECTED_TABLE_COLUMNS, TABLE, read_admitted_link_rows,
 )
@@ -217,4 +218,5 @@ def load_admitted_links(db_path, desk: str):
         ).fetchone()
         if present is None:
             return []
-        return read_live_links(conn, desk)
+        # Filtered here, not in read_live_links: admission reads that back.
+        return not_withdrawn(read_live_links(conn, desk), "canonical_official_url")

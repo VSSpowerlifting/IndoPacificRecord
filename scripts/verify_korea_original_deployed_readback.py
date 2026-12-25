@@ -30,6 +30,7 @@ import requests
 from core.korea_published_originals import (
     read_release_index, render_original_page, PublishedKoreaHold,
 )
+from core.record_corrections import not_withdrawn
 
 SCHEMA = "ipr-korea-public-original-https-readback/1"
 CANONICAL_HOST = "indopacificrecord.org"
@@ -105,12 +106,14 @@ def validate_branch_parity(main_root, pages_root):
     pages_desk = _html(pages_root / "korea.html")
     need(main_desk == pages_desk, "korea_desk_main_pages_bytes_differ")
     main_desk_text = main_desk.decode("utf-8", "strict")
-    need(main_desk_text.count("data-korea-original-text=") == len(rows),
+    # A withdrawn text leaves the desk list, and its address holds a notice.
+    listed = not_withdrawn(rows, "official_url")
+    need(main_desk_text.count("data-korea-original-text=") == len(listed),
          "korea_desk_original_links_count_drift")
     need((pages_root / "CNAME").read_text(encoding="utf-8").strip()
          == CANONICAL_HOST, "korea_pages_canonical_domain_changed")
     page_bytes = {}
-    for row in rows:
+    for row in listed:
         route = row["route"]
         main_file = _html(main_root / "output" / route)
         pages_file = _html(pages_root / route)

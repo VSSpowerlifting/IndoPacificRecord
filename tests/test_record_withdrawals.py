@@ -1,0 +1,519 @@
+"""Withdrawing one published Record: hidden everywhere, deleted nowhere.
+
+See core/record_corrections.py. One planted entry per record kind is built
+into one scratch site. The tracked database is only read.
+"""
+import contextlib
+import hashlib
+import html
+import json
+import re
+import shutil
+import sqlite3
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+sys.path.insert(0, str(REPO_ROOT / "site" / "preview"))
+
+import generate_preview as gp  # noqa: E402
+from core import daily_machine_records as dmr  # noqa: E402
+from core import record_corrections as rc  # noqa: E402
+from core.cited_source_records import cited_path, url_key  # noqa: E402
+from scripts.reconcile_db import _read_only  # noqa: E402
+
+TRACKED_DB = REPO_ROOT / "pla_watch.db"
+ORIGIN = "https://indopacificrecord.org"
+NOTICE = "IPR took this record off the site."
+DECISION = "DECISION_LOG.md: 2099-01-01 — Test only"
+#: A stored URL column per table: every address the database can publish.
+URL_TABLES = (
+    ("articles", "url"),
+    ("regional_official_source_links", "canonical_official_url"),
+    ("korea_official_source_records", "canonical_official_url"),
+    ("singapore_mindef_source_records", "canonical_official_url"),
+    ("japan_jcg_source_records", "canonical_official_url"),
+    ("uscc_press_source_records", "canonical_official_url"),
+    ("uscc_official_source_records", "canonical_official_url"),
+    ("treasury_official_source_records", "canonical_official_url"),
+    ("bis_authenticated_official_source_records", "canonical_official_url"),
+)
+
+
+def entry(url, **changes):
+    return dict({"source_url": url, "withdrawn_on": "2099-01-02",
+                 "decision": DECISION, "notice": NOTICE}, **changes)
+
+
+@contextlib.contextmanager
+def configured(entries):
+    """A scratch configuration holding ``entries`` as the withdrawal list."""
+    with tempfile.TemporaryDirectory() as tmp:
+        data = json.loads(rc.PATH.read_text(encoding="utf-8"))
+        data["withdrawals"] = entries
+        path = Path(tmp) / "record_corrections.json"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        with mock.patch.object(rc, "PATH", path):
+            yield
+
+
+def brief_urls():
+    urls = []
+    for path in sorted((REPO_ROOT / "briefs").glob("*.json")):
+        sidecar = json.loads(path.read_text(encoding="utf-8"))
+        if sidecar.get("editorial_status") == "approved":
+            urls += [r["url"] for r in sidecar.get("publisher_references") or []]
+    return urls
+
+
+def evidence_ids():
+    """{stored record id: the approved Dossier or timeline that cites it}."""
+    cited = {}
+    for folder in ("dossiers", "timelines"):
+        for path in sorted((REPO_ROOT / folder).glob("*.json")):
+            sidecar = json.loads(path.read_text(encoding="utf-8"))
+            if sidecar.get("editorial_status") != "approved":
+                continue
+            refs = sidecar.get("sources") if folder == "dossiers" else [
+                e for item in sidecar["entries"] for e in item["evidence"]]
+            for ref in refs:
+                cited.setdefault(ref["record_id"], "%s/%s" % (folder, path.name))
+    return cited
+
+
+def static_links():
+    from core.indonesia_official_index import load as indonesia
+    from core.indonesia_press_index import load as press
+    from core.korea_additional_public_links import load_additional_korea_official_links
+    from core.korea_public_bibliography import load_public_korea_links
+    from core.korea_published_originals import read_release_index
+    from core.reviewed_source_links import load_public_desk_references
+    from core.us_pacom_official_links import load_us_pacom_official_links
+    rows = (indonesia() + press() + load_us_pacom_official_links()
+            + load_public_korea_links() + load_additional_korea_official_links())
+    for desk in ("philippines", "indonesia", "vietnam"):
+        rows += load_public_desk_references(desk)
+    return ([r["source_url"] for r in rows]
+            + [r["official_url"] for r in read_release_index()])
+
+
+def published_urls():
+    with _read_only(str(TRACKED_DB)) as con:
+        stored = [r[0] for table, column in URL_TABLES
+                  for r in con.execute("SELECT %s FROM %s" % (column, table))]
+    return set(stored) | set(static_links()) | set(brief_urls())
+
+
+def withdrawal_problems(withdrawn):
+    """Why a configured withdrawal cannot be published, in plain words."""
+    if not withdrawn:
+        return []
+    problems = []
+    known = published_urls()
+    cited = evidence_ids()
+    log = (REPO_ROOT / "DECISION_LOG.md").read_text(encoding="utf-8").splitlines()
+    headings = {line.lstrip("# ").strip() for line in log if line.startswith("#")}
+    for url, item in withdrawn.items():
+        if url not in known:
+            problems.append("%s matches no record. Copy the exact official address." % url)
+        heading = item["decision"].split(": ", 1)[1]
+        if heading not in headings:
+            problems.append("%s names no DECISION_LOG.md heading: %s" % (url, heading))
+        with _read_only(str(TRACKED_DB)) as con:
+            ids = [r[0] for r in con.execute("SELECT id FROM articles WHERE url=?", (url,))]
+        for record_id in ids:
+            if record_id in cited:
+                problems.append(
+                    "%s is record %d, which %s cites. The editor must revise it first."
+                    % (url, record_id, cited[record_id]))
+    return problems
+
+
+class Configuration(unittest.TestCase):
+    def test_shipped_list_is_publishable(self):
+        self.assertIn("withdrawals", json.loads(rc.PATH.read_text(encoding="utf-8")))
+        self.assertEqual(withdrawal_problems(rc.load_withdrawals()), [])
+
+    def test_schema(self):
+        good = entry("https://example.gov/a")
+        with configured([good]):
+            self.assertEqual(set(rc.load_withdrawals()), {good["source_url"]})
+        bad = [
+            dict(good, reviewer="someone"),
+            {k: v for k, v in good.items() if k != "notice"},
+            dict(good, source_url="record/1.html"),
+            dict(good, withdrawn_on="2 January"),
+            dict(good, decision="the owner said so"),
+            dict(good, notice="One. Two. Three."),
+            dict(good, notice="x" * 300 + "."),
+        ]
+        for case in bad:
+            with self.subTest(case=case), configured([case]):
+                with self.assertRaises(ValueError):
+                    rc.load_withdrawals()
+        with configured([good, good]), self.assertRaises(ValueError):
+            rc.load_withdrawals()
+
+    def test_bad_entries_get_a_plain_message(self):
+        cited_id = min(evidence_ids())
+        with _read_only(str(TRACKED_DB)) as con:
+            cited_url = con.execute("SELECT url FROM articles WHERE id=?",
+                                    (cited_id,)).fetchone()[0]
+        with configured([entry("https://example.gov/no-such-page"), entry(cited_url)]):
+            text = " ".join(withdrawal_problems(rc.load_withdrawals()))
+        self.assertIn("matches no record", text)
+        self.assertIn("The editor must revise it first", text)
+        self.assertIn("names no DECISION_LOG.md heading", text)
+
+
+def _pick():
+    """One published address per record kind, chosen from the tracked data."""
+    cited = evidence_ids()
+    briefs = {url_key(u) for u in brief_urls()}
+    with configured([]):
+        records = dmr.load_all(TRACKED_DB)
+    machine = {r["url"]: r for r in records}
+    with _read_only(str(TRACKED_DB)) as con:
+        def first(sql, *args, keep=lambda row: True):
+            for row in con.execute(sql, args):
+                if row[0] not in cited and url_key(row[1]) not in briefs and keep(row):
+                    return row[1]
+            raise AssertionError("no example of this record kind: " + sql)
+
+        article = ("SELECT a.id, a.url FROM articles a JOIN sources s ON s.id=a.source_id "
+                   "WHERE a.analyzed_at IS NOT NULL AND a.passed_relevance=1 AND ")
+        link = "SELECT 0, canonical_official_url FROM %s "
+        regional = link % "regional_official_source_links" + "WHERE source_family=?"
+
+        def explained(family, only):
+            return next(r["url"] for r in records
+                        if r["source_family"] == family and bool(r.get("metadata_only")) != only
+                        and url_key(r["url"]) not in briefs)
+
+        from core.korea_published_originals import read_release_index
+        originals = {r["official_url"] for r in read_release_index()}
+        picks = {
+            "china_article": first(article + "s.slug='pla_daily' ORDER BY a.id DESC"),
+            "mindef_article": first(article + "s.slug='sg_mindef_releases' ORDER BY a.id DESC"),
+            "mindef_explanation": explained("sg_mindef_releases", True),
+            "vietnam_article": first(
+                article + "s.desk_id='vietnam' AND a.url IN (SELECT canonical_official_url "
+                "FROM regional_official_source_links) ORDER BY a.id"),
+            "korea_article": first(
+                "SELECT k.article_id, a.url FROM korea_corpus_admissions k "
+                "JOIN articles a ON a.id=k.article_id WHERE k.processing_state='processed' "
+                "AND a.url IN (SELECT canonical_official_url FROM "
+                "korea_official_source_records) ORDER BY a.id DESC",
+                keep=lambda r: r[1] in originals),
+            "afp_explanation": explained("ph_afp_articles", True),
+            "kemhan_explanation": explained("id_kemhan_news", True),
+            "metadata_only": explained("id_kemhan_news", False),
+            "jcg": explained("jp_jcg_press_en", True),
+            "treasury_link": first(link % "treasury_official_source_records"),
+            "uscc_link": first(link % "uscc_official_source_records"),
+            "bis_link": first(link % "bis_authenticated_official_source_records"),
+            "japan_mod_link": first(regional, "jp_mod_news_ja"),
+            "vietnam_link": first(regional + " AND canonical_official_url NOT IN "
+                                  "(SELECT url FROM articles)", "vn_mps_foreign_affairs_vi"),
+            "korea_link": first(
+                link % "korea_official_source_records" + "WHERE canonical_official_url "
+                "NOT IN (SELECT url FROM articles) ORDER BY publisher_posted_date DESC",
+                keep=lambda r: r[1] not in originals),
+        }
+    from core.indonesia_official_index import load as indonesia
+    from core.us_pacom_official_links import load_us_pacom_official_links
+    picks["pacom_link"] = next(r["source_url"] for r in load_us_pacom_official_links()
+                               if url_key(r["source_url"]) not in briefs)
+    picks["static_list"] = next(r["source_url"] for r in indonesia()
+                                if url_key(r["source_url"]) not in briefs)
+    from core.korea_english_publication import public_registry
+    from core.korea_additional_public_links import load_additional_korea_official_links
+    from core.korea_public_bibliography import load_public_korea_links
+    # A licensed original with reviewed English pages, and a fixed-list link.
+    picks["korea_english"] = public_registry()[0][2]["official_url"]
+    picks["korea_fixed_link"] = next(
+        r["source_url"]
+        for r in load_public_korea_links() + load_additional_korea_official_links()
+        if r["source_url"] not in set(picks.values()))
+    # A Brief cites it and IPR holds no other record of it.
+    cited_pages = sorted((REPO_ROOT / "output" / "record").glob("cited-*.html"))
+    held = {p.name for p in cited_pages
+            if 'http-equiv="refresh"' not in p.read_text(encoding="utf-8")}
+    picks["brief_cited"] = next(u for u in brief_urls()
+                                if cited_path(u).split("/")[1] in held)
+    return picks
+
+
+def _build(out):
+    gp.build(out, "Indo-Pacific Record", TRACKED_DB,
+             snapshot=gp.snapshot_from_corpus(TRACKED_DB), legacy_routes=True,
+             site_origin=ORIGIN, daily_run_date="2099-01-03")
+
+
+def _manifest(out):
+    return {p.relative_to(out).as_posix(): hashlib.sha256(p.read_bytes()).digest()
+            for p in out.rglob("*") if p.is_file()}
+
+
+class PlantedWithdrawals(unittest.TestCase):
+    """Three builds: nothing withdrawn, one per kind withdrawn, then removed."""
+
+    @classmethod
+    def setUpClass(cls):
+        tmp = Path(tempfile.mkdtemp(prefix="ipr-withdrawal-"))
+        cls.addClassCleanup(shutil.rmtree, tmp, True)
+        cls.picks = _pick()
+        cls.entries = [entry(u) for u in sorted(set(cls.picks.values()))]
+        cls.db_before = hashlib.sha256(TRACKED_DB.read_bytes()).hexdigest()
+        with configured([]):
+            cls.records_before = {r["url"]: r for r in dmr.load_all(TRACKED_DB)}
+            _build(tmp / "before")
+        cls.before = _manifest(tmp / "before")
+        cls.cited_paths = {name for name in cls.before if name.startswith("record/cited-")}
+        cls.pages_before = cls._record_pages(tmp / "before", cls.picks.values())
+        shutil.rmtree(tmp / "before")
+        cls.site = tmp / "planted"
+        with configured(cls.entries):
+            _build(cls.site)
+        cls.text = {p.relative_to(cls.site).as_posix(): p.read_text(encoding="utf-8")
+                    for pattern in ("*.html", "*.json", "*.xml")
+                    for p in cls.site.rglob(pattern)}
+        with configured([]):
+            _build(tmp / "after")
+        cls.after = _manifest(tmp / "after")
+        shutil.rmtree(tmp / "after")
+
+    @classmethod
+    def _record_pages(cls, site, urls):
+        """{address: {route: page}} for the record pages each address had."""
+        with _read_only(str(TRACKED_DB)) as con:
+            stored = con.execute("SELECT id, url FROM articles").fetchall()
+        routes = {url: [cited_path(url)] for url in urls}
+        for record_id, url in stored:
+            if url in routes:
+                routes[url].append("record/%d.html" % record_id)
+        for url, record in cls.records_before.items():
+            if url in routes:
+                routes[url].append(record["record_path"])
+        return {url: {r: (site / r).read_text(encoding="utf-8")
+                      for r in found if (site / r).is_file()}
+                for url, found in routes.items()}
+
+    def _gone(self, kind, *, own_page=True):
+        url = self.picks[kind]
+        pages = self.pages_before[url]
+        self.assertEqual(bool(pages), own_page, pages.keys())
+        # Only an approved Brief's own words may still give the address.
+        needle = re.compile("(?:%s|%s)(?![\\w%%/?=&.-])"
+                            % (re.escape(url), re.escape(html.escape(url))))
+        self.assertEqual(sorted(
+            name for name, text in self.text.items()
+            if not name.startswith("briefs/") and needle.search(text)), [])
+        for route, old in pages.items():
+            new = self.text[route]
+            self.assertIn(NOTICE, new)
+            self.assertIn("2 January 2099", new)
+            self.assertIn('content="noindex', new)
+            self.assertNotIn("/%s</loc>" % route, self.text["sitemap.xml"])
+            title = re.search(r"<h1[^>]*>(.*?)</h1>", old, re.S)
+            if title and 'http-equiv="refresh"' not in old:
+                self.assertNotIn(title.group(1).strip(), new)
+            self.assertNotIn(route, self.text["archive-research-index.json"])
+        record = self.records_before.get(url)
+        if record and record.get("summary"):
+            opening = record["summary"][:60]
+            self.assertFalse([n for n, t in self.text.items()
+                              if opening in t or html.escape(opening) in t])
+
+    def _article(self, kind):
+        with _read_only(str(TRACKED_DB)) as con:
+            record_id = con.execute("SELECT id FROM articles WHERE url=?",
+                                    (self.picks[kind],)).fetchone()[0]
+        self._gone(kind)
+        index = json.loads(self.text["corpus-index.json"])
+        self.assertNotIn(record_id, [r[0] for r in index["records"]])
+        self.assertIn("../record/%d.html" % record_id,
+                      self.text["article/%d.html" % record_id])
+
+    def test_china_article(self):
+        self._article("china_article")
+
+    def test_mindef_article(self):
+        self._article("mindef_article")
+
+    def test_mindef_explanation(self):
+        self._gone("mindef_explanation")
+
+    def test_vietnam_article_and_its_link(self):
+        self._article("vietnam_article")
+
+    def test_korea_article_link_and_original_text(self):
+        self._article("korea_article")
+        news_id = self.picks["korea_article"].rstrip("/").split("=")[-1][-9:]
+        route = "korea-originals/%s.html" % news_id
+        self.assertIn(NOTICE, self.text[route])
+        self.assertIn('content="noindex', self.text[route])
+        self.assertNotIn("/%s</loc>" % route, self.text["sitemap.xml"])
+
+    def test_korea_reviewed_english_pages(self):
+        number = self.picks["korea_english"][-9:]
+        for folder in ("korea-originals", "korea-translations", "korea-analysis"):
+            route = "%s/%s.html" % (folder, number)
+            with self.subTest(route=route):
+                self.assertIn(NOTICE, self.text[route])
+                self.assertIn('content="noindex', self.text[route])
+                self.assertNotIn("/%s</loc>" % route, self.text["sitemap.xml"])
+        self._gone("korea_english", own_page=bool(self.pages_before[self.picks["korea_english"]]))
+
+    def test_afp_explanation_does_not_fall_back_to_metadata(self):
+        self._gone("afp_explanation")
+
+    def test_kemhan_explanation(self):
+        self._gone("kemhan_explanation")
+
+    def test_metadata_only_record(self):
+        self._gone("metadata_only")
+
+    def test_japan_coast_guard_record(self):
+        self._gone("jcg")
+
+    def test_us_links(self):
+        for kind in ("treasury_link", "uscc_link", "bis_link", "pacom_link"):
+            with self.subTest(kind=kind):
+                self._gone(kind, own_page=False)
+
+    def test_regional_korea_and_static_links(self):
+        for kind in ("japan_mod_link", "vietnam_link", "korea_link", "korea_fixed_link"):
+            with self.subTest(kind=kind):
+                self._gone(kind, own_page=False)
+
+    def test_checked_static_link_list(self):
+        # Most of these releases also have a metadata Record of their own.
+        url = self.picks["static_list"]
+        self._gone("static_list", own_page=bool(self.pages_before[url]))
+
+    def test_brief_cited_address_mints_no_page(self):
+        url = self.picks["brief_cited"]
+        route = cited_path(url)
+        self.assertIn(route, self.cited_paths)
+        self.assertIn(NOTICE, self.text[route])
+        self.assertNotIn(route, self.text["archive-research-index.json"])
+        self.assertNotIn("/%s</loc>" % route, self.text["sitemap.xml"])
+        for name, text in self.text.items():
+            if name.startswith("briefs/"):
+                self.assertNotIn(route.split("/")[1], text)
+
+    def test_removing_the_entries_restores_the_site_exactly(self):
+        self.assertEqual(self.after, self.before)
+
+    def test_nothing_is_deleted(self):
+        self.assertEqual(hashlib.sha256(TRACKED_DB.read_bytes()).hexdigest(), self.db_before)
+
+    def test_desk_gates_and_retirement_gate_accept_the_withdrawals(self):
+        from scripts import (verify_japan_mod_official_links as japan,
+                             verify_korea_official_link_index as korea,
+                             verify_regional_source_index_readback as regional,
+                             verify_us_official_link_index as us)
+        with configured(self.entries):
+            for desk in ("indonesia", "philippines", "vietnam"):
+                regional.verify(TRACKED_DB, self.site, only_desk=desk)
+            korea.verify(TRACKED_DB, self.site)
+            us.verify(TRACKED_DB, self.site)
+            japan.verify(TRACKED_DB, self.site / "japan.html")
+            self._retirement_gate()
+            self._korea_original_readback()
+
+    def _korea_original_readback(self):
+        from scripts.verify_korea_original_deployed_readback import validate_branch_parity
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "research").symlink_to(REPO_ROOT / "research")
+            (Path(tmp) / "output").symlink_to(self.site)
+            validate_branch_parity(tmp, self.site)
+
+    def _retirement_gate(self):
+        from scripts.verify_china_retirement_pages_readback import verify
+        for name, text in (("CNAME", "indopacificrecord.org"), (".nojekyll", "")):
+            (self.site / name).write_text(text, encoding="utf-8")
+        return verify(self.site, self.site, TRACKED_DB)
+
+    def test_an_unlisted_missing_record_still_fails(self):
+        # The same pages with no list: the missing records are unexplained.
+        with configured([]), self.assertRaisesRegex(ValueError, "do not match"):
+            self._retirement_gate()
+        # A listed record does not excuse any other missing one.
+        path = self.site / "corpus-index.json"
+        original = path.read_bytes()
+        index = json.loads(original)
+        index["records"].pop()
+        try:
+            path.write_text(json.dumps(index), encoding="utf-8")
+            with configured(self.entries), self.assertRaisesRegex(ValueError, "do not match"):
+                self._retirement_gate()
+        finally:
+            path.write_bytes(original)
+
+
+class Replay(unittest.TestCase):
+    """The next admission does not bring a withdrawn record back."""
+
+    def test_a_re_admitted_row_stays_hidden_and_readable_to_admission(self):
+        from core.regional_official_link_render import load_admitted_links, read_live_links
+        from core.us_bis_authenticated_metadata import load_public_links as bis
+        from core.korea_corpus_bridge import publication_gate
+        with _read_only(str(TRACKED_DB)) as con:
+            old_id, article = con.execute(
+                "SELECT a.id, a.url FROM articles a JOIN sources s ON s.id=a.source_id "
+                "WHERE s.slug='pla_daily' ORDER BY a.id DESC").fetchone()
+            link = con.execute(
+                "SELECT canonical_official_url FROM regional_official_source_links "
+                "WHERE source_family='vn_mps_foreign_affairs_vi'").fetchone()[0]
+            bis_url = con.execute("SELECT canonical_official_url FROM "
+                                  "bis_authenticated_official_source_records").fetchone()[0]
+        entries = [entry(article), entry(link), entry(bis_url)]
+        with tempfile.TemporaryDirectory() as tmp, configured(entries):
+            db = Path(tmp) / "pla_watch.db"
+            shutil.copy2(TRACKED_DB, db)
+            con = sqlite3.connect(db)
+            try:
+                # A later collection can store the same address under a new id.
+                con.execute("UPDATE articles SET id=999999 WHERE id=?", (old_id,))
+                con.commit()
+                self.assertIn(999999, publication_gate(con)[1])
+                self.assertIn(link, [r["canonical_official_url"]
+                                     for r in read_live_links(con, "vietnam")])
+            finally:
+                con.close()
+            self.assertNotIn(link, [r["canonical_official_url"]
+                                    for r in load_admitted_links(db, "vietnam")])
+            self.assertIn(bis_url, [r["source_url"] for r in bis(db)])
+
+
+class PublishedExport(unittest.TestCase):
+    """data/articles.json is carried forward, so only the served copy changes."""
+
+    def test_publisher_drops_the_entry_from_its_throwaway_copy(self):
+        from scripts import publish_site
+        rows = [{"id": 1, "url": "http://example.cn/1", "title_en": "Gone"},
+                {"id": 2, "url": "http://example.cn/2", "title_en": "Kept"}]
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp)
+            (tree / "config").mkdir()
+            (tree / "config/record_corrections.json").write_text(json.dumps(
+                {"corrections": [], "withdrawals": [entry(rows[0]["url"])]}), encoding="utf-8")
+            (tree / "output/data").mkdir(parents=True)
+            (tree / "output/data/articles.json").write_text(json.dumps(rows), encoding="utf-8")
+            (tree / "output/CNAME").write_text(publish_site.DOMAIN, encoding="utf-8")
+            (tree / "output/.nojekyll").write_text("", encoding="utf-8")
+            with mock.patch.object(publish_site, "passes", return_value=True):
+                publish_site.render(tree, None)
+            served = json.loads((tree / "output/data/articles.json").read_text("utf-8"))
+        self.assertEqual(served, rows[1:])
+
+
+if __name__ == "__main__":
+    unittest.main()
