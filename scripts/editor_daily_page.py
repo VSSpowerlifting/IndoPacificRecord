@@ -369,10 +369,14 @@ def actions(facts):
                       "Check the spending limit and billing on the AI account.",
                       "Do not ask for repeated updates; each one can cost money.", OWNER))
     if facts["key_check"] and not facts["key_check"][0]:
-        found.append(("The daily check of three access keys failed on %s."
-                      % day(facts["key_check"][1]), "Everything already on the site.",
-                      "Open the failed \"GitHub token expiry check\" run, which names each "
-                      "key, and renew that key. The site's engineer can help.", "Never ask for a key or send one in a message.", OWNER))
+        _, when, url = facts["key_check"]
+        found.append(("The daily check of three access keys failed on %s." % day(when),
+                      "Everything already on the site.",
+                      "Open the failed \"GitHub token expiry check\" run%s. It names each key "
+                      "with a problem and says what to do. Create a new key only if the run says "
+                      "to. If it names no key, tell the site's engineer."
+                      % (" at %s" % url if url else ""),
+                      "Never ask for a key or send one in a message.", OWNER))
     if facts["gaps"] is None:
         found.append(("The health of the sources could not be checked.", "The public site.",
                       "Run the source health check and repair it.",
@@ -471,10 +475,11 @@ def keys_line(check):
     guide = ' For other keys, see "Expired permission or key" in the operator guide.'
     if check is None:
         return "- Access keys: **Unknown.** No recent check could be read." + guide
-    passed, when = check
-    return ("- Access keys: three of the four GitHub access keys %s their check on %s. The "
-            "fourth is not on this page.%s"
-            % ("passed" if passed else "**failed**", day(when), guide))
+    passed, when, _ = check
+    said = ("three of the four GitHub access keys passed their check on %s." if passed else
+            "the check of three of the four GitHub access keys **failed** on %s, so at least "
+            "one of them, or the check itself, needs attention.") % day(when)
+    return "- Access keys: %s The fourth is not on this page.%s" % (said, guide)
 
 
 def unexplained_line(index):
@@ -568,8 +573,9 @@ def render(facts):
                 "then read the next page.%s" % also]
     if queued:
         out += ["", "## Waiting for repair", "",
-                "Nothing here is lost or urgent. Send each item once. After a week, ask the "
-                "person named for a date.", ""]
+                "Nothing here is lost or urgent. Send each item once, and again if the "
+                "sources, problem, or person it names change. After a week, ask that "
+                "person for a date.", ""]
         out += listed(queued)
     if known:
         out += ["", "Already known, with nothing to do today:", ""]
@@ -701,14 +707,15 @@ def gather(db_path, now, pages="origin/gh-pages"):
         return failed, attempt(lambda: why(runs[0])) if failed else ""
 
     def key_check():
-        """(passed, New York day) of the latest check of the access keys, if recent."""
+        """(passed, New York day, run address) of the latest recent check of the keys."""
         latest = next(run for run in github(KEY_RUNS)["workflow_runs"]
                       if run["conclusion"] not in ("skipped", "cancelled")
                       and run.get("event") != "pull_request")
         at = datetime.fromisoformat(latest["created_at"])
         if now - at > KEY_CHECK_AGE:
             raise ValueError("no recent check")
-        return latest["conclusion"] == "success", at.astimezone(NEW_YORK).date()
+        return (latest["conclusion"] == "success", at.astimezone(NEW_YORK).date(),
+                link_to(latest.get("html_url")))
 
     gaps = attempt(liveness)
     run = attempt(last_run)

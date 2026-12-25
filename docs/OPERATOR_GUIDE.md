@@ -3,7 +3,7 @@
 This guide covers an ordinary week. It needs a web browser, Word, and a way to reach the owner and the site's engineer. Agree on that way with both of them before the first week. Telephone numbers and addresses are kept out of this public file; the owner must give them to you privately. Who stands in when the owner or the engineer cannot be reached is not yet decided. The owner alone approves Briefs, corrects issued articles, decides source rights, authorizes spending, and changes access or permissions ([AGENTS.md](../AGENTS.md)).
 
 ## Start here
-Open the [daily page](https://github.com/VSSpowerlifting/ipr-source-evidence-private/issues/81). It is the open issue titled **Daily page** in the private evidence repository, and it is rewritten every night. GitHub may start that job several hours late.
+Open the [daily page](https://github.com/VSSpowerlifting/ipr-source-evidence-private/issues/81). It is the open issue (a message page on GitHub) titled **Daily page** in the private evidence repository (a project folder on GitHub), and it is rewritten every night. GitHub may start that job several hours late.
 
 - **Access:** reading it needs a GitHub account with access to that private repository. Whether the editor gets that access is an owner decision that has not been made. Until then, ask the owner or the engineer to send you the page. Keep its text private.
 - **Read the first line first.** It gives the time after which the page is out of date. After that time, or if no such issue exists, treat everything as unknown and tell the engineer.
@@ -38,7 +38,7 @@ Open the [daily page](https://github.com/VSSpowerlifting/ipr-source-evidence-pri
 - **When to look again:** the next page. The site is also scheduled to be republished every three hours, but GitHub has recently started only about three of those runs a day.
 
 ## The GitHub run list
-An ordinary day does not need it. It is the **Actions** tab of this project's public repository. Green means that a run did not fail, not that it published something.
+An ordinary day does not need it. It is the **Actions** tab (the list of automatic jobs and their results) of this project's public repository. Green means that a run did not fail, not that it published something.
 
 | Name in the list | What it is |
 |---|---|
@@ -49,7 +49,7 @@ An ordinary day does not need it. It is the **Actions** tab of this project's pu
 | Names with "Shadow" or "attestation" | Collect or check material from one source. "Vietnam Ministry Shadow Collection" can also release it to the site. |
 | GitHub token expiry check | Checks three of the access keys. |
 | Names with "handoff" | Prepare drafts and send them by email. |
-| PR offline checks, and any run on a pull request | Tests of a change. A run on a pull request publishes nothing, so if it fails, nothing reached readers and you have nothing to do. If PR offline checks fails on a change already merged (`main`, not a pull request), tell the engineer. |
+| PR offline checks, and any run on a pull request (a proposed change) | Tests of a change. A run on a pull request publishes nothing, so if it fails, nothing reached readers and you have nothing to do. If PR offline checks fails on a change already merged (added to `main`, the live version of the project; not a pull request), tell the engineer. |
 
 A green **Publish site** run has read the live site back, so its changes were being served when it finished, or a newer publication had replaced them. GitHub usually builds the pages in about a minute after the run sends them. To see whether it changed anything, open the step "Render, check, publish and read back the newest main": `"published": false` means that there was nothing new to send.
 
@@ -86,11 +86,11 @@ There is no takedown button. A published record can be hidden from the site, but
 ## Expired permission or key
 A key is a password that one of the site's automatic jobs uses. A permission is the legal basis for using a publisher's material.
 
-- **You see:** a numbered item for the owner when the daily check of three access keys fails, or "Access keys: **Unknown.**" when no recent check can be read. The page does not show the fourth GitHub access key, which is checked elsewhere. Each check fails from 14 days before a key expires, and GitHub emails the account holder. No check covers other keys, such as the ones for the AI service, so you may see nothing until new items stop arriving.
+- **You see:** a numbered item for the owner when the daily check of three access keys fails, or "Access keys: **Unknown.**" when no recent check can be read. The item gives the address of the failed run. The run names each key with a problem and says what to do; it can also fail for a reason that is not a key. The page does not show the fourth GitHub access key, which is checked elsewhere. Each check fails from 14 days before a key expires, and GitHub emails the account holder. No check covers other keys, such as the ones for the AI service, so you may see nothing until new items stop arriving.
 - **Still works:** everything already published. Some new material may stop until the key is replaced.
 - **Do:** if you learn of an expiry, or of a publisher's new terms or complaint, tell the owner the same day.
 - **Leave alone:** never ask for a key or send one in a message.
-- **Who acts:** the owner renews keys and decides permissions; the engineer confirms that the job works again.
+- **Who acts:** the owner opens the failed run, renews a key only if the run says to, and decides permissions; the engineer confirms that the job works again.
 - **When to look again:** the next page after the owner says it is renewed.
 
 ## Failed backup
@@ -123,11 +123,13 @@ Do not wait for an automatic draft. If you start from a machine-written draft th
 - **When to look again:** when the preview arrives, and again when the engineer sends the live address.
 
 ## For the maintainer
+The maintainer is whoever looks after the project's keys, settings, and code.
+
 Keys (secrets) and switches (variables) are under **Settings, Secrets and variables, Actions**. The owner changes keys and decides switches.
 
 | Key | If it fails | What to do |
 |---|---|---|
-| The four GitHub access keys, listed with their permissions in [the expiry script](../scripts/check_credential_expiry.py) | New material from some sources stops. | Owner: create the key again and save it under the same name. |
+| The four GitHub access keys, listed with their permissions in [the expiry script](../scripts/check_credential_expiry.py) | New material from some sources stops. | Owner: open the failed check run. If it says to, create the key again and save it under the same name. |
 | `ANTHROPIC_API_KEY` (AI service) | New summaries and machine drafts stop. | Owner: check the key and billing in the AI service console. |
 | `IPR_SMTP_USER` and `IPR_SMTP_APP_PASSWORD` (email) | Draft emails stop. | Owner: create a new app password and save it. |
 | Signing keys (names end in `_KEY`, but not `_API_KEY`) | New items that depend on them are held. | Engineer: find the cause before anyone replaces one. Some also seal stored owner decisions. |

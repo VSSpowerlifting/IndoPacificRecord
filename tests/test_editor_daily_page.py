@@ -39,7 +39,7 @@ def gap(state="UNHEALTHY", failure_class=None, desk="korea", name="Ministry rele
 
 def facts(**changes):
     return {"now": NIGHT, "marker": TODAY, "gaps": [], "analysis_blocked": False,
-            "key_check": (True, TODAY), "korea_run": (0, ""),
+            "key_check": (True, TODAY, None), "korea_run": (0, ""),
             "published_at": NIGHT - timedelta(hours=3), "live_matches": True,
             "published_cleanly": True, "run_days": set(), "originals": (0, None),
             "index_before": [row("1")], "index": [row("1"), row("2")],
@@ -209,6 +209,8 @@ class Sources(unittest.TestCase):
         self.assertIn(WAITING_ONLY, text)
         self.assertNotIn("nothing to send", text)
         self.assertIn("## Waiting for repair", text)
+        self.assertIn("Send each item once, and again if the sources, problem, or person it names "
+                      "change.", text)
         self.assertNotIn("What the editor does", text)
         both = page.render(facts(gaps=[gap(failure_class="processing"),
                                        gap(failure_class="collection")]))
@@ -600,13 +602,21 @@ class DailyPageFacts(unittest.TestCase):
         self.assertIn("- Access keys: three of the four GitHub access keys passed their check on 24 "
                       "December 2026. The fourth is not on this page.", passed)
         self.assertIn(ACT + "**No.**", passed)
-        failed = page.render(facts(key_check=(False, YESTERDAY)))
-        self.assertIn("- Access keys: three of the four GitHub access keys **failed** their check on "
-                      "23 December 2026.", failed)
+        failed = page.render(facts(key_check=(False, YESTERDAY, None)))
+        # The check exits 1 for one bad key, or for none: never say all three failed.
+        self.assertIn("- Access keys: the check of three of the four GitHub access keys **failed** "
+                      "on 23 December 2026, so at least one of them, or the check itself, needs "
+                      "attention.", failed)
+        self.assertNotIn("keys **failed** their check", failed)
         self.assertIn("**The daily check of three access keys failed on 23 December 2026.**",
                       failed)
         self.assertIn("The owner should act", failed)
-        self.assertIn('Open the failed "GitHub token expiry check" run', failed)
+        self.assertIn('Open the failed "GitHub token expiry check" run. ', failed)
+        self.assertIn("Create a new key only if the run says to.", failed)
+        self.assertNotIn("renew that key", failed)
+        url = "https://github.com/VSSpowerlifting/IndoPacificRecord/actions/runs/1"
+        self.assertIn('Open the failed "GitHub token expiry check" run at %s. ' % url,
+                      page.render(facts(key_check=(False, YESTERDAY, url))))
         unknown = page.render(facts(key_check=None))
         self.assertIn("- Access keys: **Unknown.**", unknown)
         self.assertNotIn("passed their check", unknown)
@@ -627,14 +637,16 @@ class DailyPageFacts(unittest.TestCase):
 
         def run(conclusion, hours, event="schedule"):
             at = (NIGHT - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
-            return {"conclusion": conclusion, "created_at": at, "event": event}
+            return {"conclusion": conclusion, "created_at": at, "event": event,
+                    "html_url": "https://example.org/runs/%d" % hours}
 
-        self.assertEqual((True, TODAY), read(run("success", 9)))
-        self.assertEqual((False, TODAY), read(run("cancelled", 1), run("success", 2,
-                         "pull_request"), run("failure", 9), run("success", 33)))
+        self.assertEqual((True, TODAY, "https://example.org/runs/9"), read(run("success", 9)))
+        self.assertEqual((False, TODAY, "https://example.org/runs/9"),
+                         read(run("cancelled", 1), run("success", 2, "pull_request"),
+                              run("failure", 9), run("success", 33)))
         for skipped in ("skipped", "cancelled"):
-            self.assertEqual((True, TODAY), read(run(skipped, 1), run("success", 9)), skipped)
-        self.assertEqual((True, TODAY - timedelta(days=1)), read(run("success", 35)))
+            self.assertEqual((True, TODAY), read(run(skipped, 1), run("success", 9))[:2], skipped)
+        self.assertEqual((True, TODAY - timedelta(days=1)), read(run("success", 35))[:2])
         self.assertIsNone(read(run("success", 37)))
         self.assertIsNone(read())
 

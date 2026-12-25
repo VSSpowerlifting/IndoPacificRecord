@@ -13,7 +13,7 @@ The {{ r.name }} website has refused IPR's collector. IPR's public run history s
 {# `read`: whether the latest stored result was a success; none if there is no
    stored result. A quiet day is only expected of a site that was read. #}
 {%- macro nsc_check_note(refusal, read) -%}
-{% if refusal %}<span data-publisher-refusal="{{ refusal.slug }}">{{ refusal_note(refusal) }}</span> IPR asks again in each daily update.{% else %}Checked daily in private custody under NSC's own source checks.{% if read %} The source posts infrequently, so quiet days are expected.{% elif read is false %} The latest update did not complete this check, so newer statements may be missing here.{% endif %}{% endif %}
+{% if refusal %}<span data-publisher-refusal="{{ refusal.slug }}">{{ refusal_note(refusal) }}</span> IPR's collector is scheduled to ask again once a day.{% else %}Checked daily in private custody under NSC's own source checks.{% if read %} The source posts infrequently, so quiet days are expected.{% elif read is false %} The latest update did not complete this check, so newer statements may be missing here.{% endif %}{% endif %}
 {%- endmacro %}
 
 {%- macro unlisted_note(x) -%}

@@ -465,7 +465,7 @@ class SourceNotes(unittest.TestCase):
                           "started earlier. No update since 18 November 2026 has read the site.",
                           refused)
             self.assertNotIn("refused IPR's collector since", refused)
-            self.assertIn("IPR asks again in each daily update.", refused)
+            self.assertIn("IPR's collector is scheduled to ask again once a day.", refused)
             self.assertNotIn("quiet days", refused)
         self.assertIn("quiet days are expected", note(None, True))
         self.assertIn("did not complete this check, so newer statements may be missing",
@@ -1078,6 +1078,10 @@ class RenderedTruth(DeskCase):
             self.assertNotIn("quiet days", desk)
         else:
             self.assertNotIn("has refused IPR's collector", desk)
+        for denied in ("AFP and NSC are collected daily", "date the refusals began",
+                       "asks again in each daily update"):
+            self.assertNotIn(denied, desk)
+        self.assertIn("A separate collector is scheduled to ask the NSC website once a day.", desk)
         latest = history["ph_nsc_official_statements"][-1][0]
         self.assertEqual("quiet days are expected" in desk, latest in SUCCESS_STATUSES)
         self.assertNotIn("A quiet source is not a failure", desk)
