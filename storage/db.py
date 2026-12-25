@@ -777,7 +777,7 @@ def get_terminal_articles() -> list:
 
 
 def get_paused_articles() -> list:
-    """Records held for manual review because the retry budget ran out."""
+    """Records held for manual review: out of attempts, or a held summary."""
     return get_articles_in_state("paused")
 
 

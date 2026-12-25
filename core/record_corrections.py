@@ -11,40 +11,156 @@ text it replaces (``validate_output``: length, source holds, word limit). If
 any pin drifts, the Record withholds its explanation and falls back to its
 metadata page at the same URL, so neither the superseded nor a new,
 unreviewed explanation reappears for that identity.
+
+An entry may instead name a stored article by ``article_id``. It replaces only
+the machine summary the site prints for that article and is pinned to the
+article's ``content_hash`` and to the SHA-256 of the summary it supersedes.
+The database row is not altered. If either pin no longer matches, or the new
+text states an unattributed territorial claim, the correction is not applied:
+no summary is printed and the build logs which check failed. The same rule is
+applied to the ``data/articles.json`` export that the renderer carries forward.
 """
 import datetime
 import hashlib
 import json
+import logging
+import sqlite3
 from pathlib import Path
+
+from analysis.attribution import unattributed_sentences
+
+logger = logging.getLogger(__name__)
 
 PATH = Path(__file__).resolve().parent.parent / "config" / "record_corrections.json"
 PINS = ("metadata_version_sha256", "content_sha256", "capture_sha256",
         "source_git_commit", "quality_sha256", "policy_sha256")
 _FIELDS = {"source_family", "source_identity", "corrected_on", "decision", "pins",
            "superseded_summary_sha256", "summary", "notice"}
+_ARTICLE_FIELDS = {"article_id", "corrected_on", "decision", "pins",
+                   "superseded_summary_sha256", "summary", "notice"}
 
 
 def _sha256(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _entries(path):
+    return json.loads(Path(path).read_text(encoding="utf-8"))["corrections"]
+
+
+def _is_article(c):
+    return type(c) is dict and "article_id" in c
+
+
+def _checked(c, fields, pins, not_text):
+    if (type(c) is not dict or set(c) != fields or type(c["pins"]) is not dict
+            or set(c["pins"]) != set(pins)
+            or not all(type(c[k]) is str and c[k].strip() for k in fields - not_text)):
+        raise ValueError("record_correction_schema_invalid")
+    datetime.date.fromisoformat(c["corrected_on"])
+    if not c["decision"].startswith("DECISION_LOG.md: "):
+        raise ValueError("record_correction_decision_missing")
+
+
 def load_corrections(path=PATH):
     """{(family, identity): entry}; a malformed file is an error, not a skip."""
-    entries = json.loads(Path(path).read_text(encoding="utf-8"))["corrections"]
     result = {}
-    for c in entries:
-        if (type(c) is not dict or set(c) != _FIELDS or type(c["pins"]) is not dict
-                or set(c["pins"]) != set(PINS)
-                or not all(type(c[k]) is str and c[k].strip() for k in _FIELDS - {"pins"})):
-            raise ValueError("record_correction_schema_invalid")
-        datetime.date.fromisoformat(c["corrected_on"])
-        if not c["decision"].startswith("DECISION_LOG.md: "):
-            raise ValueError("record_correction_decision_missing")
+    for c in _entries(path):
+        if _is_article(c):
+            continue
+        _checked(c, _FIELDS, PINS, {"pins"})
         key = (c["source_family"], c["source_identity"])
         if key in result:
             raise ValueError("record_correction_duplicate")
         result[key] = c
     return result
+
+
+def load_article_corrections(path=PATH):
+    """{article id: entry} for the entries that name a stored article."""
+    result = {}
+    for c in _entries(path):
+        if not _is_article(c):
+            continue
+        _checked(c, _ARTICLE_FIELDS, ("content_hash",), {"pins", "article_id"})
+        if type(c["article_id"]) is not int:
+            raise ValueError("record_correction_schema_invalid")
+        if c["article_id"] in result:
+            raise ValueError("record_correction_duplicate")
+        result[c["article_id"]] = c
+    return result
+
+
+def apply_to_article(rec, corrections):
+    """Set the summary a page prints for one stored article, in place.
+
+    ``rec`` carries ``id``, ``content_hash`` and the stored ``summary_english``.
+    """
+    c = corrections.get(rec["id"])
+    if c is None:
+        return
+    failed = []
+    if rec["content_hash"] != c["pins"]["content_hash"]:
+        failed.append("the article content hash changed")
+    if _sha256(rec["summary_english"] or "") != c["superseded_summary_sha256"]:
+        failed.append("the stored summary changed")
+    if unattributed_sentences(c["summary"]):
+        failed.append("the corrected text states an unattributed territorial claim")
+    if failed:
+        logger.warning(
+            "Correction for article %d was not applied (%s). No summary is "
+            "printed for it; the record and its source link still publish. "
+            "Re-check its entry in config/record_corrections.json.",
+            rec["id"], "; ".join(failed))
+        rec["summary_english"] = None
+        rec["correction_withheld"] = True
+        return
+    rec["summary_english"] = c["summary"]
+    rec["correction"] = {
+        "date": c["corrected_on"], "notice": c["notice"], "decision": c["decision"],
+        "superseded_summary_sha256": c["superseded_summary_sha256"]}
+
+
+#: Stands in the export for a summary that may not be shown. The deployment
+#: validator refuses an empty one, so the export states why there is none.
+WITHHELD_SUMMARY = "Summary withheld pending correction."
+
+
+def correct_carried_export(path, db_path, corrections=None):
+    """Apply article corrections to the carried-forward ``data/articles.json``.
+
+    The site renderer keeps that file as published and does not rebuild it, so
+    a corrected summary has to be written into it. The pins are judged against
+    the stored article, never against the export, so repeating this changes
+    nothing. An entry whose article is missing or whose pins no longer match is
+    given ``WITHHELD_SUMMARY``. Returns the ids whose summary changed.
+    """
+    path = Path(path)
+    corrections = load_article_corrections() if corrections is None else corrections
+    if not corrections or not path.exists():
+        return []
+    entries = json.loads(path.read_text(encoding="utf-8"))
+    changed = []
+    con = sqlite3.connect("file:%s?mode=ro" % Path(db_path).resolve(), uri=True)
+    try:
+        for entry in entries:
+            if entry["id"] not in corrections:
+                continue
+            row = con.execute("SELECT content_hash, summary_english FROM articles "
+                              "WHERE id = ?", (entry["id"],)).fetchone()
+            rec = {"id": entry["id"], "content_hash": row and row[0],
+                   "summary_english": row and row[1]}
+            apply_to_article(rec, corrections)
+            summary = rec["summary_english"] or WITHHELD_SUMMARY
+            if entry["summary"] != summary:
+                entry["summary"] = summary
+                changed.append(entry["id"])
+    finally:
+        con.close()
+    if changed:
+        path.write_text(json.dumps(entries, ensure_ascii=False, separators=(",", ":")),
+                        encoding="utf-8")
+    return changed
 
 
 def apply(row, corrections, validate):

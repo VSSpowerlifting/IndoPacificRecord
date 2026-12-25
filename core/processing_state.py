@@ -12,9 +12,10 @@ THREE STATES, AND THE LINE BETWEEN THEM
 limit, a billing stop, an infrastructure error, a translation that came back
 without a summary. These keep their place in the queue.
 
-**paused** — the retry budget is spent. This is a *spend control*, not a
-verdict about the document: it stops a record consuming a model call every day
-while nobody is looking at it. A paused record is out of the automatic queue
+**paused** — the retry budget is spent, or the summary twice stated a disputed
+territorial claim as fact. This is a *spend control*, not a verdict about the
+document: it stops a record consuming a model call every day while nobody is
+looking at it. A paused record is out of the automatic queue
 and into manual review. History is never reset, and `resume()` refuses a
 record at its ceiling, so resuming cannot buy attempts; extra attempts beyond
 the ceiling are granted only through `config/daily_attempt_grants.json`.
@@ -82,7 +83,10 @@ NOT_QUEUED = (PAUSED, TERMINAL)
 TRANSIENT = "transient"
 ANALYSIS_FAILED = "analysis_failed"
 ANALYSIS_INCOMPLETE = "analysis_incomplete"
-FAILURES = (TRANSIENT, ANALYSIS_FAILED, ANALYSIS_INCOMPLETE)
+#: The model twice stated a disputed territorial claim as fact. Asking again
+#: buys the same answer, so this pauses the record on its first occurrence.
+ATTRIBUTION_HELD = "attribution_held"
+FAILURES = (TRANSIENT, ANALYSIS_FAILED, ANALYSIS_INCOMPLETE, ATTRIBUTION_HELD)
 
 #: Deterministic content verdicts an adapter may report about a document.
 #: Only these can produce a terminal state.
@@ -100,7 +104,7 @@ CONTENT_VERDICTS = (MEDIA_ONLY, NO_USABLE_PROSE)
 #: was inserted; the stub row itself is kept (processing.deduplicator).
 TERMINAL_REASONS = ("unsupported_media_only", "no_usable_prose",
                     "superseded_by_fuller_copy")
-PAUSED_REASONS = ("retry_budget_exhausted",)
+PAUSED_REASONS = ("retry_budget_exhausted", "attribution_held")
 RETRIABLE_REASONS = ("transient_failure", "analysis_failed",
                      "analysis_incomplete", "empty_body_unconfirmed")
 REASONS = TERMINAL_REASONS + PAUSED_REASONS + RETRIABLE_REASONS
@@ -165,6 +169,9 @@ def classify(*, attempts_before: Optional[int], has_body: bool,
     # would be charging the document for our fault. It stays queued.
     if failure == TRANSIENT:
         return Disposition(RETRIABLE, "transient_failure", attempts)
+
+    if failure == ATTRIBUTION_HELD:
+        return Disposition(PAUSED, "attribution_held", attempts)
 
     if attempts >= budget:
         # Spend control, not a verdict. Only a dated owner grant raises it.

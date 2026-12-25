@@ -1,8 +1,9 @@
 """
 Collection health: aggregate run status and source-health reporting.
 
-Answers, per run and per source: was zero a silence or a failure, is the silence
-within this source's own expected cadence, and does any of it degrade the run.
+Answers, per run and per source: was zero a silence or a failure, and does it
+degrade the run. Whether a source has been silent for too long is judged in one
+place, `scripts/check_source_liveness.py`.
 
 Two report shapes, on purpose:
 
@@ -17,14 +18,10 @@ statement written by a human, not this.
 
 from __future__ import annotations
 
-import json
 from typing import Dict, List, Optional, Sequence
 
 from core.collection import status as st
 from core.collection.contract import SourceRunResult
-
-#: Fallback when a source declares no silence threshold in its manifest.
-DEFAULT_SILENCE_THRESHOLD_DAYS = 7
 
 
 def aggregate_status(results: Sequence[SourceRunResult]) -> str:
@@ -57,26 +54,6 @@ def aggregate_status(results: Sequence[SourceRunResult]) -> str:
     if any(r.is_failure for r in collectible):
         return "degraded"
     return "completed"
-
-
-def silence_verdict(
-    days_silent: Optional[int], source=None
-) -> str:
-    """
-    Judge silence against the source's own expected cadence.
-
-    A source that genuinely publishes twice a month is not sick after seven quiet
-    days, and an alarm that cries wolf is worse than no alarm
-    (DECISION_LOG 2026-08-09 §8). The threshold comes from the manifest, which
-    records it as measured from the SOURCE's own listings — never from our
-    collection, which is the thing being tested.
-    """
-    if days_silent is None:
-        return "unknown"
-    threshold = DEFAULT_SILENCE_THRESHOLD_DAYS
-    if source is not None and getattr(source, "silence_threshold_days", None):
-        threshold = source.silence_threshold_days
-    return "within_cadence" if days_silent <= threshold else "overdue"
 
 
 def machine_report(
@@ -148,9 +125,3 @@ def human_report(
             + ("; published nothing new: %s" % ", ".join(sorted(quiet)) if quiet else "")
         )
     return "\n".join(lines)
-
-
-def write_machine_report(path, report: Dict) -> None:
-    with open(str(path), "w", encoding="utf-8") as fh:
-        json.dump(report, fh, ensure_ascii=False, indent=2, sort_keys=True)
-        fh.write("\n")
