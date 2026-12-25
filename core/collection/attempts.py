@@ -109,8 +109,9 @@ def verdict(facts, *, now: datetime, cron_utc: Optional[str], grace_hours: int,
 
     None means no objection: either the facts are healthy and current, or none
     were supplied and attestation is not yet required. Precedence: missing
-    facts, explicit non-attestation, a failed latest attempt, an exit with no
-    ledger, then staleness of the latest healthy target date.
+    facts, explicit non-attestation, an exit with no ledger (always newer than
+    the latest ledger), a failed latest attempt, then staleness of the latest
+    healthy target date.
     """
     if facts is None:
         if require_attestation and cron_utc is not None:
@@ -121,6 +122,16 @@ def verdict(facts, *, now: datetime, cron_utc: Optional[str], grace_hours: int,
     if facts.get("attested") is not True:
         return (collection_status.FETCH_FAILURE,
                 "collection_not_attested: %s" % _code(facts.get("reason")))
+    # Read before the ledger: `collection_facts` reports an exit only when it is
+    # newer than the newest ledger, so that ledger no longer describes the
+    # collector. Reading the ledger first let a crash pass as an accepted
+    # access gap until the next slot fell due.
+    exit_ = facts.get("unledgered_exit")
+    if isinstance(exit_, dict):
+        code = exit_.get("collector_exit_status")
+        return (collection_status.FETCH_FAILURE,
+                "collector exited %s without a ledger (run %s)" % (
+                    code if type(code) is int else "unknown", _safe_run(exit_.get("run_id"))))
     latest = facts.get("latest")
     if isinstance(latest, dict):
         result, health = latest.get("result"), latest.get("health")
@@ -134,12 +145,6 @@ def verdict(facts, *, now: datetime, cron_utc: Optional[str], grace_hours: int,
             return status, "collection %s (run %s, target %s)" % (
                 what, _safe_run(latest.get("run_id")),
                 _safe_date(latest.get("target_date")))
-    exit_ = facts.get("unledgered_exit")
-    if isinstance(exit_, dict):
-        code = exit_.get("collector_exit_status")
-        return (collection_status.FETCH_FAILURE,
-                "collector exited %s without a ledger (run %s)" % (
-                    code if type(code) is int else "unknown", _safe_run(exit_.get("run_id"))))
     if cron_utc is not None:
         try:
             expected = scheduled_slot_date(now - timedelta(hours=grace_hours), cron_utc)
