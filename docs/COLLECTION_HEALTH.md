@@ -25,6 +25,11 @@ verdicts, the last finished update, and what reached the public site as one page
 a reader who does not use Git or Actions. Neither calls a model. The page reads the
 public site over HTTPS and is never committed or written to `output/`.
 
+The page judges the newest New York date whose update should be complete: before
+8 a.m. that is the day before. It says that the day before the judged one did not
+run only when stored runs show none for it. It also counts the Korea MND originals
+waiting for release, by the Daily's own rule, whether or not a warning exists.
+
 A green Daily run is not evidence of a collection. Most scheduled runs stop at the
 once-a-day guard and still succeed. The run marker,
 `.github/state/last_daily_run_date.txt`, is written only when a whole update has

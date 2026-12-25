@@ -17,9 +17,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
+import urllib.parse
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -36,14 +38,23 @@ MARKER = ".github/state/last_daily_run_date.txt"
 NEW_YORK = ZoneInfo("America/New_York")
 # The latest of the last 14 updates finished at 4:48 p.m. New York time.
 OVERDUE_HOUR = 20
+# The first scheduled slot is 7:23 a.m. New York time (8:23 in summer). A page
+# built before this hour, such as one GitHub started hours late, judges the day before.
+FIRST_DUE_HOUR = 8
+# A run can start this long after its guard read the date, so near midnight a
+# stored run counts for both days and neither is called missed.
+RUN_START_DELAY = timedelta(minutes=15)
 LINKS_PER_DESK = 3
 KINDS = (("archive_record", "record", "records"),
          ("preserved_original", "original text", "original texts"),
          ("machine_explanation", "machine explanation", "machine explanations"),
          ("official_link", "official link", "official links"))
 
-ENGINEERING = "Engineering"
+ENGINEERING = "The site's engineer"
 OWNER = "The owner"
+# A stored label that stands in for a title and tells a reader nothing.
+NO_TITLE = re.compile(r"([A-Z]{2,10}) official press release [0-9]+")
+KOREA_MND = "kr_policy_mnd_releases"
 
 # (state, failure class) -> what it means, what still works, what to do, what to avoid.
 SOURCE_TEXT = {
@@ -51,25 +62,31 @@ SOURCE_TEXT = {
         "could not be collected", "Everything already on the site stays available.",
         "Find out why collection fails.", "Do not work around a publisher's block."),
     ("UNHEALTHY", "processing"): (
-        "is collected, but some of its releases or explanations are stopped in processing",
+        "new items arrive, but some have no published explanation yet",
         "Collection and everything already on the site.",
         "Find out which are held on purpose and which are stuck.",
         "Do not release a held item to clear this message, and do not ask for the whole "
         "update to be run again."),
     ("UNHEALTHY", "publication"): (
-        "is collected, but some of its releases are still waiting to reach readers",
+        "some collected releases are still waiting to reach readers",
         "Collection and everything already on the site.",
         "Find out whether releases are held correctly or stuck.",
         "Do not release a held item to clear this message."),
+    ("UNHEALTHY", "korea_originals"): (
+        "official links are appearing, but some full original texts are not published yet",
+        "Official links and everything already on the site.",
+        "Find out whether releases are held correctly or stuck.",
+        "Do not release a held item to clear this message."),
     ("UNHEALTHY", "partial_listing"): (
-        "is only partly readable: some of its listing pages did not load",
+        "some listing pages did not load, so only part of the source was read",
         "The releases that did load.", "Check the listing pages that failed.",
         "Do not assume that the publisher was quiet."),
+    # No class does not say why, so it makes no claim about the publisher.
     ("UNHEALTHY", None): (
-        "has added nothing new for longer than expected",
+        "has a collection problem that needs checking",
         "Everything already on the site stays available.",
-        "Find out whether the publisher is quiet or new releases are waiting.",
-        "Do not describe this as a quiet week."),
+        "Find out what is wrong with collection.",
+        "Do not assume that the publisher was quiet."),
 }
 KNOWN_TEXT = {
     "ACCEPTED_ACCESS_GAP": "The publisher's site refuses automated reading. The owner has "
@@ -93,21 +110,43 @@ def source_names(entries, desks):
     """Each source under its desk, because a reader knows the desks."""
     names = ["%s (%s)" % (entry["name"], desks[entry["desk"]]) if entry["desk"] in desks
              else entry["name"] for entry in entries]
-    return names[0] if len(names) == 1 else "%s and %s" % (", ".join(names[:-1]), names[-1])
+    if len(names) < 3:
+        return " and ".join(names)
+    return "%s, and %s" % (", ".join(names[:-1]), names[-1])
 
 
-def update_status(marker, now):
-    """(sentence, needs action). Only the marker says that an update finished."""
-    today = now.astimezone(NEW_YORK).date()
+def judged_day(marker, now):
+    """The newest New York date whose update should be complete, or is."""
+    local = now.astimezone(NEW_YORK)
+    today = local.date()
+    if marker == today or local.hour >= FIRST_DUE_HOUR:
+        return today
+    return today - timedelta(days=1)
+
+
+def update_status(marker, now, run_days=None):
+    """(sentence, needs action). Only the marker says that an update finished.
+
+    `run_days` holds the New York dates with a stored collection run. It can
+    only show that the day before the judged one did not run.
+    """
+    local = now.astimezone(NEW_YORK)
+    today, due = local.date(), judged_day(marker, now)
     if marker is None or marker > today:
         return "**Unknown.** The record of the last finished update could not be read.", True
-    if marker == today:
-        return "**Yes.** Today's update finished.", False
+    if marker >= due:
+        text = ("**Yes.** Today's update finished." if due == today
+                else "**Yes.** The update for %s finished." % day(due))
+        before = due - timedelta(days=1)
+        if run_days and min(run_days) < before and before not in run_days:
+            text += " The update for %s did not run." % day(before)
+        return text, False
     last = "The last finished update was for %s." % day(marker)
-    if marker == today - timedelta(days=1) and now.astimezone(NEW_YORK).hour < OVERDUE_HOUR:
-        return ("**Not finished when checked.** This is normal before 8 p.m. New York time. "
-                + last), False
-    return "**No.** An update was missed or is badly late. " + last, True
+    if due == today and marker == today - timedelta(days=1) and local.hour < OVERDUE_HOUR:
+        return ("**Not finished.** Today's update had not finished when this page was made. "
+                "Check tomorrow's page. " + last), False
+    return ("**No.** The update for %s was missed or is badly late. %s"
+            % (day(due), last)), True
 
 
 def site_status(facts):
@@ -127,13 +166,28 @@ def site_status(facts):
     return "**Yes.** The public site matches the latest release, made %s." % stamp, False
 
 
+def cause(entry, facts):
+    """The wording key: the verdict, narrowed only where its claim would be unproven."""
+    state, cls = entry["state"], entry["failure_class"]
+    # A failed latest run does not show that new items are arriving.
+    if cls == "processing" and entry.get("latest_failed_run"):
+        return state, None
+    seen = entry["last_seen"]
+    if (cls == "publication" and entry["slug"] == KOREA_MND and facts["originals"]
+            and facts["originals"][0] and seen
+            and (facts["now"].astimezone(NEW_YORK).date() - date.fromisoformat(seen)).days <= 7):
+        return state, "korea_originals"
+    return state, cls
+
+
 def actions(facts):
     """One entry per cause: (what, still works, do, avoid, who)."""
     found = []
     if update_status(facts["marker"], facts["now"])[1]:
-        found.append(("The daily update did not finish, or its record cannot be read.",
+        due = day(judged_day(facts["marker"], facts["now"]))
+        found.append(("The update for %s did not finish, or its record cannot be read." % due,
                       "The public site keeps its last good version.",
-                      "Check today's \"Daily PLA Watch Update\" run.",
+                      "Check the \"Daily PLA Watch Update\" run for %s." % due,
                       "Do not start several updates at once.", ENGINEERING))
     if site_status(facts)[1]:
         found.append(("Readers may be seeing an older copy of the site.",
@@ -157,15 +211,20 @@ def actions(facts):
     groups, desks = {}, {slug: name for slug, name, _ in facts["desks"]}
     for entry in facts["gaps"] or ():
         if entry["state"] not in KNOWN_TEXT:
-            groups.setdefault((entry["state"], entry["failure_class"]), []).append(entry)
+            groups.setdefault(cause(entry, facts), []).append(entry)
     for key, entries in groups.items():
         meaning, works, do, avoid = SOURCE_TEXT.get(key, SOURCE_TEXT[("UNHEALTHY", None)])
         since = {entry["last_seen"] for entry in entries}
         tail = " (last new item: %s)" % day(date.fromisoformat(since.pop())) \
             if len(since) == 1 and None not in since else ""
-        verb = meaning if len(entries) == 1 else "have the same problem: each " + meaning
-        found.append(("%s %s%s." % (source_names(entries, desks), verb, tail),
-                      works, do, avoid, ENGINEERING))
+        names = source_names(entries, desks)
+        if not meaning.startswith("has "):
+            what = "%s: %s" % (names, meaning)
+        elif len(entries) == 1:
+            what = "%s %s" % (names, meaning)
+        else:
+            what = "%s each have %s" % (names, meaning[4:])
+        found.append(("%s%s." % (what, tail), works, do, avoid, ENGINEERING))
     return found
 
 
@@ -179,12 +238,53 @@ def newly_listed(before, after):
     return [row for row in after if key_of(row) not in known]
 
 
+def title_of(row):
+    """A publisher title as inert text: cut first, then escaped, so no cut can
+    remove an escape. Bare web addresses and mentions cannot become links."""
+    title = " ".join((row["title"] or row["original_title"] or "Untitled").split())
+    placeholder = NO_TITLE.fullmatch(title)
+    if placeholder and "korea" in row["desks"]:
+        title = " ".join((row["original_title"] or "").split()) or (
+            "Korea %s press release (no title available)" % placeholder.group(1))
+    title = re.sub(r"(?i)\b(https?|ftp):/*", r"\1 ", title)
+    title = re.sub(r"(?i)\bwww\.", "www ", title)[:140]
+    for mark in "\\[]|<>`*_@#~":
+        title = title.replace(mark, "\\" + mark if mark in "\\[]|" else " ")
+    return title
+
+
+def link_to(url):
+    """The URL safe inside a Markdown link, or None when it is not a clean web URL."""
+    if not url or not re.fullmatch(r"(?i)https?://[^\s\x00-\x1f\x7f]+", url):
+        return None
+    return urllib.parse.quote(url, safe=":/?#&=%+,;.-_~!*$@'")
+
+
+def confirmed(facts):
+    """Whether readers are known to have the release the table is read from."""
+    return facts["live_matches"] is True and facts["published_cleanly"] is True
+
+
+def originals_line(originals):
+    label = "- Korea Ministry of National Defense original texts waiting to be published: "
+    if originals is None:
+        return label + "Unknown."
+    count, oldest = originals
+    if not count:
+        return label + "none."
+    since = ("the oldest waiting since %s" % day(date.fromisoformat(oldest)) if oldest
+             else "with no date recorded for the oldest")
+    return label + "%d, %s." % (count, since)
+
+
 def desk_lines(facts):
     fresh = None
     if facts["index"] is not None and facts["index_before"] is not None:
         fresh = newly_listed(facts["index_before"], facts["index"])
     today = facts["now"].astimezone(NEW_YORK).date().isoformat()
-    lines = ["| Desk | New on the site in the last 24 hours | Newest item is dated |",
+    column = ("New on the site in the last 24 hours" if confirmed(facts)
+              else "Collected, not yet confirmed on the site")
+    lines = ["| Desk | %s | Newest item is dated |" % column,
              "|---|---|---|"]
     links = []
     for slug, name, route in facts["desks"]:
@@ -206,11 +306,9 @@ def desk_lines(facts):
         lines.append("| [%s](%s%s) | %s | %s |"
                      % (name, SITE, route, ", ".join(counts) or "Nothing new", newest))
         for row in mine[:LINKS_PER_DESK]:
-            title = " ".join((row["title"] or row["original_title"] or "Untitled").split())
-            for mark in "\\[]|<>`*_@#":
-                title = title.replace(mark, "\\" + mark if mark in "\\[]|" else " ")
-            links.append("- %s: [%s](%s)" % (name, title[:140],
-                                             row["ipr_url"] or row["source_url"]))
+            url = link_to(row["ipr_url"] or row["source_url"])
+            title = title_of(row)
+            links.append("- %s: %s" % (name, "[%s](%s)" % (title, url) if url else title))
     return lines, links
 
 
@@ -228,23 +326,25 @@ def render(facts):
                 "   - %s should act: %s" % (who, do), "   - Avoid: %s" % avoid,
                 "   - Look again: on the next page, after the next daily update."]
     if found:
-        out += ["", "**What the editor does:** send the numbered line above to the person it "
-                "names. Nothing on this page asks the editor to change a setting or a file."]
+        out += ["", "**What the editor does:** send each numbered item above to the person it "
+                "names, the site's engineer or the owner. Nothing on this page asks the editor "
+                "to change a setting or a file."]
     if known:
         out += ["", "Already known, with nothing to do today:", ""]
         desks = {slug: name for slug, name, _ in facts["desks"]}
         out += ["- %s. %s" % (source_names([entry], desks), KNOWN_TEXT[entry["state"]])
                 for entry in known]
     out += ["", "## Did it run, and can readers see it?", "",
-            "- Daily update: %s" % update_status(facts["marker"], now)[0],
-            "- Public site: %s" % site_status(facts)[0]]
+            "- Daily update: %s" % update_status(facts["marker"], now, facts["run_days"])[0],
+            "- Public site: %s" % site_status(facts)[0],
+            originals_line(facts["originals"])]
     if facts["last_run"]:
         out += ["- Latest collection: finished %s and saved %s." % (
             facts["last_run"][0].astimezone(NEW_YORK).strftime("%-d %B at %-I:%M %p New York time"),
             plural(facts["last_run"][1], "new record", "new records"))]
     out += ["- Next collection: due every day from 7:23 a.m. New York time in winter and "
             "8:23 a.m. in summer. It often starts hours late and still finishes the same day.",
-            "", "## What reached readers", ""]
+            "", "## What reached readers" if confirmed(facts) else "## What is new", ""]
     table, links = desk_lines(facts)
     out += table
     if links:
@@ -293,6 +393,26 @@ def gather(db_path, now, pages="origin/gh-pages"):
             return conn.execute("SELECT completed_at, articles_new, errors FROM scrape_runs "
                                 "WHERE completed_at IS NOT NULL ORDER BY id DESC").fetchone()
 
+    def run_days():
+        with sqlite3.connect("file:%s?mode=ro" % db_path, uri=True) as conn:
+            starts = [utc(text) for (text,) in conn.execute(
+                "SELECT started_at FROM scrape_runs WHERE completed_at IS NOT NULL")]
+        return {(at - delay).astimezone(NEW_YORK).date()
+                for at in starts for delay in (timedelta(0), RUN_START_DELAY)}
+
+    def originals():
+        """(count, oldest day or None), counted by the Daily's own rule."""
+        import check_source_liveness
+        import pipeline
+        with sqlite3.connect("file:%s?mode=ro" % db_path, uri=True) as conn:
+            detail = pipeline._korea_originals_waiting(conn)
+        if detail is None:
+            return 0, None
+        found = check_source_liveness._originals_waiting(detail)
+        if found is None:
+            raise ValueError("unreadable originals count")
+        return found
+
     def index(revision):
         return json.loads(git("show", "%s:%s" % (revision, INDEX)))["records"]
 
@@ -314,12 +434,13 @@ def gather(db_path, now, pages="origin/gh-pages"):
         with urllib.request.urlopen(request, timeout=60) as reply:
             runs = json.load(reply)["workflow_runs"]
         return next(run["conclusion"] for run in runs
-                    if run["conclusion"] != "skipped") == "success"
+                    if run["conclusion"] not in ("skipped", "cancelled")) == "success"
 
     gaps = attempt(liveness)
     run = attempt(last_run)
     return {
         "now": now, "gaps": gaps,
+        "run_days": attempt(run_days), "originals": attempt(originals),
         "marker": attempt(lambda: date.fromisoformat((ROOT / MARKER).read_text().strip())),
         "last_run": (utc(run[0]), run[1]) if run else None,
         "analysis_blocked": "Analysis aborted" in (run[2] or "") if run else None,

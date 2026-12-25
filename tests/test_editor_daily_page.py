@@ -1,5 +1,10 @@
 """The editor's daily page must never turn missing evidence into good news."""
+import io
+import json
+import re
+import sqlite3
 import sys
+import tempfile
 import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -32,7 +37,7 @@ def facts(**changes):
     return {"now": NIGHT, "marker": TODAY, "gaps": [], "analysis_blocked": False,
             "last_run": (NIGHT - timedelta(hours=4), 48),
             "published_at": NIGHT - timedelta(hours=3), "live_matches": True,
-            "published_cleanly": True,
+            "published_cleanly": True, "run_days": None, "originals": (0, None),
             "index_before": [row("1")], "index": [row("1"), row("2")],
             "desks": [("china", "China Desk", "china.html"),
                       ("korea", "South Korea Desk", "korea.html")], **changes}
@@ -69,7 +74,8 @@ class Reassurance(unittest.TestCase):
     def test_an_update_still_due_is_not_called_missed(self):
         text = page.render(facts(now=NOON, marker=YESTERDAY,
                                  published_at=NOON - timedelta(hours=15)))
-        self.assertIn("**Not finished when checked.**", text)
+        self.assertIn("Today's update had not finished when this page was made. "
+                      "Check tomorrow's page.", text)
         self.assertIn(ACT + "**No.**", text)
         older = page.render(facts(now=NOON, marker=YESTERDAY - timedelta(days=1)))
         self.assertNotIn(ACT + "**No.**", older)
@@ -80,7 +86,7 @@ class Reassurance(unittest.TestCase):
     def test_an_older_public_copy_and_a_blocked_ai_account_name_who_acts(self):
         text = page.render(facts(live_matches=False, analysis_blocked=True))
         self.assertIn("serving an older copy", text)
-        self.assertIn("Engineering should act", text)
+        self.assertIn("The site's engineer should act", text)
         self.assertIn("The owner should act: Check the spending limit", text)
 
     def test_a_desk_held_by_the_publisher_is_not_reported_as_current(self):
@@ -93,7 +99,121 @@ class Reassurance(unittest.TestCase):
         self.assertIn("It is not proof that every release is on the site", page.render(facts()))
 
 
+class MissedDays(unittest.TestCase):
+    """The page is scheduled at 01:17 UTC and GitHub can start it hours late."""
+
+    # (UTC time of the build, New York date then, what is said for a marker of
+    # that date, the date before, and two days before)
+    BUILDS = (
+        # winter
+        ((2026, 12, 24, 23, 47), date(2026, 12, 24), "today", "waiting", "missed-today"),
+        ((2026, 12, 25, 1, 17), date(2026, 12, 24), "today", "missed-today", "missed-today"),
+        ((2026, 12, 25, 6, 30), date(2026, 12, 25), "today", "yesterday", "missed-yesterday"),
+        ((2026, 12, 25, 10, 0), date(2026, 12, 25), "today", "yesterday", "missed-yesterday"),
+        # summer
+        ((2026, 7, 14, 23, 47), date(2026, 7, 14), "today", "waiting", "missed-today"),
+        ((2026, 7, 15, 1, 17), date(2026, 7, 14), "today", "missed-today", "missed-today"),
+        ((2026, 7, 15, 6, 30), date(2026, 7, 15), "today", "yesterday", "missed-yesterday"),
+        ((2026, 7, 15, 10, 0), date(2026, 7, 15), "today", "yesterday", "missed-yesterday"),
+    )
+
+    def test_each_build_time_judges_the_day_that_should_be_complete(self):
+        for when, today, *expected in self.BUILDS:
+            now = datetime(*when, tzinfo=timezone.utc)
+            yesterday = today - timedelta(days=1)
+            for age, outcome in enumerate(expected):
+                with self.subTest(when=when, marker_age=age):
+                    text, act = page.update_status(today - timedelta(days=age), now)
+                    wanted = {
+                        "today": "**Yes.** Today's update finished.",
+                        "waiting": "Today's update had not finished",
+                        "yesterday": "**Yes.** The update for %s finished." % page.day(yesterday),
+                        "missed-today": "**No.** The update for %s was missed" % page.day(today),
+                        "missed-yesterday": "**No.** The update for %s was missed"
+                                            % page.day(yesterday),
+                    }[outcome]
+                    self.assertIn(wanted, text)
+                    self.assertEqual(outcome.startswith("missed"), act)
+
+    def test_a_missed_day_before_a_finished_one_is_said(self):
+        ran = {TODAY, TODAY - timedelta(days=2)}
+        self.assertIn("The update for 23 December 2026 did not run.",
+                      page.render(facts(run_days=ran)))
+
+    def test_a_missed_day_is_claimed_only_on_evidence(self):
+        for name, ran in (("unreadable", None), ("no rows", set()), ("it ran", {
+                TODAY, YESTERDAY, TODAY - timedelta(days=2)}), ("history too short", {TODAY})):
+            with self.subTest(name):
+                self.assertNotIn("did not run", page.render(facts(run_days=ran)))
+
+    def test_stored_runs_are_dated_in_new_york_with_room_near_midnight(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = str(Path(tmp) / "runs.db")
+            conn = sqlite3.connect(db)
+            conn.execute("CREATE TABLE scrape_runs (id INTEGER PRIMARY KEY, started_at TEXT, "
+                         "completed_at TEXT, articles_new INTEGER, errors TEXT)")
+            conn.executemany("INSERT INTO scrape_runs (started_at, completed_at) VALUES (?, ?)",
+                             [("2026-12-21 18:00:00", "2026-12-21 18:30:00"),
+                              ("2026-12-23 05:05:00", "2026-12-23 05:30:00"),
+                              ("2026-12-24 18:00:00", None)])
+            conn.commit()
+            conn.close()
+            with mock.patch("sys.stderr"), mock.patch.object(page, "git", side_effect=OSError), \
+                    mock.patch.object(page.urllib.request, "urlopen", side_effect=OSError), \
+                    mock.patch("core.corpus_store.ensure", side_effect=OSError):
+                found = page.gather(db, NIGHT)
+        self.assertEqual({date(2026, 12, 21), date(2026, 12, 22), date(2026, 12, 23)},
+                         found["run_days"])
+
+
 class Sources(unittest.TestCase):
+    def test_a_source_with_no_class_is_not_called_quiet(self):
+        entry = gap(last_seen="2026-12-24", latest_failed_run="2026-12-24",
+                    latest_failed_status="adapter_error")
+        text = page.render(facts(gaps=[entry]))
+        self.assertIn("Ministry releases (South Korea Desk) has a collection problem that "
+                      "needs checking", text)
+        self.assertNotIn("added nothing new", text)
+        self.assertNotIn("publisher is quiet or", text)
+
+    def test_three_sources_take_a_serial_comma_and_agree(self):
+        what = page.actions(facts(gaps=[gap(name=n) for n in ("A", "B", "C")]))[0][0]
+        self.assertIn("A (South Korea Desk), B (South Korea Desk), and C (South Korea Desk) "
+                      "each have a collection problem", what)
+
+    def test_the_wording_is_plain(self):
+        what = page.actions(facts(gaps=[gap(failure_class="processing")]))[0][0]
+        self.assertIn("new items arrive, but some have no published explanation yet", what)
+        failed = page.actions(facts(gaps=[gap(failure_class="processing",
+                                              latest_failed_run="2026-12-24")]))[0][0]
+        self.assertNotIn("new items arrive", failed)
+        korea = gap(failure_class="publication", slug="kr_policy_mnd_releases",
+                    last_seen="2026-12-24")
+        what = page.actions(facts(gaps=[korea], originals=(27, "2026-12-11")))[0][0]
+        self.assertIn("official links are appearing, but some full original texts are not "
+                      "published yet", what.lower())
+        for count in (None, (0, None)):
+            self.assertNotIn("links are appearing",
+                             page.actions(facts(gaps=[korea], originals=count))[0][0])
+
+    def test_waiting_korea_originals_are_shown_without_a_warning(self):
+        text = page.render(facts(originals=(27, "2026-12-11")))
+        self.assertIn("original texts waiting to be published: 27, the oldest waiting since "
+                      "11 December 2026.", text)
+        self.assertIn("published: Unknown.", page.render(facts(originals=None)))
+        self.assertIn("published: none.", page.render(facts()))
+
+    def test_the_count_is_the_daily_run_s_own(self):
+        with mock.patch("sys.stderr"), mock.patch.object(page, "git", side_effect=OSError), \
+                mock.patch.object(page.urllib.request, "urlopen", side_effect=OSError), \
+                mock.patch("core.corpus_store.ensure", side_effect=OSError), \
+                mock.patch.object(page.sqlite3, "connect", return_value=mock.MagicMock(
+                    **{"__enter__.return_value.execute.return_value.fetchone.return_value":
+                       None})), \
+                mock.patch("pipeline._korea_originals_waiting",
+                           return_value="originals_waiting: 27, oldest waiting since 2026-12-11"):
+            self.assertEqual((27, "2026-12-11"), page.gather("x.db", NIGHT)["originals"])
+
     def test_sources_with_one_cause_are_one_action(self):
         found = page.actions(facts(gaps=[gap(name="First", failure_class="collection"),
                                          gap(name="Second", failure_class="collection")]))
@@ -131,9 +251,49 @@ class Readers(unittest.TestCase):
     def test_a_publisher_title_cannot_add_links_markup_or_mentions(self):
         item = row("2", title="a](https://evil.example) <img> | @someone\n# heading")
         line = next(l for l in page.render(facts(index=[item])).splitlines() if "evil" in l)
-        self.assertIn(r"a\](https://evil.example)", line)
+        self.assertIn(r"a\](https evil.example)", line)
         for mark in ("<img>", "@someone", "# heading", " | "):
             self.assertNotIn(mark, line)
+
+    def test_a_long_title_cannot_be_cut_into_a_live_link(self):
+        title = "x" * 137 + "[](https://evil.example)"
+        item = row("2", title=title)
+        line = next(l for l in page.render(facts(index=[item])).splitlines() if "xxx" in l)
+        self.assertEqual(1, len(re.findall(r"(?<!\\)\]\(", line)), line)
+        for cut in range(130, 141):
+            with self.subTest(cut):
+                text = page.title_of(row("2", title="x" * cut + "]" * 5))
+                self.assertIsNone(re.search(r"(?<!\\)(\\\\)*\\$", text))
+
+    def test_bare_addresses_and_mentions_in_titles_stay_text(self):
+        text = page.title_of(row("2", title="See HTTPS://evil.example and www.evil.example @x"))
+        for live in ("://", "www.", "@"):
+            self.assertNotIn(live, text)
+
+    def test_a_publisher_url_cannot_break_out_of_its_link(self):
+        item = row("2", ipr_url=None, source_url="https://publisher.example/a)@someone(b")
+        line = next(l for l in page.render(facts(index=[item])).splitlines() if "Title of" in l)
+        self.assertTrue(line.endswith("](https://publisher.example/a%29@someone%28b)"), line)
+        for bad in ("https://publisher.example/a) @someone", "javascript:alert(1)"):
+            with self.subTest(bad):
+                text = page.render(facts(index=[row("2", ipr_url=None, source_url=bad)]))
+                self.assertIn("- China Desk: Title of 2\n", text)
+                self.assertNotIn(bad, text)
+
+    def test_a_placeholder_label_is_replaced_and_a_stored_title_is_used(self):
+        item = row("2", "korea", title="DAPA official press release 156787009")
+        self.assertEqual("Korea DAPA press release (no title available)", page.title_of(item))
+        self.assertEqual("Stored", page.title_of({**item, "original_title": "Stored"}))
+
+    def test_an_unconfirmed_site_is_not_described_as_reaching_readers(self):
+        for change in ({"live_matches": False}, {"live_matches": None},
+                       {"published_cleanly": False}):
+            with self.subTest(change):
+                text = page.render(facts(**change))
+                self.assertIn("| Collected, not yet confirmed on the site |", text)
+                self.assertNotIn("New on the site", text)
+                self.assertNotIn("What reached readers", text)
+        self.assertIn("| New on the site in the last 24 hours |", page.render(facts()))
 
     def test_a_large_day_stays_short(self):
         text = page.render(facts(index=[row(str(n)) for n in range(2, 400)]))
@@ -142,6 +302,17 @@ class Readers(unittest.TestCase):
 
 
 class Gathering(unittest.TestCase):
+    def test_a_cancelled_publish_run_is_not_a_failure(self):
+        runs = {"workflow_runs": [{"conclusion": "cancelled"}, {"conclusion": "skipped"},
+                                  {"conclusion": "success"}]}
+        with mock.patch("sys.stderr"), mock.patch.object(page, "git", side_effect=OSError), \
+                mock.patch.object(page.urllib.request, "urlopen",
+                                  side_effect=lambda *a, **k: io.BytesIO(
+                                      json.dumps(runs).encode())), \
+                mock.patch("core.corpus_store.ensure", side_effect=OSError), \
+                mock.patch.object(page.sqlite3, "connect", side_effect=page.sqlite3.Error):
+            self.assertTrue(page.gather("x.db", NIGHT)["published_cleanly"])
+
     def test_a_failed_read_is_unknown(self):
         with mock.patch("sys.stderr"):
             self.assertIsNone(page.attempt(lambda: 1 / 0))
@@ -154,7 +325,7 @@ class Gathering(unittest.TestCase):
                 mock.patch.object(page.sqlite3, "connect", side_effect=page.sqlite3.Error):
             found = page.gather("absent.db", NIGHT)
         for name in ("gaps", "last_run", "analysis_blocked", "published_at", "live_matches",
-                     "published_cleanly", "index", "index_before"):
+                     "published_cleanly", "index", "index_before", "run_days", "originals"):
             self.assertIsNone(found[name], name)
         self.assertEqual(8, len(found["desks"]))
         self.assertNotIn(ACT + "**No.**", page.render(found))
