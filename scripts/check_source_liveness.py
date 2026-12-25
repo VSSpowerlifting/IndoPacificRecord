@@ -258,6 +258,14 @@ CAPTURE_LIMIT_DAYS = 3
 #: and 19 and then 8 days in the two intervals just before, which this limit
 #: would have reported.
 BIS_CAPTURE_LIMIT_DAYS = 7
+#: DAPA publishes on working days. From 18 October to 24 December 2026 no two
+#: release days were more than 10 days apart, and none more than 7 after the
+#: first of those gaps.
+DAPA_RELEASE_LIMIT_DAYS = 10
+
+# Sources judged here that no desk manifest lists, and the desk they belong to.
+UNLISTED_SOURCE_DESKS = {"us_bis_official_links": "us-indopacific",
+                         "kr_policy_dapa_releases": "korea"}
 #: Days a verified original may wait for its upstream release. Of those
 #: released by 24 December 2026, none waited more than 7 after verification.
 ORIGINALS_LIMIT_DAYS = 7
@@ -1125,7 +1133,8 @@ def evaluate(db_path: Path, today: date, max_silent: int = 7):
         )
         found.append(Finding(slug, name, total, last_seen, verdict,
                              history if history is not None else NO_GOVERNED_RUNS))
-    return found + _bis_capture(db_path, today), acceptance_problem
+    return found + _bis_capture(db_path, today) + _dapa_release(db_path, today), \
+        acceptance_problem
 
 
 def _bis_capture(db_path: Path, today: date) -> list:
@@ -1147,6 +1156,30 @@ def _bis_capture(db_path: Path, today: date) -> list:
             else Verdict("HEALTHY", days, detail)
     return [Finding("us_bis_official_links", "BIS website — official links", 0, newest,
                     verdict, NO_GOVERNED_RUNS)]
+
+
+def _dapa_release(db_path: Path, today: date) -> list:
+    """DAPA's official links as a finding of their own. The private collector
+    dispatches their release, so a stopped collector sends nothing: no `sources`
+    row, no run and no failed workflow would show it. Only the newest release
+    date can, and it cannot say which stage stopped, so no failure class is given."""
+    from core.korea_official_metadata_admission import TABLE
+    with read_only(db_path) as conn:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                            (TABLE,)).fetchone():
+            return []
+        [newest] = conn.execute(f"SELECT MAX(date(released_at_utc)) FROM {TABLE} "
+                                "WHERE official_issuer='kr_dapa'").fetchone()
+    if newest is None:
+        return []
+    days = (today - _day(newest)).days
+    detail = "newest official link released %s (%dd ago, limit %dd)" % (
+        newest, days, DAPA_RELEASE_LIMIT_DAYS)
+    # One day ahead is a local clock behind UTC; more is not a release date.
+    late = days > DAPA_RELEASE_LIMIT_DAYS or days < -1
+    return [Finding("kr_policy_dapa_releases", "DAPA releases — official links", 0, newest,
+                    Verdict("UNHEALTHY" if late else "HEALTHY", days, detail),
+                    NO_GOVERNED_RUNS)]
 
 
 def emit_github(unhealthy: list, lines: list[str], paused: list = (),

@@ -330,6 +330,8 @@ class PreviewCase(unittest.TestCase):
         if not TRACKED_DB.exists():
             raise unittest.SkipTest("production database not present")
         cls.tmp = Path(tempfile.mkdtemp(prefix="preview-test-"))
+        # Registered first: a setUpClass that fails later never reaches tearDownClass.
+        cls.addClassCleanup(shutil.rmtree, cls.tmp, ignore_errors=True)
         cls.out = cls.tmp / "build"
         # This prototype snapshot exercises the predecessor issue collection.
         # Native publication has separate fixtures; a real approved Brief must
@@ -361,10 +363,6 @@ class PreviewCase(unittest.TestCase):
         cls.shard_count = len(list(cls.out.glob("week-*.html")))
         cls.source_count = len(list(cls.out.glob("source/*.html")))
         cls.file_count = sum(1 for q in cls.out.rglob("*") if q.is_file())
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def page(self, name: str) -> str:
         return (self.out / name).read_text(encoding="utf-8")
@@ -7311,6 +7309,8 @@ class TestWeekInvariantsGrowWithTheCorpus(unittest.TestCase):
         from datetime import date, timedelta
 
         cls.tmp = Path(tempfile.mkdtemp(prefix="preview-growth-"))
+        # Registered first: a setUpClass that fails later never reaches tearDownClass.
+        cls.addClassCleanup(shutil.rmtree, cls.tmp, ignore_errors=True)
         cls.db = cls.tmp / "grown.db"
         shutil.copy(TRACKED_DB, cls.db)
 
@@ -7345,10 +7345,6 @@ class TestWeekInvariantsGrowWithTheCorpus(unittest.TestCase):
             r'<span class="c-range">([\d-]+) to ([\d-]+)</span>.*?'
             r'<span class="v-figure">([\d,]+)</span>.*?'
             r'<td class="c-runs">(\d+)', cls.html, re.S)
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def test_the_fixture_added_exactly_one_later_week(self):
         self.assertEqual(len(self.after), len(self.before) + 1)
