@@ -22,6 +22,7 @@ import generate_preview as gp  # noqa: E402
 from core import daily_machine_records as dmr  # noqa: E402
 from core import record_corrections as rc  # noqa: E402
 from processing.daily_intake import load_policy, policy_binding  # noqa: E402
+from scripts.reconcile_db import _read_only  # noqa: E402
 
 TRACKED_DB = REPO_ROOT / "pla_watch.db"
 OUTPUT = REPO_ROOT / "output"
@@ -235,12 +236,13 @@ class ArticleCorrections(unittest.TestCase):
             self._load([_article_entry(), _article_entry()])
 
     def test_every_configured_article_correction_applies_to_the_tracked_db(self):
-        con = sqlite3.connect("file:%s?mode=ro" % TRACKED_DB, uri=True)
-        self.addCleanup(con.close)
+        with _read_only(str(TRACKED_DB)) as con:
+            stored = {ident: con.execute("SELECT content_hash, summary_english FROM articles "
+                                         "WHERE id=?", (ident,)).fetchone()
+                      for ident in rc.load_article_corrections()}
         for ident, entry in rc.load_article_corrections().items():
             with self.subTest(article=ident):
-                row = con.execute("SELECT content_hash, summary_english FROM articles "
-                                  "WHERE id=?", (ident,)).fetchone()
+                row = stored[ident]
                 rec = _article(id=ident, content_hash=row[0], summary_english=row[1])
                 rc.apply_to_article(rec, {ident: entry})
                 self.assertEqual(rec["summary_english"], entry["summary"])
