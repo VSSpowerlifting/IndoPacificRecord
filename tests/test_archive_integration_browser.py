@@ -469,8 +469,10 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
             const e = document.getElementById(id), s = getComputedStyle(e);
             const ink = document.createElement('canvas').getContext('2d');
             ink.font = s.fontWeight + ' ' + s.fontSize + ' ' + s.fontFamily;
+            // Not clientWidth: on a search input Chrome already leaves the padding out.
             if (!e.options) return ink.measureText(e.placeholder).width >
-                e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+                e.offsetWidth - ['borderLeftWidth', 'borderRightWidth', 'paddingLeft', 'paddingRight']
+                    .reduce((sum, side) => sum + parseFloat(s[side]), 0);
             return [...e.options].some(option => {
                 const probe = e.cloneNode(false);
                 probe.removeAttribute('id');
@@ -483,7 +485,7 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
                 return need > e.offsetWidth;
             });
         })'''
-        for width in (360, 375, 600, 768, 1280):
+        for width in (320, 340, 356, 360, 374, 375, 600, 768, 1280):
             with self.subTest(width=width):
                 page = self.context(viewport={'width': width, 'height': 900}).new_page()
                 self.open(page, {})

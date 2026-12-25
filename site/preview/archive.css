@@ -180,6 +180,12 @@ body:has(#f-scope option[value="focus"]:not(:checked)) .focus-note{display:none}
 }
 /* Beside the button the search box is too narrow to show its placeholder. */
 @media(max-width:480px){.finder-row{grid-template-columns:minmax(0,1fr);gap:.5rem}}
+/* The longest desk option at 16px does not fit inside the finder's side
+   padding on the narrowest phones, so the finder gives its sides up there. */
+@media(max-width:374px){
+.archive-page .finder{padding-inline:0;border-inline:0;background:none}
+.finder-quick #f-scope,.finder-quick #f-desk,.finder-quick #f-sort{padding-inline:.25rem}
+}
 @media print{
 .archive-research-list,.keep-record,.archive-page .archive-actions button,.no-results,.focus-note{display:none!important}
 .archive-page .archive-actions details{display:block}
