@@ -1113,6 +1113,43 @@ class EveryReleasedComponentDatesDelivery(unittest.TestCase):
         self.assertEqual("UNHEALTHY[collection]", late.verdict.label)
         self.assertIn("newest capture 2026-09-13 (8d ago, limit 7d)", late.verdict.detail)
 
+    def test_dapa_links_are_judged_by_their_newest_release(self):
+        """No `sources` row or run exists for them, so nothing else would notice."""
+        import sqlite3
+        from core.korea_official_metadata_admission import TABLE
+
+        def dapa(day):
+            found, _problem = liveness.evaluate(self.path, day)
+            return [(f.verdict.label, f.verdict.detail) for f in found
+                    if f.slug == "kr_policy_dapa_releases"]
+
+        self.assertEqual([], dapa(TODAY))
+        conn = sqlite3.connect(str(self.path))
+        conn.execute("CREATE TABLE %s (official_issuer TEXT, released_at_utc TEXT)" % TABLE)
+        conn.execute("INSERT INTO %s VALUES ('kr_mnd', '2026-09-20T01:00:00Z')" % TABLE)
+        conn.commit()
+        self.assertEqual([], dapa(TODAY), "another ministry's links are not DAPA's")
+        conn.execute("INSERT INTO %s VALUES ('kr_dapa', '2026-09-10T01:00:00Z')" % TABLE)
+        conn.commit()
+        conn.close()
+        self.assertEqual(
+            [("HEALTHY", "newest official link released 2026-09-10 (10d ago, limit 10d)")],
+            dapa(date(2026, 9, 20)))
+        self.assertEqual(
+            [("UNHEALTHY", "newest official link released 2026-09-10 (11d ago, limit 10d)")],
+            dapa(date(2026, 9, 21)))
+        self.assertEqual("UNHEALTHY", dapa(date(2026, 9, 8))[0][0],
+                         "a release dated in the future is not evidence of health")
+
+    def test_a_source_outside_the_desk_manifests_still_names_its_desk(self):
+        from core.desk_registry import load_registry
+        from scripts.weekend_source_liveness import desks_by_source
+        desks = desks_by_source()
+        self.assertEqual(["korea"], desks["kr_policy_dapa_releases"])
+        self.assertEqual(["us-indopacific"], desks["us_bis_official_links"])
+        self.assertLessEqual(set(liveness.UNLISTED_SOURCE_DESKS.values()),
+                             {desk.slug for desk in load_registry()})
+
 
 class OfficialLinksDoNotHideHeldExplanations(unittest.TestCase):
     """Vietnam public security: a held explanation still goes out as an official
@@ -1271,6 +1308,12 @@ class FailureClassesAndAcceptedGaps(unittest.TestCase):
                 v = self.assess(self.history(HEALTHY_RUN, gap(None, detail=detail)))
                 self.assertEqual("UNHEALTHY", v.state)
                 self.assertIn("acceptance not applied: attempt not attested", v.detail)
+
+    def test_a_collector_crash_is_never_covered_by_the_accepted_gap(self):
+        v = self.assess(self.history(HEALTHY_RUN, gap(
+            None, status=st.FETCH_FAILURE,
+            detail="collector exited 1 without a ledger (run 46296575187-1)")))
+        self.assertEqual(("UNHEALTHY", "collection"), (v.state, v.failure_class))
 
     def test_a_gap_that_lasts_for_weeks_stays_accepted_while_it_is_that_gap(self):
         week = [gap("2026-11-%d" % (d - 1), started="2026-11-%d 15:00:00" % d)
