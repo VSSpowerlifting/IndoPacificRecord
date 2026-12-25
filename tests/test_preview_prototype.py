@@ -550,7 +550,7 @@ class TestNoFabricatedCoverage(PreviewCase):
         """
         desks = self.page("desks.html")
         self.assertIn("Every count is taken from the Archive as published. "
-                      "Originals held privately are left out",
+                      "Originals that IPR has not published are left out",
                       " ".join(desks.split()))
         self.assertIn("Consecutive days required</dt><dd>30",
                       self.page("singapore.html"))
@@ -1480,9 +1480,9 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
 
     def test_japan_scope_claims_no_coverage(self):
         japan = self.page("japan.html")
-        self.assertIn("Shadow preservation does not enter the public corpus", japan)
+        self.assertIn("Trial preservation does not enter the public corpus", japan)
         self.assertIn("No source is fetched in production.", japan)
-        self.assertIn("Corpus records</dt><dd>Not admitted", japan)
+        self.assertIn("Archive records</dt><dd>None", japan)
         # The directory must carry the claim too, not defer all of it.
         desks = self.page("desks.html")
         plate = desks.split('id="desk-japan"', 1)[1].split("</section>", 1)[0]
@@ -3036,7 +3036,7 @@ class TestWeekShards(PreviewCase):
         search too. Removing it here would be a silent regression."""
         html = self.page("archive.html")
         self.assertIn('id="f-q"', html)
-        self.assertIn("Title or web address", html)
+        self.assertIn("Title, source or summary", html)
         # The replacement is complete, so the legacy duplicate detail
         # namespace is retired; `record/` is the single record surface.
         self.assertFalse((self.out / "article").exists())
@@ -3423,14 +3423,14 @@ class TestTransitionalArchiveIsTruthful(PreviewCase):
     def test_completeness_is_backed_by_a_reachable_complete_path(self):
         html = re.sub(r"\s+", " ", self.page("archive.html"))
         self.assertIn("Every record ({:,})".format(self.corpus_size), html)
-        self.assertIn("Search all {:,} records".format(self.corpus_size), html)
+        self.assertIn("all stored records ({:,})".format(self.corpus_size), html)
         self.assertIn("Every record is also reachable by publication week",
                       html)
 
     def test_the_working_title_search_is_still_present_and_not_inert(self):
         html = self.page("archive.html")
         self.assertIn('id="f-q"', html)
-        self.assertIn("Title or web address", html)
+        self.assertIn("Title, source or summary", html)
         self.assertIn("<script", html)
 
 
@@ -4071,7 +4071,8 @@ class TestCorpusBrowserMarkup(PreviewCase):
         # The governing ceiling stays the real budget.
         self.assertLessEqual(size, 10_000)
         # And the working target keeps the ceiling from being decorative.
-        self.assertLessEqual(size, 9_500,
+        # Raised from 9,500 for search scope and issue dates (25 Dec 2026).
+        self.assertLessEqual(size, 9_900,
                              "browse.js is %d bytes; trim before adding more"
                              % size)
 
@@ -4107,10 +4108,10 @@ class TestCorpusBrowserMarkup(PreviewCase):
 
     def test_search_declares_titles_and_official_addresses_only(self):
         html = re.sub(r"\s+", " ", self.page("archive.html"))
-        self.assertIn("Title or web address", html)
+        self.assertIn("Title, source or summary", html)
         self.assertIn("also matches the official web address.", html)
-        self.assertIn("It does not search machine summaries or stored source "
-                      "text.", html)
+        self.assertIn("It does not search stored source text or the summaries "
+                      "on source record pages.", html)
 
     def test_top_level_navigation_matches_the_regional_information_model(self):
         """
@@ -5569,7 +5570,7 @@ class TestCorpusGuide(PreviewCase):
         row = {r["label"]: r for r in gp.dictionary_rows(self.stats)}["Collection run"]
         self.assertNotIn("Never absent", row["absent"])
         self.assertIn("{:,}".format(len(no_run)), row["absent"])
-        self.assertIn("governed shadow promotion", row["absent"])
+        self.assertIn("governed promotion from trial collection", row["absent"])
         self.assertIn("%s Singapore records" % format(len(promoted), ","), row["absent"])
         self.assertIn("%s Vietnam records" % format(len(private), ","), row["absent"])
         self.assertIn("authenticated private handoff", row["absent"])

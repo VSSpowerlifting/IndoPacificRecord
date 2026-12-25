@@ -355,7 +355,7 @@ class TestCandidateBuild(unittest.TestCase):
 
     def test_japan_renders_with_no_admitted_corpus_records(self):
         html = (self.out / "japan.html").read_text(encoding="utf-8")
-        self.assertIn("Corpus records</dt><dd>Not admitted", html)
+        self.assertIn("Archive records</dt><dd>None", html)
         self.assertIn("No source is fetched in production.", html)
 
     def test_us_official_metadata_is_live_while_pacom_remains_blocked(self):

@@ -29,7 +29,7 @@ class KoreaOfficialIndexContracts(unittest.TestCase):
         self.assertEqual(source["publisher_url"], INDEX)
         self.assertEqual(dapa["publisher_url"], DAPA_INDEX)
         self.assertIn("Policy Briefing releases", dapa["name"])
-        self.assertIn("preserved privately", dapa["format"])
+        self.assertIn("files not published on this site", dapa["format"])
         self.assertIn("no automatic public reuse approval", dapa["note"])
         parsed = urlsplit(INDEX)
         self.assertEqual((parsed.scheme, parsed.netloc, parsed.path),

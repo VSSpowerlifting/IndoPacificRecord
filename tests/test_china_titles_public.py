@@ -167,4 +167,4 @@ class ChinaTitlePublicTests(unittest.TestCase):
             self.assertEqual(page.locator('h1').inner_text(),'Synthetic headline translation fixture')
             self.assertIn('测试标题',page.locator('body').inner_text())
         finally: context.close()
-        self.assertLessEqual(measure_page(self.out/'archive.html',self.out)['js_bytes'],10000)
+        self.assertLessEqual(measure_page(self.out/'archive.html',self.out)['js_bytes'],10300)

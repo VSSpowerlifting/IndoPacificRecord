@@ -2932,7 +2932,7 @@ DICTIONARY_FIELDS = [
         "meaning": "The pipeline run that stored the record, for records "
                    "the daily pipeline collected.",
         "absent": "Absent for {without_run} records: {promoted_without_run} "
-                  "Singapore records arrived through a governed shadow promotion; "
+                  "Singapore records arrived through a governed promotion from trial collection; "
                   "{private_handoff_without_run} Vietnam records arrived through "
                   "an authenticated private handoff; {other_without_run} other "
                   "records have no run association.",
@@ -5004,6 +5004,7 @@ def build(out_dir: Path, title: str, db_path: Path,
     ctx["archive_research_digest"] = archive_digest(archive_encoded(research_index))
     ctx["has_machine_explanations"] = any(not r.get("metadata_only") for r in machine_records)
     ctx["archive_public_sources"] = public_source_options(research_index["records"])
+    ctx["archive_desk_totals"] = Counter(d for r in research_index["records"] for d in r["desks"])
     ctx["archive_issuers"] = sorted({r["issuer"] for r in research_index["records"] if r["issuer"]})
     (out_dir / "archive.html").write_text(
         env.get_template("archive.html").render(page="archive.html", **ctx), encoding="utf-8")

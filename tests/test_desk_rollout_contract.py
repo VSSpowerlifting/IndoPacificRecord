@@ -212,7 +212,7 @@ class TestRosterMatchesConfiguration(DeskCase):
         self.assertEqual(us.configured_source_count, 3)
         self.assertEqual(us.enabled_source_count, 3)
         self.assertEqual({s.access_method for s in us.sources}, {"manual"})
-        self.assertIn("not in corpus", us.status_label.lower())
+        self.assertIn("not in the archive", us.status_label.lower())
 
     def test_us_desk_limit_uses_owner_approved_neutral_evidence_standard(self):
         us = load_registry().get("us-indopacific")
@@ -383,7 +383,7 @@ class IndonesiaPublicStatusWithoutCorpus(DeskCase):
         self.assertIn("Official publisher starting point", html)
         self.assertIn("Individually reviewed official-source references", html)
         self.assertIn("No individual source references have completed", html)
-        self.assertIn("no admitted records", html.lower())
+        self.assertIn("no archive records", html.lower())
         self.assertNotIn("data-reference-list", html)
         self.assertNotIn("text_original", html)
         self.assertNotIn("body_original", html)
@@ -426,7 +426,7 @@ class TestJapanDeskIsPlannedNotCoverage(DeskCase):
 
     def test_the_japan_page_states_no_production_records_and_its_manual_sources(self):
         html = self.page("japan.html")
-        self.assertIn("Corpus records</dt><dd>Not admitted", html)
+        self.assertIn("Archive records</dt><dd>None", html)
         self.assertIn("Sources enabled for governed admission</dt><dd>2", html)
         self.assertIn("No source is fetched in production.", html)
         self.assertIn("The public pipeline never fetches", html)
@@ -569,7 +569,7 @@ class TestVietnamMpsLiveCoverage(DeskCase):
             actual = con.execute(
                 "SELECT COUNT(*) FROM articles a JOIN sources s ON a.source_id=s.id "
                 "WHERE s.desk_id='vietnam'").fetchone()[0]
-        self.assertNotIn("Records</dt><dd>Not admitted", html)
+        self.assertNotIn("Archive records</dt><dd>None", html)
         self.assertIn("Source records</dt><dd>%s</dd>" % format(actual, ","), html)
 
     def test_the_vietnam_page_shows_no_collection_statistic(self):
@@ -702,7 +702,7 @@ class TestPhilippinesShadowIsNotPublicCoverage(DeskCase):
                     shown = self.assertPhilippinesLinksReachableOnce(page, ordered)
                     self.assertLessEqual(set(shown), philippines_links)
                 else:
-                    self.assertIn("Shadow evaluation — not in corpus", page)
+                    self.assertIn("Trial collection — not in the archive", page)
                 if name == "philippines":
                     self.assertOriginalCount(page)
                     self.assertNotIn("Sources enabled in production", page)

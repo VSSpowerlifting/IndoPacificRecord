@@ -187,7 +187,7 @@ class KoreaLiveMetadataCountTests(unittest.TestCase):
                     'Live DAPA official-link metadata</dt><dd>%d</dd>' % dapa_count,
                     html)
             self.assertNotIn(
-                'This desk has no admitted records in the public IPR corpus.', html)
+                'This desk has no archive records.', html)
             self.assertEqual(html.count('data-korea-public-link='), 5)
             self.assertEqual(html.count('data-korea-additional-link='), 9)
             for source in shown:

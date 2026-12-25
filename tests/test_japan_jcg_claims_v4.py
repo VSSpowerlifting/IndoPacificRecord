@@ -156,7 +156,8 @@ class EveryLegacyCheckIsCalled(unittest.TestCase):
     CHECKS = ("check_summary_and_facts", "check_explanation_word_limit",
               "check_evidence_span", "check_attribution", "check_numbers", "check_names",
               "check_completion_and_modality", "check_no_excerpt",
-              "check_no_original_sentence", "check_categories_and_provenance")
+              "check_no_original_sentence", "check_categories_and_provenance",
+              "check_cut_sentence")
     # The claims path does not call these: it refuses every flag, and a passage
     # ID or a doubt is wording no cited span supports. The last test holds all.
     HELD_BY_CLAIM_RULES = ("check_no_passage_label", "check_no_document_doubt")

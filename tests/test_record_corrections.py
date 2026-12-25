@@ -388,7 +388,7 @@ class ArticleCorrectionRender(unittest.TestCase):
 
     def test_a_list_row_marks_the_corrected_summary(self):
         pages = b"".join(p.read_bytes() for p in self.out.rglob("*.html"))
-        self.assertIn(b"Corrected summary, first sentence", pages)
+        self.assertIn(b"Corrected summary of what ", pages)
 
     def test_a_drifted_entry_prints_neither_summary(self):
         page = self.page(self.drifted)
