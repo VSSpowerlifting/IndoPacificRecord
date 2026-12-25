@@ -1164,35 +1164,34 @@ class Analyzer:
                     self.usage.mark_failed(TASK_SUMMARY, self.task_model(TASK_SUMMARY))
                     raise AnalysisError("Invalid fact-only contract")
             source_passages = dict(evidence_passages(body))
+            fact_keys = ({"sentence", "evidence_id", "evidence_translation"}
+                         if fact_only else {"sentence", "evidence_id"})
+
+            def passage(ref):
+                if type(ref) is not str or ref not in source_passages:
+                    self.usage.mark_failed(TASK_SUMMARY, self.task_model(TASK_SUMMARY))
+                    raise AnalysisError("Invalid private-source evidence reference")
+                return source_passages[ref]
+
             facts = data.get("facts")
             if isinstance(facts, list):
                 resolved = []
                 for fact in facts:
-                    if isinstance(fact, dict) and "evidence_id" in fact:
-                        ref = fact["evidence_id"]
-                        if (set(fact) != ({"sentence", "evidence_id", "evidence_translation"}
-                                          if fact_only else {"sentence", "evidence_id"})
-                                or type(ref) is not str or ref not in source_passages):
-                            self.usage.mark_failed(TASK_SUMMARY, self.task_model(TASK_SUMMARY))
-                            raise AnalysisError("Invalid private-source evidence reference")
-                        resolved.append({"sentence": fact["sentence"],
-                                         "evidence": source_passages[ref],
-                                         **({"evidence_translation": fact["evidence_translation"]}
-                                            if fact_only else {})})
-                    else:
-                        if fact_only:
-                            self.usage.mark_failed(TASK_SUMMARY, self.task_model(TASK_SUMMARY))
-                            raise AnalysisError("Invalid private-source evidence reference")
-                        resolved.append(fact)  # legacy Philippines test fixtures
+                    # Only a numbered passage is evidence. A fact without one,
+                    # or with text the model wrote, fails like a bad reference.
+                    well_formed = isinstance(fact, dict) and set(fact) == fact_keys
+                    evidence = passage(fact["evidence_id"] if well_formed else None)
+                    resolved.append({"sentence": fact["sentence"], "evidence": evidence,
+                                     **({"evidence_translation": fact["evidence_translation"]}
+                                        if fact_only else {})})
                 data["facts"] = resolved
-            if "flag_evidence_id" in data:
-                ref = data["flag_evidence_id"]
-                if ref is not None:
-                    if type(ref) is not str or ref not in source_passages:
-                        self.usage.mark_failed(TASK_SUMMARY, self.task_model(TASK_SUMMARY))
-                        raise AnalysisError("Invalid private-source flag evidence reference")
-                    data["flag_evidence"] = source_passages[ref]
-                del data["flag_evidence_id"]
+            # The same rule for the flag. A null reference stays: the prompt
+            # asks for it when an explanation is to be held, and it has no text.
+            if data.get("flag_evidence") is not None:
+                passage(None)
+            ref = data.pop("flag_evidence_id", None)
+            if ref is not None:
+                data["flag_evidence"] = passage(ref)
         if fact_only:
             facts = data.get("facts") if isinstance(data, dict) else None
             if (not isinstance(facts, list) or len(facts) != 2
