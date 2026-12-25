@@ -4,7 +4,7 @@ import json
 
 from scripts.reconcile_db import read_only
 from core import daily_record_originals
-from core.daily_sources import source_for
+from core.daily_sources import SOURCES, source_for
 from core.record_corrections import apply as apply_correction, load_corrections
 from core.mindef_permissions import MINDEF_SOURCE_SLUG
 from processing.daily_intake import load_policy, policy_binding, validate_output
@@ -203,6 +203,20 @@ def load_all(db_path):
     return sorted(records, key=lambda r: (r["published_date"], r["source_identity"]), reverse=True)
 
 
+#: Families whose explanation covers points chosen from a release: two facts the
+#: model selects, or the claims that pass every check. Their explanation pages,
+#: cards and lists say so.
+SELECTED_POINTS_FAMILIES = frozenset(
+    family for family, source in SOURCES.items() if source.quality in (
+        "processing.claim_grounding:claims_quality",
+        "processing.daily_intake:english_official_quality",
+        "processing.indonesia_quality:quality_check",
+        "processing.korea_dapa_quality:quality_check"))
+#: Said on such a family's Archive rows. scripts/publish_site.py ignores it when
+#: it compares rows.
+SELECTED_POINTS_ROW = " Covers selected points only."
+
+
 def archive_rows(records):
     from core.archive_research import projection, ORIGIN
     for r in records:
@@ -217,11 +231,7 @@ def archive_rows(records):
                 date=r["published_date"], date_kind="source-stated publication",
                 desks=[r["desk_id"]], source=r["source_label"], issuer=r["issuer"],
                 record_type="official_link",
-                # Singapore only: many of its link-only rows are not waiting for an explanation.
-                # scripts/publish_site.py matches a held desk's rows on this text and Singapore
-                # has no desk gate, so this rewording cannot drop rows.
-                processing="Official-link metadata only; no source text or machine explanation%s. Not independent verification."
-                           % ("" if r["desk_id"] == "singapore" else " yet"),
+                processing="Official-link metadata only; no source text or machine explanation. Not independent verification.",
                 ipr_url=ipr_url, source_url=r["url"], citation=citation)
             continue
         official_title = r.get("original_title")
@@ -243,6 +253,8 @@ def archive_rows(records):
             processing = ("Machine explanation corrected against the original source by IPR's editor on "
                           + correction["date"] + " (AI-assisted, human-approved). "
                           "Official account, not independent verification.")
+        if r["source_family"] in SELECTED_POINTS_FAMILIES:
+            processing += SELECTED_POINTS_ROW
         yield projection(id="machine:" + r["source_identity"],
             title=official_title or r["source_label"] + (" official source — corrected explanation"
                                                          if correction else " official source — machine explanation"),

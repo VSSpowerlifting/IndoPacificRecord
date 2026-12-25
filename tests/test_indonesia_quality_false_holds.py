@@ -268,6 +268,31 @@ class NameAfterASentenceOpeningWord(unittest.TestCase):
             with self.subTest(new=new), self.assertRaisesRegex(d.IntakeHold, code):
                 self.check(passage, sentence.replace(old, new), translation)
 
+    OFFICES = ('Panglima TNI', 'Menhan RI', 'Wamenhan', 'Sekjen Kemhan', 'Irjen Kemhan',
+               'Dirjen Contoh', 'Menteri Contoh', 'Kodam XVII',
+               'Wakil Menhan RI', 'Kepala Staf TNI AD', 'Pangdam XVII')
+
+    def test_an_office_or_command_after_the_opening_word_is_local(self):
+        for opener in iq.SENTENCE_OPENERS:
+            for name in self.OFFICES:
+                with self.subTest(opener=opener, name=name):
+                    self.assertEqual(len(self.check(
+                        opener + ' ' + name + ' di desa itu membantu warga setempat.',
+                        name + ' helps village residents.',
+                        name + ' helps local residents in the village.')), 64)
+
+    def test_a_replaced_office_or_name_after_the_opening_word_still_holds(self):
+        for name, replaced in (('Panglima TNI', 'Panglima TTT'), ('Menhan RI', 'Wamenhan RI'),
+                               ('Sekjen Kemhan', 'Irjen Kemhan'), ('Kodam XVII', 'Kodam XVI'),
+                               ('Menteri Contoh', 'Menteri Lain'),
+                               ('Pangdam XVII', 'Pangdam XVI'),
+                               ('Wakil Menhan RI', 'Kepala Menhan RI')):
+            with self.subTest(replaced=replaced), \
+                    self.assertRaisesRegex(d.IntakeHold, FORM + '|' + NAME):
+                self.check('Bersama ' + name + ' di desa itu membantu warga setempat.',
+                           replaced + ' helps village residents.',
+                           name + ' helps local residents in the village.')
+
     def test_only_listed_openers_at_a_sentence_start_are_set_aside(self):
         # A first word that belongs to the institution's name is never dropped.
         for name, shorter in (('Badan Pusat Contoh', 'Pusat Contoh'),
@@ -285,6 +310,36 @@ class NameAfterASentenceOpeningWord(unittest.TestCase):
         self.assertEqual(iq.opened_forms('Warga hadir di Balai Bersama Kementerian Contoh.'), set())
         self.assertEqual(iq.opened_forms('Kehadiran Badan Pusat Contoh membantu.'),
                          {'Badan Pusat Contoh'})
+        # A comma already separates the name, so nothing is set aside.
+        self.assertEqual(iq.opened_forms('Bersama, Kementerian Contoh membantu.'), set())
+
+    def test_an_abbreviation_period_or_line_break_does_not_start_a_sentence(self):
+        for lead in ('Acara dipimpin Prof. ', 'Acara dipimpin dr. ', 'Acara dipimpin A. ',
+                     'Acara digelar di Balai\n', 'Acara digelar di Balai,\n'):
+            with self.subTest(lead=lead):
+                passage = lead + 'Bersama Kementerian Contoh membantu warga.'
+                self.assertEqual(iq.opened_forms(passage), set())
+        for lead in ('Acara selesai. ', 'Acara selesai."\n', 'Laporan Kegiatan\n\n', ''):
+            with self.subTest(lead=lead):
+                self.assertEqual(iq.opened_forms(lead + 'Bersama Kementerian Contoh hadir.'),
+                                 {'Kementerian Contoh'})
+
+    def test_a_replaced_name_after_an_abbreviation_period_still_holds(self):
+        passage = 'Acara dibuka Prof. Bersama Kementerian Contoh, warga membangun gudang.'
+        for name in ('Kementerian Contoh', 'Kementerian Lain'):
+            with self.subTest(name=name), self.assertRaisesRegex(d.IntakeHold, FORM + '|' + NAME):
+                self.check(passage, 'residents built a warehouse with %s.' % name,
+                           'With %s, residents built a warehouse.' % name)
+
+    def test_a_name_beginning_with_a_listed_word_is_not_shortened(self):
+        for passage in ('Bersama Maju Institute membantu warga desa.',
+                        'Keberadaan Cahaya University membantu warga desa.'):
+            name = passage.split(' membantu')[0]
+            with self.subTest(name=name):
+                self.assertEqual(iq.opened_forms(passage), set())
+                with self.assertRaisesRegex(d.IntakeHold, FORM):
+                    self.check(passage, name.split(' ', 1)[1] + ' helps village residents.',
+                               name + ' helps village residents.')
 
 
 if __name__ == '__main__':

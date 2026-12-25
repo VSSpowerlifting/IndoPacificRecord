@@ -155,20 +155,13 @@ class MetadataFirstRecordTests(unittest.TestCase):
             self.assertTrue(row["ipr_url"].endswith(".html"))
             self.assertNotIn("mindef.gov.sg", row["citation"])
 
-    def test_singapore_link_only_row_does_not_promise_an_explanation(self):
-        from scripts import publish_site
+    def test_link_only_rows_do_not_promise_an_explanation(self):
         records = [r for r in dmr.load_all(self.db) if r.get("metadata_only")]
-        desk_of = {dmr.record_path(r["source_family"], r["source_identity"]): r["desk_id"] for r in records}
-        rows = {True: [], False: []}
-        for row in dmr.archive_rows(records):
-            path = "record/" + row["ipr_url"].rsplit("/", 1)[1]
-            rows[desk_of[path] == "singapore"].append(row["processing"])
-        self.assertTrue(rows[True])
-        self.assertTrue(rows[False])
-        self.assertTrue(all(" yet" not in text for text in rows[True]))
-        self.assertTrue(all("machine explanation yet." in text for text in rows[False]))
-        # Rewording a gated desk's rows would drop them while that desk is held.
-        self.assertNotIn("singapore", publish_site.DESK_GATES)
+        rows = [row["processing"] for row in dmr.archive_rows(records)]
+        self.assertTrue(rows)
+        for text in rows:
+            self.assertEqual(text, "Official-link metadata only; no source text or machine "
+                                   "explanation. Not independent verification.")
 
     def test_metadata_page_html_carries_no_source_expression(self):
         import jinja2

@@ -138,11 +138,23 @@ def passes(worktree, command, env):
     return subprocess.run([sys.executable, *command], cwd=worktree, env=env).returncode == 0
 
 
+#: Status wording that changed without changing what the row is, as (old, new).
+#: Both sides of a comparison are read the new way, so a held desk keeps its rows.
+REWORDED = ((" or machine explanation yet.", " or machine explanation."),
+            (" Covers selected points only.", ""))
+
+
+def shown_status(text):
+    for old, new in REWORDED:
+        text = (text or "").replace(old, new)
+    return text
+
+
 def published_items(index):
     """Each address the site gives an item, with the words, date and status it shows."""
     return {(urldefrag(link)[0], *(item.get(key) for key in
-                                   ("title", "original_title", "date", "summary", "text",
-                                    "processing")))
+                                   ("title", "original_title", "date", "summary", "text")),
+             shown_status(item.get("processing")))
             for item in json.loads(index)["records"]
             for link in (item.get("ipr_url"), item.get("source_url")) if link}
 
