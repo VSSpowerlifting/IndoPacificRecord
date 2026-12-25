@@ -92,6 +92,13 @@ class TestPauseIsReversible(unittest.TestCase):
         self.assertTrue(d.leaves_queue)
         self.assertFalse(d.is_permanent_content_disposition)
 
+    def test_a_held_summary_pauses_on_its_first_failure(self):
+        d = ps.classify(attempts_before=None, has_body=True,
+                        failure=ps.ATTRIBUTION_HELD)
+        self.assertEqual((d.state, d.reason, d.attempts),
+                         (ps.PAUSED, "attribution_held", 1))
+        self.assertIn(d.reason, ps.PAUSED_REASONS)
+
     def test_paused_and_terminal_are_distinguishable(self):
         paused = ps.classify(attempts_before=ps.RETRY_BUDGET - 1,
                              has_body=True, failure=ps.ANALYSIS_FAILED)

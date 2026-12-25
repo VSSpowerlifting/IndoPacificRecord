@@ -31,6 +31,7 @@ if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
 from config import OUTPUT_DIR
+from core.record_corrections import apply_to_article, load_article_corrections
 from scripts.pw_env import (
     EDITORIAL_DERIV_DIR,
     copy_editorial_assets,
@@ -570,6 +571,9 @@ def generate_site(output_dir: Path = OUTPUT_DIR) -> None:
     # ── Load all articles ─────────────────────────────────────────────────────
     rows = get_all_analyzed_articles()
     articles = [_row_to_dict(r) for r in rows]
+    article_corrections = load_article_corrections()
+    for a in articles:
+        apply_to_article(a, article_corrections)
 
     if not articles:
         logger.warning("No analyzed articles in DB — site will be empty.")
