@@ -96,8 +96,22 @@ class UnattributedSentences(unittest.TestCase):
         "The patrol showed that Huangyan Dao is China's inherent territory.",
         "The mission ensured that China's territorial sovereignty over Diaoyu Dao "
         "was protected.",
+        # "so-called" covers only the words right after it.
+        "The PLA drove away a US destroyer conducting so-called freedom of navigation "
+        "in China's territorial waters off the Xisha Islands.",
+        "A cutter operated in the territorial waters of the Zhongsha Islands.",
+        "The destroyer intruded illegally into waters near the Dongsha Islands.",
+        "Huangyan Dao belongs to China.",
+        "Huangyan Dao is an inherent part of China.",
+        "The patrol entered China's sovereign waters near Huangyan Dao.",
     )
     PASSED = (
+        "The patrol took place in China's so-called territorial waters near the "
+        "Xisha Islands.",
+        "The vessel entered the territorial waters of Huangyan Dao, the coast guard "
+        "said in a statement.",
+        "The patrol underscores Beijing's claim that Huangyan Dao is China's "
+        "territory.",
         "Both services patrolled what they call the territorial waters of Huangyan Dao.",
         "Officials say cutters patrolled the territorial waters of Huangyan Dao.",
         "The spokesperson said the vessel entered the territorial waters of Huangyan Dao.",
@@ -117,7 +131,7 @@ class UnattributedSentences(unittest.TestCase):
         "A brigade rehearsed interception in the territorial waters off Hainan.",
         "Coast guard crews inspected fishing boats in Fujian's territorial sea.",
         "Cutters patrolled the waters around Huangyan Dao.",
-        # The rule is one sentence at a time.
+        # A bare "territorial waters" is not tied to the place named before it.
         "Cutters patrolled Huangyan Dao. Crews also trained in territorial waters.",
         "The PLA Southern Theater Command said its naval, air, and coast guard forces "
         "patrolled the territorial waters of Huangyan Dao.",
@@ -175,6 +189,17 @@ class UnattributedSentences(unittest.TestCase):
         second = "The patrol normalises control of the territorial sea of the Xisha Islands."
         self.assertEqual(unattributed_sentences(
             "The command said it held a drill. " + second), [second])
+
+    def test_the_sentence_after_a_named_place_is_read_for_chinese_waters(self):
+        first = "A US destroyer sailed near the Xisha Islands. "
+        claim = "The PLA drove it out of China's territorial waters."
+        self.assertEqual(unattributed_sentences(first + claim), [claim])
+        for text in (first + "The PLA said it drove the ship out of China's territorial "
+                     "waters.",
+                     first + "It then left the area. " + claim,
+                     first + "The account builds a record of Chinese jurisdiction."):
+            with self.subTest(text=text):
+                self.assertEqual(unattributed_sentences(text), [])
 
     def test_ranks_and_initials_do_not_split_a_sentence(self):
         text = "Sr. Col. Li of the U.S. desk spoke. It ended."

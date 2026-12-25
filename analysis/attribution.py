@@ -2,14 +2,15 @@
 
 One narrow rule, applied sentence by sentence. A sentence fails when it
 
-* names a disputed feature or the South or East China Sea, and
+* names a disputed feature or the South or East China Sea (or says "China's
+  territorial waters" right after a sentence that does), and
 * calls waters or airspace "territorial" or China's, calls the feature "China's",
   states Chinese sovereignty, jurisdiction or territory, or says a vessel
   "illegally" entered, and
 * does not attribute that wording to anyone.
 
-Attributed means: the wording is inside quotation marks or marked "so-called"
-or "self-declared"; a reporting verb comes before it in the same clause
+Attributed means: the wording is inside quotation marks or comes right after
+"so-called" or "self-declared"; a reporting verb comes before it in the same clause
 ("said it expelled a vessel from the territorial waters ..." is attributed,
 because the whole clause is what was said); the sentence ends by naming who
 said it; or the sentence says Beijing claims it.
@@ -26,6 +27,7 @@ import re
 
 _FEATURE = (
     r"(?:Huangyan|Scarborough|Diaoyu|Senkaku|Nansha|Spratly|Xisha|Paracel|"
+    r"Zhongsha|Dongsha|Pratas|"
     r"Ren['’]ai (?:Jiao|Reef)|Second Thomas|Xianbin|Sabina|Tiexian|Sandy Cay|"
     r"Meiji (?:Jiao|Reef)|Mischief Reef|Yongshu|Fiery Cross|Zhubi|Subi Reef|"
     r"Zhongye|Thitu)")
@@ -50,7 +52,15 @@ _TERM_RE = re.compile(
     r"(?!\s+(?:claims?|disputes?)\b)"
     r"|\b(?:China['’]s|Chinese)\s+(?:territorial\s+sovereignty|waters|airspace)\b"
     r"|\b(?:indisputable|undisputed|territorial)\s+sovereignty\s+over\b"
-    r"|\billegal(?:ly)?\s+(?:enter|intrud|trespass|intrusion|entry)", re.IGNORECASE)
+    r"|\bsovereign\s+(?:waters|territory)\b|\bbelong(?:s|ed|ing)?\s+to\s+China\b"
+    r"|\b(?:inherent|integral|inalienable|indisputable)\s+part\s+of\s+China\b"
+    r"|\billegal(?:ly)?\s+(?:enter|intrud|trespass|intrusion|entry)"
+    r"|\b(?:enter|intrud|trespass)\w*\s+(?:\w+\s+)?illegally\b", re.IGNORECASE)
+
+# "... near the Xisha Islands. It was driven out of China's territorial waters."
+_CARRIED_TERM_RE = re.compile(
+    r"\b(?:China['’]s|Chinese)\s+(?:territorial\s+(?:seas?|waters?|airspace|sovereignty)"
+    r"|waters|airspace)\b(?!\s+(?:baselines?|claims?|disputes?)\b)", re.IGNORECASE)
 
 _REPORTING_RE = re.compile(
     r"\b(?:said|says|saying|stated|stating|states that|according to|"
@@ -68,7 +78,7 @@ _REPORTING_RE = re.compile(
     r"noted|noting|notes that|warn(?:ed|s|ing)\s+that|stressed|stresses|"
     r"condemned|condemns|refer(?:s|red) to|report(?:s|ed)?\s+that|"
     r"report(?:s|ed)?\s+(?!(?:during|morning|evening|nothing)\b)\w+ing|described|describes|describing|"
-    r"called(?! (?:for|on|upon|in)\b)|calls(?! (?:for|on|upon)\b)|calling|"
+    r"(?<!so-)called(?! (?:for|on|upon|in)\b)|calls(?! (?:for|on|upon)\b)|calling|"
     r"characterized|characterizes|characterizing|framed|frames|"
     r"(?<!the )(?<!this )framing|considers|regards|protested)\b"
     # "asserted control over the territorial waters" and "declared a patrol of
@@ -78,7 +88,12 @@ _REPORTING_RE = re.compile(
     r"[\w'’ ]*?\s+(?:to be\s+)?$|(?:[\w'’.-]+\s+){1,8}to be\s+$)"
     r"|\bsay\b|\bwhat (?:[\w'’.-]+ ){1,4}?(?:call|term|consider|regard|claim|describe)\b"
     r"|\bwhat (?:it|he|she|they|[\w'’.-]+(?: [\w'’.-]+){0,3}) (?:called|termed|described)\b"
-    r"|\bso-called\b|\bself-(?:declared|proclaimed)\b|\bpurported\b",
+    # "Beijing's claim that ..." names whose claim it is.
+    r"|\b(?:Beijing|China|PLA|ministry|command|guard|government|spokes\w+)['’]s\s+"
+    r"(?:\w+\s+)?(?:claim|assertion|position|view|contention)\s+that\b"
+    # "so-called" marks the words right after it, not the rest of the clause:
+    # "so-called freedom of navigation in China's territorial waters" is a claim.
+    r"|\b(?:so-called|self-(?:declared|proclaimed)|purported)\s+(?:China['’]s\s+)?$",
     re.IGNORECASE)
 # What ends the clause a reporting verb governs.
 _CLAUSE_BREAK_RE = re.compile(
@@ -101,7 +116,7 @@ _LIST_COMMA_RE = re.compile(
 _TRAILING_RE = re.compile(
     r",\s+(?:according to [^,;]+"
     r"|(?:[\w'’.-]+\s+){1,6}(?:said|says|stated|announced|claimed)"
-    r"(?:\s+on\s+\w+)?)[.!?][\"”’']*$", re.IGNORECASE)
+    r"(?:\s+on\s+\w+|\s+(?:in|at)\s+(?:a|an|the|its)\s+[\w ]{1,40})?)[.!?][\"”’']*$", re.IGNORECASE)
 _CLAIMED_BY_RE = re.compile(
     r"^[^;]{0,80}?\b(?:that|which)\s+(?:China|Beijing)\s+claims\b", re.IGNORECASE)
 _QUOTED_RE = re.compile(
@@ -145,12 +160,17 @@ def _attributed(sentence, term, quoted):
 
 def unattributed_sentences(summary):
     """The sentences of ``summary`` that fail the rule, verbatim and in order."""
-    failed = []
+    failed, place_before = [], False
     for sentence in sentences(summary or ""):
-        if not _PLACE_RE.search(sentence):
+        place_here = bool(_PLACE_RE.search(sentence))
+        # Without a place of its own, a sentence is read only when it follows one
+        # that names a place, and only for "China's territorial waters" and the like.
+        terms = _TERM_RE if place_here else _CARRIED_TERM_RE if place_before else None
+        place_before = place_here
+        if terms is None:
             continue
         quoted = [m.span() for m in _QUOTED_RE.finditer(sentence)]
         if any(not _attributed(sentence, term, quoted)
-               for term in _TERM_RE.finditer(sentence)):
+               for term in terms.finditer(sentence)):
             failed.append(sentence)
     return failed
