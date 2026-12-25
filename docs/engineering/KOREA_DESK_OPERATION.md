@@ -630,7 +630,11 @@ Stored releases whose link never reached public main are signed again by the
 schedule (`export-unpublished` in `scripts/korea_dapa_signed_metadata_bridge.py`),
 on a run that has nothing new of its own to deliver, one earlier attempt a run, from that attempt's exact commit and with every check
 of a manual retry. It needs no new access: the job already reads public main.
-One that cannot be signed is named in a warning. A red collection skips this
+One that cannot be signed is named in a warning. If nothing is signed and at
+least one waiting attempt might still be, the command ends non-zero, and the
+private watchdog reports it. An attempt from a collector run that failed is
+never signed. That run was already red, so it is only counted
+(`failed_run_holds`). A red collection skips this
 step, and the next green run takes it up. Deleting a public DAPA row therefore
 does not withdraw it: the schedule would sign it again. A withdrawal needs a
 refusal in the public admission code.

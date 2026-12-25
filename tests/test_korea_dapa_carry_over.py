@@ -993,10 +993,65 @@ class CarryOver(unittest.TestCase):
                 contextlib.redirect_stdout(log):
             code = cli.export_unpublished(argparse.Namespace(
                 private_checkout=str(self.root), skip_attempt="1-1"), database)
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertTrue(database.is_file())
         # The stored attempt was compared; its invented collector commit holds it.
         self.assertIn("DAPA_NO_UNPUBLISHED_ATTEMPT_SIGNED; attempts_waiting=1", log.getvalue())
+
+    def test_the_command_fails_when_a_fault_leaves_nothing_signed(self):
+        head = subprocess.run(["git", "-C", str(cli.ROOT), "rev-parse", "HEAD"], check=True,
+                              capture_output=True, text=True).stdout.strip()
+        portal = Portal({"2026-11-27": [156791001], "2026-11-28": [156791002]})
+        # One run that failed, then one good run.
+        for day in portal.days:
+            self.commit_attempt(self.collect(day, portal, commit=head),
+                                broken=day == "2026-11-27")
+        good = self.run_id
+        database = Path(self.root).parent / "public.db"
+        conn = self.public_table(database)
+        key = "k" * 40
+        with tempfile.TemporaryDirectory() as temp, unittest.mock.patch.dict(
+                "os.environ", {"DAPA_BRIDGE_KEY": key}), unittest.mock.patch.object(
+                cli.export_unpublished, "__defaults__", (database, None)):
+            def command(name, skip="1-1"):
+                out = Path(temp).resolve() / name
+                out.mkdir()
+                log = io.StringIO()
+                with contextlib.redirect_stdout(log):
+                    code = cli.main(["export-unpublished",
+                                     "--private-checkout", str(self.root),
+                                     "--skip-attempt", skip,
+                                     "--packet-output", str(out / "packet"),
+                                     "--mac-output", str(out / "mac")])
+                self.assertNotIn("가상", log.getvalue())
+                self.assertEqual((out / "packet").exists(), (out / "mac").exists())
+                return code, log.getvalue(), out
+            summary = "DAPA_NO_UNPUBLISHED_ATTEMPT_SIGNED; attempts_waiting=%d; failed_run_holds=%d"
+            faults = (bridge.DAPABridgeHold("dapa_original_replay_failed"),
+                      subprocess.TimeoutExpired("git", 20))
+            # A fault beside the failed run, twice over: red each time.
+            for number, fault in enumerate(faults):
+                with unittest.mock.patch.object(
+                        bridge, "export_from_private_checkout", side_effect=fault):
+                    code, log, out = command("fault%d" % number)
+                self.assertEqual(code, 1)
+                self.assertIn(summary % (2, 1), log)
+                self.assertFalse((out / "packet").exists())
+            # The fault is gone: the same attempt is signed and admitted.
+            code, log, out = command("repaired")
+            self.assertEqual(code, 0)
+            self.assertIn("DAPA_UNPUBLISHED_ATTEMPT_SIGNED; attempt=%s" % good, log)
+            bridge.admit(conn, json.loads(base64.b64decode((out / "packet").read_bytes())),
+                         (out / "mac").read_text(), key, as_of_utc="2026-12-01T00:00:00Z")
+            conn.commit()
+            # Only the failed run waits. It can never be signed, so it is counted
+            # and stays quiet, however often the command runs.
+            for name in ("held", "held-again"):
+                code, log, out = command(name)
+                self.assertEqual(code, 0)
+                self.assertIn(summary % (1, 1), log)
+                self.assertIn("(dapa_private_run_attempt_not_eligible)", log)
+                self.assertFalse((out / "packet").exists())
 
     def commit_attempt(self, entry, broken=False):
         def git(*args):
