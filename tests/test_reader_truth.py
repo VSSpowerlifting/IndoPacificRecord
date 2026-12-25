@@ -428,6 +428,17 @@ class PublisherRefusal(unittest.TestCase):
         self.assertEqual(self.read(self.HELD, self.REFUSED, "disallowed_redirect"),
                          ("2026-11-02", "2026-11-02", 1))
 
+    def test_coverage_wording_does_not_call_a_redirect_a_refusal(self):
+        template = (REPO_ROOT / "site/preview/templates/coverage.html").read_text("utf-8")
+        section = template.split('id="refusals"', 1)[1].split("</section>", 1)[0]
+        self.assertIn("by a login wall or a challenge page", " ".join(section.split()))
+        self.assertNotIn("redirect", section)
+        # Some collectors store the code before any request is sent.
+        self.assertEqual(
+            ("Address not followed", "A request led, or would have led, to an address "
+             "that IPR does not follow for this source."),
+            gp.STATUS_PROSE["disallowed_redirect"])
+
     def test_only_a_successful_run_ends_a_refusal(self):
         for status in sorted(ALL_STATUSES - self.REFUSALS):
             with self.subTest(status=status):

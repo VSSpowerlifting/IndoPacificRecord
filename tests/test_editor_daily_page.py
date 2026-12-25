@@ -534,6 +534,17 @@ class Readers(unittest.TestCase):
                       "2026 (no title available)](https://indopacificrecord.org/record/2.html)\n",
                       page.render(facts(index=[item])))
 
+    def test_an_item_with_no_stored_title_is_described_and_linked(self):
+        for stored in (None, "", "  "):
+            with self.subTest(stored=stored):
+                item = row("2", "korea", title=stored,
+                           issuer="Republic of Korea Ministry of National Defense")
+                said = ("Korea Ministry of National Defense release dated 24 December 2026 "
+                        "(no title available)")
+                self.assertEqual(said, page.title_of(item))
+                self.assertIn("[%s](https://indopacificrecord.org/record/2.html)" % said,
+                              page.render(facts(index=[item])))
+
     def test_an_unconfirmed_site_is_not_described_as_reaching_readers(self):
         for change in ({"live_matches": False}, {"live_matches": None},
                        {"published_cleanly": False}):

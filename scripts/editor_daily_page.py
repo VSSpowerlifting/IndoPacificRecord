@@ -475,9 +475,9 @@ def title_of(row):
     remove an escape. Bare web addresses and mentions cannot become links.
 
     The published index holds a publisher's title only where the site may show
-    it, so a label with no such title is described, never retitled."""
-    title = " ".join((row["title"] or row["original_title"] or "Untitled").split())
-    if NO_TITLE.fullmatch(title):
+    it, so an item with no such title is described, never retitled."""
+    title = " ".join((row["title"] or row["original_title"] or "").split())
+    if not title or NO_TITLE.fullmatch(title):
         issuer = row.get("issuer")
         title = " ".join((row["original_title"] or "").split()) or "%s release %s %s" % (
             spelled_out(PUBLISHERS.get(issuer, issuer or "Official")),

@@ -304,9 +304,9 @@ STATUS_PROSE = {
     "timeout": ("Timed out",
                 "The request ran past its time limit. Whether the source had "
                 "anything to offer is unknown."),
-    "disallowed_redirect": ("Redirected away",
-                            "The request was redirected outside the source's "
-                            "declared domains and was not followed."),
+    "disallowed_redirect": ("Address not followed",
+                            "A request led, or would have led, to an address "
+                            "that IPR does not follow for this source."),
     "unexpected_content_type": ("Unexpected format",
                                 "The response was not the document type the "
                                 "source declares. A challenge page served in "
@@ -676,11 +676,6 @@ def run_reading(status, error_detail, governed, new=0, off_topic=0) -> dict:
         label, note = _governed_reading(status, detail, label, note, new)
     return {"label": label, "note": note, "held": int(held.group(1)) if held else 0}
 
-
-#: Statuses that describe an access refusal rather than a fault on our side.
-#: Grouped so the coverage page can say plainly that a refusal was respected.
-ACCESS_REFUSED_STATUSES = ("auth_failure", "disallowed_redirect",
-                           "unexpected_content_type")
 
 #: Declared snapshot identity. Ruled 2026-08-16: this is *editorial metadata*,
 #: deliberately declared — NOT inferred from `MAX(published_date)`, which is how
