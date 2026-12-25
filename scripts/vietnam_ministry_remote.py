@@ -83,7 +83,7 @@ def resolve_targets(event_name, run_attempt, cron_utc, mps_target=None, moit_tar
 
 def run_batch(root, gate_dir, mps_target, moit_target, lookback, cap, run_id, commit,
               collector=collect, target_source=SOURCE_EXPLICIT, successful_sources=None,
-              mps_recovery_dir=None, api=None, private=False, sources=SOURCES):
+              private=False, sources=SOURCES):
     require(lookback in (0, 6) and cap in (2, 40), "unapproved remote budget")
     require(re.fullmatch(r"[0-9a-f]{40}", commit) is not None, "full collector SHA required")
     require(sources == SOURCES or (private and sources == SOURCES[:1]),
@@ -94,10 +94,8 @@ def run_batch(root, gate_dir, mps_target, moit_target, lookback, cap, run_id, co
         state = root / slug / "state"
         target = mps_target if slug == SOURCES[0] else moit_target
         try:
-            recovery_args = ({"mps_recovery_dir": mps_recovery_dir, "api": api}
-                             if slug == SOURCES[0] and mps_recovery_dir else {})
             entry = collector(state, slug, target, lookback, cap, run_id, commit,
-                              gate_dir=gate_dir, target_source=target_source, **recovery_args)
+                              gate_dir=gate_dir, target_source=target_source)
             require(entry["health"] == "ok", "collection failed")
         except (ValueError, OSError, ReviewError):
             # Keep the failure and all captures in the attempt artifact. A
@@ -131,7 +129,6 @@ def main(argv=None):
     ap.add_argument("--cron-utc", required=True)
     ap.add_argument("--publication-list", type=Path,
                     help="new external file listing only independently verified successful sources")
-    ap.add_argument("--mps-recovery-zips", type=Path)
     ap.add_argument("--private-state", action="store_true",
                     help="allow the existing private_attempts custody receipts beside state")
     ap.add_argument("--mps-only", action="store_true",
@@ -152,16 +149,11 @@ def main(argv=None):
         mps_target, moit_target, target_source = resolve_targets(
             args.event_name, args.run_attempt, args.cron_utc,
             args.mps_target, args.moit_target)
-        require(not args.mps_recovery_zips or args.event_name == "workflow_dispatch",
-                "recovered RSS snapshots require explicit manual recovery")
-        from scripts.attest_vietnam_run_state import GithubRead
         return run_batch(args.root, args.gate_dir, mps_target, moit_target,
                          args.lookback, args.cap, args.run_id, args.commit,
                          target_source=target_source, successful_sources=successful_sources,
-                         mps_recovery_dir=args.mps_recovery_zips,
                          private=args.private_state,
-                         sources=SOURCES[:1] if args.mps_only else SOURCES,
-                         api=GithubRead(os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")))
+                         sources=SOURCES[:1] if args.mps_only else SOURCES)
     except (ValueError, OSError, ReviewError) as exc:
         print("remote batch refused: %s" % exc, file=sys.stderr)
         return 1
