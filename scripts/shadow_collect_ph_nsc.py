@@ -14,6 +14,7 @@ import os
 import re
 import sqlite3
 import sys
+from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,11 +24,12 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from core.collection import status as st
-from core.collection.contract import CollectionWindow
-from core.shadow_schedule import SOURCE_EXPLICIT, ScheduleError, resolve_target_date
+from core.collection.contract import CandidateReference, CollectionWindow
+from core.shadow_schedule import SOURCE_EXPLICIT, SOURCE_SCHEDULE, ScheduleError, resolve_target_date
 from scraper.sources.ph_nsc import PHNscAdapter, USER_AGENT
 
 MANIFEST = REPO_ROOT / "shadow" / "ph_nsc" / "manifest.json"
+FLOOR, OLDER_CAP = date(2026, 9, 26), 5     # reviewed: oldest day wanted; older reads per run
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS shadow_records (
     url TEXT PRIMARY KEY,
@@ -98,6 +100,107 @@ def _finish(entry, state_dir, db_path):
     return entry
 
 
+def _collect(adapter, ref, conn, state_dir, run_id, entry):
+    """Read one listed statement, check it, and add it to the open transaction."""
+    capture = adapter.fetch(ref)
+    if capture.status != st.OK:
+        key = "access_failures" if capture.status in (
+            st.AUTH_FAILURE, st.ACCESS_CHALLENGED) else "fetch_failures"
+        entry[key] += 1
+        entry["challenged"] += capture.status == st.ACCESS_CHALLENGED
+        entry["failures"].append({"url": ref.url, "stage": "fetch",
+                                   "status": capture.status,
+                                   "detail": capture.error_detail})
+        return capture
+    entry["retrieved"] += 1
+    # The adapter accepts UTF-8 only, so this round trip preserves the
+    # exact response bytes. Check the transport hash before persistence.
+    payload = capture.body.encode("utf-8")
+    if hashlib.sha256(payload).hexdigest() != capture.payload_sha256:
+        raise ValueError("capture bytes disagree with transport hash")
+    (state_dir / "captures").mkdir(exist_ok=True)
+    capture_path = state_dir / "captures" / (capture.payload_sha256 + ".bin")
+    if capture_path.exists():
+        if file_sha256(capture_path) != capture.payload_sha256:
+            raise ValueError("stored capture hash disagrees with its filename")
+    else:
+        capture_path.write_bytes(payload)
+    entry["captures"].append({
+        "requested_url": capture.requested_url, "final_url": capture.final_url,
+        "http_status": capture.http_status, "retrieved_at": capture.retrieved_at,
+        "capture_sha256": capture.payload_sha256,
+    })
+    result = adapter.extract(capture)
+    if result.status != st.OK or not result.documents:
+        entry["extraction_failures"] += 1
+        entry["failures"].append({"url": ref.url, "stage": "extract",
+                                   "status": result.status,
+                                   "detail": result.error_detail})
+        return capture
+    for doc in result.documents:
+        extra = doc.extra
+        row = conn.execute("SELECT url, source_identity FROM shadow_records"
+                           " WHERE source_identity = ? OR url = ?",
+                           (extra["source_identity"], doc.url)).fetchone()
+        entry["content_hashes"].append(extra["content_sha256"])
+        entry["captures"][-1].update(source_identity=extra["source_identity"],
+                                      content_sha256=extra["content_sha256"])
+        if row:
+            if row != (doc.url, extra["source_identity"]):
+                raise ValueError("stored URL and post identity disagree")
+            entry["duplicates"] += 1
+            continue
+        conn.execute("INSERT INTO shadow_records VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                     (doc.url, extra["source_identity"], doc.source_slug,
+                      doc.title_original, doc.text_original, doc.published_date,
+                      extra["published_at_original"], extra["published_at_utc"],
+                      doc.language_tag, extra["site_byline"], extra["site_byline_url"],
+                      extra["publication_kind"], extra["content_sha256"],
+                      extra["capture_sha256"], capture.requested_url, capture.final_url,
+                      capture.http_status, capture.retrieved_at, run_id))
+        entry["inserted"] += 1
+    return capture
+
+
+def _collect_older(adapter, conn, state_dir, run_id, window_start):
+    """Read listed statements that custody lacks. Never changes the run result."""
+    note = {"unheld": 0, "read": 0, "failed": 0}
+    try:
+        oldest = adapter.listed[-1].published_date
+        healthy = [e["target_date"] for e in (json.loads(p.read_text(encoding="utf-8"))
+                   for p in (state_dir / "ledger").glob("*.json")) if e.get("health") == "ok"]
+        if healthy and oldest > max(healthy):
+            note["earlier_days_may_have_left_after"] = max(healthy)
+            print("warning: the listing now starts at %s; statements after %s may have left it"
+                  % (oldest, max(healthy)), file=sys.stderr)
+        unheld = [i for i in adapter.listed
+                  if FLOOR.isoformat() <= i.published_date < window_start and not conn.execute(
+                      "SELECT 1 FROM shadow_records WHERE source_identity = ? OR url = ?",
+                      ("nsc:" + i.post_id, i.url)).fetchone()]
+        note["unheld"] = len(unheld)
+        for item in unheld[:OLDER_CAP]:
+            # A scratch ledger: an older item never counts toward the ordinary result.
+            scratch, capture = defaultdict(int, failures=[], captures=[], content_hashes=[]), None
+            try:
+                ref = CandidateReference(item.url, adapter.slug,
+                                         hint_published_date=item.published_date)
+                capture = _collect(adapter, ref, conn, state_dir, run_id, scratch)
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                scratch["inserted"] = 0
+            note["read" if scratch["inserted"] else "failed"] += 1
+            if capture and (capture.status == st.ACCESS_CHALLENGED
+                            or capture.http_status in (401, 403, 429)):
+                break
+        if unheld or "earlier_days_may_have_left_after" in note:
+            return dict(note, oldest_listed=oldest)
+    except Exception as exc:
+        print("warning: older statements not read: %s" % type(exc).__name__, file=sys.stderr)
+        return dict(note, error=type(exc).__name__)
+    return None
+
+
 def run(state_dir: Path, target: date, lookback: int, cap: int,
         run_id: str, commit: str, adapter=None, target_source=SOURCE_EXPLICIT):
     assert_isolated(state_dir)
@@ -153,69 +256,19 @@ def run(state_dir: Path, target: date, lookback: int, cap: int,
         conn.executescript(SCHEMA)
         entry["selected"] = len(discovery.references)
         for ref in discovery.references:
-            capture = adapter.fetch(ref)
-            if capture.status != st.OK:
-                key = "access_failures" if capture.status in (
-                    st.AUTH_FAILURE, st.ACCESS_CHALLENGED) else "fetch_failures"
-                entry[key] += 1
-                entry["challenged"] += capture.status == st.ACCESS_CHALLENGED
-                entry["failures"].append({"url": ref.url, "stage": "fetch",
-                                           "status": capture.status,
-                                           "detail": capture.error_detail})
-                continue
-            entry["retrieved"] += 1
-            # The adapter accepts UTF-8 only, so this round trip preserves the
-            # exact response bytes. Check the transport hash before persistence.
-            payload = capture.body.encode("utf-8")
-            if hashlib.sha256(payload).hexdigest() != capture.payload_sha256:
-                raise ValueError("capture bytes disagree with transport hash")
-            (state_dir / "captures").mkdir(exist_ok=True)
-            capture_path = state_dir / "captures" / (capture.payload_sha256 + ".bin")
-            if capture_path.exists():
-                if file_sha256(capture_path) != capture.payload_sha256:
-                    raise ValueError("stored capture hash disagrees with its filename")
-            else:
-                capture_path.write_bytes(payload)
-            entry["captures"].append({
-                "requested_url": capture.requested_url, "final_url": capture.final_url,
-                "http_status": capture.http_status, "retrieved_at": capture.retrieved_at,
-                "capture_sha256": capture.payload_sha256,
-            })
-            result = adapter.extract(capture)
-            if result.status != st.OK or not result.documents:
-                entry["extraction_failures"] += 1
-                entry["failures"].append({"url": ref.url, "stage": "extract",
-                                           "status": result.status,
-                                           "detail": result.error_detail})
-                continue
-            for doc in result.documents:
-                extra = doc.extra
-                row = conn.execute("SELECT url, source_identity FROM shadow_records"
-                                   " WHERE source_identity = ? OR url = ?",
-                                   (extra["source_identity"], doc.url)).fetchone()
-                entry["content_hashes"].append(extra["content_sha256"])
-                entry["captures"][-1].update(source_identity=extra["source_identity"],
-                                              content_sha256=extra["content_sha256"])
-                if row:
-                    if row != (doc.url, extra["source_identity"]):
-                        raise ValueError("stored URL and post identity disagree")
-                    entry["duplicates"] += 1
-                    continue
-                conn.execute("INSERT INTO shadow_records VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                             (doc.url, extra["source_identity"], doc.source_slug,
-                              doc.title_original, doc.text_original, doc.published_date,
-                              extra["published_at_original"], extra["published_at_utc"],
-                              doc.language_tag, extra["site_byline"], extra["site_byline_url"],
-                              extra["publication_kind"], extra["content_sha256"],
-                              extra["capture_sha256"], capture.requested_url, capture.final_url,
-                              capture.http_status, capture.retrieved_at, run_id))
-                entry["inserted"] += 1
+            _collect(adapter, ref, conn, state_dir, run_id, entry)
         conn.commit()
         committed = True
+        failed = (entry["access_failures"] or entry["fetch_failures"]
+                  or entry["extraction_failures"])
+        older = (not failed and target_source in (SOURCE_EXPLICIT, SOURCE_SCHEDULE)
+                 and _collect_older(adapter, conn, state_dir, run_id, entry["window_start"]))
+        if older:
+            entry["older_items"] = older
         entry["stored_total"] = conn.execute("SELECT COUNT(*) FROM shadow_records").fetchone()[0]
         entry["corpus_range"] = list(conn.execute(
             "SELECT MIN(published_date), MAX(published_date) FROM shadow_records").fetchone())
-        if entry["access_failures"] or entry["fetch_failures"] or entry["extraction_failures"]:
+        if failed:
             entry.update(result=(st.ACCESS_CHALLENGED if entry["challenged"] else
                                  st.AUTH_FAILURE if entry["access_failures"] else
                                  st.FETCH_FAILURE if entry["fetch_failures"] else
