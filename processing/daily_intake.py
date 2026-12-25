@@ -387,7 +387,10 @@ CUT_QUALIFIER = (
     r"aim(?:s|ed|ing)? (?:to|at)|seek(?:s|ing)? to|sought to|eye(?:s|d|ing)? to|eyeing|"
     r"yet to|fail(?:s|ed|ing)?|refus(?:e|es|ed|ing|al)|cancel(?:s|ed|led|ing|ling|lation)?|"
     r"called off|postponed?|not|never|none|neither|nor|deny|denies|denied|denying|"
-    r"if|unless|alleges?|alleged|allegedly|reportedly|claims?|claimed)\b"
+    r"if|unless|alleges?|alleged|allegedly|reportedly|claims?|claimed|"
+    r"(?:is|are) (?:(?:due|yet) )?to|likely to|possibly|preparing to|considering|"
+    r"going to|hopes to|looking to|pending|has a proposal to|suspended|halted|"
+    r"scrapped|ruled out|whether|accused of|suspected of|nothing)\b"
     r"|(?-i:\bmay\b)|\bno\b(?!\.\s*\d)")
 # "according to" and whom: a capitalized name, or else the next word.
 _NAME = r"(?:(?:[A-Z][A-Za-z]{0,4}\. )*[A-Z][\w-]*(?:'s)?)"
@@ -526,8 +529,11 @@ def check_completion_and_modality(sentence, evidence):
 
 
 def _plain(text):
-    """Straight apostrophes, and contractions written out."""
-    text = text.replace("\u2019", "'")
+    """One space between words, straight apostrophes, contractions written out.
+
+    Read only by ``check_cut_sentence``.
+    """
+    text = " ".join(text.split()).replace("\u2019", "'")
     text = re.sub(r"(?i)\bcan't\b", "cannot", text)
     text = re.sub(r"(?i)\bwon't\b", "will not", text)
     text = re.sub(r"(?i)\bshan't\b", "shall not", text)

@@ -388,14 +388,24 @@ def _carries_on(body, sentence, s, boundary):
     Read only for ``cut_sentence``: passages are numbered from the units. A line
     with no closing punctuation carries on to a lower-case line. It also carries
     on to a capital on the very next line, or across a blank line when it stops
-    on a word that cannot end one. A capital never carries on into a caption or
+    on a word that cannot end one. The very next line also carries on when it
+    opens with , ; : or ), and, after no closing punctuation, with a digit, "("
+    or a quotation mark. No capital, digit or mark carries on into a caption or
     boilerplate (``boundary``).
     """
     start, end = sentence
     gap = body[end:s]
     if false_end(body[start:end]):
         return gap.count("\n") < 2
-    if "\n" not in gap or _CLOSED.search(body[start:end]):
+    if "\n" not in gap:
+        return False
+    closed = _CLOSED.search(body[start:end]) is not None
+    if gap.count("\n") == 1 and not boundary:
+        if body[s] in ",;:)":
+            return True
+        if not closed and (body[s].isdigit() or body[s] in "(\"'\u201c\u2018"):
+            return True
+    if closed:
         return False
     if body[s].islower():
         return True

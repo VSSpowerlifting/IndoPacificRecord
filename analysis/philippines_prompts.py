@@ -50,7 +50,10 @@ def cut_sentence(body, evidence):
     sentence gives that sentence, cited words included. Every occurrence counts.
     """
     cut = []
+    evidence = evidence.strip()
     for paragraph in re.split(r"\r?\n[ \t]*\r?\n+", body):
+        # As evidence_passages reads it: a leading space is not part of a sentence.
+        paragraph = paragraph.strip()
         at = paragraph.find(evidence)
         if at < 0:
             continue
@@ -60,7 +63,7 @@ def cut_sentence(body, evidence):
                 continue
             spans.append((start, match.start(1)))
             start = match.end(1)
-        spans.append((start, len(paragraph.rstrip())))
+        spans.append((start, len(paragraph)))
         while at >= 0:
             stop = at + len(evidence)
             first = [span for span in spans if span[0] <= at][-1]

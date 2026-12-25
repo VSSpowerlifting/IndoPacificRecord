@@ -142,7 +142,9 @@ output they already hold keeps its code. Cited evidence, passage IDs, prompts,
 and quality digests are unchanged. A replay of the 405 retained readings (274
 with a relevant reading to check) changed no verdict. The rule is a word list.
 It does not read meaning, it does not see who "said" something, and it adds
-nothing to a passage of complete sentences.
+nothing to a passage of complete sentences. It matches exact word forms, and a
+blank line usually ends a sentence, so a sentence wrapped across one can still
+lose a word.
 
 Measurement (13–14 December, blind generators given only the ten stored
 claims and their source text). A first round of 40 unsupported and 30

@@ -275,5 +275,156 @@ class CutSentences(unittest.TestCase):
             "daily_passage_label_in_summary")
 
 
+# Every form the word list matches, one sentence each.
+FORMS = """will|would|shall|should|might|may|could|can|cannot|unable|plan|plans|planned|
+planning|intend|intends|intended|propose|proposes|proposed|proposing|scheduled|slated|
+set to|expect|expects|expected|aim to|aims at|aimed to|aiming to|seek to|seeks to|
+seeking to|sought to|eye to|eyes to|eyed to|eyeing to|eyeing|yet to|fail|fails|failed|
+failing|refuse|refuses|refused|refusing|refusal|cancel|cancels|canceled|cancelled|
+canceling|cancelling|cancellation|called off|postpone|postponed|not|never|
+none|neither|nor|deny|denies|denied|denying|if|unless|allege|alleges|alleged|allegedly|
+reportedly|claim|claims|claimed|no|is to|are to|is due to|are due to|is yet to|
+are yet to|likely to|possibly|preparing to|considering|going to|hopes to|looking to|
+pending|has a proposal to|suspended|halted|scrapped|ruled out|whether|accused of|
+suspected of|nothing"""
+
+
+def cut_verdict(said, cut):
+    return verdict(lambda: d.check_cut_sentence(said, cut))
+
+
+def joined(above, below, gap="\n"):
+    """Whether the passages read ``below`` as carrying on from ``above``."""
+    passage = cg.build_pack(above + gap + below)["passages"][-1]
+    return above in passage.get("cut_sentence", "")
+
+
+class WordList(unittest.TestCase):
+    def test_every_listed_form_holds_until_kept(self):
+        plain = "AFP reports that the Fixture Command saw the Fixture Area."
+        for word in (w.strip() for w in FORMS.split("|")):
+            kept = "AFP reports that the Fixture Command " + word + " the Fixture Area."
+            for wrapped in (word, word.replace(" ", "\n")):
+                cut = "The Fixture Command " + wrapped + " the Fixture Area."
+                with self.subTest(word=wrapped):
+                    self.assertEqual(cut_verdict(plain, cut), HOLD)
+                    self.assertIsNone(cut_verdict(kept, cut))
+
+    def test_contractions_are_written_out(self):
+        for short, full in (("won't", "will not"), ("can't", "cannot"),
+                            ("shan't", "shall not"), ("isn't", "is not")):
+            for form in (short, short.replace("'", "\u2019"), short.capitalize()):
+                cut = "They " + form + " go."
+                with self.subTest(form=form):
+                    self.assertEqual(cut_verdict("They did not go.", cut)
+                                     if short != "isn't" else
+                                     cut_verdict("They went.", cut), HOLD)
+                    self.assertIsNone(cut_verdict("They " + full + " go.", cut))
+                    self.assertIsNone(cut_verdict("They " + form + " go.",
+                                                  "They " + full + " go."))
+
+    def test_no_holds_and_a_unit_number_does_not(self):
+        self.assertEqual(cut_verdict("Troops left.", "No troops stayed."), HOLD)
+        for cut in ("No. 5 Squadron left.", "No.5 Squadron left.", "No.\n5 Squadron left."):
+            with self.subTest(cut=cut):
+                self.assertIsNone(cut_verdict("The squadron left.", cut))
+
+
+class LineJoins(unittest.TestCase):
+    OPEN = "The Fixture Command will see its teams"
+    DONE = "The Fixture Command will see its teams."
+
+    def test_a_next_line_opening_with_a_mark(self):
+        for mark in ",;:)":
+            with self.subTest(mark=mark):
+                self.assertTrue(joined(self.DONE, mark + " then leave."))
+                self.assertFalse(joined(self.DONE, mark + " then leave.", "\n\n"))
+
+    def test_a_next_line_opening_with_a_digit_bracket_or_quote(self):
+        for start in ("12 ", "(all) ", '"Fixture" ', "'Fixture' ",
+                      "\u201cFixture\u201d ", "\u2018Fixture\u2019 "):
+            with self.subTest(start=start):
+                self.assertTrue(joined(self.OPEN, start + "units left."))
+                self.assertFalse(joined(self.DONE, start + "units left."))
+                self.assertFalse(joined(self.OPEN, start + "units left.", "\n\n"))
+
+    def test_an_open_comma_carries_across_a_blank_line(self):
+        self.assertTrue(joined(self.OPEN + ",", "Fixture units left.", "\n\n"))
+        self.assertFalse(joined(self.OPEN, "Fixture units left.", "\n\n"))
+        self.assertFalse(joined(self.DONE, "then they left."))
+
+    def test_a_false_full_stop_does_not_join_across_a_blank_line(self):
+        above = "The Fixture Command will see teams near Brgy."
+        self.assertTrue(joined(above, "Fixture today."))
+        self.assertFalse(joined(above, "Fixture today.", "\n\n"))
+
+    def test_nothing_carries_on_into_boilerplate_or_a_repeated_lede(self):
+        self.assertFalse(joined(self.OPEN, "More Resources"))
+        self.assertFalse(joined(self.OPEN, "Back to top"))
+        for start in ("", "12 ", '"Fixture" '):
+            lede = start + "Fixture units left the northern Fixture Area today."
+            with self.subTest(start=start):
+                body = lede + "\nPhoto of the teams\n" + lede
+                self.assertNotIn("cut_sentence", cg.build_pack(body)["passages"][-1])
+
+    def test_both_cut_sentences_of_a_passage_are_kept(self):
+        body = ("The Fixture Command will see its\n"
+                "teams deployed. The others may\nleave.")
+        passage = cg.build_pack(body)["passages"][1]
+        self.assertEqual(passage["text"], "teams deployed. The others may")
+        for part in ("will see", "may\nleave."):
+            self.assertIn(part, passage["cut_sentence"])
+        whole = "The Alpha unit will move. The Bravo unit may leave."
+        self.assertEqual(cut_sentence(whole, "will move. The Bravo"), whole)
+
+    def test_a_leading_space_does_not_make_a_sentence_look_cut(self):
+        sentence = "Fixture personnel will not deploy."
+        for body in ("  " + sentence, OTHER + "\n\n \u00a0" + sentence + "  "):
+            for evidence in (sentence, " " + sentence + " "):
+                with self.subTest(body=body, evidence=evidence):
+                    self.assertEqual(cut_sentence(body, evidence), "")
+        # A padded span that is a cut piece is still read as one.
+        self.assertEqual(cut_sentence("They will not go today.", " not go today. "),
+                         "They will not go today.")
+
+
+class PhilippinesOrder(unittest.TestCase):
+    def reading(self, **changes):
+        body = long_body(HEADS["will"])
+        evidence = [t for _, t in evidence_passages(body) if "deployed" in t][-1]
+        first = "AFP reports that personnel will deploy to the Fixture Area."
+        second = "AFP reports that the Fixture Center hosted observers."
+        reading = {
+            "passed_relevance": True, "requires_translation": False,
+            "summary_english": first + " " + second,
+            "facts": [{"sentence": first, "evidence": evidence},
+                      {"sentence": second, "evidence": OTHER}],
+            "categories": ["exercises"], "is_significant": False,
+            "significance_reasoning": None, "model_id": "m",
+            "prompt_version": d.source_for(PH).prompt_versions[0]}
+        reading.update(changes)
+        record = {"source_family": PH, "title": "Fixture", "body": body,
+                  "content_sha256": "c" * 64}
+        return verdict(lambda: d.quality_check(record, reading)), evidence
+
+    def test_the_flag_sentence_is_read_too(self):
+        held, evidence = self.reading()
+        self.assertIsNone(held)
+        held, _ = self.reading(
+            is_significant=True, flag_evidence=evidence,
+            significance_reasoning="AFP reports that personnel reached the Fixture Area.")
+        self.assertEqual(held, HOLD)
+
+    def test_the_last_earlier_check_keeps_its_code(self):
+        plain = "AFP reports that personnel reached the Fixture Area."
+        second = "AFP reports that the Fixture Center hosted observers."
+        _, evidence = self.reading()
+        held, _ = self.reading(
+            categories=["nonsense"], summary_english=plain + " " + second,
+            facts=[{"sentence": plain, "evidence": evidence},
+                   {"sentence": second, "evidence": OTHER}])
+        self.assertNotIn(held, (None, HOLD))
+
+
 if __name__ == "__main__":
     unittest.main()
