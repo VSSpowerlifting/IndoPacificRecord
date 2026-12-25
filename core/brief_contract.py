@@ -106,6 +106,9 @@ REQUIRED_SECTIONS = ("title", "dek", "opening_note", "what_stood_out",
 #: here still blocks numbering until an owner ruling is recorded.
 UNRECONCILED_ISSUES = frozenset()
 
+#: How a refused correction begins. A Brief approved before fingerprints says CHANGED_PREDATES.
+CHANGED_AFTER_APPROVAL = "the Brief changed after it was approved: "
+
 #: Every record-backed approval stores a fingerprint, except these three, which
 #: were recorded before `approve()` stored one. The list is closed. Each value is
 #: `approval_fingerprint` of the approval as it was recorded, so a change to the
@@ -566,7 +569,7 @@ def approval_binding_problems(sidecar: Mapping) -> list:
         return []
     if predates_fingerprint(sidecar):
         return [CHANGED_PREDATES]
-    return ["the Brief changed after it was approved: its text, number, or approval record "
+    return [CHANGED_AFTER_APPROVAL + "its text, number, or approval record "
             "no longer matches (recorded %.12s, current %.12s); restore what was approved, or "
             "prepare a new preview and obtain a new reply" % (recorded, current)]
 

@@ -404,6 +404,23 @@ class PublicationChecks(unittest.TestCase):
         self.assertEqual(self.said('check', str(self.path))[0], 0)
         self.assertEqual(self.approve(reference='first correction (simulated test)'), 0)
 
+    def test_a_broken_file_is_not_called_a_second_correction(self):
+        """Its remedy is its own: restoring it from main could discard a draft."""
+        self.assertEqual(self.approve(), 0)
+        approved = json.loads(self.path.read_text())
+        self.write(self.path, dict(approved, opening_note=approved['opening_note'] + ' Corrected.'))
+        other = self.briefs / 'half-written.json'
+        for name, body in (('unreadable', '{"title": '),
+                           ('bad status', json.dumps(dict(self.pending, editorial_status='Draft')))):
+            with self.subTest(name):
+                other.write_text(body, encoding='utf-8')
+                code, said = self.said('check', str(self.path))
+                self.assertEqual(code, 2, said)
+                self.assertIn('another Brief stops this one: half-written.json', said)
+                self.assertNotIn('one approved Brief at a time', said)
+        # Nor is a Brief approved before fingerprints, which is work for an engineer.
+        self.assertNotIn(contract.CHANGED_AFTER_APPROVAL, contract.CHANGED_PREDATES)
+
     def test_no_work_is_approved_twice_in_this_repository(self):
         real = {p.stem: json.loads(p.read_text(encoding='utf-8'))
                 for p in (ROOT / 'briefs').glob('*.json')}

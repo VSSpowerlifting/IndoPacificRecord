@@ -81,8 +81,8 @@ addresses and attribution; no new issue is authored as The PLA Watch.
    `docs/ARCHITECTURE_AND_PUBLISHING.md`. Those steps cover a Brief whose
    approval stores a fingerprint. Nos. 15 to 31 store none, so any correction to
    their text or cover is work for an engineer, as is removing or renaming a
-   published Brief. Correct one approved Brief at a time: while a second one
-   differs from its approval, `check` and `approve` refuse both. For a
+   published Brief. Correct one approved Brief at a time: while the text of a
+   second one differs from its approval, `check` and `approve` refuse both. For a
    source-linked Brief, run
    `scripts/brief_presentation.py rebind briefs/presentation/<slug>.json` after
    changing the text. It keeps the layout and pictures and returns the

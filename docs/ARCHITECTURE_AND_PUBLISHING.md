@@ -354,9 +354,10 @@ It does not amend canonical manuscript approvals or the native Sunday anatomy.
    approval is kept under `replaces`. The pull-request checks fail until the new
    approval is recorded.
 
-   Correct one approved Brief at a time. While a second approved Brief differs
-   from its approval, `check` and `approve` refuse both. Restore the second from
-   Git, finish the first, and then make the second change again.
+   Correct one approved Brief at a time. While the text, number, or approval
+   record of a second one differs from its approval, `check` and `approve`
+   refuse both. Save a copy of the second change, restore that Brief as it is on
+   `main`, finish the first, and then make the second change again.
 
    1. Change the text in `briefs/<slug>.json`. Leave the approval as it is.
    2. For a source-linked Brief, move its presentation to the new text:

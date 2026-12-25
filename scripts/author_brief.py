@@ -45,7 +45,7 @@ from core.brief_contract import (                              # noqa: E402
     validate_brief, validate_readiness, approve, NumberingBlocked,
     approval_binding_problems, approval_fingerprint, repeated_work,
     check_numbering, unapproved_correction, predates_fingerprint, predating_correction,
-    BriefContractError)
+    BriefContractError, CHANGED_AFTER_APPROVAL)
 from core import brief_cover
 from core.article_media import cover_view
 from core.brief_collection import CollectionError, load_briefs, SLUG_RE, RESERVED_SLUGS
@@ -61,8 +61,8 @@ OUTPUT_DIR = REPO_ROOT / "output"
 POSTS_DIR = OUTPUT_DIR / "the-pla-watch" / "posts"
 BRIEFS_DIR = REPO_ROOT / "briefs"
 ONE_CORRECTION_AT_A_TIME = (
-    "correct one approved Brief at a time: restore the other one from Git, finish this one, "
-    "then make the other change again")
+    "correct one approved Brief at a time: save a copy of the other change, restore that Brief "
+    "as it is on main, finish this one, then make the other change again")
 
 
 def existing_issues(exclude=None, *, unread=False) -> list:
@@ -86,8 +86,10 @@ def existing_issues(exclude=None, *, unread=False) -> list:
         except CollectionError as exc:
             if not unread:
                 raise
-            raise CollectionError(["another Brief stops this one: %s" % exc,
-                                   ONE_CORRECTION_AT_A_TIME]) from exc
+            # The way out fits only a second changed Brief, not a broken file.
+            waiting = any(CHANGED_AFTER_APPROVAL in problem for problem in exc.problems)
+            raise CollectionError(["another Brief stops this one: %s" % exc]
+                                  + [ONE_CORRECTION_AT_A_TIME] * waiting) from exc
     return historical + [s for slug, s in published
                          if exclude is None or (BRIEFS_DIR / (slug + ".json")).resolve() != exclude]
 
