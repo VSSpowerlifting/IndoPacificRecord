@@ -50,6 +50,10 @@ RETRY_DELAYS = (5, 20, 60)
 class AttestationHold(ValueError):
     """No affirmative observation is allowed after a contradiction."""
 
+    #: GitHub never answered the read (5xx, rate limit or no connection), which
+    #: a later run can recover from. A refusal or a bad answer leaves it False.
+    unanswered = False
+
 
 def require(condition, why):
     if not condition:
@@ -113,7 +117,9 @@ class GithubRead:
                 why, again = type(exc).__name__, False
             print("GitHub API read failed: " + why, file=sys.stderr)
             if not again or delay is None:
-                raise AttestationHold("GitHub API unavailable, denied or malformed") from None
+                hold = AttestationHold("GitHub API unavailable, denied or malformed")
+                hold.unanswered = again
+                raise hold from None
             time.sleep(delay)
 
 

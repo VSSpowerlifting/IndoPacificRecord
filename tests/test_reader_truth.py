@@ -114,6 +114,18 @@ class RunReading(unittest.TestCase):
          OWN + ", which passed nothing new to this run. Releases it holds but "
          "has not passed on are not counted here. 3 finished machine explanations were "
          "not passed on: they are withheld or wait for a later run."),
+        # Withheld by decision and still waiting are two different things.
+        ("ok_no_publications", "private bridge: 66 settled, 11 duplicate, 3 owner_withheld",
+         "Nothing new",
+         OWN + ", which passed nothing new to this run. Releases it holds but "
+         "has not passed on are not counted here. 3 finished machine explanations are "
+         "withheld by IPR's own decision."),
+        ("ok_no_publications", "private bridge: 1 owner_withheld, 1 published not delivered",
+         "Nothing new",
+         OWN + ", which passed nothing new to this run. Releases it holds but "
+         "has not passed on are not counted here. 1 finished machine explanation is "
+         "withheld by IPR's own decision. 1 finished machine explanation was not passed "
+         "on and waits for a later run."),
         # The refusal its collector met is named, not the run's own status.
         ("listing_failure", "vpcp_bibliographic_metadata: vpcp_bibliographic_metadata: "
          "listing_or_access_failed; vietnam_daily_handoff: collection auth_failure (run 1-1, "
