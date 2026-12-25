@@ -1017,7 +1017,7 @@ qualification are separate.</p>
   <div class="stat-row"><dt>Published Korean originals</dt><dd>{{ korea_published_originals | default([]) | length }}</dd></div>
   <div class="stat-row"><dt>Reviewed English translations and analyses</dt><dd>{{ korea_english_publications | default([]) | length }}</dd></div>
   <div class="stat-row"><dt>Article-corpus records</dt><dd>{% if desk.status != 'live' %}Not admitted{% elif desk.record_count %}{{ desk.record_count|count }}{% else %}None yet{% endif %}</dd></div>
-  <div class="stat-row"><dt>DAPA production source</dt><dd>{% if korea_dapa_production_link_count | default(0) > 0 %}Link metadata admitted; full desk qualification pending{% else %}Not qualified{% endif %}</dd></div>
+  <div class="stat-row"><dt>DAPA production source</dt><dd>{% if korea_dapa_production_link_count | default(0) > 0 %}Link metadata admitted{% else %}Not qualified{% endif %}</dd></div>
 </dl>
 {% if desk.status == 'live' %}<p class="meta">The MND feed writes official URLs, publisher dates and issuer metadata
 to a separately governed production table. Separately, each MND release whose

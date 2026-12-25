@@ -119,6 +119,9 @@ class KoreaAdditionalPublicLinkReleaseTests(unittest.TestCase):
             self.assertIn("unresolved excavation-year discrepancy", page)
             self.assertIn("not IPR archived records", page)
             self.assertIn("KOGL Type 1", page)
+            # No desk qualification is pending; none exists (10 December D1).
+            self.assertIn("<dd>Link metadata admitted</dd>", page)
+            self.assertNotIn("qualification pending", page)
             self.assertIn("Official-source directory", page)
             self.assertNotIn("noindex, nofollow", page)
             for forbidden in ("body_original", "text_original",
