@@ -82,6 +82,7 @@ from core.collection import status as collection_status              # noqa: E40
 from core.collection import unread_pages                             # noqa: E402
 from core.title_translation import english_title, receipts, processing_note  # noqa: E402
 from core.china_discovery import build_focus                        # noqa: E402
+from core.daily_sources import SOURCES as DAILY_SOURCES             # noqa: E402
 from scripts.reconcile_db import _read_only                         # noqa: E402
 from core.korea_corpus_bridge import (  # noqa: E402,F401
     ENGLISH_STATUS_DEFINITIONS as LEDGER_ENGLISH_DEFINITIONS,
@@ -4328,6 +4329,11 @@ def build(out_dir: Path, title: str, db_path: Path,
         "run_results": coverage_view.results,
         "run_readings": run_readings,
         "published_links": links_by_source,
+        # Families whose explanation is the claims that passed every check;
+        # their pages say it covers selected points.
+        "selected_points_families": [
+            f for f, s in DAILY_SOURCES.items()
+            if s.quality == "processing.claim_grounding:claims_quality"],
         "text_shown": text_shown,
         "publisher_refusals": publisher_refusals(run_history, source_views),
         "latest_run_read": {slug: is_success(results[-1][0])

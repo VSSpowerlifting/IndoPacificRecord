@@ -1107,6 +1107,37 @@ class SingaporeRenderedDelivery(unittest.TestCase):
         self.assertNotIn("none has been admitted yet", desk)
         self.assertIn("MINDEF titles, article text and media are not republished", desk)
 
+    def test_record_page_and_desk_list_say_it_covers_selected_points_once(self):
+        note = ("This explanation covers selected points of the release, not all of it. "
+                "The main news may not be among them; read the official publication.")
+        self.assertEqual(self.page(self.record_path).count(note), 1)
+        self.assertEqual(self.page("singapore.html").count(note), 1)
+
+    def test_other_families_explanations_do_not_say_it(self):
+        other = ("Ministry of Defence, Singapore", "Japan Coast Guard",
+                 "U.S.-China Economic and Security Review Commission")
+        for name in ("philippines.html", "indonesia.html"):
+            self.assertNotIn("data-selected-points", self.page(name))
+        for path in (self.out / "record").glob("source-*.html"):
+            page = path.read_text(encoding="utf-8")
+            if not any("<dt>Publisher</dt><dd>%s</dd>" % name in page for name in other):
+                self.assertNotIn("data-selected-points", page)
+
+    def test_link_only_releases_are_not_promised_an_explanation(self):
+        from jinja2 import Environment, FileSystemLoader
+        source = (ROOT / "site/preview/templates/desk.html").read_text(encoding="utf-8")
+        start = source.index("{% if desk.slug in ('singapore', 'japan') and daily_metadata_records")
+        block = source[start:source.index("{% endif -%}", source.index("</section>", start))]
+        section = Environment(autoescape=True).from_string(block + "{% endif %}")
+        rec = {"source_identity": "synthetic-release", "published_date": "2026-11-02",
+               "source_label": "Synthetic", "record_path": "record/source-x.html",
+               "metadata_label": "Synthetic link", "url": "https://example.invalid/x"}
+        singapore, japan = (section.render(desk={"slug": slug}, daily_metadata_records=[rec])
+                            for slug in ("singapore", "japan"))
+        self.assertNotIn(" yet", singapore)
+        self.assertIn("an explanation, if one is published, appears on the same page", singapore)
+        self.assertIn("summary yet; an explanation, when published", japan)
+
     def test_archive_and_search_index_carry_the_record(self):
         self.assertIn('value="machine_explanation"', self.page("archive.html"))
         index = self.json.loads(self.page("archive-research-index.json"))

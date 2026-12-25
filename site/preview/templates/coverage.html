@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_records.html" import holdings %}
-{% from "_source_notes.html" import refusal_note, unlisted_note, us_links_note, korea_text_note, vietnam_unlisted_note %}
+{% from "_source_notes.html" import refusal_note, unlisted_note, us_links_note, korea_text_note, vietnam_unlisted_note, korea_counts_note %}
 {% block title %}Coverage — {{ title }}{% endblock %}
 {% block content %}
 {# Source names for the reader; the identifier stays in every address and id. #}
@@ -40,6 +40,9 @@ desk holds and names any publisher that refuses collection.</p>
 <p class="meta">{{ corpus_total|count }} archive records held as of
 <time datetime="{{ snapshot.date }}">{{ snapshot.date|reader_date }}</time>. Official links, machine
 explanations and licensed originals are counted separately and are not part of that total.</p>
+{% for desk in desks if desk.slug == 'korea' and korea_text_gap | default(none) %}{% set shown = korea_text_gap.linked - korea_text_gap.missing %}{% set on_records = shown - desk.availability.counts.get('preserved_original', 0) %}{% if on_records > 0 %}
+<p class="meta" data-korea-counts>South Korea: {{ korea_counts_note(shown, on_records) }}</p>
+{% endif %}{% endfor %}
 </div>
 {% if unlisted_publishers | default([]) or us_link_counts | default(none) %}
 <h3>Links from publishers without a row below</h3>

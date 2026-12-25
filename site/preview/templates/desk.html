@@ -130,6 +130,7 @@
     </li>
     {% endfor %}
   </ol>
+  {% if daily_machine_records[:5] | selectattr('source_family', 'in', selected_points_families | default([])) | list %}{% include "_selected_points.html" %}{% endif %}
   <p class="meta" data-pdl-attribution>Source: Japan Coast Guard website, at each linked page (Public Data License, Version 1.0). These summaries were created by Indo-Pacific Record by processing the published page text; they are edited content, not statements made by the Government of Japan.</p>
   <p><a href="archive.html?desk=japan&amp;scope=published&amp;record_type=machine_explanation">Browse all {{ daily_machine_records | length }} Japan machine explanations</a></p>
 </section>
@@ -149,6 +150,7 @@
     </li>
     {% endfor %}
   </ol>
+  {% if daily_machine_records[:5] | selectattr('source_family', 'in', selected_points_families | default([])) | list %}{% include "_selected_points.html" %}{% endif %}
   <p><a href="archive.html?desk=singapore&amp;scope=published&amp;record_type=machine_explanation">Browse all {{ daily_machine_records | length }} Singapore machine explanations</a></p>
 </section>
 {% endif -%}
@@ -167,7 +169,7 @@
 <section class="desk-section" aria-labelledby="daily-metadata-heading" data-official-metadata-records>
   <p class="eyebrow">Official links · source metadata only</p>
   <h2 id="daily-metadata-heading">Official releases without a machine explanation</h2>
-  <p>Admitted official links and the dates their publisher gives. Each Record page carries no source title, text or summary yet; an explanation, when published, appears on the same page.</p>
+  <p>Admitted official links and the dates their publisher gives. Each Record page carries no source title, text or summary{% if desk.slug == 'singapore' %}; an explanation, if one is published, appears on the same page.{% else %} yet; an explanation, when published, appears on the same page.{% endif %}</p>
   <ol class="desk-reference-list" aria-label="Official-link metadata Records">
     {% for rec in daily_metadata_records[:metadata_shown] %}
     <li data-metadata-source="{{ rec.source_identity }}">
@@ -364,6 +366,7 @@
     </li>
     {% endfor %}
   </ol>
+  {% if daily_machine_records[:5] | selectattr('source_family', 'in', selected_points_families | default([])) | list %}{% include "_selected_points.html" %}{% endif %}
   <p><a href="archive.html?desk=us-indopacific&amp;scope=published&amp;record_type=machine_explanation">Browse all {{ daily_machine_records | length }} U.S. machine explanations</a></p>
 </section>
 {% endif %}
