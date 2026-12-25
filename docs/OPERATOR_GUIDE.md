@@ -136,7 +136,7 @@ Keys (secrets) and switches (variables) are under **Settings, Secrets and variab
 
 - Only the four GitHub access keys are checked for expiry. No read can test whether a key may start a workflow, so only a real run shows that.
 - A variable ending in `_ENABLED` turns a step on only when it is `true`. One exception: turning `IPR_WEEKEND_EDITORIAL_ENABLED` off brings back the older Sunday job, which can send email.
-- Never delete `IPR_CHINA_SOURCE_USE_HOLD`. Deleting it releases the hold.
+- Leave `IPR_CHINA_SOURCE_USE_HOLD` to the owner. Only the exact value `true` holds the three China publishers it covers. Keep the private repository's copy set to `true` or `false`. Without one of those values, Global Times collection stops.
 - The actual AI bill is only in the AI service console. [`spend_aggregates.json`](../config/spend_aggregates.json) allows $25 once and $25 a month above the earlier baseline; it is not a limit on the whole bill. A Daily run started by hand skips the once-a-day guard, so it can spend again.
 - Renew `indopacificrecord.org` before it is due. Nothing in this repository watches it.
 - Some run outputs expire after 7 days. Download any that must be kept.
