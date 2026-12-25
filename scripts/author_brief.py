@@ -6,6 +6,9 @@ ready: complete prose, citations, chronology and parity with preserved records.
 approve: record explicit human authorization and assign the next collection
 number, atomically under a local lock. Repeating the same approval is a no-op;
 a different approval, conflicting collection or existing scaffold is refused.
+The one exception: when the text of a record-backed Brief no longer matches its
+stored fingerprint, a new approval reference for the new text is recorded. The
+number stays and the earlier approval is kept under `replaces`.
 approve first compares the number with the current main on the remote and with
 Briefs on other branches and local checkouts, and refuses one already taken;
 check repeats that comparison for a numbered Brief. An unpushed Brief in another
@@ -37,6 +40,7 @@ from core.brief_contract import (                              # noqa: E402
     coverage_by_desk, eligible_desks, screening_state, trail_entry,
     validate_brief, validate_readiness, approve, NumberingBlocked)
 from core.brief_collection import load_briefs, SLUG_RE, RESERVED_SLUGS
+from core.brief_source_linked import fingerprint, is_source_linked
 from core.desk_registry import load_registry                   # noqa: E402
 from core.edition_identity import (                            # noqa: E402
     TIMING_REGULAR, TIMING_RETROSPECTIVE, brief_identity_fields)
@@ -48,12 +52,23 @@ POSTS_DIR = OUTPUT_DIR / "the-pla-watch" / "posts"
 BRIEFS_DIR = REPO_ROOT / "briefs"
 
 
-def existing_issues(exclude=None) -> list:
-    """Validate/read the whole collection; exclude the file being checked."""
+def existing_issues(exclude=None, *, unread=False) -> list:
+    """Validate/read the whole collection; exclude the file being checked.
+
+    `unread` leaves that file out of validation too, so a Brief held for a
+    changed text does not stop its own new approval.
+    """
     historical = [json.loads(p.read_text(encoding="utf-8"))
                   for p in sorted(POSTS_DIR.glob("*.json"))]
-    published, _ = load_briefs(BRIEFS_DIR, load_registry(), historical_numbers=[
-        s["issue_number"] for s in historical])
+    with tempfile.TemporaryDirectory() as others:
+        directory = BRIEFS_DIR
+        if unread:
+            directory = Path(others)
+            for path in BRIEFS_DIR.glob("*.json"):
+                if path.resolve() != exclude:
+                    (directory / path.name).write_bytes(path.read_bytes())
+        published, _ = load_briefs(directory, load_registry(), historical_numbers=[
+            s["issue_number"] for s in historical])
     return historical + [s for slug, s in published
                          if exclude is None or (BRIEFS_DIR / (slug + ".json")).resolve() != exclude]
 
@@ -421,20 +436,41 @@ def cmd_approve(args):
     with _approval_lock().open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         sidecar = json.loads(path.read_text(encoding="utf-8"))
-        issues = existing_issues(path)
+        given = {"approved_by": args.approved_by, "approved_on": args.approved_on,
+                 "reference": args.approval_reference}
         if sidecar.get("editorial_status") == "approved":
-            if sidecar.get("approval") != {"approved_by": args.approved_by, "approved_on": args.approved_on,
-                                          "reference": args.approval_reference}:
+            recorded = sidecar.get("approval") or {}
+            changed = (not is_source_linked(sidecar) and "fingerprint" in recorded
+                       and recorded["fingerprint"] != fingerprint(sidecar))
+            if {k: recorded.get(k) for k in given} == given:
+                issues = existing_issues(path)
+                if _report(path, validate_brief(sidecar, load_registry(), collection=issues)):
+                    return 1
+                print("Already approved as No. %s; unchanged." % sidecar["issue_number"])
+                return 0
+            if not changed:
                 return _refuse("already approved; approval evidence and number cannot be overwritten")
-            print("Already approved as No. %s; unchanged." % sidecar["issue_number"])
-            return 0
-        if _report(path, readiness_problems(sidecar, issues, args.db)):
-            return 1
-        if _report(path, presentation_problems(path, sidecar, release=True)):
-            return 1
-        result = approve(sidecar, collection=issues, registry=load_registry(),
-                         approved_by=args.approved_by, approved_on=args.approved_on)
-        result["approval"]["reference"] = args.approval_reference
+            used, earlier = set(), recorded
+            while earlier:
+                used.add(earlier.get("reference"))
+                earlier = earlier.get("replaces")
+            if args.approval_reference in used or args.approved_on < str(recorded.get("approved_on")):
+                return _refuse("the text changed after approval, so it needs a new reply: give its "
+                               "own --approval-reference and a date no earlier than the recorded one")
+            issues = existing_issues(path, unread=True)
+            result = dict(sidecar, approval=dict(given, fingerprint=fingerprint(sidecar),
+                                                 replaces=recorded))
+            if _report(path, readiness_problems(result, issues, args.db)):
+                return 1
+        else:
+            issues = existing_issues(path)
+            if _report(path, readiness_problems(sidecar, issues, args.db)):
+                return 1
+            if _report(path, presentation_problems(path, sidecar, release=True)):
+                return 1
+            result = approve(sidecar, collection=issues, registry=load_registry(),
+                             approved_by=args.approved_by, approved_on=args.approved_on)
+            result["approval"]["reference"] = args.approval_reference
         try:
             conflicts = number_conflicts(path.stem, result["issue_number"])
         except OSError as exc:

@@ -153,6 +153,12 @@ class SourceLinkedTests(unittest.TestCase):
         revised = copy.deepcopy(self.value)
         revised["body_paragraphs"][0][0]["text"] += " Unreviewed change."
         self.assertTrue(brief_contract.validate_readiness(revised, self.registry))
+        problems = brief_contract.validate_brief(revised, self.registry)
+        told = [p for p in problems if "the text changed after it was reviewed" in p]
+        self.assertEqual(told, [
+            "the text changed after it was reviewed (recorded %s, current %s); restore the "
+            "reviewed text, or prepare a new preview and obtain a new reply"
+            % (fingerprint(self.value)[:12], fingerprint(revised)[:12])])
 
     def test_reviewed_fixture_uses_existing_numbering_not_desk_quotas(self):
         value = self.reviewed_fixture()

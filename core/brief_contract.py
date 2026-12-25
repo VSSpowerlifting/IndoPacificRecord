@@ -60,7 +60,8 @@ from typing import Iterable, Mapping
 from urllib.parse import urlsplit
 
 from core.brief_external_evidence import validate_external_evidence
-from core.brief_source_linked import is_source_linked, validate_source_linked
+from core.brief_source_linked import (
+    changed_after, fingerprint, is_source_linked, validate_source_linked)
 
 from core.edition_identity import (
     COLLECTION_NAME, SERIES_NAME, IdentityError, is_brief,
@@ -481,6 +482,13 @@ def validate_brief(sidecar: Mapping, registry, *,
         problems.append("term_to_know_term is set but term_to_know_lang is "
                         "not; a term's language is recorded, not assumed")
 
+    # The approval is for the text it was given. Approvals recorded before
+    # `approve()` stored a fingerprint have none; the tests pin that list.
+    approval = sidecar.get("approval")
+    if (approved and isinstance(approval, Mapping) and "fingerprint" in approval
+            and approval["fingerprint"] != fingerprint(sidecar)):
+        problems.append(changed_after("approved", approval["fingerprint"], sidecar))
+
     problems.extend(_validate_numbering(sidecar, collection, unreconciled))
     return problems
 
@@ -640,6 +648,9 @@ def approve(draft: Mapping, *, collection: Iterable[Mapping], registry,
         "issue_number": number,
         "approval": {"approved_by": approved_by, "approved_on": approved_on},
     })
+    if not is_source_linked(approved):
+        # Source-linked text is already bound by its review and ruling.
+        approved["approval"]["fingerprint"] = fingerprint(approved)
     problems = validate_brief(approved, registry, collection=collection,
                               unreconciled=unreconciled)
     if problems:

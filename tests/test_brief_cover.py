@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from core import brief_cover as bcv                              # noqa: E402
+from core.mindef_public_boundary import editorial_hold          # noqa: E402
 from core.source_terms import required_notice                   # noqa: E402
 
 SLUG = "trident-resolve-regional-scale-specific-chinese-tasks"
@@ -131,6 +132,41 @@ class GateRuleTests(unittest.TestCase):
         self.assertEqual(set(bcv.TREATMENT_NOTES), {"photograph", "gradient"})
         for note in bcv.TREATMENT_NOTES.values():
             self.assertTrue(note.startswith("Cropped and resized by IPR"))
+
+
+PINS = ROOT / "tests" / "fixtures" / "brief_cover_pins.json"
+
+
+def shown_cover(manifest, slug):
+    """What a reader is shown for one Brief's cover; None when it has none."""
+    shown = [{"source_sha256": e.get("sha256"),
+              "image_sha256": [d.get("sha256") for d in e.get("derivatives") or ()],
+              "alt": e.get("alt"), "caption": e.get("caption"), "credit": e.get("credit")}
+             for e in bcv.cover_entries(manifest, slug)]
+    return shown or None
+
+
+class ApprovedCoverPinTests(unittest.TestCase):
+    """A Brief's approval does not record its cover, so this file does."""
+
+    def test_no_published_brief_cover_changes_without_the_owner(self):
+        published = {}
+        for path in (ROOT / "briefs").glob("*.json"):
+            sidecar = json.loads(path.read_text(encoding="utf-8"))
+            if sidecar.get("editorial_status") == "approved" and not editorial_hold(sidecar):
+                published[path.stem] = sidecar
+        pins = json.loads(PINS.read_text(encoding="utf-8"))
+        manifest = bcv.load_manifest(ROOT)
+        for slug in sorted(set(published) | set(pins)):
+            with self.subTest(brief=slug):
+                self.assertTrue(slug in pins and slug in published and
+                                shown_cover(manifest, slug) == pins[slug],
+                                "The cover image, alternative text, caption or credit of "
+                                "%s does not match what is recorded, or nothing is recorded. "
+                                "A visual change needs the owner's approval. Get it for the "
+                                "exact image and words first. Then update this Brief in %s "
+                                "in the same pull request, and cite the owner's reply there."
+                                % (slug, PINS.relative_to(ROOT)))
 
 
 class CommittedCoverTests(unittest.TestCase):

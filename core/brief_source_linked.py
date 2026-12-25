@@ -49,6 +49,13 @@ def fingerprint(value):
                                     separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
+def changed_after(step, recorded, value):
+    """The refusal for text that differs from what a person saw at `step`."""
+    return ("the text changed after it was %s (recorded %.12s, current %.12s); "
+            "restore the %s text, or prepare a new preview and obtain a new reply"
+            % (step, recorded, fingerprint(value), step))
+
+
 def manuscript_html_errors(value, html):
     """Compare ordered rendered paragraphs and linked phrases to frozen runs."""
     class Reader(HTMLParser):
@@ -232,6 +239,12 @@ def validate_source_linked(value, *, release=False):
         ruling = value.get("policy_ruling")
         if not _attestation(ruling) or ruling.get("fingerprint") != fingerprint(value):
             problems.append("release requires explicit owner source-linked evidence policy ruling")
+        for attestation in (review, ruling):
+            recorded = attestation.get("fingerprint") if isinstance(attestation, dict) else None
+            if recorded and recorded != fingerprint(value):
+                message = changed_after("reviewed", recorded, value)
+                if message not in problems:
+                    problems.append(message)
         approval = value.get("approval")
         approved_on = _day(approval.get("approved_on")) if isinstance(approval, dict) else None
         for attestation in (review, ruling):

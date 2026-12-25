@@ -15,6 +15,7 @@ from unittest import mock
 
 from core import brief_contract as contract
 from core import brief_collection as collection
+from core.brief_source_linked import fingerprint, is_source_linked
 from storage.db import get_articles_for_desks
 from core.desk_registry import load_registry
 from scripts import author_brief
@@ -22,6 +23,21 @@ from scripts import validate_output
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / 'briefs/maritime-cooperation-2026.json'
+
+
+def repeated_works(sidecars):
+    """Pairs of approved Briefs sharing a manuscript, or a title and week."""
+    seen, repeats = {}, []
+    for slug, sidecar in sorted(sidecars.items()):
+        if sidecar.get('editorial_status') != 'approved':
+            continue
+        keys = [('title', str(sidecar.get('title')).strip().casefold(), sidecar.get('week_ending'))]
+        if sidecar.get('manuscript_sha256'):
+            keys.append(('manuscript', sidecar['manuscript_sha256']))
+        found = {seen[k] for k in keys if k in seen}
+        repeats += [(other, slug) for other in sorted(found)]
+        seen.update((k, slug) for k in keys)
+    return repeats
 
 
 class PublicationChecks(unittest.TestCase):
@@ -181,6 +197,61 @@ class PublicationChecks(unittest.TestCase):
         conflicting['issue_number'] = 15
         self.write(second, conflicting)
         self.assertEqual(self.run_command('check', str(second)), 2)
+
+    def test_a_text_change_after_approval_needs_a_new_reply(self):
+        self.assertEqual(self.approve(), 0)
+        approved = json.loads(self.path.read_text())
+        self.assertEqual(approved['approval']['fingerprint'], fingerprint(approved))
+        self.assertEqual(len(collection.load_briefs(self.briefs, self.registry)[0]), 1)
+
+        revised = dict(approved, opening_note=approved['opening_note'] + ' Unapproved sentence.')
+        self.write(self.path, revised)
+        before = self.path.read_bytes()
+        with self.assertRaisesRegex(collection.CollectionError, 'changed after it was approved'):
+            collection.load_briefs(self.briefs, self.registry)
+        self.assertEqual(self.approve(), 2)  # the old reply no longer covers the text
+        self.assertEqual(self.run_command('approve', str(self.path), '--approved-by', 'Fixture owner',
+                                          '--approved-on', '2026-10-05', '--approval-reference',
+                                          'human approval (simulated test)'), 2)
+        self.assertEqual(self.path.read_bytes(), before)
+
+        self.assertEqual(self.approve(reference='second reply (simulated test)'), 0)
+        again = json.loads(self.path.read_text())
+        self.assertEqual(again['issue_number'], approved['issue_number'])
+        self.assertEqual(again['approval']['fingerprint'], fingerprint(revised))
+        self.assertEqual(again['approval']['replaces'], approved['approval'])
+        self.assertEqual(len(collection.load_briefs(self.briefs, self.registry)[0]), 1)
+        # An unchanged text cannot take another approval.
+        self.assertEqual(self.approve(reference='third reply (simulated test)'), 2)
+
+    def test_only_these_record_backed_approvals_lack_a_fingerprint(self):
+        """Closed list: approvals recorded before approve() stored one."""
+        lacking = set()
+        for path in (ROOT / 'briefs').glob('*.json'):
+            sidecar = json.loads(path.read_text(encoding='utf-8'))
+            if (sidecar.get('editorial_status') == 'approved'
+                    and not is_source_linked(sidecar)
+                    and not sidecar['approval'].get('fingerprint')):
+                lacking.add((sidecar['issue_number'], path.stem))
+        self.assertEqual(lacking, {
+            (15, 'maritime-cooperation-2026'),
+            (16, 'xiangshan-security-frames-defense-ties'),
+            (17, 'trident-resolve-regional-scale-specific-chinese-tasks')},
+            'A record-backed approval must store the fingerprint of the approved '
+            'text. Record it with scripts/author_brief.py approve.')
+
+    def test_the_same_work_is_not_approved_twice(self):
+        copy_of = {'editorial_status': 'approved', 'title': 'One', 'week_ending': '2030-01-05',
+                   'manuscript_sha256': 'a' * 64}
+        self.assertEqual(len(repeated_works({'a': copy_of, 'b': dict(copy_of, title='Two')})), 1)
+        no_hash = dict(copy_of, manuscript_sha256=None)
+        self.assertEqual(len(repeated_works({'a': no_hash, 'b': dict(no_hash)})), 1)
+        self.assertEqual(repeated_works({'a': copy_of, 'b': dict(
+            copy_of, title='Two', manuscript_sha256='b' * 64)}), [])
+        real = {p.stem: json.loads(p.read_text(encoding='utf-8'))
+                for p in (ROOT / 'briefs').glob('*.json')}
+        self.assertEqual(repeated_works(real), [],
+                         'The same work is approved under two file names. Keep one file.')
 
     def test_development_and_comparison_prose_citations_cannot_make_dead_links(self):
         self.pending['development']['summary'] += ' [Record 999999]'

@@ -327,7 +327,16 @@ It does not amend canonical manuscript approvals or the native Sunday anatomy.
    Approval assigns one more than the collection's highest number, including
    native and predecessor issues. A local publication lock serializes assignment,
    and the canonical source is replaced atomically. An identical repeated
-   approval is a no-op; changed evidence or a second number is refused. Scaffold
+   approval is a no-op; changed evidence or a second number is refused, with the
+   one exception below. For a record-backed Brief, the command also stores a
+   fingerprint of the approved text, and the build refuses the Brief if the text
+   no longer matches. To correct it, prepare a new preview, obtain a new reply,
+   and run `approve` again with that reply as the reference. The number stays,
+   and the earlier approval is kept under `replaces`. This route does not cover
+   a source-linked Brief. The approval records no cover: a test pins each
+   published cover, its alternative text, caption, and credit
+   (`tests/fixtures/brief_cover_pins.json`), and changing one needs the owner's
+   approval. Scaffold
    refuses an existing destination. The command records authorization supplied
    by its caller; it cannot independently establish that a human gave it.
    Approval freezes the reviewed evidence snapshot. Later pipeline screening
