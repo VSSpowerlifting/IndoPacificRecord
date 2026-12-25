@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
 import editor_daily_page as page  # noqa: E402
+# Imported before any test patches `ensure`, which these modules would keep.
+from tests import test_source_liveness_governed as governed  # noqa: E402
 
 NOON = datetime(2026, 12, 24, 17, 0, tzinfo=timezone.utc)  # 12:00 in New York
 NIGHT = datetime(2026, 12, 25, 2, 0, tzinfo=timezone.utc)  # 21:00 in New York, same day
@@ -584,7 +586,7 @@ class DailyPageFacts(unittest.TestCase):
                 self.assertTrue(line.endswith(": none."), line)
 
     def test_unread_source_health_claims_nothing_about_quiet_desks(self):
-        claim = "A desk with no warning is checked for new material."
+        claim = "A desk with no warning is checked for new material from the sources IPR collects."
         self.assertIn(claim, page.render(facts()))
         self.assertNotIn(claim, page.render(facts(gaps=None)))
 
@@ -692,6 +694,130 @@ class Refusals(unittest.TestCase):
                 mock.patch.object(page.sqlite3, "connect", side_effect=page.sqlite3.Error):
             found = page.gather("x.db", NIGHT)
         self.assertEqual("REFUSED", found["gaps"][0]["state"])
+
+
+class PersistingRefusals(unittest.TestCase):
+    """The health check calls a refusal a failed run first and UNHEALTHY later.
+    These run its own verdict on stored runs, on each day the refusal lasts."""
+
+    SAID = "refused IPR's collector at the latest check"
+    TELL = "Tell the owner, who has not accepted this gap."
+    DAYS = (1, 2, 3, 5, 9, 12)
+
+    def setUp(self):
+        self.health = governed.liveness
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp, self.n = Path(tmp.name), 0
+
+    def verdict(self, days, status="access_challenged", accepted=False, extra="",
+                first=None, expectation=None, slot_lag=0, unread=""):
+        """(finding, page) after `days` failed daily runs that began on 2 December."""
+        good = first or ("gov_mil", "2026-11-30 12:00:00", "ok", 0, None)
+        runs = [good]
+        for n in range(1, days + 1):
+            run = date(2026, 12, 1) + timedelta(days=n)
+            target = run - timedelta(days=1 + slot_lag)
+            runs.append(("gov_mil", "%s 15:25:55" % run, status, 1,
+                         "collection %s (run 1-1, target %s)%s" % (status, target, extra)))
+        self.n += 1
+        history = self.health.governed_runs(governed.run_db(
+            self.tmp / ("%d.db" % self.n), runs))["gov_mil"]
+        today = date(2026, 12, 1) + timedelta(days=days)
+        acceptance = governed.ACCEPTED if accepted else None
+        found = self.health.assess(
+            "gov_mil", 0, None, today, 7, expectation or governed.NSC_LIKE,
+            runs=history, acceptance=acceptance)
+        finding = self.health.Finding("gov_mil", "Ministry releases", 0, None, found, history)
+        import weekend_source_liveness
+        entry = weekend_source_liveness._entry(finding)
+        gaps = page.mark_refusals(
+            [{"desk": "korea", **entry}], {"gov_mil": acceptance} if acceptance else {},
+            {"gov_mil": self.health.other_faults(finding, today)})
+        return finding, page.render(facts(gaps=gaps))
+
+    def test_a_refusal_is_said_on_every_day_it_lasts(self):
+        states = []
+        for days in self.DAYS:
+            with self.subTest(days=days):
+                finding, text = self.verdict(days)
+                states.append(finding.verdict.state)
+                self.assertEqual(1, text.count(self.SAID))
+                self.assertEqual(1, text.count(self.TELL))
+                self.assertNotIn("Already known", text)
+                self.assertNotIn("new material is not coming in", text)
+                self.assertNotIn("has a problem getting new material", text)
+                self.assertNotIn("Waiting for repair", text)
+        self.assertEqual(["HEALTHY"] * 2 + ["UNHEALTHY"] * 4, states)
+
+    def test_an_accepted_refusal_stays_already_known(self):
+        for days in self.DAYS:
+            with self.subTest(days=days):
+                text = self.verdict(days, accepted=True)[1]
+                self.assertIn(ACT + "**No.**", text)
+                self.assertIn("Already known", text)
+                self.assertNotIn(self.SAID, text)
+
+    def test_an_accepted_refusal_whose_collector_stopped_is_still_a_task(self):
+        # The health check withholds the acceptance from a stale attempt.
+        finding, text = self.verdict(5, accepted=True, slot_lag=4)
+        self.assertEqual("UNHEALTHY", finding.verdict.state)
+        self.assertIn("new material is not coming in", text)
+        self.assertNotIn(self.SAID, text)
+
+    def test_another_failure_keeps_its_own_wording(self):
+        for status, said in (("fetch_failure", "new material is not coming in"),
+                             ("adapter_error", "new material is not coming in")):
+            with self.subTest(status):
+                finding, text = self.verdict(5, status=status)
+                self.assertEqual("UNHEALTHY", finding.verdict.state)
+                self.assertIn(said, text)
+                self.assertNotIn(self.SAID, text)
+                self.assertNotIn(self.TELL, text)
+
+    def test_a_refusal_does_not_hide_held_explanations_or_the_reverse(self):
+        admitted = ("gov_mil", "2026-11-20 12:00:00", "ok", 0, "signed_held: 2", 1)
+        for days in self.DAYS:
+            with self.subTest(days=days):
+                text = self.verdict(days, first=admitted, extra="; signed_held: 5")[1]
+                self.assertEqual(1, text.count(self.SAID))
+                self.assertEqual(1, text.count(self.TELL))
+                self.assertIn("some items also have no published explanation yet", text)
+                self.assertNotIn("The latest collection worked", text)
+                self.assertLess(text.index(self.SAID), text.index("## Waiting for repair"))
+
+    def test_each_second_fault_of_a_refused_source_has_wording(self):
+        for cls in (self.health.PROCESSING, self.health.PUBLICATION,
+                    self.health.PARTIAL_LISTING):
+            self.assertIn(("REFUSED", cls), page.SOURCE_TEXT)
+        entry = gap(latest_failed_status="access_challenged", latest_failed_run="2026-12-24",
+                    last_good_run=None, failure_class="partial_listing")
+        text = page.render(facts(gaps=page.mark_refusals(
+            [entry], {}, {entry["slug"]: ("partial_listing",)})))
+        self.assertIn(self.SAID, text)
+        self.assertIn("some listing pages also did not load", text)
+
+    def test_gathering_passes_the_health_check_s_other_faults_on(self):
+        import weekend_source_liveness
+        finding = self.verdict(5, first=("gov_mil", "2026-11-20 12:00:00", "ok", 0,
+                                         "signed_held: 2", 1), extra="; signed_held: 5")[0]
+
+        import check_source_liveness
+
+        def compute(_db, _today, evaluate):
+            evaluate()
+            return {"acceptance_problem": None, "gaps": [
+                {"desk": "korea", **weekend_source_liveness._entry(finding)}]}
+
+        with mock.patch("sys.stderr"), mock.patch.object(page, "git", side_effect=OSError), \
+                mock.patch.object(page.urllib.request, "urlopen", side_effect=OSError), \
+                mock.patch("core.corpus_store.ensure"), \
+                mock.patch.object(check_source_liveness, "evaluate",
+                                  return_value=([finding], None)), \
+                mock.patch.object(weekend_source_liveness, "compute", compute), \
+                mock.patch.object(page.sqlite3, "connect", side_effect=page.sqlite3.Error):
+            found = page.gather("x.db", NIGHT)
+        self.assertEqual([None, "processing"], [g["failure_class"] for g in found["gaps"]])
 
 
 class EmptyList(unittest.TestCase):

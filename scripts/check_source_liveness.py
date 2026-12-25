@@ -1182,6 +1182,20 @@ def _dapa_release(db_path: Path, today: date) -> list:
                     NO_GOVERNED_RUNS)]
 
 
+def other_faults(finding: "Finding", today: date) -> Tuple[str, ...]:
+    """The stages with a fault of their own beside a refused latest run. A failed
+    run's class names only that run, so these show in the verdict's detail alone."""
+    detail, runs = finding.verdict.detail, finding.runs
+    out = []
+    if "explanations are held" in detail or _ARTICLES_STOPPED in detail:
+        out.append(PROCESSING)
+    if "finished items undelivered by" in detail or _originals_overdue(runs, today):
+        out.append(PUBLICATION)
+    if "listing page unread by" in detail:
+        out.append(PARTIAL_LISTING)
+    return tuple(out)
+
+
 def emit_github(unhealthy: list, lines: list[str], paused: list = (),
                 notices: list = ()) -> None:
     """Annotate the Actions run and write a step summary, when running in CI.

@@ -150,6 +150,22 @@ SOURCE_TEXT = {
         "Everything already on the site stays available.",
         "Tell the owner, who has not accepted this gap.",
         "Do not work around a publisher's block."),
+    # A second fault of a refused source. Its latest collection did not work.
+    ("REFUSED", "processing"): (
+        "some items also have no published explanation yet",
+        "Everything already on the site stays available.",
+        "Use the private processing records to tell stopped items from stuck ones.",
+        "Do not publish a stopped item to clear this message."),
+    ("REFUSED", "publication"): (
+        "some saved releases are also still waiting to reach readers",
+        "Everything already on the site stays available.",
+        "Use the private processing records to tell stopped items from stuck ones.",
+        "Do not publish a stopped item to clear this message."),
+    ("REFUSED", "partial_listing"): (
+        "some listing pages also did not load",
+        "Everything already on the site stays available.",
+        "Check the listing pages that failed.",
+        "Do not work around a publisher's block."),
     # No class does not say why, so it makes no claim about the publisher.
     ("UNHEALTHY", None): (
         "has a problem getting new material that needs checking",
@@ -276,20 +292,27 @@ def site_status(facts):
     return "**Yes.** The public site matches the newest version, made %s." % stamp, False
 
 
-def mark_refusals(gaps, acceptances):
+def mark_refusals(gaps, acceptances, faults=None):
     """A refusal is a task unless the acceptance covers it, by the health check's
-    own rule: the same status, and a gap already open when it was accepted."""
+    own rule: the same status, and a gap already open when it was accepted.
+    `faults` names, by source, what else the health check found wrong with it."""
     from core.desk_availability import REFUSAL_RESULTS
 
     out = []
     for entry in gaps:
         status, good = entry["latest_failed_status"], entry["last_good_run"]
         accepted = acceptances.get(entry["slug"])
-        if (entry["state"] in ("LATEST_RUN_FAILED", "INERT") and status in REFUSAL_RESULTS
+        if (entry["state"] in ("LATEST_RUN_FAILED", "INERT", "UNHEALTHY")
+                and status in REFUSAL_RESULTS
                 and not (accepted and status in accepted.statuses and good
                          and good < accepted.accepted_on)):
-            entry = {**entry, "state": "REFUSED"}
-        out.append(entry)
+            out.append({**entry, "state": "REFUSED", "failure_class": None})
+            if entry["state"] == "UNHEALTHY":
+                out += [{**entry, "state": "REFUSED", "failure_class": cls,
+                         "latest_failed_run": None, "latest_failed_status": None}
+                        for cls in (faults or {}).get(entry["slug"], ())]
+        else:
+            out.append(entry)
     return out
 
 
@@ -300,7 +323,7 @@ def cause(entry, facts):
     if cls in ("processing", "publication") and entry.get("latest_failed_run"):
         return state, None
     seen = entry["last_seen"]
-    if (cls == "publication" and entry["slug"] == KOREA_MND and facts["originals"]
+    if (state == "UNHEALTHY" and cls == "publication" and entry["slug"] == KOREA_MND and facts["originals"]
             and facts["originals"][0] and seen
             and (facts["now"].astimezone(NEW_YORK).date() - date.fromisoformat(seen)).days <= 7):
         return state, "korea_originals"
@@ -622,7 +645,8 @@ def render(facts):
         out += ["", "Examples of what is new:", ""] + links
     out += ["", "## What this page cannot tell you", ""]
     if facts["gaps"] is not None:  # no warning means nothing if health was not read
-        out.append("- A desk with no warning is checked for new material. That does not prove "
+        out.append("- A desk with no warning is checked for new material from the sources "
+                   "IPR collects. U.S. Pacific Command is not one of them. That does not prove "
                    "that every release is on the site: some are held or out of scope.")
     out += [unexplained_line(facts["index"]),
             "- It does not judge whether a summary or a Brief is right.",
@@ -656,17 +680,23 @@ def utc(text):
 
 def gather(db_path, now, pages="origin/gh-pages"):
     import weekend_source_liveness
-    from check_source_liveness import load_acceptances
+    from check_source_liveness import evaluate, load_acceptances, other_faults
     from core.corpus_store import ensure
     from core.desk_registry import get_desk_registry
 
     def liveness():
         ensure(db_path)
-        found = weekend_source_liveness.compute(
-            db_path, now.astimezone(NEW_YORK).date())
+        today, faults = now.astimezone(NEW_YORK).date(), {}
+
+        def judged(*args):
+            findings, problem = evaluate(*args)
+            faults.update({f.slug: other_faults(f, today) for f in findings})
+            return findings, problem
+
+        found = weekend_source_liveness.compute(db_path, today, evaluate=judged)
         if found["acceptance_problem"]:
             return None
-        return mark_refusals(found["gaps"], load_acceptances()[0])
+        return mark_refusals(found["gaps"], load_acceptances()[0], faults)
 
     def last_run():
         with sqlite3.connect("file:%s?mode=ro" % db_path, uri=True) as conn:
