@@ -18,6 +18,12 @@ class BriefsRenderReleaseContract(unittest.TestCase):
         _check_replay_delta(set(), verify_current=True)
         with self.assertRaisesRegex(SystemExit, "differs from its render"):
             _check_replay_delta({"output/briefs.css"}, verify_current=True)
+        # A desk published since the last Daily: not this pull request's doing.
+        desk_pages = {"output/index.html", "output/sitemap.xml"}
+        _check_replay_delta(desk_pages, verify_current=True)
+        for brief_page in ("output/analysis.html", "output/briefs/feed.xml"):
+            with self.assertRaisesRegex(SystemExit, "differs from its render"):
+                _check_replay_delta(desk_pages | {brief_page}, verify_current=True)
         with self.assertRaisesRegex(SystemExit, "no changes to release"):
             _check_replay_delta(set())
         _check_replay_delta({"output/briefs.css"})

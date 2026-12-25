@@ -194,10 +194,16 @@ def _check_db_and_worktree(db_hash: str) -> None:
             + "; ".join(outside_output[:20]))
 
 
+#: These two pages also carry desk counts and record routes, so they differ from
+#: the last commit whenever a desk publishes between Dailies. Publish site
+#: renders them fresh; a pull request is not at fault for that difference.
+CORPUS_PAGES = frozenset({"output/index.html", "output/sitemap.xml"})
+
+
 def _check_replay_delta(changed, *, verify_current=False):
     """Review replays must match HEAD; publication still requires a delta."""
     if verify_current:
-        if changed:
+        if set(changed) - CORPUS_PAGES:
             raise SystemExit("BLOCKED: committed Brief output differs from its render")
     elif not changed:
         raise SystemExit("BLOCKED: no changes to release")
@@ -271,7 +277,7 @@ def main(argv=None) -> int:
             raise SystemExit("BLOCKED: strict release scope failed; do not commit or deploy")
     elif args.verify_current:
         _check_replay_delta(changed, verify_current=True)
-        print("Committed Brief output matches the governed render; verification only.")
+        print("Committed Brief pages match the governed render; verification only.")
     elif not changed:
         print("No generated output changes.")
         if args.scope == "strict":

@@ -139,21 +139,14 @@ class CommittedCoverTests(unittest.TestCase):
         cls.manifest = bcv.load_manifest(ROOT)
         cls.entry = next(e for e in cls.manifest if e["id"] == ENTRY_ID)
 
-    def test_reviewed_seventeen_and_eighteen_covers_are_granted(self):
-        named = [e["id"] for e in self.manifest if (e.get("match") or {}).get("briefs")]
-        self.assertEqual(set(named), {ENTRY_ID, 'laos-vientiane-museum-plane',
-                                      'japan-f15dj-east-china-sea-2023',
-                                      'hms-tamar-puerto-princesa-2022',
-                                      'amraam-training-2025', 'jintsu-de230',
-                                      'liaoning-j15-20220506-cover',
-                                      'patkor-indopura-context-2025',
-                                      'dvids-9009505', 'dvids-8834151',
-                                      'dvids-8326462', 'dvids-8812914',
-                                      'pco-ph-vn-2026-06-01-02',
-                                      'duncan-kirk-tucson-f16v-93-0814',
-                                      'chainwit-parliament-house-singapore-2025'})
-        self.assertIsNotNone(bcv.brief_cover('what-is-being-built-in-laos', ROOT))
-        self.assertIsNotNone(bcv.brief_cover(SLUG, ROOT))
+    def test_every_brief_named_by_a_committed_photograph_gets_that_cover(self):
+        named = [(slug, e) for e in self.manifest
+                 for slug in (e.get("match") or {}).get("briefs") or ()]
+        self.assertIn((SLUG, self.entry), named)
+        for slug, entry in named:
+            with self.subTest(brief=slug, photograph=entry["id"]):
+                self.assertIsNone(bcv.problem(entry, ROOT))
+                self.assertIsNotNone(bcv.brief_cover(slug, ROOT))
 
     def test_the_record_carries_its_rights_and_restrictions(self):
         e = self.entry

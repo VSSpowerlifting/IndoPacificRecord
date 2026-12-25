@@ -6,6 +6,7 @@ import io
 import hashlib
 import json
 import sqlite3
+import subprocess
 import sys
 from pathlib import Path
 import tempfile
@@ -102,7 +103,10 @@ class PublicationChecks(unittest.TestCase):
         path.write_text(json.dumps(value), encoding='utf-8')
 
     def run_command(self, *args):
-        with mock.patch.object(author_brief, 'BRIEFS_DIR', self.briefs), \
+        # The disposable directory has no remote; the comparison with other
+        # checkouts has its own tests in NumbersAcrossCheckouts.
+        with mock.patch.object(author_brief, 'number_conflicts', return_value=[]), \
+             mock.patch.object(author_brief, 'BRIEFS_DIR', self.briefs), \
              mock.patch.object(author_brief, 'POSTS_DIR', self.posts), \
              contextlib.redirect_stdout(io.StringIO()), \
              contextlib.redirect_stderr(io.StringIO()):
@@ -331,6 +335,236 @@ class PublicationChecks(unittest.TestCase):
             errors = []
             self.assertIsNone(validate_output._brief_veil_entry('brief-fixture', out, errors, 'fixture.html'))
             self.assertIn('absent from the cited source trail', ' '.join(errors))
+
+
+# The real approve command in its own process, with only the content rules stubbed.
+SECOND_APPROVAL = '''
+import json, sys
+from pathlib import Path
+from unittest import mock
+sys.path.insert(0, sys.argv[1])
+from scripts import author_brief
+briefs, slug = Path(sys.argv[2]), sys.argv[3]
+
+def approved(sidecar, *, collection, **_):
+    return {'editorial_status': 'approved', 'issue_number': 41, 'approval': {}}
+
+with mock.patch.object(author_brief, 'BRIEFS_DIR', briefs), \\
+        mock.patch.object(author_brief, 'existing_issues', return_value=[]), \\
+        mock.patch.object(author_brief, 'readiness_problems', return_value=[]), \\
+        mock.patch.object(author_brief, 'presentation_problems', return_value=[]), \\
+        mock.patch.object(author_brief, 'approve', approved):
+    print('ready', flush=True)
+    sys.exit(author_brief.main(['approve', str(briefs / (slug + '.json')), '--approved-by',
+                                'Fixture owner', '--approved-on', '2026-12-24',
+                                '--approval-reference', 'test']))
+'''
+
+
+class NumbersAcrossCheckouts(unittest.TestCase):
+    """Two checkouts of one remote cannot take the same number unnoticed."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.remote = self.root / 'remote.git'
+        self.git(self.root, 'init', '-q', '--bare', '-b', 'main', str(self.remote))
+        self.first = self.clone('first')
+        self.save(self.first, 'issued', 40)
+        self.commit(self.first)
+        self.second = self.clone('second')
+        for checkout, name in ((self.first, 'alpha'), (self.second, 'beta')):
+            self.git(checkout, 'checkout', '-q', '-b', 'brief/' + name)
+            self.save(checkout, name, None)
+
+    def git(self, where, *args):
+        return subprocess.run(['git', '-C', str(where), *args], check=True,
+                              capture_output=True, text=True).stdout
+
+    def clone(self, name):
+        path = self.root / name
+        self.git(self.root, 'clone', '-q', str(self.remote), str(path))
+        self.git(path, 'config', 'user.name', 'test')
+        self.git(path, 'config', 'user.email', 'test@example.invalid')
+        self.git(path, 'checkout', '-q', '-B', 'main')
+        return path
+
+    def save(self, checkout, slug, number):
+        path = checkout / 'briefs' / (slug + '.json')
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps({'editorial_status': 'approved' if number else 'draft',
+                                    'issue_number': number}))
+        return path
+
+    def commit(self, checkout, push=True, branch='HEAD'):
+        self.git(checkout, 'add', '-A')
+        self.git(checkout, 'commit', '-qm', 'fixture')
+        if push:
+            self.git(checkout, 'push', '-q', 'origin', branch)
+
+    def approve(self, checkout, slug):
+        """Run the real command; only the Brief's own content rules are stubbed."""
+        path = checkout / 'briefs' / (slug + '.json')
+
+        def approved(sidecar, *, collection, **_):
+            number = max(s['issue_number'] for s in collection) + 1
+            return {'editorial_status': 'approved', 'issue_number': number, 'approval': {}}
+
+        def existing(exclude=None):
+            return [value for value in (json.loads(p.read_text()) for p in path.parent.glob('*.json'))
+                    if value['issue_number']]
+        err = io.StringIO()
+        with mock.patch.object(author_brief, 'BRIEFS_DIR', path.parent), \
+                mock.patch.object(author_brief, 'existing_issues', existing), \
+                mock.patch.object(author_brief, 'readiness_problems', return_value=[]), \
+                mock.patch.object(author_brief, 'presentation_problems', return_value=[]), \
+                mock.patch.object(author_brief, 'approve', approved), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            code = author_brief.main(['approve', str(path), '--approved-by', 'Fixture owner',
+                                      '--approved-on', '2026-12-24', '--approval-reference', 'test'])
+        return code, json.loads(path.read_text())['issue_number'], err.getvalue()
+
+    def conflicts(self, checkout, slug, number):
+        with mock.patch.object(author_brief, 'BRIEFS_DIR', checkout / 'briefs'):
+            return author_brief.number_conflicts(slug, number)
+
+    def test_a_number_pushed_on_an_open_branch_cannot_be_taken_again(self):
+        self.assertEqual(self.approve(self.first, 'alpha')[:2], (0, 41))
+        self.commit(self.first)
+        code, number, message = self.approve(self.second, 'beta')
+        self.assertEqual((code, number), (2, None))
+        self.assertIn('No. 41 is already taken by alpha (branch brief/alpha on the remote)', message)
+
+    def test_a_checkout_behind_main_is_told_to_update_and_then_gets_the_next_number(self):
+        self.approve(self.first, 'alpha')
+        self.commit(self.first, branch='HEAD:main')
+        code, number, message = self.approve(self.second, 'beta')
+        self.assertEqual((code, number), (2, None))
+        self.assertIn('main already has alpha as No. 41', message)
+        self.commit(self.second, push=False)
+        self.git(self.second, 'pull', '-q', '--no-rebase', '--no-edit', 'origin', 'main')
+        self.assertEqual(self.approve(self.second, 'beta')[:2], (0, 42))
+        # What main has issued stays settled, whatever another branch says.
+        self.assertEqual(self.conflicts(self.second, 'alpha', 41), [])
+
+    def test_a_saved_but_uncommitted_number_in_a_neighbouring_checkout_is_seen(self):
+        other = self.root / 'neighbour'
+        self.git(self.first, 'worktree', 'add', '-q', '-b', 'brief/gamma', str(other), 'main')
+        self.save(other, 'gamma', 41)
+        code, number, message = self.approve(self.first, 'alpha')
+        self.assertEqual((code, number), (2, None))
+        self.assertIn('already taken by gamma (the checkout at', message)
+
+    def test_two_unpushed_clones_are_caught_once_one_is_pushed(self):
+        self.assertEqual(self.approve(self.first, 'alpha')[:2], (0, 41))
+        self.assertEqual(self.approve(self.second, 'beta')[:2], (0, 41))
+        self.commit(self.first)
+        self.assertIn('already taken by alpha', self.conflicts(self.second, 'beta', 41)[0])
+
+    def test_the_same_brief_on_its_own_branch_is_not_a_conflict(self):
+        self.approve(self.first, 'alpha')
+        self.commit(self.first)
+        self.assertEqual(self.conflicts(self.first, 'alpha', 41), [])
+
+    def test_two_worktrees_of_one_clone_cannot_approve_the_same_number(self):
+        other = self.root / 'neighbour'
+        self.git(self.first, 'worktree', 'add', '-q', '-b', 'brief/gamma', str(other), 'main')
+        self.save(other, 'gamma', None)
+        compare, started = author_brief.number_conflicts, []
+
+        def compare_then_race(slug, number):
+            found = compare(slug, number)
+            # The first approval has compared and not yet written: start the second.
+            child = subprocess.Popen(
+                [sys.executable, '-c', SECOND_APPROVAL, str(ROOT), str(other / 'briefs'), 'gamma'],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            self.addCleanup(child.kill)
+            self.assertEqual(child.stdout.readline(), 'ready\n')
+            with self.assertRaises(subprocess.TimeoutExpired, msg='the second did not wait'):
+                child.wait(timeout=4)
+            started.append(child)
+            return found
+        with mock.patch.object(author_brief, 'number_conflicts', compare_then_race):
+            self.assertEqual(self.approve(self.first, 'alpha')[:2], (0, 41))
+        _, message = started[0].communicate(timeout=60)
+        self.assertEqual(started[0].returncode, 2, message)
+        self.assertIn('No. 41 is already taken by alpha (the checkout at', message)
+        self.assertIsNone(json.loads((other / 'briefs/gamma.json').read_text())['issue_number'])
+
+    def test_an_unreadable_sidecar_on_another_branch_refuses_approval(self):
+        self.git(self.second, 'checkout', '-q', 'brief/beta')
+        (self.second / 'briefs' / 'broken.json').write_text('{"issue_number": 41,')
+        self.commit(self.second)
+        code, number, message = self.approve(self.first, 'alpha')
+        self.assertEqual((code, number), (2, None))
+        self.assertIn('briefs/broken.json on branch brief/beta on the remote cannot be read', message)
+        self.assertIn('Nothing was changed', message)
+        self.assertIn('ask the engineer to delete it; otherwise repair the named file', message)
+        # Saved in another text encoding: the same plain refusal, not a codec error.
+        (self.second / 'briefs' / 'broken.json').write_text('{"issue_number": 41}', encoding='utf-16')
+        self.commit(self.second)
+        code, number, message = self.approve(self.first, 'alpha')
+        self.assertEqual((code, number), (2, None))
+        self.assertIn('briefs/broken.json on branch brief/beta on the remote cannot be read', message)
+
+    def test_an_unreadable_copy_of_the_same_brief_elsewhere_claims_nothing(self):
+        self.git(self.second, 'checkout', '-q', 'brief/beta')
+        (self.second / 'briefs' / 'alpha.json').write_text('[]')
+        self.commit(self.second)
+        self.assertEqual(self.approve(self.first, 'alpha')[:2], (0, 41))
+
+    def test_a_broken_copy_of_a_brief_main_has_numbered_blocks_nothing(self):
+        self.git(self.second, 'checkout', '-q', 'brief/beta')
+        (self.second / 'briefs' / 'issued.json').write_text('<<<<<<< HEAD')
+        self.commit(self.second)
+        self.assertEqual(self.approve(self.first, 'alpha')[:2], (0, 41))
+
+    def test_each_unreadable_file_is_named_once_with_all_its_places(self):
+        self.git(self.second, 'checkout', '-q', 'brief/beta')
+        (self.second / 'briefs' / 'broken.json').write_text('{')
+        self.commit(self.second)
+        self.git(self.second, 'push', '-q', 'origin', 'HEAD:brief/copy')
+        code, number, message = self.approve(self.first, 'alpha')
+        self.assertEqual((code, number), (2, None))
+        self.assertEqual(message.count('briefs/broken.json'), 1, message)
+        self.assertIn('branch brief/beta on the remote, branch brief/copy on the remote', message)
+
+    def test_a_stale_draft_of_a_brief_main_has_issued_cannot_be_approved_again(self):
+        stale = self.clone('stale')
+        self.save(stale, 'gamma', None)
+        for slug, number in (('gamma', 41), ('delta', 42)):
+            self.save(self.first, slug, number)
+        self.commit(self.first, branch='HEAD:main')
+        code, number, message = self.approve(stale, 'gamma')
+        self.assertEqual((code, number), (2, None))
+        self.assertIn('main already has gamma as No. 41', message)
+        self.assertNotEqual(self.conflicts(stale, 'gamma', 41), [])
+        # The checkout that holds the issued number is left alone.
+        self.assertEqual(self.conflicts(self.first, 'gamma', 41), [])
+
+    def test_a_branch_that_moves_while_being_read_refuses_approval(self):
+        self.save(self.second, 'beta', 41)
+        self.commit(self.second)
+        real = author_brief._git
+
+        def moving(*args, **kwargs):
+            listed = real(*args, **kwargs)
+            if args[0] == 'ls-remote':
+                self.git(self.second, 'commit', '-q', '--amend', '-m', 'rewritten')
+                self.git(self.second, 'push', '-q', '--force', 'origin', 'HEAD')
+            return listed
+        with mock.patch.object(author_brief, '_git', moving):
+            code, number, message = self.approve(self.first, 'alpha')
+        self.assertEqual((code, number), (2, None))
+        self.assertIn('changed while it was being read', message)
+        self.assertIn('run approve again', message)
+
+    def test_an_unreachable_remote_refuses_approval_and_changes_nothing(self):
+        self.remote.rename(self.root / 'gone.git')
+        code, number, message = self.approve(self.first, 'alpha')
+        self.assertEqual((code, number), (2, None))
+        self.assertIn('could not be compared with the current main', message)
 
 
 class MindefHoldAgainstRealWorks(unittest.TestCase):
