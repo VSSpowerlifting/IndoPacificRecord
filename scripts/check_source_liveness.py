@@ -29,7 +29,7 @@ dictionaries are gone. Expectations are now derived:
     `IS_STUB` and SKIPPED_DISABLED for one the desk manifest disables. A
     source becomes exempt by being a declared stub, not by being named here.
   * how long it may stay quiet — from `silence_threshold_days` in the desk
-    manifest, the same field `core.collection.health.silence_verdict` reads.
+    manifest.
 
 A source whose adapter will not even import is UNHEALTHY, not INERT. That is
 the failure this gate exists for, and it must never be reachable by accident.
