@@ -130,15 +130,19 @@ recovered output was signed before this change, and admission does not
 re-verify claims.
 
 A later fix covers cited passages that hold only part of a sentence: a
-sentence over 480 characters, or, for claim-grounded families, a sentence
-wrapped onto a lower-case line. The unchanged checks saw only the cited piece,
-so "will", "plans", or "not" elsewhere in the sentence was lost. Now a word in
-the left-out text that marks a plan, a possibility, a condition, a negation, or
-someone else's claim must also appear in the output sentence, or it holds as
-`daily_modality_or_contradiction_hold`. Cited evidence, passage IDs, prompts,
-and quality digests are unchanged. A replay of 145 retained readings changed no
-verdict. The rule reads a word list, so it does not see who "said" something,
-and it does not add new checks to a complete sentence.
+sentence over 480 characters, a claim-grounded sentence wrapped onto the next
+line, or one broken at a full stop that does not end it (as in "Brgy."). The
+older checks saw only the cited piece, so a word such as "will", "set to", or
+"not" elsewhere in the sentence could be lost. A last check now reads the whole
+sentence. Each listed word for a plan, a possibility, an ability, a condition,
+a negation, a cancellation, or a claim must also appear in the output sentence.
+So must the source named after "according to". Otherwise the output holds as
+`daily_modality_or_contradiction_hold`. The check runs after the others, so an
+output they already hold keeps its code. Cited evidence, passage IDs, prompts,
+and quality digests are unchanged. A replay of the 405 retained readings (274
+with a relevant reading to check) changed no verdict. The rule is a word list.
+It does not read meaning, it does not see who "said" something, and it adds
+nothing to a passage of complete sentences.
 
 Measurement (13–14 December, blind generators given only the ten stored
 claims and their source text). A first round of 40 unsupported and 30

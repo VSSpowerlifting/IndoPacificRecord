@@ -28,38 +28,48 @@ def _windows(text, offset):
     return spans
 
 
-def rest_of_sentence(body, evidence):
-    """The text a cited span leaves out of the sentence it starts or ends in.
+# Read only to find the whole sentence around a cut passage (here and in
+# claim_grounding). _NOT_AN_END also numbers the passages the model sees, so it
+# cannot grow without renumbering them. These are further full stops that do not
+# end a sentence. A longer sentence here can only add a hold, never remove one.
+_ALSO_NOT_AN_END = re.compile(
+    r"\b(?:Brgy|BGen|MGen|LtGen|BrigGen|RAdm|VAdm|LtCol|LCdr|SSgt|TSgt|MSgt|Ens|"
+    r"Supt|Pres|Amb|Rev|Fr|Sta|Sto|Mt|Ft|Ave|Rd|Bldg|Dept|Prov|Pfc|approx|etc|"
+    r"a\.m|p\.m|e\.g|i\.e|Jan|Feb|Mar|Apr|Aug|Sep|Sept|Oct|Nov|Dec)\.$")
 
-    Empty for a span of whole sentences, so it has text only for a cut piece
-    of a sentence. Every occurrence counts.
+
+def false_end(text):
+    """Whether text ends in a full stop that does not end its sentence."""
+    return bool(_NOT_AN_END.search(text) or _ALSO_NOT_AN_END.search(text))
+
+
+def cut_sentence(body, evidence):
+    """The whole sentence a cited span holds only part of.
+
+    Empty for a span of whole sentences. A span that starts or ends inside a
+    sentence gives that sentence, cited words included. Every occurrence counts.
     """
-    rest = []
+    cut = []
     for paragraph in re.split(r"\r?\n[ \t]*\r?\n+", body):
         at = paragraph.find(evidence)
         if at < 0:
             continue
-        starts, ends, start = [0], [], 0
+        spans, start = [], 0
         for match in _SENTENCE_END.finditer(paragraph):
-            if _NOT_AN_END.search(paragraph[start:match.start(1)]):
+            if false_end(paragraph[start:match.start(1)]):
                 continue
-            ends.append(match.start(1))
+            spans.append((start, match.start(1)))
             start = match.end(1)
-            starts.append(start)
-        ends.append(len(paragraph.rstrip()))
+        spans.append((start, len(paragraph.rstrip())))
         while at >= 0:
             stop = at + len(evidence)
-            first = max(s for s in starts if s <= at)
-            last = min((e for e in ends if e >= stop), default=stop)
-            # A window can start or end inside a word: keep that word whole.
-            before, after = at, stop
-            if at and not paragraph[at - 1].isspace():
-                before += len(re.match(r"\S*", paragraph[at:]).group())
-            if stop < len(paragraph) and not paragraph[stop].isspace():
-                after = re.search(r"\S*\Z", paragraph[:stop]).start()
-            rest += [paragraph[first:before].strip(), paragraph[after:last].strip()]
+            first = [span for span in spans if span[0] <= at][-1]
+            last = next((span for span in spans if span[1] >= stop), spans[-1])
+            for s, e in dict.fromkeys((first, last)):
+                if s < at or e > stop:
+                    cut.append(paragraph[s:e])
             at = paragraph.find(evidence, at + 1)
-    return " ".join(part for part in rest if part)
+    return " ".join(cut)
 
 
 def evidence_passages(body):

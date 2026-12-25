@@ -1,11 +1,12 @@
-"""A cut passage cannot drop the word that says an action has not happened.
+"""A cut passage keeps the listed qualifiers of its whole sentence.
 
-A sentence longer than one passage, or wrapped onto a lower-case line, is cited
-in pieces. The checks read what the cited piece leaves out. Synthetic text only.
+A sentence longer than one passage, wrapped onto the next line, or broken at a
+false full stop is cited in pieces. The last check reads the whole sentence.
+It is a word list, not a reading of meaning. Synthetic text only.
 """
 import unittest
 
-from analysis.philippines_prompts import evidence_passages, rest_of_sentence
+from analysis.philippines_prompts import cut_sentence, evidence_passages
 from processing import claim_grounding as cg
 from processing import daily_intake as d
 
@@ -43,9 +44,10 @@ def verdict(call):
     return None
 
 
-def philippines(body, said="AFP reports that personnel were deployed to the Fixture Area."):
-    """The real quality check, citing the last passage that holds "deployed"."""
-    evidence = [text for _, text in evidence_passages(body) if "deployed" in text][-1]
+def philippines(body, said="AFP reports that personnel were deployed to the Fixture Area.",
+                pick=-1):
+    """The real quality check, citing the last (or ``pick``) "deployed" passage."""
+    evidence = [text for _, text in evidence_passages(body) if "deployed" in text][pick]
     second = "AFP reports that the Fixture Center hosted observers."
     reading = {
         "passed_relevance": True, "requires_translation": False,
@@ -60,10 +62,11 @@ def philippines(body, said="AFP reports that personnel were deployed to the Fixt
     return verdict(lambda: d.quality_check(record, reading))
 
 
-def claimed(body, family, said="personnel were deployed to the Fixture Area."):
-    """The real claim verifier, citing the last passage that holds "deployed"."""
+def claimed(body, family, said="personnel were deployed to the Fixture Area.",
+            pick=-1):
+    """The real claim verifier, citing the last (or ``pick``) "deployed" passage."""
     pack = cg.build_pack(body)
-    passage = [p for p in pack["passages"] if "deployed" in p["text"]][-1]
+    passage = [p for p in pack["passages"] if "deployed" in p["text"]][pick]
 
     def span(text):
         return {"span": text, "passage_id": passage["id"]}
@@ -131,7 +134,7 @@ class CutSentences(unittest.TestCase):
                     + "d " * 40 + TAIL)
         piece = [t for _, t in evidence_passages(sentence) if "deployed" in t][-1]
         self.assertTrue(piece.startswith("ll "), piece[:10])
-        self.assertIn("will", rest_of_sentence(sentence, piece).split())
+        self.assertIn("will", cut_sentence(sentence, piece).split())
         self.assertEqual(philippines(sentence + "\n\n" + OTHER), HOLD)
 
     def test_may_the_month_is_not_may(self):
@@ -139,7 +142,7 @@ class CutSentences(unittest.TestCase):
 
     def test_only_the_verifier_sees_the_left_out_text(self):
         body = long_body(HEADS["will"])
-        self.assertTrue(any("left_out" in p for p in cg.build_pack(body)["passages"]))
+        self.assertTrue(any("cut_sentence" in p for p in cg.build_pack(body)["passages"]))
         for passage in cg.prompt_payload("Fixture", body)["passages"]:
             self.assertEqual(set(passage), {"id", "kind", "text"})
 
@@ -148,7 +151,128 @@ class CutSentences(unittest.TestCase):
         passages = evidence_passages(body)
         self.assertGreater(len(passages), 1)
         for _, text in passages:
-            self.assertEqual(rest_of_sentence(body, text), "")
+            self.assertEqual(cut_sentence(body, text), "")
+
+    def both(self, body, expected, said="personnel were deployed to the Fixture Area.",
+             pick=-1):
+        with self.subTest(path=PH, body=body[:70], said=said):
+            self.assertEqual(philippines(body, "AFP reports that " + said, pick), expected)
+        for family in CLAIM_FAMILIES:
+            with self.subTest(path=family, body=body[:70], said=said):
+                self.assertEqual(claimed(body, family, said, pick), expected)
+
+    def test_a_false_full_stop_does_not_hide_the_word(self):
+        for stop in ("BGen.", "Brgy.", "LtGen.", "Lt. Gen.", "a.m.", "p.m.", "Sta.",
+                     "Mt.", "approx.", "etc."):
+            head = "The Fixture Staff said the Fixture Command will see, near " + stop
+            self.both(long_body(head + " Fixture,"), HOLD)
+            self.both(long_body("The Fixture Staff said there were, near " + stop
+                                + " Fixture,"), None)
+
+    def test_common_plan_negation_ability_and_cancellation_wording(self):
+        for words in ("is set to have", "aims to have", "is slated to have",
+                      "seeks to have", "proposes to have", "expects to have",
+                      "has yet to have", "failed to have", "is eyeing to have",
+                      "refused to have", "can have", "should have",
+                      "was cancelled before it had"):
+            self.both(long_body("The Fixture Command " + words + ","), HOLD)
+
+    def test_a_word_inside_the_first_cut_piece_counts(self):
+        for head in ("If the Fixture President orders it, there would be",
+                     "A group alleged that there were",
+                     "The Fixture Staff may see",
+                     "According to unnamed residents, there were"):
+            body = (head + " personnel deployed to the Fixture Area, " + FILL * 3
+                    + "in the north.\n\n" + OTHER)
+            self.both(body, HOLD, pick=0)
+
+    def test_a_word_after_the_cited_piece_counts(self):
+        start = "The Fixture Staff said personnel deployed to the Fixture Area, "
+        self.both(start + FILL * 2 + "but only if ordered.\n\n" + OTHER, HOLD, pick=0)
+        self.both(start + FILL * 2 + "in the north.\n\n" + OTHER, None, pick=0)
+
+    def test_every_occurrence_of_the_evidence_is_read(self):
+        body = (long_body("The Fixture Staff said there were") + "\n\n"
+                + long_body(HEADS["will"]))
+        self.assertEqual(philippines(body), HOLD)
+        for family in CLAIM_FAMILIES:
+            with self.subTest(path=family):
+                self.assertEqual(claimed(body, family), HOLD)
+
+        # Twice in one paragraph.
+        twice = "Staff said they left early. The Fixture Command will say they left early."
+        self.assertIn("will", cut_sentence(twice, "they left early.").split())
+
+    def test_a_wrapped_line_may_carry_on_with_a_capital(self):
+        tail = "\nArmy personnel deployed to the Fixture Area."
+        for head in ("The Fixture Staff said the Fixture Command will see its",
+                     "Plans for the exercise will include:"):
+            for family in CLAIM_FAMILIES:
+                with self.subTest(path=family, head=head):
+                    self.assertEqual(claimed(head + tail, family), HOLD)
+        for body in (
+                # A blank line inside a sentence that stops on an open word.
+                "The Fixture Staff plans to send teams to the\n\n"
+                "Fixture Area where personnel deployed.",
+                # A lower-case line carries on across a blank line, as before.
+                "The Fixture Command will see its\n\nforce personnel deployed to the Fixture Area."):
+            for family in CLAIM_FAMILIES:
+                with self.subTest(path=family, body=body[:40]):
+                    self.assertEqual(claimed(body, family,
+                                             "personnel deployed to the Fixture Area."), HOLD)
+        # A blank line or closing punctuation ends the sentence above.
+        for above in ("Plans for Friday\n", "The Fixture Navy will hold talks.",
+                      'He said the Navy "will talk."'):
+            for family in CLAIM_FAMILIES:
+                with self.subTest(path=family, above=above):
+                    self.assertIsNone(claimed(above + tail, family))
+
+    def test_the_word_can_be_kept_in_the_output(self):
+        for head, said in (
+                ("The Fixture Command didn’t say there were", "personnel not deployed"),
+                ("The Fixture Command did not say there were", "personnel didn't get deployed"),
+                ("According to the Fixture Army, there were",
+                 "Fixture Army said personnel were deployed"),
+                ("According to an Fixture statement, there were",
+                 "personnel were deployed, according to a Fixture statement"),
+                ("According to a statement, there were",
+                 "personnel were deployed, according to an Army statement")):
+            sentence = "AFP reports that " + said + " to the Fixture Area."
+            with self.subTest(head=head):
+                cut = head + " personnel deployed to the Fixture Area."
+                self.assertIsNone(verdict(lambda: d.check_cut_sentence(sentence, cut)))
+
+    def test_a_dropped_attribution_still_holds(self):
+        for cut, sentence in (
+                ("According to the Fixture Army, they left.", "AFP reports that they left."),
+                ("According to the Fixture Army, they left.", "AFP reports that Army said so."),
+                ("According to China's ministry, they left.", "China said they left."),
+                ("According to unnamed residents, they left.", "AFP reports that they left."),
+                ("According to a rebel statement, they left.",
+                 "They left, according to an Army statement.")):
+            with self.subTest(cut=cut, sentence=sentence):
+                self.assertEqual(verdict(lambda: d.check_cut_sentence(sentence, cut)), HOLD)
+        cut = "According to the AFP statement, they left."
+        self.assertIsNone(verdict(lambda: d.check_cut_sentence("AFP reports that they left.", cut)))
+
+    def test_an_output_already_held_keeps_its_code(self):
+        said = "personnel were deployed to the Fixture Area on 9 May."
+        self.assertEqual(philippines(long_body(HEADS["will"]), "AFP reports that " + said),
+                         "daily_quantity_or_date_unsupported")
+        for family in CLAIM_FAMILIES:
+            with self.subTest(path=family):
+                self.assertEqual(claimed(long_body(HEADS["will"]), family, said),
+                                 "daily_quantity_or_date_unsupported")
+        # Later checks keep their code too.
+        for family in CLAIM_FAMILIES:
+            with self.subTest(path=family, later=True):
+                self.assertEqual(claimed(long_body(HEADS["will"]), family,
+                                         "personnel deployed to the Fixture Area heroically."),
+                                 "daily_claim_wording_unsupported")
+        body = long_body(HEADS["will"])
+        self.assertEqual(
+            philippines(body, "AFP reports that personnel were deployed, see P2."),
+            "daily_passage_label_in_summary")
 
 
 if __name__ == "__main__":

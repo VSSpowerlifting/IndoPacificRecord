@@ -19,7 +19,7 @@ from functools import partial
 from pathlib import Path
 from typing import Optional
 
-from analysis.philippines_prompts import rest_of_sentence
+from analysis.philippines_prompts import cut_sentence
 from core import daily_record_originals, processing_state
 from core.crossdesk_official_metadata_candidates import canonical
 from core.daily_sources import SOURCES, attended_only, source_for
@@ -376,14 +376,23 @@ NAME_TOKEN = r"\b[A-Z][A-Za-z'-]+\b"
 NAME_EXEMPT = frozenset({"The", "According", "It", "This"})
 COMPLETION_WORDS = ("completed", "delivered", "signed", "acquired", "agreed", "deployed")
 MODALITY = r"\b(will|plans?|planned|intends?|proposed|not|never|denied)\b"
-# Words that make a statement planned, possible, conditional, negated, or
-# someone else's claim. Read only in the part of a sentence that a cut passage
-# leaves out. "May" is the month, so only "may" counts.
+# Words that make a statement planned, possible, able, conditional, negated,
+# called off, or someone else's claim. Read only in the whole sentence around a
+# cited passage that holds part of it, never in a passage of whole sentences.
+# It is a word list: it does not find every way to say these things. "May" is
+# the month, so only "may" counts. Attribution by "according to" is read apart.
 CUT_QUALIFIER = (
-    r"\b(?:will|would|shall|might|could|plans?|planned|planning|intends?|intended|"
-    r"proposed|scheduled|expected|not|never|none|neither|nor|cannot|deny|denies|"
-    r"denied|denying|if|unless|alleges?|alleged|allegedly|reportedly|claims?|claimed)\b"
-    r"|(?-i:\bmay\b)|\bno\b(?!\.\s*\d)|n't\b|\baccording\b(?: to(?: (?:the )?[\w-]+)?)?")
+    r"\b(?:will|would|shall|should|might|could|can|cannot|unable|plans?|planned|planning|"
+    r"intends?|intended|propose[sd]?|proposing|scheduled|slated|set to|expects?|expected|"
+    r"aim(?:s|ed|ing)? (?:to|at)|seek(?:s|ing)? to|sought to|eye(?:s|d|ing)? to|eyeing|"
+    r"yet to|fail(?:s|ed|ing)?|refus(?:e|es|ed|ing|al)|cancel(?:s|ed|led|ing|ling|lation)?|"
+    r"called off|postponed?|not|never|none|neither|nor|deny|denies|denied|denying|"
+    r"if|unless|alleges?|alleged|allegedly|reportedly|claims?|claimed)\b"
+    r"|(?-i:\bmay\b)|\bno\b(?!\.\s*\d)")
+# "according to" and whom: a capitalized name, or else the next word.
+_NAME = r"(?:(?:[A-Z][A-Za-z]{0,4}\. )*[A-Z][\w-]*(?:'s)?)"
+ACCORDING = (r"\b(?i:according to)\b(?: (?i:the|an?)\b)?(?: (?:(?P<name>" + _NAME
+             + r"(?:(?: (?:of|for|and))? " + _NAME + r")*)|(?P<word>[\w-]+)))?")
 # "P500 million", "P20/kilo" and "P500 per soldier" are peso amounts, not labels.
 PASSAGE_LABEL = (r"\bP\d+\b(?![\s-]*(?:million|billion|trillion|thousand|per|a|each)\b|/|[.,]\d"
                  r"|\s+to\s+P?\d[\d.,]*\s+(?:million|billion|trillion|thousand)\b)"
@@ -506,13 +515,7 @@ def check_names(name_text, evidence, daily, exempt=frozenset()):
             need(token in evidence, "daily_name_or_office_unsupported")
 
 
-def check_completion_and_modality(sentence, evidence, left_out=""):
-    """left_out is the rest of a sentence the cited passage holds only part of."""
-    said, rest = (
-        {word.casefold().replace("to the ", "to ") for word in
-         re.findall(CUT_QUALIFIER, text.replace("\u2019", "'"), re.I)}
-        for text in (sentence, left_out))
-    need(rest <= said, "daily_modality_or_contradiction_hold")
+def check_completion_and_modality(sentence, evidence):
     for word in COMPLETION_WORDS:
         if re.search(r"\b" + word + r"\b", sentence, re.I):
             need(re.search(r"\b" + word + r"\b", evidence, re.I) is not None,
@@ -520,6 +523,38 @@ def check_completion_and_modality(sentence, evidence, left_out=""):
             if re.search(MODALITY, evidence, re.I):
                 need(re.search(MODALITY, sentence, re.I) is not None,
                      "daily_modality_or_contradiction_hold")
+
+
+def _plain(text):
+    """Straight apostrophes, and contractions written out."""
+    text = text.replace("\u2019", "'")
+    text = re.sub(r"(?i)\bcan't\b", "cannot", text)
+    text = re.sub(r"(?i)\bwon't\b", "will not", text)
+    text = re.sub(r"(?i)\bshan't\b", "shall not", text)
+    return re.sub(r"(?i)n't\b", " not", text)
+
+
+def check_cut_sentence(sentence, cut):
+    """A passage that holds part of a sentence keeps that sentence's qualifiers.
+
+    cut is the whole sentence (empty when the passage is not a cut piece). Each
+    listed word in it must be in the output sentence, and so must its source
+    after "according to". A named source may also be kept as "<name> said".
+    Callers run this last, so an output already held keeps its code.
+    """
+    sentence, cut = _plain(sentence), _plain(cut)
+    said, needed = ({word.casefold() for word in re.findall(CUT_QUALIFIER, text, re.I)}
+                    for text in (sentence, cut))
+    need(needed <= said, "daily_modality_or_contradiction_hold")
+    for found in re.finditer(ACCORDING, cut):
+        name, word = found.group("name", "word")
+        start = r"\b(?i:according to)(?: (?i:the|an?))? "
+        if name:
+            name = re.escape(name)
+            kept = start + name + r"\b|\b" + name + r" (?:said|says|stated|reports|reported)\b"
+        else:   # "a statement" may be kept as "an Army statement"
+            kept = start + r"(?:[A-Z][\w-]* )*(?i:" + re.escape(word or "") + r")\b"
+        need(re.search(kept, sentence) is not None, "daily_modality_or_contradiction_hold")
 
 
 def check_no_excerpt(sentence, source):
@@ -618,8 +653,7 @@ def english_official_quality(record, reading):
                 name_text = re.sub(r"(?<![\w'-])" + place + r"(?![\w'-])",
                                    dateline.group(), name_text)
         check_names(name_text, evidence, daily)
-        check_completion_and_modality(
-            sentence, evidence, rest_of_sentence(record["body"], evidence))
+        check_completion_and_modality(sentence, evidence)
         # No copied sentence or long excerpt in the output, even with attribution.
         check_no_excerpt(sentence, source)
         check_no_original_sentence(sentence, record["body"])
@@ -629,6 +663,8 @@ def english_official_quality(record, reading):
     if flagged:
         check_no_document_doubt(flag_reason, reading["flag_evidence"], "daily_flag_states_model_doubt")
     check_categories_and_provenance(reading, daily, profile, source)
+    for fact in checked_facts:
+        check_cut_sentence(fact["sentence"], cut_sentence(record["body"], fact["evidence"]))
     return digest({"source": record["content_sha256"], "facts": facts, "version": "ph-quality-v1"})
 
 
