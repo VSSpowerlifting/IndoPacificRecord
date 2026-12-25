@@ -19,18 +19,18 @@ on:
       recover_source:
         description: "Recover a missed past window for one source BEFORE the ordinary run (collect only, no models). none = off"
         type: choice
-        options: [none, pla_daily]
+        options: [none, pla_daily, xinhua_mil]
         default: none
       recover_date:
-        description: "Recovery: last day of the window, YYYY-MM-DD (Beijing listing date)"
+        description: "Recovery: last day of the window, YYYY-MM-DD (China listing date)"
         type: string
         default: ""
       recover_lookback_days:
-        description: "Recovery: days before that date to include, 0-7"
+        description: "Recovery: days before that date to include, 0-7 (xinhua_mil: 0-12)"
         type: string
         default: "6"
       recover_max_listing_pages:
-        description: "Recovery: listing pages read per section, 1-10"
+        description: "Recovery: listing pages read per section, 1-10 (xinhua_mil has one page and ignores this)"
         type: string
         default: "10"
 

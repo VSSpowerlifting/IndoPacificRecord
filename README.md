@@ -27,16 +27,14 @@ it does not claim all existing paths are consolidated or grant publication right
 ## What It Does
 
 The China Desk collects from PLA Daily, China Military Online, Global Times
-Defense and the Ministry of National Defense, and is configured for expansion.
+Defense, Xinhua Military and the Ministry of National Defense.
 Coverage is heavily concentrated in PLA Daily; the pipeline filters content for
 relevance, translates Chinese-language articles to English, generates analytic
 summaries, and marks model-flagged items (a software triage cue, not an
 editorial judgment). Results are stored in a local SQLite database and
 published as a static site hosted on GitHub Pages. Some sources return zero
-articles on a given day. **Xinhua Military is not implemented** — its adapter
-is a documented stub because the listing is JavaScript/API-rendered, and it has
-contributed no records. It stays configured so health reporting shows it as
-`not_implemented` rather than hiding it.
+articles on a given day. Xinhua Military is collected from the server-rendered
+listing at `news.cn/milpro/`.
 
 The tool is designed to reduce the friction of monitoring official Chinese
 military media for analysts, researchers, and students who cannot read
@@ -54,7 +52,7 @@ These are the China Desk's configured sources.
 | China Military Online (`english.chinamil.com.cn`) | English | English mirror of PLA Daily ecosystem | collecting |
 | Global Times Defense (`globaltimes.cn`) | English | Official-line commentary for foreign audiences | collecting |
 | Ministry of National Defense (`mod.gov.cn`) | Chinese | MND press releases; spokesperson statements | collecting, low volume |
-| Xinhua Military (`xinhuanet.com`) | Chinese | Amplified PLA/MND items | **not implemented** — stub adapter, no records |
+| Xinhua Military (`news.cn/milpro/`) | Chinese | Amplified PLA/MND items | collecting |
 
 All of these are organs or instruments of the Chinese state.  See
 [METHODOLOGY.md](METHODOLOGY.md) for a full discussion of source biases and

@@ -31,6 +31,7 @@ from core.registry import SourceRegistry                          # noqa: E402
 from core.retired_article_urls import url_sha256                  # noqa: E402
 from processing.metadata import normalize_article                 # noqa: E402
 from scraper.sources import pla_daily as pd                       # noqa: E402
+from scraper.sources import xinhua_mil as xh                      # noqa: E402
 from scraper.sources.pla_daily import PLADailyScraper             # noqa: E402
 from tests.integration.test_pipeline_run import PipelineRunCase   # noqa: E402
 
@@ -421,6 +422,115 @@ class TheWindowRules(unittest.TestCase):
         self.assertTrue(seen["ok"])
 
 
+def xurl(day, digit):
+    return "https://www.news.cn/milpro/%s/%s/c.html" % (day, digit * 32)
+
+
+XSTUB = xurl("20261222", "a")           # stored: a short copy, sorts either way
+XFULL = xurl("20261222", "1")           # same title and day, other address
+XOTHER = xurl("20261222", "c")          # stored, another title
+XLATER = xurl("20261224", "d")          # stored by the last ordinary run
+XTITLE = "测试条目 解放军演习发布"
+
+
+class AXinhuaItemRecovery(PipelineRunCase):
+    """One listing page, one day, `--lookback-days 0`."""
+
+    def setUp(self):
+        super().setUp()
+        env = dict(os.environ)
+        env.pop(hold.HOLD_ENV, None)
+        p = patch.dict(os.environ, env, clear=True)
+        p.start()
+        self.addCleanup(p.stop)
+        self._dbmod.init_db()
+        self.titles = {XSTUB: XTITLE, XFULL: XTITLE,
+                       XOTHER: "测试条目 另一条", XLATER: "测试条目 更新"}
+        self.full_body = "解放军 演习 全文。" * 40
+
+    def seed(self, analyzed=False):
+        conn = sqlite3.connect(str(self.db_path))
+        run_id = conn.execute("INSERT INTO scrape_runs (status) "
+                              "VALUES ('completed')").lastrowid
+        conn.execute(
+            "INSERT INTO source_run_results (scrape_run_id, source_slug, "
+            "status, is_failure, completed_at) VALUES (?, 'xinhua_mil', "
+            "'ok', 0, '2026-12-24 19:00:00')", (run_id,))
+        conn.commit()
+        conn.close()
+        for url, day in ((XSTUB, "22"), (XOTHER, "22"), (XLATER, "24")):
+            self.assertIsNotNone(self._dbmod.insert_article(normalize_article(
+                {"url": url, "source_slug": "xinhua_mil",
+                 "title_original": self.titles[url],
+                 "text_original": "解放军 演习 短讯 %s" % url[-40:],
+                 "published_date": "2026-12-%s" % day}), run_id))
+        if analyzed:
+            conn = sqlite3.connect(str(self.db_path))
+            conn.execute("UPDATE articles SET analyzed_at = "
+                         "'2026-12-22 20:00:00' WHERE url = ?", (XSTUB,))
+            conn.commit()
+            conn.close()
+
+    def recover(self):
+        listing = '<div class="army_list">%s</div>' % "".join(
+            '<a href="%s">%s</a>' % (u_, t) for u_, t in self.titles.items())
+        site = {xh._LISTING_URL: listing}
+        for url, name in self.titles.items():
+            site[url] = ('<h1>%s</h1><div id="detail"><p>%s</p></div>'
+                         % (name, self.full_body))
+        requested = []
+
+        class Fake(xh.XinhuaMilScraper):
+            def fetch(self, url, force_refresh=False):
+                requested.append(url)
+                return site[url]
+
+        import core.registry as reg
+
+        class Controlled(SourceRegistry):
+            def get_adapter(inner, slug):
+                return LegacyScraperAdapter(inner.get_source(slug),
+                                            scraper_class=Fake)
+        reg._DEFAULT = registry = Controlled()
+        self.pipeline.get_registry = lambda refresh=False: registry
+        self.pipeline.run(sources=["xinhua_mil"],
+                          target_date=date(2026, 12, 22), no_analysis=True,
+                          lookback_days=0, max_listing_pages=10)
+        return requested
+
+    def stored(self):
+        conn = sqlite3.connect(str(self.db_path))
+        try:
+            return dict(conn.execute("SELECT url, text_original FROM articles"))
+        finally:
+            conn.close()
+
+    def test_the_other_address_is_stored_and_the_stub_stays_at_one(self):
+        self.seed()
+        before = self.stored()
+        requested = self.recover()
+        after = self.stored()
+        self.assertEqual(set(after) - set(before), {XFULL})
+        self.assertEqual(after[XSTUB], before[XSTUB])
+        self.assertEqual(requested, [xh._LISTING_URL, XFULL])
+        self.assertEqual(
+            self._dbmod.get_last_successful_collection_date("xinhua_mil", 12),
+            date(2026, 12, 24))
+
+    def test_behind_an_analyzed_copy_it_is_read_and_set_aside(self):
+        self.seed(analyzed=True)
+        before = self.stored()
+        self.assertIn(XFULL, self.recover())
+        self.assertEqual(self.stored(), before)
+
+    def test_a_short_text_is_no_fuller_copy_and_is_set_aside(self):
+        self.seed()
+        before = self.stored()
+        self.full_body = "解放军 演习 短讯，内容很少。"
+        self.assertIn(XFULL, self.recover())
+        self.assertEqual(self.stored(), before)
+
+
 class TheCommandLine(unittest.TestCase):
 
     def run_cli(self, *args):
@@ -513,7 +623,7 @@ class TheWorkflowStep(unittest.TestCase):
 
     def test_inputs_are_a_fixed_list_and_off_by_default(self):
         head = self.text.split("concurrency:", 1)[0]
-        self.assertIn("options: [none, pla_daily]", head)
+        self.assertIn("options: [none, pla_daily, xinhua_mil]", head)
         self.assertIn("default: none", head)
 
     def test_the_success_marker_step_is_not_touched_by_recovery(self):
