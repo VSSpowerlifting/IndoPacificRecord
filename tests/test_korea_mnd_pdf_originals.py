@@ -76,6 +76,16 @@ class Selection(unittest.TestCase):
         self.assertEqual(mnd_pdf_original(list(reversed(links))),
                          (DOWNLOAD % "1", PDF_LABEL))
 
+    def test_the_label_is_read_with_or_without_its_space(self):
+        """newsId 156795363 (24 December 2026) printed the label without it."""
+        for label in ("261224 [국방부보도자료] synthetic release.pdf",
+                      "261224 [국방부  보도자료] synthetic release.pdf",
+                      "261224 [국방부\u00a0보도자료 ] synthetic release.pdf"):
+            with self.subTest(label):
+                links = [(DOWNLOAD % "1", label),
+                         (DOWNLOAD % "2", "261224 [국방부보도사진] synthetic release.JPG")]
+                self.assertEqual(mnd_pdf_original(links), (DOWNLOAD % "1", label))
+
     def test_zero_or_several_matches_keep_the_hold(self):
         for name, links in (
             ("unmarked PDF", [(DOWNLOAD % "1", "synthetic release_게시.pdf"),
@@ -86,6 +96,13 @@ class Selection(unittest.TestCase):
             ("photo-marked PDF", [(DOWNLOAD % "4", "[국방부 보도사진] 사진.pdf")]),
             ("two marked PDFs", [(DOWNLOAD % "1", PDF_LABEL),
                                  (DOWNLOAD % "5", "[국방부 보도자료] 다른 판본.pdf")]),
+            ("two marked PDFs, one without the space",
+             [(DOWNLOAD % "1", PDF_LABEL),
+              (DOWNLOAD % "5", "[국방부보도자료] 다른 판본.pdf")]),
+            ("photo PDF without the space", [(DOWNLOAD % "4", "[국방부보도사진] 사진.pdf")]),
+            ("Defense Media Agency", [(DOWNLOAD % "6", "[국방홍보원 보도자료] 협약.pdf")]),
+            ("Cyber Operations Command", [(DOWNLOAD % "7", "[사이버작전사 보도자료] 협약.pdf")]),
+            ("no brackets", [(DOWNLOAD % "8", "국방부 보도자료.pdf")]),
             ("no links", []),
         ):
             with self.subTest(name):
