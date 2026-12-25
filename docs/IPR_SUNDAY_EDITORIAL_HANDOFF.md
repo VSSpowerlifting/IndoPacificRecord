@@ -1,4 +1,15 @@
-# Sunday IPR Briefs — full-week draft to Dylan (staged migration)
+# Sunday IPR Briefs — full-week draft to Dylan
+
+Editors start with the [operator guide](OPERATOR_GUIDE.md). This file is the
+engineering record of the drafting workflow.
+
+**What `.github/workflows/sunday_briefs_editorial_handoff.yml` does.** While the
+repository variable `IPR_WEEKEND_EDITORIAL_ENABLED` is not `true`, it runs on
+Sundays at 19:17 UTC and attempts one guarded editor delivery; a manual run
+emails the editor only with `IPR_SUNDAY_EDITOR_DELIVERY_ENABLED=true`. While the
+variable is `true`, the Sunday schedule and manual runs are retired and the
+workflow follows the Daily update instead (next section). This file does not
+record the variable's current value. The separate Friday workflow is retired.
 
 ## Saturday provisional draft and Sunday recheck (Phase A, disabled by default)
 
@@ -159,68 +170,17 @@ owner. Style findings are advisory and never trigger a second model call. Nothin
 reform sends, numbers, publishes or spends; the first live use is a separate
 owner-authorized step.
 
-## Scheduled-delivery correction — October 11, 2026
+## Sunday schedule safeguards
 
-After this change, the Sunday 19:17 UTC schedule **attempts one guarded
-provisional Dylan delivery by default**. The variable
-IPR_SUNDAY_EDITOR_DELIVERY_ENABLED=true remains required for an explicit
-manual workflow_dispatch editor send, not scheduled runs.
-
-Safeguards remain unchanged: the October 10 first-pilot edition still
-requires exact owner-reviewed week and attachment SHA-256; never regenerate
-that issue for automatic delivery after the manual handoff. Later editions
-still require same-Sunday successful collection, eligible source evidence,
-non-conflicting delivery modes and valid SMTP credentials. No Brief is
-automatically approved, numbered or published.
-
-Before next Sunday, the owner should:
-- Confirm the Sunday workflow is ENABLED in GitHub Actions; missing schedule
-  executions cannot be diagnosed solely from the repository YAML.
-- Keep legacy Friday IPR_EDITOR_DELIVERY_ENABLED=false. The old
-  IPR_SUNDAY_OWNER_PREVIEW_ENABLED variable is ignored by scheduled runs;
-  Sunday sends one manuscript to Dylan. Use manual workflow_dispatch for
-  owner-only previews, never together with editor delivery.
-- Verify ANTHROPIC_API_KEY, IPR_EDITOR_TO, IPR_SMTP_USER and
-  IPR_SMTP_APP_PASSWORD are configured (never log or share secret values).
-- Inspect the real Sunday Actions execution and one SMTP receipt. GitHub
-  schedules can be delayed or silently skipped; changing the default does
-  not guarantee a schedule was triggered or that SMTP credentials work.
-- Do not add a second sending cron without a durable, week-specific
-  de-duplication receipt.
-
-The older staged-migration instructions below remain background only where
-they say the scheduled Sunday job needs a separately enabled delivery flag.
-
-
-## Operating schedule
-
-The new, **separately gated** Sunday workflow is designed for this cycle:
-
-- **Sunday at 19:17 UTC:** approximately 3:17 p.m. EDT or 2:17 p.m.
-  EST. This is a best-effort GitHub Actions schedule, not a guaranteed
-  clock-time commitment; Actions can start late.
-- **Sunday before any Claude call:** require the main branch's existing
-  .github/state/last_daily_run_date.txt to equal **today's Sunday date in
-  New York**. That state marker is written only after the daily production
-  pipeline/validation has succeeded. A green daily workflow that skipped
-  collection is NOT sufficient by itself.
-- **Sunday afternoon after that gate:** read the stored official-source
-  corpus dated Sunday through **Saturday inclusive**, select a maximum of
-  10 validated full-text bodies across at least two live desks, compose
-  source-cited full prose with Claude Sonnet 4.6, validate the actual
-  record IDs and per-section prose, and email Dylan one editable text file.
-- **Monday 8 p.m. Eastern:** Dylan replies to the original message with
-  his edited text file attached. He may reply early, or tell Ben promptly
-  if he cannot meet the deadline. This is a turnaround target, not an
-  automatically enforced rejection of late editorial work.
-- **Tuesday:** Ben asks ChatGPT to find Dylan's reply in the connected
-  Gmail account, inspect the attachment and compare against the original
-  (see scripts/validate_editorial_return.py). Ben independently checks
-  that cited source bodies support claims and that the week is sufficiently
-  covered.
-- **Wednesday target:** Ben may authorize final prose, the native
-  unnumbered briefs/<slug>.json sidecar, approval, numbering and release
-  through the existing governed workflow. Nothing publishes automatically.
+The October 10 first-pilot edition requires the exact owner-reviewed week and
+attachment SHA-256; never regenerate that issue for automatic delivery. Later
+editions require same-Sunday successful collection, eligible source evidence,
+non-conflicting delivery modes, and valid SMTP credentials. A run requires the
+main branch's `.github/state/last_daily_run_date.txt` to equal the Sunday date in
+New York before any model call. No Brief is automatically approved, numbered, or
+published. GitHub schedules can be delayed or skipped, so check the real run and
+one SMTP receipt. Do not add a second sending cron without a durable,
+week-specific de-duplication receipt.
 
 ## Important: full week != exhaustive source capture
 
@@ -232,27 +192,12 @@ translations require additional human editorial judgment. The system does
 not assert a complete global news survey or infer silence from a missing
 record.
 
-## Safe migration from the working Friday service
+## Manual previews and late runs
 
-The **existing Friday workflow remains unmodified**. Do not activate both
-delivery services at once.
-
-1. Merge this PR only after focused tests and complete PR CI pass.
-2. On **Actions**, manually run **Sunday IPR Briefs Full-Week Draft to Dylan**
-   on main with **Email Dylan unchecked** and an explicit past Saturday
-   (for example 2026-10-03). The Sunday workflow will use the Anthropic
-   API for this preview, but will not email Dylan. No public article
-   artifact is uploaded.
-3. If the preview passes, set existing repository variable
-   IPR_EDITOR_DELIVERY_ENABLED to **false**, disabling the Friday
-   automatic sends.
-4. Set the *new* repository variable
-   IPR_SUNDAY_EDITOR_DELIVERY_ENABLED to **true**, enabling the Sunday
-   workflow. If the old Friday variable is still true, the new Sunday
-   code **refuses email**, even when triggered manually.
-5. On the next Sunday, check the daily update and Sunday handoff jobs.
-   Do not manually send another copy of the same week unless you
-   explicitly want a duplicate and have coordinated with Dylan.
+Sunday email is refused while the repository variable
+`IPR_EDITOR_DELIVERY_ENABLED` (the retired Friday delivery) is `true`. Do not
+send a second copy of the same week unless the duplicate is intended and agreed
+with the editor.
 
 For manual previews, leave the historical date blank to select the latest
 reached Saturday. On Sunday, that particular Saturday cannot be previewed
@@ -267,35 +212,24 @@ operator can rerun manually after examining the now-current corpus and
 authorizing a historical send. A small missed dispatch is preferable to
 sending Dylan a misleading or incomplete edition.
 
-## Gmail reply intake
+## Reply intake
 
-Dylan's reply goes to the SMTP sending account because the email uses its
-address as Reply-To. The ChatGPT Gmail connector can find and read the
-reply and attachment **only if that particular mailbox is connected**.
-Currently the owner intends to connect benyang0313@gmail.com; do not
-assume access or claim an automated inbox listener is active.
-
-Neither this PR nor the Gmail connector automatically polls Dylan's
-inbox, imports the reply into GitHub, prepares a final Brief, assigns an
-issue number, approves editorial text or publishes the site. Ben must
-explicitly request and authorize subsequent actions. The original sent
-text file should remain accessible privately, since the return validator
-requires both the original and the edited versions.
+The editor's reply goes to the SMTP sending account, because the email uses its
+address as Reply-To. Nothing polls that inbox, imports the reply, prepares a
+Brief, assigns an issue number, approves text, or publishes. The owner must
+request those steps. Keep the sent text file privately:
+`scripts/validate_editorial_return.py` needs both the original and the edited
+version.
 
 ## Permissions and secrets
 
-This is a **new, manual-disabled-by-default** workflow. The only new
-configuration needed for scheduled sending is the repository variable
-IPR_SUNDAY_EDITOR_DELIVERY_ENABLED=true. It reuses the existing
-ANTHROPIC_API_KEY, IPR_EDITOR_TO, IPR_SMTP_USER and
-IPR_SMTP_APP_PASSWORD secrets. No plain passwords, inbox credentials,
-unpublished article artifacts, source DB changes, Git writes, or
-publication rights are added.
-
-The existing GitHub Actions token is contents: read. Automated writing
-uses a private runner temporary directory; invalid model output aborts
-without SMTP delivery. No automatic retries are made after network errors;
-invalid completed drafts may undergo one bounded correction attempt.
+The workflow reuses the `ANTHROPIC_API_KEY`, `IPR_EDITOR_TO`, `IPR_SMTP_USER`,
+and `IPR_SMTP_APP_PASSWORD` secrets. No plain passwords, inbox credentials,
+unpublished article artifacts, source database changes, Git writes, or
+publication rights are added. Automated writing uses a private runner temporary
+directory; invalid model output aborts without SMTP delivery. No automatic
+retries are made after network errors; an invalid completed draft may get one
+bounded correction attempt.
 
 ## Unified Japan/Vietnam drafting research (this successor PR)
 
@@ -303,7 +237,7 @@ The Sunday editor's single synthesized manuscript may use a strict, week-specifi
 
 The returned text includes a unified immutable appendix that distinguishes real production record IDs from external, publisher-hosted source IDs. Dylan edits ONE draft and reviews any external citations; no separate national supplement is expected. The external material does not qualify the desks as live, does not become a production DB record, and is **not preapproved for publication**. Before a final Brief, human editorial checking and the independent publication contract still apply.
 
-The Sunday workflow uses `--full-week --include-research` and **cannot send** before the owner enables the new Sunday delivery variable. Do not activate until the current-week full CI and no-send Sunday preview pass.
+The Sunday workflow uses `--full-week --include-research`.
 
 ### Synchronization with the Vietnam desk-page publisher-link lane
 
@@ -343,8 +277,3 @@ A normal `send_email=false`, `preview_to_owner=false` rehearsal remains
 a true no-email run and yields no downloadable plaintext artifact. The
 owner-only preview is a *separately authorized email*, not a proof of factual
 source accuracy or official source-use approval.
-
-After independently reviewing the actual manuscript and source citations,
-switch off the legacy Friday delivery option (the Friday cron is separately
-retired by PR #238). Only with explicit owner authorization may
-`IPR_SUNDAY_EDITOR_DELIVERY_ENABLED=true` be set for Dylan's Sunday send.

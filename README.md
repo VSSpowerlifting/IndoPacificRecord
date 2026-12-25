@@ -11,6 +11,9 @@ operating according to their verified collection status. Human-reviewed analysis
 appears as **Indo-Pacific Record Briefs**. See the published desks, coverage
 reports, and Briefs catalog for current publication status.
 
+Running an ordinary week without Git or a terminal: see the
+[operator guide](docs/OPERATOR_GUIDE.md).
+
 This is an academic portfolio project.  It does not use or claim access to any
 classified information.  All source material is publicly available.
 
