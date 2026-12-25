@@ -1,5 +1,7 @@
 """Editorial narrative pathway; fixtures never constitute human approval."""
 import copy
+import io
+import contextlib
 from datetime import date, timedelta
 import hashlib
 import json
@@ -13,7 +15,7 @@ from core import brief_collection, brief_contract
 from core.brief_source_linked import (CHECKS, fingerprint, manuscript_html_errors,
                                       safe_publisher_url, validate_source_linked)
 from core.desk_registry import load_registry
-from scripts import author_brief
+from scripts import author_brief, brief_presentation
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "briefs/what-is-being-built-in-laos.json"
@@ -181,6 +183,45 @@ class SourceLinkedTests(unittest.TestCase):
                         dict(value, approval=dict(value["approval"], approved_on="2026-10-13"))):
             self.assertIn("changed after it was approved",
                           " ".join(brief_contract.validate_brief(changed, self.registry)))
+
+    def test_a_correction_needs_the_presentation_a_first_approval_needs(self):
+        value = brief_contract.approve(self.reviewed_fixture(), collection=[{"issue_number": 15}],
+                                       registry=self.registry, approved_by="Owner",
+                                       approved_on="2026-10-12", reference="first reply")
+        value["body_paragraphs"][0][0]["text"] += " Corrected."
+        for field in ("editorial_review", "policy_ruling"):
+            value[field]["fingerprint"] = fingerprint(value)
+        with tempfile.TemporaryDirectory() as tmp:
+            briefs = Path(tmp).resolve() / "briefs"
+            briefs.mkdir()
+            path = briefs / "fixture.json"
+            path.write_text(json.dumps(value), encoding="utf-8")
+            said = io.StringIO()
+            with mock.patch.object(author_brief, "BRIEFS_DIR", briefs), \
+                 mock.patch.object(author_brief, "POSTS_DIR", Path(tmp) / "posts"), \
+                 mock.patch.object(author_brief, "number_conflicts", return_value=[]), \
+                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(said):
+                code = author_brief.main([
+                    "approve", str(path), "--approved-by", "Owner", "--approved-on", "2026-10-13",
+                    "--approval-reference", "second reply"])
+            self.assertEqual(code, 1, said.getvalue())
+            self.assertIn("presentation review manifest is missing", said.getvalue())
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), value)
+
+            # The presentation commands look at the changed text, except for release.
+            manifest = briefs / "presentation" / "fixture.json"
+            manifest.parent.mkdir()
+            manifest.write_text(json.dumps(brief_presentation.scaffold(value, "fixture", [
+                {"id": "reading-all", "heading": "All of it", "start": 1,
+                 "end": len(value["body_paragraphs"])}])), encoding="utf-8")
+            for command, code in ((["check"], 0), (["digest"], 0), (["check", "--release"], 2)):
+                said = io.StringIO()
+                with self.subTest(command=command), \
+                     mock.patch.object(brief_presentation, "ROOT", briefs.parent), \
+                     contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(said):
+                    self.assertEqual(brief_presentation.main(command + [str(manifest)]), code)
+                    self.assertIn("not the approved text" if code == 0
+                                  else "changed after it was approved", said.getvalue())
 
     def test_exact_version_review_and_chronology(self):
         for mutate in (

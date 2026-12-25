@@ -218,6 +218,37 @@ class PublicationChecks(unittest.TestCase):
             collection.load_briefs(self.briefs, self.registry)
         return str(caught.exception)
 
+    def test_a_changed_brief_is_checked_only_privately_and_says_it_is_not_approved(self):
+        self.assertEqual(self.approve(), 0)
+        approved = json.loads(self.path.read_text())
+        self.write(self.path, dict(approved, opening_note=approved['opening_note'] + ' Corrected.'))
+        before = self.path.read_bytes()
+        for command in ('check', 'ready'):
+            with self.subTest(command=command):
+                said = io.StringIO()
+                with mock.patch.object(author_brief.sys, 'stderr', said), \
+                     mock.patch.object(author_brief, 'BRIEFS_DIR', self.briefs), \
+                     mock.patch.object(author_brief, 'POSTS_DIR', self.posts), \
+                     contextlib.redirect_stdout(io.StringIO()):
+                    extra = ['--db', str(self.db)] if command == 'ready' else []
+                    self.assertEqual(author_brief.main([command, str(self.path)] + extra), 0,
+                                     said.getvalue())
+                self.assertIn('not the approved text of No. %d' % approved['issue_number'],
+                              said.getvalue())
+        self.assertEqual(self.path.read_bytes(), before)
+        with self.assertRaisesRegex(collection.CollectionError, 'changed after it was approved'):
+            collection.load_briefs(self.briefs, self.registry)
+        # Only the named Brief is let through, and never another changed one.
+        second = self.briefs / 'second-fixture.json'
+        self.write(second, dict(self.pending, title='A second work; never published'))
+        self.assertEqual(self.run_command('check', str(second)), 2)
+
+    def test_an_unchanged_brief_is_never_treated_as_a_draft(self):
+        self.assertEqual(self.approve(), 0)
+        approved = json.loads(self.path.read_text())
+        self.assertIsNone(contract.unapproved_correction(approved))
+        self.assertIsNone(contract.unapproved_correction(self.pending))
+
     def test_the_approval_binds_the_text_the_number_and_the_approval_details(self):
         self.assertEqual(self.approve(), 0)
         approved = json.loads(self.path.read_text())

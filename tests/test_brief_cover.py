@@ -203,8 +203,12 @@ class ApprovalRecordTests(unittest.TestCase):
         pinned = {"a": dict(approval, issue_number=2, cover=cover)}
         self.assertEqual(approval_record_problems(new, {}, manifest), [])
         self.assertEqual(approval_record_problems(old, pinned, manifest), [])
+        # Every field the page or card prints, or that changes a label. The crop
+        # position (`focal`) and the catalogue card's own crop are left out.
+        self.assertEqual(shown_cover([dict(manifest[0], focal="0% 0%")], "a"), cover)
         for key in ("sha256", "alt", "caption", "credit", "license", "license_url",
-                    "source_page"):
+                    "source_page", "notice", "cover_treatment", "date_note", "depicts",
+                    "source_label", "creator", "creator_native"):
             swapped = [dict(manifest[0], **{key: "other"})]
             for briefs, before in ((new, {}), (old, pinned)):
                 with self.subTest(changed=key, pinned=bool(before)):

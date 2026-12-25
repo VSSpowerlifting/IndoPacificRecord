@@ -40,8 +40,10 @@ from core.brief_contract import (                              # noqa: E402
     BRIEF_SCHEMA, MIN_DESKS, SCREENING_NOT_SELECTED, STATUS_DRAFT,
     coverage_by_desk, eligible_desks, screening_state, trail_entry,
     validate_brief, validate_readiness, approve, NumberingBlocked,
-    approval_binding_problems, approval_fingerprint, repeated_work)
+    approval_binding_problems, approval_fingerprint, repeated_work,
+    check_numbering, unapproved_correction, BriefContractError)
 from core import brief_cover
+from core.article_media import cover_view
 from core.brief_collection import load_briefs, SLUG_RE, RESERVED_SLUGS
 from core.brief_source_linked import is_source_linked
 from core.desk_registry import load_registry                   # noqa: E402
@@ -76,12 +78,38 @@ def existing_issues(exclude=None, *, unread=False) -> list:
                          if exclude is None or (BRIEFS_DIR / (slug + ".json")).resolve() != exclude]
 
 
+class _FieldProbe(dict):
+    """Stands in for a cover entry and notes every field asked of it."""
+
+    def __init__(self):
+        super().__init__()
+        self.read = set()
+
+    def __getitem__(self, key):
+        self.read.add(key)
+        return "photograph"             # any field; also a known treatment
+
+    def get(self, key, default=None):
+        return self[key]
+
+
+def _cover_fields() -> list:
+    """The cover fields a reader is shown: what the Brief page's own view asks
+    for, so a field added to the page is recorded too, and what the catalogue
+    card also prints. `focal` only places the crop, and `id` only names the
+    files, whose digests are recorded.
+    """
+    probe, blank = _FieldProbe(), {"route": "", "width": 0, "height": 0}
+    cover_view({"entry": probe, "src": blank, "webp": []}, "")
+    return sorted((probe.read | {"creator", "creator_native", "source_label"}) - {"focal", "id"})
+
+
 def shown_cover(manifest, slug):
     """What a reader is shown for one Brief's cover; None when it has none."""
+    fields = _cover_fields()
     shown = [{"source_sha256": e.get("sha256"),
               "image_sha256": [d.get("sha256") for d in e.get("derivatives") or ()],
-              **{k: e.get(k) for k in ("alt", "caption", "credit", "license", "license_url",
-                                       "source_page", "notice", "cover_treatment")}}
+              **{k: e.get(k) for k in fields}}
              for e in brief_cover.cover_entries(manifest, slug)]
     return shown or None
 
@@ -247,6 +275,25 @@ def readiness_problems(sidecar, issues, db):
     return problems
 
 
+def _private_view(path):
+    """(the Brief as saved, what to check, the other issues) for check and ready.
+
+    A changed approved Brief is checked as the unapproved draft it now is. The
+    draft has no number, so the saved number is held against the others here.
+    """
+    path = path.resolve()
+    recorded = json.loads(path.read_text(encoding="utf-8"))
+    correction = unapproved_correction(recorded)
+    if correction is None:
+        return recorded, recorded, existing_issues(path)
+    print(correction[1], file=sys.stderr)
+    issues = existing_issues(path, unread=True)
+    clash = check_numbering(issues + [recorded])
+    if clash:
+        raise BriefContractError(clash)
+    return recorded, correction[0], issues
+
+
 def _report(path, problems):
     if problems:
         print("%s is not ready:" % path, file=sys.stderr)
@@ -380,9 +427,9 @@ def cmd_scaffold(args) -> int:
 
 def cmd_check(args) -> int:
     path = Path(args.path)
-    sidecar = json.loads(path.read_text(encoding="utf-8"))
-    issues = existing_issues(path.resolve())
-    if sidecar.get("issue_number") is not None and not issues:
+    recorded, sidecar, issues = _private_view(path)
+    number = recorded.get("issue_number")
+    if number is not None and not issues:
         # A number cannot be checked against issues that cannot be read; say so
         # rather than pass it. An unnumbered draft never needs them.
         return _refuse("%s carries an issue number, but no existing issue "
@@ -394,13 +441,13 @@ def cmd_check(args) -> int:
         for problem in problems:
             print("  - " + problem)
         return 1
-    if sidecar.get("issue_number") is not None:
+    if number is not None:
         try:
-            conflicts = number_conflicts(path.stem, sidecar["issue_number"])
+            conflicts = number_conflicts(path.stem, number)
         except OSError as exc:
             conflicts = []
             print("NOTE: No. %s was compared only with this checkout; other branches could not be "
-                  "read (%s)." % (sidecar["issue_number"], exc))
+                  "read (%s)." % (number, exc))
         if conflicts:
             print("%s has a conflicting issue number:" % path)
             for conflict in conflicts:
@@ -414,8 +461,8 @@ def cmd_check(args) -> int:
 
 def cmd_ready(args):
     path = Path(args.path).resolve()
-    sidecar = json.loads(path.read_text(encoding="utf-8"))
-    problems = readiness_problems(sidecar, existing_issues(path), args.db)
+    _, sidecar, issues = _private_view(path)
+    problems = readiness_problems(sidecar, issues, args.db)
     problems += presentation_problems(path, sidecar)
     if _report(path, problems):
         return 1
@@ -482,6 +529,9 @@ def cmd_approve(args):
             result["approval"]["fingerprint"] = approval_fingerprint(result)
             if _report(path, repeated_work(result, _other_briefs(path))
                        + readiness_problems(result, issues, args.db)):
+                return 1
+            if _report(path, presentation_problems(
+                    path, dict(result, editorial_status=STATUS_DRAFT), release=True)):
                 return 1
         else:
             issues = existing_issues(path)

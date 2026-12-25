@@ -333,8 +333,8 @@ It does not amend canonical manuscript approvals or the native Sunday anatomy.
    same body text.
 
    The approval stores what was approved: a fingerprint of the text, number, and
-   approval details, and the cover image, words, licence, and source link shown
-   at that moment. So attach the cover before you run `approve`. Scaffold
+   approval details, and the cover image, words, licence, creator, and source
+   shown at that moment. So attach the cover before you run `approve`. Scaffold
    refuses an existing destination. The command records authorization supplied
    by its caller; it cannot independently establish that a human gave it.
    Approval freezes the reviewed evidence snapshot. Later pipeline screening
@@ -344,10 +344,21 @@ It does not amend canonical manuscript approvals or the native Sunday anatomy.
    new preview, and obtain a new reply. Then run `approve` again with that reply
    as `--approval-reference`. The number stays, and the earlier approval is kept
    under `replaces`. Do the same when the cover changes, or when a cover is
-   attached after approval. Until then the pull-request checks fail, and for a
-   changed text, number, or approval detail the build refuses the Brief. For a
-   source-linked Brief, record the new `editorial_review`, `policy_ruling`, and
-   presentation approval first.
+   attached after approval. Until then the pull-request checks fail. The build
+   also refuses a changed text. It refuses a changed number or approval detail
+   too, except for a source-linked Brief approved before approvals stored a
+   fingerprint, where only the pull-request check does. For a source-linked
+   Brief, record the new `editorial_review`, `policy_ruling`, and presentation
+   approval first.
+
+   While a Brief no longer matches its approval, `check`, `ready`, and
+   `brief_presentation.py check` (without `--release`) and `digest` accept it and
+   say that it is not the approved text. The rendered previews still refuse it.
+   For a rendered preview, copy the checkout to a throwaway directory. In that
+   copy, set the Brief's `editorial_status` to `draft`, set `issue_number` to
+   `null`, and delete `approval`. Then run `site/render.py --review-brief`, or
+   `brief_presentation.py preview` for a source-linked Brief. The pages say that
+   the text is unapproved. Never commit from that copy.
 
    An engineer is still needed in three cases: to change the text of a
    source-linked Brief approved before approvals stored a fingerprint, to change

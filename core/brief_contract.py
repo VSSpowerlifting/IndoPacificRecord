@@ -569,6 +569,24 @@ def approval_binding_problems(sidecar: Mapping) -> list:
             "prepare a new preview and obtain a new reply" % (recorded, current)]
 
 
+def unapproved_correction(sidecar: Mapping):
+    """
+    For the private checks of one named Brief only. When an approved Brief no
+    longer matches its approval, return (the unapproved draft it now is, the
+    notice to show), else None. The public build, the loader, approval, and
+    every publisher keep refusing it.
+    """
+    if (sidecar.get("editorial_status") != STATUS_APPROVED
+            or assigned_number(sidecar) is None
+            or not approval_binding_problems(sidecar)):
+        return None
+    draft = dict(sidecar, editorial_status=STATUS_DRAFT, issue_number=None)
+    draft.pop("approval", None)
+    return draft, ("NOTE: this is not the approved text of No. %s. It no longer matches its "
+                   "approval and is not published. It is checked here as an unapproved draft."
+                   % sidecar.get("issue_number"))
+
+
 def _words(value) -> str:
     return " ".join(str(value or "").split())
 

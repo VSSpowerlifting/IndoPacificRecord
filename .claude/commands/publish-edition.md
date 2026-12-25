@@ -80,10 +80,12 @@ addresses and attribution; no new issue is authored as The PLA Watch.
    To correct an approved Brief, or to change or add its cover afterwards, make
    the change in a pull request, obtain a new reply, and run `approve` again
    with that reply as the reference. The number stays and the earlier approval
-   is kept under `replaces`. An engineer is still needed to change the text of a
-   source-linked Brief whose approval stores no fingerprint, to change the cover
-   of a Brief whose approval records none because it predates that record, and
-   to remove or rename a published Brief. See
+   is kept under `replaces`. To preview a changed text before the reply, follow
+   the throwaway-copy steps in §7 of the guide named below. An engineer is still
+   needed to change the text of a source-linked Brief whose approval stores no
+   fingerprint, to change the cover of a Brief whose approval records none
+   because it predates that record, and to remove or rename a published Brief.
+   See
    `docs/ARCHITECTURE_AND_PUBLISHING.md` §7.
 8. Run the production renderer and deploy validator. Separate source/docs/output
    commits, prepare the PR and follow recorded merge/deploy authorization.

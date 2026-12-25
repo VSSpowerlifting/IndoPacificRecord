@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.brief_contract import validate_brief, validate_readiness
+from core.brief_contract import unapproved_correction, validate_brief, validate_readiness
 from core.brief_presentation import (DIRECTORY, VERSION, load_presentation,
                                      presentation_fingerprint, presentation_view, validate_presentation)
 from core.brief_source_linked import fingerprint, is_source_linked
@@ -78,7 +78,14 @@ def main(argv=None):
         article = json.loads(source.read_text(encoding="utf-8"))
         if not is_source_linked(article):
             raise ValueError("native Briefs already use the standing article anatomy")
-        errors = validate_brief(article, load_registry())
+        # digest and a plain check may look at a changed approved Brief; a
+        # release check and the rendered preview may not.
+        correction = None
+        if args.command == "digest" or (args.command == "check" and not args.release):
+            correction = unapproved_correction(article)
+        if correction:
+            print(correction[1], file=sys.stderr)
+        errors = validate_brief(correction[0] if correction else article, load_registry())
         if errors:
             raise ValueError("manuscript contract: " + "; ".join(errors))
         if args.command == "scaffold":
