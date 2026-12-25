@@ -165,6 +165,10 @@ def update_status(marker, now, run_days=None):
             % (day(due), last)), True
 
 
+def update_missed(facts):
+    return update_status(facts["marker"], facts["now"])[1]
+
+
 def site_status(facts):
     """(sentence, needs action) for the copy of the site that readers receive."""
     if facts["published_at"] is None or facts["live_matches"] is None:
@@ -177,16 +181,19 @@ def site_status(facts):
         return ("**No.** The public site is serving an older copy than the release of %s."
                 % stamp), True
     if not facts["published_cleanly"]:
-        return ("**Partly.** The latest attempt to publish reported a problem. One desk or the "
-                "whole site may still show its last good version, from %s or earlier." % stamp), True
+        # The publisher's run also fails when a daily update is missing, with the site current.
+        cause_known = "The missed update can cause that by itself. " if update_missed(facts) else ""
+        return ("**Partly.** The latest attempt to publish reported a problem. %sOne desk or the "
+                "whole site may still show its last good version, from %s or earlier."
+                % (cause_known, stamp)), True
     return "**Yes.** The public site matches the latest release, made %s." % stamp, False
 
 
 def cause(entry, facts):
     """The wording key: the verdict, narrowed only where its claim would be unproven."""
     state, cls = entry["state"], entry["failure_class"]
-    # A failed latest run does not show that new items are arriving.
-    if cls == "processing" and entry.get("latest_failed_run"):
+    # A failed latest run shows neither that new items are arriving nor that delivery works.
+    if cls in ("processing", "publication") and entry.get("latest_failed_run"):
         return state, None
     seen = entry["last_seen"]
     if (cls == "publication" and entry["slug"] == KOREA_MND and facts["originals"]
@@ -199,13 +206,20 @@ def cause(entry, facts):
 def actions(facts):
     """(for today, for repair): one entry per cause, (what, still works, do, avoid, who)."""
     found, queued = [], []
-    if update_status(facts["marker"], facts["now"])[1]:
+    if update_missed(facts):
         due = day(judged_day(facts["marker"], facts["now"]))
         found.append(("The update for %s did not finish, or its record cannot be read." % due,
                       "The public site keeps its last good version.",
                       "Check the \"Daily PLA Watch Update\" run for %s." % due,
                       "Do not start several updates at once.", ENGINEERING))
-    if site_status(facts)[1]:
+    if update_missed(facts) and facts["live_matches"] and facts["published_cleanly"] is False:
+        found.append(("The latest publishing run also reported a problem. The missed update may "
+                      "be the only cause.",
+                      "The public site shows its latest release.",
+                      "Repair the update first. If the next \"Publish site\" run still fails, "
+                      "check whether a desk is held at older pages.",
+                      "Do not edit the site's files by hand.", ENGINEERING))
+    elif site_status(facts)[1]:
         found.append(("Readers may be seeing an older copy of the site.",
                       "New material is saved and is not lost.",
                       "Check the latest \"Publish site\" run.",
@@ -360,8 +374,9 @@ def render(facts):
     if queued:
         out += ["", "## Waiting for repair", "",
                 "Nothing here is lost, and nothing here is urgent. Send an item to the engineer "
-                "the first time it appears. It stays on this page until it is repaired.", ""] + listed(queued, "once a week. If it is still here after a week, ask the "
-                               "engineer for a date.")
+                "the first time it appears. It stays on this page until it is repaired.", ""]
+        out += listed(queued, "once a week. If it is still here after a week, ask the "
+                              "engineer for a date.")
     if known:
         out += ["", "Already known, with nothing to do today:", ""]
         desks = {slug: name for slug, name, _ in facts["desks"]}

@@ -95,6 +95,18 @@ class Reassurance(unittest.TestCase):
         self.assertIn("One desk or the whole site may still show its last good version", text)
         self.assertNotIn("**No.** The update", text)
 
+    def test_a_missed_update_explains_a_failed_publishing_run_without_hiding_a_held_desk(self):
+        missed = facts(marker=date(2026, 12, 22), published_cleanly=False)
+        text = page.render(missed)
+        self.assertNotIn("Readers may be seeing an older copy", text)
+        self.assertIn("The missed update may be the only cause", text)
+        self.assertIn("check whether a desk is held at older pages", text)
+        self.assertIn("One desk or the whole site may still show its last good version", text)
+        older = page.render(facts(marker=date(2026, 12, 22), published_cleanly=False,
+                                  live_matches=False))
+        self.assertIn("Readers may be seeing an older copy", older)
+        self.assertNotIn("only cause", page.render(facts(published_cleanly=False)))
+
     def test_the_page_never_claims_complete_coverage(self):
         self.assertIn("It is not proof that every release is on the site", page.render(facts()))
 
@@ -196,6 +208,16 @@ class Sources(unittest.TestCase):
                                        gap(failure_class="collection")]))
         self.assertNotIn("**No.**", both)
         self.assertLess(both.index("What the editor does"), both.index("## Waiting for repair"))
+
+    def test_a_failed_run_is_a_task_for_today_whatever_its_class(self):
+        for name in ("collection", "processing", "publication"):
+            with self.subTest(name):
+                text = page.render(facts(gaps=[gap(failure_class=name,
+                                                   latest_failed_run="2026-12-24")]))
+                self.assertNotIn("**No.**", text)
+                self.assertNotIn("Waiting for repair", text)
+                self.assertNotIn("Collection and everything already", text)
+                self.assertNotIn("nothing here is urgent", text)
 
     def test_a_routine_day_has_no_repair_list(self):
         self.assertNotIn("Waiting for repair", page.render(facts()))
