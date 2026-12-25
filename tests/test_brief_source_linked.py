@@ -171,6 +171,17 @@ class SourceLinkedTests(unittest.TestCase):
         with mock.patch.object(author_brief, "read_only", side_effect=AssertionError("no corpus read")):
             self.assertEqual(author_brief.readiness_problems(value, [], ROOT / "pla_watch.db"), [])
 
+    def test_a_new_approval_binds_who_approved_when_and_the_number(self):
+        value = brief_contract.approve(self.reviewed_fixture(), collection=[{"issue_number": 15}],
+                                       registry=self.registry, approved_by="Owner",
+                                       approved_on="2026-10-12")
+        self.assertEqual(brief_contract.approval_binding_problems(value), [])
+        for changed in (dict(value, issue_number=40),
+                        dict(value, approval=dict(value["approval"], approved_by="Other")),
+                        dict(value, approval=dict(value["approval"], approved_on="2026-10-13"))):
+            self.assertIn("changed after it was approved",
+                          " ".join(brief_contract.validate_brief(changed, self.registry)))
+
     def test_exact_version_review_and_chronology(self):
         for mutate in (
             lambda v: v["body_paragraphs"][0][0].update(text="Different prose"),

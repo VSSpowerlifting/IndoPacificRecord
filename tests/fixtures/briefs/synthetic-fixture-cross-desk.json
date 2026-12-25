@@ -11,7 +11,7 @@
   "brief_schema": 1,
   "editorial_status": "approved",
   "issue_number": 9001,
-  "approval": {"approved_by": "Fixture reviewer (synthetic)", "approved_on": "2026-09-20"},
+  "approval": {"approved_by": "Fixture reviewer (synthetic)", "approved_on": "2026-09-20", "fingerprint": "5b94c5c038093fe4f7bf29532c90e025103fa5935c52b1ec5a8b4678e0ed83a4"},
   "desks": ["china", "singapore"],
   "week_start": "2026-09-13",
   "week_ending": "2026-09-19",

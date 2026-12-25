@@ -609,6 +609,7 @@ class TestTheHomeBriefCoverIsCredited(unittest.TestCase):
             (brief_fixtures.FIXTURE_DIR / (slug + ".json")).read_text(encoding="utf-8")))
         side.pop("synthetic", None)
         side.pop("fixture_note", None)
+        brief_fixtures.seal(side)
         briefs = cls.root / "briefs-src"
         shutil.copytree(brief_fixtures.FIXTURE_DIR, briefs)
         (briefs / (slug + ".json")).write_text(json.dumps(side), encoding="utf-8")

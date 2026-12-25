@@ -328,19 +328,32 @@ It does not amend canonical manuscript approvals or the native Sunday anatomy.
    native and predecessor issues. A local publication lock serializes assignment,
    and the canonical source is replaced atomically. An identical repeated
    approval is a no-op; changed evidence or a second number is refused, with the
-   one exception below. For a record-backed Brief, the command also stores a
-   fingerprint of the approved text, and the build refuses the Brief if the text
-   no longer matches. To correct it, prepare a new preview, obtain a new reply,
-   and run `approve` again with that reply as the reference. The number stays,
-   and the earlier approval is kept under `replaces`. This route does not cover
-   a source-linked Brief. The approval records no cover: a test pins each
-   published cover, its alternative text, caption, and credit
-   (`tests/fixtures/brief_cover_pins.json`), and changing one needs the owner's
-   approval. Scaffold
+   one exception below. `approve` also refuses a work that another approved
+   Brief already holds: the same manuscript, the same title and week, or the
+   same body text.
+
+   The approval stores what was approved: a fingerprint of the text, number, and
+   approval details, and the cover image, words, licence, and source link shown
+   at that moment. So attach the cover before you run `approve`. Scaffold
    refuses an existing destination. The command records authorization supplied
    by its caller; it cannot independently establish that a human gave it.
    Approval freezes the reviewed evidence snapshot. Later pipeline screening
    does not rewrite an approved Brief or block its ordinary re-render.
+
+   **Correcting an approved Brief.** Make the change in a pull request, prepare a
+   new preview, and obtain a new reply. Then run `approve` again with that reply
+   as `--approval-reference`. The number stays, and the earlier approval is kept
+   under `replaces`. Do the same when the cover changes, or when a cover is
+   attached after approval. Until then the pull-request checks fail, and for a
+   changed text, number, or approval detail the build refuses the Brief. For a
+   source-linked Brief, record the new `editorial_review`, `policy_ruling`, and
+   presentation approval first.
+
+   An engineer is still needed in three cases: to change the text of a
+   source-linked Brief approved before approvals stored a fingerprint, to change
+   the cover of any Brief approved before approvals recorded one (its entry is in
+   `tests/fixtures/brief_approvals_before_binding.json`), and to remove or rename
+   a published Brief. `approve` refuses the first two.
 6. Render with `.venv/bin/python site/render.py`; validate with
    `.venv/bin/python scripts/validate_output.py`. The native article is
    `briefs/<slug>.html`; Analysis and the homepage use the same unified catalog.

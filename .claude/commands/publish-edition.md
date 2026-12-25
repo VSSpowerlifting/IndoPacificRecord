@@ -71,9 +71,20 @@ addresses and attribution; no new issue is authored as The PLA Watch.
    record-backed Brief uses the same single request and has none of these three
    receipts. A change to the text, references, credits, presentation, or the
    cover file or its strings needs a new confirmation.
-7. With explicit approval, run `author_brief.py approve` with approving human,
+7. Attach the cover first: the approval records the cover it sees. With
+   explicit approval, run `author_brief.py approve` with approving human,
    actual date and approval reference. It assigns the next number from the
-   whole collection; repeat execution with identical evidence is unchanged.
+   whole collection; repeat execution with identical evidence is unchanged. It
+   refuses a work that another approved Brief already holds.
+
+   To correct an approved Brief, or to change or add its cover afterwards, make
+   the change in a pull request, obtain a new reply, and run `approve` again
+   with that reply as the reference. The number stays and the earlier approval
+   is kept under `replaces`. An engineer is still needed to change the text of a
+   source-linked Brief whose approval stores no fingerprint, to change the cover
+   of a Brief whose approval records none because it predates that record, and
+   to remove or rename a published Brief. See
+   `docs/ARCHITECTURE_AND_PUBLISHING.md` §7.
 8. Run the production renderer and deploy validator. Separate source/docs/output
    commits, prepare the PR and follow recorded merge/deploy authorization.
    Existing deploy workflows publish committed output from main; no new

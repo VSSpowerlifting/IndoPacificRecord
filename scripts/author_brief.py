@@ -6,9 +6,10 @@ ready: complete prose, citations, chronology and parity with preserved records.
 approve: record explicit human authorization and assign the next collection
 number, atomically under a local lock. Repeating the same approval is a no-op;
 a different approval, conflicting collection or existing scaffold is refused.
-The one exception: when the text of a record-backed Brief no longer matches its
-stored fingerprint, a new approval reference for the new text is recorded. The
-number stays and the earlier approval is kept under `replaces`.
+The one exception: when a Brief or its cover no longer matches what its approval
+recorded, a new approval reference for the current version is recorded. The
+number stays and the earlier approval is kept under `replaces`. approve also
+refuses a work that is already approved under another file name.
 approve first compares the number with the current main on the remote and with
 Briefs on other branches and local checkouts, and refuses one already taken;
 check repeats that comparison for a numbered Brief. An unpushed Brief in another
@@ -38,9 +39,11 @@ from config import DB_PATH                                     # noqa: E402
 from core.brief_contract import (                              # noqa: E402
     BRIEF_SCHEMA, MIN_DESKS, SCREENING_NOT_SELECTED, STATUS_DRAFT,
     coverage_by_desk, eligible_desks, screening_state, trail_entry,
-    validate_brief, validate_readiness, approve, NumberingBlocked)
+    validate_brief, validate_readiness, approve, NumberingBlocked,
+    approval_binding_problems, approval_fingerprint, repeated_work)
+from core import brief_cover
 from core.brief_collection import load_briefs, SLUG_RE, RESERVED_SLUGS
-from core.brief_source_linked import fingerprint, is_source_linked
+from core.brief_source_linked import is_source_linked
 from core.desk_registry import load_registry                   # noqa: E402
 from core.edition_identity import (                            # noqa: E402
     TIMING_REGULAR, TIMING_RETROSPECTIVE, brief_identity_fields)
@@ -71,6 +74,22 @@ def existing_issues(exclude=None, *, unread=False) -> list:
             s["issue_number"] for s in historical])
     return historical + [s for slug, s in published
                          if exclude is None or (BRIEFS_DIR / (slug + ".json")).resolve() != exclude]
+
+
+def shown_cover(manifest, slug):
+    """What a reader is shown for one Brief's cover; None when it has none."""
+    shown = [{"source_sha256": e.get("sha256"),
+              "image_sha256": [d.get("sha256") for d in e.get("derivatives") or ()],
+              **{k: e.get(k) for k in ("alt", "caption", "credit", "license", "license_url",
+                                       "source_page", "notice", "cover_treatment")}}
+             for e in brief_cover.cover_entries(manifest, slug)]
+    return shown or None
+
+
+def _other_briefs(path) -> dict:
+    """Every other Brief beside `path`, held ones included, as {slug: sidecar}."""
+    return {p.stem: json.loads(p.read_text(encoding="utf-8"))
+            for p in BRIEFS_DIR.glob("*.json") if p.resolve() != path}
 
 
 def _git(*args, given=None) -> str:
@@ -436,13 +455,14 @@ def cmd_approve(args):
     with _approval_lock().open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         sidecar = json.loads(path.read_text(encoding="utf-8"))
-        given = {"approved_by": args.approved_by, "approved_on": args.approved_on,
-                 "reference": args.approval_reference}
+        given = {"approved_by": args.approved_by.strip(), "approved_on": args.approved_on,
+                 "reference": args.approval_reference.strip()}
+        cover = shown_cover(brief_cover.load_manifest(BRIEFS_DIR.parent), path.stem)
         if sidecar.get("editorial_status") == "approved":
             recorded = sidecar.get("approval") or {}
-            changed = (not is_source_linked(sidecar) and "fingerprint" in recorded
-                       and recorded["fingerprint"] != fingerprint(sidecar))
-            if {k: recorded.get(k) for k in given} == given:
+            changed = (bool(approval_binding_problems(sidecar))
+                       or ("cover" in recorded and recorded["cover"] != cover))
+            if {k: str(recorded.get(k) or "").strip() for k in given} == given:
                 issues = existing_issues(path)
                 if _report(path, validate_brief(sidecar, load_registry(), collection=issues)):
                     return 1
@@ -452,15 +472,16 @@ def cmd_approve(args):
                 return _refuse("already approved; approval evidence and number cannot be overwritten")
             used, earlier = set(), recorded
             while earlier:
-                used.add(earlier.get("reference"))
+                used.add(str(earlier.get("reference") or "").strip())
                 earlier = earlier.get("replaces")
-            if args.approval_reference in used or args.approved_on < str(recorded.get("approved_on")):
-                return _refuse("the text changed after approval, so it needs a new reply: give its "
+            if given["reference"] in used or args.approved_on < str(recorded.get("approved_on")):
+                return _refuse("the Brief or its cover changed after approval, so it needs a new reply: give its "
                                "own --approval-reference and a date no earlier than the recorded one")
             issues = existing_issues(path, unread=True)
-            result = dict(sidecar, approval=dict(given, fingerprint=fingerprint(sidecar),
-                                                 replaces=recorded))
-            if _report(path, readiness_problems(result, issues, args.db)):
+            result = dict(sidecar, approval=dict(given, cover=cover, replaces=recorded))
+            result["approval"]["fingerprint"] = approval_fingerprint(result)
+            if _report(path, repeated_work(result, _other_briefs(path))
+                       + readiness_problems(result, issues, args.db)):
                 return 1
         else:
             issues = existing_issues(path)
@@ -469,8 +490,7 @@ def cmd_approve(args):
             if _report(path, presentation_problems(path, sidecar, release=True)):
                 return 1
             result = approve(sidecar, collection=issues, registry=load_registry(),
-                             approved_by=args.approved_by, approved_on=args.approved_on)
-            result["approval"]["reference"] = args.approval_reference
+                             cover=cover, others=_other_briefs(path), **given)
         try:
             conflicts = number_conflicts(path.stem, result["issue_number"])
         except OSError as exc:

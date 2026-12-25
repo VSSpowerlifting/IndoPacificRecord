@@ -800,10 +800,12 @@ class TestCheckCommandHoldsTheNumberingGate(unittest.TestCase):
 
     @staticmethod
     def numbered(number):
-        return complete(
+        sidecar = complete(
             editorial_status=bc.STATUS_APPROVED, issue_number=number,
             approval={"approved_by": "Fixture (simulated)",
                       "approved_on": "2026-09-27"})
+        sidecar["approval"]["fingerprint"] = bc.approval_fingerprint(sidecar)
+        return sidecar
 
     def test_a_hand_numbered_brief_is_refused_while_no_14_is_unreconciled(self):
         with mock.patch.object(bc, "UNRECONCILED_ISSUES", frozenset({14})):

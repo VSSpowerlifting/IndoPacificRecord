@@ -54,6 +54,8 @@ issue holds. The caller supplies the existing issues as `collection`.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from datetime import date
 from typing import Iterable, Mapping
@@ -61,7 +63,7 @@ from urllib.parse import urlsplit
 
 from core.brief_external_evidence import validate_external_evidence
 from core.brief_source_linked import (
-    changed_after, fingerprint, is_source_linked, validate_source_linked)
+    fingerprint, is_source_linked, validate_source_linked)
 
 from core.edition_identity import (
     COLLECTION_NAME, SERIES_NAME, IdentityError, is_brief,
@@ -103,6 +105,16 @@ REQUIRED_SECTIONS = ("title", "dek", "opening_note", "what_stood_out",
 #: No. 14; it does not backdate approval. Any future unresolved issue listed
 #: here still blocks numbering until an owner ruling is recorded.
 UNRECONCILED_ISSUES = frozenset()
+
+#: Every record-backed approval stores a fingerprint, except these three, which
+#: were recorded before `approve()` stored one. The list is closed. Each value is
+#: `approval_fingerprint` of the approval as it was recorded, so a change to the
+#: text, the number, or the approval details of these three is refused too.
+APPROVALS_WITHOUT_FINGERPRINT = {
+    15: "fc0574804c4607eea7288c614690bbd1c790000e8373cc7e0f14d84f21a8da55",  # maritime-cooperation-2026
+    16: "81789356b1722a418db885dc258ae0aecc0607a78ccc352db80c3333d5ef6f2a",  # xiangshan-security-frames-defense-ties
+    17: "145eefba0ba35a6a9dc392ddc7c8a627e8520ed3bfceb99de5ed6b2842f95d28",  # trident-resolve-regional-scale-specific-chinese-tasks
+}
 
 
 def _unreconciled(value) -> frozenset:
@@ -482,13 +494,6 @@ def validate_brief(sidecar: Mapping, registry, *,
         problems.append("term_to_know_term is set but term_to_know_lang is "
                         "not; a term's language is recorded, not assumed")
 
-    # The approval is for the text it was given. Approvals recorded before
-    # `approve()` stored a fingerprint have none; the tests pin that list.
-    approval = sidecar.get("approval")
-    if (approved and isinstance(approval, Mapping) and "fingerprint" in approval
-            and approval["fingerprint"] != fingerprint(sidecar)):
-        problems.append(changed_after("approved", approval["fingerprint"], sidecar))
-
     problems.extend(_validate_numbering(sidecar, collection, unreconciled))
     return problems
 
@@ -524,6 +529,77 @@ def _validate_numbering(sidecar, collection, unreconciled):
                 or _iso_date(approval.get("approved_on")) is None):
             problems.append("an approved brief records approval.approved_by "
                             "and approval.approved_on")
+        problems += approval_binding_problems(sidecar)
+    return problems
+
+
+def approval_fingerprint(sidecar: Mapping) -> str:
+    """One digest of what was approved: the text, the number, and every field of
+    the approval record other than the digest itself."""
+    approval = sidecar.get("approval")
+    record = dict(approval) if isinstance(approval, Mapping) else {}
+    record.pop("fingerprint", None)
+    payload = [fingerprint(sidecar), sidecar.get("issue_number"), record]
+    return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True,
+                                     separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def approval_binding_problems(sidecar: Mapping) -> list:
+    """
+    Why an approved Brief is no longer the one that was approved. A
+    record-backed approval must store the digest. A source-linked approval is
+    held to it where it stores one; its text is also bound by its review and
+    ruling.
+    """
+    approval = sidecar.get("approval")
+    current = approval_fingerprint(sidecar)
+    if isinstance(approval, Mapping) and "fingerprint" in approval:
+        recorded = approval["fingerprint"]
+    elif is_source_linked(sidecar):
+        return []
+    else:
+        recorded = APPROVALS_WITHOUT_FINGERPRINT.get(assigned_number(sidecar))
+        if recorded is None:
+            return ["a record-backed approval stores approval.fingerprint; restore it, or "
+                    "obtain a new reply and record it with scripts/author_brief.py approve"]
+    if recorded == current:
+        return []
+    return ["the Brief changed after it was approved: its text, number, or approval record "
+            "no longer matches (recorded %.12s, current %.12s); restore what was approved, or "
+            "prepare a new preview and obtain a new reply" % (recorded, current)]
+
+
+def _words(value) -> str:
+    return " ".join(str(value or "").split())
+
+
+def _body(sidecar: Mapping) -> str:
+    """A Brief's body text with whitespace normalized."""
+    if is_source_linked(sidecar):
+        return _words(" ".join("".join(str(run.get("text", "")) for run in paragraph)
+                               for paragraph in sidecar.get("body_paragraphs") or ()))
+    return _words(" ".join(str(sidecar.get(k) or "") for k in REQUIRED_SECTIONS
+                           if k not in ("title", "dek")))
+
+
+def repeated_work(sidecar: Mapping, others: Mapping[str, Mapping]) -> list:
+    """Approved Briefs in `others` ({slug: sidecar}) that are the same work."""
+    def keys(value):
+        title = _words(value.get("title")).casefold()
+        found = {"manuscript": value.get("manuscript_sha256"),
+                 "title and week": title and (title, value.get("week_ending")),
+                 "body text": _body(value)}
+        return {(name, key) for name, key in found.items() if key}
+
+    mine = keys(sidecar)
+    problems = []
+    for slug, other in sorted(others.items()):
+        if other.get("editorial_status") != STATUS_APPROVED:
+            continue
+        shared = sorted({name for name, _ in mine & keys(other)})
+        if shared:
+            problems.append("briefs/%s.json is already approved with the same %s; one work "
+                            "is one edition" % (slug, ", ".join(shared)))
     return problems
 
 
@@ -628,29 +704,34 @@ def next_issue_number(collection: Iterable[Mapping], *,
 
 def approve(draft: Mapping, *, collection: Iterable[Mapping], registry,
             approved_by: str, approved_on: str,
-            unreconciled=None) -> dict:
+            unreconciled=None, reference=None, cover=None, others=None) -> dict:
     """
     A copy of `draft` as an approved brief carrying its number. The draft and
     the collection are not modified. Refuses a brief that already has a number
     — an approved number is never reassigned — and one that breaks the
-    contract.
+    contract, or that repeats the work of an approved Brief in `others`
+    ({slug: sidecar}). `cover` is what readers are shown for its cover.
     """
     if (draft.get("editorial_status") == STATUS_APPROVED
             or draft.get("issue_number") is not None):
         raise BriefContractError([
             "this brief already carries No. %s; an approved number is never "
             "reassigned" % draft.get("issue_number")])
+    repeats = repeated_work(draft, others or {})
+    if repeats:
+        raise BriefContractError(repeats)
     collection = list(collection)
     number = next_issue_number(collection, unreconciled=unreconciled)
     approved = dict(draft)
     approved.update({
         "editorial_status": STATUS_APPROVED,
         "issue_number": number,
-        "approval": {"approved_by": approved_by, "approved_on": approved_on},
+        "approval": {"approved_by": approved_by, "approved_on": approved_on,
+                     "cover": cover},
     })
-    if not is_source_linked(approved):
-        # Source-linked text is already bound by its review and ruling.
-        approved["approval"]["fingerprint"] = fingerprint(approved)
+    if reference is not None:
+        approved["approval"]["reference"] = reference
+    approved["approval"]["fingerprint"] = approval_fingerprint(approved)
     problems = validate_brief(approved, registry, collection=collection,
                               unreconciled=unreconciled)
     if problems:

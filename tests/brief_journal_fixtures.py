@@ -57,7 +57,7 @@ def fixture_records():
                 value.pop(field, None)
             for field in ("opening_note", "what_stood_out", "why_it_matters", "what_was_routine", "what_im_watching_next"):
                 value[field] = "Synthetic fixture paragraph."
-        result[slug] = value
+        result[slug] = brief_fixtures.seal(value)
     article = json.loads((ROOT / "briefs/what-is-being-built-in-laos.json").read_text())
     article.update(editorial_status="draft", issue_number=None)
     for field in ("approval", "editorial_review", "policy_ruling"):

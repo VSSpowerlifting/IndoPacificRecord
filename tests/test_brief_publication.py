@@ -15,29 +15,15 @@ from unittest import mock
 
 from core import brief_contract as contract
 from core import brief_collection as collection
-from core.brief_source_linked import fingerprint, is_source_linked
 from storage.db import get_articles_for_desks
 from core.desk_registry import load_registry
 from scripts import author_brief
+from scripts.parallel_unittest import select_modules
+from scripts.pr_ci_scope import EDITORIAL_TEST_PATTERNS, Entry, classify_entries
 from scripts import validate_output
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / 'briefs/maritime-cooperation-2026.json'
-
-
-def repeated_works(sidecars):
-    """Pairs of approved Briefs sharing a manuscript, or a title and week."""
-    seen, repeats = {}, []
-    for slug, sidecar in sorted(sidecars.items()):
-        if sidecar.get('editorial_status') != 'approved':
-            continue
-        keys = [('title', str(sidecar.get('title')).strip().casefold(), sidecar.get('week_ending'))]
-        if sidecar.get('manuscript_sha256'):
-            keys.append(('manuscript', sidecar['manuscript_sha256']))
-        found = {seen[k] for k in keys if k in seen}
-        repeats += [(other, slug) for other in sorted(found)]
-        seen.update((k, slug) for k in keys)
-    return repeats
 
 
 class PublicationChecks(unittest.TestCase):
@@ -189,7 +175,9 @@ class PublicationChecks(unittest.TestCase):
         self.assertEqual(self.approve(reference='different evidence'), 2)
         self.assertEqual(self.path.read_bytes(), first)
         second = self.briefs / 'second-fixture.json'
-        self.write(second, self.pending)
+        another = dict(self.pending, title='A second work; never published',
+                       opening_note=self.pending['opening_note'] + ' A second work.')
+        self.write(second, another)
         self.assertEqual(self.approve(second), 0)
         self.assertEqual(json.loads(second.read_text())['issue_number'], 16)
         self.assertEqual(json.loads(self.path.read_text())['issue_number'], 15)
@@ -201,7 +189,7 @@ class PublicationChecks(unittest.TestCase):
     def test_a_text_change_after_approval_needs_a_new_reply(self):
         self.assertEqual(self.approve(), 0)
         approved = json.loads(self.path.read_text())
-        self.assertEqual(approved['approval']['fingerprint'], fingerprint(approved))
+        self.assertEqual(approved['approval']['fingerprint'], contract.approval_fingerprint(approved))
         self.assertEqual(len(collection.load_briefs(self.briefs, self.registry)[0]), 1)
 
         revised = dict(approved, opening_note=approved['opening_note'] + ' Unapproved sentence.')
@@ -218,40 +206,132 @@ class PublicationChecks(unittest.TestCase):
         self.assertEqual(self.approve(reference='second reply (simulated test)'), 0)
         again = json.loads(self.path.read_text())
         self.assertEqual(again['issue_number'], approved['issue_number'])
-        self.assertEqual(again['approval']['fingerprint'], fingerprint(revised))
+        self.assertEqual(again['approval']['fingerprint'], contract.approval_fingerprint(again))
         self.assertEqual(again['approval']['replaces'], approved['approval'])
         self.assertEqual(len(collection.load_briefs(self.briefs, self.registry)[0]), 1)
         # An unchanged text cannot take another approval.
         self.assertEqual(self.approve(reference='third reply (simulated test)'), 2)
 
-    def test_only_these_record_backed_approvals_lack_a_fingerprint(self):
-        """Closed list: approvals recorded before approve() stored one."""
-        lacking = set()
-        for path in (ROOT / 'briefs').glob('*.json'):
-            sidecar = json.loads(path.read_text(encoding='utf-8'))
-            if (sidecar.get('editorial_status') == 'approved'
-                    and not is_source_linked(sidecar)
-                    and not sidecar['approval'].get('fingerprint')):
-                lacking.add((sidecar['issue_number'], path.stem))
-        self.assertEqual(lacking, {
-            (15, 'maritime-cooperation-2026'),
-            (16, 'xiangshan-security-frames-defense-ties'),
-            (17, 'trident-resolve-regional-scale-specific-chinese-tasks')},
-            'A record-backed approval must store the fingerprint of the approved '
-            'text. Record it with scripts/author_brief.py approve.')
+    def refused_by_loader(self, sidecar):
+        self.write(self.path, sidecar)
+        with self.assertRaises(collection.CollectionError) as caught:
+            collection.load_briefs(self.briefs, self.registry)
+        return str(caught.exception)
 
-    def test_the_same_work_is_not_approved_twice(self):
-        copy_of = {'editorial_status': 'approved', 'title': 'One', 'week_ending': '2030-01-05',
-                   'manuscript_sha256': 'a' * 64}
-        self.assertEqual(len(repeated_works({'a': copy_of, 'b': dict(copy_of, title='Two')})), 1)
-        no_hash = dict(copy_of, manuscript_sha256=None)
-        self.assertEqual(len(repeated_works({'a': no_hash, 'b': dict(no_hash)})), 1)
-        self.assertEqual(repeated_works({'a': copy_of, 'b': dict(
-            copy_of, title='Two', manuscript_sha256='b' * 64)}), [])
+    def test_the_approval_binds_the_text_the_number_and_the_approval_details(self):
+        self.assertEqual(self.approve(), 0)
+        approved = json.loads(self.path.read_text())
+        approval = approved['approval']
+        deleted = {k: v for k, v in approval.items() if k != 'fingerprint'}
+        edited = approved['opening_note'] + ' Unapproved sentence.'
+        self.assertIn('changed after it was approved', self.refused_by_loader(
+            dict(approved, approval=deleted, opening_note=edited)))  # No. 15 is pinned
+        self.assertIn('stores approval.fingerprint', self.refused_by_loader(
+            dict(approved, approval=deleted, opening_note=edited, issue_number=40)))
+        for changed in (dict(approved, issue_number=approved['issue_number'] + 1),
+                        dict(approved, approval=dict(approval, approved_by='Someone else')),
+                        dict(approved, approval=dict(approval, approved_on='2026-10-06')),
+                        dict(approved, approval=dict(approval, reference='another reply'))):
+            self.assertIn('changed after it was approved', self.refused_by_loader(changed))
+
+    def test_the_three_earlier_approvals_are_exempt_only_as_recorded(self):
+        for slug, number in (('maritime-cooperation-2026', 15),
+                             ('xiangshan-security-frames-defense-ties', 16),
+                             ('trident-resolve-regional-scale-specific-chinese-tasks', 17)):
+            with self.subTest(number=number):
+                sidecar = json.loads((ROOT / 'briefs' / (slug + '.json')).read_text(encoding='utf-8'))
+                self.assertNotIn('fingerprint', sidecar['approval'])
+                self.assertEqual(contract.approval_binding_problems(sidecar), [])
+                for changed in (dict(sidecar, opening_note='Other text.'),
+                                dict(sidecar, issue_number=99),
+                                dict(sidecar, approval=dict(sidecar['approval'], approved_on='2026-10-08'))):
+                    self.assertTrue(contract.approval_binding_problems(changed))
+
+    def test_the_same_work_is_not_approved_under_a_second_file_name(self):
+        self.assertEqual(self.approve(), 0)
+        first = json.loads(self.path.read_text())
+        second = self.briefs / 'second-name.json'
+        copy = json.loads(json.dumps(self.pending))
+        copy['title'] = 'A different title'
+        copy['dek'] = 'A different dek.'
+        copy['opening_note'] = copy['opening_note'].replace(' ', '  \n', 3)
+        self.write(second, copy)
+        before = second.read_bytes()
+        with mock.patch.object(author_brief, '_refuse', return_value=2) as refused:
+            self.assertEqual(self.run_command(
+                'approve', str(second), '--approved-by', 'Fixture owner', '--approved-on', '2026-10-05',
+                '--approval-reference', 'another reply (simulated test)'), 2)
+        self.assertIn('briefs/%s is already approved with the same body text' % self.path.name,
+                      refused.call_args.args[0])
+        self.assertEqual(second.read_bytes(), before)
+        for key, value in (('title', first['title'].upper() + ' '), ('manuscript_sha256', 'a' * 64)):
+            other = dict(first, manuscript_sha256='a' * 64)
+            mine = {'editorial_status': 'draft', 'week_ending': first['week_ending'], key: value}
+            with self.subTest(same=key):
+                self.assertEqual(len(contract.repeated_work(mine, {'x': other})), 1)
+
+    def test_a_correction_cannot_turn_a_brief_into_another_approved_work(self):
+        self.assertEqual(self.approve(), 0)
+        second = self.briefs / 'second-fixture.json'
+        self.write(second, dict(self.pending, title='A second work; never published',
+                                opening_note=self.pending['opening_note'] + ' A second work.'))
+        self.assertEqual(self.approve(second), 0)
+        first = json.loads(self.path.read_text())
+        changed = dict(json.loads(second.read_text()), title=first['title'])
+        self.write(second, changed)
+        before = second.read_bytes()
+        self.assertEqual(self.approve(second, reference='correction reply (simulated test)'), 1)
+        self.assertEqual(second.read_bytes(), before)
+
+    def test_no_work_is_approved_twice_in_this_repository(self):
         real = {p.stem: json.loads(p.read_text(encoding='utf-8'))
                 for p in (ROOT / 'briefs').glob('*.json')}
-        self.assertEqual(repeated_works(real), [],
-                         'The same work is approved under two file names. Keep one file.')
+        for slug, sidecar in real.items():
+            if sidecar.get('editorial_status') == 'approved':
+                others = {k: v for k, v in real.items() if k != slug}
+                self.assertEqual(contract.repeated_work(sidecar, others), [], slug)
+
+    def test_a_used_reference_is_refused_with_other_surrounding_spaces(self):
+        self.assertEqual(self.approve(), 0)
+        approved = json.loads(self.path.read_text())
+        self.write(self.path, dict(approved, opening_note=approved['opening_note'] + ' More.'))
+        self.assertEqual(self.approve(reference='  human approval (simulated test)\n'), 2)
+
+    def test_the_cover_is_recorded_and_a_later_cover_needs_a_new_reply(self):
+        entry = {'match': {'briefs': [self.path.stem]}, 'sha256': '1', 'alt': 'a', 'caption': 'c',
+                 'credit': 'd', 'license': 'Public domain', 'source_page': 'https://x.invalid/1'}
+        manifest = self.root / 'site/assets/editorial/manifest.json'
+        manifest.parent.mkdir(parents=True)
+        self.write(manifest, [entry])
+        self.assertEqual(self.approve(), 0)
+        self.assertEqual(json.loads(self.path.read_text())['approval']['cover'][0]['credit'], 'd')
+        # The other order: approved before any cover was attached.
+        self.write(manifest, [])
+        self.write(self.path, self.pending)
+        self.assertEqual(self.approve(), 0)
+        self.assertIsNone(json.loads(self.path.read_text())['approval']['cover'])
+        self.write(manifest, [entry])
+        self.assertEqual(self.approve(reference='cover reply (simulated test)'), 0)
+        again = json.loads(self.path.read_text())['approval']
+        self.assertEqual(again['cover'][0]['credit'], 'd')
+        self.assertIsNone(again['replaces']['cover'])
+        self.write(manifest, [dict(entry, credit='other')])
+        self.assertEqual(self.approve(reference='second cover reply (simulated test)'), 0)
+
+    def test_a_brief_only_pull_request_runs_the_loader_and_these_tests(self):
+        """The loader runs in the render step of both lanes below."""
+        for path in ('briefs/x.json', 'site/assets/editorial/manifest.json',
+                     'site/assets/editorial/derivatives/x-1600.jpg', 'site/assets/editorial/x.jpg'):
+            with self.subTest(path=path):
+                scope = classify_entries([Entry('100644', '100644', 'M', path)])
+                self.assertEqual(scope.mode, 'editorial')
+        kept, unmatched = select_modules(
+            {'tests.test_brief_cover': [1], 'tests.test_brief_publication': [1]},
+            EDITORIAL_TEST_PATTERNS)
+        self.assertEqual(sorted(kept), ['tests.test_brief_cover', 'tests.test_brief_publication'])
+        workflow = (ROOT / '.github/workflows/pr_offline_checks.yml').read_text(encoding='utf-8')
+        render = workflow[workflow.index('- name: Render isolated output'):]
+        self.assertIn("mode == 'editorial'", render[:render.index('run:')])
 
     def test_development_and_comparison_prose_citations_cannot_make_dead_links(self):
         self.pending['development']['summary'] += ' [Record 999999]'
