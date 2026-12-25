@@ -196,7 +196,7 @@ class CountryPublisherNavigationTests(DeskCase):
                 "All Japan production records remain held", "All Japan production records remain held"),
             "repository gate was observed unset or unavailable",
             "October 8 shadow capture is HTML text only",
-            "Post-Day-0 source candidate; not a qualifying collecting day",
+            "Published after the October 8 shadow capture",
         ):
             self.assertIn(phrase, html)
         self.assertIn("https://www.kaiho.mlit.go.jp/questions/post-1.html", html)
