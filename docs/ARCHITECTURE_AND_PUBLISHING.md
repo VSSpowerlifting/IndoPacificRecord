@@ -340,25 +340,60 @@ It does not amend canonical manuscript approvals or the native Sunday anatomy.
    Approval freezes the reviewed evidence snapshot. Later pipeline screening
    does not rewrite an approved Brief or block its ordinary re-render.
 
-   **Correcting an approved Brief.** Make the change in a pull request, prepare a
-   new preview, and obtain a new reply. Then run `approve` again with that reply
-   as `--approval-reference`. The number stays, and the earlier approval is kept
-   under `replaces`. Do the same when the cover changes, or when a cover is
-   attached after approval. Until then the pull-request checks fail. The build
-   also refuses a changed text. It refuses a changed number or approval detail
-   too, except for a source-linked Brief approved before approvals stored a
-   fingerprint, where only the pull-request check does. For a source-linked
-   Brief, record the new `editorial_review`, `policy_ruling`, and presentation
-   approval first.
+   **Correcting an approved Brief.** Work on a branch for a pull request. The
+   number stays, and the earlier approval is kept under `replaces`. The
+   pull-request checks fail until the new approval is recorded.
 
-   While a Brief no longer matches its approval, `check`, `ready`, and
-   `brief_presentation.py check` (without `--release`) and `digest` accept it and
-   say that it is not the approved text. The rendered previews still refuse it.
-   For a rendered preview, copy the checkout to a throwaway directory. In that
-   copy, set the Brief's `editorial_status` to `draft`, set `issue_number` to
-   `null`, and delete `approval`. Then run `site/render.py --review-brief`, or
-   `brief_presentation.py preview` for a source-linked Brief. The pages say that
-   the text is unapproved. Never commit from that copy.
+   1. Change the text in `briefs/<slug>.json`. Leave the approval as it is.
+   2. For a source-linked Brief, move its presentation to the new text:
+
+      ```sh
+      .venv/bin/python scripts/brief_presentation.py rebind briefs/presentation/<slug>.json
+      ```
+
+      This keeps the headings, sections, quotes and pictures. It returns the
+      presentation to draft, so the owner must approve it again. It never
+      writes an approval. It changes nothing when the text is unchanged. If a
+      quote or section no longer fits the new text, it names the problem and
+      changes nothing: correct that part of the file and run `rebind` again.
+   3. Check the new text. Each command says that it is not the approved text.
+      Run the second one for a source-linked Brief.
+
+      ```sh
+      .venv/bin/python scripts/author_brief.py check briefs/<slug>.json
+      .venv/bin/python scripts/brief_presentation.py check briefs/presentation/<slug>.json
+      ```
+
+   4. Preview it from a throwaway copy, because the previews refuse an approved
+      Brief whose text changed. Use new, empty folders outside the checkout.
+
+      ```sh
+      copy=$(mktemp -d) && view=$(mktemp -d)
+      rsync -a --exclude .git --exclude output --exclude .venv ./ "$copy/"
+      .venv/bin/python -c 'import json,sys; p=sys.argv[1]; b=json.load(open(p)); b.update(editorial_status="draft", issue_number=None); b.pop("approval"); json.dump(b, open(p,"w"))' "$copy/briefs/<slug>.json"
+      # Record-backed Brief:
+      .venv/bin/python "$copy/site/render.py" --review-brief "$copy/briefs/<slug>.json" --out "$view/site"
+      # Source-linked Brief:
+      .venv/bin/python "$copy/scripts/brief_presentation.py" preview "$copy/briefs/presentation/<slug>.json" --out "$view/site"
+      ```
+
+      The pages say that the text is unapproved. Never commit from the copy.
+   5. Send the owner one new approval request for the changed text, as
+      `.claude/commands/publish-edition.md` describes.
+   6. After the reply, for a source-linked Brief, record the new
+      `editorial_review`, `policy_ruling` and presentation approval. Then run
+      `approve` with that reply as `--approval-reference`. It needs a new
+      reference and a date no earlier than the recorded one.
+
+   The same `approve` step applies when the cover changes, or when a cover is
+   attached after approval. The build refuses a changed text. It refuses a
+   changed number or approval detail too, except for a source-linked Brief
+   approved before approvals stored a fingerprint, where only the pull-request
+   check does.
+
+   To give up a correction, restore the Brief and its presentation file from
+   Git together. The build shows no reading layout for a draft presentation, and
+   the pull-request checks refuse an approved Brief that has one.
 
    An engineer is still needed in three cases: to change the text of a
    source-linked Brief approved before approvals stored a fingerprint, to change

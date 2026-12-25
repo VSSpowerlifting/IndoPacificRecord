@@ -201,6 +201,10 @@ class PublicationChecks(unittest.TestCase):
         self.assertEqual(self.run_command('approve', str(self.path), '--approved-by', 'Fixture owner',
                                           '--approved-on', '2026-10-05', '--approval-reference',
                                           'human approval (simulated test)'), 2)
+        # Nor may a new reply be dated before the recorded one.
+        self.assertEqual(self.run_command('approve', str(self.path), '--approved-by', 'Fixture owner',
+                                          '--approved-on', '2026-10-03', '--approval-reference',
+                                          'earlier reply (simulated test)'), 2)
         self.assertEqual(self.path.read_bytes(), before)
 
         self.assertEqual(self.approve(reference='second reply (simulated test)'), 0)
@@ -321,6 +325,14 @@ class PublicationChecks(unittest.TestCase):
             if sidecar.get('editorial_status') == 'approved':
                 others = {k: v for k, v in real.items() if k != slug}
                 self.assertEqual(contract.repeated_work(sidecar, others), [], slug)
+
+    def test_no_approved_brief_here_has_a_draft_presentation(self):
+        """The build renders such a Brief without its reading layout and says nothing."""
+        for path in sorted((ROOT / 'briefs/presentation').glob('*.json')):
+            brief = json.loads((ROOT / 'briefs' / path.name).read_text(encoding='utf-8'))
+            if brief.get('editorial_status') == 'approved':
+                self.assertEqual(json.loads(path.read_text(encoding='utf-8'))['status'],
+                                 'approved', path.name)
 
     def test_a_used_reference_is_refused_with_other_surrounding_spaces(self):
         self.assertEqual(self.approve(), 0)

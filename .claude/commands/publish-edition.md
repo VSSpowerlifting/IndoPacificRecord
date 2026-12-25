@@ -77,16 +77,18 @@ addresses and attribution; no new issue is authored as The PLA Watch.
    whole collection; repeat execution with identical evidence is unchanged. It
    refuses a work that another approved Brief already holds.
 
-   To correct an approved Brief, or to change or add its cover afterwards, make
-   the change in a pull request, obtain a new reply, and run `approve` again
-   with that reply as the reference. The number stays and the earlier approval
-   is kept under `replaces`. To preview a changed text before the reply, follow
-   the throwaway-copy steps in §7 of the guide named below. An engineer is still
-   needed to change the text of a source-linked Brief whose approval stores no
-   fingerprint, to change the cover of a Brief whose approval records none
-   because it predates that record, and to remove or rename a published Brief.
-   See
-   `docs/ARCHITECTURE_AND_PUBLISHING.md` §7.
+   To correct an approved Brief, follow the numbered correction steps in §7 of
+   `docs/ARCHITECTURE_AND_PUBLISHING.md`. For a source-linked Brief, run
+   `scripts/brief_presentation.py rebind briefs/presentation/<slug>.json` after
+   changing the text. It keeps the layout and pictures and returns the
+   presentation to draft, so the reply must approve the presentation again.
+   Preview from a throwaway copy, send one new request as in step 5, record the
+   reply as in step 6, and run `approve` with it. The number stays and the
+   earlier approval is kept under `replaces`. A changed or added cover also
+   needs a new reply and `approve`. An engineer is still needed to change the
+   text of a source-linked Brief whose approval stores no fingerprint, to change
+   the cover of a Brief whose approval records none because it predates that
+   record, and to remove or rename a published Brief.
 8. Run the production renderer and deploy validator. Separate source/docs/output
    commits, prepare the PR and follow recorded merge/deploy authorization.
    Existing deploy workflows publish committed output from main; no new
