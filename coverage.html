@@ -474,43 +474,43 @@ For a source with its own collector, the note beside its result says what that c
   and they are not interchangeable.</caption>
   <thead><tr><th scope="col">Result</th><th scope="col">Meaning</th></tr></thead>
   <tbody>
-    <tr><td data-label="Result"><strong>Collected</strong><br><span class="meta token">ok</span></td>
+    <tr><td data-label="Result" data-result-code="ok"><strong>Collected</strong></td>
         <td data-label="Meaning">Reached the listing and stored new items.</td></tr>
-    <tr><td data-label="Result"><strong>Nothing published</strong><br><span class="meta token">ok_no_publications</span></td>
+    <tr><td data-label="Result" data-result-code="ok_no_publications"><strong>Nothing published</strong></td>
         <td data-label="Meaning">Reached the listing; it carried nothing new. This is healthy.</td></tr>
-    <tr><td data-label="Result"><strong>Nothing new</strong><br><span class="meta token">ok_all_duplicates</span></td>
+    <tr><td data-label="Result" data-result-code="ok_all_duplicates"><strong>Nothing new</strong></td>
         <td data-label="Meaning">Reached the listing; what it found for the dates it checked was already held.</td></tr>
-    <tr><td data-label="Result"><strong>Nothing added</strong><br><span class="meta token">ok_all_filtered</span></td>
+    <tr><td data-label="Result" data-result-code="ok_all_filtered"><strong>Nothing added</strong></td>
         <td data-label="Meaning">Collection worked, but nothing new was added. Either nothing met the topic filter, or IPR&#39;s checks held what arrived. The note beside the result says which.</td></tr>
-    <tr><td data-label="Result"><strong>Not implemented</strong><br><span class="meta token">not_implemented</span></td>
+    <tr><td data-label="Result" data-result-code="not_implemented"><strong>Not implemented</strong></td>
         <td data-label="Meaning">Configured, but no working collector exists yet. It contributes nothing by design — and is reported every run so it cannot be mistaken for a healthy source.</td></tr>
-    <tr><td data-label="Result"><strong>Disabled</strong><br><span class="meta token">skipped_disabled</span></td>
+    <tr><td data-label="Result" data-result-code="skipped_disabled"><strong>Disabled</strong></td>
         <td data-label="Meaning">Configured but switched off.</td></tr>
-    <tr><td data-label="Result"><strong>Could not reach</strong><br><span class="meta token">listing_failure</span></td>
+    <tr><td data-label="Result" data-result-code="listing_failure"><strong>Could not reach</strong></td>
         <td data-label="Meaning">The listing could not be retrieved or parsed. The empty result is a fault, not silence.</td></tr>
-    <tr><td data-label="Result"><strong>Access refused</strong><br><span class="meta token">auth_failure</span></td>
+    <tr><td data-label="Result" data-result-code="auth_failure"><strong>Access refused</strong></td>
         <td data-label="Meaning">The source refused access — a login wall, or a refusal returned to an honestly identified collector. Nothing was collected, and nothing was done to defeat it.</td></tr>
-    <tr><td data-label="Result"><strong>Challenge required</strong><br><span class="meta token">access_challenged</span></td>
+    <tr><td data-label="Result" data-result-code="access_challenged"><strong>Challenge required</strong></td>
         <td data-label="Meaning">The publisher&#39;s edge asked for a browser challenge instead of serving the document. The site is up and the request was well formed — this collector simply is not being served that page. The item is recorded so the gap is visible; the challenge is not solved, retried, or worked around.</td></tr>
-    <tr><td data-label="Result"><strong>Timed out</strong><br><span class="meta token">timeout</span></td>
+    <tr><td data-label="Result" data-result-code="timeout"><strong>Timed out</strong></td>
         <td data-label="Meaning">The request ran past its time limit. Whether the source had anything to offer is unknown.</td></tr>
-    <tr><td data-label="Result"><strong>Redirected away</strong><br><span class="meta token">disallowed_redirect</span></td>
+    <tr><td data-label="Result" data-result-code="disallowed_redirect"><strong>Redirected away</strong></td>
         <td data-label="Meaning">The request was redirected outside the source&#39;s declared domains and was not followed.</td></tr>
-    <tr><td data-label="Result"><strong>Unexpected format</strong><br><span class="meta token">unexpected_content_type</span></td>
+    <tr><td data-label="Result" data-result-code="unexpected_content_type"><strong>Unexpected format</strong></td>
         <td data-label="Meaning">The response was not the document type the source declares. A challenge page served in place of a listing arrives this way.</td></tr>
-    <tr><td data-label="Result"><strong>Refused as oversized</strong><br><span class="meta token">oversized_response</span></td>
+    <tr><td data-label="Result" data-result-code="oversized_response"><strong>Refused as oversized</strong></td>
         <td data-label="Meaning">The response exceeded the size ceiling and was refused unread. No partial content was kept.</td></tr>
-    <tr><td data-label="Result"><strong>Could not retrieve documents</strong><br><span class="meta token">fetch_failure</span></td>
+    <tr><td data-label="Result" data-result-code="fetch_failure"><strong>Could not retrieve documents</strong></td>
         <td data-label="Meaning">The listing was reached, but the documents it named could not be fetched. Items exist that we do not hold. For a source with its own collector, the note beside it says what was missing.</td></tr>
-    <tr><td data-label="Result"><strong>Could not read</strong><br><span class="meta token">extraction_failure</span></td>
+    <tr><td data-label="Result" data-result-code="extraction_failure"><strong>Could not read</strong></td>
         <td data-label="Meaning">Pages were fetched but nothing usable was parsed — usually the source changed its markup.</td></tr>
-    <tr><td data-label="Result"><strong>Collected, not analyzed</strong><br><span class="meta token">analysis_failure</span></td>
+    <tr><td data-label="Result" data-result-code="analysis_failure"><strong>Collected, not analyzed</strong></td>
         <td data-label="Meaning">Collection succeeded and the records are stored; the analysis step failed for them. The record is intact.</td></tr>
-    <tr><td data-label="Result"><strong>Collector error</strong><br><span class="meta token">adapter_error</span></td>
+    <tr><td data-label="Result" data-result-code="adapter_error"><strong>Collector error</strong></td>
         <td data-label="Meaning">The collector raised an unexpected error. Deliberately kept distinct from the specific failures above so an unclassified crash is never absorbed as one of them.</td></tr>
-    <tr><td data-label="Result"><strong>Unknown source</strong><br><span class="meta token">unknown_source</span></td>
+    <tr><td data-label="Result" data-result-code="unknown_source"><strong>Unknown source</strong></td>
         <td data-label="Meaning">A source was requested that no desk manifest declares. This is a configuration fault, not silence.</td></tr>
-    <tr><td data-label="Result"><strong>Storage transaction failure</strong><br><span class="meta token">storage_failure</span></td>
+    <tr><td data-label="Result" data-result-code="storage_failure"><strong>Storage transaction failure</strong></td>
         <td data-label="Meaning">The collected batch could not be committed to storage as a single transaction, so the attempt was rolled back in full. Nothing from it was partially saved, and any previously stored records for this source are unaffected.</td></tr>
     <tr><td data-label="Result"><strong>Partly read</strong><br><span class="meta">sources IPR reads directly</span></td>
         <td data-label="Meaning">The source was reached, but part of its listing, or an item on it, could not be read by this run or for a time before it, so some items may be missing here. The note beside the result says which.</td></tr>

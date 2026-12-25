@@ -52,17 +52,17 @@
 <header class="page-head">
   <h1>The record.</h1>
   <p class="lede">3,680 records of official publications. Some include the source text; others only describe the publication.</p>
-  <p class="archive-about">Search reads record titles, in English and as published, and the official web address of records and links if you include a dot or a slash, as in pacom.mil. You can also <a href="corpus.html">browse every record by week</a>.</p>
+  <p class="archive-about">The search box reads titles, source and issuer names, the summaries shown in these results, and web addresses if you include a dot or a slash, as in pacom.mil. You can also <a href="corpus.html">browse every record by week</a>.</p>
 </header>
 <noscript><p class="nojs-note">Search and filters need JavaScript. Without it, the newest records are listed below and every record is open <a href="corpus.html">week by week</a>.</p></noscript>
 <div id="browse" data-snapshot-date="2026-12-24"
-     data-snapshot-records="3680" data-focus-records="766" data-archive-digest="d5f3deb033db6a41c4b51ece624a3eb423778b30a1ed9e836d9ab39c64a7ad04" data-research-digest="a33ebed6f8982189560ee795992bbbe91e1a1aecff57e43b22ea66dc1500911f" hidden>
+     data-snapshot-records="3680" data-focus-records="766" data-archive-digest="d5f3deb033db6a41c4b51ece624a3eb423778b30a1ed9e836d9ab39c64a7ad04" data-research-digest="6f22cbbe88e13c3dfc1c1dca90e8a58759bbcc3bfccc3e2d0f6dd1a754a212b4" hidden>
   <form id="controls" class="finder" role="search" action="archive.html" method="get" hidden>
     <div class="finder-row">
       <div class="finder-field finder-field--q">
-        <label for="f-q">Title or web address</label>
+        <label for="f-q">Title, source or summary</label>
         <input id="f-q" name="q" type="search" autocomplete="off"
-               placeholder="Title, or an address like pacom.mil">
+               placeholder="Words, or an address like pacom.mil">
       </div>
       <button type="submit" class="btn btn--primary">Search</button>
     </div>
@@ -73,14 +73,16 @@
           <select id="f-scope" name="scope">
             <option value="focus" selected>Selected records (766)</option>
             <option value="all">Every record (3,680)</option>
-            <option value="published">All published material</option>
+            <option value="published">All published (4,523)</option>
           </select>
         </div>
         <div class="finder-field">
           <label for="f-desk" class="visually-hidden">Desk</label>
           <select id="f-desk" name="desk">
             <option value="">All desks</option>
-<option value="china">China Desk (3,514)</option><option value="singapore">Singapore Desk (102)</option><option value="japan">Japan Desk</option><option value="korea">South Korea Desk (52)</option><option value="philippines">Philippines Desk</option><option value="vietnam">Vietnam Desk (12)</option><option value="indonesia">Indonesia Desk</option><option value="us-indopacific">US Indo-Pacific Reference Desk</option>          </select>
+            <optgroup label="Counts of all published items">
+<option value="china">China Desk (3,530)</option><option value="singapore">Singapore Desk (151)</option><option value="japan">Japan Desk (26)</option><option value="korea">South Korea Desk (185)</option><option value="philippines">Philippines Desk (107)</option><option value="vietnam">Vietnam Desk (47)</option><option value="indonesia">Indonesia Desk (210)</option><option value="us-indopacific">US Indo-Pacific Reference Desk (99)</option>            </optgroup>
+          </select>
         </div>
         <div class="finder-field">
           <label for="f-sort" class="visually-hidden">Sort by</label>
@@ -166,7 +168,7 @@ accessible through the week-by-week browse above.</p>
 <h2 id="results-heading" class="visually-hidden">Records</h2>
 <p class="result-range" id="result-range" tabindex="-1">The newest 50 of 766 selected records.</p>
 <p class="visually-hidden" id="result-live" role="status" aria-live="polite"></p>
-<p class="focus-note">The list starts with 766 selected records: every record from the other desks, and 600 China Desk records picked by software to spread across its sources and months, without repeated titles. The selection is automatic, not fact-checked or editor-approved. <a href="archive.html?scope=all">Search all 3,680 records</a>.<br>Links to official pages, Briefs and most machine explanations are not in this list. <a href="archive.html?scope=published">Show all 4,523 published items</a></p>
+<p class="focus-note">Before you search, the list holds 766 selected records: every stored source record from desks other than China, and 600 China Desk records picked by software to spread across its sources and months, without repeated titles. The selection is automatic, not fact-checked or editor-approved.<br>Links to official pages, Briefs, machine explanations and published originals are not in this list, so some desks have little or nothing in it. A search or filter covers all published material unless you choose otherwise under Search in. <a href="archive.html?scope=published" data-scope="published">Search all published material (4,523 items)</a> or <a href="archive.html?scope=all" data-scope="all">all stored records (3,680)</a>.</p>
 <p class="records-key"><span>In English<span class="key-note">Machine translations of the published titles. Human review is not recorded.</span></span><span>As published</span></p>
 <div id="results">
   <div class="records-days">
@@ -879,12 +881,16 @@ accessible through the week-by-week browse above.</p>
 
 <div class="archive-notes">
 <details class="archive-more" id="search-help"><summary><h2>How search and counts work</h2></summary>
-  <p id="research-help"><b>Title or web address</b> matches the English title where one
-  exists, and the original title unless a source-use decision withholds it. A search with a dot or a slash in it also matches the official web
-  address. Choose <b>All published material</b> to include links, machine explanations and published originals. It does not search machine summaries or stored source text.
+  <p id="research-help"><b>Title, source or summary</b> matches the English title where one
+  exists, and the original title unless a source-use decision withholds it. It also matches source and
+  issuer names and the summaries shown in the results. It does not match a desk's name; use the desk
+  filter for that. A search with a dot or a slash in it also matches the official web
+  address. It does not search stored source text or the summaries on source record pages.
   <b>Keywords</b>, under More filters, must all appear; put a phrase in quotes to match it exactly. They also read
-  the names of the source, institution and desk, and official web addresses, except those of source records. Dates are the publication dates each source stated.</p>
-  <p><b>All published material</b> adds IPR Briefs, published originals,
+  the names of the source, institution and desk, and official web addresses, except those of source records. Dates are the publication dates each source stated,
+  except that an issue of The PLA Watch with no recorded publication date is filed under its week ending date.</p>
+  <p>A search or filter covers all published material unless you choose a narrower scope.
+  <b>All published</b> adds IPR Briefs, published originals,
   reviewed English texts and links to official pages, and there keywords also read
   the summaries and texts IPR publishes. The processing status, institution,
   language and cited-in-analysis filters apply only to source records.</p>
