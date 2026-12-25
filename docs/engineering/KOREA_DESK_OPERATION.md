@@ -866,7 +866,7 @@ review controls release. Preserve the three existing reviewed pairs.
 
 MND PDF originals (approved 7 December 2026, `DECISION_LOG.md`; collected since
 #1196): where a release publishes no HWPX, its single official MND release PDF
-(`[국방부 보도자료]`) is kept in private custody, and text accurately extracted
+(`[국방부 보도자료]`, read with or without its spaces) is kept in private custody, and text accurately extracted
 from it satisfies the original-text requirement. The item-level KOGL Type 1
 mark check, the current-terms replay, exact source-version binding, extraction
 integrity, attribution, and the third-party and privacy exclusions all still
