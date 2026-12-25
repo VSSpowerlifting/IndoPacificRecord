@@ -4,6 +4,8 @@
 State belongs outside every collector checkout, on shadow/ph-nsc. The
 workflow preserves failed attempts as artifacts and pushes successful state
 only. Collector identity is the adapter's unchanged rehearsal identity.
+Older reading stops at a 401, 403, 429 or challenge, so an item refused on every
+run leaves the unheld items listed after it unread.
 """
 from __future__ import annotations
 
@@ -168,10 +170,12 @@ def _collect_older(adapter, conn, state_dir, run_id, window_start, target):
     note = {"unheld": 0, "read": 0, "failed": 0}
     try:
         oldest = adapter.listed[-1].published_date
-        # An undated manual run reads no older items, and a later date says nothing about now.
+        # An undated manual run reads no older items. A date after this run, or after the
+        # earlier run's own UTC day, says nothing about what that run saw.
         healthy = [e["target_date"] for e in (json.loads(p.read_text(encoding="utf-8"))
                    for p in (state_dir / "ledger").glob("*.json")) if e.get("health") == "ok"
-                   and e.get("target_date_source") != SOURCE_MANUAL and e["target_date"] <= target]
+                   and e.get("target_date_source") != SOURCE_MANUAL
+                   and e["target_date"] <= min(target, e["started_utc"][:10])]
         if healthy and oldest > max(healthy):
             note["earlier_days_may_have_left_after"] = max(healthy)
             print("warning: the listing now starts at %s; statements after %s may have left it"

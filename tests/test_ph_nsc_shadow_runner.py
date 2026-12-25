@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import textwrap
 import unittest
-from contextlib import redirect_stdout, redirect_stderr
+from contextlib import closing, contextmanager, redirect_stdout, redirect_stderr
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -19,6 +19,7 @@ from unittest import mock
 
 from core.collection import status as st
 from core import ph_nsc_official_link_admission as admission
+from core.shadow_schedule import resolve_target_date
 from scraper.sources import ph_nsc
 from scripts import shadow_collect_ph_nsc as runner
 from tests.test_ph_nsc_adapter import (
@@ -56,7 +57,7 @@ class RunnerCase(unittest.TestCase):
                           adapter=self.rig.adapter)
 
     def rows(self):
-        with sqlite3.connect(str(self.state / "shadow.db")) as db:
+        with closing(sqlite3.connect(str(self.state / "shadow.db"))) as db:
             return db.execute("SELECT url, source_identity, text_original, site_byline,"
                               " published_at_original, published_at_utc, capture_sha256"
                               " FROM shadow_records ORDER BY source_identity").fetchall()
@@ -461,6 +462,44 @@ class TestOlderItems(RunnerCase):
         ahead = self.read([post(40, "2026-10-20")], run_id="ahead", target=date(2027, 6, 1))
         self.assertEqual(ahead["health"], "ok", ahead)
         self.assertWarned(self.moved_on("r2"))
+
+    @contextmanager
+    def at(self, *moment):
+        """Set the runner's clock to a moment in UTC."""
+        with mock.patch.object(runner, "datetime") as clock:
+            clock.now.return_value = datetime(*moment, tzinfo=timezone.utc)
+            clock.fromisoformat.side_effect = datetime.fromisoformat
+            yield
+
+    def test_a_run_named_ahead_of_its_own_day_never_counts(self):
+        seen = post(40, "2026-10-20")
+        with self.at(2026, 10, 21, 10, 10):
+            self.read([seen], run_id="r0", target=date(2026, 10, 21))
+        with self.at(2026, 10, 22, 4):
+            ahead = self.read([seen], run_id="ahead", target=date(2026, 12, 1))
+        self.assertEqual(ahead["health"], "ok", ahead)
+        with self.at(2026, 10, 23, 10, 10):
+            self.read([seen], {ROBOTS_URL: FakeResponse(status=403)}, run_id="refused")
+        # The calendar has now passed the date that the manual run named.
+        warnings = []
+        for n in range(4):
+            with self.at(2026, 12, 25 + n, 10, 10):
+                entry = self.moved_on("r%d" % (n + 1), target=date(2026, 12, 25 + n),
+                                      target_source="schedule-slot")
+            self.assertEqual(entry["health"], "ok", entry)
+            if n == 0:
+                self.assertWarned(entry)
+            warnings.append(self.err.getvalue().count("warning:"))
+        self.assertEqual(warnings, [1, 0, 0, 0])
+
+    def test_a_scheduled_run_late_in_the_utc_day_still_counts(self):
+        # 23:30 UTC is already the next day in Manila. Both dates are UTC days.
+        late = datetime(2026, 10, 21, 23, 30, tzinfo=timezone.utc)
+        target, source = resolve_target_date(late, "schedule", "10:10")
+        self.assertEqual(target, date(2026, 10, 21))
+        with self.at(2026, 10, 21, 23, 30):
+            self.read([post(40, "2026-10-20")], run_id="r0", target=target, target_source=source)
+        self.assertWarned(self.moved_on("r1"))
 
     def test_a_listing_starting_on_the_last_healthy_date_is_not_warned(self):
         self.read([post(40, "2026-10-20")], run_id="r0", target=date(2026, 11, 30))

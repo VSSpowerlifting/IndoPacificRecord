@@ -59,7 +59,9 @@ RULES THAT MATTER TO THIS FILE
     listed is older than the window start; if it runs out of published pages
     first, window coverage is unprovable and the run fails with zero
     references. Any repeated item, loop, skipped page, off-host link, wrong
-    order or page-cap breach fails the whole run — never a partial listing
+    order or page-cap breach fails the whole run — never a partial listing.
+    The walk stops once the window is covered, so older items on any later
+    page are not listed and so are not read
 
 Deliberately absent: relevance filtering, translation, classification and any
 editorial judgement. Absent for later, with the reason recorded in
