@@ -1,23 +1,33 @@
 # Operator guide for the editorial lead
 
-This guide covers an ordinary week. It needs a web browser, Word, and a way to reach the owner and the site's engineer. Agree on that way with both of them before the first week. The owner alone approves Briefs, corrects issued articles, decides source rights, authorizes spending, and changes access or permissions ([AGENTS.md](../AGENTS.md)).
+This guide covers an ordinary week. It needs a web browser, Word, and a way to reach the owner and the site's engineer. Agree on that way with both of them before the first week. Telephone numbers and addresses are kept out of this public file; the owner must give them to you privately. The owner alone approves Briefs, corrects issued articles, decides source rights, authorizes spending, and changes access or permissions ([AGENTS.md](../AGENTS.md)).
 
 ## Start here
 Open the [daily page](https://github.com/VSSpowerlifting/ipr-source-evidence-private/issues/81). It is the open issue titled **Daily page** in the private evidence repository, and it is rewritten every night. GitHub may start that job several hours late.
 
 - **Access:** reading it needs a GitHub account with access to that private repository. Whether the editor gets that access is an owner decision that has not been made. Until then, ask the owner or the engineer to send you the page. Keep its text private.
 - **Read the first line first.** It gives the time after which the page is out of date. After that time, or if no such issue exists, treat everything as unknown and tell the engineer.
-- **Then read** "Does anyone need to do something today?" and send each numbered item to the person it names.
+- **Then read** "Does anyone need to do something today?" and do what it says. A numbered item there goes to the person it names. Also send any item under "Waiting for repair" that you have not sent before, to the person it names.
+- **If the page does not open,** treat everything as unknown and tell the engineer. Check the public site yourself, and use "Urgent escalation" below if it is down.
+- **If the page and another place disagree** (the public site, an email, or a message), tell the engineer both statements and act on neither.
 - The page sends no alert. It does not report backups or expiring keys, and it does not judge whether a summary or a Brief is right.
 - Anyone can read the public site: <https://indopacificrecord.org>.
 
+## Urgent escalation
+- **Urgent means:** the site is down or shows private material or personal information, a public page attributes something false to a person or government, a key may have been exposed, or a publisher or lawyer has complained.
+- **Do:** contact the owner directly, then the engineer. Give the page address, what you saw, and the time. Keep a screenshot.
+- **Leave alone:** do not reply to the complainant, post about it, or change anything.
+- **Who acts:** the owner decides; the engineer acts.
+- **When to look again:** as soon as possible. If neither has answered, try again by another route.
+
 ## Ordinary week
-- **You see:** "No." under the first question on most days, a table of what is new on each desk, and sometimes "Waiting for repair".
-- **Still works:** collection, machine summaries, and publication run without you.
-- **Do:** read the page each weekday. Open a few of the new items and check that each one reads sensibly and links to the official source. Send a new "Waiting for repair" item to the engineer once.
-- **Leave alone:** held items. A held item is one the publication checks have stopped.
+- **You see:** "No. You have nothing to send today." or "No repair is urgent." under the first question on most days, a table of what is new on each desk, and sometimes "Waiting for repair".
+- **Still works:** the site gathers new material, writes machine summaries, and publishes without you.
+- **Do:** read the page each weekday. Open a few of the new items and check that each one reads sensibly and links to the official source. Send any item under "Waiting for repair" that you have not sent before. It goes to the person it names, the engineer or the owner. The page does not mark which items are new. To recognize one that you already sent, compare the sources it names, the problem, and the person it names. Send it again if any of these changed. A "last new item" date changes whenever a new item arrives, so a new date alone is not a new problem.
+- **Leave alone:** items that the site's publication checks have stopped. The page calls them stopped items.
 - **Who acts:** you read and report; the engineer repairs.
-- **When to look again:** the next page. If a repair item is still listed after a week, ask the engineer for a date.
+- **When to look again:** the next page. If a repair item is still listed after a week, ask the person it names for a date.
+- **Korea original texts:** the page counts those waiting to be published and sometimes says why. Leave the hold in place; the ministry's official links remain available. While originals are waiting, the page lists a numbered item for the owner if an official licence page changed, and one for the engineer if it could not read why the latest attempt failed. If the latest two or more attempts failed, the page lists one item under "Waiting for repair". It names the owner when the latest attempt could not read a licence page, and the engineer otherwise. After any other single failed attempt there is nothing to send: the site tries again every day.
 
 ## Late publication
 - **You see:** "Daily update: Not finished" or "No", or "Public site: Partly", "No", or "Unknown".
@@ -38,15 +48,15 @@ There is no takedown button.
 - **When to look again:** ask the engineer when to reload the page, then reload it and check the words.
 
 ## Failed source
-- **You see:** a numbered item or a "Waiting for repair" item naming a source, for example "could not be collected".
+- **You see:** a numbered item or a "Waiting for repair" item naming a source, for example "new material is not coming in".
 - **Still works:** everything already published, and the other sources.
-- **Do:** send the item to the engineer.
+- **Do:** send a numbered item to the engineer. Send a "Waiting for repair" item when you have not sent it before.
 - **Leave alone:** do not write that the publisher was quiet, and do not treat that desk as complete.
 - **Who acts:** the engineer.
 - **When to look again:** the next page.
 
 ## Blocked source (the publisher refuses access)
-- **You see:** "refuses automated reading" or a message about a publisher's block.
+- **You see:** "blocks computer programs from reading it" or a message about a publisher's block.
 - **Still works:** earlier items and every other source.
 - **Do:** leave the hold in place. Mention the gap in any work that relies on that desk. You may read the publisher's page yourself as an ordinary visitor.
 - **Leave alone:** never work around the block, and never ask anyone to.
@@ -68,7 +78,7 @@ A key is a password that one of the site's automatic jobs uses. A permission is 
 - **Still works:** the site, and the earlier backup copies.
 - **Do:** if you see or are forwarded a failure email, send it to the engineer.
 - **Leave alone:** do not ask for an older copy to be restored. Restoring needs the owner's decision.
-- **Who acts:** the engineer. The backup is current only if the `backup` job itself passed within about 30 hours. A green run alone does not show that, because some runs skip that job.
+- **Who acts:** the engineer. GitHub runs the backup as a task made of several jobs. The backup is current only if the job named `backup` passed within about 30 hours. A passing mark on the whole task does not show that, because some runs skip that job.
 - **When to look again:** ask the engineer the next day.
 
 ## Missed schedule
@@ -91,13 +101,6 @@ Do not wait for an automatic draft. If you start from a machine-written draft th
 
 - **Leave alone:** approval, issue numbers, bylines, rights rulings, and corrections to issued articles belong to the owner.
 - **When to look again:** when the preview arrives, and again when the engineer sends the live address.
-
-## Urgent escalation
-- **Urgent means:** the site is down or shows private material or personal information, a public page attributes something false to a person or government, a key may have been exposed, or a publisher or lawyer has complained.
-- **Do:** contact the owner directly, then the engineer. Give the page address, what you saw, and the time. Keep a screenshot.
-- **Leave alone:** do not reply to the complainant, post about it, or change anything.
-- **Who acts:** the owner decides; the engineer acts.
-- **When to look again:** as soon as possible. If neither has answered, try again by another route.
 
 ## For the engineer
 Run from the root of a clean checkout with Python 3.13 and `requirements.txt` installed. `$S` is a new folder outside the checkout.
@@ -125,6 +128,6 @@ Brief steps: [publish-edition](../.claude/commands/publish-edition.md) and the [
 Withdrawal mechanisms, each narrow:
 
 - [`config/record_corrections.json`](../config/record_corrections.json) replaces one machine summary, under an owner decision: the explanation of a released shared-Daily Record, or the stored summary of a China article named by `article_id`. A pin mismatch withholds that text and leaves the page.
-- [`config/daily_public_originals.json`](../config/daily_public_originals.json) pins the AFP original texts that may be shown.
+- [`config/daily_public_originals.json`](../config/daily_public_originals.json) pins the Armed Forces of the Philippines original texts that may be shown.
 - `retired_article_urls` is a database ledger that blocks re-ingestion of a retired address ([code](../core/retired_article_urls.py)). No command adds a single entry, and removing records is destructive.
 - Do not use `excluded_source_identities` in [the daily policy](../config/philippines_daily_policy.json) as a takedown. It changes the policy hash that released Records of that source are bound to, and loading them then fails.
