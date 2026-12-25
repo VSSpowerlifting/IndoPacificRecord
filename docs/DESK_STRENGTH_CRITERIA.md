@@ -168,7 +168,7 @@ never rewritten to make a later count look tidy.
 *Stages 2–5.* Every run publishes a health verdict, and the desk's freshness is
 readable without opening the database.
 
-**Measured by:** `health` in the ledger; `scripts/source_health_report.py` for
+**Measured by:** `health` in the ledger; `scripts/check_source_liveness.py` for
 production.
 **Fails when:** a source that has never produced a record is left silently
 enabled. A source with no working collector is reported as
