@@ -3,9 +3,11 @@
 Every passage, name, office and institution here is synthetic. Nothing is
 publisher text or a real model response.
 """
+import hashlib
 import unittest
 
 from processing import daily_intake as d
+from processing import indonesia_quality as iq
 from tests.test_indonesia_shared_daily import record, reading
 
 FORM, NAME = 'daily_institution_form_not_local', 'daily_name_or_office_unsupported'
@@ -228,6 +230,61 @@ class ExerciseDevelopmentPhrase(unittest.TestCase):
         for translation, passage, other in cases:
             with self.subTest(translation=translation), self.assertRaisesRegex(d.IntakeHold, CONCEPT):
                 self.run_phrase(translation, passage, other)
+
+
+class NameAfterASentenceOpeningWord(unittest.TestCase):
+    def check(self, passage, sentence, translation):
+        r, reply = case(passage, sentence, translation)
+        r['content_sha256'] = hashlib.sha256(r['body'].encode()).hexdigest()
+        return d.quality_check(r, reply)
+
+    def test_the_name_after_the_opening_word_is_local(self):
+        for passage, sentence, translation in (
+                ('Kehadiran Kemhan di desa itu membantu warga setempat.',
+                 'its presence helps village residents.',
+                 'The presence of Kemhan in the village helps local residents.'),
+                ('Warga menyambut baik. Keberadaan Yonif TP 7 memperkuat wilayah itu.',
+                 'Yonif TP 7 strengthens the area.',
+                 'Residents welcomed it. The presence of Yonif TP 7 strengthens the area.'),
+                ('Bersama Kementerian Contoh, warga membangun gudang desa.',
+                 'residents built a village warehouse with Kementerian Contoh.',
+                 'Together with Kementerian Contoh, residents built a village warehouse.')):
+            with self.subTest(passage=passage):
+                self.assertEqual(len(self.check(passage, sentence, translation)), 64)
+
+    def test_substitutions_after_an_opening_word_still_hold(self):
+        passage = 'Bersama Kementerian Contoh, Kolonel Arif dari Yonif TP 7 menemui Wamenhan.'
+        sentence = 'Kolonel Arif, from Yonif TP 7, met the Wamenhan with Kementerian Contoh.'
+        translation = ('Together with Kementerian Contoh, Kolonel Arif, from Yonif TP 7, '
+                       'met the Wamenhan.')
+        self.check(passage, sentence, translation)
+        for old, new, code in (
+                ('Kementerian Contoh', 'Kementerian Lain', FORM + '|' + NAME),
+                ('Kementerian Contoh', 'Contoh Ministry', FORM + '|' + NAME),
+                ('TP 7', 'TP 8', 'daily_quantity_or_date_unsupported'),
+                ('Kolonel', 'Brigjen', NAME),
+                ('Arif', 'Budi', NAME),
+                ('Wamenhan', 'Menhan', NAME)):
+            with self.subTest(new=new), self.assertRaisesRegex(d.IntakeHold, code):
+                self.check(passage, sentence.replace(old, new), translation)
+
+    def test_only_listed_openers_at_a_sentence_start_are_set_aside(self):
+        # A first word that belongs to the institution's name is never dropped.
+        for name, shorter in (('Badan Pusat Contoh', 'Pusat Contoh'),
+                              ('Pusat Lembaga Contoh', 'Lembaga Contoh'),
+                              ('Direktorat Badan Contoh', 'Badan Contoh'),
+                              ('Komando Pusat Contoh', 'Pusat Contoh'),
+                              ('Universitas Institut Contoh', 'Institut Contoh')):
+            with self.subTest(name=name):
+                self.assertEqual(iq.opened_forms(name + ' membantu warga.'), set())
+                with self.assertRaisesRegex(d.IntakeHold, FORM):
+                    self.check(name + ' membantu warga desa.',
+                               shorter + ' helps village residents.',
+                               name + ' helps village residents.')
+        # Elsewhere in a sentence a listed word stays part of its run.
+        self.assertEqual(iq.opened_forms('Warga hadir di Balai Bersama Kementerian Contoh.'), set())
+        self.assertEqual(iq.opened_forms('Kehadiran Badan Pusat Contoh membantu.'),
+                         {'Badan Pusat Contoh'})
 
 
 if __name__ == '__main__':

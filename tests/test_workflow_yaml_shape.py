@@ -97,7 +97,7 @@ class TestWorkflowsParseStructurally(unittest.TestCase):
                 self.assertNotIn(b"\r", raw)
 
     def test_the_shadow_workflow_still_declares_manual_dispatch(self):
-        wf = (REPO_ROOT / ".github" / "workflows" / "singapore_shadow.yml")
+        wf = (REPO_ROOT / ".github" / "workflows" / "japan_shadow.yml")
         text = wf.read_text(encoding="utf-8")
         on_block = text.split("\non:", 1)[1].split("\nconcurrency:", 1)[0]
         self.assertIn("workflow_dispatch:", on_block)

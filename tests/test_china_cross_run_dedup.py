@@ -182,6 +182,21 @@ class CrossRuleWithInjectedLookups(unittest.TestCase):
             row(1, PD + "1.html", body_len=450, analyzed=False)])
         self.assertEqual((out, sup), ([], []))
 
+    def test_an_end_marker_does_not_make_a_copy_look_fuller(self):
+        """Xinhua listed one complete 197-character item twice, the second time
+        with its closing "（完）" (22 December 2026)."""
+        text = "军" * 197
+        stored = [row(7919, PD + "1.html", slug="xinhua_mil", body_len=197,
+                      analyzed=False)]
+        for ending in ("（完）", "（完）\n", "\n（完）"):
+            out, sup = step([art(PD + "2.html", slug="xinhua_mil",
+                                 body=text + ending)], stored=stored)
+            self.assertEqual((out, sup), ([], []), ending)
+        fuller = art(PD + "2.html", slug="xinhua_mil",
+                     body="军" * 200 + "（完）")
+        out, sup = step([fuller], stored=stored)
+        self.assertEqual((out, sup), ([fuller], [(7919, fuller["url"])]))
+
     def test_withheld_bodies_are_not_stubs(self):
         """A Global Times row may be short because its body was withheld on
         purpose (`text_held`), and a held newcomer has no fuller text."""

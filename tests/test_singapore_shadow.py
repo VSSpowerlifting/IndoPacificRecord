@@ -221,21 +221,6 @@ class TestIsolationFromProduction(unittest.TestCase):
             with self.subTest(token=token):
                 self.assertNotIn(token, gp)
 
-    def test_no_workflow_makes_the_shadow_run_write_to_main(self):
-        wf = (REPO_ROOT / ".github" / "workflows"
-              / "singapore_shadow.yml").read_text(encoding="utf-8")
-        # Checking out main is fine and necessary — that is where the collector
-        # lives. What must never happen is a push to it.
-        pushes = re.findall(r"git push\s+\S+\s+(\S+)", wf)
-        self.assertTrue(pushes, "no push found to check")
-        for ref in pushes:
-            with self.subTest(ref=ref):
-                self.assertEqual(ref, "shadow/singapore-mindef")
-        self.assertNotIn("--force", wf)
-        self.assertNotIn("actions/deploy-pages", wf)
-        self.assertNotIn("pipeline.py", wf)
-        self.assertIn("permissions:\n  contents: write", wf)
-
 
 # ── Extraction discipline ────────────────────────────────────────────────────
 

@@ -11,31 +11,29 @@ weeks without a single failed run.
 
 ## Reports
 
+One module decides whether a source is healthy: `scripts/check_source_liveness.py`.
+The daily alarm, the weekend check, and the editor's page all read its verdict, so
+they cannot disagree.
+
 ```bash
-.venv/bin/python scripts/source_health_report.py
-.venv/bin/python scripts/source_health_report.py --json report.json
+python3 scripts/check_source_liveness.py
+python3 scripts/editor_daily_page.py --out page.md
 ```
 
-Read-only, no network, no model calls. The pipeline also logs the human report
-inline at the end of collection.
+The first command prints a verdict for each source. The second writes the same
+verdicts, the last finished update, and what reached the public site as one page for
+a reader who does not use Git or Actions. Neither calls a model. The page reads the
+public site over HTTPS and is never committed or written to `output/`.
 
-Neither report is a public surface. They contain no secrets and no stack traces
-by construction, but the public coverage statement is written by a human.
+The page judges the newest New York date whose update should be complete: before
+8 a.m. that is the day before. It says that the day before the judged one did not
+run only when stored runs show none for it. It also counts the Korea MND originals
+waiting for release, by the Daily's own rule, whether or not a warning exists.
 
-### Current output (2026-08-13)
-
-```
-SOURCE             DESK   TIER  ORIG     ARTICLES  LAST ARTICLE SILENCE        CONFIG
-china_mil_online   china  B     mirror        315  2026-08-12   within_cadence (1d) ok
-global_times_mil   china  D     original       90  2026-08-12   within_cadence (1d) ok
-mod_china          china  A     original       11  2026-07-10   overdue (34d)  ok
-pla_daily          china  B     original     2766  2026-08-12   within_cadence (1d) ok
-xinhua_mil         china  C     syndicat        0  never        unknown (?d)   not_implemented
-```
-
-Both known problems are now visible without anyone going looking: MOD China
-overdue against its own 21-day threshold, and Xinhua reported as
-`not_implemented` rather than as a healthy source that published nothing.
+A green Daily run is not evidence of a collection. Most scheduled runs stop at the
+once-a-day guard and still succeed. The run marker,
+`.github/state/last_daily_run_date.txt`, is written only when a whole update has
+finished.
 
 ## Definitions
 
@@ -50,9 +48,8 @@ overdue against its own 21-day threshold, and Xinhua reported as
 from the manifest and measured from the source's own listings — never from our
 collection, which is the thing under test.
 
-- `within_cadence` — quiet, but not unusually so.
-- `overdue` — silent past its own threshold. Investigate; do not assume dead.
-- `unknown` — never delivered, or no date to measure from.
+A source that passes its own threshold is reported. Investigate it; do not assume
+that the publisher stopped.
 
 **Not implemented** is not silence and not failure. It means a configured source
 has no working collection path. It never degrades a run and is never hidden.

@@ -1,9 +1,10 @@
 # Singapore Desk — shadow scope
 
 This document describes the shadow evaluation only. The shadow collector
-(`scripts/shadow_collect.py`, `.github/workflows/singapore_shadow.yml`)
-itself still collects nothing into production and writes only to isolated
-shadow state, as it always has. The Singapore desk as a whole is no longer
+(`scripts/shadow_collect.py`) collects nothing into production and writes only
+to the state directory it is given. Its public scheduled workflow is retired;
+the `shadow/singapore-mindef` branch is kept as evidence.
+The Singapore desk as a whole is no longer
 shadow-only, though: `desks/singapore/manifest.json` holds a one-time governed
 promotion of 57 corrected shadow records (DECISION_LOG.md, 2026-09-21), is
 publicly rendered, and — as of the scheduled-production work referenced there

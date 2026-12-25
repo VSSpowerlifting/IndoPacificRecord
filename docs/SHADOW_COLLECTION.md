@@ -24,7 +24,7 @@ failed source days remain failed; no shadow collector grants publication rights.
 
 | Desk | State branch | Collector | Workflow | Scope document |
 |---|---|---|---|---|
-| **Singapore MINDEF** | `shadow/singapore-mindef` | `scripts/shadow_collect.py` | `singapore_shadow.yml` | `shadow/singapore_mindef/README.md` |
+| **Singapore MINDEF** | `shadow/singapore-mindef` | `scripts/shadow_collect.py` | retired (state branch kept) | `shadow/singapore_mindef/README.md` |
 | **Japan MOD** | `shadow/jp-mod` | `scripts/shadow_collect_japan.py` | `japan_shadow.yml` | `shadow/jp_mod/README.md` |
 
 Ben approved public Philippines NSC shadow state in this repository on
@@ -305,8 +305,7 @@ The shadow collector is entirely additive and can be withdrawn in stages,
 smallest first:
 
 1. **Stop collecting.** Disable that desk's shadow workflow in the Actions
-   tab, or delete it (`singapore_shadow.yml` / `japan_shadow.yml`). Nothing
-   else references either.
+   tab, or delete it (`japan_shadow.yml`; Singapore's is already retired).
 2. **Discard the evidence.** Delete that desk's state branch
    (`shadow/singapore-mindef` / `shadow/jp-mod`). No other ref depends on it
    and no history is rewritten.

@@ -29,6 +29,8 @@ human-controlled editorial publications (Briefs, Dossiers).
 | Audit | `scripts/audit_mindef_public_surfaces.py` still blocks non-permitted machine rows and reports permitted ones separately. |
 | Public dispatch | The Singapore production manifest now declares a manual source, and the shared governed Daily dispatcher admits its signed handoff through the same caller as AFP/NSC/Kemhan. The former public collection skip is removed; the separate historical article-queue hold remains. No MINDEF original is fetched by public Daily. |
 
+Superseded, 24 December 2026 (#1276), for the changed-release rule in the Admission row: the explanation is held and the official link follows the new version (`core/singapore_mindef_links.py`).
+
 ## Source-specific exclusions
 
 `15aug26-speech` and `16sep26-speech` (unrepaired charset damage) are excluded in
@@ -68,6 +70,8 @@ to exclusions, owner decision or limits cannot silently inherit visibility.
 Withdrawal of public-display authority, a source/parent hold or original version
 drift still removes the Record from reader surfaces. This post-pilot policy edit
 requires a reviewed change; never blindly turn all three policy flags off.
+
+Superseded, 24 December 2026 (#1276), for original version drift: a changed release holds only the explanation, and the official-link page and its URL stay.
 
 ## Shortest separately authorized activation sequence
 
