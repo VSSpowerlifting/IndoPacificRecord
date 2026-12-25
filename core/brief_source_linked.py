@@ -16,6 +16,11 @@ SOURCE_FIELDS = {"id", "url", "publisher", "issuer", "date", "lang",
                  "original_title", "independence", "temporal_role", "verification"}
 CHECKS = {"original_language", "claim_support", "chronology", "limited_source_use",
           "authorship", "manuscript_fidelity", "rendered_review"}
+#: An approval recorded before approvals stored a fingerprint. No command can
+#: record a new one over it, so no message about it asks for an owner reply.
+PREDATES = ("was approved before the text was recorded with the approval: restore the "
+            "approved text, or ask an engineer to make the correction")
+CHANGED_PREDATES = "the Brief changed after it was approved. This Brief " + PREDATES
 
 
 def is_source_linked(value):
@@ -232,7 +237,26 @@ def validate_source_linked(value, *, release=False):
         ruling = value.get("policy_ruling")
         if not _attestation(ruling) or ruling.get("fingerprint") != fingerprint(value):
             problems.append("release requires explicit owner source-linked evidence policy ruling")
+        for attestation in (review, ruling):
+            recorded = attestation.get("fingerprint") if isinstance(attestation, dict) else None
+            if recorded and recorded != fingerprint(value):
+                message = ("the text changed after it was reviewed (recorded %.12s, current "
+                           "%.12s); restore the reviewed text, or prepare a new preview and "
+                           "obtain a new reply" % (recorded, fingerprint(value)))
+                if message not in problems:
+                    problems.append(message)
         approval = value.get("approval")
+        if (value.get("editorial_status") == "approved" and isinstance(approval, dict)
+                and "fingerprint" not in approval
+                and any(not isinstance(a, dict) or a.get("fingerprint") != fingerprint(value)
+                        for a in (review, ruling))):
+            # The review and ruling messages would each ask for something that
+            # approve cannot record for this Brief.
+            problems = [p for p in problems if not p.startswith(
+                ("release requires exact-version", "release requires explicit owner",
+                 "the text changed after it was reviewed"))]
+            problems += [CHANGED_PREDATES,
+                         "the text no longer matches its exact-version editorial review"]
         approved_on = _day(approval.get("approved_on")) if isinstance(approval, dict) else None
         for attestation in (review, ruling):
             if _attestation(attestation):

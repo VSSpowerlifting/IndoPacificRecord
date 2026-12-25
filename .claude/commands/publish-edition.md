@@ -71,9 +71,28 @@ addresses and attribution; no new issue is authored as The PLA Watch.
    record-backed Brief uses the same single request and has none of these three
    receipts. A change to the text, references, credits, presentation, or the
    cover file or its strings needs a new confirmation.
-7. With explicit approval, run `author_brief.py approve` with approving human,
+7. Attach the cover first: the approval records the cover it sees. With
+   explicit approval, run `author_brief.py approve` with approving human,
    actual date and approval reference. It assigns the next number from the
-   whole collection; repeat execution with identical evidence is unchanged.
+   whole collection; repeat execution with identical evidence is unchanged. It
+   refuses a work that another approved Brief already holds.
+
+   To correct an approved Brief, follow the numbered correction steps in §7 of
+   `docs/ARCHITECTURE_AND_PUBLISHING.md`. Those steps cover a Brief whose
+   approval stores a fingerprint. Nos. 15 to 31 store none, so any correction to
+   their text or cover is work for an engineer, as is removing or renaming a
+   published Brief. Correct one approved Brief at a time: while the text of a
+   second one differs from its approval, `check` and `approve` refuse both. For a
+   source-linked Brief, run
+   `scripts/brief_presentation.py rebind briefs/presentation/<slug>.json` after
+   changing the text. It keeps the layout and pictures and returns the
+   presentation to draft, so the reply must approve the presentation again. Run
+   `author_brief.py check briefs/<slug>.json`, and ask the owner only after it
+   passes; anything it still refuses is work for an engineer, apart from a
+   remote that cannot be reached. Preview from a throwaway copy, send one new
+   request as in step 5, record the reply as in step 6, and run `approve` with
+   it. The number stays and the earlier approval is kept under `replaces`. A
+   changed or added cover also needs `check`, a new reply, and `approve`.
 8. Run the production renderer and deploy validator. Separate source/docs/output
    commits, prepare the PR and follow recorded merge/deploy authorization.
    Existing deploy workflows publish committed output from main; no new

@@ -1,19 +1,23 @@
 """Editorial narrative pathway; fixtures never constitute human approval."""
 import copy
+import io
+import contextlib
 from datetime import date, timedelta
 import hashlib
 import json
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
 from jinja2 import ChoiceLoader, DictLoader, Environment, FileSystemLoader, select_autoescape
 from core import brief_collection, brief_contract
-from core.brief_source_linked import (CHECKS, fingerprint, manuscript_html_errors,
+from core.brief_source_linked import (CHANGED_PREDATES, CHECKS, PREDATES, fingerprint, manuscript_html_errors,
                                       safe_publisher_url, validate_source_linked)
+from core.brief_presentation import CHECKS as PRESENTATION_CHECKS, presentation_fingerprint
 from core.desk_registry import load_registry
-from scripts import author_brief
+from scripts import author_brief, brief_presentation
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "briefs/what-is-being-built-in-laos.json"
@@ -153,6 +157,17 @@ class SourceLinkedTests(unittest.TestCase):
         revised = copy.deepcopy(self.value)
         revised["body_paragraphs"][0][0]["text"] += " Unreviewed change."
         self.assertTrue(brief_contract.validate_readiness(revised, self.registry))
+        problems = brief_contract.validate_brief(revised, self.registry)
+        # No. 18 predates the fingerprint, so no new reply can be recorded for it.
+        self.assertEqual([p for p in problems if "changed after it was" in p], [CHANGED_PREDATES])
+        # A Brief still awaiting approval can take a new one.
+        revised.update(editorial_status="draft", issue_number=None, approval=None)
+        told = [p for p in brief_contract.validate_readiness(revised, self.registry)
+                if "the text changed after it was reviewed" in p]
+        self.assertEqual(told, [
+            "the text changed after it was reviewed (recorded %s, current %s); restore the "
+            "reviewed text, or prepare a new preview and obtain a new reply"
+            % (fingerprint(self.value)[:12], fingerprint(revised)[:12])])
 
     def test_reviewed_fixture_uses_existing_numbering_not_desk_quotas(self):
         value = self.reviewed_fixture()
@@ -164,6 +179,197 @@ class SourceLinkedTests(unittest.TestCase):
         self.assertEqual(approved["source_trail"], [])
         with mock.patch.object(author_brief, "read_only", side_effect=AssertionError("no corpus read")):
             self.assertEqual(author_brief.readiness_problems(value, [], ROOT / "pla_watch.db"), [])
+
+    def test_a_new_approval_binds_who_approved_when_and_the_number(self):
+        value = brief_contract.approve(self.reviewed_fixture(), collection=[{"issue_number": 15}],
+                                       registry=self.registry, approved_by="Owner",
+                                       approved_on="2026-10-12")
+        self.assertEqual(brief_contract.approval_binding_problems(value), [])
+        for changed in (dict(value, issue_number=40),
+                        dict(value, approval=dict(value["approval"], approved_by="Other")),
+                        dict(value, approval=dict(value["approval"], approved_on="2026-10-13"))):
+            self.assertIn("changed after it was approved",
+                          " ".join(brief_contract.validate_brief(changed, self.registry)))
+
+    def correction_workspace(self):
+        """A fictional approved source-linked Brief with its approved presentation."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        tmp = tmp.name
+        briefs = Path(tmp).resolve() / "briefs"
+        path, manifest = briefs / "fixture.json", briefs / "presentation" / "fixture.json"
+        manifest.parent.mkdir(parents=True)
+        posts = Path(tmp) / "posts"
+        posts.mkdir()
+        (posts / "historical.json").write_text('{"issue_number": 15}', encoding="utf-8")
+
+        def write(target, value):
+            target.write_text(json.dumps(value), encoding="utf-8")
+
+        def read(target):
+            return json.loads(target.read_text(encoding="utf-8"))
+
+        def run(module, *argv):
+            said = io.StringIO()
+            with mock.patch.object(author_brief, "BRIEFS_DIR", briefs), \
+                 mock.patch.object(author_brief, "POSTS_DIR", posts), \
+                 mock.patch.object(author_brief, "number_conflicts", return_value=[]), \
+                 mock.patch.object(brief_presentation, "ROOT", briefs.parent), \
+                 contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+                return module.main(list(argv)), said.getvalue()
+
+        def presentation(command, *options):
+            return run(brief_presentation, command, str(manifest), *options)
+
+        def approve(reference, day):
+            return run(author_brief, "approve", str(path), "--approved-by", "Owner (fictional)",
+                       "--approved-on", day, "--approval-reference", reference)
+
+        def sign_off(day):
+            brief, layout = read(path), read(manifest)
+            for field in ("editorial_review", "policy_ruling"):
+                brief[field].update(fingerprint=fingerprint(brief), reviewed_on=day)
+            layout.update(status="approved", approval={
+                "reviewed_by": "Owner (fictional)", "reviewed_on": day,
+                "reference": "test only", "checks": {k: True for k in PRESENTATION_CHECKS},
+                "fingerprint": presentation_fingerprint(layout)})
+            write(path, brief)
+            write(manifest, layout)
+
+        first = self.reviewed_fixture()
+        write(path, first)
+        write(manifest, brief_presentation.scaffold(first, "fixture", [
+            {"id": "reading-all", "heading": "All of it", "start": 1,
+             "end": len(first["body_paragraphs"])}]))
+        sign_off("2026-10-12")
+        self.assertEqual(approve("first reply", "2026-10-12")[0], 0)
+        return SimpleNamespace(briefs=briefs, path=path, manifest=manifest, write=write, read=read,
+                               run=run, presentation=presentation, approve=approve, sign_off=sign_off)
+
+    def test_check_gives_a_source_linked_correction_every_refusal_approve_would(self):
+        w = self.correction_workspace()
+        approved, layout = w.read(w.path), w.read(w.manifest)
+        revised = copy.deepcopy(approved)
+        revised["body_paragraphs"][0][0]["text"] += " Corrected."
+        revised["publisher_references"][0]["verification"]["method"] = "unresolved"
+        w.write(w.path, revised)
+        self.assertEqual(w.presentation("rebind")[0], 0)
+        for command in ("check", "ready"):
+            code, said = w.run(author_brief, command, str(w.path))
+            self.assertNotEqual(code, 0, said)
+            self.assertIn("release requires verified original reference metadata: s1", said)
+        # A review recorded for this text is judged as recorded, not stood in for.
+        revised["publisher_references"][0]["verification"]["method"] = "publisher"
+        revised["editorial_review"].update(fingerprint=fingerprint(revised))
+        revised["editorial_review"]["checks"]["rendered_review"] = False
+        w.write(w.path, revised)
+        w.write(w.manifest, dict(w.read(w.manifest), manuscript_fingerprint=fingerprint(revised)))
+        code, said = w.run(author_brief, "check", str(w.path))
+        self.assertEqual(code, 1, said)
+        self.assertIn("exact-version human editorial/source/rights review", said)
+        # A layout that was not moved to the new text.
+        w.write(w.manifest, layout)
+        del revised["editorial_review"]
+        w.write(w.path, revised)
+        code, said = w.run(author_brief, "check", str(w.path))
+        self.assertEqual(code, 1, said)
+        self.assertIn("brief_presentation.py rebind", said)
+
+    def test_an_earlier_source_linked_approval_is_never_sent_for_a_new_reply(self):
+        w = self.correction_workspace()
+        earlier = w.read(w.path)
+        del earlier["approval"]["fingerprint"], earlier["approval"]["cover"]
+        w.write(w.path, earlier)
+        code, said = w.run(author_brief, "check", str(w.path))
+        self.assertEqual(code, 0, said)
+        self.assertIn(PREDATES, said)
+        code, said = w.approve("cover reply", "2026-10-13")
+        self.assertEqual(code, 2, said)
+        self.assertIn(PREDATES, said)
+
+        revised = copy.deepcopy(earlier)
+        revised["body_paragraphs"][0][0]["text"] += " Corrected."
+        w.write(w.path, revised)
+        saved = w.path.read_bytes(), w.manifest.read_bytes()
+        with self.assertRaises(brief_collection.CollectionError) as caught:
+            brief_collection.load_briefs(w.briefs, self.registry)
+        messages = [str(caught.exception)]
+        for code, said in (w.run(author_brief, "check", str(w.path)),
+                           w.run(author_brief, "ready", str(w.path)),
+                           w.approve("second reply", "2026-10-13"),
+                           w.presentation("rebind"), w.presentation("check"),
+                           w.presentation("check", "--release"), w.presentation("digest")):
+            self.assertNotEqual(code, 0, said)
+            messages.append(said)
+        for said in messages:
+            self.assertIn(PREDATES, said)
+            self.assertNotIn("new reply", said)
+            self.assertNotIn("new preview", said)
+        self.assertEqual((w.path.read_bytes(), w.manifest.read_bytes()), saved)
+
+    def test_a_correction_starts_from_the_old_presentation_and_needs_a_new_approval(self):
+        w = self.correction_workspace()
+        briefs, path, manifest = w.briefs, w.path, w.manifest
+        write, read, run = w.write, w.read, w.run
+        presentation, approve, sign_off = w.presentation, w.approve, w.sign_off
+        old, old_layout = read(path), read(manifest)
+        code, said = presentation("rebind")
+        self.assertEqual(code, 2, said)
+        self.assertIn("text has not changed", said)
+
+        # A layout that no longer fits the new text is refused and left alone.
+        longer = copy.deepcopy(old)
+        longer["body_paragraphs"].append(copy.deepcopy(longer["body_paragraphs"][-1]))
+        longer["paragraph_support"].append(copy.deepcopy(longer["paragraph_support"][-1]))
+        write(path, longer)
+        code, said = presentation("rebind")
+        self.assertEqual(code, 2, said)
+        self.assertIn("sections omit manuscript paragraphs", said)
+        self.assertEqual(read(manifest), old_layout)
+
+        revised = copy.deepcopy(old)
+        revised["body_paragraphs"][0][0]["text"] += " Corrected."
+        write(path, revised)
+        code, said = presentation("check")
+        self.assertEqual(code, 2, said)
+        self.assertIn("brief_presentation.py rebind briefs/presentation/fixture.json", said)
+
+        def refused():
+            with self.assertRaises(brief_collection.CollectionError):
+                brief_collection.load_briefs(briefs, self.registry)
+            self.assertEqual(presentation("check", "--release")[0], 2)
+            saved = path.read_bytes()
+            self.assertNotEqual(approve("second reply", "2026-10-13")[0], 0)
+            self.assertEqual(path.read_bytes(), saved)
+
+        refused()
+        code, said = presentation("rebind")
+        self.assertEqual(code, 0, said)
+        layout = read(manifest)
+        self.assertEqual(layout, dict(old_layout, status="draft", approval=None,
+                                      manuscript_fingerprint=fingerprint(revised)))
+        self.assertEqual(presentation("check")[0], 0)
+        self.assertEqual(presentation("digest")[0], 0)
+        self.assertEqual(run(author_brief, "check", str(path))[0], 0)
+        refused()
+        sign_off("2026-10-13")
+        self.assertEqual(presentation("check")[0], 0)
+        with self.assertRaises(brief_collection.CollectionError):
+            brief_collection.load_briefs(briefs, self.registry)
+        code, said = approve("second reply", "2026-10-13")
+        self.assertEqual(code, 0, said)
+        again = read(path)
+        self.assertEqual(again["issue_number"], old["issue_number"])
+        self.assertEqual(again["approval"]["replaces"], old["approval"])
+        self.assertEqual(len(brief_collection.load_briefs(briefs, self.registry)[0]), 1)
+        self.assertEqual(presentation("check", "--release")[0], 0)
+
+        # An approved, unchanged Brief keeps its approved presentation.
+        write(manifest, dict(old_layout))
+        code, said = presentation("rebind")
+        self.assertEqual(code, 2, said)
+        self.assertIn("restore this presentation file", said)
+        self.assertEqual(read(manifest), old_layout)
 
     def test_exact_version_review_and_chronology(self):
         for mutate in (

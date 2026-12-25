@@ -60,7 +60,7 @@ def real_brief(sidecar: dict) -> dict:
     s = copy.deepcopy(sidecar)
     s.pop("synthetic", None)
     s.pop("fixture_note", None)
-    return s
+    return brief_fixtures.seal(s)
 
 
 def build(out: Path, **kw) -> dict:

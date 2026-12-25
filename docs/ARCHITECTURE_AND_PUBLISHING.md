@@ -327,11 +327,93 @@ It does not amend canonical manuscript approvals or the native Sunday anatomy.
    Approval assigns one more than the collection's highest number, including
    native and predecessor issues. A local publication lock serializes assignment,
    and the canonical source is replaced atomically. An identical repeated
-   approval is a no-op; changed evidence or a second number is refused. Scaffold
+   approval is a no-op; changed evidence or a second number is refused, with the
+   one exception below. `approve` also refuses a work that another approved
+   Brief already holds: the same manuscript, the same title and week, or the
+   same body text.
+
+   The approval stores what was approved: a fingerprint of the text, number, and
+   approval details, and the cover record that the editorial manifest holds for
+   the Brief. That record covers the words, licence, creator, and source shown,
+   the retained source file of the cover, and the three resized images made for
+   the opened Brief. A source photograph under `briefs/media`, the catalogue
+   card image, and the crop position of the cover (`focal`) are not tied to the
+   approval. So attach the cover before you run `approve`. Scaffold
    refuses an existing destination. The command records authorization supplied
    by its caller; it cannot independently establish that a human gave it.
    Approval freezes the reviewed evidence snapshot. Later pipeline screening
    does not rewrite an approved Brief or block its ordinary re-render.
+
+   **Correcting an approved Brief.** These steps cover a Brief whose approval
+   stores a fingerprint, which every approval recorded by the current `approve`
+   does. Nos. 15 to 31 store none, so any correction to their text or cover is
+   work for an engineer: restore the approved text, or ask an engineer. Removing
+   or renaming a published Brief is also work for an engineer.
+
+   Work on a branch for a pull request. The number stays, and the earlier
+   approval is kept under `replaces`. The pull-request checks fail until the new
+   approval is recorded.
+
+   Correct one approved Brief at a time. While the text, number, or approval
+   record of a second one differs from its approval, `check` and `approve`
+   refuse both. Save a copy of the second change, restore that Brief as it is on
+   `main`, finish the first, and then make the second change again.
+
+   1. Change the text in `briefs/<slug>.json`. Leave the approval as it is.
+   2. For a source-linked Brief, move its presentation to the new text:
+
+      ```sh
+      .venv/bin/python scripts/brief_presentation.py rebind briefs/presentation/<slug>.json
+      ```
+
+      This keeps the headings, sections, quotes and pictures. It returns the
+      presentation to draft, so the owner must approve it again. It never
+      writes an approval. It changes nothing when the text is unchanged. If a
+      quote or section no longer fits the new text, it names the problem and
+      changes nothing: correct that part of the file and run `rebind` again.
+   3. Check the new text. Run the second command for a source-linked Brief.
+
+      ```sh
+      .venv/bin/python scripts/author_brief.py check briefs/<slug>.json
+      .venv/bin/python scripts/brief_presentation.py check briefs/presentation/<slug>.json
+      ```
+
+      `check` runs everything that `approve` will run, short of the owner's
+      reply, and writes nothing. It reads the database and the remote. **Ask the
+      owner only after `check` passes.** Anything that `check` still refuses
+      after steps 1 and 2 is work for an engineer. The one exception is a remote
+      that cannot be reached: restore the connection and run `check` again.
+   4. Preview it from a throwaway copy, because the previews refuse an approved
+      Brief whose text changed. Use new, empty folders outside the checkout.
+
+      ```sh
+      copy=$(mktemp -d) && view=$(mktemp -d)
+      rsync -a --exclude .git --exclude output --exclude .venv ./ "$copy/"
+      .venv/bin/python -c 'import json,sys; p=sys.argv[1]; b=json.load(open(p)); b.update(editorial_status="draft", issue_number=None); b.pop("approval"); json.dump(b, open(p,"w"))' "$copy/briefs/<slug>.json"
+      # Record-backed Brief:
+      .venv/bin/python "$copy/site/render.py" --review-brief "$copy/briefs/<slug>.json" --out "$view/site"
+      # Source-linked Brief:
+      .venv/bin/python "$copy/scripts/brief_presentation.py" preview "$copy/briefs/presentation/<slug>.json" --out "$view/site"
+      ```
+
+      The pages say that the text is unapproved. Never commit from the copy.
+   5. Send the owner one new approval request for the changed text, as
+      `.claude/commands/publish-edition.md` describes.
+   6. After the reply, for a source-linked Brief, record the new
+      `editorial_review`, `policy_ruling` and presentation approval. Then run
+      `approve` with that reply as `--approval-reference`. It needs a new
+      reference and a date no earlier than the recorded one.
+
+   The same `check` and `approve` steps apply when the cover changes, or when a
+   cover is attached after approval. The build does not refuse a changed cover:
+   only the pull-request check does. The build refuses a changed text. It refuses
+   a changed number or approval detail too, except for a source-linked Brief
+   approved before approvals stored a fingerprint, where only the pull-request
+   check does.
+
+   To give up a correction, restore the Brief and its presentation file from
+   Git together. The build shows no reading layout for a draft presentation, and
+   the pull-request checks refuse an approved Brief that has one.
 6. Render with `.venv/bin/python site/render.py`; validate with
    `.venv/bin/python scripts/validate_output.py`. The native article is
    `briefs/<slug>.html`; Analysis and the homepage use the same unified catalog.

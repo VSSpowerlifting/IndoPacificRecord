@@ -19,7 +19,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from core import brief_cover as bcv                              # noqa: E402
+from core.mindef_public_boundary import editorial_hold          # noqa: E402
 from core.source_terms import required_notice                   # noqa: E402
+from scripts.author_brief import shown_cover                    # noqa: E402
 
 SLUG = "trident-resolve-regional-scale-specific-chinese-tasks"
 ENTRY_ID = "trident-resolve-basarnas-drone"
@@ -131,6 +133,97 @@ class GateRuleTests(unittest.TestCase):
         self.assertEqual(set(bcv.TREATMENT_NOTES), {"photograph", "gradient"})
         for note in bcv.TREATMENT_NOTES.values():
             self.assertTrue(note.startswith("Cropped and resized by IPR"))
+
+
+#: Approvals recorded before an approval stored its own cover and fingerprint.
+#: The list is closed: a later approval records both in the Brief itself.
+BEFORE = ROOT / "tests" / "fixtures" / "brief_approvals_before_binding.json"
+CLOSED_ON = "2026-12-25"
+APPROVAL_FIELDS = ("approved_by", "approved_on", "reference")
+
+
+def approval_record_problems(briefs, before, manifest):
+    """Briefs ({slug: sidecar}) that differ from what their approval recorded."""
+    problems = []
+    for slug in sorted(set(before) - set(briefs)):
+        problems.append("%s was approved and is now missing or no longer approved" % slug)
+    for slug, sidecar in sorted(briefs.items()):
+        approval, pinned = sidecar["approval"], before.get(slug)
+        if "fingerprint" in approval:
+            record = approval                  # the loader binds this to the text
+        elif pinned:
+            record = pinned
+            if (sidecar["issue_number"] != pinned["issue_number"]
+                    or any(approval.get(k) != pinned[k] for k in APPROVAL_FIELDS)):
+                problems.append("%s: the number or approval details differ from what was "
+                                "recorded" % slug)
+        else:
+            problems.append("%s: the approval stores no fingerprint; record it with "
+                            "scripts/author_brief.py approve" % slug)
+            continue
+        if editorial_hold(sidecar):
+            continue                           # held for rights: no cover is shown
+        if "cover" not in record:
+            problems.append("%s: the approval records no cover" % slug)
+        elif shown_cover(manifest, slug) != record["cover"]:
+            problems.append("%s: the cover image, words, licence, or source link differs from "
+                            "what its approval recorded. Get the owner's approval for the "
+                            "exact image and words, then %s" % (slug, (
+                                "run scripts/author_brief.py approve with that reply as the "
+                                "reference") if record is approval else (
+                                "update this Brief in %s in the same pull request and cite "
+                                "the reply there" % BEFORE.relative_to(ROOT))))
+    return problems
+
+
+def approved_briefs():
+    found = {}
+    for path in (ROOT / "briefs").glob("*.json"):
+        sidecar = json.loads(path.read_text(encoding="utf-8"))
+        if sidecar.get("editorial_status") == "approved":
+            found[path.stem] = sidecar
+    return found
+
+
+class ApprovalRecordTests(unittest.TestCase):
+    def test_every_brief_and_cover_matches_its_approval(self):
+        before = json.loads(BEFORE.read_text(encoding="utf-8"))
+        self.assertEqual([s for s, r in before.items() if r["approved_on"] > CLOSED_ON], [],
+                         "This list is closed. Record a new approval with "
+                         "scripts/author_brief.py approve.")
+        self.assertEqual(approval_record_problems(approved_briefs(), before,
+                                                  bcv.load_manifest(ROOT)), [])
+
+    def test_a_difference_from_the_approval_record_is_reported(self):
+        manifest = [{"match": {"briefs": ["a"]}, "sha256": "1", "credit": "c", "alt": "x"}]
+        cover = shown_cover(manifest, "a")
+        approval = {"approved_by": "O", "approved_on": "2026-01-01", "reference": "r"}
+        new = {"a": {"issue_number": 2, "approval": dict(approval, fingerprint="f", cover=cover)}}
+        old = {"a": {"issue_number": 2, "approval": approval}}
+        pinned = {"a": dict(approval, issue_number=2, cover=cover)}
+        self.assertEqual(approval_record_problems(new, {}, manifest), [])
+        self.assertEqual(approval_record_problems(old, pinned, manifest), [])
+        # Every field the page or card prints, or that changes a label. The crop
+        # position (`focal`) and the catalogue card's own crop are left out.
+        self.assertEqual(shown_cover([dict(manifest[0], focal="0% 0%")], "a"), cover)
+        for key in ("sha256", "alt", "caption", "credit", "license", "license_url",
+                    "source_page", "notice", "cover_treatment", "date_note", "depicts",
+                    "source_label", "creator", "creator_native"):
+            swapped = [dict(manifest[0], **{key: "other"})]
+            for briefs, before in ((new, {}), (old, pinned)):
+                with self.subTest(changed=key, pinned=bool(before)):
+                    self.assertIn("cover", approval_record_problems(briefs, before, swapped)[0])
+        for field, value in (("approved_by", "Someone"), ("approved_on", "2026-01-02")):
+            changed = {"a": {"issue_number": 2, "approval": dict(approval, **{field: value})}}
+            with self.subTest(changed=field):
+                self.assertTrue(approval_record_problems(changed, pinned, manifest))
+        self.assertTrue(approval_record_problems(
+            {"a": dict(old["a"], issue_number=3)}, pinned, manifest))
+        self.assertIn("no fingerprint", approval_record_problems(old, {}, manifest)[0])
+        self.assertIn("missing", approval_record_problems({}, pinned, manifest)[0])
+        # A Brief held for rights reasons shows no cover, so none is compared.
+        held = {"a": dict(new["a"], source_trail=[{"source_id": "sg_mindef_releases"}])}
+        self.assertEqual(approval_record_problems(held, {}, []), [])
 
 
 class CommittedCoverTests(unittest.TestCase):
