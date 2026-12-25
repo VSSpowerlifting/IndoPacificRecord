@@ -346,6 +346,22 @@ class KoreaStandingAutoTextsTests(unittest.TestCase):
                                      notice + sut.CAPACITY_NOTICE + "\n")
                 else:
                     self.assertEqual(errors.getvalue(), "")
+        held = {"korea-policy:156990009": "korea_original_hwpx_replay_failed"}
+        for returned, code, proceeds in (
+                (dict(receipt, held=held), sut.CAPACITY_EXIT, False),
+                (dict(partial, held=held), 0, False),
+                (dict(partial, held=held, index_capacity_waiting=0), 0, True)):
+            with self.subTest(status=returned["status"], proceeds=proceeds), \
+                    patch.object(sut, "validate_standing_context", return_value=self.context), \
+                    patch.object(sut, "admit_eligible", return_value=returned):
+                errors = io.StringIO()
+                with redirect_stdout(io.StringIO()), redirect_stderr(errors):
+                    self.assertEqual(sut.main([
+                        "--source-checkout", str(self.root),
+                        "--standing-owner-approval-original-text-only"]), code)
+                self.assertIn("published pages stay live".lower(),
+                              errors.getvalue().lower())
+                self.assertEqual("release proceeds" in errors.getvalue(), proceeds)
         self.assertNotEqual(sut.CAPACITY_EXIT, 0)
         self.assertNotEqual(sut.CAPACITY_EXIT, 2)
 

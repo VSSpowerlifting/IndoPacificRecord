@@ -254,6 +254,27 @@ def _split(path):
     return passed, held
 
 
+def _unreadable_since(path, passed, held):
+    """The one check every release since the newest readable run failed, or None.
+
+    One release failing its own check is its own fault and is only held. Two or
+    more, with none passing from the same or a later collection run, point at a
+    changed publisher format, which no later run would report by itself.
+    """
+    if not held:
+        return None
+    order = {}
+    for position, ledger in enumerate(sorted((path / "state" / "ledger").glob("*.json"))):
+        order[json.loads(ledger.read_text(encoding="utf-8")).get("run_id")] = position
+    runs = {row["source_identity"]: row["first_seen_run"] for row in _all_rows(path)}
+    readable = max(order.get(row["first_seen_run"], -1) for row, _ in passed)
+    since = [item["reason"] for item in held
+             if order.get(runs[item["source_identity"]], -1) > readable]
+    if len(since) < 2 or len(set(since)) != 1:
+        return None
+    return {"reason": since[0], "releases": len(since)}
+
+
 def _rows(state):
     """Stored rows of the originals that are in the packet, held ones left out."""
     return [row for row, _ in _split(state)[0]]
@@ -452,6 +473,7 @@ def build(source_checkout, *, frozen=FROZEN_14):
         # stay outside the counts above.
         "page_only_links": page_only,
         "page_only_refused": page_only_refused,
+        "unreadable_since": _unreadable_since(path, passed, held),
         "approved_count": 0,
         "public_body_count": 0,
         "production_import_enabled": False,
