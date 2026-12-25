@@ -550,7 +550,7 @@ class TestNoFabricatedCoverage(PreviewCase):
         """
         desks = self.page("desks.html")
         self.assertIn("Every count is taken from the Archive as published. "
-                      "Originals held privately are left out",
+                      "Originals that IPR has not published are left out",
                       " ".join(desks.split()))
         self.assertIn("Consecutive days required</dt><dd>30",
                       self.page("singapore.html"))
@@ -1480,7 +1480,7 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
 
     def test_japan_scope_claims_no_coverage(self):
         japan = self.page("japan.html")
-        self.assertIn("Private trial preservation does not enter the public corpus", japan)
+        self.assertIn("Trial preservation does not enter the public corpus", japan)
         self.assertIn("No source is fetched in production.", japan)
         self.assertIn("Archive records</dt><dd>None", japan)
         # The directory must carry the claim too, not defer all of it.

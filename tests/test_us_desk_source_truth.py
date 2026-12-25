@@ -100,7 +100,7 @@ class USDeskSourceTruthTests(unittest.TestCase):
             with self.subTest(**case):
                 _, _, limits = render_panels(**case)
                 self.assertIn("USCC English press-release text is collected by a "
-                              "separate private collector and is not republished", limits)
+                              "separate collector and is not republished", limits)
                 self.assertNotIn("Automatic collection covers", limits)
                 self.assertNotIn("link metadata from the", limits)
                 self.assertNotIn("listing only", limits)
@@ -161,7 +161,7 @@ class RegistryStatusCopyTests(unittest.TestCase):
         # The operational canary reads this exact sentence from gh-pages.
         self.assertIn("Fifteen Berita and two Siaran Pers first-party links "
                       "are available for navigation", limit)
-        self.assertIn("no admitted public corpus records", limit)
+        self.assertIn("Indonesia has no archive records", limit)
         self.assertIn("machine explanations",
                       self.desks["indonesia"]["status_explanation"])
 

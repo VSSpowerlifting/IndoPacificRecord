@@ -4,15 +4,46 @@ Each test fails on the pages as they were on 24 December 2026: a quoted machine
 sentence that did not say whose words it reported, a list of old archive records
 that did not say newer items exist, a tag reading "Analyzed" on records whose
 analysis is not published, "no admitted records" on a desk with Record pages,
-project vocabulary on reader pages, and a gap the Desks page left out.
+project vocabulary on reader pages, and a gap the Desks page left out. Later
+checks cover the label on a corrected summary, the source each label names, and
+claims that original text is private where the repository cannot support them.
 """
 from __future__ import annotations
 
 import re
 import unittest
+from pathlib import Path
+from urllib.parse import urlsplit
 
-from tests.test_desk_rollout_contract import DeskCase
+from jinja2 import Environment, StrictUndefined
+
+from core.reader_format import reader_date
+from scripts.reconcile_db import _read_only
+from tests.test_desk_rollout_contract import TRACKED_DB, DeskCase
 from tests.test_reader_truth import text_of
+
+
+DESK_TEMPLATE = Path(__file__).resolve().parents[1] / "site/preview/templates/desk.html"
+
+# The official host of a listed item's own link, and the name its label must use.
+LABEL_NAMES = {
+    "kemhan.go.id": "Kemhan",
+    "kaiho.mlit.go.jp": "the Japan Coast Guard",
+    "mindef.gov.sg": "MINDEF",
+}
+
+# "The original stays private", "a private copy", "private custody" and the like.
+PRIVACY_CLAIM = re.compile(
+    r"(?i)\b(originals?|text|titles?|HWPX|translations?|PDF)\b[^.]{0,90}\bprivate(ly)?\b"
+    r"|\bprivate(ly)?\b[^.]{0,40}\b(copy|archive|custody|store|capture|originals?)\b")
+
+# Sentences about sources whose stored text is not on a public state branch:
+# NSC and the Vietnam Government Office.
+ELSEWHERE = (
+    "Checked daily in private custody under NSC's own source checks.",
+    "IPR saves the official PDF privately",
+    "original PDF preserved privately",
+)
 
 
 class ReaderLabels(DeskCase):
@@ -33,12 +64,23 @@ class ReaderLabels(DeskCase):
                 r'<li class="record-row.*?</li>', self.raw(route), re.S)
                 if "row-summary" in r]
             self.assertTrue(rows, route)
+            checked = 0
             for row in rows:
                 source = text_of(re.search(r'class="row-via">(.*?)</span>', row, re.S)
                                  .group(1)).split(" · ")[0]
+                ident = re.search(r'href="(?:[^"]*/)?record/(\d+)\.html"', row)
+                if ident:
+                    with _read_only(TRACKED_DB) as con:
+                        stored = con.execute(
+                            "SELECT s.display_name FROM articles a JOIN sources s "
+                            "ON s.id = a.source_id WHERE a.id = ?",
+                            (int(ident.group(1)),)).fetchone()[0]
+                    self.assertEqual(source, stored)
+                    checked += 1
                 with self.subTest(route=route, source=source):
                     self.assertIn("summary of what %s says, first sentence" % source,
                                   text_of(row))
+            self.assertTrue(checked, route + ": no row checked against its stored source")
 
     def test_every_listed_machine_explanation_is_labelled_beside_it(self):
         seen = 0
@@ -46,14 +88,53 @@ class ReaderLabels(DeskCase):
             for item in re.findall(r'<li data-machine-source=.*?</li>',
                                    self.raw(route), re.S):
                 seen += 1
-                with self.subTest(route=route):
-                    self.assertRegex(text_of(item), r"Machine summary of what .+? says")
+                link = re.findall(r'<a href="(https?://[^"]+)"', item)[-1]
+                host = urlsplit(link).hostname
+                name = next(n for h, n in LABEL_NAMES.items()
+                            if host == h or host.endswith("." + h))
+                kind = "Corrected" if "data-record-correction" in item else "Machine"
+                with self.subTest(route=route, link=link):
+                    self.assertIn("%s summary of what %s says" % (kind, name),
+                                  text_of(item))
         self.assertGreater(seen, 0)
         # The U.S. desk has no room for a label per row (116,949 of 117,000 B
         # in the growth build), so one sentence directly above its list says it.
         page = self.text("us-indopacific.html")
         self.assertIn("Each item below is a machine summary of what the "
                       "Commission says in a press release.", page)
+
+    def test_a_corrected_row_is_not_called_a_machine_summary(self):
+        lines = [line for line in DESK_TEMPLATE.read_text("utf-8").splitlines()
+                 if "summary of what" in line and "rec.published_date" in line]
+        self.assertEqual(len(lines), len(LABEL_NAMES))
+        env = Environment(autoescape=True, undefined=StrictUndefined)
+        for line in lines:
+            for correction, kind, other in ((None, "Machine", "Corrected"),
+                                            ({"date": "2026-12-14"}, "Corrected", "Machine")):
+                rec = {"published_date": "2026-11-25"}
+                if correction:
+                    rec["correction"] = correction
+                html = env.from_string(line).render(rec=rec)
+                with self.subTest(kind=kind, line=line.strip()[-60:]):
+                    self.assertIn(kind + " summary of what", html)
+                    self.assertNotIn(other + " summary of what", html)
+
+    def test_no_page_claims_original_text_is_private(self):
+        routes = list(self.desk_pages()) + ["desks.html", "coverage.html",
+                                            "corpus-guide.html"]
+        records = [p for p in sorted((self.out / "record").glob("*.html"))
+                   if any(mark in p.read_text("utf-8") for mark in (
+                       'id="page-holds"', "MINDEF's original article text",
+                       "Vietnamese original"))]
+        self.assertTrue(records)
+        for route in routes + ["record/" + p.name for p in records]:
+            page = self.text(route)
+            for allowed in ELSEWHERE:
+                page = page.replace(text_of(allowed), "")
+            found = PRIVACY_CLAIM.search(page)
+            with self.subTest(route=route):
+                self.assertIsNone(found, found and page[max(0, found.start() - 80):
+                                                        found.end() + 40])
 
     def test_a_desk_whose_newest_item_is_not_an_archive_record_says_so(self):
         flagged = []
@@ -66,6 +147,12 @@ class ReaderLabels(DeskCase):
                          and 'class="desk-newest"' in page)
             with self.subTest(desk=desk):
                 self.assertEqual("data-newer-items" in page, newer)
+                if newer:
+                    note = text_of(re.search(
+                        r"<p[^>]*data-newer-items>.*?</p>", page, re.S).group(0))
+                    self.assertTrue(note.endswith(
+                        "and is dated %s." % reader_date(item.group(1))), note)
+                    self.assertNotRegex(note, r"\b%s\b" % reader_date(record.group(1)))
             flagged += [desk] if newer else []
         self.assertIn("singapore.html", flagged)
 

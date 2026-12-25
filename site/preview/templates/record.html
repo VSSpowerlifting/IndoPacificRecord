@@ -213,8 +213,8 @@
       <h2 id="record-text">Source text</h2></div>
     {# Not a capture failure: the original is preserved privately. The
        source-use decision on record does not let IPR republish it. #}
-    <p class="record-lead">IPR keeps a private copy of the Vietnamese original, but it
-    is not reproduced here: the source-use decision for this source does
+    <p class="record-lead">The Vietnamese original is not
+    reproduced here: the source-use decision for this source does
     not cover public display of the full text. Read it on the
     <a href="{{ record.url }}" rel="noopener nofollow">official page</a>.</p>
     <p class="meta">{{ record.vietnam.attribution_text }}{% if record.vietnam.license_terms %} — {{ record.vietnam.license_terms }}{% endif %}</p>
@@ -353,7 +353,7 @@
           <tr><th scope="row">Source-stated publication date</th><td class="prov-value">{{ record.published_date }}</td></tr>
           <tr><th scope="row">Original URL</th><td class="prov-value">{% if source_link_ok %}<a href="{{ record.url }}" rel="noopener nofollow">{{ record.url }}</a>{% else %}{{ record.url }} <span class="meta">— link failed safety validation</span>{% endif %}</td></tr>
           <tr><th scope="row">Collected at</th><td class="prov-value">{{ record.scraped_at }} <span class="meta">— collection metadata, not a publication time</span></td></tr>
-          <tr><th scope="row">Content fingerprint</th><td class="prov-value"><span class="token">{{ record.content_hash }}</span> <span class="meta">— taken when the record was captured, over the stored original title and text{% if is_mindef %}, which are held privately and not published{% endif %}</span></td></tr>
+          <tr><th scope="row">Content fingerprint</th><td class="prov-value"><span class="token">{{ record.content_hash }}</span> <span class="meta">— taken when the record was captured, over the stored original title and text{% if is_mindef %}, which are not published on this site{% endif %}</span></td></tr>
           {% if record.scrape_run_id is not none %}
           <tr><th scope="row">Collection run</th><td class="prov-value">{{ record.scrape_run_id }}</td></tr>
           {% endif %}
@@ -386,7 +386,7 @@
           <tr><th scope="row">Event type</th><td class="prov-value">{{ vn.event_type }} <span class="meta">— machine classification</span></td></tr>
           <tr><th scope="row">Source family</th><td class="prov-value">{{ vn.source_family }}</td></tr>
           <tr><th scope="row">Preserved version</th><td class="prov-value"><span class="token">{{ vn.content_sha256 }}</span></td></tr>
-          <tr><th scope="row">Capture</th><td class="prov-value"><span class="token">{{ vn.capture_sha256 }}</span> <span class="meta">— private evidence commit {{ vn.source_git_commit[:12] }}</span></td></tr>
+          <tr><th scope="row">Capture</th><td class="prov-value"><span class="token">{{ vn.capture_sha256 }}</span> <span class="meta">— evidence commit {{ vn.source_git_commit[:12] }}</span></td></tr>
           <tr><th scope="row">Source-use policy</th><td class="prov-value">{{ vn.rights_policy_version }} <span class="meta">— decision <span class="token">{{ vn.rights_decision_sha256[:16] }}</span></span></td></tr>
           <tr><th scope="row">Original text</th><td class="prov-value">{% if vn.original_withheld %}Withheld under the source-use decision{% else %}Stored{% endif %}</td></tr>
           <tr><th scope="row">QA rubric</th><td class="prov-value">{{ vn.qa_rubric_version }}</td></tr>

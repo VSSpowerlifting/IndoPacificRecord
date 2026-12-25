@@ -80,7 +80,7 @@ class IndonesiaOfficialSourceIndexTests(unittest.TestCase):
             entry["limits"][0],
         )
         self.assertNotIn("four berita", json.dumps(entry).lower())
-        self.assertIn("no admitted public corpus records", entry["limits"][0])
+        self.assertIn("Indonesia has no archive records", entry["limits"][0])
 
     def test_corrupt_forged_or_excessive_links_are_not_published(self):
         mutations = [

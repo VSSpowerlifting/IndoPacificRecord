@@ -46,7 +46,7 @@ class JapanPublicLinkOnlyDirectory(unittest.TestCase):
             "rights-approved by IPR",
             "source-version",
             "All Japan production records remain held",
-            "Published after the October 8 private capture",
+            "Published after the October 8 trial capture",
         ):
             self.assertIn(warning, s)
         for forbidden in (
@@ -78,7 +78,7 @@ class JapanPublicLinkOnlyDirectory(unittest.TestCase):
                       self.section)
         for qualifier in (
             "37",
-            "Five are source originals with text, held privately",
+            "Five are source originals with text, not published on this site",
             "no extractable PDF text layer",
             "not machine-extracted records",
             "oversized October 2 original remains intentionally excluded",

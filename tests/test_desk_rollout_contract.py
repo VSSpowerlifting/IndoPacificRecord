@@ -702,7 +702,7 @@ class TestPhilippinesShadowIsNotPublicCoverage(DeskCase):
                     shown = self.assertPhilippinesLinksReachableOnce(page, ordered)
                     self.assertLessEqual(set(shown), philippines_links)
                 else:
-                    self.assertIn("Private trial — not in the archive", page)
+                    self.assertIn("Trial collection — not in the archive", page)
                 if name == "philippines":
                     self.assertOriginalCount(page)
                     self.assertNotIn("Sources enabled in production", page)
