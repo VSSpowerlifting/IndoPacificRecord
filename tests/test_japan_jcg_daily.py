@@ -1439,8 +1439,8 @@ class JcgRenderedDelivery(unittest.TestCase):
             self.assertNotIn("data-pdl-attribution", path.read_text(encoding="utf-8"))
 
     def test_record_page_and_desk_list_say_it_covers_selected_points_once(self):
-        note = ("This explanation covers selected points of the release, not all of it. "
-                "The main news may not be among them; read the official publication.")
+        note = ("Explanations from this source cover selected points of a release, not all of it. "
+                "The main news may not be among them, so read the official publication.")
         self.assertEqual(self.page(self.record_path).count(note), 1)
         self.assertEqual(self.page("japan.html").count(note), 1)
 

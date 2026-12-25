@@ -837,8 +837,8 @@ class RenderedDelivery(unittest.TestCase):
                 self.assertNotIn("data-uscc-source-note", path.read_text(encoding="utf-8"))
 
     def test_record_page_and_desk_list_say_it_covers_selected_points_once(self):
-        note = ("This explanation covers selected points of the release, not all of it. "
-                "The main news may not be among them; read the official publication.")
+        note = ("Explanations from this source cover selected points of a release, not all of it. "
+                "The main news may not be among them, so read the official publication.")
         self.assertEqual(self.page(self.path).count(note), 1)
         self.assertEqual(self.page("us-indopacific.html").count(note), 1)
 
