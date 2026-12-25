@@ -1025,32 +1025,30 @@ class BridgeRuns(unittest.TestCase):
         self.auth.start()
         self.assertEqual(self.count(), 0)
 
-    # The owner's one MPS number-only recovery attempt (processing/mps_recovery.py).
+    # The finished MPS recovery (processing/mps_recovery.py). Its ledger marks
+    # and holds still apply; nothing processes a pinned version again.
     MANUAL = {"GITHUB_REPOSITORY": "VSSpowerlifting/ipr-source-evidence-private",
               "GITHUB_EVENT_NAME": "workflow_dispatch", "MODE": "daily-bridge",
               "GITHUB_RUN_ATTEMPT": "1"}
 
-    def held_number_only(self, **pins):
-        """Every fixture record as an earlier E_NUMBER_MISMATCH hold, pinned for recovery."""
+    def recovered_ledger(self, **changes):
+        """Every fixture record as the finished recovery left it in the ledger."""
         path = self.tmp / ("%s-ledger.json" % MPS)
-        self.run_bridge(ledger=path)
+        self.run_bridge(source_use=grant(), ledger=path)
         ledger = json.loads(path.read_text())
         for item in ledger["items"].values():
-            item.update(outcome=qa.HELD_REVIEW, failures=["E_NUMBER_MISMATCH"],
-                        run_id="held-run", attempts=0)
+            self.assertEqual(item["outcome"], qa.PUBLISHED)
+            item["recovery_exception"] = {"decision": mps_recovery.DECISION,
+                                          "run_id": "recovery-run"}
+            item.update(changes)
         path.write_text(json.dumps(ledger))
-        ids = sorted(ledger["items"])
-        self.assertGreaterEqual(len(ids), 2)
-        records = {i: (ledger["items"][i]["content_sha256"], "held-run") for i in ids}
-        for name, value in dict(dict(RECORDS=records, BATCHES=(tuple(ids[:1]), tuple(ids[1:])),
-                                     OPEN_BATCH=0), **pins).items():
-            started = patch.object(mps_recovery, name, value)
-            started.start()
-            self.addCleanup(started.stop)
-        return ids, path
+        return sorted(ledger["items"]), path
 
-    def manual(self, **env):
-        return patch.dict(os.environ, dict(self.MANUAL, **env))
+    def fresh(self, name):
+        """A fresh private corpus copy, as the private runner starts from."""
+        conn = clone_schema(self.tmp / ("%s.db" % name))
+        self.addCleanup(conn.close)
+        return conn
 
     def signed_ids(self, report, path):
         envelope = handoff.sign([report], {MPS: json.loads(path.read_text())}, key=KEY,
@@ -1058,74 +1056,44 @@ class BridgeRuns(unittest.TestCase):
         return {a["provenance"]["source_identity"] for f in envelope["families"]
                 for a in f["records"]}
 
-    def test_recovery_attempts_only_the_open_batch_once_and_withholds_it(self):
-        ids, path = self.held_number_only()
-        with patch.dict(os.environ, {"GITHUB_EVENT_NAME": "schedule"}):
-            report, analyzer = self.run_bridge(source_use=grant(), ledger=path)
-        self.assertEqual(set(self.outcomes(report)), {bridge.SETTLED})
-        self.assertEqual(analyzer.calls, [])
-        with self.manual():
+    def test_recovered_projection_is_offered_again_but_signed_only_when_released(self):
+        ids, path = self.recovered_ledger(repair_attempts=[{"outcome": qa.HELD_REVIEW}])
+        with patch.dict(os.environ, self.MANUAL):
             report, analyzer = self.run_bridge(source_use=grant(), ledger=path,
-                                               run_id="recovery-run")
-        by_id = {o["source_identity"]: o["outcome"] for o in report["outcomes"]}
-        self.assertEqual({i: by_id[i] for i in ids[:1]}, dict.fromkeys(ids[:1], qa.PUBLISHED))
-        self.assertEqual({by_id[i] for i in ids[1:]}, {bridge.SETTLED})
-        self.assertEqual(len(analyzer.calls), 1)
-        items = json.loads(path.read_text())["items"]
-        for identity in ids[:1]:
-            marker = items[identity]["recovery_exception"]
-            self.assertEqual(marker["decision"], mps_recovery.DECISION)
-            self.assertEqual(marker["run_id"], "recovery-run")
-            self.assertEqual(marker["prior_attempt"]["failures"], ["E_NUMBER_MISMATCH"])
-            self.assertEqual(marker["prior_attempt"]["run_id"], "held-run")
-            self.assertEqual(marker["retained"]["model_id"], "synthetic-test-model")
-            self.assertEqual(marker["model_usage"], {"tasks": [], "cost_usd": None})
-        for identity in ids[1:]:
-            self.assertNotIn("recovery_exception", items[identity])
-        # Accepted, privately stored, and still not in the public handoff.
-        self.assertEqual(self.signed_ids(report, path), set())
-        # A later run (fresh private database) offers it again, still withheld.
-        conn = clone_schema(self.tmp / "later.db")
-        self.addCleanup(conn.close)
-        with self.manual():
-            again, analyzer = self.run_bridge(source_use=grant(), ledger=path, conn=conn)
+                                               conn=self.fresh("later"))
         self.assertEqual(analyzer.calls, [])
-        self.assertIn("recovery_exception", json.loads(path.read_text())["items"][ids[0]])
-        self.assertEqual(self.signed_ids(again, path), set())
+        for item in json.loads(path.read_text())["items"].values():
+            self.assertEqual(item["recovery_exception"]["run_id"], "recovery-run")
+            self.assertEqual(item["repair_attempts"], [{"outcome": qa.HELD_REVIEW}])
+        self.assertEqual(self.signed_ids(report, path), set())
         with patch.object(mps_recovery, "RELEASED", frozenset(ids[:1])):
-            self.assertEqual(self.signed_ids(again, path), set(ids[:1]))
+            self.assertEqual(self.signed_ids(report, path), set(ids[:1]))
 
     def test_owner_release_names_exactly_the_reconciled_recovery(self):
         # The real pins, not the fixture's: withheld() is the seam handoff.sign uses.
         released = {"mps-vi:1791960707"}
         self.assertEqual(mps_recovery.RELEASED, released)
         self.assertLessEqual(mps_recovery.RELEASED, set(mps_recovery.RECORDS))
-        batch = {i: n for n, ids in enumerate(mps_recovery.BATCHES) for i in ids}
-        self.assertTrue(all(batch[i] <= mps_recovery.OPEN_BATCH for i in mps_recovery.RELEASED))
-        self.assertEqual(mps_recovery.OPEN_BATCH, 1)
+        self.assertEqual(len(mps_recovery.RECORDS), 10)
         recovered = {"recovery_exception": {"decision": mps_recovery.DECISION}}
         for identity in mps_recovery.RECORDS:
             with self.subTest(identity=identity):
                 self.assertIs(mps_recovery.withheld(identity, recovered),
                               identity not in released)
         # Withheld after the 5 December reconciliation; never released (owner,
-        # 3 November); batch 2 stays unopened and withheld.
-        for identity in ("mps-vi:1791803388", "mps-vi:1791881212", "mps-vi:1792026540"):
+        # 3 November); the four never attempted stay withheld.
+        for identity in ("mps-vi:1791803388", "mps-vi:1791881212", "mps-vi:1792026540",
+                         "mps-vi:1792371761", "mps-vi:1792511119", "mps-vi:1792566483",
+                         "mps-vi:1793249662"):
             self.assertTrue(mps_recovery.withheld(identity, recovered))
-        for identity in mps_recovery.BATCHES[2]:
-            self.assertTrue(mps_recovery.withheld(identity, recovered))
+            self.assertTrue(mps_recovery.link_withheld(identity))
         # Releasing relaxes no check: a real day substitution still holds.
         self.assertTrue(summary_numbers_held("Ngày 12/10/2026, Bộ trưởng tiếp đoàn.",
                                              "On 13 October 2026, the ministry said a delegation met."))
 
     def test_published_recovery_with_stale_projection_settles_without_analysis(self):
-        ids, path = self.held_number_only()
-        with self.manual():
-            report, analyzer = self.run_bridge(source_use=grant(), ledger=path,
-                                               run_id="recovery-run")
-        self.assertEqual(len(analyzer.calls), 1)
+        ids, path = self.recovered_ledger()
         published = json.loads(path.read_text())["items"]
-        self.assertEqual(published[ids[0]]["outcome"], qa.PUBLISHED)
         for field, value in (("rights_decision_sha256", "0" * 64),
                              ("permissions_json", json.dumps({"stale": True}))):
             with self.subTest(field):
@@ -1134,293 +1102,42 @@ class BridgeRuns(unittest.TestCase):
                 ledger = json.loads(path.read_text())
                 ledger["items"] = items
                 path.write_text(json.dumps(ledger))
-                conn = clone_schema(self.tmp / ("stale-%s.db" % field))
-                self.addCleanup(conn.close)
-                with self.manual():
-                    again, analyzer = self.run_bridge(source_use=grant(), ledger=path, conn=conn)
+                with patch.dict(os.environ, self.MANUAL):
+                    again, analyzer = self.run_bridge(source_use=grant(), ledger=path,
+                                                      conn=self.fresh("stale-%s" % field))
                 # The one recovery attempt is spent: no model call, a fixed
                 # settled code, and the private ledger entry is untouched.
                 self.assertEqual(analyzer.calls, [])
                 outcome = next(o for o in again["outcomes"] if o["source_identity"] == ids[0])
                 self.assertEqual((outcome["outcome"], outcome["failures"]),
                                  (bridge.SETTLED, ["E_RECOVERY_PROJECTION_STALE"]))
-                self.assertEqual(json.loads(path.read_text())["items"], items)
+                self.assertEqual(json.loads(path.read_text())["items"][ids[0]], items[ids[0]])
                 self.assertEqual(self.signed_ids(again, path), set())
 
-    def test_failed_recovery_is_kept_and_never_retried(self):
-        ids, path = self.held_number_only()
-        with self.manual():
-            report, analyzer = self.run_bridge(source_use=grant(), ledger=path,
-                                               analyzer=FakeAnalyzer(passed=False))
-        self.assertEqual(len(analyzer.calls), 1)
-        items = json.loads(path.read_text())["items"]
-        for identity in ids[:1]:
-            self.assertNotEqual(items[identity]["outcome"], qa.PUBLISHED)
-            self.assertIs(items[identity]["recovery_exception"]["retained"]["passed_relevance"],
-                          False)
-        with self.manual():
-            report, analyzer = self.run_bridge(source_use=grant(), ledger=path)
-        self.assertEqual(set(self.outcomes(report)), {bridge.SETTLED})
-        self.assertEqual(analyzer.calls, [])
-        self.assertEqual(json.loads(path.read_text())["items"], items)
-        # A retryable model failure is spent too: no unattended retry follows.
-        self.setUp()
-        ids, path = self.held_number_only()
-        with self.manual():
-            report, analyzer = self.run_bridge(source_use=grant(), ledger=path,
-                                               analyzer=FakeAnalyzer(fail=True))
-        self.assertEqual(self.outcomes(report)[:1], [qa.HELD_RETRYABLE])
-        for env in ({"GITHUB_EVENT_NAME": "schedule"}, self.MANUAL):
-            with patch.dict(os.environ, env):
-                report, analyzer = self.run_bridge(source_use=grant(), ledger=path)
-            self.assertEqual(set(self.outcomes(report)), {bridge.SETTLED})
-            self.assertEqual(analyzer.calls, [])
-
-    def test_recovery_needs_the_exact_hold_and_a_first_manual_attempt(self):
-        cases = {
-            "rerun": ({}, {"GITHUB_RUN_ATTEMPT": "2"}),
-            "public_repository": ({}, {"GITHUB_REPOSITORY": "VSSpowerlifting/pla-watch"}),
-            "other_hold_run": ("run", {}),
-            "closed_batch": ({"OPEN_BATCH": 1}, {}),
-        }
-        for name, (pins, env) in cases.items():
+    def test_no_pinned_version_is_processed_again(self):
+        path = self.tmp / ("%s-ledger.json" % MPS)
+        self.run_bridge(ledger=path)
+        base = json.loads(path.read_text())
+        # A failed recovery of either kind, and a pinned hold never attempted.
+        cases = {"retryable": (qa.HELD_RETRYABLE, {"decision": mps_recovery.DECISION}),
+                 "review": (qa.HELD_REVIEW, {"decision": mps_recovery.DECISION}),
+                 "never_attempted": (qa.HELD_REVIEW, None)}
+        for name, (outcome, marker) in cases.items():
             with self.subTest(name):
-                self.setUp()
-                if pins == "run":
-                    ids, path = self.held_number_only()
-                    records = dict(mps_recovery.RECORDS)
-                    records[ids[0]] = (records[ids[0]][0], "another-run")
-                    started = patch.object(mps_recovery, "RECORDS", records)
-                    started.start()
-                    self.addCleanup(started.stop)
-                else:
-                    ids, path = self.held_number_only(**pins)
-                with self.manual(**env):
-                    report, analyzer = self.run_bridge(source_use=grant(), ledger=path)
-                if name == "closed_batch":
-                    # The next batch, not the first.
-                    self.assertEqual(len(analyzer.calls), len(ids) - 1)
-                    continue
-                self.assertEqual(set(self.outcomes(report)), {bridge.SETTLED})
-                self.assertEqual(analyzer.calls, [])
-        # A code beyond the number-only hold is never recovered.
-        self.setUp()
-        ids, path = self.held_number_only()
-        ledger = json.loads(path.read_text())
-        ledger["items"][ids[0]]["failures"] = ["E_NUMBER_MISMATCH", "E_DATE_MISMATCH"]
-        path.write_text(json.dumps(ledger))
-        with self.manual():
-            report, analyzer = self.run_bridge(source_use=grant(), ledger=path)
-        self.assertEqual(set(self.outcomes(report)), {bridge.SETTLED})
-        self.assertEqual(analyzer.calls, [])
-
-    def test_recovery_usage_is_priced_per_record(self):
-        from analysis.usage import UsageLedger
-        ids, path = self.held_number_only()
-        analyzer = FakeAnalyzer()
-        analyzer.usage = UsageLedger()
-        def spend(title, body, profile):
-            analyzer.usage.record_response(
-                "relevance", "claude-sonnet-4-6",
-                SimpleNamespace(input_tokens=1000, output_tokens=100,
-                                cache_creation_input_tokens=0, cache_read_input_tokens=0))
-        analyzer.hook = spend
-        with self.manual():
-            self.run_bridge(source_use=grant(), ledger=path, analyzer=analyzer)
-        items = json.loads(path.read_text())["items"]
-        for identity in ids[:1]:
-            usage = items[identity]["recovery_exception"]["model_usage"]
-            self.assertEqual([t["calls"] for t in usage["tasks"]], [1])
-            self.assertAlmostEqual(usage["cost_usd"], 0.0045)
-
-    # Repaired reprocessing of a withheld recovery (5 December retry authority).
-    def withheld_recovery(self, **pins):
-        """ids[0] as a published, withheld recovery projection pinned for repair."""
-        ids, path = self.held_number_only()
-        with self.manual():
-            self.run_bridge(source_use=grant(), ledger=path, run_id="recovery-run")
-        items = json.loads(path.read_text())["items"]
-        self.assertEqual(items[ids[0]]["outcome"], qa.PUBLISHED)
-        self.assertEqual(items[ids[0]]["recovery_exception"]["run_id"], "recovery-run")
-        repair = {ids[0]: (items[ids[0]]["content_sha256"], "recovery-run")}
-        started = patch.object(mps_recovery, "REPAIR", pins.pop("REPAIR", repair))
-        started.start()
-        self.addCleanup(started.stop)
-        return ids, path, copy.deepcopy(items[ids[0]])
-
-    def fresh(self, name):
-        """A fresh private corpus copy, as the private runner starts from."""
-        conn = clone_schema(self.tmp / ("%s.db" % name))
-        self.addCleanup(conn.close)
-        return conn
-
-    def assert_withheld_intact(self, path, identity, original):
-        """The preserved withheld version and its history, unchanged.
-
-        Re-offering a stored projection has always restamped the item's
-        run_id and updated_utc; every other field must be identical."""
-        item = json.loads(path.read_text())["items"][identity]
-        restamped = ("repair_attempts", "run_id", "updated_utc")
-        self.assertEqual({k: v for k, v in item.items() if k not in restamped},
-                         {k: v for k, v in original.items() if k not in restamped})
-        return item.get("repair_attempts", [])
-
-    def test_repair_is_recorded_privately_and_never_inserted_or_signed(self):
-        ids, path, original = self.withheld_recovery()
-        # A scheduled run re-offers the stored projection; no model call.
-        with patch.dict(os.environ, {"GITHUB_EVENT_NAME": "schedule"}):
-            report, analyzer = self.run_bridge(source_use=grant(), ledger=path,
-                                               conn=self.fresh("scheduled"))
-        self.assertEqual(analyzer.calls, [])
-        self.assertEqual(self.assert_withheld_intact(path, ids[0], original), [])
-        self.assertEqual(self.signed_ids(report, path), set())
-        # The manual repair dispatch: one model call, appended privately.
-        conn = self.fresh("repair")
-        before = json.loads(path.read_text())["items"][ids[0]]
-        with self.manual():
-            report, analyzer = self.run_bridge(source_use=grant(), ledger=path, conn=conn,
-                                               run_id="repair-run")
-        self.assertEqual(len(analyzer.calls), 1)
-        # The repair run itself rewrites nothing in the item: it only appends.
-        after = json.loads(path.read_text())["items"][ids[0]]
-        self.assertEqual({k: v for k, v in after.items() if k != "repair_attempts"}, before)
-        outcome = next(o for o in report["outcomes"] if o["source_identity"] == ids[0])
-        self.assertEqual((outcome["outcome"], outcome["failures"]),
-                         (bridge.SETTLED, ["E_REPAIR_WITHHELD"]))
-        self.assertEqual(outcome["details"], {"repair_outcome": qa.PUBLISHED})
-        attempts = self.assert_withheld_intact(path, ids[0], original)
-        self.assertEqual(len(attempts), 1)
-        self.assertEqual(attempts[0]["decision"], mps_recovery.REPAIR_DECISION)
-        self.assertEqual((attempts[0]["run_id"], attempts[0]["outcome"]),
-                         ("repair-run", qa.PUBLISHED))
-        self.assertEqual(attempts[0]["qa"]["rubric_version"], qa.RUBRIC_VERSION)
-        self.assertEqual(attempts[0]["retained"]["model_id"], "synthetic-test-model")
-        self.assertEqual(set(attempts[0]["article"]), {"row", "provenance"})
-        # Never inserted, never signed, and nothing else in the run changed.
-        self.assertEqual(conn.execute("SELECT COUNT(*) FROM vietnam_article_provenance"
-                                      " WHERE source_identity=?", (ids[0],)).fetchone()[0], 0)
-        self.assertEqual(self.signed_ids(report, path), set())
-        self.assertNotIn(ids[0], mps_recovery.RELEASED)
-        # A passing repair stops the attempts: a later dispatch makes no call
-        # and offers only the preserved withheld projection, still unsigned.
-        with self.manual():
-            again, analyzer = self.run_bridge(source_use=grant(), ledger=path,
-                                              conn=self.fresh("after"))
-        self.assertEqual(analyzer.calls, [])
-        self.assertEqual(len(self.assert_withheld_intact(path, ids[0], original)), 1)
-        self.assertEqual(self.signed_ids(again, path), set())
-
-    def test_repair_stops_after_two_attempts(self):
-        ids, path, original = self.withheld_recovery()
-
-        class InvalidModelResponse(Exception):
-            pass
-
-        def unavailable(record, title, body, result):
-            raise InvalidModelResponse("Response truncated at the 800-token ceiling")
-        for n in (1, 2, 3):
-            with self.manual():
-                report, analyzer = self.run_bridge(source_use=grant(), ledger=path,
-                                                   conn=self.fresh("try-%d" % n),
-                                                   second_pass=unavailable, run_id="repair-%d" % n)
-            self.assertEqual(len(analyzer.calls), 1 if n <= mps_recovery.REPAIR_ATTEMPTS else 0)
-            attempts = self.assert_withheld_intact(path, ids[0], original)
-            self.assertEqual(len(attempts), min(n, mps_recovery.REPAIR_ATTEMPTS))
-            self.assertEqual({a["outcome"] for a in attempts}, {qa.HELD_RETRYABLE})
-            # The log-safe analyzer message is kept so the cause is diagnosable.
-            self.assertEqual(attempts[0]["qa"]["second_pass"]["detail"],
-                             "Response truncated at the 800-token ceiling")
-            self.assertEqual(self.signed_ids(report, path), set())
-        # A scheduled run re-offers (and restamps) the item; the history and
-        # so the bound survive it, and the next dispatch still makes no call.
-        with patch.dict(os.environ, {"GITHUB_EVENT_NAME": "schedule"}):
-            self.run_bridge(source_use=grant(), ledger=path, conn=self.fresh("scheduled"))
-        with self.manual():
-            report, analyzer = self.run_bridge(source_use=grant(), ledger=path,
-                                               conn=self.fresh("try-4"), second_pass=unavailable)
-        self.assertEqual(analyzer.calls, [])
-        self.assertEqual(len(self.assert_withheld_intact(path, ids[0], original)),
-                         mps_recovery.REPAIR_ATTEMPTS)
-
-    def test_a_repaired_verdict_ends_the_repair(self):
-        ids, path, original = self.withheld_recovery()
-
-        def reject(record, title, body, result):
-            return {"ok": False, "reason": "Synthetic rejection of the headline."}
-        with self.manual():
-            self.run_bridge(source_use=grant(), ledger=path, conn=self.fresh("try-1"),
-                            second_pass=reject, run_id="repair-1")
-        attempts = self.assert_withheld_intact(path, ids[0], original)
-        self.assertEqual([a["outcome"] for a in attempts], [qa.HELD_REVIEW])
-        # One attempt remains under the ceiling, but a held_review (like a
-        # screen-out) is the repaired pipeline's verdict: no re-roll.
-        with self.manual():
-            report, analyzer = self.run_bridge(source_use=grant(), ledger=path,
-                                               conn=self.fresh("try-2"), second_pass=reject)
-        self.assertEqual(analyzer.calls, [])
-        self.assertEqual(len(self.assert_withheld_intact(path, ids[0], original)), 1)
-        self.assertEqual(self.signed_ids(report, path), set())
-        for outcome, eligible in ((qa.HELD_RETRYABLE, True), (qa.SCREENED_OUT, False),
-                                  (qa.HELD_SOURCE, False), (qa.PUBLISHED, False)):
-            with self.subTest(outcome=outcome):
-                prior = dict(json.loads(path.read_text())["items"][ids[0]],
-                             repair_attempts=[{"outcome": outcome}])
-                with self.manual():
-                    self.assertEqual(mps_recovery.repair_eligible(
-                        mps_recovery.FAMILY, ids[0], prior), eligible)
-
-    def test_repair_needs_pin_manual_dispatch_and_the_failed_recovery_run(self):
-        cases = {
-            "unpinned": ({"REPAIR": {}}, {}),
-            "other_recovery_run": ("run", {}),
-            "rerun": ({}, {"GITHUB_RUN_ATTEMPT": "2"}),
-            "public_repository": ({}, {"GITHUB_REPOSITORY": "VSSpowerlifting/pla-watch"}),
-            "released": ("released", {}),
-        }
-        for name, (pins, env) in cases.items():
-            with self.subTest(name):
-                self.setUp()
-                ids, path, original = self.withheld_recovery(
-                    **(pins if isinstance(pins, dict) else {}))
-                if pins == "run":
-                    started = patch.object(mps_recovery, "REPAIR",
-                                           {ids[0]: (original["content_sha256"], "other-run")})
-                    started.start()
-                    self.addCleanup(started.stop)
-                if pins == "released":
-                    started = patch.object(mps_recovery, "RELEASED", frozenset(ids[:1]))
-                    started.start()
-                    self.addCleanup(started.stop)
-                with self.manual(**env):
+                ledger = copy.deepcopy(base)
+                for item in ledger["items"].values():
+                    item.update(outcome=outcome, failures=["E_NUMBER_MISMATCH"],
+                                run_id="held-run", attempts=0)
+                    if marker:
+                        item["recovery_exception"] = marker
+                path.write_text(json.dumps(ledger))
+                pins = {i: (v["content_sha256"], "held-run") for i, v in ledger["items"].items()}
+                with patch.dict(mps_recovery.RECORDS, pins), patch.dict(os.environ, self.MANUAL):
                     report, analyzer = self.run_bridge(source_use=grant(), ledger=path,
                                                        conn=self.fresh(name))
+                self.assertEqual(set(self.outcomes(report)), {bridge.SETTLED})
                 self.assertEqual(analyzer.calls, [])
-                self.assertEqual(self.assert_withheld_intact(path, ids[0], original), [])
-
-    def test_repair_is_deferred_without_a_second_pass(self):
-        for name, kw in (("no_budget", {"max_second_pass": 0}),
-                         ("no_reviewer", {"second_pass": None})):
-            with self.subTest(name):
-                self.setUp()
-                ids, path, original = self.withheld_recovery()
-                with self.manual():
-                    report, analyzer = self.run_bridge(source_use=grant(), ledger=path,
-                                                       conn=self.fresh(name), **kw)
-                self.assertEqual(analyzer.calls, [])
-                outcome = next(o for o in report["outcomes"] if o["source_identity"] == ids[0])
-                self.assertEqual((outcome["outcome"], outcome["failures"]),
-                                 (bridge.SETTLED, ["E_REPAIR_DEFERRED"]))
-                self.assertEqual(self.assert_withheld_intact(path, ids[0], original), [])
-
-    def test_repair_pins_only_the_two_withheld_recoveries(self):
-        pinned = ("mps-vi:1791803388", "mps-vi:1791881212")
-        self.assertEqual(tuple(sorted(mps_recovery.REPAIR)), pinned)
-        self.assertEqual(mps_recovery.REPAIR_ATTEMPTS, 2)
-        for identity in pinned:
-            self.assertEqual(mps_recovery.REPAIR[identity],
-                             (mps_recovery.RECORDS[identity][0], "41565761646-1"))
-            self.assertNotIn(identity, mps_recovery.RELEASED)
-        self.assertIn("5-december-directive", mps_recovery.REPAIR_DECISION)
+                self.assertEqual(json.loads(path.read_text())["items"], ledger["items"])
 
 
 class PrivateCustodyDaily(unittest.TestCase):
