@@ -15,9 +15,6 @@ on:
           Explicit logical date YYYY-MM-DD for recovery. Do not use the Actions
           re-run button for a failed scheduled slot.
         required: false
-      mps_recovery_attempts:
-        description: 'Optional failed scheduled run-attempt IDs, space separated (max six); MPS RSS only'
-        required: false
       private_projection_b64:
         description: 'Exact reviewed metadata-only private projection, base64 JSON; no originals'
         required: false
@@ -66,18 +63,6 @@ jobs:
         working-directory: repo
         run: python -m unittest tests.test_vietnam_ministry_remote_review -q
 
-      - name: Download explicitly selected MPS recovery snapshots
-        id: mps_recovery
-        if: github.event_name == 'workflow_dispatch' && inputs.mps_recovery_attempts != ''
-        working-directory: repo
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RECOVERY_ATTEMPTS: ${{ inputs.mps_recovery_attempts }}
-        run: |
-          python -m scripts.vietnam_mps_rss_history --attempts "$RECOVERY_ATTEMPTS" \
-            --out-dir "${RUNNER_TEMP}/vn-mps-recovery-zips"
-
       - name: Prepare isolated initialized state checkouts
         env:
           STATE_REMOTE: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git
@@ -112,8 +97,6 @@ jobs:
         working-directory: repo
         env:
           TARGET_DATE: ${{ inputs.target_date }}
-          MPS_RECOVERY_ATTEMPTS: ${{ inputs.mps_recovery_attempts }}
-          MPS_RECOVERY_OUTCOME: ${{ steps.mps_recovery.outcome }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -128,15 +111,6 @@ jobs:
               ;;
             *) exit 1 ;;
           esac
-          if [ -n "${MPS_RECOVERY_ATTEMPTS:-}" ]; then
-            if [ "$MPS_RECOVERY_OUTCOME" = success ]; then
-              set -- "$@" --mps-recovery-zips "${RUNNER_TEMP}/vn-mps-recovery-zips"
-            else
-              # Never use a partially downloaded recovery set. Only MPS holds;
-              # the independent MOIT families must still be attempted.
-              set -- "$@" --mps-recovery-zips "${RUNNER_TEMP}/vn-mps-recovery-download-failed"
-            fi
-          fi
           python scripts/vietnam_ministry_remote.py \
             --root "${RUNNER_TEMP}/vn-ministry-state" \
             --gate-dir "${RUNNER_TEMP}/vn-ministry-host-gate" \
