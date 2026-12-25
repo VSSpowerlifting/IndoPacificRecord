@@ -494,8 +494,8 @@ For a source with its own collector, the note beside its result says what that c
         <td data-label="Meaning">The publisher&#39;s edge asked for a browser challenge instead of serving the document. The site is up and the request was well formed — this collector simply is not being served that page. The item is recorded so the gap is visible; the challenge is not solved or worked around. IPR asks the publisher again at its next scheduled collection, although not always for the same page.</td></tr>
     <tr><td data-label="Result" data-result-code="timeout"><strong>Timed out</strong></td>
         <td data-label="Meaning">The request ran past its time limit. Whether the source had anything to offer is unknown.</td></tr>
-    <tr><td data-label="Result" data-result-code="disallowed_redirect"><strong>Redirected away</strong></td>
-        <td data-label="Meaning">The request was redirected outside the source&#39;s declared domains and was not followed.</td></tr>
+    <tr><td data-label="Result" data-result-code="disallowed_redirect"><strong>Address not followed</strong></td>
+        <td data-label="Meaning">A request led, or would have led, to an address that IPR does not follow for this source.</td></tr>
     <tr><td data-label="Result" data-result-code="unexpected_content_type"><strong>Unexpected format</strong></td>
         <td data-label="Meaning">The response was not the document type the source declares. A challenge page served in place of a listing arrives this way.</td></tr>
     <tr><td data-label="Result" data-result-code="oversized_response"><strong>Refused as oversized</strong></td>
@@ -578,9 +578,8 @@ still be listed on its desk.</p>
 <section class="doc-section">
 <h2 id="refusals">Refusals are respected</h2>
 <div class="doc-body">
-<p>When a source refuses an honestly identified collector, by a login wall, a redirect off its
-own domains, or a challenge page served in place of a listing, the refusal is recorded as the
-result and collection stops there. No browser impersonation, no challenge solving, no proxying.
+<p>When a source refuses an honestly identified collector, by a login wall or a challenge page
+served in place of a listing, the refusal is recorded as the result and collection stops there. No browser impersonation, no challenge solving, no proxying.
 An institution that wants to refuse this collector must be able to recognise it and say so, and
 defeating a refusal would destroy the capability that rule protects.</p>
 </div>
