@@ -186,12 +186,42 @@ class ExistingRegisterTests(unittest.TestCase):
                           desks=["indonesia"], source="Kemhan", source_url=url, date="2026-10-15",
                           ipr_url="https://indopacificrecord.org/record/source-test.html")
         self.assertEqual(list(with_daily_records([prior], [page], {})),
-                         [dict(prior, ipr_url=page["ipr_url"])])
+                         [dict(prior, source="Kemhan", ipr_url=page["ipr_url"])])
+        # One source, one name in the Source filter, matched or not.
+        unmatched = dict(prior, date="2026-10-16")
+        self.assertEqual(list(with_daily_records([unmatched], [], {})),
+                         [dict(unmatched, source="Kemhan")])
         for different in (dict(prior, source="Another publisher"),
                           dict(prior, date="2026-10-16"), dict(prior, desks=["japan"])):
-            self.assertEqual(list(with_daily_records([different], [page], {})), [different, page])
+            kept = dict(different, source="Kemhan") if different["source"] == "Kemhan Berita" else different
+            self.assertEqual(list(with_daily_records([different], [page], {})), [kept, page])
         self.assertEqual(list(with_daily_records([prior], [page], {prior["id"]: "held"})),
-                         [prior, page])
+                         [dict(prior, source="Kemhan"), page])
+
+
+class ArchiveIssuerTests(unittest.TestCase):
+    MINISTRY = "Kementerian Pertahanan Republik Indonesia"
+
+    def row(self, family, publisher, issuer=None):
+        record = {"source_family": family, "source_identity": "fictional:1",
+                  "record_path": "record/source-test.html", "source_label": "Label",
+                  "url": "https://example.org/fictional", "published_date": "2026-10-15",
+                  "publisher": publisher, "issuer": issuer, "desk_id": "indonesia",
+                  "metadata_label": "Source metadata", "metadata_only": True}
+        row, = dmr.archive_rows([record])
+        return row
+
+    def test_kemhan_link_row_names_the_ministry_as_issuer(self):
+        row = self.row("id_kemhan_news", source_for("id_kemhan_news").publisher)
+        self.assertEqual(row["issuer"], self.MINISTRY)
+        self.assertEqual(row["id"], "metadata:id_kemhan_news:fictional:1")
+        self.assertEqual(row["ipr_url"],
+                         "https://indopacificrecord.org/record/source-test.html")
+
+    def test_no_other_family_borrows_its_publisher_as_issuer(self):
+        nsc = "ph_nsc_official_statements"
+        self.assertIsNone(self.row(nsc, source_for(nsc).publisher)["issuer"])
+        self.assertEqual(self.row(JCG, "Host", "Issuing body")["issuer"], "Issuing body")
 
 
 class JapanDeskMetadataSection(unittest.TestCase):
