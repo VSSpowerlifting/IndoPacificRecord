@@ -89,6 +89,8 @@ class KoreaPublicMetadataContracts(unittest.TestCase):
             # described by its corpus status alone.
             self.assertIn("Publishing official links and machine explanations", desks_html)
             self.assertNotIn("Shadow evaluation — not public", desks_html)
+            korea_plate = desks_html.split('id="desk-korea"', 1)[1].split("</section>", 1)[0]
+            self.assertNotIn("Trial collection", korea_plate)
             self.assertIn("Ministry of National Defense — official references", page)
             sitemap = (target / "sitemap.xml").read_text(encoding="utf-8")
             self.assertIn("https://indopacificrecord.org/korea.html", sitemap)

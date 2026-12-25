@@ -36,6 +36,7 @@ OBSOLETE_PAGE_PHRASES = (
     "machine screening is never published as analysis",
     "translations and automatic analysis are excluded",
     "Shadow evaluation",
+    "Trial collection",
 )
 
 
@@ -193,6 +194,7 @@ class PhilippinesPublicPages(DeskCase):
                           desks, re.S).group(0)
         self.assertIn("Publishing official links and machine explanations", plate)
         self.assertNotIn("Shadow evaluation", plate)
+        self.assertNotIn("Trial collection", plate)
         # A link whose explanation is published is one Record, counted once.
         explained = {r["source_identity"] for r in machine}
         plain = [r for r in links if r["source_identity"] not in explained]

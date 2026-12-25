@@ -212,7 +212,7 @@ class TestRosterMatchesConfiguration(DeskCase):
         self.assertEqual(us.configured_source_count, 3)
         self.assertEqual(us.enabled_source_count, 3)
         self.assertEqual({s.access_method for s in us.sources}, {"manual"})
-        self.assertIn("not in corpus", us.status_label.lower())
+        self.assertIn("not in the archive", us.status_label.lower())
 
     def test_us_desk_limit_uses_owner_approved_neutral_evidence_standard(self):
         us = load_registry().get("us-indopacific")

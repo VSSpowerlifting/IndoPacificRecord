@@ -37,8 +37,7 @@ PRIVACY_CLAIM = re.compile(
     r"(?i)\b(originals?|text|titles?|HWPX|translations?|PDF)\b[^.]{0,90}\bprivate(ly)?\b"
     r"|\bprivate(ly)?\b[^.]{0,40}\b(copy|archive|custody|store|capture|originals?)\b")
 
-# Sentences about sources whose stored text is not on a public state branch:
-# NSC and the Vietnam Government Office.
+# Sentences that this check leaves alone: NSC and the Vietnam Government Office.
 ELSEWHERE = (
     "Checked daily in private custody under NSC's own source checks.",
     "IPR saves the official PDF privately",
