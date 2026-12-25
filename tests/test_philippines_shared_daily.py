@@ -49,17 +49,18 @@ def fake_analyzer(reply=None):
     return a
 
 
-LEDE_EVIDENCE = ("Brigadier General Example Testname said that its Fixture Command did not sign 2 pacts "
-                 "with the visiting Sample Navy during a port call on 23 October.")
-LEDE = ("AFP said Brigadier General Example Testname said the Fixture Command "
-        "did not sign 2 pacts with the Sample Navy on 23 October.")
+OPENING = "CAMP SAMPLE, Example City -- The Armed Forces of the Philippines (AFP) conducted "
+LEDE_EVIDENCE = (OPENING + "Fixture Landing Drills (FLD) with 2 ships of the Sample Navy on 23 October, "
+                 "at Cape Fixture, to strengthen readiness.")
+LEDE = ("The AFP conducted Fixture Landing Drills with 2 ships of the Sample Navy on 23 October, "
+        "according to the AFP.")
 TAIL_EVIDENCE = "The Fixture Command will hold a further drill next month at the camp."
 TAIL = "AFP said the command will hold another drill next month."
 BAD_TAIL = "AFP said the command will hold 9 drills next month."
 
 
-def lede_record():
-    body = LEDE_EVIDENCE + "\n\n" + TAIL_EVIDENCE
+def lede_record(evidence=LEDE_EVIDENCE, rest=TAIL_EVIDENCE):
+    body = evidence + "\n\n" + rest
     return dict(record(), body=body, content_sha256=hashlib.sha256(body.encode()).hexdigest())
 
 
@@ -69,10 +70,18 @@ def two_facts(lede=LEDE, tail=BAD_TAIL, evidence=LEDE_EVIDENCE, **over):
                        dict(sentence=tail, evidence=TAIL_EVIDENCE)], **over)
 
 
-def run_lede(reply, state=None):
-    state, _ = d.process([lede_record()], state or {}, family="ph_afp_articles", policy=policy(),
+def run_lede(reply, state=None, item=None):
+    state, _ = d.process([item or lede_record()], state or {}, family="ph_afp_articles", policy=policy(),
                          analyzer_factory=lambda: fake_analyzer(reply))
     return state["ph_afp_articles:afp:1"]
+
+
+def lede_hold(printed, said, rest=TAIL_EVIDENCE):
+    """The hold on "The AFP conducted <said>" cited to a passage that prints <printed>; None if published."""
+    evidence = OPENING + printed
+    entry = run_lede(two_facts(lede="The AFP conducted %s, according to the AFP." % said, evidence=evidence),
+                     item=lede_record(evidence, TAIL_EVIDENCE + "\n\n" + rest))
+    return None if "output" in entry else entry["quality_hold"]
 
 
 class AfpLedeAlone(unittest.TestCase):
@@ -94,100 +103,106 @@ class AfpLedeAlone(unittest.TestCase):
             "version": "ph-quality-v2"}))
         d.validate_output(entry["output"], "ph_afp_articles", policy()["sources"]["ph_afp_articles"])
 
-    def test_attribution_openers_and_closers_are_not_passage_words(self):
-        claim = "the Fixture Command did not sign 2 pacts with the Sample Navy on 23 October"
+    def test_attribution_may_stand_at_either_end(self):
+        claim = "the Armed Forces of the Philippines conducted Fixture Landing Drills with 2 ships of the Sample Navy"
         for sentence in ("AFP reported that " + claim + ".", "The AFP states that " + claim + ".",
-                         "The" + claim[3:] + ", according to the AFP.",
                          "The" + claim[3:] + ", according to an AFP public-affairs release.",
                          "According to the AFP website, " + claim + "."):
+            # The passage stops at "on", so these words alone are not its statement.
             with self.subTest(sentence=sentence):
-                self.assertEqual(run_lede(two_facts(lede=sentence))["output"]["summary"], sentence)
+                self.assertEqual(run_lede(two_facts(lede=sentence))["quality_hold"],
+                                 "daily_lede_not_in_opening_statement")
+                whole = sentence.replace("Sample Navy", "Sample Navy on 23 October")
+                self.assertEqual(run_lede(two_facts(lede=whole))["output"]["summary"], whole)
 
     def test_only_the_listed_attribution_forms_are_removed(self):
-        for closer in (", according to an AFP intelligence assessment.",
-                       ", according to an AFP release confirming sabotage."):
+        for closer in (" intelligence assessment.", " release confirming sabotage."):
             with self.subTest(closer=closer):
                 self.assertNotIn("output", run_lede(two_facts(lede=LEDE[:-1] + closer)))
 
     def test_substitutions_in_a_lone_lede_hold(self):
         for name, old, new in (
-                ("number", "2 pacts", "3 pacts"), ("date", "23 October", "24 October"),
-                ("month", "23 October", "23 November"), ("name", "Testname", "Othername"),
-                ("office", "Brigadier General", "Major General"),
-                ("actor", "Fixture Command", "Other Command"),
-                ("negation dropped", "did not sign", "did sign"),
-                ("negation added", "said the", "said no"),
-                ("status", "did not sign", "will not sign"),
-                ("cause", "on 23 October.", "on 23 October because of a dispute."),
-                ("scope", "did not sign 2 pacts", "did not sign all 2 pacts"),
-                ("unsupported outcome", "on 23 October.", "on 23 October, securing the area."),
-                ("passage id", "on 23 October.", "on 23 October (P1)."),
-                ("bare passage id", "on 23 October.", "on 23 October per P1."),
-                ("model doubt", "on 23 October.", "on 23 October (unverified).")):
+                ("number", "2 ships", "3 ships"), ("date", "23 October", "24 October"),
+                ("month", "23 October", "23 November"), ("name", "Sample Navy", "Other Navy"),
+                ("actor", "The AFP conducted", "The Sample Navy conducted"),
+                ("tense", "conducted", "conducts"), ("status", "conducted", "will conduct"),
+                ("negation", "conducted", "did not conduct"),
+                ("cause", "on 23 October,", "on 23 October because of a dispute,"),
+                ("scope", "2 ships", "all 2 ships"),
+                ("unsupported outcome", "on 23 October,", "on 23 October, securing the area,"),
+                ("passage id", "on 23 October,", "on 23 October (P1),"),
+                ("bare passage id", "on 23 October,", "on 23 October per P1,"),
+                ("model doubt", "on 23 October,", "on 23 October (unverified),")):
             with self.subTest(name):
-                entry = run_lede(two_facts(lede=LEDE.replace(old, new)))
+                entry = run_lede(two_facts(lede=LEDE.replace(old, new, 1)))
                 self.assertNotIn("output", entry)
                 self.assertEqual(entry["status"], "retriable")
 
-    def test_a_dropped_hedge_holds_a_lone_lede(self):
-        for hedge in ("will", "may", "plans to", "is expected to"):
-            evidence = LEDE_EVIDENCE.replace("did not sign", hedge + " sign")
-            item = lede_record()
-            item["body"] = evidence + "\n\n" + TAIL_EVIDENCE
-            said = two_facts(lede=LEDE.replace("did not sign", "signs"), evidence=evidence)
-            with self.subTest(hedge=hedge), self.assertRaisesRegex(
-                    d.IntakeHold, "daily_modality_or_contradiction_hold"):
-                d.quality_check(item, d.source_for("ph_afp_articles").select_reading(item, said))
-
-    def test_a_lone_lede_keeps_the_words_that_qualify_its_evidence(self):
-        for printed, said, hold in (
-                ("may sign", "will sign", "daily_modality_or_contradiction_hold"),
-                ("could sign", "will sign", "daily_modality_or_contradiction_hold"),
-                ("proposed to sign", "will sign", "daily_modality_or_contradiction_hold"),
-                ("failed to sign", "signed", "daily_completed_action_unsupported"),
-                ("allegedly signed", "signed", "daily_modality_or_contradiction_hold"),
-                ("signed up to", "signed", "daily_qualifier_dropped"),
-                ("signed at least", "signed", "daily_qualifier_dropped"),
-                ("aims to sign", "signs", "daily_qualifier_dropped"),
-                ("is set to sign", "signs", "daily_qualifier_dropped")):
-            evidence = LEDE_EVIDENCE.replace("did not sign", printed)
-            item = lede_record()
-            item["body"] = evidence + "\n\n" + TAIL_EVIDENCE
-            select = d.source_for("ph_afp_articles").select_reading
-            kept = two_facts(lede=LEDE.replace("did not sign", printed), evidence=evidence)
-            lost = two_facts(lede=LEDE.replace("did not sign", said), evidence=evidence)
-            with self.subTest(printed=printed):
-                d.quality_check(item, select(item, kept))
-                with self.assertRaisesRegex(d.IntakeHold, hold):
-                    d.quality_check(item, select(item, lost))
-
-    def test_a_lone_lede_keeps_a_lower_rank(self):
-        entry = run_lede(two_facts(lede=LEDE.replace("Brigadier General", "General")))
-        self.assertEqual(entry["quality_hold"], "daily_qualifier_dropped")
-
-    def test_a_lone_lede_may_leave_out_an_aim_it_does_not_state(self):
-        # Each addition governs nothing the lede says, so the lede still stands alone.
-        select = d.source_for("ph_afp_articles").select_reading
-        for extra in (" The signing aims to strengthen ties.", " Two planes took part in a major exercise."):
-            evidence = LEDE_EVIDENCE + extra
-            item = lede_record()
-            item["body"] = evidence + "\n\n" + TAIL_EVIDENCE
-            with self.subTest(extra=extra):
-                d.quality_check(item, select(item, two_facts(evidence=evidence)))
-
-    def test_the_source_cannot_replace_the_actor_of_a_lone_lede(self):
-        for name in ("the AFP", "the " + d.source_for("ph_afp_articles").publisher):
+    def test_a_lone_lede_repeats_the_opening_words_in_order(self):
+        # Every word of each false sentence is in the passage it cites.
+        for name, printed, true, false in (
+                ("swapped counts", "Fixture Landing Drills with 2 ships and 3 boats.",
+                 "Fixture Landing Drills with 2 ships and 3 boats",
+                 "Fixture Landing Drills with 3 ships and 2 boats"),
+                ("place of another action", "drills at Cape One and talks at Cape Fixture.",
+                 "drills at Cape One and talks at Cape Fixture", "drills at Cape Fixture"),
+                ("place of the dateline", "Fixture Landing Drills on 23 October, to strengthen readiness.",
+                 "Fixture Landing Drills on 23 October", "Fixture Landing Drills at Camp Sample, Example City"),
+                ("place of a later sentence", "Fixture Landing Drills on 23 October. A parade followed at Cape Two.",
+                 "Fixture Landing Drills on 23 October", "Fixture Landing Drills on 23 October at Cape Two"),
+                ("home of a unit", "Fixture Landing Drills with marines based at Cape Fixture.",
+                 "Fixture Landing Drills with marines based at Cape Fixture",
+                 "Fixture Landing Drills with marines at Cape Fixture"),
+                ("rehearsal", "a rehearsal of Fixture Landing Drills on 23 October.",
+                 "a rehearsal of Fixture Landing Drills on 23 October", "Fixture Landing Drills on 23 October"),
+                ("part of a number", "2 of 5 drills with the Sample Fleet.",
+                 "2 of 5 drills with the Sample Fleet", "5 drills with the Sample Fleet"),
+                ("upper bound", "Fixture Landing Drills with up to 2 ships.",
+                 "Fixture Landing Drills with up to 2 ships", "Fixture Landing Drills with 2 ships"),
+                ("rank", "Fixture Landing Drills with Brigadier General Testname.",
+                 "Fixture Landing Drills with Brigadier General Testname",
+                 "Fixture Landing Drills with General Testname"),
+                ("cut at of", "the opening of Fixture Landing Drills.",
+                 "the opening of Fixture Landing Drills", "the opening"),
+                ("cut at and", "Fixture Landing Drills and staff talks at Cape Fixture.",
+                 "Fixture Landing Drills and staff talks at Cape Fixture", "Fixture Landing Drills"),
+                ("cut at an abbreviation", "Fixture Landing Drills at Camp Gen. Testname.",
+                 "Fixture Landing Drills at Camp Gen. Testname", "Fixture Landing Drills at Camp Gen")):
             with self.subTest(name):
-                entry = run_lede(two_facts(lede=LEDE.replace("the Fixture Command", name)))
-                self.assertEqual(entry["quality_hold"], "daily_name_or_office_unsupported")
+                self.assertIsNone(lede_hold(printed, true))
+                self.assertEqual(lede_hold(printed, false), "daily_lede_not_in_opening_statement")
+
+    def test_here_means_the_place_of_the_dateline(self):
+        printed = "Fixture Landing Drills on 23 October, here, marking a milestone."
+        said = "Fixture Landing Drills on 23 October at Camp Sample, Example City"
+        self.assertIsNone(lede_hold(printed, said))
+        self.assertEqual(lede_hold(printed.replace("here", "there"), said),
+                         "daily_lede_not_in_opening_statement")
+
+    def test_a_doubted_or_undone_action_holds_a_lone_lede(self):
+        said, printed = "Fixture Landing Drills on 23 October", "Fixture Landing Drills on 23 October, "
+        for after in ("reportedly at Cape Two.", "but it ended early.", "with no ships present.", "with a partial crew.",
+                      "in a simulated landing.", "to test troops, in a simulated landing.",
+                      "the first of the planned series.", "which some officials disputed."):
+            with self.subTest(after=after):
+                self.assertEqual(lede_hold(printed + after, said), "daily_modality_or_contradiction_hold")
+        for rest in ("The drills were later cancelled.", "An earlier version of this report was incorrect."):
+            with self.subTest(rest=rest):
+                self.assertIsNone(lede_hold(printed + "at Cape Two.", said))
+                self.assertEqual(lede_hold(printed + "at Cape Two.", said, rest),
+                                 "daily_modality_or_contradiction_hold")
+
+    def test_what_an_exercise_prepares_for_is_no_doubt_that_it_happened(self):
+        self.assertIsNone(lede_hold("Fixture Landing Drills on 23 October to test the response to simulated "
+                                    "unrest and potential threats.", "Fixture Landing Drills on 23 October"))
 
     def test_a_lede_with_another_passage_as_evidence_holds(self):
         self.assertNotIn("output", run_lede(two_facts(evidence=TAIL_EVIDENCE)))
         self.assertNotIn("output", run_lede(two_facts(evidence=LEDE_EVIDENCE + " Invented.")))
 
     def test_only_the_lede_is_ever_released_alone(self):
-        second_only = two_facts(lede=LEDE.replace("2 pacts", "3 pacts"), tail=TAIL)
-        neither = two_facts(lede=LEDE.replace("2 pacts", "3 pacts"))
+        second_only = two_facts(lede=LEDE.replace("2 ships", "3 ships"), tail=TAIL)
+        neither = two_facts(lede=LEDE.replace("2 ships", "3 ships"))
         for reply in (second_only, neither):
             entry = run_lede(reply)
             self.assertNotIn("output", entry)
@@ -197,29 +212,21 @@ class AfpLedeAlone(unittest.TestCase):
         doubted = two_facts(tail="AFP said the release text of 9 drills is garbled.")
         self.assertNotIn("output", run_lede(doubted))
         flagged = two_facts(is_significant=True, flag_evidence=LEDE_EVIDENCE,
-                            significance_reasoning="AFP cited 7 pacts.")
+                            significance_reasoning="AFP cited 7 ships.")
         self.assertNotIn("output", run_lede(flagged))
 
     def test_the_lone_verifier_checks_its_own_lede(self):
         # A recovery calls the verifier on a reading selected earlier.
-        lede = LEDE.replace("2 pacts", "3 pacts")
+        lede = LEDE.replace("2 ships", "3 ships")
         selected = dict(two_facts(), summary_english=lede, lede_only=True,
                         facts=[dict(sentence=lede, evidence=LEDE_EVIDENCE)])
         with self.assertRaisesRegex(d.IntakeHold, "daily_quantity_or_date_unsupported"):
             d.quality_check(lede_record(), selected)
 
-    def test_a_lone_lede_holds_what_the_wording_check_lets_through(self):
-        # The evidence prints the label and every word of the doubt.
-        for extra, said, hold in (
-                (" Annex (P1) lists them.", " (P1).", "daily_passage_label_in_summary"),
-                (" The dates and sites were inconsistent.", " despite inconsistent dates.",
-                 "daily_summary_states_model_doubt")):
-            item = lede_record()
-            evidence = LEDE_EVIDENCE + extra
-            item["body"] = evidence + "\n\n" + TAIL_EVIDENCE
-            reply = two_facts(lede=LEDE[:-1] + said, evidence=evidence)
-            with self.subTest(hold), self.assertRaisesRegex(d.IntakeHold, hold):
-                d.quality_check(item, d.source_for("ph_afp_articles").select_reading(item, reply))
+    def test_a_printed_passage_label_still_holds(self):
+        # Two facts may repeat a label the release prints; one alone may not.
+        self.assertEqual(lede_hold("Fixture Landing Drills in Annex (P1).", "Fixture Landing Drills in Annex (P1)"),
+                         "daily_passage_label_in_summary")
 
     def test_a_single_fact_the_model_returned_still_holds(self):
         one = two_facts()
@@ -227,7 +234,7 @@ class AfpLedeAlone(unittest.TestCase):
         self.assertEqual(run_lede(one)["quality_hold"], "daily_evidence_incomplete")
 
     def test_spent_attempts_are_kept_and_nsc_is_unchanged(self):
-        held = run_lede(two_facts(lede=LEDE.replace("2 pacts", "3 pacts")))
+        held = run_lede(two_facts(lede=LEDE.replace("2 ships", "3 ships")))
         entry = run_lede(two_facts(), {"ph_afp_articles:afp:1": held})
         self.assertEqual((entry["status"], entry["attempts"]), ("complete", 1))
         nsc = d.source_for("ph_nsc_official_statements")

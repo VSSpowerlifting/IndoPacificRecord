@@ -625,23 +625,60 @@ def english_official_quality(record, reading):
 # lede is published by itself under this version (founder decision D2). Readings
 # whose facts all pass stay ph-quality-v1, with unchanged digests.
 AFP_LEDE_VERSION = "ph-quality-v2"
-# Attribution phrases that claim_grounding._unattributed leaves in: the closed
-# "according to the AFP public-affairs release" forms at either end of the
-# sentence, and reporting verbs it does not list. Nothing else is removed.
+# The attribution a lone lede may carry at either end of the sentence.
 _LEDE_SOURCE = (r"according to (?:the |an )?(?:{0})(?: public[- ]affairs)?"
                 r"(?: (?:release|website|office|report))?")
 _LEDE_ATTRIBUTION = (r"^\s*" + _LEDE_SOURCE + r"\s*,", r",\s*" + _LEDE_SOURCE + r"(?=\s*\.?\s*$)",
-                     r"^\s*(?:The )?(?:{0}) (?:says|states|stated|reports|reported)(?: that)?\b")
-# Words that make an action hedged, alleged or not done. The wording check cannot
-# see one that was dropped, and reads "will", "may" or "should" as free to add.
-_LEDE_NOT_DONE = (r"\b(?:(?i:will|plan(?:s|ned|ning)?|intend(?:s|ed|ing)?|scheduled|propose[sd]?"
-                  r"|expected|might|could|would|should|fail(?:s|ed|ing|ure)?|postpone[sd]?"
-                  r"|cancel(?:s|led|ed)?|attempt(?:s|ed|ing)?|alleged(?:ly)?|claimed)|may)\b")
-# Words that lower a rank, bound a number or state an aim, with the word each governs.
-_LEDE_QUALIFIED = (r"\b([Vv]ice|[Dd]eputy|[Aa]ssistant|[Aa]cting|[Ff]ormer|[Rr]etired) ([A-Za-z]+)"
-                   r"|\b(Brigadier|Brig\.|Major|Maj\.|Lieutenant|Lt\.|Rear) ([A-Z][a-z]+)"
-                   r"|\b((?i:up to|at least|at most|more than|less than|fewer than|nearly|almost"
-                   r"|about|around)) (\d[\d,.]*)|\b((?i:set|aims?|aimed|aiming) to) ([a-z]+)")
+                     r"^\s*(?:The )?(?:{0}) (?:said|says|states|stated|reports|reported)(?: that)?\b")
+_LEDE_DATELINE = r"\s*([A-Z][^.!?\n]{2,80}?)\s+(?:--|[-\u2013\u2014])\s+"
+_LEDE_SUBJECT = (r"\s*(?:The )?(?:{0})(?: \((?:{0})\))? "
+                 r"(?=(?:formally )?(?:conducted|conducts|concluded|concludes)\b)")
+# Said anywhere in the release, these undo an action; in the cited passage, the
+# second list makes it doubtful, planned or partial. The third does too, except
+# in a purpose: a drill "to test the response to simulated unrest" was still held.
+_LEDE_UNDONE = (r"\b(?:cancel|postpone|suspend|abort|terminat|call(?:ed|s|ing)? off|retract"
+                r"|erroneous|incorrect)")
+_LEDE_DOUBTFUL = (r"\b(?:without|fail|den(?:y|ie)|dismiss|reject|refut|debunk|belie|false|disput"
+                  r"|contradict|refus|report(?:ed)?ly|alleg|claim|purport|suppos|probab|likely"
+                  r"|perhaps|partial|partly|nearly|almost|tentative|propos|expect|schedul|intend|plan(?:s|ned|ning)?\b"
+                  r"|(?:will|would|could|should|might|unless|except|but|if)\b)")
+_LEDE_UNREAL = r"\b(?:simulat|notional|potential|possib)"
+_LEDE_PURPOSE = r"\bto [a-z]+[^,.;]*"
+
+
+def _lede_words(text):
+    """The words, numbers and marks of a text in order, without articles or quotation marks."""
+    text = re.sub("[\u2018\u2019]", "'", re.sub("[\u2013\u2014]", "-", text)).casefold()
+    return [w for w in re.findall(r"\w+(?:[.,]\d+)*(?:['-]\w+)*|[^\w\s\"\u201c\u201d]", text)
+            if w not in ("the", "a", "an")]
+
+
+def check_lede_repeats_opening(sentence, evidence, daily):
+    """A lone lede is its passage's opening statement, word for word and in order.
+
+    It may stop early, but only at a comma, at a purpose ("to test ...") or at the
+    end of the sentence. So no number, date, place, name, rank or qualifier can be
+    swapped, dropped, or joined to another action. Only articles, quotation marks,
+    an acronym in brackets and "here" (the dateline place) may differ.
+    """
+    names = "|".join(re.escape(n) for n in (daily.publisher, daily.label))
+    for phrase in _LEDE_ATTRIBUTION:
+        sentence = re.sub(phrase.format(names), " ", sentence, flags=re.I)
+    dateline = re.match(_LEDE_DATELINE, evidence)
+    passage = evidence[dateline.end():] if dateline else evidence
+    said, printed = (re.match(_LEDE_SUBJECT.format(names), text, re.I) for text in (sentence, passage))
+    need(said and printed, "daily_lede_not_in_opening_statement")
+    lede = _lede_words(sentence[said.end():].rstrip(" ."))
+    passage = re.sub(r"\([A-Z][A-Z0-9-]*\)", " ", passage[printed.end():])
+    if dateline:
+        passage = re.sub(r",?\s+here\b", lambda _: " at " + dateline.group(1), passage)
+    opening = _lede_words(passage)
+    after = (opening[len(lede):] + ["", ""])[:2]
+    # A full stop after a short word may only close an abbreviation ("Camp Gen.").
+    stops = (after[0] in ("", ",") or after[0] == "to" and after[1].isalpha()
+             or after[0] in (".", ";") and (len(lede[-1]) > 4 or lede[-1].isdigit()))
+    need(len(lede) > 1 and opening[:len(lede)] == lede and stops,
+         "daily_lede_not_in_opening_statement")
 
 
 def afp_lede_select(record, reading):
@@ -678,8 +715,7 @@ def afp_quality(record, reading):
     """english_official_quality; a lede selected alone meets it and more."""
     if type(reading) is not dict or reading.get("lede_only") is not True:
         return english_official_quality(record, reading)
-    from processing.claim_grounding import (
-        _NEGATION, _unattributed, _without_attribution, _words, check_wording, normalize)
+    from processing.claim_grounding import _NEGATION
     daily = source_for(record["source_family"])
     profile = profile_for_source(daily.family)
     summary, facts = check_summary_and_facts(reading, min_facts=1)
@@ -698,26 +734,12 @@ def afp_quality(record, reading):
                            record, daily, source)
         check_no_document_doubt(flag_reason, reading["flag_evidence"], "daily_flag_states_model_doubt")
     check_categories_and_provenance(reading, daily, profile, source)
-    said, cited = normalize(sentence), normalize(evidence)
-    need((re.search(_NEGATION, said, re.I) is None) == (re.search(_NEGATION, cited, re.I) is None)
-         # The same words, so that "may" cannot become "will".
-         and not {m.casefold()[:4] for m in re.findall(_LEDE_NOT_DONE, said)}
-         ^ {m.casefold()[:4] for m in re.findall(_LEDE_NOT_DONE, cited)},
+    need(re.search(_LEDE_UNDONE, source, re.I) is None
+         and re.search(_NEGATION, evidence, re.I) is None
+         and re.search(_LEDE_DOUBTFUL, evidence, re.I) is None
+         and re.search(_LEDE_UNREAL, re.sub(_LEDE_PURPOSE, " ", evidence), re.I) is None,
          "daily_modality_or_contradiction_hold")
-    # "General" is not given by a passage that prints only "Brigadier General".
-    for groups in re.findall(_LEDE_QUALIFIED, cited):
-        qualifier, word = (re.escape(g.rstrip(",.")) for g in filter(None, groups))
-        alone = r"(?i:(?<!\b" + qualifier + r" )(?<!\b" + qualifier + r"\. )\b" + word + r"(?:e?d|s)?\b)"
-        need(re.search(alone, said) is None or re.search(alone, cited) is not None,
-             "daily_qualifier_dropped")
-    names = "|".join(re.escape(n) for n in (daily.publisher, daily.label))
-    bare = said
-    for phrase in _LEDE_ATTRIBUTION:
-        bare = re.sub(phrase.format(names), " ", bare, flags=re.I)
-    # Outside its attribution, a sentence may name AFP only if the passage does.
-    need(re.search(names, _without_attribution(bare, daily)) is None
-         or re.search(names, cited) is not None, "daily_name_or_office_unsupported")
-    check_wording(_words(_unattributed(bare, daily)), evidence)
+    check_lede_repeats_opening(sentence, evidence, daily)
     return digest({"source": record["content_sha256"], "facts": facts, "version": AFP_LEDE_VERSION})
 
 

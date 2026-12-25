@@ -1,25 +1,27 @@
 # DECISION_LOG — Indo-Pacific Record
 
-## 2026-12-25 — Engineering: an AFP lede can be published alone
+## 2026-12-24 — Engineering: an AFP lede can be published alone
 
 Applies founder decision D2 (10 December) to AFP, for the first fact only.
 
-- An AFP reading held all-or-nothing: one failing fact withheld the other. Both
-  facts passing is unchanged, with the same `ph-quality-v1` digest.
+- An AFP reading was held all-or-nothing: one failing fact withheld the other.
+  When both facts pass, nothing changes, and the `ph-quality-v1` digest is the same.
 - When only the first fact (the lede) passes, it is published by itself under
   `ph-quality-v2`. A failing lede holds, even when the second fact passes. So
   does a later fact in which the model doubts its document, or a failing flag.
-- A lone lede also meets the claim wording check after standard attribution
-  phrases are removed, carries no passage ID, and keeps its evidence's
-  negation, the same hedges (will, may, planned, alleged and the like), and
-  its ranks and bounds ("Brigadier", "Vice", "up to"). Outside its attribution
-  it names AFP only when the passage does.
-- Limit: no mechanical check sees a swapped role between two names the passage
-  prints, or a dropped qualifier such as "some". The lede may also omit what the
-  second fact carried.
-- No attempt, hold or spend record changes, and a paused item stays paused.
-  NSC, Kemhan, DAPA, MINDEF, JCG and USCC behave as before. Kemhan's release
-  rule, if any, is a separate change.
+- A lone lede must also repeat its passage's opening statement word for word and
+  in order. It may stop early only at a comma, before a purpose ("to test"), or
+  at the end of the sentence. Only articles, quotation marks, a bracketed
+  acronym, standard attribution, and "here" (the dateline place) may differ.
+- It holds when its passage negates, plans, doubts, or simulates the action, or
+  when anything in the release is cancelled, postponed, or retracted.
+- False-hold evidence: of 97 retained AFP readings, 9 now pass as a lede (three
+  releases: `afp:1439`, `afp:1453`, `afp:1462`). The six that passed before keep
+  the same digests, and the other 82 still hold.
+- Limits: the reader does not see what the second fact carried, a list may end
+  at a comma, and context later in the release is not shown.
+- No attempt, hold, or spending record changes, and a paused item stays paused.
+  NSC, Kemhan, DAPA, MINDEF, JCG, and USCC behave as before.
 
 ## 2026-12-24 — Engineering: Git stores the database in parts
 
