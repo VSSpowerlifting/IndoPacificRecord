@@ -165,6 +165,12 @@ class ModelFlagAndPassageLabels(unittest.TestCase):
                                    "a different article was supplied"),
                 "title and body": ("the body does not match the title", "the text doesn't match the headline",
                                    "the release is mismatched"),
+                "impossible date": ("the year cannot be verified", "the timeline is inconsistent",
+                                    "the review is dated to 2026, which has not yet occurred"),
+                "unverified claim": ("this information is unverified",
+                                     "this could not be independently verified",
+                                     "it names 14 November 2026 (unverified)",
+                                     "the total appears to be an error in the source"),
                 "misdated": ("the date appears to be incorrect", "the date is inaccurate",
                              "the year appears to be wrong", "the release is misdated", "an incorrect year"),
                 "unverified document": ("this release is unverified", "the document cannot be confirmed",
@@ -196,7 +202,18 @@ class ModelFlagAndPassageLabels(unittest.TestCase):
                      "training data from its simulators", "the training cut-off for reservist applicants",
                      "the cut-off date for enlistment", "authentic Filipino cuisine",
                      "a joint verification mechanism for the ceasefire",
-                     "to announce the date of the exercise in the future"):
+                     "to announce the date of the exercise in the future",
+                     "the release of funds to the units was cut off",
+                     "the release of the hostages remains incomplete",
+                     "supply passages to the outpost were cut off",
+                     "passages through the strait remain unverified",
+                     "frigates took a different passage through the strait",
+                     "the body armor does not match army specifications",
+                     "DNA from the body did not match the missing sailor",
+                     "soldiers found the wrong document in the convoy",
+                     "the new typology of maritime threats was presented",
+                     "officers checked the passports' authenticity",
+                     "the two sides will hold talks on a future date"):
             with self.subTest(text=text):
                 self.assertEqual(daily.document_doubts(f"According to AFP, {text}.", ""), [])
 
@@ -206,8 +223,8 @@ class ModelFlagAndPassageLabels(unittest.TestCase):
             self.SENTENCES[0], "According to AFP, the survey of the road was announced with an erroneous date."))))
 
     def test_indonesian_and_korean_summaries_follow_the_same_rule(self):
-        # Their evidence is not English, so the private translation decides
-        # whether the wording is the source's own.
+        # Their evidence is not English. The translation is the model's own text,
+        # so a doubt written there as well is still the model's.
         from processing import indonesia_quality, korea_dapa_quality
         from tests import test_dapa_daily_source as dapa, test_indonesia_shared_daily as kemhan
         for module, source, wording in (
@@ -222,7 +239,8 @@ class ModelFlagAndPassageLabels(unittest.TestCase):
                 with self.assertRaisesRegex(daily.IntakeHold, "daily_summary_states_model_doubt"):
                     module.quality_check(source.record(), reading_)
                 fact["evidence_translation"] += " It is an erroneous date."
-                module.quality_check(source.record(), reading_)
+                with self.assertRaisesRegex(daily.IntakeHold, "daily_summary_states_model_doubt"):
+                    module.quality_check(source.record(), reading_)
 
     def test_indonesian_and_korean_summaries_hold_a_passage_label(self):
         # The source prints a 2, so the number check alone lets "passage 2" through.

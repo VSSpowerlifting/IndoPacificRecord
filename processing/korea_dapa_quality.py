@@ -86,7 +86,7 @@ def quality_check(record, reading):
         need(re.search(STRATEGIC, sentence, re.I) is None,
              "daily_strategic_inference_unsupported")
         check_no_passage_label(sentence, evidence)
-        check_no_document_doubt(sentence, translation, "daily_summary_states_model_doubt")
+        check_no_document_doubt(sentence, evidence, "daily_summary_states_model_doubt")
     cats = reading.get("categories")
     need(type(cats) is list and cats and len(set(cats)) == len(cats)
          and all(type(c) is str and c in CATEGORIES for c in cats),

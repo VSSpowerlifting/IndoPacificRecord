@@ -375,41 +375,62 @@ NAME_TOKEN = r"\b[A-Z][A-Za-z'-]+\b"
 NAME_EXEMPT = frozenset({"The", "According", "It", "This"})
 COMPLETION_WORDS = ("completed", "delivered", "signed", "acquired", "agreed", "deployed")
 MODALITY = r"\b(will|plans?|planned|intends?|proposed|not|never|denied)\b"
-# "P500 million" is a peso amount, not a label.
-PASSAGE_LABEL = (r"\bP\d+\b(?![\s-]*(?:million|billion|trillion|thousand)|[.,]\d)"
+# "P500 million", "P20/kilo" and "P500 per soldier" are peso amounts, not labels.
+PASSAGE_LABEL = (r"\bP\d+\b(?![\s-]*(?:million|billion|trillion|thousand|per|a|each)\b|/|[.,]\d"
+                 r"|\s+to\s+P?\d[\d.,]*\s+(?:million|billion|trillion|thousand)\b)"
                  r"|(?i:[(\[]\s*(?:p|passage)\s*\d+\s*[)\]])"
                  r"|(?i:\bpassages?\s+(?:p\s*)?\d+\b)")
 # A model's doubt about the document it was given or about itself. News may be
-# uncertain, so "casualty figures remain unconfirmed" is not one. No word list
-# is complete: the prompt still asks for source facts only, and every number,
-# name and claim is checked against its own passage separately.
-_DOCUMENT = r"(?:documents?|articles?|text|releases?|passages?)"
+# uncertain, so "casualty figures remain unconfirmed" is not one, and a news
+# release, document, passage or body is not the one the model was given. No word
+# list is complete: the prompt still asks for source facts only, and every
+# number, name and claim is checked against its own passage separately.
+_DOCUMENT = r"(?:documents?|articles?|text|releases?)"
+_SEEMS = r"(?:is|are|was|were|appears?|seems?|looks?)(?: to (?:be|have been))?"
+_BROKEN = r"(?:unreadable|illegible|garbled|corrupted|truncated|unintelligible)"
 DOCUMENT_DOUBT = (
-    r"\bfuture[- ]date[ds]?\b|\bdate[ds]? in the future\b"
+    r"\bfuture-dated\b|(?<!\bon a )(?<!\bat a )(?<!\bto a )(?<!\bfor a )(?<!\buntil a )\bfuture dates?\b"
+    r"|\bdated\b[^.]{0,30}\bfuture date\b|\bdate[ds]? in the future\b"
     r"|\bdate[ds]?\b[^.]{0,40}\b(?:is|are|lies?|falls?|be) in the future\b"
+    r"|\b(?:20\d\d|dates?|years?),? (?:which|that) (?:has|have) not yet (?:occurred|happened|arrived|passed)\b"
     r"|\bafter the current date\b|\bmy knowledge\b"
     r"|\b(?:knowledge|my|model(?:'s)?)(?: \w+)? cut-?off\b"
     r"|\b(?:my|model(?:'s)?) training data\b"
-    r"|\b(?:in)?authenticity\b|\binauthentic\b|\bbe (?:fabricated|fictional|fictitious)\b"
-    r"|\btypo\w*|\bmisdated\b|\b(?:two different|conflicting|inconsistent) dates\b"
+    r"|\b(?:" + _DOCUMENT + r"|source)['’]s (?:in)?authenticity\b"
+    r"|(?<!['’] )(?<!['’]s )\b(?:in)?authenticity\b(?! of\b)"
+    r"|\b(?:in)?authenticity of (?:this|the|its) (?:\w+ )?" + _DOCUMENT + r"\b"
+    r"|\binauthentic\b|\bbe (?:fabricated|fictional|fictitious)\b"
+    r"|\btypos?\b|\btypographical\b|\bmisdated\b|\b(?:two different|conflicting|inconsistent) dates\b"
     r"|\b(?:incorrect|wrong|erroneous|inaccurate) (?:dates?|years?)\b"
-    r"|\b(?:wrong|incorrect|different|unrelated|mismatched) " + _DOCUMENT + r"\b"
-    r"|\b(?:unreadable|illegible|garbled|corrupted|truncated|unintelligible) (?:\w+ )?" + _DOCUMENT + r"\b"
-    r"|\b" + _DOCUMENT + r"\b[^.]{0,30}\b(?:unreadable|illegible|garbled|corrupted|truncated|unintelligible"
-    r"|cut off|incomplete)\b"
-    r"|\b(?:body|text|content|release|article|document|passages?)\b[^.]{0,30}(?:\bnot |n't |\bmis)match\w*"
-    r"|(?:\bnot|n't) match (?:the|its) (?:title|headline|date|body|text)\b")
+    r"|\berrors? in (?:the|this|its) (?:source|original|headline|title|passages?|" + _DOCUMENT + r")\b(?! of\b)"
+    r"|\b(?:timeline|chronology) " + _SEEMS + r" (?:internally )?"
+    r"(?:inconsistent|implausible|impossible|incorrect|wrong|contradictory)\b(?! with\b)"
+    r"|\b(?:inconsistent|implausible|impossible|contradictory) (?:timeline|chronology)\b"
+    r"|\((?:unverified|unconfirmed)\)"
+    r"|\bpassages (?:contradict|conflict with|disagree with) (?:each other|one another)\b"
+    r"|\b(?:unrelated|mismatched) " + _DOCUMENT + r"\b"
+    r"|\b(?:is|be|are|seems?|appears?|from|describes?) (?:an? |the )?(?:wrong|incorrect|different) " + _DOCUMENT + r"\b"
+    r"|\b(?:wrong|incorrect|different) " + _DOCUMENT + r" (?:is|was|were|has been) (?:supplied|provided|given|attached)\b"
+    r"|\b" + _BROKEN + r" (?:\w+ )?(?:" + _DOCUMENT + r"|passages?)\b"
+    r"|\b(?:" + _DOCUMENT + r"|passages?)\b(?! (?:of|to|through)\b)[^.]{0,30}\b" + _BROKEN + r"\b"
+    r"|\b(?:" + _DOCUMENT + r"|passages) " + _SEEMS + r" (?:\w+ )?(?:cut off|incomplete|mismatched)\b"
+    r"|\b(?:title|headline)\b[^.]{0,30}(?:\bnot |n't |\bmis)match\w*"
+    r"|(?:\bnot |n't |\bmis)match\w*[^.]{0,20}\b(?:title|headline)\b"
+    r"|(?:\bnot|n't) match (?:the|its) text\b")
 _WRONG = (r"\b(?:wrong|incorrect|inaccurate|in error|an error|mistake\w*|erroneous\w*|suspicious"
           r"|impossible|questionable|implausib\w*|anomal\w*|discrepan\w*)\b|(?:\bnot|n't) match\b")
-_UNCERTAIN = (r"\b(?:unverif\w*|(?:independent(?:ly)?|needs?|requires?|requiring|lacks?|pending|without"
-              r"|warrants?|further|not|be) verif\w*|inconsisten\w*|contradict\w*|conflicting"
-              r"|unconfirmed|(?:cannot|can not|could not) be confirmed)\b")
+_UNVERIFIED = (r"\b(?:unverif\w*|(?:independent(?:ly)?|needs?|requires?|requiring|lacks?|pending|without"
+               r"|warrants?|further|not|be) verif\w*|unconfirmed|(?:cannot|can not|could not) be confirmed)\b")
+_UNCERTAIN = _UNVERIFIED + r"|\b(?:inconsisten\w*|contradict\w*|conflicting)\b"
 # What the doubt has to be about, within 40 characters of the doubting word.
-_ITS_DATE = (r"(?<!to )\bdate[ds]?\b(?! (?:of|for|when)\b)|\b(?:the|stated|release|publication) year\b"
-             r"(?! (?:of|for|when)\b)")
-_ITSELF = (r"\b(?:this|the|its|stated|source|official) (?:\w+ )?" + _DOCUMENT + r"\b(?! of\b)|\bpassages\b"
+_YEAR = (r"(?<!\bof )(?<!\bin )(?<!\bfor )(?<!\bby )\b(?:the|stated|release|publication) year\b"
+         r"(?! (?:of|for|when)\b)")
+_ITS_DATE = r"(?<!to )\bdate[ds]?\b(?! (?:of|for|when)\b)|" + _YEAR
+_ITSELF = (r"\b(?:this|the|its|stated|source|official) (?!(?:wrong|incorrect|inaccurate|suspicious|questionable)\b)"
+           r"(?:\w+ )?" + _DOCUMENT + r"\b(?! of\b)|\b(?:the|these|its|source|stated) passages\b(?! (?:of|to|through)\b)"
            r"|\b(?:this|the) (?:title|headline)\b(?! of\b)|\bmy\b|\bmodel(?:'s)\b"
            r"|\bstated (?:dates?|figures?|totals?|numbers?)\b")
+_THIS = r"\bthis (?:information|claim|content|figure|is|was|remains|could|cannot|can)\b"
 
 
 def check_summary_and_facts(reading, min_facts=2):
@@ -506,9 +527,9 @@ def check_no_original_sentence(sentence, body):
 
 def check_no_passage_label(sentence, evidence):
     """No prompt passage ID ("P2") in a summary, unless the source prints it."""
-    for label in re.findall(PASSAGE_LABEL, sentence):
-        need(re.search(r"(?<!\w)" + re.escape(label) + r"(?!\w)", evidence) is not None,
-             "daily_passage_label_in_summary")
+    printed = re.findall(PASSAGE_LABEL, evidence)       # "P2 billion" does not print a P2
+    need(all(label in printed for label in re.findall(PASSAGE_LABEL, sentence)),
+         "daily_passage_label_in_summary")
 
 
 def check_no_document_doubt(text, evidence, code):
@@ -516,7 +537,8 @@ def check_no_document_doubt(text, evidence, code):
 
     A summary sentence is printed. A flag sentence is not, but a model that
     calls the release misdated, unreadable or the wrong one has not read a
-    sound source. Wording the cited evidence itself uses is the source's.
+    sound source. Wording the cited original evidence itself uses is the source's;
+    wording found only in the model's own translation is not.
     """
     need(not document_doubts(text, evidence), code)
 
@@ -524,7 +546,8 @@ def check_no_document_doubt(text, evidence, code):
 def document_doubts(text, evidence):
     text, printed = text.casefold(), evidence.casefold()
     doubts = [m.group() for m in re.finditer(DOCUMENT_DOUBT, text)]
-    for words, about in ((_WRONG, _ITS_DATE + "|" + _ITSELF), (_UNCERTAIN, _ITSELF)):
+    for words, about in ((_WRONG, _ITS_DATE + "|" + _ITSELF), (_UNCERTAIN, _ITSELF + "|" + _YEAR),
+                         (_UNVERIFIED, _THIS)):
         doubts += [m.group() for m in re.finditer(words, text)
                    if re.search(about, text[max(0, m.start() - 40):m.end() + 40])]
     return [doubt for doubt in doubts if doubt not in printed]

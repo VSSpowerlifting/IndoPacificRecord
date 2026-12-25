@@ -374,7 +374,7 @@ def quality_check(record, reading):
                 need(" " + " ".join(original_words) + " " not in normalized,
                      "daily_original_sentence_prohibited")
         check_no_passage_label(sentence, evidence)
-        check_no_document_doubt(sentence, translation, "daily_summary_states_model_doubt")
+        check_no_document_doubt(sentence, evidence, "daily_summary_states_model_doubt")
     cats = reading.get("categories")
     need(type(cats) is list and cats and all(type(c) is str and c in CATEGORIES for c in cats),
          "daily_analysis_incomplete")
