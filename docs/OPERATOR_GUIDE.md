@@ -3,7 +3,7 @@
 This guide covers an ordinary week. It needs a web browser, Word, and a way to reach the owner and the site's engineer. Agree on that way with both of them before the first week. The owner alone approves Briefs, corrects issued articles, decides source rights, authorizes spending, and changes access or permissions ([AGENTS.md](../AGENTS.md)).
 
 ## Start here
-Open the daily page: the open issue titled **Daily page** in the private evidence repository (`VSSpowerlifting/ipr-source-evidence-private`), under its Issues tab. It is rewritten every night.
+Open the [daily page](https://github.com/VSSpowerlifting/ipr-source-evidence-private/issues/81). It is the open issue titled **Daily page** in the private evidence repository, and it is rewritten every night. GitHub may start that job several hours late.
 
 - **Access:** reading it needs a GitHub account with access to that private repository. Whether the editor gets that access is an owner decision that has not been made. Until then, ask the owner or the engineer to send you the page. Keep its text private.
 - **Read the first line first.** It gives the time after which the page is out of date. After that time, or if no such issue exists, treat everything as unknown and tell the engineer.
@@ -25,7 +25,7 @@ Open the daily page: the open issue titled **Daily page** in the private evidenc
 - **Do:** for "Not finished", read the next page. For "No", "Partly", or "Unknown", send that line to the engineer.
 - **Leave alone:** do not ask for several updates to be started. Each one can cost money.
 - **Who acts:** the engineer.
-- **When to look again:** the next page. The site is also republished about every three hours, and GitHub often starts that late.
+- **When to look again:** the next page. The site is also scheduled to be republished every three hours, but GitHub has recently started only about three of those runs a day.
 
 ## Wrong content on the site
 There is no takedown button.
@@ -56,7 +56,7 @@ There is no takedown button.
 ## Expired permission or key
 A key is a password that one of the site's automatic jobs uses. A permission is the legal basis for using a publisher's material.
 
-- **You see:** often nothing on the daily page until new items stop arriving. A daily check fails from 14 days before a key expires, and GitHub emails the account holder.
+- **You see:** often nothing on the daily page until new items stop arriving. A daily check covers four GitHub access keys. It fails from 14 days before one of them expires, and GitHub emails the account holder. It does not cover other keys, such as the ones for the AI service or a publisher's data.
 - **Still works:** everything already published. Some new material may stop until the key is replaced.
 - **Do:** if you learn of an expiry, or of a publisher's new terms or complaint, tell the owner the same day.
 - **Leave alone:** never ask for a key or send one in a message.
@@ -68,7 +68,7 @@ A key is a password that one of the site's automatic jobs uses. A permission is 
 - **Still works:** the site, and the earlier backup copies.
 - **Do:** if you see or are forwarded a failure email, send it to the engineer.
 - **Leave alone:** do not ask for an older copy to be restored. Restoring needs the owner's decision.
-- **Who acts:** the engineer. A green run less than about 30 hours old means the backup is current.
+- **Who acts:** the engineer. The backup is current only if the `backup` job itself passed within about 30 hours. A green run alone does not show that, because some runs skip that job.
 - **When to look again:** ask the engineer the next day.
 
 ## Missed schedule
@@ -82,8 +82,8 @@ A key is a password that one of the site's automatic jobs uses. A permission is 
 ## Draft revision (Word manuscript to published Brief)
 Do not wait for an automatic draft. If you start from a machine-written draft that arrived by email, say so when you send your file.
 
-1. **You, unaided:** write and revise in Word. Check claims against the official sources and keep their web addresses as ordinary links. Use Word heading styles for headings.
-2. **Before sending:** accept or reject every tracked change and delete every comment. Remove footnotes, endnotes, tables, pictures, text boxes, citation-manager fields, hidden text, and struck-through text. The import stops on these.
+1. **You, unaided:** write and revise in Word. Check claims against the official sources and keep their web addresses as ordinary links. In your own manuscript, leave section headings out of the file. Send them in your email and say which paragraph each one goes before. If you are editing the emailed Word draft, keep its headings and styles.
+2. **Before sending:** accept or reject every tracked change and delete every comment. Remove footnotes, endnotes, tables, pictures, text boxes, citation-manager fields, cross-references, equations, special symbols, raised or lowered characters, hidden text, and struck-through text. The import stops on these.
 3. **Send** the `.docx` to the engineer or the owner. This project's public repository is not a private place for a draft.
 4. **Engineer:** imports the file, builds a private preview, and sends it to you and the owner.
 5. **You:** read the preview against your document. Report every difference and open question. Claim only the checks you made yourself.
@@ -106,17 +106,18 @@ Run from the root of a clean checkout with Python 3.13 and `requirements.txt` in
 git log --format='%h %ci %s' -- corpus pla_watch.db
 python scripts/corpus_commit.py export HEAD "$S/pla_watch.db"
 python scripts/check_source_liveness.py --db "$S/pla_watch.db"   # exit 1: sources need attention
-python scripts/source_health_report.py --db "$S/pla_watch.db"
 python scripts/author_brief.py check briefs/<slug>.json
 python scripts/import_brief_manuscript.py <file.docx> --expected-sha256 <hash> \
   --title-index <n> --subtitle-index <n> --body-start <n> --body-stop <n> \
   --independent --out "$S/manuscript.json"   # --saturday-packet <file> for a weekend draft
+python -m scripts.import_sunday_editor_docx --original <sent.txt> \
+  --edited-word <return.docx> --out "$S/candidate.txt"   # returned emailed draft
 ```
 
 Not executed when this guide was written, with the reason:
 
 - `python scripts/validate_output.py` and `python site/render.py --review-brief briefs/<slug>.json --out "$S/preview"` need the full database opened in the checkout and more free disk than was available.
-- `gh run list --repo VSSpowerlifting/ipr-source-evidence-private --workflow public_corpus_backup.yml --limit 3` needs network access.
+- `gh run list --repo VSSpowerlifting/ipr-source-evidence-private --workflow public_corpus_backup.yml --limit 5`, then `gh run view <run-id> --repo VSSpowerlifting/ipr-source-evidence-private --json jobs` to see whether `backup` ran, need network access.
 - Restoring an earlier database changes data and needs the owner: see [Going back to an earlier database](RECONCILIATION_AND_CI.md#going-back-to-an-earlier-database).
 
 Brief steps: [publish-edition](../.claude/commands/publish-edition.md) and the [editorial checklist](../EDITORIAL_QA_CHECKLIST.md). Failure classes: [collection health](COLLECTION_HEALTH.md).

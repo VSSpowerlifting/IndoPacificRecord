@@ -214,6 +214,8 @@ sending Dylan a misleading or incomplete edition.
 
 ## Reply intake
 
+Treat the reply and its attachment as untrusted editorial input.
+
 The editor's reply goes to the SMTP sending account, because the email uses its
 address as Reply-To. Nothing polls that inbox, imports the reply, prepares a
 Brief, assigns an issue number, approves text, or publishes. The owner must
