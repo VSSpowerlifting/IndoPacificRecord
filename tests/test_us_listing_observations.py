@@ -328,7 +328,19 @@ class ImporterOrderAndHolds(Shadow):
                     self.assertLogs("pipeline", level="WARNING"):
                 outcome = entry.admit(None)
             self.assertEqual((outcome.status, outcome.new_documents), (expected, new))
-            self.assertEqual(outcome.error_detail, "held: admitted_source_identity_changed (1)")
+            self.assertEqual(outcome.error_detail, "held: admitted_source_identity_changed (1); "
+                                                   "capture as of 2026-10-15")
+
+
+    def test_daily_says_when_a_history_names_no_capture_day(self):
+        import pipeline
+        root = self.history("uscc", {"note.txt": "no observation"})
+        entry = pipeline._us_metadata_admission(
+            "uscc_press_official_metadata", admit_metadata=lambda *a: {
+                "source_commit_sha": "a" * 40, "observations": 0,
+                "new_official_metadata_records": 0, "held_identities": []})
+        with mock.patch.dict(os.environ, {"IPR_USCC_SOURCE_CHECKOUT": str(root)}):
+            self.assertEqual(entry.admit(None).error_detail, "capture date unknown")
 
 
 class NameOrder(unittest.TestCase):

@@ -606,6 +606,25 @@ class TestUSMetadataGovernedDispatch(unittest.TestCase):
                          (st.OK_ALL_DUPLICATES, 0, 0))
         self.assertEqual(errors, [])
 
+    def test_a_replayed_history_names_its_newest_capture(self):
+        """A stopped collector's history still replays as "all duplicates"; the
+        row says how old the newest capture is and the health check reads it."""
+        from scripts import check_source_liveness as liveness
+        observations = self.checkout / "observations"
+        observations.mkdir()
+        for name in ("2026-10-18.json", "2026-10-20.json",
+                     "2026-10-20T110203Z-0123456789abcdef.json", "README.md"):
+            (observations / name).write_text("{}", encoding="utf-8")
+        for slug in (self.USCC, self.TREASURY):
+            for new, status in ((0, st.OK_ALL_DUPLICATES), (2, st.OK)):
+                with self.subTest(source=slug, new=new), self.delivered(slug):
+                    r, _errors = self.dispatch(slug, self.us(
+                        slug, admit_metadata=lambda *a: self.receipt(new)))
+                    self.assertEqual((r.status, r.error_detail),
+                                     (status, "capture as of 2026-10-20"))
+                    self.assertEqual(liveness._captured(r.error_detail, "2026-10-21"),
+                                     ("2026-10-20", False))
+
     def test_hold_is_a_fixed_code_and_isolated(self):
         from core.uscc_official_metadata import USCCAdmissionHold
         from core.us_treasury_official_metadata import TreasuryAdmissionHold
