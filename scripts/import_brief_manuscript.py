@@ -556,7 +556,8 @@ def extract(path, *, expected_sha256, title_index, subtitle_index, body_start, b
             if at:
                 report.append("  %s: paragraph(s) %s" % (line, ", ".join(at)))
         if listed:
-            report.append("  automatic bullets or numbers are not carried: paragraph(s) "
+            report.append("  automatic bullets or numbers are not carried; type any the text "
+                          "relies on: paragraph(s) "
                           + ", ".join(listed))
         if line_breaks:
             report.append("  a line break inside a paragraph (Shift+Enter) shows as a space on the "
