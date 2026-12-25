@@ -30,8 +30,8 @@ The page judges the newest New York date whose update should be complete: before
 run only when stored runs show none for it. It also counts the Korea MND originals
 waiting for release, by the Daily's own rule, whether or not a warning exists.
 It does not say which items are new. A waiting item carries the stored date of the
-last new item, or of the oldest original waiting, when one is held, so a reader can
-tell what was already sent.
+last new item, or of the oldest original waiting, when one is held. The first moves
+when a new item arrives, so it does not show whether the problem was already sent.
 
 For the Korea originals it reads the completed runs of their publishing workflow on
 `main`, and the latest failed run's own warning. A changed licence page is an item

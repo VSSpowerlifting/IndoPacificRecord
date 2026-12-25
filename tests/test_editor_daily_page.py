@@ -379,7 +379,10 @@ class KoreaOriginals(unittest.TestCase):
                       "texts failed.", once)
         self.assertIn("failed, and the reason could not be read.", once)
         twice = page.render(facts(originals=self.WAITING, korea_run=(2, None)))
-        self.assertIn(WAITING_ONLY, twice)
+        # The unread reason could be a changed licence page, so it is for today.
+        self.assertNotIn("No repair is urgent", twice)
+        self.assertIn("could not be read: why the latest attempt to publish those original "
+                      "texts failed.", twice)
         self.assertIn("the latest attempts failed, and the reason could not be read", twice)
         lost = page.render(facts(originals=self.WAITING, korea_run=None))
         self.assertIn("Whether the latest attempt to publish them worked could not be read.",

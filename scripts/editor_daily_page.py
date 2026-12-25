@@ -140,8 +140,7 @@ KNOWN_TEXT = {
     "PAUSED": "The site has stopped checking this source on purpose.",
     "QUIET_VERIFIED": "The publisher's own listing shows nothing new.",
     "INERT": "This source has not started publishing here yet.",
-    "LATEST_RUN_FAILED": "The latest check of this source failed once. The next update tries "
-                         "again.",
+    "LATEST_RUN_FAILED": "The latest check of this source failed. The next update tries again.",
 }
 
 
@@ -270,7 +269,7 @@ def unread(facts):
                        "to be published")
     if facts["korea_run"] is None:
         missing.append("the result of the latest attempt to publish those original texts")
-    elif facts["korea_run"] == (1, None) and originals_waiting(facts):
+    elif facts["korea_run"][1] is None and originals_waiting(facts):
         missing.append("why the latest attempt to publish those original texts failed")
     if facts["index"] is None or facts["index_before"] is None:
         missing.append("the list of what is on the site")
@@ -362,7 +361,8 @@ def actions(facts):
     for key, entries in groups.items():
         meaning, works, do, avoid = SOURCE_TEXT.get(key, SOURCE_TEXT[("UNHEALTHY", None)])
         since = {entry["last_seen"] for entry in entries}
-        # The date helps the editor tell an item that was already sent.
+        # How long it has lasted. It moves when a new item arrives, so it does not
+        # show whether the item was already sent.
         if key[1] == "korea_originals":
             note, dated = waiting_since(facts["originals"]), False
         else:
