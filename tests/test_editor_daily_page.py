@@ -18,6 +18,7 @@ import editor_daily_page as page  # noqa: E402
 NOON = datetime(2026, 12, 24, 17, 0, tzinfo=timezone.utc)  # 12:00 in New York
 NIGHT = datetime(2026, 12, 25, 2, 0, tzinfo=timezone.utc)  # 21:00 in New York, same day
 TODAY, YESTERDAY = date(2026, 12, 24), date(2026, 12, 23)
+GAINED = "IPR's records last gained something new from it on"
 ACT = "## Does anyone need to do something today?\n\n"
 NOTHING = ACT + "**No.** You have nothing to send today."
 WAITING_ONLY = (ACT + "**No repair is urgent.** Send the site's engineer any item under "
@@ -258,6 +259,14 @@ class Sources(unittest.TestCase):
             self.assertNotIn("links are appearing",
                              page.actions(facts(gaps=[korea], originals=count))[1][0][0])
 
+    def test_waiting_korea_originals_have_their_own_wording(self):
+        korea = gap(failure_class="publication", slug="kr_policy_mnd_releases",
+                    last_seen="2026-12-24")
+        do = page.actions(
+            facts(gaps=[korea], originals=(27, "2026-12-11")))[1][0][2]
+        self.assertEqual("Use the private processing records to tell stopped items from stuck "
+                         "ones.", do)
+
     def test_waiting_korea_originals_are_shown_without_a_warning(self):
         text = page.render(facts(originals=(27, "2026-12-11")))
         self.assertIn("original texts waiting to be published: 27, the oldest waiting since "
@@ -284,15 +293,14 @@ class Sources(unittest.TestCase):
 
     def test_a_waiting_item_carries_the_stored_date_that_identifies_it(self):
         one = page.actions(facts(gaps=[gap(failure_class="processing")]))[1][0][0]
-        self.assertTrue(one.endswith("(a new item last reached IPR on 11 December 2026)."), one)
+        self.assertTrue(one.endswith("(%s 11 December 2026)." % GAINED), one)
         two = page.actions(facts(gaps=[
             gap(name="First", failure_class="processing"),
             gap(name="Second", failure_class="processing", last_seen="2026-12-19")]))[1][0][0]
-        self.assertIn("First (South Korea Desk; a new item last reached IPR on 11 December 2026) "
-                      "and Second (South Korea Desk; a new item last reached IPR on 19 December "
-                      "2026)", two)
+        self.assertIn("First (South Korea Desk; %s 11 December 2026) and Second (South Korea "
+                      "Desk; %s 19 December 2026)" % (GAINED, GAINED), two)
         none = page.actions(facts(gaps=[gap(failure_class="processing", last_seen=None)]))
-        self.assertNotIn("reached IPR", none[1][0][0])
+        self.assertNotIn(GAINED, none[1][0][0])
         korea = gap(failure_class="publication", slug="kr_policy_mnd_releases",
                     last_seen="2026-12-24")
         what = page.actions(facts(gaps=[korea], originals=(27, "2026-12-11")))[1][0][0]
@@ -447,6 +455,7 @@ class KoreaOriginals(unittest.TestCase):
                 self.assertNotIn("nothing to send", text)
                 self.assertIn(ACT + "1. **", text)
                 self.assertIn("**An official licence page changed", text)
+                self.assertIn("Avoid: Leave the hold in place.", text)
                 self.assertIn("The owner should act: Read the changed page", text)
                 self.assertIn("send each numbered item to the person it names", text)
         late = page.render(facts(originals=self.WAITING, korea_run=(3, "changed"),
@@ -523,12 +532,14 @@ class Readers(unittest.TestCase):
 class DailyPageFacts(unittest.TestCase):
     def test_the_date_of_an_arrival_is_not_called_the_items_date(self):
         what = page.actions(facts(gaps=[gap(failure_class="collection")]))[0][0][0]
-        self.assertIn("a new item last reached IPR on 11 December 2026", what)
-        self.assertNotIn("last new item", what)
+        self.assertIn("%s 11 December 2026" % GAINED, what)
+        # The public database cannot see what was collected and not released.
+        self.assertNotIn("reached IPR", what)
         bis = gap(failure_class="collection", slug="us_bis_official_links")
         what = page.actions(facts(gaps=[bis]))[0][0][0]
-        self.assertIn("IPR last read its list on 11 December 2026", what)
-        self.assertNotIn("new item last reached", what)
+        self.assertIn("the newest reading of its list in IPR's records is from 11 December 2026",
+                      what)
+        self.assertNotIn(GAINED, what)
 
     def test_every_source_with_an_unexplained_link_is_named(self):
         def link(identity, issuer, source, desk="indonesia", kind="official_link"):
@@ -552,7 +563,28 @@ class DailyPageFacts(unittest.TestCase):
         self.assertNotIn("cited", line.lower())
         self.assertIn(line, page.render(facts(index=index)))
         self.assertTrue(page.unexplained_line([explained, index[-2]]).endswith(": none."))
-        self.assertTrue(page.unexplained_line(None).endswith(": Unknown."))
+        for unreadable in (None, []):
+            self.assertTrue(page.unexplained_line(unreadable).endswith(": Unknown."), unreadable)
+
+    def test_only_links_and_originals_count_and_any_explanation_explains(self):
+        def item(identity, kind, url):
+            return row(identity, "japan", kind, issuer=identity, source=identity, source_url=url)
+
+        url = "https://example.org/release"
+        for kind in page.KINDS:
+            line = page.unexplained_line([item("Body", kind[0], url)])
+            listed = kind[0] in ("official_link", "preserved_original")
+            self.assertEqual(listed, "Body" in line, kind[0])
+        for kind in ("machine_explanation", "reviewed_analysis", "reviewed_translation"):
+            with self.subTest(kind):
+                line = page.unexplained_line([item("Body", "official_link", url),
+                                              item("Reader", kind, url)])
+                self.assertTrue(line.endswith(": none."), line)
+
+    def test_unread_source_health_claims_nothing_about_quiet_desks(self):
+        claim = "A desk with no warning is checked for new material."
+        self.assertIn(claim, page.render(facts()))
+        self.assertNotIn(claim, page.render(facts(gaps=None)))
 
     def test_a_stopped_item_task_says_how_and_others_do_not_borrow_it(self):
         for cls in ("processing", "publication"):
@@ -565,13 +597,16 @@ class DailyPageFacts(unittest.TestCase):
 
     def test_the_key_check_is_passed_failed_or_unknown(self):
         passed = page.render(facts())
-        self.assertIn("- Access keys: three passed their check on 24 December 2026.", passed)
+        self.assertIn("- Access keys: three of the four GitHub access keys passed their check on 24 "
+                      "December 2026. The fourth is not on this page.", passed)
         self.assertIn(ACT + "**No.**", passed)
         failed = page.render(facts(key_check=(False, YESTERDAY)))
-        self.assertIn("- Access keys: three **failed** their check on 23 December 2026.", failed)
+        self.assertIn("- Access keys: three of the four GitHub access keys **failed** their check on "
+                      "23 December 2026.", failed)
         self.assertIn("**The daily check of three access keys failed on 23 December 2026.**",
                       failed)
         self.assertIn("The owner should act", failed)
+        self.assertIn('Open the failed "GitHub token expiry check" run', failed)
         unknown = page.render(facts(key_check=None))
         self.assertIn("- Access keys: **Unknown.**", unknown)
         self.assertNotIn("passed their check", unknown)
@@ -597,6 +632,9 @@ class DailyPageFacts(unittest.TestCase):
         self.assertEqual((True, TODAY), read(run("success", 9)))
         self.assertEqual((False, TODAY), read(run("cancelled", 1), run("success", 2,
                          "pull_request"), run("failure", 9), run("success", 33)))
+        for skipped in ("skipped", "cancelled"):
+            self.assertEqual((True, TODAY), read(run(skipped, 1), run("success", 9)), skipped)
+        self.assertEqual((True, TODAY - timedelta(days=1)), read(run("success", 35)))
         self.assertIsNone(read(run("success", 37)))
         self.assertIsNone(read())
 

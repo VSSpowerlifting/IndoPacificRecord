@@ -5,6 +5,11 @@
 The {{ r.name }} website has refused IPR's collector. IPR's public run history shows these refusals from the update of {{ r.since | reader_date }} to the update of {{ r.last | reader_date }}, but they may have started earlier. No update since {{ r.since | reader_date }} has read the site. The site may have published items that IPR has not seen.
 {%- endmacro %}
 
+{# The same facts in one line, for a desk card or ledger row. #}
+{%- macro refusal_line(r) -%}
+{{ r.name }}: IPR's public run history shows its website refusing IPR's collector from the update of {{ r.since | reader_date }} to the update of {{ r.last | reader_date }}, but the refusals may have started earlier. No update since {{ r.since | reader_date }} has read the site.
+{%- endmacro %}
+
 {# `read`: whether the latest stored result was a success; none if there is no
    stored result. A quiet day is only expected of a site that was read. #}
 {%- macro nsc_check_note(refusal, read) -%}

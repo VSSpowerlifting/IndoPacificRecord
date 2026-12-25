@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_records.html" import holdings %}
-{% from "_source_notes.html" import refusal_note, unlisted_note, us_links_note, korea_text_note, vietnam_unlisted_note, korea_counts_note %}
+{% from "_source_notes.html" import refusal_note, refusal_line, unlisted_note, us_links_note, korea_text_note, vietnam_unlisted_note, korea_counts_note %}
 {% block title %}Coverage — {{ title }}{% endblock %}
 {% block content %}
 {# Source names for the reader; the identifier stays in every address and id. #}
@@ -34,7 +34,7 @@ desk holds and names any publisher that refuses collection.</p>
   <dd><span class="desk-state desk-state--{{ desk.state }}">{{ desk.status_label }}</span>{% if desk.published_total %}
   <span class="meta">{{ holdings(desk) }}</span>{% endif %}{% for r in desk.source_restrictions %}
   <span class="meta">{{ r.source }}: {{ r.label }}</span>{% endfor %}{% for r in (publisher_refusals | default({})).get(desk.slug, []) %}
-  <span class="meta">{{ r.name }}: refusing our collector since {{ r.since | reader_date }}</span>{% endfor %}</dd></div>
+  <span class="meta">{{ refusal_line(r) }}</span>{% endfor %}</dd></div>
 {% endfor %}
 </dl>
 <p class="meta">{{ corpus_total|count }} archive records held as of

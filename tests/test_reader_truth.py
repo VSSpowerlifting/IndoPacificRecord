@@ -1070,8 +1070,11 @@ class RenderedTruth(DeskCase):
             self.assertIn('. <span data-publisher-refusal="ph_nsc_official_statements">',
                           self.page("philippines.html"))
             for name in ("desks.html", "coverage.html"):
-                self.assertIn("National Security Council: refusing our collector since " + words,
-                              text_of(self.page(name)))
+                shown = text_of(self.page(name))
+                self.assertIn("National Security Council: IPR's public run history shows its "
+                              "website refusing IPR's collector from the update of %s to" % words,
+                              shown)
+                self.assertNotIn("refusing our collector since", shown)
             self.assertNotIn("quiet days", desk)
         else:
             self.assertNotIn("has refused IPR's collector", desk)

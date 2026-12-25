@@ -1,6 +1,6 @@
 # Operator guide for the editorial lead
 
-This guide covers an ordinary week. It needs a web browser, Word, and a way to reach the owner and the site's engineer. Agree on that way with both of them before the first week. Telephone numbers and addresses are kept out of this public file; the owner must give them to you privately. The owner alone approves Briefs, corrects issued articles, decides source rights, authorizes spending, and changes access or permissions ([AGENTS.md](../AGENTS.md)).
+This guide covers an ordinary week. It needs a web browser, Word, and a way to reach the owner and the site's engineer. Agree on that way with both of them before the first week. Telephone numbers and addresses are kept out of this public file; the owner must give them to you privately. Who stands in when the owner or the engineer cannot be reached is not yet decided. The owner alone approves Briefs, corrects issued articles, decides source rights, authorizes spending, and changes access or permissions ([AGENTS.md](../AGENTS.md)).
 
 ## Start here
 Open the [daily page](https://github.com/VSSpowerlifting/ipr-source-evidence-private/issues/81). It is the open issue titled **Daily page** in the private evidence repository, and it is rewritten every night. GitHub may start that job several hours late.
@@ -10,7 +10,7 @@ Open the [daily page](https://github.com/VSSpowerlifting/ipr-source-evidence-pri
 - **Then read** "Does anyone need to do something today?" and do what it says. A numbered item there goes to the person it names. Also send any item under "Waiting for repair" that you have not sent before, to the person it names.
 - **If the page does not open,** treat everything as unknown and tell the engineer. Check the public site yourself, and use "Urgent escalation" below if it is down.
 - **If the page and another place disagree** (the public site, an email, or a message), tell the engineer both statements and act on neither.
-- The page sends no alert. It does not report backups or expiring keys, and it does not judge whether a summary or a Brief is right.
+- The page sends no alert. It does not cover the private backup. It reports the daily check of three of the four GitHub access keys, not the fourth or any other key. It does not judge whether a summary or a Brief is right.
 - Anyone can read the public site: <https://indopacificrecord.org>.
 
 ## Urgent escalation
@@ -23,7 +23,7 @@ Open the [daily page](https://github.com/VSSpowerlifting/ipr-source-evidence-pri
 ## Ordinary week
 - **You see:** "No. You have nothing to send today." or "No repair is urgent." under the first question on most days, a table of what is new on each desk, and sometimes "Waiting for repair".
 - **Still works:** the site gathers new material, writes machine summaries, and publishes without you.
-- **Do:** read the page each weekday. Open a few of the new items and check that each one reads sensibly and links to the official source. Send any item under "Waiting for repair" that you have not sent before. It goes to the person it names, the engineer or the owner. The page does not mark which items are new. To recognize one that you already sent, compare the sources it names, the problem, and the person it names. Send it again if any of these changed. A "last new item" date changes whenever a new item arrives, so a new date alone is not a new problem.
+- **Do:** read the page each weekday. Open a few of the new items and check that each one reads sensibly and links to the official source. Send any item under "Waiting for repair" that you have not sent before. It goes to the person it names, the engineer or the owner. The page does not mark which items are new. To recognize one that you already sent, compare the sources it names, the problem, and the person it names. Send it again if any of these changed. In "IPR's records last gained something new from it on (date)", the date is the day something from that source was last added to IPR's public records. It is not the date printed on an item, and it does not show what has not been released. It changes whenever something new is added, so a new date alone is not a new problem. For the Bureau of Industry and Security, the page instead dates the newest reading of its list in those records.
 - **Leave alone:** items that the site's publication checks have stopped. The page calls them stopped items.
 - **Who acts:** you read and report; the engineer repairs.
 - **When to look again:** the next page. If a repair item is still listed after a week, ask the person it names for a date.
@@ -37,6 +37,22 @@ Open the [daily page](https://github.com/VSSpowerlifting/ipr-source-evidence-pri
 - **Who acts:** the engineer.
 - **When to look again:** the next page. The site is also scheduled to be republished every three hours, but GitHub has recently started only about three of those runs a day.
 
+## The GitHub run list
+An ordinary day does not need it. It is the **Actions** tab of this project's public repository. Green means that a run did not fail, not that it published something.
+
+| Name in the list | What it is |
+|---|---|
+| Daily PLA Watch Update | Gathers new material. It has five start times a day. A run whose step "Scheduling guard" says `should_run=false` did nothing. |
+| Publish site | Puts the newest version online. |
+| pages build and deployment | GitHub's own step that serves what Publish site sent. |
+| Names with "Verified", "release", or "Original Text" | Release prepared material to the site. |
+| Names with "Shadow" or "attestation" | Collect or check material from one source. |
+| GitHub token expiry check | Checks three of the access keys. |
+| Names with "handoff" | Prepare drafts and send them by email. |
+| PR offline checks, and any run on a pull request | Tests of a change. A run on a pull request publishes nothing, so if it fails, nothing reached readers and you have nothing to do. If PR offline checks fails on a change already merged (`main`, not a pull request), tell the engineer. |
+
+A green **Publish site** run has read the live site back, so its changes were being served when it finished, or a newer publication had replaced them. GitHub usually builds the pages in about a minute after the run sends them. To see whether it changed anything, open the step "Render, check, publish and read back the newest main": `"published": false` means that there was nothing new to send.
+
 ## Wrong content on the site
 There is no takedown button. A published record can be hidden from the site, but only by an engineer, after the owner decides.
 
@@ -47,6 +63,8 @@ There is no takedown button. A published record can be hidden from the site, but
 - **Who acts:** the owner decides whether to correct, withdraw, or leave the page. For a withdrawal, the owner also approves the public notice of one or two short sentences. The engineer carries it out ([steps](#withdrawing-one-record)). Some corrections need new engineering first.
 - **What a withdrawal does:** the record leaves the lists, desk pages, and search. Its old address shows the date and the notice. Nothing is deleted, so the owner can reverse it.
 - **What it does not do:** it does not erase anything. The text and the source address stay in the public repository and its history, and copies made by others stay too. A Brief that quotes or cites the record keeps its own words and its outside link, and only the owner can change a Brief.
+- **If the engineer says that a withdrawal is held:** it has not taken effect, so treat the record as still on the site. Tell the owner, ask the engineer what has to change, and do not promise a date.
+- **Correcting a published Brief:** only the owner decides. The engineer changes the text, and the owner confirms the new version in a new reply. Step-by-step instructions are not yet written; [one credit correction](LAOS_NO18_CREDIT_AMENDMENT_2026-10-13.md) is a worked example.
 - **When to look again:** ask the engineer when to reload the page, then reload it and check it.
 
 ## Failed source
@@ -68,7 +86,7 @@ There is no takedown button. A published record can be hidden from the site, but
 ## Expired permission or key
 A key is a password that one of the site's automatic jobs uses. A permission is the legal basis for using a publisher's material.
 
-- **You see:** often nothing on the daily page until new items stop arriving. A daily check covers four GitHub access keys. It fails from 14 days before one of them expires, and GitHub emails the account holder. It does not cover other keys, such as the ones for the AI service or a publisher's data.
+- **You see:** a numbered item for the owner when the daily check of three access keys fails, or "Access keys: **Unknown.**" when no recent check can be read. The page does not show the fourth GitHub access key, which is checked elsewhere. Each check fails from 14 days before a key expires, and GitHub emails the account holder. No check covers other keys, such as the ones for the AI service, so you may see nothing until new items stop arriving.
 - **Still works:** everything already published. Some new material may stop until the key is replaced.
 - **Do:** if you learn of an expiry, or of a publisher's new terms or complaint, tell the owner the same day.
 - **Leave alone:** never ask for a key or send one in a message.
@@ -76,7 +94,7 @@ A key is a password that one of the site's automatic jobs uses. A permission is 
 - **When to look again:** the next page after the owner says it is renewed.
 
 ## Failed backup
-- **You see:** nothing on the daily page. GitHub's failure email is the alarm.
+- **You see:** only "Private backup: not covered here." on the daily page. GitHub's failure email is the alarm.
 - **Still works:** the site, and the earlier backup copies.
 - **Do:** if you see or are forwarded a failure email, send it to the engineer.
 - **Leave alone:** do not ask for an older copy to be restored. Restoring needs the owner's decision.
@@ -94,15 +112,33 @@ A key is a password that one of the site's automatic jobs uses. A permission is 
 ## Draft revision (Word manuscript to published Brief)
 Do not wait for an automatic draft. If you start from a machine-written draft that arrived by email, say so when you send your file.
 
-1. **You, unaided:** write and revise in Word. Check claims against the official sources and keep their web addresses as ordinary links. In your own manuscript, leave section headings out of the file. Send them in your email and say which paragraph each one goes before. If you are editing the emailed Word draft, keep its headings and styles.
+1. **You or the writer, without an AI draft:** write and revise in Word. Check claims against the official sources and keep their web addresses as ordinary links. In your own manuscript, leave section headings out of the file. Send them in your email and say which paragraph each one goes before. If you are editing the emailed Word draft, keep its headings and styles.
 2. **Before sending:** accept or reject every tracked change and delete every comment. Remove footnotes, endnotes, tables, pictures, text boxes, citation-manager fields, cross-references, equations, special symbols, raised or lowered characters, hidden text, and struck-through text. The import stops on these.
-3. **Send** the `.docx` to the engineer or the owner. This project's public repository is not a private place for a draft.
-4. **Engineer:** imports the file, builds a private preview, and sends it to you and the owner.
+3. **Send** the `.docx` to the engineer. This project's public repository is not a private place for a draft.
+4. **Engineer:** imports the file, adds a cover photograph with checked rights (every Brief needs one), builds a private preview, and sends it to you and the owner.
 5. **You:** read the preview against your document. Report every difference and open question. Claim only the checks you made yourself.
-6. **Owner:** receives one request that names the exact version, on the model of [this earlier request](evidence/brief-ph-vn-logistics-review-2026-12-14/REVIEW_REQUEST.md), and replies once. Any later change to the text, sources, credits, or cover needs a new preview and a new reply.
+6. **Owner:** receives one request, prepared by the engineer, that names the exact version, on the model of [this earlier request](evidence/brief-ph-vn-logistics-review-2026-12-14/REVIEW_REQUEST.md), and replies once. Any later change to the text, sources, credits, or cover needs a new preview and a new reply.
 
 - **Leave alone:** approval, issue numbers, bylines, rights rulings, and corrections to issued articles belong to the owner.
 - **When to look again:** when the preview arrives, and again when the engineer sends the live address.
+
+## For the maintainer
+Keys (secrets) and switches (variables) are under **Settings, Secrets and variables, Actions**. The owner changes keys and decides switches.
+
+| Key | If it fails | What to do |
+|---|---|---|
+| The four GitHub access keys, listed with their permissions in [the expiry script](../scripts/check_credential_expiry.py) | New material from some sources stops. | Owner: create the key again and save it under the same name. |
+| `ANTHROPIC_API_KEY` (AI service) | New summaries and machine drafts stop. | Owner: check the key and billing in the AI service console. |
+| `IPR_SMTP_USER` and `IPR_SMTP_APP_PASSWORD` (email) | Draft emails stop. | Owner: create a new app password and save it. |
+| Signing keys (names end in `_KEY`, but not `_API_KEY`) | New items that depend on them are held. | Engineer: find the cause before anyone replaces one. Some also seal stored owner decisions. |
+
+- Only the four GitHub access keys are checked for expiry. No read can test whether a key may start a workflow, so only a real run shows that.
+- A variable ending in `_ENABLED` turns a step on only when it is `true`. One exception: turning `IPR_WEEKEND_EDITORIAL_ENABLED` off brings back the older Sunday job, which can send email.
+- Never delete `IPR_CHINA_SOURCE_USE_HOLD`. Deleting it releases the hold.
+- The actual AI bill is only in the AI service console. [`spend_aggregates.json`](../config/spend_aggregates.json) allows $25 once and $25 a month above the earlier baseline; it is not a limit on the whole bill. A Daily run started by hand skips the once-a-day guard, so it can spend again.
+- Renew `indopacificrecord.org` before it is due. Nothing in this repository watches it.
+- Some run outputs expire after 7 days. Download any that must be kept.
+- If an alert names the database size, the engineer follows "Size" in [reconciliation and CI](RECONCILIATION_AND_CI.md).
 
 ## For the engineer
 Run from the root of a clean checkout with Python 3.13 and `requirements.txt` installed. `$S` is a new folder outside the checkout.

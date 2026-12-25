@@ -174,11 +174,13 @@ def day(value):
 
 
 def last_item(entry):
-    """`last_seen` is the day IPR got something, not the date printed on the item."""
-    # BIS is judged by the day its list was read, which can bring nothing new.
-    what = ("IPR last read its list" if entry["slug"] == "us_bis_official_links"
-            else "a new item last reached IPR")
-    return "%s on %s" % (what, day(date.fromisoformat(entry["last_seen"])))
+    """`last_seen` is the day IPR's public database gained something, not the date
+    printed on the item, and not the day something was collected."""
+    # BIS is judged by the newest reading of its list, which can bring nothing new.
+    what = ("the newest reading of its list in IPR's records is from"
+            if entry["slug"] == "us_bis_official_links"
+            else "IPR's records last gained something new from it on")
+    return "%s %s" % (what, day(date.fromisoformat(entry["last_seen"])))
 
 
 def source_names(entries, desks, dated=False):
@@ -324,7 +326,7 @@ def korea_actions(facts):
         return [("An official licence page changed, so Korea Ministry of National Defense "
                  "original texts are not being published.", works,
                  "Read the changed page and decide. The site's engineer can say which "
-                 "page it is.", avoid, OWNER)], []
+                 "page it is.", "Leave the hold in place. " + avoid, OWNER)], []
     if failed < 2:
         return [], []
     said, who, do = REPEATED_FAILURE[why]
@@ -369,8 +371,8 @@ def actions(facts):
     if facts["key_check"] and not facts["key_check"][0]:
         found.append(("The daily check of three access keys failed on %s."
                       % day(facts["key_check"][1]), "Everything already on the site.",
-                      "Read GitHub's failure email and renew any key that it names. The site's "
-                      "engineer can help.", "Never ask for a key or send one in a message.", OWNER))
+                      "Open the failed \"GitHub token expiry check\" run, which names each "
+                      "key, and renew that key. The site's engineer can help.", "Never ask for a key or send one in a message.", OWNER))
     if facts["gaps"] is None:
         found.append(("The health of the sources could not be checked.", "The public site.",
                       "Run the source health check and repair it.",
@@ -470,14 +472,15 @@ def keys_line(check):
     if check is None:
         return "- Access keys: **Unknown.** No recent check could be read." + guide
     passed, when = check
-    return "- Access keys: three %s their check on %s.%s" % (
-        "passed" if passed else "**failed**", day(when), guide)
+    return ("- Access keys: three of the four GitHub access keys %s their check on %s. The "
+            "fourth is not on this page.%s"
+            % ("passed" if passed else "**failed**", day(when), guide))
 
 
 def unexplained_line(index):
     """The sources, from the published index alone. It holds no reason."""
     label = "- Links or original texts with no explanation come from: "
-    if index is None:
+    if not index:  # an empty list shows nothing about any source
         return label + "Unknown."
     explained = {row["source_url"] for row in index
                  if row["record_type"] in EXPLANATIONS and row["source_url"]}
@@ -585,10 +588,11 @@ def render(facts):
     out += table
     if links:
         out += ["", "Examples of what is new:", ""] + links
-    out += ["", "## What this page cannot tell you", "",
-            "- A desk with no warning is checked for new material. That does not prove that "
-            "every release is on the site: some are held or out of scope.",
-            unexplained_line(facts["index"]),
+    out += ["", "## What this page cannot tell you", ""]
+    if facts["gaps"] is not None:  # no warning means nothing if health was not read
+        out.append("- A desk with no warning is checked for new material. That does not prove "
+                   "that every release is on the site: some are held or out of scope.")
+    out += [unexplained_line(facts["index"]),
             "- It does not judge whether a summary or a Brief is right.",
             "- If GitHub is down, this page is not refreshed, and only the first line shows "
             "it. The public site may still work."]
