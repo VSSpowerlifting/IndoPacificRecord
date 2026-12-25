@@ -75,9 +75,9 @@ FIRST_DUE_HOUR = 8
 # A run can start this long after its guard read the date, so near midnight a
 # stored run counts for both days and neither is called missed.
 RUN_START_DELAY = timedelta(minutes=15)
-# The private job that posts this page is scheduled for 01:17 UTC every day.
+# The private job that posts this page is scheduled for 01:27 UTC every day.
 # GitHub can start it hours late, so the next page counts as missing at 8 a.m.
-PAGE_SCHEDULE = time(1, 17)
+PAGE_SCHEDULE = time(1, 27)
 LINKS_PER_DESK = 3
 KINDS = (("archive_record", "record", "records"),
          ("preserved_original", "original text", "original texts"),
