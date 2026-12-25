@@ -14,7 +14,7 @@
 <header class="page-head">
   <h1>The record.</h1>
   <p class="lede">{{ corpus_total | count }} records of official publications. Some include the source text; others only describe the publication.</p>
-  <p class="archive-about">Search reads record titles, in English and as published, and the official web address of records and links if you include a dot or a slash, as in pacom.mil. You can also <a href="corpus.html">browse every record by week</a>.</p>
+  <p class="archive-about">The search box reads titles, source and issuer names, the summaries shown in these results, and web addresses if you include a dot or a slash, as in pacom.mil. You can also <a href="corpus.html">browse every record by week</a>.</p>
 </header>
 <noscript><p class="nojs-note">Search and filters need JavaScript. Without it, the newest records are listed below and every record is open <a href="corpus.html">week by week</a>.</p></noscript>
 {# The finder. `#browse` and the form both ship `hidden`; browse.js reveals
@@ -39,9 +39,9 @@
   <form id="controls" class="finder" role="search" action="archive.html" method="get" hidden>
     <div class="finder-row">
       <div class="finder-field finder-field--q">
-        <label for="f-q">Title or web address</label>
+        <label for="f-q">Title, source or summary</label>
         <input id="f-q" name="q" type="search" autocomplete="off"
-               placeholder="Title, or an address like pacom.mil">
+               placeholder="Words, or an address like pacom.mil">
       </div>
       <button type="submit" class="btn btn--primary">Search</button>
     </div>
@@ -52,14 +52,17 @@
           <select id="f-scope" name="scope">
             <option value="focus" selected>Selected records ({{ focus.all_focus | count }})</option>
             <option value="all">Every record ({{ corpus_total | count }})</option>
-            <option value="published">All published material</option>
+            <option value="published">All published ({{ archive_total | count }})</option>
           </select>
         </div>
         <div class="finder-field">
           <label for="f-desk" class="visually-hidden">Desk</label>
           <select id="f-desk" name="desk">
             <option value="">All desks</option>
-            {% for d in desks %}<option value="{{ d.slug }}">{{ d.name }}{% if d.record_count is not none %} ({{ d.record_count | count }}){% endif %}</option>{% endfor %}
+            {# The counts do not change with Search in, so the group says what they count. #}
+            <optgroup label="Counts of all published items">
+            {% for d in desks %}<option value="{{ d.slug }}">{{ d.name }} ({{ archive_desk_totals[d.slug] | count }})</option>{% endfor %}
+            </optgroup>
           </select>
         </div>
         <div class="finder-field">
@@ -160,7 +163,7 @@ accessible through the week-by-week browse above.</p>
 <p class="visually-hidden" id="result-live" role="status" aria-live="polite"></p>
 {# What the first list is. Always visible: it qualifies the rows a reader sees
    on arrival, with or without JavaScript. #}
-<p class="focus-note">The list starts with {{ focus.all_focus | count }} selected records: every record from the other desks, and {{ focus.china_focus | count }} China Desk records picked by software to spread across its sources and months, without repeated titles. The selection is automatic, not fact-checked or editor-approved. <a href="archive.html?scope=all">Search all {{ corpus_total | count }} records</a>.<br>Links to official pages, Briefs and most machine explanations are not in this list. <a href="archive.html?scope=published">Show all {{ archive_total | count }} published items</a></p>
+<p class="focus-note">Before you search, the list holds {{ focus.all_focus | count }} selected records: every stored source record from desks other than China, and {{ focus.china_focus | count }} China Desk records picked by software to spread across its sources and months, without repeated titles. The selection is automatic, not fact-checked or editor-approved.<br>Links to official pages, Briefs, machine explanations and published originals are not in this list, so some desks have little or nothing in it. A search or filter covers all published material unless you choose otherwise under Search in. <a href="archive.html?scope=published" data-scope="published">Search all published material ({{ archive_total | count }} items)</a> or <a href="archive.html?scope=all" data-scope="all">all stored records ({{ corpus_total | count }})</a>.</p>
 {# The column names are printed once here, not by `record_days`: browse.js
    replaces everything inside `#results` when it redraws. #}
 {{ records_key(archive_first, searchable=true) }}
@@ -234,12 +237,16 @@ accessible through the week-by-week browse above.</p>
 
 <div class="archive-notes">
 <details class="archive-more" id="search-help"><summary><h2>How search and counts work</h2></summary>
-  <p id="research-help"><b>Title or web address</b> matches the English title where one
-  exists, and the original title unless a source-use decision withholds it. A search with a dot or a slash in it also matches the official web
-  address. Choose <b>All published material</b> to include links, machine explanations and published originals. It does not search machine summaries or stored source text.
+  <p id="research-help"><b>Title, source or summary</b> matches the English title where one
+  exists, and the original title unless a source-use decision withholds it. It also matches source and
+  issuer names and the summaries shown in the results. It does not match a desk's name; use the desk
+  filter for that. A search with a dot or a slash in it also matches the official web
+  address. It does not search stored source text or the summaries on source record pages.
   <b>Keywords</b>, under More filters, must all appear; put a phrase in quotes to match it exactly. They also read
-  the names of the source, institution and desk, and official web addresses, except those of source records. Dates are the publication dates each source stated.</p>
-  <p><b>All published material</b> adds IPR Briefs, published originals,
+  the names of the source, institution and desk, and official web addresses, except those of source records. Dates are the publication dates each source stated,
+  except that an issue of The PLA Watch with no recorded publication date is filed under its week ending date.</p>
+  <p>A search or filter covers all published material unless you choose a narrower scope.
+  <b>All published</b> adds IPR Briefs, published originals,
   reviewed English texts and links to official pages, and there keywords also read
   the summaries and texts IPR publishes. The processing status, institution,
   language and cited-in-analysis filters apply only to source records.</p>

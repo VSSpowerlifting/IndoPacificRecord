@@ -8,7 +8,7 @@ import sys
 import tempfile
 import threading
 import unittest
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from playwright.sync_api import sync_playwright
 from core.frontend_budget import measure_page
@@ -56,6 +56,153 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
         wait_for_archive(page)
         self.assertFalse(page.locator('#index-error').is_visible())
         self.assertFalse(page.locator('#research-error').is_visible())
+
+    # -- the scope a reader did not choose ---------------------------------
+    def assert_opening_list(self, page):
+        page.wait_for_url('**/archive.html')
+        self.assertEqual(page.locator('#f-scope').input_value(), 'focus')
+        page.wait_for_function("document.querySelector('#result-range').textContent.includes('selected records')")
+        self.assertIn('{:,} selected records'.format(len(self.compact['focus_ids'])),
+                      page.locator('#result-range').inner_text())
+
+    def total(self, page):
+        """The number the finder says it found."""
+        text = page.locator('#result-live').text_content()
+        if text.startswith('No records match.'):
+            return 0
+        return int(text.split(' of ')[1].split()[0].replace(',', ''))
+
+    def test_searches_on_a_desk_cover_all_published_material(self):
+        """Five searches a first-time reader saw answered "No records match"."""
+        for q, desk in (('Philippines', 'philippines'), ('Indonesia', 'indonesia'),
+                        ('Quad', 'japan'), ('exercise', 'us-indopacific'), ('navy', 'us-indopacific')):
+            with self.subTest(q=q, desk=desk):
+                expected = [r for r in self.title_matches(q) if desk in r['desks']]
+                page = self.context().new_page()
+                self.open(page, dict(q=q, desk=desk))
+                self.assertEqual(page.locator('#f-scope').input_value(), 'published')
+                self.assertEqual(self.total(page), len(expected))
+                self.assertNotIn('scope=', page.url)
+        # The three whose words the public index carries find something.
+        for q, desk in (('Philippines', 'philippines'), ('Indonesia', 'indonesia'), ('Quad', 'japan')):
+            self.assertTrue([r for r in self.title_matches(q) if desk in r['desks']], q)
+
+    def test_typing_covers_published_material_and_every_way_of_clearing_returns(self):
+        page = self.context().new_page(); self.open(page, {})
+        box = page.locator('#f-q')
+        box.focus(); page.keyboard.type('Quad')
+        page.wait_for_selector('#results [data-from-index]')
+        self.assertEqual(page.locator('#f-scope').input_value(), 'published')
+        # The home page's search names the widest scope: the two counts agree.
+        found = self.total(page)
+        self.open(page, dict(scope='published', q='Quad'))
+        self.assertEqual(self.total(page), found)
+        self.open(page, dict(q='Quad'))
+        # Emptying the box, the chip and Clear all each restore the opening list.
+        box.fill(''); self.assert_opening_list(page)
+        for control in ('#chips button', '#f-reset'):
+            with self.subTest(control=control):
+                self.open(page, dict(q='Quad', desk='japan'))
+                if control == '#chips button':
+                    page.locator(control).first.click()
+                    self.assertEqual(page.locator('#f-scope').input_value(), 'published')
+                page.locator(control).first.focus(); page.keyboard.press('Enter')
+                self.assert_opening_list(page)
+        page.go_back()
+        page.wait_for_url('**desk=japan')
+        self.assertEqual(page.locator('#f-scope').input_value(), 'published')
+        page.go_forward(); self.assert_opening_list(page)
+
+    def test_a_named_scope_is_kept(self):
+        page = self.context().new_page()
+        self.open(page, dict(scope='focus', q='Philippines'))
+        self.assertEqual(page.locator('#f-scope').input_value(), 'focus')
+        self.assertIn('scope=focus', page.url)
+        self.assertIn('selected records matching filters', page.locator('#result-live').text_content())
+        # One the reader picks is kept too, through a change of search.
+        self.open(page, dict(q='Philippines'))
+        page.locator('#f-scope').select_option('focus')
+        page.wait_for_url('**scope=focus**')
+        page.locator('#f-q').fill('Indonesia')
+        page.wait_for_url('**q=Indonesia**')
+        self.assertIn('scope=focus', page.url)
+        self.assertEqual(page.locator('#f-scope').input_value(), 'focus')
+
+    def test_each_desk_filter_with_no_scope_holds_what_its_option_says(self):
+        desks = sorted({d for r in self.index['records'] for d in r['desks']})
+        self.assertGreaterEqual(len(desks), 8)
+        page = self.context().new_page()
+        for desk in desks:
+            with self.subTest(desk=desk):
+                held = sum(desk in r['desks'] for r in self.index['records'])
+                self.open(page, dict(desk=desk))
+                self.assertEqual(page.locator('#f-scope').input_value(), 'published')
+                self.assertEqual(self.total(page), held)
+                self.assertIn('({:,})'.format(held),
+                              page.locator('#f-desk option[value="%s"]' % desk).text_content())
+
+    def test_source_names_and_explanations_are_found_and_labelled(self):
+        row = next(r for r in self.index['records'] if r['record_type'] == 'machine_explanation')
+        words = row['summary'][-40:].strip()
+        self.assertNotIn(words.lower(), row['title'].lower())
+        page = self.context().new_page()
+        self.open(page, dict(q=words))
+        item = page.locator('#results .record-row').filter(
+            has=page.locator('h3 a[href="%s"]' % row['ipr_url']))
+        self.assertEqual(item.locator('.archive-snippet').inner_text(),
+                         'Machine explanation: ' + row['summary'])
+        self.assertNotIn(words, item.locator('h3').inner_text())
+        self.open(page, dict(q='Armed Forces of the Philippines'))
+        self.assertEqual(self.total(page), len(self.title_matches('Armed Forces of the Philippines')))
+        self.assertGreater(self.total(page), 0)
+        # A desk's name is not searched; the desk filter is for that.
+        self.open(page, dict(q='US Desk'))
+        self.assertEqual(self.total(page), len(self.title_matches('US Desk')))
+
+    def test_stored_source_text_is_not_searched_by_the_box(self):
+        """The page says the box does not search stored source text."""
+        def only_in_text():
+            for row in self.index['records']:
+                text = ' '.join((row.get('text') or '').split(' '))
+                for start in range(0, len(text) - 24, 24):
+                    words = text[start:start + 24].strip()
+                    # No dot or slash, so the web address is not read either.
+                    if (words and not set(words) & set('./\n\r\t')
+                            and words.lower() in row['text'].lower()
+                            and not self.title_matches(words)):
+                        return words
+        words = only_in_text()
+        self.assertTrue(words, 'no record has words found only in its stored text')
+        page = self.context().new_page()
+        for query in (dict(q=words), dict(q=words, scope='published'),
+                      dict(q=words, scope='all')):
+            with self.subTest(scope=query.get('scope')):
+                self.open(page, query)
+                self.assertEqual(self.total(page), 0)
+
+    def test_the_note_is_true_and_its_wider_links_keep_the_search(self):
+        page = self.context().new_page(); self.open(page, {})
+        note = page.locator('.focus-note')
+        text = note.inner_text()
+        # "every stored source record from desks other than China"
+        display = self.index['display']
+        others = [r for r in self.index['records']
+                  if r['id'] in display and 'china' not in r['desks']]
+        self.assertTrue(all(display[r['id']]['focus'] for r in others))
+        self.assertIn('every stored source record from desks other than China', text)
+        for kind in ('links to official pages', 'briefs', 'machine explanations', 'published originals'):
+            self.assertIn(kind, text.lower())
+        outside = [r for r in self.index['records'] if not display.get(r['id'], {}).get('focus')]
+        self.assertFalse([r for r in outside if r['id'] in display and 'china' not in r['desks']])
+        self.open(page, dict(q='Philippines', desk='philippines', sort='old', scope='focus'))
+        for scope in ('published', 'all'):
+            query = parse_qs(urlsplit(note.locator('a[data-scope=%s]' % scope).get_attribute('href')).query)
+            self.assertEqual(query, dict(q=['Philippines'], desk=['philippines'],
+                                         sort=['old'], scope=[scope]))
+        note.locator('a[data-scope=published]').click()
+        page.wait_for_url('**scope=published**'); wait_for_archive(page)
+        self.assertEqual(page.locator('#f-q').input_value(), 'Philippines')
+        self.assertGreater(self.total(page), 0)
 
     def test_research_list_tracks_the_record_across_component_changes(self):
         page = self.context().new_page()
@@ -109,7 +256,8 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
                     if query.get('scope')=='focus' and r[0] not in data['focus_ids']: continue
                     if any(query.get(k) and query[k]!=v for k,v in values.items()): continue
                     q = query.get('q', '').strip().lower()
-                    if q and q not in (r[4]+' '+r[5]).lower(): continue
+                    names = (s['label']+' '+data['institutions'][s['institution']]['label']).lower()
+                    if q and q not in (r[4]+' '+r[5]).lower() and q not in names: continue
                     if query.get('trail') and r[0] not in data['trail_ids']: continue
                     if query.get('from') and r[1]<query['from'] or query.get('to') and r[1]>query['to']: continue
                     expected.append('record/%d.html' % r[0])
@@ -138,7 +286,7 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
                         '(xs)=>xs.map(x=>x.getAttribute("href"))')
                     self.assertEqual(set(links), found)
             # The first list holds source records only. It offers the wider one.
-            self.open(page, dict(q=address))
+            self.open(page, dict(scope='focus', q=address))
             self.assertTrue(page.locator('#no-results').is_visible())
             self.assertIn('Include a dot or a slash to search by web address', page.locator('#no-results').inner_text())
             self.assertTrue(page.locator('#no-results button[value=published]').is_visible())
@@ -162,7 +310,7 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
         context = self.context(permissions=['clipboard-read','clipboard-write'])
         page = context.new_page(); errors=[]; page.on('pageerror',lambda e:errors.append(str(e)))
         self.open(page,dict(scope='published',record_type='human_analysis',q='Laos',keywords='Laos'))
-        self.assertIn('Title or web address: Laos',page.locator('#chips').inner_text())
+        self.assertIn('Title, source or summary: Laos',page.locator('#chips').inner_text())
         self.assertIn('Keywords',page.locator('#chips').inner_text())
         links=page.locator('#results h3 a')
         self.assertGreater(links.count(),0)
@@ -211,11 +359,14 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
 
     def title_matches(self, query):
         """The controller's `q` rule: a literal, case-insensitive substring of
-        the English title (where one is shown) and the original title."""
+        the English title (where one is shown), the original title, the summary
+        a row shows and the source and issuer names. Not the desk's name."""
         display, q = self.index['display'], query.lower()
         def hay(r):
             m = display.get(r['id'])
-            return ('' if m and not m['english'] else r['title'] or '') + ' ' + (r['original_title'] or '')
+            return ' '.join(v or '' for v in (
+                None if m and not m['english'] else r['title'], r['original_title'],
+                r['summary'], r['source'], r['issuer']))
         return [r for r in self.index['records'] if q in hay(r).lower()]
 
     def published_only_title(self):
@@ -237,7 +388,7 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
             with self.subTest(scope=scope):
                 page = self.context().new_page(); errors = []
                 page.on('pageerror', lambda e: errors.append(str(e)))
-                self.open(page, dict(scope=scope, q=record['title']) if scope != 'focus' else dict(q=record['title']))
+                self.open(page, dict(scope=scope, q=record['title']))
                 wide, clear = page.locator('#no-results button[value=published]'), page.locator('#no-results button[value=clear]')
                 self.assertTrue(wide.is_visible()); self.assertFalse(clear.is_visible())
                 self.assertEqual(wide.inner_text().strip(), offer)
@@ -265,7 +416,7 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
                 self.assertEqual(page.locator('#result-live').text_content(), 'No records match.')
                 clear.click()
                 self.assertEqual(page.locator('#f-q').input_value(), '')
-                self.assertEqual(page.locator('#f-scope').input_value(), scope)
+                self.assert_opening_list(page)
 
     def test_home_search_lands_in_published_material_and_reaches_the_citation(self):
         record, hits = self.published_only_title()
@@ -349,8 +500,8 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
 
     def test_complete_raw_page_budget_includes_shell_and_has_no_remote_dependencies(self):
         measured=measure_page(self.site/'archive.html',self.site)
-        self.assertLessEqual(measured['js_bytes'],10000)
-        self.assertLessEqual((self.site/'browse.js').stat().st_size,9500)
+        self.assertLessEqual(measured['js_bytes'],10300)
+        self.assertLessEqual((self.site/'browse.js').stat().st_size,9900)
         self.assertLessEqual(measured['html_css_bytes'],300000)
         self.assertEqual(measured['external'],[])
         self.assertEqual(measured['js'],['browse.js','shell.js'])

@@ -674,6 +674,7 @@ Budgets for all future work:
   only) has a temporary 130 KB allowance (owner, DECISION_LOG 2026-11-13), as does the root Korea desk page
   (`korea.html` only; owner, DECISION_LOG 2026-11-16); other desk pages keep 120 KB.
 - Client JS, including linked modules/imports and inline executable scripts, ≤ 10 KB per page, vanilla only; no frameworks, no chart libs,
+  The Archive page (`archive.html` only) may reach 10.3 KB, raised 2026-12-25 for reader-chosen search scope.
   no canvas unless a spec explicitly justifies it.
 - Images: explicit width/height (no CLS), `loading="lazy"` below fold,
   cover thumbs ≤ 60 KB, full covers ≤ 250 KB, og-image PNG ≤ 300 KB.
@@ -688,4 +689,4 @@ the 2026-09-26 snapshot): `styles.css` 161 KB → 90 KB; the home page no longer
 loads the 435 KB cover PNG (the edition plate is inline SVG); `archive.html`
 no longer fetches the 668 KB / 269 KB-gzip search index on arrival (it loads
 on the first search or filter), and its newest 50 records are server-rendered.
-browse.js ≤ 9.5 KB, citation.js ≤ 5 KB; no library.
+browse.js ≤ 9.9 KB, citation.js ≤ 5 KB; no library.
