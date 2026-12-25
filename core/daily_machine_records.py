@@ -217,7 +217,11 @@ def archive_rows(records):
                 date=r["published_date"], date_kind="source-stated publication",
                 desks=[r["desk_id"]], source=r["source_label"], issuer=r["issuer"],
                 record_type="official_link",
-                processing="Official-link metadata only; no source text or machine explanation yet. Not independent verification.",
+                # Singapore only: many of its link-only rows are not waiting for an explanation.
+                # scripts/publish_site.py matches a held desk's rows on this text and Singapore
+                # has no desk gate, so this rewording cannot drop rows.
+                processing="Official-link metadata only; no source text or machine explanation%s. Not independent verification."
+                           % ("" if r["desk_id"] == "singapore" else " yet"),
                 ipr_url=ipr_url, source_url=r["url"], citation=citation)
             continue
         official_title = r.get("original_title")
