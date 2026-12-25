@@ -34,6 +34,8 @@ NO_HWPX_ATTACHMENT = "no_hwpx_attachment"
 # Founder decision 2 (7 December 2026): an MND release that publishes no HWPX
 # and exactly one PDF labelled as the MND press release may be collected from
 # that PDF. A PDF fetched on this lane whose text fails extraction is held.
+# The ministry sometimes types the label without its space (newsId 156795363,
+# 24 December 2026), so spaces are ignored and every other character must match.
 MND_PDF_LABEL_MARK = "[국방부 보도자료]"
 PDF_ORIGINAL_TEXT_HELD = "pdf_original_text_held"
 PDF_BODY_SCOPE = "published_pdf_text"
@@ -49,7 +51,8 @@ def mnd_pdf_original(links):
     matches return None, so the release keeps its existing no-HWPX hold.
     """
     matches = [(url, label) for url, label in links
-               if label_format(label) == "pdf" and MND_PDF_LABEL_MARK in label]
+               if label_format(label) == "pdf" and
+               "".join(MND_PDF_LABEL_MARK.split()) in "".join(label.split())]
     if len(matches) != 1:
         return None
     url = document_link(matches[0][0])

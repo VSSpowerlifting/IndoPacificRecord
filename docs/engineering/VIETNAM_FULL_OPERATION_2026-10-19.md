@@ -95,6 +95,9 @@ Replaying those captured responses offline returned `ok_all_duplicates`, zero
 new records, 16 unchanged and the same 23-record archive.
 The live result and provider receipts are in `/tmp/ipr-vietnam-20261019/`.
 
+The recovery described below ran on 21 October 2026. The `mps_recovery_attempts`
+input and its code have since been removed; the recovered snapshots are still read.
+
 After integration and an authorized recovery dispatch, use the existing workflow
 with `operation=collect`, an explicit current logical `target_date`, and
 `mps_recovery_attempts` set to the four IDs above, space-separated. Do not rerun

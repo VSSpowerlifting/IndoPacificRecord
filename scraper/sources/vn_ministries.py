@@ -113,8 +113,6 @@ class VNMinistryAdapter(ShadowHttpAdapter):
                 self.listing_report.update(coverage="proven", coverage_basis="observed_rss_chain",
                                            snapshot_sha256=chain,
                                            archive_completeness_proven=False)
-                if getattr(self, "rss_recovery_provenance", None):
-                    self.listing_report["recovery_attempts"] = self.rss_recovery_provenance
             else:
                 if not dates[-1] < start.isoformat():
                     raise ValueError("window coverage unprovable on the published first page/feed")
