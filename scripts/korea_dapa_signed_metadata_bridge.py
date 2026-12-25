@@ -88,6 +88,7 @@ def export_unpublished(args, production_db=ROOT / "pla_watch.db", today=None):
     is tried.
     """
     checkout = Path(args.private_checkout).resolve(strict=True)
+    ensure(production_db)  # Git stores it in parts; a fresh checkout has none.
     attempts = unpublished_attempts(checkout, Path(production_db))
     attempts.pop(args.skip_attempt, None)
     waiting = list(attempts.items())

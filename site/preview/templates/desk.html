@@ -316,6 +316,9 @@
       <dd>Publisher references on this page are the institutions' own statements, dated by the publisher and not independently verified.
         Machine explanations are labeled as machine output, are not human-reviewed and do not verify the institution's claims. IPR analysis appears only in Briefs that an editor has reviewed and the owner has approved.</dd>
     <dt><strong>Briefs from this desk</strong></dt>
+      {# The Briefs sentence below describes https://www.afp.mil.ph/news/afp-pnp-pcg-strengthen-joint-peace-and-security-coordination #}
+      {# The Briefs sentence below describes https://www.afp.mil.ph/news/afp-pnp-pcg-sustain-joint-readiness-through-2026-inter-agency-exercise #}
+      {# The Briefs sentence below describes https://www.afp.mil.ph/news/afp-pnp-pcg-conclude-interagency-exercise-pagsasanay-sanlakas-2026 #}
       <dd>{% if published_research | default([]) %}{{ published_research | length }} published — listed under research from this desk.{% else %}None published yet. An AFP-sourced dossier separating the Pagsasanay Sanlakas inter-agency exercise from the September 29 JPSCC coordination meeting awaits independent human review; its venue and name-spelling questions remain open.{% endif %}</dd>
     <dt><strong>Not covered</strong></dt>
       <dd>The Department of National Defense, the Philippine Navy, Army, Air Force and Coast Guard as publishers, and all other institutions. Photographs and translations are not republished. {% if ph_original_count %}{{ ph_original_count }} AFP {{ 'Record shows' if ph_original_count == 1 else 'Records show' }} the original title and text under AFP's terms: {% for rec in ph_originals %}{% if not loop.first %}, {% endif %}<a href="{{ rec.record_path }}">{{ rec.source_label }} Record of {{ rec.published_date }}</a>{% endfor %}. The other Records do not.{% else %}No Record shows an original title or text yet.{% endif %}</dd>
@@ -804,6 +807,7 @@
       <p class="meta">Japan Coast Guard · October 9, 2026 · Published after the October 8 trial capture</p></li>
   </ol>
   <p class="meta">Only independently linked official pages are shown. Every linked
+  {# The HACGAM remark below describes https://www.kaiho.mlit.go.jp/e/topics_archive/article9424.html #}
   PDF provides additional factual detail, photographs or, in the HACGAM case,
   a separate joint statement. These materials are <strong>not reproduced or
   rights-approved by IPR</strong>.
@@ -820,6 +824,8 @@
   <h2 id="japan-mod-original-pdfs-title">Japan Ministry of Defense — reviewed original notices</h2>
   <p>Seven independently inspected original Ministry PDFs, totaling <strong>37
   pages</strong>, are linked below. Five are source originals with text, not published on this site;
+  {# The September sentence below describes https://www.mod.go.jp/j/press/news/2026/09/17a.pdf #}
+  {# The September sentence below describes https://www.mod.go.jp/j/press/news/2026/09/29d.pdf #}
   the two September notices are <strong>visually reviewed but not captured as
   original machine text</strong> because their PDFs have no extractable text layer. These are <strong>external publisher documents,
   not production IPR records</strong>, and are a narrow historical selection:
@@ -830,6 +836,7 @@
     <li><a href="https://www.mod.go.jp/j/press/news/2026/08/28a.pdf" rel="noopener noreferrer">August 28 index — Kumamoto earthquake response (one-page Japanese PDF)</a>
       <p class="meta">Ministry of Defense · August 28, 2026 publisher index; original infographic dated August 2026 without a day · Six photographs and their rights are not retained or cleared by IPR.</p></li>
     <li><a href="https://www.mod.go.jp/j/press/news/2026/08/28b.pdf" rel="noopener noreferrer">August 28 — Hamamatsu and Tsuiki temporary-use agreements (three-page Japanese PDF)</a>
+      {# The October 5 remark below describes https://www.mod.go.jp/j/press/news/2026/10/05b.pdf #}
       <p class="meta">Ministry of Defense · August 28, 2026 · Agreements approved August 18. The FAC 5121 Tsuiki locality printed here is Kasuga City, conflicting with the later October 5 original; no official erratum verified.</p></li>
     <li><a href="https://www.mod.go.jp/j/press/news/2026/08/28f.pdf" rel="noopener noreferrer">August 28 — Okinawa Joint Committee matters (five-page Japanese PDF)</a>
       <p class="meta">Ministry of Defense · August 28, 2026 · One notice with three distinct matters and five FAC identifiers. Original maps and an internal numbering gap are not reconstructed by IPR.</p></li>
@@ -845,6 +852,8 @@
   <strong>not reproduced here</strong>. Visual inspection of all 37 pages does
   not prove archived-text extraction parity, current PDF byte identity,
   picture/diagram permissions, full Ministry coverage, or a healthy collecting-day
+  {# The September sentence below describes https://www.mod.go.jp/j/press/news/2026/09/17a.pdf #}
+  {# The September sentence below describes https://www.mod.go.jp/j/press/news/2026/09/29d.pdf #}
   sequence. The two September scan/outlined-text documents are only <strong>human-visually inspected external links</strong>, not machine-extracted records. The oversized October 2 original remains intentionally excluded. The MOD's general reuse policy does not clear each document's
   third-party material or model processing. <a href="https://www.mod.go.jp/j/info/contents.html"
   rel="noopener noreferrer">MOD official use rules</a>.
@@ -889,6 +898,7 @@
     entries in the public corpus.</p>
     <ul>
       <li><strong>Forest receipts, 7 October:</strong> The Rp13.24 trillion
+      {# This item describes https://www.kemhan.go.id/2026/10/07/disaksikan-presiden-menhan-hadiri-penyerahan-rp132-triliun-dan-259-ribu-hektare-kawasan-hutan-kepada-negara.html #}
       reported total is not exclusively administrative fines. Indonesia's
       Attorney General's Office breaks it into approximately Rp3.48 trillion
       forestry fines, Rp1.54 trillion non-tax revenue, and Rp8.23 trillion
@@ -906,6 +916,7 @@
          target="_blank" rel="noopener noreferrer" lang="id">Kemhan original,
       9 October 2026</a>.</li>
       <li><strong>Egypt bilateral defense cooperation, 12 October:</strong>
+      {# This item describes https://www.kemhan.go.id/2026/10/12/menhan-dampingi-presiden-dalam-pertemuan-bilateral-dengan-presiden-republik-arab-mesir.html #}
       Kemhan reports plans to strengthen defense-industry and training
       cooperation at the 11 October presidential meeting. Indonesia's State
       Secretariat separately lists four announced cooperation instruments,
@@ -916,6 +927,8 @@
          target="_blank" rel="noopener noreferrer" lang="id">State Secretariat,
       11 October 2026 (original Indonesian)</a>.</li>
       <li><strong>North Kalimantan border-battalion visits, 3 October:</strong>
+      {# This item describes https://www.kemhan.go.id/2026/10/03/kunker-ke-malinau-menhan-sjafrie-tinjau-yonif-tp-921-alang-impang-dan-tegaskan-peran-prajurit-di-perbatasan.html #}
+      {# This item describes https://www.kemhan.go.id/2026/10/03/menhan-beri-motivasi-prajurit-yonif-tp-922-ut-dalam-mengemban-tugas-di-perbatasan.html #}
       Kemhan reports the defense minister visited Yonif TP 921 in Malinau
       and Yonif TP 922 in Tana Tidung, reviewed marshalling areas and
       discussed accommodation or infrastructure needs. These are
@@ -964,8 +977,7 @@
     {% endfor %}
   </ol>
   <p class="meta">Unlike the daily institutional Berita stream, this category
-    has published infrequently: as of this snapshot its two latest visible
-    releases are from August and March 2026. The press parser is disabled,
+    has published infrequently. The press parser is disabled,
     with no active Siaran Pers collector, archive records, continuous coverage
     claim, license to republish content, or publisher images displayed.
     Results for the Berita stream say nothing about this separate source.</p>

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from core.record_corrections import publishing_withdrawals
 from scripts.reconcile_db import _read_only
 
 from core.korea_official_metadata_admission import NOT_CAPTURED, PREFIX
@@ -29,6 +30,7 @@ def load_live_korea_official_links(db_path, *, exclude=()):
     if not path.is_file():
         raise ValueError("production_metadata_database_missing")
     excluded = set(exclude)
+    withdrawn = publishing_withdrawals()
     if any(not isinstance(k, str) for k in excluded):
         raise ValueError("invalid_fixed_reference_id")
     # The native tracked database is WAL-mode. A plain mode=ro SQLite open
@@ -68,7 +70,7 @@ def load_live_korea_official_links(db_path, *, exclude=()):
                 or republisher != "kr_policy_briefing"):
             raise ValueError("admitted_official_link_provenance_invalid")
         seen.add(ident)
-        if ident not in excluded:
+        if ident not in excluded and url not in withdrawn:
             out.append({
                 "source_identity": ident, "source_url": url,
                 "published_date": day,

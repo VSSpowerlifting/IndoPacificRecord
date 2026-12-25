@@ -19,6 +19,7 @@ from pathlib import Path
 
 import requests
 
+from core import corpus_store
 from core import korea_dapa_private_to_production as bridge
 from core.collection import status as st
 from core.manifests import load_manifest
@@ -973,6 +974,29 @@ class CarryOver(unittest.TestCase):
         self.assertEqual(subprocess.run(
             ["git", "-C", str(self.root), "log", "-1", "--format=%s"], check=True,
             capture_output=True, text=True).stdout.strip().rsplit(" ", 1)[1], runs[-1])
+
+    def test_a_fresh_checkout_makes_the_public_database_before_comparing(self):
+        entry = self.collect("2026-11-27", Portal({"2026-11-27": [156791001]}), commit="0" * 40)
+        self.commit_attempt(entry)
+        public = Path(self.root).parent / "public"
+        public.mkdir()
+        source = public.parent / "source.db"
+        with contextlib.closing(self.public_table(source)) as conn:
+            conn.execute("CREATE TABLE articles(id INTEGER PRIMARY KEY)")
+            conn.commit()
+        for name, content in corpus_store.split(source, run_id="t", stage="collected").items():
+            (public / name).parent.mkdir(parents=True, exist_ok=True)
+            (public / name).write_bytes(content)
+        database = public / "pla_watch.db"
+        log = io.StringIO()
+        with unittest.mock.patch.object(corpus_store, "ROOT", public), \
+                contextlib.redirect_stdout(log):
+            code = cli.export_unpublished(argparse.Namespace(
+                private_checkout=str(self.root), skip_attempt="1-1"), database)
+        self.assertEqual(code, 0)
+        self.assertTrue(database.is_file())
+        # The stored attempt was compared; its invented collector commit holds it.
+        self.assertIn("DAPA_NO_UNPUBLISHED_ATTEMPT_SIGNED; attempts_waiting=1", log.getvalue())
 
     def commit_attempt(self, entry, broken=False):
         def git(*args):

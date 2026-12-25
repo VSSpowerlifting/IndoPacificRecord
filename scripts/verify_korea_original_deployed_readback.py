@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import html
 import io
 import json
 import re
@@ -30,6 +31,7 @@ import requests
 from core.korea_published_originals import (
     read_release_index, render_original_page, PublishedKoreaHold,
 )
+from core.record_corrections import load_withdrawals
 
 SCHEMA = "ipr-korea-public-original-https-readback/1"
 CANONICAL_HOST = "indopacificrecord.org"
@@ -103,14 +105,23 @@ def validate_branch_parity(main_root, pages_root):
 
     main_desk = _html(main_root / "output/korea.html")
     pages_desk = _html(pages_root / "korea.html")
-    need(main_desk == pages_desk, "korea_desk_main_pages_bytes_differ")
-    main_desk_text = main_desk.decode("utf-8", "strict")
-    need(main_desk_text.count("data-korea-original-text=") == len(rows),
+    # main holds the whole corpus; only the publisher leaves a withdrawn record
+    # off Pages. The desk page lists Korean records and prints the site-wide
+    # record count, so after any withdrawal the two desk pages can differ.
+    withdrawn = load_withdrawals()
+    hidden = bool(withdrawn) and main_desk != pages_desk
+    need(hidden or main_desk == pages_desk, "korea_desk_main_pages_bytes_differ")
+    desk_text = pages_desk.decode("utf-8", "strict")
+    if hidden:
+        need(not any(url in desk_text or html.escape(url) in desk_text for url in withdrawn),
+             "korea_desk_shows_a_withdrawn_record")
+    listed = [r for r in rows if not (hidden and r["official_url"] in withdrawn)]
+    need(desk_text.count("data-korea-original-text=") == len(listed),
          "korea_desk_original_links_count_drift")
     need((pages_root / "CNAME").read_text(encoding="utf-8").strip()
          == CANONICAL_HOST, "korea_pages_canonical_domain_changed")
     page_bytes = {}
-    for row in rows:
+    for row in listed:
         route = row["route"]
         main_file = _html(main_root / "output" / route)
         pages_file = _html(pages_root / route)
@@ -125,7 +136,7 @@ def validate_branch_parity(main_root, pages_root):
             row, record_route=record_route).encode("utf-8")
         need(main_file == rendered,
              "korea_original_rendered_bytes_differ_from_published")
-        need(row["official_url"] in main_desk_text and route in main_desk_text,
+        need(row["official_url"] in desk_text and route in desk_text,
              "korea_original_desk_link_missing")
         need(row["original_text_sha256"] in main_file.decode("utf-8", "strict"),
              "korea_original_page_source_sha_missing")
@@ -145,7 +156,7 @@ def validate_branch_parity(main_root, pages_root):
                       % row["original_text_sha256"]) in record_text,
                      "korea_record_original_sha_missing")
             page_bytes[record_route] = main_record
-    return rows, {"korea.html": main_desk, **page_bytes}
+    return rows, {"korea.html": pages_desk, **page_bytes}
 
 
 def _git(main_root, *args, missing_ok=False):
