@@ -49,6 +49,163 @@ def fake_analyzer(reply=None):
     return a
 
 
+LEDE_EVIDENCE = ("Brigadier General Example Testname said that its Fixture Command did not sign 2 pacts "
+                 "with the visiting Sample Navy during a port call on 23 October.")
+LEDE = ("AFP said Brigadier General Example Testname said the Fixture Command "
+        "did not sign 2 pacts with the Sample Navy on 23 October.")
+TAIL_EVIDENCE = "The Fixture Command will hold a further drill next month at the camp."
+TAIL = "AFP said the command will hold another drill next month."
+BAD_TAIL = "AFP said the command will hold 9 drills next month."
+
+
+def lede_record():
+    body = LEDE_EVIDENCE + "\n\n" + TAIL_EVIDENCE
+    return dict(record(), body=body, content_sha256=hashlib.sha256(body.encode()).hexdigest())
+
+
+def two_facts(lede=LEDE, tail=BAD_TAIL, evidence=LEDE_EVIDENCE, **over):
+    return dict(reading(), summary_english=lede + " " + tail,
+                facts=[dict(sentence=lede, evidence=evidence),
+                       dict(sentence=tail, evidence=TAIL_EVIDENCE)], **over)
+
+
+def run_lede(reply, state=None):
+    state, _ = d.process([lede_record()], state or {}, family="ph_afp_articles", policy=policy(),
+                         analyzer_factory=lambda: fake_analyzer(reply))
+    return state["ph_afp_articles:afp:1"]
+
+
+class AfpLedeAlone(unittest.TestCase):
+    def test_both_facts_passing_is_unchanged(self):
+        both = two_facts(tail=TAIL)
+        entry = run_lede(both)
+        self.assertEqual(entry["output"]["summary"], LEDE + " " + TAIL)
+        self.assertEqual(entry["output"]["quality_sha256"],
+                         d.english_official_quality(lede_record(), both))
+
+    def test_a_passing_lede_is_published_alone_under_the_new_version(self):
+        both = two_facts()
+        entry = run_lede(both)
+        self.assertEqual(entry["status"], "complete")
+        self.assertEqual(entry["attempts"], 0)
+        self.assertEqual(entry["output"]["summary"], LEDE)
+        self.assertEqual(entry["output"]["quality_sha256"], d.digest({
+            "source": lede_record()["content_sha256"], "facts": both["facts"][:1],
+            "version": "ph-quality-v2"}))
+        d.validate_output(entry["output"], "ph_afp_articles", policy()["sources"]["ph_afp_articles"])
+
+    def test_attribution_openers_and_closers_are_not_passage_words(self):
+        claim = "the Fixture Command did not sign 2 pacts with the Sample Navy on 23 October"
+        for sentence in ("AFP reported that " + claim + ".", "The AFP states that " + claim + ".",
+                         "The" + claim[3:] + ", according to the AFP.",
+                         "The" + claim[3:] + ", according to an AFP public-affairs release.",
+                         "According to the AFP website, " + claim + "."):
+            with self.subTest(sentence=sentence):
+                self.assertEqual(run_lede(two_facts(lede=sentence))["output"]["summary"], sentence)
+
+    def test_only_the_listed_attribution_forms_are_removed(self):
+        for closer in (", according to an AFP intelligence assessment.",
+                       ", according to an AFP release confirming sabotage."):
+            with self.subTest(closer=closer):
+                self.assertNotIn("output", run_lede(two_facts(lede=LEDE[:-1] + closer)))
+
+    def test_substitutions_in_a_lone_lede_hold(self):
+        for name, old, new in (
+                ("number", "2 pacts", "3 pacts"), ("date", "23 October", "24 October"),
+                ("month", "23 October", "23 November"), ("name", "Testname", "Othername"),
+                ("office", "Brigadier General", "Major General"),
+                ("actor", "Fixture Command", "Other Command"),
+                ("negation dropped", "did not sign", "did sign"),
+                ("negation added", "said the", "said no"),
+                ("status", "did not sign", "will not sign"),
+                ("cause", "on 23 October.", "on 23 October because of a dispute."),
+                ("scope", "did not sign 2 pacts", "did not sign all 2 pacts"),
+                ("unsupported outcome", "on 23 October.", "on 23 October, securing the area."),
+                ("passage id", "on 23 October.", "on 23 October (P1)."),
+                ("bare passage id", "on 23 October.", "on 23 October per P1."),
+                ("model doubt", "on 23 October.", "on 23 October (unverified).")):
+            with self.subTest(name):
+                entry = run_lede(two_facts(lede=LEDE.replace(old, new)))
+                self.assertNotIn("output", entry)
+                self.assertEqual(entry["status"], "retriable")
+
+    def test_a_dropped_hedge_holds_a_lone_lede(self):
+        for hedge in ("will", "may", "plans to", "is expected to"):
+            evidence = LEDE_EVIDENCE.replace("did not sign", hedge + " sign")
+            item = lede_record()
+            item["body"] = evidence + "\n\n" + TAIL_EVIDENCE
+            said = two_facts(lede=LEDE.replace("did not sign", "signs"), evidence=evidence)
+            with self.subTest(hedge=hedge), self.assertRaisesRegex(
+                    d.IntakeHold, "daily_modality_or_contradiction_hold"):
+                d.quality_check(item, d.source_for("ph_afp_articles").select_reading(item, said))
+
+    def test_a_lede_with_another_passage_as_evidence_holds(self):
+        self.assertNotIn("output", run_lede(two_facts(evidence=TAIL_EVIDENCE)))
+        self.assertNotIn("output", run_lede(two_facts(evidence=LEDE_EVIDENCE + " Invented.")))
+
+    def test_only_the_lede_is_ever_released_alone(self):
+        second_only = two_facts(lede=LEDE.replace("2 pacts", "3 pacts"), tail=TAIL)
+        neither = two_facts(lede=LEDE.replace("2 pacts", "3 pacts"))
+        for reply in (second_only, neither):
+            entry = run_lede(reply)
+            self.assertNotIn("output", entry)
+            self.assertEqual(entry["quality_hold"], "daily_quantity_or_date_unsupported")
+
+    def test_a_document_doubt_or_failing_flag_still_holds_the_whole_reading(self):
+        doubted = two_facts(tail="AFP said the release text of 9 drills is garbled.")
+        self.assertNotIn("output", run_lede(doubted))
+        flagged = two_facts(is_significant=True, flag_evidence=LEDE_EVIDENCE,
+                            significance_reasoning="AFP cited 7 pacts.")
+        self.assertNotIn("output", run_lede(flagged))
+
+    def test_the_lone_verifier_checks_its_own_lede(self):
+        # A recovery calls the verifier on a reading selected earlier.
+        lede = LEDE.replace("2 pacts", "3 pacts")
+        selected = dict(two_facts(), summary_english=lede, lede_only=True,
+                        facts=[dict(sentence=lede, evidence=LEDE_EVIDENCE)])
+        with self.assertRaisesRegex(d.IntakeHold, "daily_quantity_or_date_unsupported"):
+            d.quality_check(lede_record(), selected)
+
+    def test_a_lone_lede_holds_what_the_wording_check_lets_through(self):
+        # The evidence prints the label and every word of the doubt.
+        for extra, said, hold in (
+                (" Annex (P1) lists them.", " (P1).", "daily_passage_label_in_summary"),
+                (" The dates and sites were inconsistent.", " despite inconsistent dates.",
+                 "daily_summary_states_model_doubt")):
+            item = lede_record()
+            evidence = LEDE_EVIDENCE + extra
+            item["body"] = evidence + "\n\n" + TAIL_EVIDENCE
+            reply = two_facts(lede=LEDE[:-1] + said, evidence=evidence)
+            with self.subTest(hold), self.assertRaisesRegex(d.IntakeHold, hold):
+                d.quality_check(item, d.source_for("ph_afp_articles").select_reading(item, reply))
+
+    def test_a_single_fact_the_model_returned_still_holds(self):
+        one = two_facts()
+        one.update(summary_english=LEDE, facts=one["facts"][:1])
+        self.assertEqual(run_lede(one)["quality_hold"], "daily_evidence_incomplete")
+
+    def test_spent_attempts_are_kept_and_nsc_is_unchanged(self):
+        held = run_lede(two_facts(lede=LEDE.replace("2 pacts", "3 pacts")))
+        entry = run_lede(two_facts(), {"ph_afp_articles:afp:1": held})
+        self.assertEqual((entry["status"], entry["attempts"]), ("complete", 1))
+        nsc = d.source_for("ph_nsc_official_statements")
+        self.assertIsNone(nsc.select)
+        self.assertEqual(nsc.quality_version, "ph-quality-v1")
+
+    def test_the_page_shows_one_sentence_and_names_no_missing_fact(self):
+        from jinja2 import Environment, FileSystemLoader
+        env = Environment(loader=FileSystemLoader(str(
+            Path(__file__).resolve().parents[1] / "site/preview/templates")), autoescape=True)
+        env.filters["reader_date"] = str
+        output = run_lede(two_facts())["output"]
+        page = env.get_template("_machine_explanation.html").render(
+            record=dict(output, source_label="AFP", published_date="2026-10-19",
+                        url="https://www.afp.mil.ph/news/synthetic-test"), display_title="t")
+        self.assertIn('<div class="interpretation"><p>' + LEDE + "</p></div>", page)
+        self.assertNotIn("9 drills", page)
+        self.assertNotIn("<li></li>", page)
+
+
 class SharedDaily(unittest.TestCase):
     def test_afp_place_normalization_requires_the_full_cited_dateline(self):
         item = record()

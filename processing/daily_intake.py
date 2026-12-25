@@ -567,6 +567,31 @@ def check_categories_and_provenance(reading, daily, profile, source):
          "daily_model_provenance_incomplete")
 
 
+def check_english_fact(fact, record, daily, source):
+    """The ph-quality-v1 checks of one sentence against its own evidence."""
+    need(type(fact) is dict and set(fact) == {"sentence", "evidence"},
+         "daily_evidence_invalid")
+    sentence, evidence = fact["sentence"], fact["evidence"]
+    need(type(sentence) is str, "daily_evidence_not_in_original")
+    check_evidence_span(evidence, source)
+    check_attribution(sentence, daily)
+    check_numbers(sentence, evidence)
+    name_text = sentence
+    # AFP sometimes prints a place in all caps at the start of a dateline.
+    # Normalize only the exact place span, keeping the surrounding name check.
+    if daily.family == "ph_afp_articles":
+        dateline = re.match(r"[A-Z]+(?: [A-Z]+)+(?=,)", evidence)
+        if dateline:
+            place = re.escape(dateline.group().title())
+            name_text = re.sub(r"(?<![\w'-])" + place + r"(?![\w'-])",
+                               dateline.group(), name_text)
+    check_names(name_text, evidence, daily)
+    check_completion_and_modality(sentence, evidence)
+    # No copied sentence or long excerpt in the output, even with attribution.
+    check_no_excerpt(sentence, source)
+    check_no_original_sentence(sentence, record["body"])
+
+
 def english_official_quality(record, reading):
     """Conservative exact-fact checks; no model confidence is accepted as proof.
 
@@ -586,27 +611,7 @@ def english_official_quality(record, reading):
         checked_facts.append({"sentence": reading.get("significance_reasoning"),
                               "evidence": reading.get("flag_evidence")})
     for fact in checked_facts:
-        need(type(fact) is dict and set(fact) == {"sentence", "evidence"},
-             "daily_evidence_invalid")
-        sentence, evidence = fact["sentence"], fact["evidence"]
-        need(type(sentence) is str, "daily_evidence_not_in_original")
-        check_evidence_span(evidence, source)
-        check_attribution(sentence, daily)
-        check_numbers(sentence, evidence)
-        name_text = sentence
-        # AFP sometimes prints a place in all caps at the start of a dateline.
-        # Normalize only the exact place span, keeping the surrounding name check.
-        if daily.family == "ph_afp_articles":
-            dateline = re.match(r"[A-Z]+(?: [A-Z]+)+(?=,)", evidence)
-            if dateline:
-                place = re.escape(dateline.group().title())
-                name_text = re.sub(r"(?<![\w'-])" + place + r"(?![\w'-])",
-                                   dateline.group(), name_text)
-        check_names(name_text, evidence, daily)
-        check_completion_and_modality(sentence, evidence)
-        # No copied sentence or long excerpt in the output, even with attribution.
-        check_no_excerpt(sentence, source)
-        check_no_original_sentence(sentence, record["body"])
+        check_english_fact(fact, record, daily, source)
     for fact in facts:
         check_no_passage_label(fact["sentence"], fact["evidence"])
         check_no_document_doubt(fact["sentence"], fact["evidence"], "daily_summary_states_model_doubt")
@@ -614,6 +619,88 @@ def english_official_quality(record, reading):
         check_no_document_doubt(flag_reason, reading["flag_evidence"], "daily_flag_states_model_doubt")
     check_categories_and_provenance(reading, daily, profile, source)
     return digest({"source": record["content_sha256"], "facts": facts, "version": "ph-quality-v1"})
+
+
+# AFP alone: when the first fact (the lede) passes and a later one does not, the
+# lede is published by itself under this version (founder decision D2). Readings
+# whose facts all pass stay ph-quality-v1, with unchanged digests.
+AFP_LEDE_VERSION = "ph-quality-v2"
+# Attribution phrases that claim_grounding._unattributed leaves in: the closed
+# "according to the AFP public-affairs release" forms at either end of the
+# sentence, and reporting verbs it does not list. Nothing else is removed.
+_LEDE_SOURCE = (r"according to (?:the |an )?(?:{0})(?: public[- ]affairs)?"
+                r"(?: (?:release|website|office|report))?")
+_LEDE_ATTRIBUTION = (r"^\s*" + _LEDE_SOURCE + r"\s*,", r",\s*" + _LEDE_SOURCE + r"(?=\s*\.?\s*$)",
+                     r"^\s*(?:The )?(?:{0}) (?:says|states|stated|reports|reported)(?: that)?\b")
+# Words that make an action hedged or not yet done. The wording check cannot see
+# one that was dropped, and reads "will", "may" or "should" as free to add.
+_LEDE_NOT_DONE = r"(?i:\b(?:will|plans?|planned|intends?|scheduled|proposed|expected|might|could|would|should)\b)|\bmay\b"
+
+
+def afp_lede_select(record, reading):
+    """The reading reduced to its lede, when only a later fact fails its checks.
+
+    Any other reading comes back unchanged, so it passes or holds as before: both
+    facts passing, a failing lede, or a later fact in which the model doubts the
+    document it was given (that doubt covers the lede too). afp_quality then
+    checks the flag, as for any reading.
+    """
+    daily = source_for(record["source_family"])
+    source = record["title"] + "\n" + record["body"]
+    try:
+        _summary, facts = check_summary_and_facts(reading)
+        check_english_fact(facts[0], record, daily, source)
+    except IntakeHold:
+        return reading
+    failed = False
+    for fact in facts[1:]:
+        evidence = fact.get("evidence")
+        if document_doubts(fact["sentence"], evidence if type(evidence) is str else ""):
+            return reading
+        try:
+            check_english_fact(fact, record, daily, source)
+            check_no_passage_label(fact["sentence"], fact["evidence"])
+        except IntakeHold:
+            failed = True
+    if not failed:
+        return reading
+    return dict(reading, summary_english=facts[0]["sentence"], facts=[facts[0]], lede_only=True)
+
+
+def afp_quality(record, reading):
+    """english_official_quality; a lede selected alone meets it and more."""
+    if type(reading) is not dict or reading.get("lede_only") is not True:
+        return english_official_quality(record, reading)
+    from processing.claim_grounding import (
+        _NEGATION, _unattributed, _words, check_wording, normalize)
+    daily = source_for(record["source_family"])
+    profile = profile_for_source(daily.family)
+    summary, facts = check_summary_and_facts(reading, min_facts=1)
+    need(len(facts) == 1, "daily_evidence_invalid")
+    source = record["title"] + "\n" + record["body"]
+    flagged = reading.get("is_significant")
+    flag_reason = reading.get("significance_reasoning") if flagged else ""
+    check_explanation_word_limit(summary, flag_reason)
+    check_english_fact(facts[0], record, daily, source)
+    sentence, evidence = facts[0]["sentence"], facts[0]["evidence"]
+    # Any passage ID holds here, even one the evidence also prints.
+    need(re.search(PASSAGE_LABEL, sentence) is None, "daily_passage_label_in_summary")
+    check_no_document_doubt(sentence, evidence, "daily_summary_states_model_doubt")
+    if flagged:
+        check_english_fact({"sentence": flag_reason, "evidence": reading.get("flag_evidence")},
+                           record, daily, source)
+        check_no_document_doubt(flag_reason, reading["flag_evidence"], "daily_flag_states_model_doubt")
+    check_categories_and_provenance(reading, daily, profile, source)
+    said, cited = normalize(sentence), normalize(evidence)
+    for marker, flags in ((_NEGATION, re.I), (_LEDE_NOT_DONE, 0)):
+        need((re.search(marker, said, flags) is None) == (re.search(marker, cited, flags) is None),
+             "daily_modality_or_contradiction_hold")
+    names = "|".join(re.escape(n) for n in (daily.publisher, daily.label))
+    bare = said
+    for phrase in _LEDE_ATTRIBUTION:
+        bare = re.sub(phrase.format(names), " ", bare, flags=re.I)
+    check_wording(_words(_unattributed(bare, daily)), evidence)
+    return digest({"source": record["content_sha256"], "facts": facts, "version": AFP_LEDE_VERSION})
 
 
 def bind_admitted_metadata(records, conn, *, source_repo):
@@ -846,6 +933,7 @@ def process(records, state, *, family, policy, analyzer_factory=None, reading_ob
                 # legacy verifier report daily_summary_invalid. Same hold,
                 # same counted attempt; a legacy-shaped reading is unaffected.
                 raise IntakeHold("daily_claims_analysis_failed")
+            reading = source.select_reading(r, reading)
             quality = quality_check(r, reading)
             output = {
                 **{k: r[k] for k in PUBLIC_FIELDS[:7]},

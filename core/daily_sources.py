@@ -92,6 +92,9 @@ class DailySource:
     # verifier in a claim failure signature, so a changed verifier resumes an
     # item paused for a repeated identical failure (processing.daily_intake).
     quality_version: str = "ph-quality-v1"
+    # adapter: (record, reading) -> the part of a reading that `quality` is asked
+    # to verify and the output is built from. Unset, the whole reading.
+    select: Optional[str] = None
     first_party: bool = False  # require the link record's first-party binding
     reject_credit_line: bool = False
     release_gate: Optional[str] = None  # adapter: () -> hold reason | None
@@ -198,6 +201,9 @@ class DailySource:
 
     def quality_check(self, record, reading):
         return _call(self.quality)(record, reading)
+
+    def select_reading(self, record, reading):
+        return _call(self.select)(record, reading) if self.select else reading
 
     def release_hold(self) -> Optional[str]:
         """Source-wide gate that currently blocks processing and publication."""
@@ -582,7 +588,10 @@ SOURCES: Dict[str, DailySource] = {s.family: s for s in (
         # private afp_private_first_collector.yml: cron '40 6 * * *'
         collection_cron_utc="06:40", collection_receipt_dirs=("private_attempts",),
         links="core.daily_sources:_afp_links",
-        quality="processing.daily_intake:english_official_quality",
+        quality="processing.daily_intake:afp_quality",
+        # A lede that passes is published alone when a later fact does not.
+        select="processing.daily_intake:afp_lede_select",
+        quality_version="ph-quality-v2",
         # Order only (see the field): a fresh version is tried first.
         first_attempts_first=True),
     DailySource(

@@ -261,6 +261,18 @@ def _subject_words(claim, primary_text, daily):
     return actor
 
 
+def check_wording(words, passage_text):
+    """Hold an unattributed sentence's words that the passage does not give."""
+    from processing.daily_intake import need
+    passage = set().union(*map(_stems, _words(passage_text)))
+    for word in words:
+        if (len(word) < 2 or word.isdigit() or _ORDINAL.fullmatch(word)
+                or word in _DATE_WORDS or word in _CLOSED_WORDS
+                or word in _FUNCTION_WORDS or word in _LINKERS):
+            continue
+        need(bool(_stems(word) & passage), WORDING_UNSUPPORTED)
+
+
 def check_wording_and_relation(claim, primary_text, daily):
     """Hold a sentence whose words or subject the primary passage does not give.
 
@@ -275,13 +287,7 @@ def check_wording_and_relation(claim, primary_text, daily):
     """
     from processing.daily_intake import need
     body = _words(_unattributed(claim["sentence"], daily))
-    passage = set().union(*map(_stems, _words(primary_text)))
-    for word in body:
-        if (len(word) < 2 or word.isdigit() or _ORDINAL.fullmatch(word)
-                or word in _DATE_WORDS or word in _CLOSED_WORDS
-                or word in _FUNCTION_WORDS or word in _LINKERS):
-            continue
-        need(bool(_stems(word) & passage), WORDING_UNSUPPORTED)
+    check_wording(body, primary_text)
 
     actor = _subject_words(claim, primary_text, daily)
     source = set(_words(daily.label + " " + daily.publisher))

@@ -182,7 +182,8 @@ class EveryLegacyCheckIsCalled(unittest.TestCase):
     def test_the_static_list_covers_english_official_quality(self):
         import inspect
         import re
-        called = set(re.findall(r"\b(check_\w+)\(", inspect.getsource(d.english_official_quality)))
+        source = "".join(map(inspect.getsource, (d.english_official_quality, d.check_english_fact)))
+        called = set(re.findall(r"\b(check_\w+)\(", source)) - {"check_english_fact"}
         self.assertEqual(called, set(self.CHECKS + self.HELD_BY_CLAIM_RULES))
 
     def test_claim_rules_hold_a_passage_label_a_doubt_and_any_flag(self):

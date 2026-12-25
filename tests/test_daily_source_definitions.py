@@ -38,7 +38,7 @@ class SourceDefinitions(unittest.TestCase):
 
     def test_every_adapter_reference_resolves(self):
         for s in SOURCES.values():
-            for ref in (s.links, s.quality, s.release_gate, s.known_hold, s.output_check,
+            for ref in (s.links, s.quality, s.select, s.release_gate, s.known_hold, s.output_check,
                         s.approved_input, s.parent, s.admission_migration):
                 if ref:
                     self.assertTrue(callable(daily_sources._call(ref)), (s.family, ref))
