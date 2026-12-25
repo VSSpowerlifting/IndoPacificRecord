@@ -129,6 +129,27 @@ outside its primary passage; the claim is true to the full release. Its
 recovered output was signed before this change, and admission does not
 re-verify claims.
 
+A later fix covers cited passages that hold only part of a sentence: a
+sentence over 480 characters, a claim-grounded sentence wrapped onto the next
+line, or one broken at a full stop that does not end it (as in "Brgy."). The
+older checks saw only the cited piece, so a word such as "will", "set to", or
+"not" elsewhere in the sentence could be lost. A last check now reads the whole
+sentence. Each listed word for a plan, a possibility, an ability, a condition,
+a negation, a cancellation, or a claim must also appear in the output sentence.
+So must the source named after "according to". Otherwise the output holds as
+`daily_modality_or_contradiction_hold`. The check runs after the other
+word checks, so an output they already hold keeps its code; an output that only
+the later category or provenance check held may now carry this code instead.
+Cited evidence, passage IDs, prompts, and quality digests are unchanged. A
+replay of the 405 retained readings (274 with a relevant reading to check)
+changed no verdict, but only 3 of their 390 retained facts cite a cut passage,
+so the replay says little about how often this check will hold. The rule is a
+word list.
+It does not read meaning, it does not see who "said" something, and it adds
+nothing to a passage of complete sentences. It matches exact word forms, and a
+blank line usually ends a sentence, so a sentence wrapped across one can still
+lose a word.
+
 Measurement (13–14 December, blind generators given only the ten stored
 claims and their source text). A first round of 40 unsupported and 30
 faithful variants shaped the inflection and passive rules, so only the
