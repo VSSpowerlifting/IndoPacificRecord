@@ -181,10 +181,17 @@ screenshots at 1280 and 375 widths.
   the pipeline (which renders through
   `site/render.py`), commits `corpus/` + `output/` to main, then runs
   `scripts/publish_site.py`. Python 3.13 on the runner — keep the validator
-  and both renderers 3.13-compatible.
+  and both renderers 3.13-compatible. If the run fails, is cancelled or reaches
+  a time limit once the pipeline has started, the rows the pipeline committed
+  are still merged into main, or kept on `salvage/<run>`. The pipeline step
+  stops after two hours and the job after four.
 - `publish_site.yml` — the same script, started when any workflow that changes
   published rows completes, every three hours, and by hand. Dispatch it to
-  publish a merged change at once.
+  publish a merged change at once. Its last step turns the run red when no
+  Daily has run on a New York date once that date has ended there, and keeps
+  doing so until one runs; the site is published first either way. If GitHub
+  starts no scheduled workflow at all, this check does not run either, and
+  nothing on the Actions page says so.
 - `pr_offline_checks.yml` — offline checks on pull requests.
 - `singapore_shadow.yml`, `japan_shadow.yml` — daily shadow collection into
   isolated orphan state branches. They publish nothing, deploy nothing, and
@@ -198,8 +205,12 @@ Every page that depends on a row — its Record, desk, month index, Archive,
 search index and sitemap — therefore changes together. A push that loses a
 race starts again from the newer main. A failed site-wide check keeps the last
 good site; a failed check on one desk keeps that desk's last published pages,
-publishes the rest, and turns the run red. `tests/test_publish_site.py` pins
-this, and that no other workflow writes `gh-pages`.
+without any item that has since been withdrawn, retired, held or reworded,
+publishes the rest, and turns the run red. Its counts are those of the earlier
+page. Each run also reads back the most recent publication that changed the
+site, so a change the host has not served stays red until it is served or a
+newer one replaces it. `tests/test_publish_site.py` pins this, and that no other
+workflow writes `gh-pages`.
 
 **Nothing may reclaim the old domain.** A domain is held by one Pages site at a
 time, and `chinamilwatch.org` is served by a separate redirect-only site. The

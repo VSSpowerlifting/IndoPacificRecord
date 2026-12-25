@@ -788,19 +788,79 @@ class SingaporeAdmission(unittest.TestCase):
         held["sources"][FAMILY]["excluded_source_identities"] = [IDENT]
         self.assertEqual(self.reader(held), [])
 
-    def test_drifted_original_withdraws_the_record_from_readers(self):
+    def changed(self):
+        """The same release as the ministry left it after an edit."""
+        return [{**r, "content_sha256": sha("a changed original"),
+                 "metadata_version_sha256": links.version_hash(
+                     {**r, "content_sha256": sha("a changed original")})} for r in self.records]
+
+    def pages(self):
+        from core import daily_machine_records as reader
+        with patch.object(reader, "load_policy", return_value=self.p):
+            return reader.load_all(self.db)
+
+    def machine_state(self, conn):
+        return conn.execute("SELECT publication_state FROM daily_machine_records").fetchall()
+
+    def blocked_machine_rows(self, conn):
+        """What the public-surface audit counts, and refuses a deployment for."""
+        return conn.execute(
+            "SELECT count(*) FROM daily_machine_records AS NEW WHERE publication_state='released'"
+            " AND NOT (" + boundary.permitted_machine_sql(conn, "NEW") + ")").fetchone()[0]
+
+    def test_a_changed_release_keeps_its_link_page_and_loses_only_the_explanation(self):
         conn = self.connect()
         self.admit(conn)
-        self.assertEqual(len(self.reader()), 1)
-        drift = [{**r, "content_sha256": sha("a changed original"),
-                  "metadata_version_sha256": links.version_hash(
-                      {**r, "content_sha256": sha("a changed original")})} for r in self.records]
+        (before,) = self.pages()
+        self.assertTrue(before["machine_only"])
+        changed = self.changed()
         with conn:
-            summary = links.admit_links(conn, drift)
-        self.assertEqual(summary["held"], [IDENT])
+            summary = links.admit_links(conn, changed)
+        self.assertEqual((summary["held"], summary["admitted"]), ([IDENT], []))
         self.assertEqual(self.reader(), [])
-        self.assertEqual(conn.execute(
-            "SELECT public_scope FROM singapore_mindef_source_records").fetchone()[0], "held")
+        (after,) = self.pages()
+        self.assertTrue(after["metadata_only"])
+        self.assertEqual((after["record_path"], after["url"]), (before["record_path"], URL))
+        self.assertEqual(after["metadata_version_sha256"], changed[0]["metadata_version_sha256"])
+        self.assertEqual(self.machine_state(conn), [("held",)])
+        self.assertEqual(self.blocked_machine_rows(conn), 0)
+        # The next run sends the same version again: nothing is left to do.
+        with conn:
+            self.assertEqual(links.admit_links(conn, changed)["unchanged"], [IDENT])
+
+    def test_an_explanation_of_the_earlier_version_never_comes_back(self):
+        conn = self.connect()
+        self.admit(conn)
+        with conn:
+            links.admit_links(conn, self.changed())
+        # Private signing sends its accepted outputs again on every run.
+        self.assertEqual(self.admit(conn)["holds"], ["daily_admitted_source_version_mismatch"])
+        self.assertEqual(self.reader(), [])
+        # Nor when the ministry puts the first text back.
+        with conn:
+            self.assertEqual(links.admit_links(conn, self.records)["held"], [IDENT])
+        self.admit(conn)
+        self.assertEqual(self.reader(), [])
+        self.assertEqual(self.machine_state(conn), [("held",)])
+
+    def test_an_outdated_explanation_not_yet_admitted_is_refused(self):
+        conn = self.connect()
+        with conn:
+            links.admit_links(conn, self.changed())
+        self.assertEqual(self.admit(conn),
+                         {"admitted": 0, "holds": ["daily_admitted_source_version_mismatch"]})
+        self.assertEqual(self.machine_state(conn), [])
+        self.assertTrue(self.pages()[0]["metadata_only"])
+
+    def test_a_link_held_on_purpose_is_not_reopened_by_a_new_version(self):
+        conn = self.connect()
+        with conn:
+            conn.execute("UPDATE singapore_mindef_source_records SET public_scope='held'")
+        row = conn.execute("SELECT * FROM singapore_mindef_source_records").fetchall()
+        with conn:
+            self.assertEqual(links.admit_links(conn, self.changed())["held"], [IDENT])
+        self.assertEqual(conn.execute("SELECT * FROM singapore_mindef_source_records").fetchall(), row)
+        self.assertEqual(self.pages(), [])
 
     def test_held_speech_identities_cannot_enter_the_parent_table(self):
         conn = self.connect()

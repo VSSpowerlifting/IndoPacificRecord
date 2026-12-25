@@ -13,8 +13,9 @@ bytes, then a documented default — and always reports *which* of those it
 used, so a fallback is visible rather than inferred. Nothing sniffs the
 payload to guess.
 
-Fixtures whose point is the bytes are stored as bytes. Where a case cannot be
-recorded from this ministry — Latin-1 pages, CJK, conflicting declarations —
+Fixtures whose point is the bytes are stored as bytes. Their markup and
+non-ASCII characters are as served; the words are synthetic. Where a case cannot
+be recorded from this ministry — Latin-1 pages, CJK, conflicting declarations —
 the bytes are constructed explicitly and labelled as such.
 """
 

@@ -18,8 +18,10 @@ tested apart:
     though the page's own `<meta charset>` says UTF-8. That is a *separate*
     defect from entity decoding and no amount of unescaping repairs it.
 
-The fixtures are trimmed recordings of real pages, kept as bytes, because a
-`str` fixture would silently erase the second defect.
+The fixtures are trimmed recordings of real pages with their words replaced by
+synthetic text: markup, entities and non-ASCII characters are as served. They
+are kept as bytes, because a `str` fixture would silently erase the second
+defect.
 """
 
 from __future__ import annotations
