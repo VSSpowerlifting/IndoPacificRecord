@@ -250,6 +250,14 @@ class Configuration(unittest.TestCase):
             ([{k: v for k, v in good.items() if k != "notice"}], "give exactly"),
             ([dict(good, source_url="record/1.html")], "official address"),
             ([dict(good, withdrawn_on="2 January")], "YYYY-MM-DD"),
+            ([dict(good, withdrawn_on="20261225")], "YYYY-MM-DD"),
+            ([dict(good, withdrawn_on="2026-W52-4")], "YYYY-MM-DD"),
+            ([dict(good, withdrawn_on="2026-02-30")], "YYYY-MM-DD"),
+            ([dict(good, decision=DECISION + " ")], "give exactly"),
+            ([dict(good, notice="")], "give exactly"),
+            ([list(good)], "give exactly"),
+            ([dict(good, notice="One.\nTwo.")], "one or two short sentences"),
+            ([dict(good, notice="No full stop")], "one or two short sentences"),
             ([dict(good, decision="the owner said so")], "DECISION_LOG.md: "),
             ([dict(good, notice="One. Two. Three.")], "one or two short sentences"),
             ([dict(good, notice="x" * 300 + ".")], "one or two short sentences"),
@@ -263,6 +271,10 @@ class Configuration(unittest.TestCase):
             broken = Path(tmp) / "c.json"
             broken.write_text('{"withdrawals": [,]}', encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "not valid JSON at line 1"):
+                rc.load_withdrawals(broken)
+            broken.write_text('{"withdrawals": [%s], "withdrawals": []}' % json.dumps(good),
+                              encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, '"withdrawals" is written twice'):
                 rc.load_withdrawals(broken)
 
     def test_bad_entries_get_a_plain_message(self):

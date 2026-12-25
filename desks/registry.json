@@ -189,6 +189,7 @@
           {
             "name": "Defense Acquisition Program Administration (방위사업청) — Policy Briefing releases",
             "format": "DAPA-filtered official releases and HWPX collected on trial, files not published on this site; authenticated official-link metadata admitted publicly",
+            "_comment": "The note below describes https://www.korea.kr/briefing/pressReleaseView.do?newsId=156785254 (its October 15 sentence).",
             "note": "Publisher 대한민국 정책브리핑; distinct original issuer 방위사업청 (B00008), source family kr_policy_dapa_releases. The October 15 release passed signed metadata admission. Once-daily robots-compliant trial collection is owner-authorized for one UTC day and up to five articles/HWPX. Original text, HWPX/PDF, media, translation and analysis have no automatic public reuse approval. This is not direct dapa.go.kr collection.",
             "publisher_url": "https://www.korea.kr/briefing/pressReleaseList.do?pWiseMinistry=ministryNews&repCode=B00008&repCodeType=%EC%A0%95%EB%B6%80%EB%B6%80%EC%B2%98"
           }

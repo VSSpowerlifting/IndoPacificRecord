@@ -34,6 +34,7 @@ import logging
 import os
 import re
 import sqlite3
+from collections import Counter
 from pathlib import Path
 
 from analysis.attribution import unattributed_sentences
@@ -112,8 +113,15 @@ def load_withdrawals(path=None):
     def refuse(what):
         raise ValueError("config/record_corrections.json: " + what)
 
+    def once(pairs):
+        for key, count in Counter(key for key, _ in pairs).items():
+            if count > 1:
+                refuse('"%s" is written twice in the same group, so one would be lost. '
+                       "Join them into one." % key)
+        return dict(pairs)
+
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=once)
     except json.JSONDecodeError as error:
         refuse("the file is not valid JSON at line %d. Check the commas and quotation marks."
                % error.lineno)
@@ -127,6 +135,9 @@ def load_withdrawals(path=None):
         if not w["source_url"].startswith(("https://", "http://")):
             refuse(where + "source_url must be the official address, starting with http.")
         try:
+            # Python also reads 20261225 and 2026-W52-4, which no page can print.
+            if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", w["withdrawn_on"]):
+                raise ValueError
             datetime.date.fromisoformat(w["withdrawn_on"])
         except ValueError:
             refuse(where + "write withdrawn_on as YYYY-MM-DD.")
