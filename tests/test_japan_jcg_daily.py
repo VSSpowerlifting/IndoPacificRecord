@@ -1438,6 +1438,12 @@ class JcgRenderedDelivery(unittest.TestCase):
         for path in others:
             self.assertNotIn("data-pdl-attribution", path.read_text(encoding="utf-8"))
 
+    def test_the_desk_does_not_say_published_releases_await_review(self):
+        desk = " ".join(html.unescape(self.page("japan.html")).split())
+        self.assertNotIn("require a source-version review before archiving", desk)
+        self.assertIn("IPR checks each release version against the publisher's reuse terms "
+                      "before a model processes its text", desk)
+
     def test_record_page_and_desk_list_say_it_covers_selected_points_once(self):
         note = ("Explanations from this source cover selected points of a release, not all of it. "
                 "The main news may not be among them, so read the official publication.")

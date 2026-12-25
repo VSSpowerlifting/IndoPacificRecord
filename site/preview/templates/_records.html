@@ -228,7 +228,7 @@
   <div>
     <h3><a href="{{ i.route }}">{{ i.title }}</a></h3>
     {%- if lead and i.summary_lead %}
-    <p class="row-summary"><span class="evidence evidence--model">Machine explanation, first sentence</span> {{ i.summary_lead }}</p>
+    <p class="row-summary"><span class="evidence evidence--model">Machine explanation{% if i.selected_points %} of selected points{% endif %}, first sentence</span> {{ i.summary_lead }}</p>
     {%- endif %}
   </div>
   <p class="row-side"><time datetime="{{ i.date }}">{{ front_date(i.date) }}</time>

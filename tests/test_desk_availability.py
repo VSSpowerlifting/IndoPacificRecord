@@ -152,6 +152,34 @@ class LeadingItem(unittest.TestCase):
         self.assertEqual(link["link"]["route"], "record/x.html")
         self.assertEqual(self.front("reviewed_translation"), [])
 
+    def test_cards_and_archive_rows_say_when_only_selected_points_are_covered(self):
+        import jinja2
+        from core.daily_machine_records import SELECTED_POINTS_FAMILIES, archive_rows
+        self.assertEqual(SELECTED_POINTS_FAMILIES, {
+            "sg_mindef_releases", "jp_jcg_press_en", "us_uscc_press_en", "ph_afp_articles",
+            "ph_nsc_official_statements", "id_kemhan_news"})
+        templates = jinja2.Environment(autoescape=True, loader=jinja2.FileSystemLoader(
+            str(REPO_ROOT / "site/preview/templates")))
+        card = templates.from_string(
+            '{% from "_records.html" import front_item %}{{ front_item(i, lead=true) }}')
+        desks = PublicView(TRACKED_DB).desk_directory()
+        held = desks.with_availability(desk_availability(
+            [record("machine_explanation", "japan", "2026-12-17", "x:1", title="T", issuer="I",
+                    ipr_url=LIVE_BASE.rstrip("/") + "/record/x.html", original_title=None,
+                    source="S")], [d.slug for d in desks]))
+        for family, label, row_says in (
+                ("ph_afp_articles", "Machine explanation of selected points, first sentence", True),
+                ("kr_policy_dapa_releases", "Machine explanation, first sentence", False)):
+            with self.subTest(family=family):
+                machine = {"record_path": "record/x.html", "source_family": family,
+                           "source_identity": "synthetic", "summary": "One point. Another point.",
+                           "published_date": "2026-12-17", "desk_id": "japan", "publisher": "P",
+                           "source_label": "S", "url": "https://example.invalid/x"}
+                item = desk_front_rows(held, {}, [], [machine])["rows"][0]["item"]
+                self.assertIn(label, card.render(i=item))
+                row, = archive_rows([machine])
+                self.assertEqual("Covers selected points only." in row["processing"], row_says)
+
 
 class LastCollected(unittest.TestCase):
     def test_the_run_supplies_the_date_when_a_result_has_none(self):
@@ -300,6 +328,15 @@ class RenderedSurfaces(DeskCase):
                 text = notes[0].get_text()
                 self.assertIn("original text for %d releases; %d of them are archive records"
                               % (originals, on_records), text)
+                # The rest are listed twice: as a text and as an official link.
+                self.assertIn("The other %d are counted as licensed original texts and are "
+                              "also among the official links." % (originals - on_records), text)
+        index = json.loads(self.page("archive-research-index.json"))["records"]
+        urls = {kind: {r["source_url"] for r in index
+                       if "korea" in r["desks"] and r["record_type"] == kind}
+                for kind in ("preserved_original", "official_link")}
+        self.assertEqual(len(urls["preserved_original"]), originals - on_records)
+        self.assertLessEqual(urls["preserved_original"], urls["official_link"])
 
     def test_links_and_explanations_never_inflate_the_archive_total(self):
         records = sum(held["archive_record"] for held in self.held.values())

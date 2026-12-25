@@ -180,7 +180,8 @@ class KoreaLiveMetadataCountTests(unittest.TestCase):
             self.assertIn(
                 'DAPA production source</dt><dd>Link metadata admitted'
                 if dapa_count else
-                'DAPA production source</dt><dd>Not qualified', html)
+                'DAPA production source</dt><dd>No admitted link metadata', html)
+            self.assertNotIn('not yet qualified', html)
             if dapa_count:
                 self.assertIn(
                     'Live DAPA official-link metadata</dt><dd>%d</dd>' % dapa_count,

@@ -82,7 +82,7 @@ from core.collection import status as collection_status              # noqa: E40
 from core.collection import unread_pages                             # noqa: E402
 from core.title_translation import english_title, receipts, processing_note  # noqa: E402
 from core.china_discovery import build_focus                        # noqa: E402
-from core.daily_sources import SOURCES as DAILY_SOURCES             # noqa: E402
+from core.daily_machine_records import SELECTED_POINTS_FAMILIES     # noqa: E402
 from core.record_corrections import apply_to_article, load_article_corrections  # noqa: E402
 from scripts.reconcile_db import _read_only                         # noqa: E402
 from core.korea_corpus_bridge import (  # noqa: E402,F401
@@ -2304,6 +2304,8 @@ def desk_front_rows(desks, desk_newest, corpus, machine_records=()):
     vietnam = vietnam_published_rows(corpus)
     latest = {r["desk_id"]: r for r in reversed(corpus) if r.get("desk_id")}
     summaries = {r["record_path"]: r.get("summary") for r in machine_records}
+    selected = {r["record_path"] for r in machine_records
+                if r.get("source_family") in SELECTED_POINTS_FAMILIES}
     front, empty = [], []
     for desk in desks:
         if not desk.published_total:
@@ -2335,7 +2337,8 @@ def desk_front_rows(desks, desk_newest, corpus, machine_records=()):
                 "title": (lead["title"] or lead["original_title"]
                           or "Original text of release " + lead["id"].rsplit(":", 1)[-1]),
                 "issuer": lead["issuer"] or lead["source"],
-                "summary_lead": summary_lead(summaries.get(route))}
+                "summary_lead": summary_lead(summaries.get(route)),
+                "selected_points": route in selected}
         shown = record["published_date"] if record else item["date"] if item else ""
         link = newest.get("official_link")
         front.append({
@@ -4334,11 +4337,8 @@ def build(out_dir: Path, title: str, db_path: Path,
         "run_results": coverage_view.results,
         "run_readings": run_readings,
         "published_links": links_by_source,
-        # Families whose explanation is the claims that passed every check;
-        # their pages say it covers selected points.
-        "selected_points_families": [
-            f for f, s in DAILY_SOURCES.items()
-            if s.quality == "processing.claim_grounding:claims_quality"],
+        # Their explanations say they cover selected points.
+        "selected_points_families": sorted(SELECTED_POINTS_FAMILIES),
         "text_shown": text_shown,
         "publisher_refusals": publisher_refusals(run_history, source_views),
         "latest_run_read": {slug: is_success(results[-1][0])
