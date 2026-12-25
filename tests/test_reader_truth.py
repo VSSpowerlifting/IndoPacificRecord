@@ -336,6 +336,22 @@ class MissedRuns(unittest.TestCase):
                          {"spans": [], "singles": []})
 
 
+class UniversalClaims(unittest.TestCase):
+    def test_the_philippines_desk_does_not_say_everything_read_is_published(self):
+        desk = next(d for d in load_registry().public_entries if d.slug == "philippines")
+        words = json.dumps([desk.status_explanation, desk.research["source_families"]])
+        self.assertNotIn("What they read is published", words)
+        self.assertNotIn("machine explanations published automatically", words)
+        self.assertNotIn("of what it reads published automatically", words)
+        self.assertIn("Only some also receive", desk.status_explanation)
+        self.assertIn("others are held", desk.status_explanation)
+
+    def test_a_challenge_is_not_solved_but_the_publisher_is_asked_again(self):
+        words = gp.STATUS_PROSE["access_challenged"][1]
+        self.assertNotIn("retried", words)
+        self.assertIn("IPR asks the publisher again at its next scheduled collection", words)
+
+
 class StateVocabulary(unittest.TestCase):
     def test_every_ledger_state_has_its_own_processing_state(self):
         for code, label in ENGLISH_STATUS_LABELS.items():

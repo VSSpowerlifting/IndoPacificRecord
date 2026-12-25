@@ -248,10 +248,10 @@ class Sources(unittest.TestCase):
 
     def test_the_wording_is_plain(self):
         what = page.actions(facts(gaps=[gap(failure_class="processing")]))[1][0][0]
-        self.assertIn("new items arrive, but some have no published explanation yet", what)
+        self.assertIn("some items have no published explanation yet", what)
         failed = page.actions(facts(gaps=[gap(failure_class="processing",
                                               latest_failed_run="2026-12-24")]))[0][0][0]
-        self.assertNotIn("new items arrive", failed)
+        self.assertNotIn("no published explanation", failed)
         korea = gap(failure_class="publication", slug="kr_policy_mnd_releases",
                     last_seen="2026-12-24")
         what = page.actions(facts(gaps=[korea], originals=(27, "2026-12-11")))[1][0][0]
@@ -658,6 +658,76 @@ class DailyPageFacts(unittest.TestCase):
         self.assertIn("waiting since 11 December 2026.\n", twice)
         self.assertNotIn("The site tries again every day.", twice)
         self.assertEqual(1, twice.count("official links remain available"))
+
+
+class Refusals(unittest.TestCase):
+    def refused(self, state="LATEST_RUN_FAILED", last_good="2026-12-20", **extra):
+        return gap(state=state, latest_failed_status="access_challenged",
+                   last_good_run=last_good, **extra)
+
+    def test_a_refusal_nobody_accepted_is_a_task(self):
+        for state in ("LATEST_RUN_FAILED", "INERT"):
+            text = page.render(facts(gaps=page.mark_refusals([self.refused(state)], {})))
+            self.assertNotIn(ACT + "**No.**", text, state)
+            self.assertNotIn("Already known", text, state)
+            self.assertIn("refused IPR's collector at the latest check", text, state)
+
+    def test_only_an_acceptance_that_covers_the_gap_keeps_it_quiet(self):
+        from check_source_liveness import Acceptance
+        accepted = {"Ministry releases": Acceptance(
+            frozenset({"access_challenged"}), "decision", "2026-12-01")}
+        for last_good, state in (("2026-11-17", "LATEST_RUN_FAILED"),
+                                 ("2026-12-20", "REFUSED"), (None, "REFUSED")):
+            found = page.mark_refusals([self.refused(last_good=last_good)], accepted)
+            self.assertEqual(state, found[0]["state"], last_good)
+
+    def test_gathering_marks_a_refusal_from_the_health_check(self):
+        import weekend_source_liveness
+        entry = self.refused()
+        with mock.patch("sys.stderr"), mock.patch.object(page, "git", side_effect=OSError), \
+                mock.patch.object(page.urllib.request, "urlopen", side_effect=OSError), \
+                mock.patch("core.corpus_store.ensure"), \
+                mock.patch.object(weekend_source_liveness, "compute", return_value={
+                    "acceptance_problem": None, "gaps": [entry]}), \
+                mock.patch.object(page.sqlite3, "connect", side_effect=page.sqlite3.Error):
+            found = page.gather("x.db", NIGHT)
+        self.assertEqual("REFUSED", found["gaps"][0]["state"])
+
+
+class EmptyList(unittest.TestCase):
+    def test_an_empty_published_list_is_not_good_news(self):
+        for name in ("index", "index_before"):
+            with self.subTest(name):
+                text = page.render(facts(**{name: []}))
+                self.assertNotIn("nothing to send", text)
+                self.assertIn("could not be read: the list of what is on the site", text)
+                self.assertIn("Find out why the page could not read it.", text)
+                self.assertNotIn("Nothing new", text)
+
+
+class Timestamps(unittest.TestCase):
+    """GitHub ends times in Z, which datetime.fromisoformat rejects before Python 3.11."""
+
+    def test_a_time_ending_in_z_is_read_as_python_3_9_reads_it(self):
+        class Old(datetime):
+            @classmethod
+            def fromisoformat(cls, text):
+                if text.endswith("Z"):
+                    raise ValueError("Invalid isoformat string")
+                return datetime.fromisoformat(text)
+
+        runs = {"workflow_runs": [{"conclusion": "success", "event": "schedule",
+                                   "created_at": "2026-12-25T01:00:00Z"}]}
+        with mock.patch("sys.stderr"), mock.patch.object(page, "datetime", Old), \
+                mock.patch.object(page, "git", return_value=b"2026-12-25T01:00:00Z\n"), \
+                mock.patch.object(page.urllib.request, "urlopen",
+                                  side_effect=lambda *a, **k: io.BytesIO(
+                                      json.dumps(runs).encode())), \
+                mock.patch("core.corpus_store.ensure", side_effect=OSError), \
+                mock.patch.object(page.sqlite3, "connect", side_effect=page.sqlite3.Error):
+            found = page.gather("x.db", NIGHT)
+        self.assertIsNotNone(found["key_check"])
+        self.assertIsNotNone(found["published_at"])
 
 
 class Gathering(unittest.TestCase):

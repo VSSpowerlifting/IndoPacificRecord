@@ -125,14 +125,14 @@ SOURCE_TEXT = {
         "new material is not coming in", "Everything already on the site stays available.",
         "Find out why new material is not coming in.", "Do not work around a publisher's block."),
     ("UNHEALTHY", "processing"): (
-        "new items arrive, but some have no published explanation yet",
-        "New items keep arriving, and everything already on the site stays available.",
+        "some items have no published explanation yet",
+        "The latest collection worked, and everything already on the site stays available.",
         "Use the private processing records to tell stopped items from stuck ones.",
         "Do not publish a stopped item to clear this message, and do not ask for the whole "
         "update to be run again."),
     ("UNHEALTHY", "publication"): (
         "some saved releases are still waiting to reach readers",
-        "New items keep arriving, and everything already on the site stays available.",
+        "The latest collection worked, and everything already on the site stays available.",
         "Use the private processing records to tell stopped items from stuck ones.",
         "Do not publish a stopped item to clear this message."),
     ("UNHEALTHY", "korea_originals"): (
@@ -144,6 +144,12 @@ SOURCE_TEXT = {
         "some listing pages did not load, so only part of the source was read",
         "The items that did load.", "Check the listing pages that failed.",
         "Do not assume that the publisher was quiet."),
+    # Turned away, and no recorded owner decision accepts it.
+    ("REFUSED", None): (
+        "the publisher's website refused IPR's collector at the latest check",
+        "Everything already on the site stays available.",
+        "Tell the owner, who has not accepted this gap.",
+        "Do not work around a publisher's block."),
     # No class does not say why, so it makes no claim about the publisher.
     ("UNHEALTHY", None): (
         "has a problem getting new material that needs checking",
@@ -268,6 +274,23 @@ def site_status(facts):
                 "whole site may still show its last good version, from %s or earlier."
                 % (cause_known, stamp)), True
     return "**Yes.** The public site matches the newest version, made %s." % stamp, False
+
+
+def mark_refusals(gaps, acceptances):
+    """A refusal is a task unless the acceptance covers it, by the health check's
+    own rule: the same status, and a gap already open when it was accepted."""
+    from core.desk_availability import REFUSAL_RESULTS
+
+    out = []
+    for entry in gaps:
+        status, good = entry["latest_failed_status"], entry["last_good_run"]
+        accepted = acceptances.get(entry["slug"])
+        if (entry["state"] in ("LATEST_RUN_FAILED", "INERT") and status in REFUSAL_RESULTS
+                and not (accepted and status in accepted.statuses and good
+                         and good < accepted.accepted_on)):
+            entry = {**entry, "state": "REFUSED"}
+        out.append(entry)
+    return out
 
 
 def cause(entry, facts):
@@ -549,6 +572,9 @@ def listed(entries):
 
 
 def render(facts):
+    # An empty list of the site shows nothing, so it is as unread as a missing one.
+    facts = {**facts, "index": facts["index"] or None,
+             "index_before": facts["index_before"] or None}
     now, (found, queued) = facts["now"], actions(facts)
     local, end = now.astimezone(NEW_YORK), expires(now)
     known = [entry for entry in facts["gaps"] or () if entry["state"] in KNOWN_TEXT]
@@ -619,12 +645,18 @@ def attempt(read):
         return None
 
 
+def moment(text):
+    """GitHub and Git write UTC as Z, which Python 3.9 does not read."""
+    return datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
 def utc(text):
-    return datetime.fromisoformat(text).replace(tzinfo=timezone.utc)
+    return moment(text).replace(tzinfo=timezone.utc)
 
 
 def gather(db_path, now, pages="origin/gh-pages"):
     import weekend_source_liveness
+    from check_source_liveness import load_acceptances
     from core.corpus_store import ensure
     from core.desk_registry import get_desk_registry
 
@@ -632,7 +664,9 @@ def gather(db_path, now, pages="origin/gh-pages"):
         ensure(db_path)
         found = weekend_source_liveness.compute(
             db_path, now.astimezone(NEW_YORK).date())
-        return None if found["acceptance_problem"] else found["gaps"]
+        if found["acceptance_problem"]:
+            return None
+        return mark_refusals(found["gaps"], load_acceptances()[0])
 
     def last_run():
         with sqlite3.connect("file:%s?mode=ro" % db_path, uri=True) as conn:
@@ -711,7 +745,7 @@ def gather(db_path, now, pages="origin/gh-pages"):
         latest = next(run for run in github(KEY_RUNS)["workflow_runs"]
                       if run["conclusion"] not in ("skipped", "cancelled")
                       and run.get("event") != "pull_request")
-        at = datetime.fromisoformat(latest["created_at"])
+        at = moment(latest["created_at"])
         if now - at > KEY_CHECK_AGE:
             raise ValueError("no recent check")
         return (latest["conclusion"] == "success", at.astimezone(NEW_YORK).date(),
@@ -725,7 +759,7 @@ def gather(db_path, now, pages="origin/gh-pages"):
         "run_days": attempt(run_days), "originals": attempt(originals),
         "marker": attempt(lambda: date.fromisoformat((ROOT / MARKER).read_text().strip())),
         "analysis_blocked": "Analysis aborted" in (run[0] or "") if run else None,
-        "published_at": attempt(lambda: datetime.fromisoformat(
+        "published_at": attempt(lambda: moment(
             git("log", "-1", "--format=%cI", pages).decode().strip())),
         "live_matches": attempt(live_matches),
         "published_cleanly": attempt(published_cleanly),

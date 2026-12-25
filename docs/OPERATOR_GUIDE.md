@@ -76,7 +76,7 @@ There is no takedown button. A published record can be hidden from the site, but
 - **When to look again:** the next page.
 
 ## Blocked source (the publisher refuses access)
-- **You see:** "blocks computer programs from reading it" or a message about a publisher's block.
+- **You see:** "blocks computer programs from reading it" or a message about a publisher's block. A refusal that the owner has not accepted is a numbered item that says the publisher's website refused IPR's collector. Send it to the engineer, who tells the owner.
 - **Still works:** earlier items and every other source.
 - **Do:** leave the hold in place. Mention the gap in any work that relies on that desk. You may read the publisher's page yourself as an ordinary visitor.
 - **Leave alone:** never work around the block, and never ask anyone to.
