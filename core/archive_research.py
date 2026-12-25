@@ -347,9 +347,12 @@ def with_daily_records(records, daily_records, holds):
     """
     pages = list(daily_records)
     by_reference = {(tuple(r['desks']), r['source_url'], r['date']): r for r in pages}
-    labels = {'Kemhan Berita': 'Kemhan', 'USCC press releases': 'USCC'}
+    labels = {'Kemhan': 'Kemhan', 'USCC press releases': 'USCC'}
     matched = set()
     for r in records:
+        # The ministry's Berita register and its Daily Records are one source.
+        if r['source'] == 'Kemhan Berita':
+            r = dict(r, source='Kemhan')
         page = by_reference.get((tuple(r['desks']), r['source_url'], r['date']))
         if (page is None or r['record_type'] != 'official_link' or r['ipr_url']
                 or r['id'] in holds or labels.get(r['source']) != page['source']):
