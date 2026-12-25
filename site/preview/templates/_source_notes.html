@@ -37,7 +37,8 @@ IPR links to {{ k.linked }} ministry {{ 'release' if k.linked == 1 else 'release
 
 {# The counts on Coverage and Desks are Archive entries; the Korea Desk counts
    releases. `shown` releases have Korean text on the desk, and `on_records` of
-   them are archive records, listed once, as the record. #}
+   them are archive records, listed once, as the record. The rest are listed as
+   an original text and again as an official link. #}
 {%- macro korea_counts_note(shown, on_records) -%}
-These counts are Archive entries, and a release with an archive record is listed once, as that record. The Korea Desk shows Korean original text for {{ shown }} releases; {{ on_records }} of them are archive records, so they are not counted again as licensed original texts or official links.
+These counts are Archive entries, and a release with an archive record is listed once, as that record. The Korea Desk shows Korean original text for {{ shown }} {{ 'release' if shown == 1 else 'releases' }}; {{ on_records }} of them {{ 'is an archive record' if on_records == 1 else 'are archive records' }}, counted only as that.{% if shown - on_records == 1 %} The other 1 is counted as a licensed original text and is also among the official links.{% elif shown > on_records %} The other {{ shown - on_records }} are counted as licensed original texts and are also among the official links.{% endif %}
 {%- endmacro %}

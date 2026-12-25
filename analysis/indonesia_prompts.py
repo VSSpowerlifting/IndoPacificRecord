@@ -23,6 +23,10 @@ _BACK_REFERENCE = re.compile(
     re.I)
 
 
+# A period after one of these does not end a sentence; the name follows it.
+ABBREVIATION_END = re.compile(r"(?:\b(?:dr|Dr|Prof|Sp|Subsp)|\b(?:[A-Z]\.)*[A-Z])\.$")
+
+
 def context_dependent(text):
     """True when a passage opens by pointing back to earlier text."""
     return bool(_BACK_REFERENCE.match(text))
@@ -87,7 +91,7 @@ def evidence_passages(body):
             chunks, sentences, start = [], [], 0
             for boundary in re.finditer(r"(?<=[.!?])\s+", paragraph):
                 before = paragraph[start:boundary.start()]
-                if re.search(r"(?:\b(?:dr|Dr|Prof|Sp|Subsp)|\b(?:[A-Z]\.)*[A-Z])\.$", before):
+                if ABBREVIATION_END.search(before):
                     continue
                 sentences.append((start, boundary.start()))
                 start = boundary.end()

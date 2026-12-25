@@ -17,6 +17,14 @@ spend. The quality digest moves to `id-quality-v9`. The replay flips those
 three readings to a pass and no others; no paused item changes. This is not a
 delivery claim: a scheduled retry makes a fresh model reading.
 
+Correction, 25 December 2026: the three replayed passages open with
+"Keberadaan", "Bersama", and "Keberadaan". None opens with "Kehadiran", which is
+listed as a word of the same kind without an observed false hold. Review also
+narrowed the rule (`id-quality-v10`): a period after an abbreviation or a single
+line break does not start a sentence, and the word is set aside only before an
+institution word, an office word, a unit word, or an initialism, so a name such
+as one beginning with "Bersama" is not shortened.
+
 ## 2026-12-24 — Engineering: Git stores the database in parts
 
 Supersedes the merge driver of 2 August 2026. `pla_watch.db` stays the working

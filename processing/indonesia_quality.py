@@ -3,7 +3,7 @@ import re
 from datetime import date
 
 from analysis.indonesia_prompts import (
-    CATEGORIES, NAME_RUN, VERSION, evidence_passages, institutional_forms)
+    ABBREVIATION_END, CATEGORIES, NAME_RUN, VERSION, evidence_passages, institutional_forms)
 
 # Conservative lexical gates supplement (not certify) bilingual model reading.
 NUMBER = r"(?<!\w)[+-]?\d+(?:[.,:/-]\d+)*(?:%)?"
@@ -208,6 +208,26 @@ def leading_forms(local_forms):
 # reason. A closed list of observed false holds. A word that can begin an
 # institution's own name (Badan, Pusat, Komando, ...) never belongs here.
 SENTENCE_OPENERS = ("Bersama", "Kehadiran", "Keberadaan")
+# A listed word can also begin a proper name ("Bersama Lima"). It is set aside
+# only when what follows begins a name on its own: an institution, office or unit
+# word, or an initialism.
+OPENS_A_NAME = re.compile(
+    r"(?:Kemen\w*|Kemhan|Puskeshan|Kapuskeshan|Pusat|Rumah Sakit|Badan|Lembaga|"
+    r"Direktorat|Universitas|Institut|Dewan|Sekretariat|Inspektorat|Komando|"
+    r"Satuan|Satgas|Yonif|Kodam|"
+    r"Panglima|Pangdam|Menhan|Wamenhan|Wakil|Kepala|Sekjen|Irjen|Dirjen|Menteri)\b|(?:[a-z]*[A-Z]){2}")
+
+
+def starts_sentence(before):
+    """Whether text ending here has finished a sentence or a paragraph.
+
+    A single line break inside a sentence and the period of an abbreviation
+    finish neither.
+    """
+    if re.search(r"(?:\A|\n[ \t\r]*\n)\W*\Z", before):
+        return True
+    end = re.search(r"[.!?](?=[^\w.!?]*\Z)", before)
+    return end is not None and not ABBREVIATION_END.search(before[:end.end()])
 
 
 def opened_forms(evidence):
@@ -220,7 +240,9 @@ def opened_forms(evidence):
     for match in re.finditer(
             r"(?:^|[.!?]\s+|\n)\W*(?:" + "|".join(SENTENCE_OPENERS) + r")[ \t]+("
             + NAME_RUN + r")\b", evidence):
-        forms.update(institutional_forms(match[1]))
+        word = re.compile("|".join(SENTENCE_OPENERS)).search(evidence, match.start())
+        if starts_sentence(evidence[:word.start()]) and OPENS_A_NAME.match(match[1]):
+            forms.update(institutional_forms(match[1]))
     return forms
 
 
@@ -411,4 +433,4 @@ def quality_check(record, reading):
          "daily_indonesia_flag_held")
     need(type(reading.get("model_id")) is str and bool(reading["model_id"])
          and reading.get("prompt_version") == VERSION, "daily_model_provenance_incomplete")
-    return digest({"source": record["content_sha256"], "facts": facts, "version": "id-quality-v9"})
+    return digest({"source": record["content_sha256"], "facts": facts, "version": "id-quality-v10"})

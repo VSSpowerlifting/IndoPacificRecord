@@ -109,13 +109,22 @@ jobs:
           git -C "$RUNNER_TEMP/korea-official-original-state" merge-base --is-ancestor \
             cac1f02fb7360385ddcb1b44a5877dfee342da4f HEAD
       - name: Admit newly verified official links to live metadata table
+        id: admit
         shell: bash
         run: |
           set -euo pipefail
+          status=0
           python -m scripts.admit_korea_official_source_metadata \
             --source-checkout "$RUNNER_TEMP/korea-official-original-state" \
             --production-db "$GITHUB_WORKSPACE/pla_watch.db" \
-            --standing-official-links-approval
+            --standing-official-links-approval || status=$?
+          # 3: admitted, but every release since the last readable run failed
+          # its own check. Publish what passed, then fail at the end.
+          if [ "$status" = 3 ]; then
+            echo "unreadable=true" >> "$GITHUB_OUTPUT"
+          else
+            test "$status" = 0
+          fi
           test ! -e pla_watch.db-wal
           test ! -e pla_watch.db-shm
           python scripts/verify_db_current.py
@@ -250,3 +259,6 @@ jobs:
           git commit -m "Korea: admit verified official metadata and update page only"
           git push origin HEAD:main
           echo "changed=true" >> "$GITHUB_OUTPUT"
+      - name: Report releases that stopped passing their own check
+        if: steps.admit.outputs.unreadable == 'true'
+        run: exit 1

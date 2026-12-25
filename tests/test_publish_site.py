@@ -547,5 +547,21 @@ class OnePublisher(unittest.TestCase):
             self.assertTrue((ROOT / path).is_file(), path)
 
 
+class RewordedStatus(unittest.TestCase):
+    def shown(self, processing):
+        return ps.published_items(json.dumps({"records": [
+            {"ipr_url": "https://indopacificrecord.org/record/a.html", "title": "A",
+             "processing": processing}]}))
+
+    def test_a_reworded_status_keeps_the_row_and_a_changed_one_does_not(self):
+        for old, new in (
+                ("Official-link metadata only; no source text or machine explanation yet. N.",
+                 "Official-link metadata only; no source text or machine explanation. N."),
+                ("Machine-generated. Official account.",
+                 "Machine-generated. Official account. Covers selected points only.")):
+            self.assertEqual(self.shown(old), self.shown(new))
+        self.assertNotEqual(self.shown("Machine-generated."), self.shown("Summary withheld."))
+
+
 if __name__ == "__main__":
     unittest.main()

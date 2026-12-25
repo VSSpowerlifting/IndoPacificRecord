@@ -70,9 +70,11 @@ def listed(held):
     return ", ".join("%s (%s)" % pair for pair in sorted(held.items()))
 
 
-def held_notice(held):
-    return ("Korea original text held for " + listed(held) + ". Every other "
-            "eligible release proceeds and published pages stay live. A rights "
+def held_notice(held, waiting=0):
+    # With releases waiting on the registry bound, the others do not proceed.
+    others = ("Published pages stay live." if waiting else
+              "Every other eligible release proceeds and published pages stay live.")
+    return ("Korea original text held for " + listed(held) + ". " + others + " A rights "
             "or editorial hold needs no action unless the owner rules on it; for "
             "a failed check, compare the release with its preserved capture. Do "
             "not publish a held text by hand.")
@@ -365,7 +367,8 @@ def main(argv=None):
             result = admit_eligible(args.source_checkout, context=ctx)
         print(json.dumps(result, sort_keys=True))
         if result.get("held"):
-            print("::warning::" + held_notice(result["held"]), file=sys.stderr)
+            print("::warning::" + held_notice(
+                result["held"], result.get("index_capacity_waiting")), file=sys.stderr)
         # Registry-format capacity is a signal to use the existing Archive /
         # pagination mechanism, not a corpus ceiling. Fixed text only.
         if result.get("status") == CAPACITY_HOLD:
