@@ -1113,6 +1113,32 @@ class EveryReleasedComponentDatesDelivery(unittest.TestCase):
         self.assertEqual("UNHEALTHY[collection]", late.verdict.label)
         self.assertIn("newest capture 2026-09-13 (8d ago, limit 7d)", late.verdict.detail)
 
+    def test_dapa_links_are_judged_by_their_newest_release(self):
+        """No `sources` row or run exists for them, so nothing else would notice."""
+        import sqlite3
+        from core.korea_official_metadata_admission import TABLE
+
+        def dapa(day):
+            found, _problem = liveness.evaluate(self.path, day)
+            return [(f.verdict.label, f.verdict.detail) for f in found
+                    if f.slug == "kr_policy_dapa_releases"]
+
+        self.assertEqual([], dapa(TODAY))
+        conn = sqlite3.connect(str(self.path))
+        conn.execute("CREATE TABLE %s (official_issuer TEXT, released_at_utc TEXT)" % TABLE)
+        conn.execute("INSERT INTO %s VALUES ('kr_mnd', '2026-09-20T01:00:00Z')" % TABLE)
+        conn.commit()
+        self.assertEqual([], dapa(TODAY), "another ministry's links are not DAPA's")
+        conn.execute("INSERT INTO %s VALUES ('kr_dapa', '2026-09-10T01:00:00Z')" % TABLE)
+        conn.commit()
+        conn.close()
+        self.assertEqual(
+            [("HEALTHY", "newest official link released 2026-09-10 (10d ago, limit 10d)")],
+            dapa(date(2026, 9, 20)))
+        self.assertEqual(
+            [("UNHEALTHY", "newest official link released 2026-09-10 (11d ago, limit 10d)")],
+            dapa(date(2026, 9, 21)))
+
 
 class OfficialLinksDoNotHideHeldExplanations(unittest.TestCase):
     """Vietnam public security: a held explanation still goes out as an official
