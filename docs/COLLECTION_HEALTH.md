@@ -29,6 +29,17 @@ The page judges the newest New York date whose update should be complete: before
 8 a.m. that is the day before. It says that the day before the judged one did not
 run only when stored runs show none for it. It also counts the Korea MND originals
 waiting for release, by the Daily's own rule, whether or not a warning exists.
+It does not say which items are new. A waiting item carries the stored date of the
+last new item, or of the oldest original waiting, when one is held. The first moves
+when a new item arrives, so it does not show whether the problem was already sent.
+
+For the Korea originals it reads the completed runs of their publishing workflow on
+`main`, and the latest failed run's own warning. A changed licence page is an item
+for the owner today. After two or more failed runs in a row, one item waits for
+repair: for the owner if the latest run could not read a licence page, and for the
+engineer otherwise. One failed run is only a sentence on the page. Evidence that
+cannot be read is reported as unread, and the page does not then say that there is
+nothing to send.
 
 A green Daily run is not evidence of a collection. Most scheduled runs stop at the
 once-a-day guard and still succeed. The run marker,
@@ -170,6 +181,9 @@ The first matching rule decides the verdict:
   (`capture as of D`), a capture older than 3 days is `UNHEALTHY[collection]`.
   BIS has no governed run, so its stored observations get a line of their own
   with a limit of 7 days; an empty table is unhealthy too.
+- **DAPA's official links are judged by their newest release.** They have no
+  source row and no governed run, and a stopped collector sends nothing, so a
+  newest release more than 10 days old is `UNHEALTHY`.
 - **Links do not stand for explanations.** A source whose newest article or
   document version is past its threshold, with `held_*` items reported by any
   run since, is `UNHEALTHY[processing]` while its official links stay current.

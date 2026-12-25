@@ -1,11 +1,15 @@
 """Standing-scope synthetic MND metadata checks. No publisher, live DB or HWPX."""
 import copy
 import hashlib
+import io
+import json
 import re
 import sqlite3
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 from core import korea_official_metadata_admission as admission
 from core.korea_official_live_links import load_live_korea_official_links
@@ -13,6 +17,7 @@ from migrations.versions import m0008_korea_official_source_metadata as schema
 from migrations.versions import m0011_korea_dapa_metadata_source_separation as dapa_schema
 from migrations.versions import m0027_korea_official_link_original_format as format_schema
 from migrations.versions import m0028_korea_official_link_text_not_captured as held_schema
+from scripts import admit_korea_official_source_metadata as lane
 
 
 def migrate(conn):
@@ -347,6 +352,47 @@ class KoreaStandingLinkAdmissionTests(unittest.TestCase):
         with sqlite3.connect(old) as conn:
             conn.execute("CREATE TABLE articles (id INTEGER)")
         self.assertEqual(load_live_korea_official_links(old), [])
+
+class UnreadableRunExitTests(unittest.TestCase):
+    """The lane admits what passed, then fails when the format looks changed."""
+
+    def run_lane(self, unreadable):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            db = root / "pla_watch.db"
+            sqlite3.connect(db).close()
+            output, errors = io.StringIO(), io.StringIO()
+            with patch.object(admission, "ROOT", root), \
+                    patch.object(lane, "ensure"), patch.object(lane, "apply_all"), \
+                    patch.object(lane.stage, "build",
+                                 return_value={"unreadable_since": unreadable}), \
+                    patch.object(admission, "admit", return_value={"status": "OK"}), \
+                    redirect_stdout(output), redirect_stderr(errors):
+                code = lane.main(["--source-checkout", tmp, "--production-db", str(db),
+                                  "--standing-official-links-approval"])
+        return code, json.loads(output.getvalue()), errors.getvalue()
+
+    def test_every_new_release_failing_exits_nonzero_and_names_the_check(self):
+        code, receipt, errors = self.run_lane(
+            {"reasons": ["korea_original_hwpx_replay_failed",
+                         "korea_original_pdf_replay_failed"], "releases": 9})
+        self.assertEqual((code, receipt["status"]), (lane.UNREADABLE_EXIT, "OK"))
+        self.assertIn("::error::", errors)
+        self.assertIn("9 releases", errors)
+        self.assertIn("(korea_original_hwpx_replay_failed, "
+                      "korea_original_pdf_replay_failed)", errors)
+        flow = (Path(__file__).resolve().parents[1] / ".github/workflows"
+                / "korea_verified_official_link_production.yml").read_text(encoding="utf-8")
+        self.assertIn('if [ "$status" = %d ]; then' % lane.UNREADABLE_EXIT, flow)
+        self.assertIn('echo "unreadable=true" >> "$GITHUB_OUTPUT"', flow)
+        published, final = flow.split("if: steps.admit.outputs.unreadable == 'true'")
+        self.assertIn("git push origin HEAD:main", published)
+        self.assertEqual(final.split(), ["run:", "exit", "1"])
+
+    def test_an_ordinary_run_exits_zero(self):
+        self.assertEqual(self.run_lane(None),
+                         (0, {"status": "OK", "unreadable_since": None}, ""))
+
 
 if __name__ == "__main__":
     unittest.main()

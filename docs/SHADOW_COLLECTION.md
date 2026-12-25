@@ -301,22 +301,19 @@ See `docs/engineering/CI_AND_DESK_ACCEPTANCE_2026-10-18.md`.
 
 ## Rollback
 
-The shadow collector is entirely additive and can be withdrawn in stages,
-smallest first:
+Withdrawing a shadow collector means stopping it. Its evidence and the code
+that other paths use stay.
 
-1. **Stop collecting.** Disable that desk's shadow workflow in the Actions
-   tab, or delete it (`japan_shadow.yml`; Singapore's is already retired).
-2. **Discard the evidence.** Delete that desk's state branch
-   (`shadow/singapore-mindef` / `shadow/jp-mod`). No other ref depends on it
-   and no history is rewritten.
-3. **Remove the desk.** Delete its manifest directory, its adapter, its
-   collector, its tests and its fixtures — for Singapore,
-   `shadow/singapore_mindef/`, `scraper/sources/sg_mindef.py`,
-   `scripts/shadow_collect.py`, `tests/test_singapore_shadow.py` and
-   `tests/fixtures/sg_mindef/`; for Japan, `shadow/jp_mod/`,
-   `scraper/sources/jp_mod.py`, `scripts/shadow_collect_japan.py` and its
-   `tests/test_japan_*.py` files.
+1. **Stop collecting.** For Japan, disable `japan_shadow.yml` in the Actions
+   tab. Singapore's public shadow workflow is already retired, and its daily
+   collection is stopped in the private collector's workflow.
+2. **Keep the evidence.** The state branches (`shadow/singapore-mindef` and
+   `shadow/jp-mod`) are preserved records. Deleting one is not part of a
+   rollback.
+3. **Keep the code that is still used.** The private Singapore collector runs
+   `scripts/shadow_collect.py` with `scraper/sources/sg_mindef.py` and
+   `shadow/singapore_mindef/`. Retiring any collector file is a reviewed
+   change that first confirms nothing calls it.
 
-None of these touches `pla_watch.db`, `output/`, the public site, the daily
-China workflow, or the renderer. There is nothing to un-publish, because
-nothing was published.
+Stopping a collector does not change `pla_watch.db`, `output/` or what is
+already published.

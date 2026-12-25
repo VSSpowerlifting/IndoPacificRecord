@@ -52,7 +52,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 
-from core.record_corrections import load_withdrawals
+from core.record_corrections import publishing_withdrawals
 from core.korea_published_originals import (
     INDEX, ORIGINAL_DIR, is_pdf_derived, read_release_index,
 )
@@ -607,7 +607,7 @@ def publication_gate_detail(conn: sqlite3.Connection, released=None,
         cur.row_factory = None
         return cur.execute(sql, params).fetchall()
 
-    withdrawn = tuple(load_withdrawals())
+    withdrawn = tuple(publishing_withdrawals())
     gone = {r[0] for r in rows(
         "SELECT id FROM articles WHERE url IN (%s)" % ",".join("?" * len(withdrawn)),
         withdrawn)} if withdrawn else set()

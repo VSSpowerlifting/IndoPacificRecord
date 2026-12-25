@@ -150,6 +150,7 @@ def reason(*, name, slug, state, failure_class, last_seen, last_good_run,
 
 
 def desks_by_source(registry=None):
+    from scripts.check_source_liveness import UNLISTED_SOURCE_DESKS
     if registry is None:
         from core.desk_registry import load_registry
         registry = load_registry()
@@ -157,6 +158,8 @@ def desks_by_source(registry=None):
     for desk in registry:
         for source in desk.sources:
             mapping.setdefault(source.slug, []).append(desk.slug)
+    for slug, desk in UNLISTED_SOURCE_DESKS.items():
+        mapping.setdefault(slug, [desk])
     return mapping
 
 

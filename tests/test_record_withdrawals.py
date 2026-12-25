@@ -1,12 +1,14 @@
-"""Withdrawing one published Record: hidden everywhere, deleted nowhere.
+"""Withdrawing one published Record: off the public site, deleted nowhere.
 
-See core/record_corrections.py. One planted entry per record kind is built
-into one scratch site. The tracked database is only read.
+See core/record_corrections.py. The configured list is checked here, so a bad
+entry fails in its own pull request. One planted entry per record kind is then
+built as the publisher builds. The tracked database is only read.
 """
 import contextlib
 import hashlib
 import html
 import json
+import os
 import re
 import shutil
 import sqlite3
@@ -51,15 +53,21 @@ def entry(url, **changes):
 
 
 @contextlib.contextmanager
-def configured(entries):
-    """A scratch configuration holding ``entries`` as the withdrawal list."""
+def configured(entries, publishing=False):
+    """A scratch list, seen as the publisher sees it when ``publishing``."""
     with tempfile.TemporaryDirectory() as tmp:
         data = json.loads(rc.PATH.read_text(encoding="utf-8"))
-        data["withdrawals"] = entries
         path = Path(tmp) / "record_corrections.json"
-        path.write_text(json.dumps(data), encoding="utf-8")
-        with mock.patch.object(rc, "PATH", path):
+        path.write_text(json.dumps(dict(data, withdrawals=entries)), encoding="utf-8")
+        with mock.patch.object(rc, "PATH", path), \
+                mock.patch.dict(os.environ, {rc.PUBLISHING: "1" if publishing else ""}):
             yield
+
+
+def names(url):
+    """Matches the address in a page, not a longer address that starts with it."""
+    return re.compile("(?:%s|%s)(?![\\w%%/?=&.-])"
+                      % (re.escape(url), re.escape(html.escape(url))))
 
 
 def brief_urls():
@@ -123,7 +131,8 @@ def withdrawal_problems(withdrawn):
             problems.append("%s matches no record. Copy the exact official address." % url)
         heading = item["decision"].split(": ", 1)[1]
         if heading not in headings:
-            problems.append("%s names no DECISION_LOG.md heading: %s" % (url, heading))
+            problems.append("%s: DECISION_LOG.md has no heading '%s'. Record the owner's "
+                            "decision there first." % (url, heading))
         with _read_only(str(TRACKED_DB)) as con:
             ids = [r[0] for r in con.execute("SELECT id FROM articles WHERE url=?", (url,))]
         for record_id in ids:
@@ -134,30 +143,76 @@ def withdrawal_problems(withdrawn):
     return problems
 
 
+#: Where hand-written and already issued pages live. A withdrawal edits none.
+HUMAN_PAGES = ("output/the-pla-watch/**/*.html", "output/the-pla-watch/**/*.xml",
+               "briefs/*.json", "dossiers/*.json", "timelines/*.json")
+
+
+def other_places(withdrawn):
+    """What a withdrawal leaves showing, for the owner to decide."""
+    notes = []
+    if not withdrawn:
+        return notes
+    pages = [(path.relative_to(REPO_ROOT).as_posix(), path.read_text(encoding="utf-8"))
+             for pattern in HUMAN_PAGES for path in sorted(REPO_ROOT.glob(pattern))]
+    with _read_only(str(TRACKED_DB)) as con:
+        items = con.execute("SELECT url, title_original, published_date FROM articles").fetchall()
+    index = json.loads((REPO_ROOT / "output/archive-research-index.json").read_text("utf-8"))
+    items += [(r.get("source_url"), r.get("original_title") or r.get("title"), r.get("date"))
+              for r in index["records"]]
+    copies = {}
+    for url, title, day in items:
+        # A title IPR made up from the source and date identifies no document.
+        if url and title and day and day not in title and "official source —" not in title:
+            copies.setdefault((title.strip(), day[:10]), set()).add(url)
+    for url in withdrawn:
+        for name, text in pages:
+            if names(url).search(text):
+                notes.append("%s is still shown by %s, which a person wrote. It is not "
+                             "edited; the owner decides." % (url, name))
+        same = sorted({other for urls in copies.values() if url in urls
+                       for other in urls} - set(withdrawn))
+        for other in same:
+            notes.append("%s has the same original title and date as %s. If it is the same "
+                         "document, it needs its own entry." % (other, url))
+    return notes
+
+
 class Configuration(unittest.TestCase):
     def test_shipped_list_is_publishable(self):
         self.assertIn("withdrawals", json.loads(rc.PATH.read_text(encoding="utf-8")))
-        self.assertEqual(withdrawal_problems(rc.load_withdrawals()), [])
+        withdrawn = rc.load_withdrawals()
+        for note in other_places(withdrawn):
+            print("\n::warning title=Withdrawal::%s" % note)
+        self.assertEqual(withdrawal_problems(withdrawn), [])
 
-    def test_schema(self):
+    def test_only_the_publisher_applies_the_list(self):
+        with configured([entry("https://example.gov/a")]):
+            self.assertEqual(rc.publishing_withdrawals(), {})
+        with configured([entry("https://example.gov/a")], publishing=True):
+            self.assertEqual(set(rc.publishing_withdrawals()), {"https://example.gov/a"})
+
+    def test_a_malformed_entry_says_what_to_do(self):
         good = entry("https://example.gov/a")
-        with configured([good]):
-            self.assertEqual(set(rc.load_withdrawals()), {good["source_url"]})
         bad = [
-            dict(good, reviewer="someone"),
-            {k: v for k, v in good.items() if k != "notice"},
-            dict(good, source_url="record/1.html"),
-            dict(good, withdrawn_on="2 January"),
-            dict(good, decision="the owner said so"),
-            dict(good, notice="One. Two. Three."),
-            dict(good, notice="x" * 300 + "."),
+            ([dict(good, reviewer="someone")], "give exactly"),
+            ([{k: v for k, v in good.items() if k != "notice"}], "give exactly"),
+            ([dict(good, source_url="record/1.html")], "official address"),
+            ([dict(good, withdrawn_on="2 January")], "YYYY-MM-DD"),
+            ([dict(good, decision="the owner said so")], "DECISION_LOG.md: "),
+            ([dict(good, notice="One. Two. Three.")], "one or two short sentences"),
+            ([dict(good, notice="x" * 300 + ".")], "one or two short sentences"),
+            ([good, good], "already has an entry"),
         ]
-        for case in bad:
-            with self.subTest(case=case), configured([case]):
-                with self.assertRaises(ValueError):
+        for entries, words in bad:
+            with self.subTest(words=words), configured(entries):
+                with self.assertRaisesRegex(ValueError, "record_corrections.json.*" + words):
                     rc.load_withdrawals()
-        with configured([good, good]), self.assertRaises(ValueError):
-            rc.load_withdrawals()
+        with tempfile.TemporaryDirectory() as tmp:
+            broken = Path(tmp) / "c.json"
+            broken.write_text('{"withdrawals": [,]}', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "not valid JSON at line 1"):
+                rc.load_withdrawals(broken)
 
     def test_bad_entries_get_a_plain_message(self):
         cited_id = min(evidence_ids())
@@ -168,7 +223,20 @@ class Configuration(unittest.TestCase):
             text = " ".join(withdrawal_problems(rc.load_withdrawals()))
         self.assertIn("matches no record", text)
         self.assertIn("The editor must revise it first", text)
-        self.assertIn("names no DECISION_LOG.md heading", text)
+        self.assertIn("has no heading", text)
+
+    def test_human_pages_and_second_copies_are_named(self):
+        edition = next(iter(sorted((REPO_ROOT / "output/the-pla-watch/posts").glob("*.html"))))
+        cited = re.search(r'href="(http://www\.81\.cn/[^"]+)"',
+                          edition.read_text(encoding="utf-8")).group(1)
+        with _read_only(str(TRACKED_DB)) as con:
+            first, second = con.execute(
+                "SELECT MIN(url), MAX(url) FROM articles WHERE title_original != '' "
+                "GROUP BY title_original, published_date HAVING COUNT(DISTINCT url) > 1 "
+                "LIMIT 1").fetchone()
+        notes = "\n".join(other_places({cited: {}, first: {}}))
+        self.assertIn(edition.relative_to(REPO_ROOT).as_posix(), notes)
+        self.assertIn(second + " has the same original title and date", notes)
 
 
 def _pick():
@@ -255,13 +323,8 @@ def _build(out):
              site_origin=ORIGIN, daily_run_date="2099-01-03")
 
 
-def _manifest(out):
-    return {p.relative_to(out).as_posix(): hashlib.sha256(p.read_bytes()).digest()
-            for p in out.rglob("*") if p.is_file()}
-
-
 class PlantedWithdrawals(unittest.TestCase):
-    """Three builds: nothing withdrawn, one per kind withdrawn, then removed."""
+    """The same entries, built plainly and then as the publisher builds."""
 
     @classmethod
     def setUpClass(cls):
@@ -270,23 +333,20 @@ class PlantedWithdrawals(unittest.TestCase):
         cls.picks = _pick()
         cls.entries = [entry(u) for u in sorted(set(cls.picks.values()))]
         cls.db_before = hashlib.sha256(TRACKED_DB.read_bytes()).hexdigest()
-        with configured([]):
-            cls.records_before = {r["url"]: r for r in dmr.load_all(TRACKED_DB)}
-            _build(tmp / "before")
-        cls.before = _manifest(tmp / "before")
-        cls.cited_paths = {name for name in cls.before if name.startswith("record/cited-")}
-        cls.pages_before = cls._record_pages(tmp / "before", cls.picks.values())
-        shutil.rmtree(tmp / "before")
-        cls.site = tmp / "planted"
         with configured(cls.entries):
+            cls.records_before = {r["url"]: r for r in dmr.load_all(TRACKED_DB)}
+            _build(tmp / "plain")
+        cls.plain = cls._read(tmp / "plain")
+        cls.pages_before = cls._record_pages(cls.plain, cls.picks.values())
+        cls.site = tmp / "published"
+        with configured(cls.entries, publishing=True):
             _build(cls.site)
-        cls.text = {p.relative_to(cls.site).as_posix(): p.read_text(encoding="utf-8")
-                    for pattern in ("*.html", "*.json", "*.xml")
-                    for p in cls.site.rglob(pattern)}
-        with configured([]):
-            _build(tmp / "after")
-        cls.after = _manifest(tmp / "after")
-        shutil.rmtree(tmp / "after")
+        cls.text = cls._read(cls.site)
+
+    @staticmethod
+    def _read(site):
+        return {p.relative_to(site).as_posix(): p.read_text(encoding="utf-8")
+                for pattern in ("*.html", "*.json", "*.xml") for p in site.rglob(pattern)}
 
     @classmethod
     def _record_pages(cls, site, urls):
@@ -300,30 +360,33 @@ class PlantedWithdrawals(unittest.TestCase):
         for url, record in cls.records_before.items():
             if url in routes:
                 routes[url].append(record["record_path"])
-        return {url: {r: (site / r).read_text(encoding="utf-8")
-                      for r in found if (site / r).is_file()}
+        return {url: {r: site[r] for r in found if r in site}
                 for url, found in routes.items()}
+
+    def _notice(self, route):
+        page = self.text[route]
+        self.assertIn(NOTICE, page)
+        self.assertIn("2 January 2099", page)
+        self.assertIn('content="noindex', page)
+        self.assertNotIn("/%s</loc>" % route, self.text["sitemap.xml"])
+        self.assertNotIn(route, self.text["archive-research-index.json"])
 
     def _gone(self, kind, *, own_page=True):
         url = self.picks[kind]
         pages = self.pages_before[url]
         self.assertEqual(bool(pages), own_page, pages.keys())
-        # Only an approved Brief's own words may still give the address.
-        needle = re.compile("(?:%s|%s)(?![\\w%%/?=&.-])"
-                            % (re.escape(url), re.escape(html.escape(url))))
+        # A plain render still has it. Only an approved Brief's own words may
+        # still give the address on the published one.
+        self.assertTrue(any(names(url).search(t) for t in self.plain.values()), url)
         self.assertEqual(sorted(
             name for name, text in self.text.items()
-            if not name.startswith("briefs/") and needle.search(text)), [])
+            if not name.startswith("briefs/") and names(url).search(text)), [])
         for route, old in pages.items():
-            new = self.text[route]
-            self.assertIn(NOTICE, new)
-            self.assertIn("2 January 2099", new)
-            self.assertIn('content="noindex', new)
-            self.assertNotIn("/%s</loc>" % route, self.text["sitemap.xml"])
+            self.assertNotIn(NOTICE, old)
+            self._notice(route)
             title = re.search(r"<h1[^>]*>(.*?)</h1>", old, re.S)
             if title and 'http-equiv="refresh"' not in old:
-                self.assertNotIn(title.group(1).strip(), new)
-            self.assertNotIn(route, self.text["archive-research-index.json"])
+                self.assertNotIn(title.group(1).strip(), self.text[route])
         record = self.records_before.get(url)
         if record and record.get("summary"):
             opening = record["summary"][:60]
@@ -356,18 +419,14 @@ class PlantedWithdrawals(unittest.TestCase):
         self._article("korea_article")
         news_id = self.picks["korea_article"].rstrip("/").split("=")[-1][-9:]
         route = "korea-originals/%s.html" % news_id
-        self.assertIn(NOTICE, self.text[route])
-        self.assertIn('content="noindex', self.text[route])
-        self.assertNotIn("/%s</loc>" % route, self.text["sitemap.xml"])
+        self._notice(route)
 
     def test_korea_reviewed_english_pages(self):
         number = self.picks["korea_english"][-9:]
         for folder in ("korea-originals", "korea-translations", "korea-analysis"):
             route = "%s/%s.html" % (folder, number)
             with self.subTest(route=route):
-                self.assertIn(NOTICE, self.text[route])
-                self.assertIn('content="noindex', self.text[route])
-                self.assertNotIn("/%s</loc>" % route, self.text["sitemap.xml"])
+                self._notice(route)
         self._gone("korea_english", own_page=bool(self.pages_before[self.picks["korea_english"]]))
 
     def test_afp_explanation_does_not_fall_back_to_metadata(self):
@@ -398,18 +457,12 @@ class PlantedWithdrawals(unittest.TestCase):
         self._gone("static_list", own_page=bool(self.pages_before[url]))
 
     def test_brief_cited_address_mints_no_page(self):
-        url = self.picks["brief_cited"]
-        route = cited_path(url)
-        self.assertIn(route, self.cited_paths)
-        self.assertIn(NOTICE, self.text[route])
-        self.assertNotIn(route, self.text["archive-research-index.json"])
-        self.assertNotIn("/%s</loc>" % route, self.text["sitemap.xml"])
+        route = cited_path(self.picks["brief_cited"])
+        self.assertNotIn(NOTICE, self.plain[route])
+        self._notice(route)
         for name, text in self.text.items():
             if name.startswith("briefs/"):
                 self.assertNotIn(route.split("/")[1], text)
-
-    def test_removing_the_entries_restores_the_site_exactly(self):
-        self.assertEqual(self.after, self.before)
 
     def test_nothing_is_deleted(self):
         self.assertEqual(hashlib.sha256(TRACKED_DB.read_bytes()).hexdigest(), self.db_before)
@@ -419,21 +472,25 @@ class PlantedWithdrawals(unittest.TestCase):
                              verify_korea_official_link_index as korea,
                              verify_regional_source_index_readback as regional,
                              verify_us_official_link_index as us)
-        with configured(self.entries):
+        with configured(self.entries, publishing=True):
             for desk in ("indonesia", "philippines", "vietnam"):
                 regional.verify(TRACKED_DB, self.site, only_desk=desk)
             korea.verify(TRACKED_DB, self.site)
             us.verify(TRACKED_DB, self.site)
             japan.verify(TRACKED_DB, self.site / "japan.html")
             self._retirement_gate()
-            self._korea_original_readback()
 
     def _korea_original_readback(self):
-        from scripts.verify_korea_original_deployed_readback import validate_branch_parity
+        """main keeps the whole corpus; Pages is what the publisher built."""
+        from scripts import verify_korea_original_deployed_readback as readback
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "research").symlink_to(REPO_ROOT / "research")
-            (Path(tmp) / "output").symlink_to(self.site)
-            validate_branch_parity(tmp, self.site)
+            (Path(tmp) / "output").symlink_to(self.site.parent / "plain")
+            with configured(self.entries):
+                readback.validate_branch_parity(tmp, self.site)
+            # With nothing listed, the same difference is still a failure.
+            with configured([]), self.assertRaisesRegex(Exception, "differ"):
+                readback.validate_branch_parity(tmp, self.site)
 
     def _retirement_gate(self):
         from scripts.verify_china_retirement_pages_readback import verify
@@ -441,9 +498,13 @@ class PlantedWithdrawals(unittest.TestCase):
             (self.site / name).write_text(text, encoding="utf-8")
         return verify(self.site, self.site, TRACKED_DB)
 
+    def test_korea_readback_accepts_a_publisher_built_pages_tree(self):
+        (self.site / "CNAME").write_text("indopacificrecord.org", encoding="utf-8")
+        self._korea_original_readback()
+
     def test_an_unlisted_missing_record_still_fails(self):
         # The same pages with no list: the missing records are unexplained.
-        with configured([]), self.assertRaisesRegex(ValueError, "do not match"):
+        with configured([], publishing=True), self.assertRaisesRegex(ValueError, "do not match"):
             self._retirement_gate()
         # A listed record does not excuse any other missing one.
         path = self.site / "corpus-index.json"
@@ -452,7 +513,7 @@ class PlantedWithdrawals(unittest.TestCase):
         index["records"].pop()
         try:
             path.write_text(json.dumps(index), encoding="utf-8")
-            with configured(self.entries), self.assertRaisesRegex(ValueError, "do not match"):
+            with configured(self.entries, publishing=True), self.assertRaisesRegex(ValueError, "do not match"):
                 self._retirement_gate()
         finally:
             path.write_bytes(original)
@@ -475,7 +536,7 @@ class Replay(unittest.TestCase):
             bis_url = con.execute("SELECT canonical_official_url FROM "
                                   "bis_authenticated_official_source_records").fetchone()[0]
         entries = [entry(article), entry(link), entry(bis_url)]
-        with tempfile.TemporaryDirectory() as tmp, configured(entries):
+        with tempfile.TemporaryDirectory() as tmp, configured(entries, publishing=True):
             db = Path(tmp) / "pla_watch.db"
             shutil.copy2(TRACKED_DB, db)
             con = sqlite3.connect(db)
@@ -509,10 +570,37 @@ class PublishedExport(unittest.TestCase):
             (tree / "output/data/articles.json").write_text(json.dumps(rows), encoding="utf-8")
             (tree / "output/CNAME").write_text(publish_site.DOMAIN, encoding="utf-8")
             (tree / "output/.nojekyll").write_text("", encoding="utf-8")
-            with mock.patch.object(publish_site, "passes", return_value=True):
+            with mock.patch.object(publish_site, "passes", return_value=True) as ran:
                 publish_site.render(tree, None)
+            # The render and every check are asked to leave the list off.
+            self.assertEqual({call.args[2][rc.PUBLISHING] for call in ran.call_args_list
+                              if call.args[2] is not None}, {"1"})
             served = json.loads((tree / "output/data/articles.json").read_text("utf-8"))
         self.assertEqual(served, rows[1:])
+
+    def test_a_held_desk_cannot_bring_a_withdrawn_row_back(self):
+        from scripts import publish_site
+        url = "https://example.gov/gone"
+        page = '<ul><li><a href="%s">Gone</a></li><li><a href="/x">Kept</a></li></ul>' % url
+        with tempfile.TemporaryDirectory() as tmp:
+            site = Path(tmp) / "output"
+            site.mkdir()
+            (site / publish_site.INDEX).write_text('{"records": []}', encoding="utf-8")
+
+            def fake_git(repo, *args, **kwargs):
+                if args[0] == "show":
+                    return '{"records": []}'
+                if args[0] == "ls-tree":
+                    return "listed" if args[-1] == "korea.html" else ""
+                (site / "korea.html").write_text(page, encoding="utf-8")
+                return ""
+
+            (site / "korea.html").write_text("", encoding="utf-8")
+            with mock.patch.object(publish_site, "git", fake_git):
+                publish_site.keep_last_published(Path(tmp), "korea", "tip", {url: {}})
+            kept = (site / "korea.html").read_text(encoding="utf-8")
+        self.assertNotIn(url, kept)
+        self.assertIn("Kept", kept)
 
 
 if __name__ == "__main__":

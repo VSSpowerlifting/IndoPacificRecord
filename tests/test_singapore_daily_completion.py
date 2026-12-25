@@ -1112,11 +1112,15 @@ class SingaporeRenderedDelivery(unittest.TestCase):
                 "The main news may not be among them, so read the official publication.")
         self.assertEqual(self.page(self.record_path).count(note), 1)
         self.assertEqual(self.page("singapore.html").count(note), 1)
+        # Two facts chosen from a release are a selection too.
+        for name in ("philippines.html", "indonesia.html"):
+            self.assertEqual(self.page(name).count(note), 1)
 
     def test_other_families_explanations_do_not_say_it(self):
-        other = ("Ministry of Defence, Singapore", "Japan Coast Guard",
-                 "U.S.-China Economic and Security Review Commission")
-        for name in ("philippines.html", "indonesia.html"):
+        from core.daily_machine_records import SELECTED_POINTS_FAMILIES
+        from core.daily_sources import SOURCES
+        other = {SOURCES[family].publisher for family in SELECTED_POINTS_FAMILIES}
+        for name in ("korea.html", "vietnam.html"):
             self.assertNotIn("data-selected-points", self.page(name))
         for path in (self.out / "record").glob("source-*.html"):
             page = path.read_text(encoding="utf-8")
@@ -1135,8 +1139,9 @@ class SingaporeRenderedDelivery(unittest.TestCase):
         singapore, japan = (section.render(desk={"slug": slug}, daily_metadata_records=[rec])
                             for slug in ("singapore", "japan"))
         self.assertNotIn(" yet", singapore)
-        self.assertIn("an explanation, if one is published, appears on the same page", singapore)
-        self.assertIn("summary yet; an explanation, when published", japan)
+        for page in (singapore, japan):
+            self.assertNotIn(" yet", page)
+            self.assertIn("an explanation, if one is published, appears on the same page", page)
 
     def test_archive_and_search_index_carry_the_record(self):
         self.assertIn('value="machine_explanation"', self.page("archive.html"))

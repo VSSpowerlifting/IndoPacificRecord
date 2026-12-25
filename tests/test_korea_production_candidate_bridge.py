@@ -290,6 +290,88 @@ class KoreaProductionCandidateBridgeTests(BridgeFixture):
                                     "korea_source_archive_not_verified"):
             stage.build(str(self.source), frozen=self.frozen)
 
+    def unreadable(self, bad, earlier=0, pdf=(), newest=0):
+        """Releases 0..bad-1 of a later run fail replay; `earlier` of an old one.
+
+        Positions in `pdf` claim a PDF original, so they fail under the PDF code.
+        The last `newest` failing releases belong to a run after that later one.
+        """
+        ids = sorted(self.hwpx_by_id)
+        ledger = self.source / "state/ledger"
+        ledger.mkdir(exist_ok=True)
+        for stamp, run in (("20261001T000000.000000+0000", "old-run"),
+                           ("20261002T000000.000000+0000", "new-run"),
+                           ("20261003T000000.000000+0000", "newest-run")):
+            (ledger / (stamp + "-" + run + ".json")).write_text(
+                json.dumps({"desk": "korea", "run_id": run,
+                            "target_date": stamp[:4] + "-10-" + stamp[6:8]}),
+                encoding="utf-8")
+        for position, ident in enumerate(ids):
+            run = ("old-run" if position >= bad else
+                   "newest-run" if position >= bad - newest else "new-run")
+            self.update("UPDATE shadow_records SET first_seen_run=? "
+                        "WHERE source_identity=?", (run, ident))
+        failing = ids[:bad] + ids[len(ids) - earlier:] if earlier else ids[:bad]
+        for ident in failing:
+            metadata = json.loads(next(
+                r["metadata_json"] for r in stage._all_rows(self.source)
+                if r["source_identity"] == ident))
+            metadata["issuer"] = "wrong issuer"
+            if ids.index(ident) in pdf:
+                metadata["body_scope"] = stage.PDF_SCOPE
+            self.update("UPDATE shadow_records SET metadata_json=? "
+                        "WHERE source_identity=?",
+                        (json.dumps(metadata, ensure_ascii=False), ident))
+        with redirect_stderr(io.StringIO()):
+            return stage.build(str(self.source), frozen=self.frozen)
+
+    def test_every_release_of_the_newest_run_failing_is_reported(self):
+        self.assertEqual(self.unreadable(3)["unreadable_since"], {
+            "reasons": ["korea_original_hwpx_replay_failed"], "releases": 3})
+
+    MIXED = ["korea_original_hwpx_replay_failed", "korea_original_pdf_replay_failed"]
+
+    def test_hwpx_and_pdf_originals_failing_together_are_reported(self):
+        self.assertEqual(self.unreadable(3, pdf=(2,))["unreadable_since"],
+                         {"reasons": self.MIXED, "releases": 3})
+
+    def test_a_later_pdf_failure_does_not_clear_the_report(self):
+        self.assertEqual(
+            self.unreadable(3, pdf=(2,), newest=1)["unreadable_since"],
+            {"reasons": self.MIXED, "releases": 3})
+
+    def test_one_failing_release_is_held_and_not_reported(self):
+        packet = self.unreadable(1)
+        self.assertIsNone(packet["unreadable_since"])
+        self.assertEqual(len(packet["held_originals"]), 1)
+
+    def test_failures_from_a_run_with_a_readable_release_are_not_reported(self):
+        packet = self.unreadable(0, earlier=3)
+        self.assertIsNone(packet["unreadable_since"])
+        self.assertEqual(len(packet["held_originals"]), 3)
+
+    def test_a_readable_release_from_a_later_run_clears_the_report(self):
+        self.assertIsNotNone(self.unreadable(3)["unreadable_since"])
+        self.update("UPDATE shadow_records SET first_seen_run='newest-run' "
+                    "WHERE source_identity=?", (sorted(self.hwpx_by_id)[3],))
+        with redirect_stderr(io.StringIO()):
+            packet = stage.build(str(self.source), frozen=self.frozen)
+        self.assertIsNone(packet["unreadable_since"])
+        self.assertEqual(len(packet["held_originals"]), 3)
+
+    def test_failures_beside_a_readable_release_of_that_run_are_not_reported(self):
+        # Every row shares one run, so the passing one shows the format reads.
+        ids = sorted(self.hwpx_by_id)
+        self.update("UPDATE shadow_records SET first_seen_run='one-run'")
+        for ident in ids[:4]:
+            self.update("UPDATE shadow_records SET metadata_json="
+                        "replace(metadata_json,'syndicated_press_release','other') "
+                        "WHERE source_identity=?", (ident,))
+        with redirect_stderr(io.StringIO()):
+            packet = stage.build(str(self.source), frozen=self.frozen)
+        self.assertEqual(len(packet["held_originals"]), 4)
+        self.assertIsNone(packet["unreadable_since"])
+
     def test_a_fault_in_every_release_holds_the_archive(self):
         with patch.object(stage, "source_compare",
                           return_value={"machine_fidelity": "FAIL"}), \
@@ -635,6 +717,30 @@ class HeldReleaseLinkTests(BridgeFixture):
         self.assertEqual((receipt["new_official_links_admitted"],
                           receipt["unchanged_official_links"]), (0, 7))
         self.assertEqual([self.row(url) for url in (self.first, self.second)], before)
+
+    def test_a_held_original_is_never_linked_as_not_captured(self):
+        self.no_hwpx("held")
+        self.collect("stored", {
+            self.second: Response(self.second, pdf_zip_only(self.second_page))})
+        with sqlite3.connect(self.private / "shadow.db") as private:
+            private.row_factory = sqlite3.Row
+            stored = dict(private.execute("SELECT * FROM shadow_records WHERE url=?",
+                                          (self.first,)).fetchone())
+        # In custody, but it no longer passes its own check.
+        stored["metadata_json"] = json.dumps(dict(
+            json.loads(stored["metadata_json"]), issuer="wrong issuer"), ensure_ascii=False)
+        with sqlite3.connect(self.source / "state/shadow.db") as archive:
+            names = [r[1] for r in archive.execute("PRAGMA table_info(shadow_records)")]
+            archive.execute("INSERT INTO shadow_records (%s) VALUES (%s)" % (
+                ",".join(names), ",".join("?" * len(names))), [stored[n] for n in names])
+        self.commit("the release is now in custody")
+        ident = stored["source_identity"]
+        with redirect_stderr(io.StringIO()):
+            packet = self.build()
+        self.assertEqual([h["source_identity"] for h in packet["held_originals"]],
+                         [ident])
+        # The old hold item is still in its ledger; it must not become a link.
+        self.assertNotIn(self.first, self.reasons(packet))
 
     def test_text_that_arrives_later_upgrades_the_same_row(self):
         self.no_hwpx("held")

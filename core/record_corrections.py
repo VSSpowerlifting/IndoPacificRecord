@@ -20,15 +20,18 @@ text states an unattributed territorial claim, the correction is not applied:
 no summary is printed and the build logs which check failed. The same rule is
 applied to the ``data/articles.json`` export that the renderer carries forward.
 
-A withdrawal takes one official URL off the site. Every reader that feeds the
-site skips it, and each page it had shows a dated notice instead. No row, text
-or history is deleted, so removing the entry restores the Record. This hides a
-Record; it does not erase it from the public repository.
+A withdrawal takes one official URL off the public site. It applies only to the
+publisher (scripts/publish_site.py), the one writer of that site: its readers
+skip the address and each page it had shows a dated notice. A plain render, the
+tests, Daily's commit and the admission workflows see the whole corpus. No row,
+text or history is deleted, so removing the entry restores the Record. This
+hides a Record; it does not erase it from the public repository.
 """
 import datetime
 import hashlib
 import json
 import logging
+import os
 import re
 import sqlite3
 from pathlib import Path
@@ -98,33 +101,56 @@ def load_article_corrections(path=PATH):
 
 
 _WITHDRAWAL_FIELDS = {"source_url", "withdrawn_on", "decision", "notice"}
+#: Set to "1" only by scripts/publish_site.py, for its render and its checks.
+PUBLISHING = "IPR_APPLY_WITHDRAWALS"
 
 
 def load_withdrawals(path=None):
-    """{official URL: entry}; a malformed file is an error, not a skip."""
+    """{official URL: entry} as configured. A mistake is an error, not a skip."""
+    path = Path(path or PATH)
+
+    def refuse(what):
+        raise ValueError("config/record_corrections.json: " + what)
+
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as error:
+        refuse("the file is not valid JSON at line %d. Check the commas and quotation marks."
+               % error.lineno)
     result = {}
-    data = json.loads(Path(path or PATH).read_text(encoding="utf-8"))
-    for w in data.get("withdrawals", []):
+    for number, w in enumerate(data.get("withdrawals", []), 1):
+        where = "withdrawal %d: " % number
         if (type(w) is not dict or set(w) != _WITHDRAWAL_FIELDS
-                or not all(type(v) is str and v and v == v.strip() for v in w.values())
-                or not w["source_url"].startswith(("https://", "http://"))):
-            raise ValueError("record_withdrawal_schema_invalid")
-        datetime.date.fromisoformat(w["withdrawn_on"])
+                or not all(type(v) is str and v and v == v.strip() for v in w.values())):
+            refuse(where + "give exactly source_url, withdrawn_on, decision and notice, each "
+                   "as text with no space at either end.")
+        if not w["source_url"].startswith(("https://", "http://")):
+            refuse(where + "source_url must be the official address, starting with http.")
+        try:
+            datetime.date.fromisoformat(w["withdrawn_on"])
+        except ValueError:
+            refuse(where + "write withdrawn_on as YYYY-MM-DD.")
         if not w["decision"].startswith("DECISION_LOG.md: "):
-            raise ValueError("record_withdrawal_decision_missing")
+            refuse(where + "decision must be 'DECISION_LOG.md: ' followed by the heading.")
         notice = w["notice"]
         if (len(notice) > 240 or "\n" in notice or not notice.endswith(".")
                 or len(re.split(r"(?<=[.!?])\s+", notice)) > 2):
-            raise ValueError("record_withdrawal_notice_not_one_or_two_short_sentences")
+            refuse(where + "notice must be one or two short sentences (240 characters at "
+                   "most) ending with a full stop.")
         if w["source_url"] in result:
-            raise ValueError("record_withdrawal_duplicate")
+            refuse(where + "this address already has an entry. Remove one.")
         result[w["source_url"]] = w
     return result
 
 
+def publishing_withdrawals():
+    """What this run leaves off: the configured list for the publisher, else nothing."""
+    return load_withdrawals() if os.environ.get(PUBLISHING) == "1" else {}
+
+
 def not_withdrawn(rows, field="source_url"):
-    """``rows`` without those whose official URL is withdrawn."""
-    withdrawn = load_withdrawals()
+    """``rows`` without those whose official URL this run leaves off."""
+    withdrawn = publishing_withdrawals()
     return [r for r in rows if r[field] not in withdrawn]
 
 

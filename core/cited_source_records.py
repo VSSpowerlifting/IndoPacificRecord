@@ -27,7 +27,7 @@ import hashlib
 from urllib.parse import urlsplit, urlunsplit
 
 from core import vietnam_source_use
-from core.record_corrections import load_withdrawals
+from core.record_corrections import publishing_withdrawals
 
 ROUTE_DIR = "record"
 FIELDS = ("url", "publisher", "issuer", "date", "lang", "original_title", "independence")
@@ -85,7 +85,7 @@ def _link_gate(ref: dict):
         return "unsafe_url"
     if _under(parts.hostname.lower(), MINDEF_HOSTS):
         return "mindef_link_only_permission"
-    if url_key(url) in {url_key(u) for u in load_withdrawals()}:
+    if url_key(url) in {url_key(u) for u in publishing_withdrawals()}:
         return "withdrawn"
     return None
 

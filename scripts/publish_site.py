@@ -39,7 +39,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.record_corrections import drop_from_export, load_withdrawals  # noqa: E402
+from core.record_corrections import (PUBLISHING, drop_from_export,  # noqa: E402
+                                     load_withdrawals)
 from core.viewmodel import DAILY_RUN_DATE_ENV, normalize_daily_run_date  # noqa: E402
 from scripts.verify_regional_source_index_readback import https_fetcher  # noqa: E402
 
@@ -139,11 +140,23 @@ def passes(worktree, command, env):
     return subprocess.run([sys.executable, *command], cwd=worktree, env=env).returncode == 0
 
 
+#: Status wording that changed without changing what the row is, as (old, new).
+#: Both sides of a comparison are read the new way, so a held desk keeps its rows.
+REWORDED = ((" or machine explanation yet.", " or machine explanation."),
+            (" Covers selected points only.", ""))
+
+
+def shown_status(text):
+    for old, new in REWORDED:
+        text = (text or "").replace(old, new)
+    return text
+
+
 def published_items(index):
     """Each address the site gives an item, with the words, date and status it shows."""
     return {(urldefrag(link)[0], *(item.get(key) for key in
-                                   ("title", "original_title", "date", "summary", "text",
-                                    "processing")))
+                                   ("title", "original_title", "date", "summary", "text")),
+             shown_status(item.get("processing")))
             for item in json.loads(index)["records"]
             for link in (item.get("ipr_url"), item.get("source_url")) if link}
 
@@ -199,7 +212,7 @@ def desk_pages(site, desk):
             yield path.relative_to(site).as_posix(), path.read_bytes().decode("utf-8")
 
 
-def keep_last_published(worktree, desk, before):
+def keep_last_published(worktree, desk, before, hidden=()):
     """Put back the desk page and official-link index that `before` served.
 
     An item stays listed only if this render still publishes it with the same
@@ -228,7 +241,7 @@ def keep_last_published(worktree, desk, before):
     cited = {urldefrag(item[link])[0]
              for item in json.loads((site / INDEX).read_text("utf-8"))["records"]
              if item["id"].startswith("cited:") for link in ("ipr_url", "source_url")}
-    withdrawn = {item[0] for item in old - new} | (cited - linked)
+    withdrawn = {item[0] for item in old - new} | (cited - linked) | set(hidden)
     left_out = 0
     for route, page in dict(desk_pages(site, desk)).items():
         kept = without_rows(page, route, withdrawn)
@@ -240,7 +253,8 @@ def keep_last_published(worktree, desk, before):
 def render(worktree, before):
     """Render and check output/. Returns each desk held at its last pages, with
     the number of rows left out of them."""
-    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    # Only this render and its checks leave the withdrawn records off.
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", **{PUBLISHING: "1"})
     env.pop(DAILY_RUN_DATE_ENV, None)
     date = run_date(worktree)
     if date:
@@ -250,11 +264,11 @@ def render(worktree, before):
     # The renderer carries data/articles.json forward, so a withdrawn entry is
     # taken out of this throwaway copy only (core/record_corrections.py).
     config = worktree / "config/record_corrections.json"
-    if config.is_file():
-        drop_from_export(worktree / "output/data/articles.json", load_withdrawals(config))
+    hidden = load_withdrawals(config) if config.is_file() else {}
+    drop_from_export(worktree / "output/data/articles.json", hidden)
     held = {desk: 0 for desk, gate in DESK_GATES.items() if not passes(worktree, gate, env)}
     for desk in held:
-        held[desk] = keep_last_published(worktree, desk, before)
+        held[desk] = keep_last_published(worktree, desk, before, hidden)
     for gate in GATES:
         if not passes(worktree, gate, env):
             raise PublishHold("held: %s failed; the published site is unchanged"

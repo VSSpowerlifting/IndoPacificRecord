@@ -64,6 +64,8 @@ class ChinaTitlePublicTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp=Path(tempfile.mkdtemp(prefix='ipr-china-title-public-'))
+        # Registered first: a setUpClass that fails later never reaches tearDownClass.
+        cls.addClassCleanup(shutil.rmtree,cls.temp,True)
         cls.out,cls.ident=build_fixture(cls.temp)
         cls.compact=json.loads((cls.out/'corpus-index.json').read_text())
         cls.index=json.loads((cls.out/'archive-research-index.json').read_text())
@@ -75,7 +77,6 @@ class ChinaTitlePublicTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.browser.close();cls.pw.stop();cls.server.shutdown();cls.server.server_close();cls.thread.join(5)
-        shutil.rmtree(cls.temp)
 
     def test_html_both_indexes_original_citation_and_export_boundary(self):
         r=next(r for r in self.compact['records'] if r[0]==self.ident)
