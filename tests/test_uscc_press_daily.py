@@ -836,6 +836,12 @@ class RenderedDelivery(unittest.TestCase):
             if path.name != Path(self.path).name:
                 self.assertNotIn("data-uscc-source-note", path.read_text(encoding="utf-8"))
 
+    def test_record_page_and_desk_list_say_it_covers_selected_points_once(self):
+        note = ("Explanations from this source cover selected points of a release, not all of it. "
+                "The main news may not be among them, so read the official publication.")
+        self.assertEqual(self.page(self.path).count(note), 1)
+        self.assertEqual(self.page("us-indopacific.html").count(note), 1)
+
     def test_archive_and_search_projection_carry_the_record(self):
         self.assertIn('value="machine_explanation"', self.page("archive.html"))
         self.assertIn(self.path, self.page("archive-research-index.json"))

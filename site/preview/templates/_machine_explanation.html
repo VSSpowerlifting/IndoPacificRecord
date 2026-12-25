@@ -13,6 +13,7 @@
   <section class="record-section record-section--machine" aria-labelledby="machine-summary">
     <div class="layer-head">{% if fix %}<span class="evidence evidence--analysis">Corrected summary</span>{% else %}<span class="evidence evidence--model">Machine summary</span>{% endif %}<h2 id="machine-summary">Summary</h2></div>
     <div class="interpretation"><p>{{ record.summary }}</p></div>
+    {% if record.source_family in selected_points_families | default([]) %}{% include "_selected_points.html" %}{% endif %}
     {% if fix %}<aside class="record-correction" role="note" aria-labelledby="record-correction-heading" data-record-correction>
       <p><strong id="record-correction-heading">Correction, <time datetime="{{ fix.date }}">{{ fix.date | reader_date }}</time>.</strong> {{ fix.notice }}</p>
     </aside>

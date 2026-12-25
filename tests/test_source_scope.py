@@ -69,6 +69,9 @@ class SourceScope(unittest.TestCase):
                       SOURCE_SCOPE["jp_jcg_press_en"])
         self.assertEqual(len(uscc_offline_input.HELD_IDENTITIES), 3)
         self.assertIn("except three", SOURCE_SCOPE["us_uscc_press_en"])
+        # Most releases read are not explained, so the text itself is never what is shown.
+        self.assertIn("IPR shows none of that text.", SOURCE_SCOPE["us_uscc_press_en"])
+        self.assertIn("published only as links", SOURCE_SCOPE["us_uscc_press_en"])
         self.assertEqual(global_times_mil.GlobalTimesMilScraper.PRODUCTION_LOOKBACK_DAYS, 2)
         self.assertEqual(ISSUER, "Văn phòng Chính phủ")
         self.assertEqual(topics({"subject": "Về việc nghỉ lễ"}), [])

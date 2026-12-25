@@ -95,7 +95,9 @@ SOURCE_SCOPE = {
         "The press-release listing at uscc.gov/press-releases.",
     "us_uscc_press_en":
         "The text of releases in the listing at uscc.gov/press-releases, except three that "
-        "IPR holds back and does not read. Those three are published only as links.",
+        "IPR holds back and does not read. IPR shows none of that text. A release it has "
+        "explained appears with that machine explanation; the others, those three included, "
+        "are published only as links.",
     "us_treasury_press_official_metadata":
         "The press-release listing at home.treasury.gov/news/press-releases.",
 }

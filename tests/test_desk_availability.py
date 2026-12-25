@@ -285,6 +285,22 @@ class RenderedSurfaces(DeskCase):
         self.assertTrue(state.startswith("Publishing official links"), state)
         self.assertNotIn("Access blocked", state)
 
+    def test_korea_counts_are_reconciled_with_the_korea_desk_page(self):
+        """Archive entries list a release with a record once; the desk page
+        counts releases. Both pages say so, with figures that add up."""
+        originals = len(self.soup("korea.html").select("[data-korea-original-text]"))
+        held = self.held["korea"]
+        on_records = originals - held["preserved_original"]
+        self.assertGreater(on_records, 0)
+        self.assertLessEqual(on_records, held["archive_record"])
+        for name in ("coverage.html", "desks.html"):
+            with self.subTest(page=name):
+                notes = self.soup(name).select("[data-korea-counts]")
+                self.assertEqual(len(notes), 1)
+                text = notes[0].get_text()
+                self.assertIn("original text for %d releases; %d of them are archive records"
+                              % (originals, on_records), text)
+
     def test_links_and_explanations_never_inflate_the_archive_total(self):
         records = sum(held["archive_record"] for held in self.held.values())
         self.assertIn("{:,} archive records".format(records), self.page("desks.html"))

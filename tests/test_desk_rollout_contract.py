@@ -277,6 +277,10 @@ class TestRosterMatchesConfiguration(DeskCase):
         # qualification history was deleted.
         self.assertIn("consecutive days required</dt><dd>30", html)
         self.assertRegex(re.sub(r"\s+", " ", html), "historical qualification evidence")
+        self.assertNotIn("what qualification requires", html)
+        self.assertIn("record from before this desk went live", html)
+        # The owner promoted the desk without a completed Day 30 review.
+        self.assertNotIn("how this desk qualified", html)
 
     def test_singapore_record_membership_matches_the_promotion(self):
         """

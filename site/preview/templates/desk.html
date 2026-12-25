@@ -130,6 +130,7 @@
     </li>
     {% endfor %}
   </ol>
+  {% if daily_machine_records[:5] | selectattr('source_family', 'in', selected_points_families | default([])) | list %}{% include "_selected_points.html" %}{% endif %}
   <p class="meta" data-pdl-attribution>Source: Japan Coast Guard website, at each linked page (Public Data License, Version 1.0). These summaries were created by Indo-Pacific Record by processing the published page text; they are edited content, not statements made by the Government of Japan.</p>
   <p><a href="archive.html?desk=japan&amp;scope=published&amp;record_type=machine_explanation">Browse all {{ daily_machine_records | length }} Japan machine explanations</a></p>
 </section>
@@ -149,6 +150,7 @@
     </li>
     {% endfor %}
   </ol>
+  {% if daily_machine_records[:5] | selectattr('source_family', 'in', selected_points_families | default([])) | list %}{% include "_selected_points.html" %}{% endif %}
   <p><a href="archive.html?desk=singapore&amp;scope=published&amp;record_type=machine_explanation">Browse all {{ daily_machine_records | length }} Singapore machine explanations</a></p>
 </section>
 {% endif -%}
@@ -167,7 +169,7 @@
 <section class="desk-section" aria-labelledby="daily-metadata-heading" data-official-metadata-records>
   <p class="eyebrow">Official links · source metadata only</p>
   <h2 id="daily-metadata-heading">Official releases without a machine explanation</h2>
-  <p>Admitted official links and the dates their publisher gives. Each Record page carries no source title, text or summary yet; an explanation, when published, appears on the same page.</p>
+  <p>Admitted official links and the dates their publisher gives. Each Record page carries no source title, text or summary{% if desk.slug == 'singapore' %}; an explanation, if one is published, appears on the same page.{% else %} yet; an explanation, when published, appears on the same page.{% endif %}</p>
   <ol class="desk-reference-list" aria-label="Official-link metadata Records">
     {% for rec in daily_metadata_records[:metadata_shown] %}
     <li data-metadata-source="{{ rec.source_identity }}">
@@ -364,6 +366,7 @@
     </li>
     {% endfor %}
   </ol>
+  {% if daily_machine_records[:5] | selectattr('source_family', 'in', selected_points_families | default([])) | list %}{% include "_selected_points.html" %}{% endif %}
   <p><a href="archive.html?desk=us-indopacific&amp;scope=published&amp;record_type=machine_explanation">Browse all {{ daily_machine_records | length }} U.S. machine explanations</a></p>
 </section>
 {% endif %}
@@ -785,7 +788,7 @@
   Japan Coast Guard coverage.</p>
   <ol class="desk-reference-list" aria-label="Six official Japan Coast Guard publication links">
     <li><a href="https://www.kaiho.mlit.go.jp/e/topics_archive/article9399.html" rel="noopener noreferrer">PCG vessel towing and damage-control training</a>
-      <p class="meta">Japan Coast Guard · September 7, 2026 · Historical source candidate, not in the pinned Day 0 capture (October 8)</p></li>
+      <p class="meta">Japan Coast Guard · September 7, 2026 · Not in the October 8 shadow capture</p></li>
     <li><a href="https://www.kaiho.mlit.go.jp/e/topics_archive/article9424.html" rel="noopener noreferrer">22nd Heads of Asian Coast Guard Agencies Meeting (HACGAM)</a>
       <p class="meta">Japan Coast Guard · September 18, 2026 · Linked PDF contains a distinct multilateral statement; rights not cleared</p></li>
     <li><a href="https://www.kaiho.mlit.go.jp/e/topics_archive/article9436.html" rel="noopener noreferrer">Indonesia BAKAMLA maritime law-enforcement training</a>
@@ -795,7 +798,7 @@
     <li><a href="https://www.kaiho.mlit.go.jp/e/topics_archive/article9455.html" rel="noopener noreferrer">Philippine Coast Guard environmental-investigation training</a>
       <p class="meta">Japan Coast Guard · October 6, 2026 · Separate official event from the arrest-techniques release</p></li>
     <li><a href="https://www.kaiho.mlit.go.jp/e/topics_archive/article9465.html" rel="noopener noreferrer">Malaysia third-country maritime law-enforcement training</a>
-      <p class="meta">Japan Coast Guard · October 9, 2026 · Post-Day-0 source candidate; not a qualifying collecting day</p></li>
+      <p class="meta">Japan Coast Guard · October 9, 2026 · Published after the October 8 shadow capture</p></li>
   </ol>
   <p class="meta">Only independently linked official pages are shown. Every linked
   PDF provides additional factual detail, photographs or, in the HACGAM case,
@@ -1017,7 +1020,7 @@ qualification are separate.</p>
   <div class="stat-row"><dt>Published Korean originals</dt><dd>{{ korea_published_originals | default([]) | length }}</dd></div>
   <div class="stat-row"><dt>Reviewed English translations and analyses</dt><dd>{{ korea_english_publications | default([]) | length }}</dd></div>
   <div class="stat-row"><dt>Article-corpus records</dt><dd>{% if desk.status != 'live' %}Not admitted{% elif desk.record_count %}{{ desk.record_count|count }}{% else %}None yet{% endif %}</dd></div>
-  <div class="stat-row"><dt>DAPA production source</dt><dd>{% if korea_dapa_production_link_count | default(0) > 0 %}Link metadata admitted; full desk qualification pending{% else %}Not qualified{% endif %}</dd></div>
+  <div class="stat-row"><dt>DAPA production source</dt><dd>{% if korea_dapa_production_link_count | default(0) > 0 %}Link metadata admitted{% else %}Not qualified{% endif %}</dd></div>
 </dl>
 {% if desk.status == 'live' %}<p class="meta">The MND feed writes official URLs, publisher dates and issuer metadata
 to a separately governed production table. Separately, each MND release whose
@@ -1151,7 +1154,7 @@ source's own outcome is recorded every run.</p>
 {% endif %}
 
 {% if desk.qualification %}
-<h2>What qualification requires</h2>
+<h2>{% if desk.is_collecting %}Record from before this desk went live{% else %}What qualification requires{% endif %}</h2>
 <p>{{ desk.qualification.explanation }}</p>
 <dl class="stat-rows">
   <div class="stat-row"><dt>Consecutive days required</dt><dd>{{ desk.qualification.required_consecutive_days }}</dd></div>
