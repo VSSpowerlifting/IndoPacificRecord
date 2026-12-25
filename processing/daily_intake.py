@@ -632,9 +632,16 @@ _LEDE_SOURCE = (r"according to (?:the |an )?(?:{0})(?: public[- ]affairs)?"
                 r"(?: (?:release|website|office|report))?")
 _LEDE_ATTRIBUTION = (r"^\s*" + _LEDE_SOURCE + r"\s*,", r",\s*" + _LEDE_SOURCE + r"(?=\s*\.?\s*$)",
                      r"^\s*(?:The )?(?:{0}) (?:says|states|stated|reports|reported)(?: that)?\b")
-# Words that make an action hedged or not yet done. The wording check cannot see
-# one that was dropped, and reads "will", "may" or "should" as free to add.
-_LEDE_NOT_DONE = r"(?i:\b(?:will|plans?|planned|intends?|scheduled|proposed|expected|might|could|would|should)\b)|\bmay\b"
+# Words that make an action hedged, alleged or not done. The wording check cannot
+# see one that was dropped, and reads "will", "may" or "should" as free to add.
+_LEDE_NOT_DONE = (r"\b(?:(?i:will|plan(?:s|ned|ning)?|intend(?:s|ed|ing)?|scheduled|propose[sd]?"
+                  r"|expected|might|could|would|should|fail(?:s|ed|ing|ure)?|postpone[sd]?"
+                  r"|cancel(?:s|led|ed)?|attempt(?:s|ed|ing)?|alleged(?:ly)?|claimed)|may)\b")
+# Words that lower a rank, bound a number or state an aim, with the word each governs.
+_LEDE_QUALIFIED = (r"\b([Vv]ice|[Dd]eputy|[Aa]ssistant|[Aa]cting|[Ff]ormer|[Rr]etired) ([A-Za-z]+)"
+                   r"|\b(Brigadier|Brig\.|Major|Maj\.|Lieutenant|Lt\.|Rear) ([A-Z][a-z]+)"
+                   r"|\b((?i:up to|at least|at most|more than|less than|fewer than|nearly|almost"
+                   r"|about|around)) (\d[\d,.]*)|\b((?i:set|aims?|aimed|aiming) to) ([a-z]+)")
 
 
 def afp_lede_select(record, reading):
@@ -672,7 +679,7 @@ def afp_quality(record, reading):
     if type(reading) is not dict or reading.get("lede_only") is not True:
         return english_official_quality(record, reading)
     from processing.claim_grounding import (
-        _NEGATION, _unattributed, _words, check_wording, normalize)
+        _NEGATION, _unattributed, _without_attribution, _words, check_wording, normalize)
     daily = source_for(record["source_family"])
     profile = profile_for_source(daily.family)
     summary, facts = check_summary_and_facts(reading, min_facts=1)
@@ -692,13 +699,24 @@ def afp_quality(record, reading):
         check_no_document_doubt(flag_reason, reading["flag_evidence"], "daily_flag_states_model_doubt")
     check_categories_and_provenance(reading, daily, profile, source)
     said, cited = normalize(sentence), normalize(evidence)
-    for marker, flags in ((_NEGATION, re.I), (_LEDE_NOT_DONE, 0)):
-        need((re.search(marker, said, flags) is None) == (re.search(marker, cited, flags) is None),
-             "daily_modality_or_contradiction_hold")
+    need((re.search(_NEGATION, said, re.I) is None) == (re.search(_NEGATION, cited, re.I) is None)
+         # The same words, so that "may" cannot become "will".
+         and not {m.casefold()[:4] for m in re.findall(_LEDE_NOT_DONE, said)}
+         ^ {m.casefold()[:4] for m in re.findall(_LEDE_NOT_DONE, cited)},
+         "daily_modality_or_contradiction_hold")
+    # "General" is not given by a passage that prints only "Brigadier General".
+    for groups in re.findall(_LEDE_QUALIFIED, cited):
+        qualifier, word = (re.escape(g.rstrip(",.")) for g in filter(None, groups))
+        alone = r"(?i:(?<!\b" + qualifier + r" )(?<!\b" + qualifier + r"\. )\b" + word + r"(?:e?d|s)?\b)"
+        need(re.search(alone, said) is None or re.search(alone, cited) is not None,
+             "daily_qualifier_dropped")
     names = "|".join(re.escape(n) for n in (daily.publisher, daily.label))
     bare = said
     for phrase in _LEDE_ATTRIBUTION:
         bare = re.sub(phrase.format(names), " ", bare, flags=re.I)
+    # Outside its attribution, a sentence may name AFP only if the passage does.
+    need(re.search(names, _without_attribution(bare, daily)) is None
+         or re.search(names, cited) is not None, "daily_name_or_office_unsupported")
     check_wording(_words(_unattributed(bare, daily)), evidence)
     return digest({"source": record["content_sha256"], "facts": facts, "version": AFP_LEDE_VERSION})
 

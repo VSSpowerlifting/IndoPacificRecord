@@ -220,16 +220,24 @@ def _words(text):
     return re.findall(r"\w+", normalize(text).casefold())
 
 
-def _unattributed(sentence, daily):
-    """The sentence with its attribution opener or closer and every whole
-    label or publisher string removed; nothing else."""
-    names = "|".join(re.escape(n) for n in sorted((daily.label, daily.publisher),
-                                                   key=len, reverse=True))
+def _source_names(daily):
+    return "|".join(re.escape(n) for n in sorted((daily.label, daily.publisher),
+                                                 key=len, reverse=True))
+
+
+def _without_attribution(sentence, daily):
+    """The sentence with its attribution opener or closer removed."""
+    names = _source_names(daily)
     text = normalize(sentence)
     text = re.sub(r"^\s*According to (?:the )?(?:%s)\s*,\s*" % names, " ", text)
     text = re.sub(r"^\s*(?:The )?(?:%s) (?:said|announced)(?: that)?\b" % names, " ", text)
-    text = re.sub(r",\s*(?:the )?(?:%s) said\s*\.?\s*$" % names, " ", text)
-    return re.sub(names, " ", text)
+    return re.sub(r",\s*(?:the )?(?:%s) said\s*\.?\s*$" % names, " ", text)
+
+
+def _unattributed(sentence, daily):
+    """The sentence with its attribution opener or closer and every whole
+    label or publisher string removed; nothing else."""
+    return re.sub(_source_names(daily), " ", _without_attribution(sentence, daily))
 
 
 # Months and ordinal days are compared with the verified date by the date

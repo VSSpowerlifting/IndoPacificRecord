@@ -11,7 +11,9 @@ Applies founder decision D2 (10 December) to AFP, for the first fact only.
   does a later fact in which the model doubts its document, or a failing flag.
 - A lone lede also meets the claim wording check after standard attribution
   phrases are removed, carries no passage ID, and keeps its evidence's
-  negation and hedges (will, may, planned, expected and the like).
+  negation, the same hedges (will, may, planned, alleged and the like), and
+  its ranks and bounds ("Brigadier", "Vice", "up to"). Outside its attribution
+  it names AFP only when the passage does.
 - Limit: no mechanical check sees a swapped role between two names the passage
   prints, or a dropped qualifier such as "some". The lede may also omit what the
   second fact carried.

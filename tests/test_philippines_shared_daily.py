@@ -139,6 +139,48 @@ class AfpLedeAlone(unittest.TestCase):
                     d.IntakeHold, "daily_modality_or_contradiction_hold"):
                 d.quality_check(item, d.source_for("ph_afp_articles").select_reading(item, said))
 
+    def test_a_lone_lede_keeps_the_words_that_qualify_its_evidence(self):
+        for printed, said, hold in (
+                ("may sign", "will sign", "daily_modality_or_contradiction_hold"),
+                ("could sign", "will sign", "daily_modality_or_contradiction_hold"),
+                ("proposed to sign", "will sign", "daily_modality_or_contradiction_hold"),
+                ("failed to sign", "signed", "daily_completed_action_unsupported"),
+                ("allegedly signed", "signed", "daily_modality_or_contradiction_hold"),
+                ("signed up to", "signed", "daily_qualifier_dropped"),
+                ("signed at least", "signed", "daily_qualifier_dropped"),
+                ("aims to sign", "signs", "daily_qualifier_dropped"),
+                ("is set to sign", "signs", "daily_qualifier_dropped")):
+            evidence = LEDE_EVIDENCE.replace("did not sign", printed)
+            item = lede_record()
+            item["body"] = evidence + "\n\n" + TAIL_EVIDENCE
+            select = d.source_for("ph_afp_articles").select_reading
+            kept = two_facts(lede=LEDE.replace("did not sign", printed), evidence=evidence)
+            lost = two_facts(lede=LEDE.replace("did not sign", said), evidence=evidence)
+            with self.subTest(printed=printed):
+                d.quality_check(item, select(item, kept))
+                with self.assertRaisesRegex(d.IntakeHold, hold):
+                    d.quality_check(item, select(item, lost))
+
+    def test_a_lone_lede_keeps_a_lower_rank(self):
+        entry = run_lede(two_facts(lede=LEDE.replace("Brigadier General", "General")))
+        self.assertEqual(entry["quality_hold"], "daily_qualifier_dropped")
+
+    def test_a_lone_lede_may_leave_out_an_aim_it_does_not_state(self):
+        # Each addition governs nothing the lede says, so the lede still stands alone.
+        select = d.source_for("ph_afp_articles").select_reading
+        for extra in (" The signing aims to strengthen ties.", " Two planes took part in a major exercise."):
+            evidence = LEDE_EVIDENCE + extra
+            item = lede_record()
+            item["body"] = evidence + "\n\n" + TAIL_EVIDENCE
+            with self.subTest(extra=extra):
+                d.quality_check(item, select(item, two_facts(evidence=evidence)))
+
+    def test_the_source_cannot_replace_the_actor_of_a_lone_lede(self):
+        for name in ("the AFP", "the " + d.source_for("ph_afp_articles").publisher):
+            with self.subTest(name):
+                entry = run_lede(two_facts(lede=LEDE.replace("the Fixture Command", name)))
+                self.assertEqual(entry["quality_hold"], "daily_name_or_office_unsupported")
+
     def test_a_lede_with_another_passage_as_evidence_holds(self):
         self.assertNotIn("output", run_lede(two_facts(evidence=TAIL_EVIDENCE)))
         self.assertNotIn("output", run_lede(two_facts(evidence=LEDE_EVIDENCE + " Invented.")))
