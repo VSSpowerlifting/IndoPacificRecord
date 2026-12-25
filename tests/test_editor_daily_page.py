@@ -166,7 +166,40 @@ class MissedDays(unittest.TestCase):
                          found["run_days"])
 
 
+class Expiry(unittest.TestCase):
+    def test_a_page_lasts_until_the_next_one_should_have_replaced_it(self):
+        for now, end in (
+                ("2026-12-24T01:17", "2026-12-25T08:00"),   # built on time, the evening before
+                ("2026-12-25T01:20", "2026-12-26T08:00"),   # built a few minutes late
+                ("2026-12-24T08:00", "2026-12-25T08:00"),   # built seven hours late
+                ("2026-12-24T18:00", "2026-12-25T08:00"),   # built by hand in the afternoon
+                ("2026-07-01T01:20", "2026-07-02T08:00")):  # summer time
+            with self.subTest(now=now):
+                built = datetime.fromisoformat(now).replace(tzinfo=timezone.utc)
+                self.assertEqual(datetime.fromisoformat(end).replace(tzinfo=page.NEW_YORK),
+                                 page.expires(built))
+
+    def test_the_first_line_says_when_to_stop_trusting_the_page(self):
+        first = page.render(facts()).splitlines()[0]
+        self.assertIn("past 8 a.m. New York time on", first)
+        self.assertIn("out of date", first)
+        self.assertIn("tell the site's engineer", first)
+
+
 class Sources(unittest.TestCase):
+    def test_a_repair_that_can_wait_is_not_a_task_for_today(self):
+        text = page.render(facts(gaps=[gap(failure_class="processing")]))
+        self.assertIn("**No.**", text)
+        self.assertIn("## Waiting for repair", text)
+        self.assertNotIn("What the editor does", text)
+        both = page.render(facts(gaps=[gap(failure_class="processing"),
+                                       gap(failure_class="collection")]))
+        self.assertNotIn("**No.**", both)
+        self.assertLess(both.index("What the editor does"), both.index("## Waiting for repair"))
+
+    def test_a_routine_day_has_no_repair_list(self):
+        self.assertNotIn("Waiting for repair", page.render(facts()))
+
     def test_a_source_with_no_class_is_not_called_quiet(self):
         entry = gap(last_seen="2026-12-24", latest_failed_run="2026-12-24",
                     latest_failed_status="adapter_error")
@@ -177,24 +210,24 @@ class Sources(unittest.TestCase):
         self.assertNotIn("publisher is quiet or", text)
 
     def test_three_sources_take_a_serial_comma_and_agree(self):
-        what = page.actions(facts(gaps=[gap(name=n) for n in ("A", "B", "C")]))[0][0]
+        what = page.actions(facts(gaps=[gap(name=n) for n in ("A", "B", "C")]))[0][0][0]
         self.assertIn("A (South Korea Desk), B (South Korea Desk), and C (South Korea Desk) "
                       "each have a collection problem", what)
 
     def test_the_wording_is_plain(self):
-        what = page.actions(facts(gaps=[gap(failure_class="processing")]))[0][0]
+        what = page.actions(facts(gaps=[gap(failure_class="processing")]))[1][0][0]
         self.assertIn("new items arrive, but some have no published explanation yet", what)
         failed = page.actions(facts(gaps=[gap(failure_class="processing",
-                                              latest_failed_run="2026-12-24")]))[0][0]
+                                              latest_failed_run="2026-12-24")]))[0][0][0]
         self.assertNotIn("new items arrive", failed)
         korea = gap(failure_class="publication", slug="kr_policy_mnd_releases",
                     last_seen="2026-12-24")
-        what = page.actions(facts(gaps=[korea], originals=(27, "2026-12-11")))[0][0]
+        what = page.actions(facts(gaps=[korea], originals=(27, "2026-12-11")))[1][0][0]
         self.assertIn("official links are appearing, but some full original texts are not "
                       "published yet", what.lower())
         for count in (None, (0, None)):
             self.assertNotIn("links are appearing",
-                             page.actions(facts(gaps=[korea], originals=count))[0][0])
+                             page.actions(facts(gaps=[korea], originals=count))[1][0][0])
 
     def test_waiting_korea_originals_are_shown_without_a_warning(self):
         text = page.render(facts(originals=(27, "2026-12-11")))
@@ -216,7 +249,7 @@ class Sources(unittest.TestCase):
 
     def test_sources_with_one_cause_are_one_action(self):
         found = page.actions(facts(gaps=[gap(name="First", failure_class="collection"),
-                                         gap(name="Second", failure_class="collection")]))
+                                         gap(name="Second", failure_class="collection")]))[0]
         self.assertEqual(1, len(found))
         self.assertIn("First (South Korea Desk) and Second (South Korea Desk)", found[0][0])
 
@@ -228,7 +261,8 @@ class Sources(unittest.TestCase):
                 self.assertIn("Already known", text)
 
     def test_a_state_this_page_does_not_know_still_asks_for_action(self):
-        self.assertEqual(1, len(page.actions(facts(gaps=[gap(state="NEW", failure_class="x")]))))
+        today, repair = page.actions(facts(gaps=[gap(state="NEW", failure_class="x")]))
+        self.assertEqual((1, 0), (len(today), len(repair)))
 
     def test_every_state_and_class_the_health_check_can_return_has_wording(self):
         import check_source_liveness as liveness

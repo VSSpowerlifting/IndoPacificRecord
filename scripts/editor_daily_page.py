@@ -23,7 +23,7 @@ import subprocess
 import sys
 import urllib.parse
 import urllib.request
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -44,6 +44,9 @@ FIRST_DUE_HOUR = 8
 # A run can start this long after its guard read the date, so near midnight a
 # stored run counts for both days and neither is called missed.
 RUN_START_DELAY = timedelta(minutes=15)
+# The private job that posts this page is scheduled for 01:17 UTC every day.
+# GitHub can start it hours late, so the next page counts as missing at 8 a.m.
+PAGE_SCHEDULE = time(1, 17)
 LINKS_PER_DESK = 3
 KINDS = (("archive_record", "record", "records"),
          ("preserved_original", "original text", "original texts"),
@@ -55,6 +58,9 @@ OWNER = "The owner"
 # A stored label that stands in for a title and tells a reader nothing.
 NO_TITLE = re.compile(r"([A-Z]{2,10}) official press release [0-9]+")
 KOREA_MND = "kr_policy_mnd_releases"
+
+# Collected and safe, but not published yet: a repair to schedule, not a task for today.
+REPAIR_QUEUE = {"processing", "publication", "korea_originals"}
 
 # (state, failure class) -> what it means, what still works, what to do, what to avoid.
 SOURCE_TEXT = {
@@ -124,6 +130,16 @@ def judged_day(marker, now):
     return today - timedelta(days=1)
 
 
+def expires(now):
+    """8 a.m. in New York after the next scheduled page: by then it has replaced this one."""
+    due = datetime.combine(now.astimezone(timezone.utc).date(), PAGE_SCHEDULE, timezone.utc)
+    if due <= now:
+        due += timedelta(days=1)
+    local = due.astimezone(NEW_YORK)
+    end = local.replace(hour=FIRST_DUE_HOUR, minute=0)
+    return end if end > local else end + timedelta(days=1)
+
+
 def update_status(marker, now, run_days=None):
     """(sentence, needs action). Only the marker says that an update finished.
 
@@ -181,8 +197,8 @@ def cause(entry, facts):
 
 
 def actions(facts):
-    """One entry per cause: (what, still works, do, avoid, who)."""
-    found = []
+    """(for today, for repair): one entry per cause, (what, still works, do, avoid, who)."""
+    found, queued = [], []
     if update_status(facts["marker"], facts["now"])[1]:
         due = day(judged_day(facts["marker"], facts["now"]))
         found.append(("The update for %s did not finish, or its record cannot be read." % due,
@@ -224,8 +240,9 @@ def actions(facts):
             what = "%s %s" % (names, meaning)
         else:
             what = "%s each have %s" % (names, meaning[4:])
-        found.append(("%s%s." % (what, tail), works, do, avoid, ENGINEERING))
-    return found
+        (queued if key[1] in REPAIR_QUEUE else found).append(
+            ("%s%s." % (what, tail), works, do, avoid, ENGINEERING))
+    return found, queued
 
 
 def key_of(row):
@@ -312,23 +329,39 @@ def desk_lines(facts):
     return lines, links
 
 
+def listed(entries, again):
+    lines = []
+    for number, (what, works, do, avoid, who) in enumerate(entries, 1):
+        lines += ["%d. **%s**" % (number, what), "   - Still working: %s" % works,
+                  "   - %s should act: %s" % (who, do), "   - Avoid: %s" % avoid,
+                  "   - Look again: %s" % again]
+    return lines
+
+
 def render(facts):
-    now, found = facts["now"], actions(facts)
-    local = now.astimezone(NEW_YORK)
+    now, (found, queued) = facts["now"], actions(facts)
+    local, end = now.astimezone(NEW_YORK), expires(now)
     known = [entry for entry in facts["gaps"] or () if entry["state"] in KNOWN_TEXT]
-    out = ["Checked %s at %s New York time. **If this is not today's date, treat everything "
-           "below as unknown.**" % (day(local), local.strftime("%-I:%M %p")), "",
+    out = ["Checked %s at %s New York time. A new page replaces this one every night. **If it is "
+           "now past 8 a.m. New York time on %s, %s, this page is out of date. Treat everything "
+           "below as unknown, and tell the site's engineer.**"
+           % (day(local), local.strftime("%-I:%M %p"), end.strftime("%A"), day(end)), "",
            "## Does anyone need to do something today?", ""]
     if not found:
-        out += ["**No.** The update, the public site, and the sources need no one today."]
-    for number, (what, works, do, avoid, who) in enumerate(found, 1):
-        out += ["%d. **%s**" % (number, what), "   - Still working: %s" % works,
-                "   - %s should act: %s" % (who, do), "   - Avoid: %s" % avoid,
-                "   - Look again: on the next page, after the next daily update."]
+        out += ["**No.** %s" % (
+            "The update and the public site need no one today. The repairs listed below can wait "
+            "for the engineer's next working session." if queued else
+            "The update, the public site, and the sources need no one today.")]
+    out += listed(found, "on the next page, after the next daily update.")
     if found:
         out += ["", "**What the editor does:** send each numbered item above to the person it "
                 "names, the site's engineer or the owner. Nothing on this page asks the editor "
                 "to change a setting or a file."]
+    if queued:
+        out += ["", "## Waiting for repair", "",
+                "Nothing here is lost, and nothing here is urgent. Send an item to the engineer "
+                "the first time it appears. It stays on this page until it is repaired.", ""] + listed(queued, "once a week. If it is still here after a week, ask the "
+                               "engineer for a date.")
     if known:
         out += ["", "Already known, with nothing to do today:", ""]
         desks = {slug: name for slug, name, _ in facts["desks"]}
@@ -354,7 +387,7 @@ def render(facts):
             "on the site: the publication checks hold some, and some fall outside the site's "
             "scope.",
             "- It does not judge whether a summary or a Brief is right.",
-            "- If GitHub is down, this page is not refreshed. The date at the top is the only "
+            "- If GitHub is down, this page is not refreshed. The first line is the only "
             "sign of that. The public site may still be working."]
     return "\n".join(out) + "\n"
 
