@@ -46,7 +46,7 @@ An ordinary day does not need it. It is the **Actions** tab of this project's pu
 | Publish site | Puts the newest version online. |
 | pages build and deployment | GitHub's own step that serves what Publish site sent. |
 | Names with "Verified", "release", or "Original Text" | Release prepared material to the site. |
-| Names with "Shadow" or "attestation" | Collect or check material from one source. |
+| Names with "Shadow" or "attestation" | Collect or check material from one source. "Vietnam Ministry Shadow Collection" can also release it to the site. |
 | GitHub token expiry check | Checks three of the access keys. |
 | Names with "handoff" | Prepare drafts and send them by email. |
 | PR offline checks, and any run on a pull request | Tests of a change. A run on a pull request publishes nothing, so if it fails, nothing reached readers and you have nothing to do. If PR offline checks fails on a change already merged (`main`, not a pull request), tell the engineer. |
