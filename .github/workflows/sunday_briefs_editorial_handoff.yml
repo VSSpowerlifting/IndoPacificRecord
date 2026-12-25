@@ -117,7 +117,8 @@ jobs:
           {
             echo "Sunday collection verified for the week ending $WEEK_ENDING."
             echo "Triggering Sunday Daily: $outcome."
-            echo "The Saturday provisional draft is NOT publication-ready until the"
+            echo "A week can end with no Saturday draft; the Saturday handoff run says why."
+            echo "A Saturday provisional draft is NOT publication-ready until the"
             echo "owner-local Sunday recheck passes for the exact revised manuscript:"
             echo "python -m scripts.weekly_briefs_saturday_audit --saturday $WEEK_ENDING --saturday-packet <private> --revised-docx <private> --receipt-out <private>"
             echo "No draft, email, manuscript or artifact was produced by this job."
@@ -456,7 +457,11 @@ jobs:
       # Evaluate the sanitized CURRENT-week research packet after refresh and
       # editor-scope restrictions. Typed sources can support an unapproved
       # editorial draft, but cannot represent live production desk coverage.
+      # A Saturday with usable text on only one desk ends here quietly: the
+      # summary says why, draft=false skips the draft steps, and source
+      # liveness below is still reported. Every other refusal fails.
       - name: Require Sunday source readiness with verified editorial research
+        id: readiness
         shell: bash
         env:
           PRIVATE_WEEK_PACKET: ${{ steps.editor_scope.outputs.packet }}
@@ -469,9 +474,11 @@ jobs:
             # The verified collection day, not the runner clock after midnight.
             args+=(--saturday-provisional --review-local-day "$IPR_COLLECTION_DAY")
           fi
+          args+=(--github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY")
           python -m scripts.sunday_before_model_gate "${args[@]}"
 
       - name: Create read-only full Saturday-ending week source scaffold
+        if: steps.readiness.outputs.draft == 'true'
         env:
           PACKET_SIDECAR: ${{ runner.temp }}/ipr-sunday-scaffold.json
         run: |
@@ -533,7 +540,7 @@ jobs:
             --out "$RUNNER_TEMP/ipr-source-liveness.json" > "$RUNNER_TEMP/ipr-source-liveness.txt" || {
             echo "::error::HELD source_liveness_unavailable"; exit 2;
           }
-          { echo "### Source liveness disclosed in the draft"; echo; echo '```';
+          { echo "### Source liveness at this collection"; echo; echo '```';
             cat "$RUNNER_TEMP/ipr-source-liveness.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           echo "IPR_DAILY_OUTCOME=$IPR_DAILY_OUTCOME" >> "$GITHUB_ENV"
 
@@ -543,7 +550,7 @@ jobs:
       # immediately before the paid model call. A failed attempt is never
       # retried automatically. Metadata only; no artifact or repository write.
       - name: Model attempt ${{ needs.weekend-collection.outputs.reservation }}
-        if: env.IPR_SATURDAY_PROVISIONAL == 'true'
+        if: env.IPR_SATURDAY_PROVISIONAL == 'true' && steps.readiness.outputs.draft == 'true'
         env:
           IPR_RESERVATION: ${{ needs.weekend-collection.outputs.reservation }}
         shell: bash
@@ -557,6 +564,7 @@ jobs:
             >> "$GITHUB_STEP_SUMMARY"
 
       - name: Generate source-cited Sunday manuscript and optionally email Dylan
+        if: steps.readiness.outputs.draft == 'true'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           IPR_CHINA_SOURCE_USE_HOLD: ${{ vars.IPR_CHINA_SOURCE_USE_HOLD }}

@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import io
 import json
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from scripts.sunday_before_model_gate import BeforeModelRefused, gate, main
+from scripts.sunday_corpus_readiness import evaluate
 from tests.test_sunday_corpus_readiness import assess, row
 
 SAT = "2026-10-10"
@@ -150,6 +152,77 @@ class SundayBeforeModelContracts(unittest.TestCase):
         self.assertFalse(output["publication_authorized"])
         self.assertNotIn("https://", stdout.getvalue())
         self.assertNotIn("Official original text", stdout.getvalue())
+
+    def run_cli(self, rows, marker=SAT, outputs=True):
+        """The Saturday CLI as the workflow runs it: exit code, output, summary."""
+        report = evaluate(rows=rows, desks=["china", "singapore"], week_ending=SAT,
+                          as_of=SAT, review_day=SAT, marker=marker, provisional=True)
+        with tempfile.TemporaryDirectory() as folder:
+            output, summary = Path(folder, "out"), Path(folder, "summary")
+            args = ["--week-ending", SAT, "--as-of", SAT, "--review-local-day", SAT,
+                    "--saturday-provisional"]
+            if outputs:
+                args += ["--github-output", str(output), "--summary", str(summary)]
+            with patch("scripts.sunday_before_model_gate.inspect", return_value=report), \
+                    patch("sys.stdout", new_callable=io.StringIO), \
+                    patch("sys.stderr", new_callable=io.StringIO):
+                try:
+                    code = main(args)
+                except SystemExit as exc:
+                    code = exc.code
+            return (code, output.read_text() if output.is_file() else "",
+                    summary.read_text() if summary.is_file() else "")
+
+    def test_one_usable_desk_on_saturday_ends_quietly_and_says_why(self):
+        code, output, summary = self.run_cli(
+            [row(1, "china", "2026-10-08"), row(2, "singapore", "2026-10-07", chars=40)])
+        self.assertEqual((code, output), (0, "draft=false\n"))
+        self.assertIn("No Saturday draft was made for the week ending 2026-10-10", summary)
+        self.assertIn("only china has it", summary)
+        self.assertIn("china 1 of 1, singapore 0 of 1", summary)
+        self.assertNotIn("Official original text", summary)
+        self.assertNotIn("https://", summary)
+
+    def test_two_usable_desks_on_saturday_ask_for_the_draft(self):
+        code, output, summary = self.run_cli(
+            [row(1, "china", "2026-10-08"), row(2, "singapore", "2026-10-07")])
+        self.assertEqual((code, output, summary), (0, "draft=true\n", ""))
+
+    def test_saturday_faults_still_fail(self):
+        one = [row(1, "china", "2026-10-08")]
+        for label, rows, marker in (
+                ("no usable text anywhere",
+                 [row(1, "china", "2026-10-08", chars=40)], SAT),
+                ("no records at all", [], SAT),
+                ("stale marker with one desk", one, "2026-10-09")):
+            with self.subTest(label):
+                self.assertEqual(self.run_cli(rows, marker=marker), (2, "", ""))
+        # Without the workflow's output flag the command refuses as before.
+        self.assertEqual(self.run_cli(one, outputs=False), (2, "", ""))
+
+    def test_sunday_shortfall_is_still_a_refusal(self):
+        with patch("scripts.sunday_before_model_gate.inspect",
+                   return_value=assess(rows=[row(1, "china", "2026-10-08")])), \
+                patch("sys.stderr", new_callable=io.StringIO), \
+                self.assertRaises(SystemExit) as raised:
+            main(["--week-ending", SAT, "--as-of", SAT, "--review-local-day", SUN,
+                  "--github-output", "/nonexistent/never-written"])
+        self.assertEqual(raised.exception.code, 2)
+
+    def test_workflow_skips_every_draft_step_when_there_is_no_draft(self):
+        source = (ROOT / ".github/workflows/sunday_briefs_editorial_handoff.yml").read_text(
+            encoding="utf-8")
+        steps = {block.split("\n", 1)[0]: block for block in source.split("\n      - name: ")}
+        ready = steps["Require Sunday source readiness with verified editorial research"]
+        self.assertIn("id: readiness", ready)
+        self.assertIn('--github-output "$GITHUB_OUTPUT"', ready)
+        for name in ("Create read-only full Saturday-ending week source scaffold",
+                     "Model attempt ${{ needs.weekend-collection.outputs.reservation }}",
+                     "Generate source-cited Sunday manuscript and optionally email Dylan"):
+            self.assertIn("steps.readiness.outputs.draft == 'true'", steps[name], name)
+        # The quiet week still reports which sources were deficient.
+        self.assertNotIn("if: steps.readiness",
+                         steps["Compute source liveness for the draft (offline, no model)"])
 
     def test_workflow_gate_precedes_research_and_model(self):
         path = ROOT / ".github/workflows/sunday_briefs_editorial_handoff.yml"

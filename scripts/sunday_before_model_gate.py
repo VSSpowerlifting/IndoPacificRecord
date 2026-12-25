@@ -12,6 +12,12 @@ that the old Sunday collection completed: keep that distinction explicit.
 ``--saturday-provisional`` is the one Saturday exception: it runs only on the
 reporting Saturday itself, requires that Saturday's own Daily success marker,
 and reports a provisional scope. It never claims a Sunday collection.
+
+A weekend with usable source text on only one desk is not a fault. With
+``--github-output``, a Saturday draft whose sole unmet gate is that shortfall
+ends successfully with ``draft=false`` and a summary that says why, and the
+workflow skips the draft. Every other refusal still fails, including a week
+with no usable source text on any desk.
 """
 from __future__ import annotations
 
@@ -28,10 +34,19 @@ NY = ZoneInfo("America/New_York")
 MARKER = Path(".github/state/last_daily_run_date.txt")
 CURRENT_READY = "candidate_for_no_send_model_preview_not_approved"
 IGNORABLE_HISTORICAL_ISSUE = "same_sunday_success_marker_missing_or_stale"
+SHORTFALL_ISSUE = "fewer_than_two_desks_with_usable_source_text"
 
 
 class BeforeModelRefused(ValueError):
     """An archive-only audit cannot safely support this drafting attempt."""
+
+
+class NothingToDraft(BeforeModelRefused):
+    """Saturday's collection checks out, but only one desk has usable text."""
+
+    def __init__(self, message, report):
+        super().__init__(message)
+        self.report = report
 
 
 def gate(*, week_ending, as_of, review_local_day, database=DB_PATH,
@@ -76,14 +91,17 @@ def gate(*, week_ending, as_of, review_local_day, database=DB_PATH,
             note["desk"] not in production for note in notes))
         if research_support:
             unmet = [issue for issue in unmet if
-                     issue != "fewer_than_two_desks_with_usable_source_text"]
+                     issue != SHORTFALL_ISSUE]
     if saturday_provisional:
         if unmet or (report["machine_preflight_verdict"] != CURRENT_READY
                      and not research_support):
-            raise BeforeModelRefused(
-                "Saturday provisional corpus is not model-ready: " +
-                ", ".join(unmet or ["audit_not_ready"])
-            )
+            message = ("Saturday provisional corpus is not model-ready: " +
+                       ", ".join(unmet or ["audit_not_ready"]))
+            # Only the shortfall, and at least one desk with text: a corpus
+            # with none anywhere points to a fault and stays a refusal.
+            if unmet == [SHORTFALL_ISSUE] and report["desks_with_usable_text"]:
+                raise NothingToDraft(message, report)
+            raise BeforeModelRefused(message)
         scope = "saturday_provisional_collection_marker_and_corpus_checked"
     elif observed == sunday:
         # Sunday must have an actual same-Sunday successful collection marker.
@@ -126,6 +144,29 @@ def gate(*, week_ending, as_of, review_local_day, database=DB_PATH,
     }
 
 
+def no_draft_summary(report):
+    """Operator summary for a quiet weekend: desk names and counts only."""
+    counts = ", ".join(
+        "{} {} of {}".format(desk, stats["usable_text"], stats["stored"])
+        for desk, stats in sorted(report["production_desk_counts"].items()))
+    return "\n".join((
+        "### No automatic draft this week",
+        "",
+        "No Saturday draft was made for the week ending {}. A draft needs usable "
+        "source text from two desks, and only {} has it.".format(
+            report["reporting_saturday"],
+            ", ".join(report["desks_with_usable_text"])),
+        "",
+        "Full-text archive records for the week with usable text, by desk: {}. "
+        "Official link records are not counted.".format(counts),
+        "",
+        "No model was called and no email was sent. This does not show that the other "
+        "desks had a quiet week. Check the source liveness findings below and the "
+        "Daily run for collection faults.",
+        "",
+    ))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--week-ending", required=True)
@@ -138,6 +179,10 @@ def main(argv=None):
                         help="validated exact-week private editor-safe research notes")
     parser.add_argument("--saturday-provisional", action="store_true",
                         help="Saturday draft after Saturday's own Daily collection")
+    parser.add_argument("--github-output", type=Path,
+                        help="set draft=true|false for the workflow")
+    parser.add_argument("--summary", type=Path,
+                        help="job summary file for a week with no draft")
     args = parser.parse_args(argv)
     today = (args.review_local_day or
              datetime.now(NY).date().isoformat())
@@ -146,8 +191,22 @@ def main(argv=None):
                       review_local_day=today, database=args.db,
                       marker_path=args.marker, research_packet=args.research_packet,
                       saturday_provisional=args.saturday_provisional)
+    except NothingToDraft as exc:
+        if args.github_output is None:
+            parser.error(str(exc))
+        if args.summary is not None:
+            with args.summary.open("a", encoding="utf-8") as out:
+                out.write(no_draft_summary(exc.report))
+        with args.github_output.open("a", encoding="utf-8") as out:
+            out.write("draft=false\n")
+        print("::notice title=No automatic draft::Only one desk has usable source text "
+              "for the week ending {}. No model call and no email.".format(args.week_ending))
+        return 0
     except (BeforeModelRefused, ReadinessError, OSError, ValueError) as exc:
         parser.error(str(exc))
+    if args.github_output is not None:
+        with args.github_output.open("a", encoding="utf-8") as out:
+            out.write("draft=true\n")
     print(json.dumps(result, sort_keys=True))
     return 0
 
