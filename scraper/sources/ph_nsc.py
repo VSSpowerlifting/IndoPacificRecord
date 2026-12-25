@@ -59,7 +59,9 @@ RULES THAT MATTER TO THIS FILE
     listed is older than the window start; if it runs out of published pages
     first, window coverage is unprovable and the run fails with zero
     references. Any repeated item, loop, skipped page, off-host link, wrong
-    order or page-cap breach fails the whole run — never a partial listing
+    order or page-cap breach fails the whole run — never a partial listing.
+    The walk stops once the window is covered, so older items on any later
+    page are not listed and so are not read
 
 Deliberately absent: relevance filtering, translation, classification and any
 editorial judgement. Absent for later, with the reason recorded in
@@ -520,6 +522,7 @@ class PHNscAdapter(SourceAdapter):
         self._last_request: Optional[float] = None
         self._rules: Optional[List[Tuple[bool, str]]] = None
         self._listing_ids: Dict[str, str] = {}
+        self.listed: List[ListingItem] = []     # newest first, every page walked
         #: Populated by `discover()`; the shadow runner writes it to the ledger.
         self.robots_status: Optional[str] = None
         self.listing_report: Dict[str, object] = {}
@@ -723,6 +726,7 @@ class PHNscAdapter(SourceAdapter):
             return DiscoveryResult(
                 self.slug, refusal.status, error_detail=refusal.detail,
                 failed_endpoints=[refusal.endpoint] if refusal.endpoint else [])
+        self.listed = items
         self._listing_ids = {i.url: i.post_id for i in items}
         chosen = [i for i in items
                   if start <= date.fromisoformat(i.published_date) <= window.target_date]
@@ -741,6 +745,7 @@ class PHNscAdapter(SourceAdapter):
             # not even robots.txt, for a reference this adapter did not discover.
             return CaptureResult(reference, st.FETCH_FAILURE, url,
                                  error_detail="refusing to request a non-permalink URL: %s" % url)
+        raw = None
         try:
             if self._rules is None:
                 self._load_robots(st.FETCH_FAILURE)
@@ -752,7 +757,8 @@ class PHNscAdapter(SourceAdapter):
                 raise _Refusal(_transport_status(exc, st.FETCH_FAILURE), type(exc).__name__)
             text = self._screen(raw, st.FETCH_FAILURE)
         except _Refusal as refusal:
-            return CaptureResult(reference, refusal.status, url, error_detail=refusal.detail)
+            return CaptureResult(reference, refusal.status, url, error_detail=refusal.detail,
+                                 http_status=raw.status if raw else None)
         return CaptureResult(
             reference, st.OK, url, final_url=url, http_status=raw.status,
             content_type=raw.headers.get("content-type"),
