@@ -276,6 +276,16 @@ class CarriedExport(unittest.TestCase):
         self.addCleanup(path.unlink)
         return rc.load_article_corrections(path)
 
+    def test_a_withheld_summary_still_passes_the_deployment_validator(self):
+        from scripts.validate_output import validate
+        self._export({"id": 7, "summary": STORED})
+        self._store((7, "b" * 64, STORED))
+        with self.assertLogs(rc.logger, "WARNING"):
+            rc.correct_carried_export(self.export, self.db, self._corrections())
+        self.assertFalse([e for e in validate(self.tmp)[0] if "blank summary" in e])
+        self._export({"id": 7, "summary": ""})
+        self.assertTrue([e for e in validate(self.tmp)[0] if "blank summary" in e])
+
     def test_the_corrected_summary_replaces_the_carried_one_once(self):
         before = self.export.read_text(encoding="utf-8")
         self.assertEqual(rc.correct_carried_export(self.export, self.db, self._corrections()), [7])
@@ -295,7 +305,8 @@ class CarriedExport(unittest.TestCase):
                 with self.assertLogs(rc.logger, "WARNING"):
                     rc.correct_carried_export(self.export, self.db, self._corrections())
                 self.assertEqual(json.loads(self.export.read_text(encoding="utf-8")),
-                                 [self.other, {"id": 7, "summary": ""}])
+                                 [self.other, {"id": 7, "summary": rc.WITHHELD_SUMMARY}])
+                self.assertTrue(rc.WITHHELD_SUMMARY.strip())
 
     def test_without_corrections_or_an_export_nothing_is_written(self):
         before = self.export.read_bytes()

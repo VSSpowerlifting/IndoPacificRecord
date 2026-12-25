@@ -3,7 +3,9 @@
 One narrow rule, applied sentence by sentence. A sentence fails when it
 
 * names a disputed feature, and
-* calls waters or airspace "territorial", or calls the feature "China's", and
+* calls waters or airspace "territorial", calls the feature "China's", states
+  Chinese sovereignty, jurisdiction or territory, or says a vessel "illegally"
+  entered, and
 * does not attribute that wording to anyone.
 
 Attributed means: the wording is inside quotation marks or marked "so-called"
@@ -12,10 +14,11 @@ or "self-declared"; a reporting verb comes before it in the same clause
 because the whole clause is what was said); the sentence ends by naming who
 said it; or the sentence says Beijing claims it.
 
-This is not a general bias or legality check. A wider term list held correct
-summaries when measured against the stored China corpus, so words such as
-"illegal", "sovereignty" and "jurisdiction" are left to the prompt. It does
-not parse grammar. A reporting verb inside an opening or inserted phrase
+This is not a general bias or legality check. The bare words "illegal",
+"sovereignty" and "jurisdiction" held correct summaries when measured against
+the stored China corpus, so only the phrases above are read and the rest is
+left to the prompt. "China's sovereignty claims" passes, because it names a
+claim. It does not parse grammar. A reporting verb inside an opening or inserted phrase
 ("After Manila announced new baselines, cutters ...") does not count; one that
 governs something else in the main clause itself still passes.
 """
@@ -23,11 +26,21 @@ import re
 
 _FEATURE = (
     r"(?:Huangyan|Scarborough|Diaoyu|Senkaku|Nansha|Spratly|Xisha|Paracel|"
-    r"Ren['’]ai (?:Jiao|Reef)|Second Thomas|Xianbin|Sabina|Tiexian|Sandy Cay)")
+    r"Ren['’]ai (?:Jiao|Reef)|Second Thomas|Xianbin|Sabina|Tiexian|Sandy Cay|"
+    r"Meiji (?:Jiao|Reef)|Mischief Reef|Yongshu|Fiery Cross|Zhubi|Subi Reef|"
+    r"Zhongye|Thitu)")
+# "China's Senkaku claims" and "China's Scarborough Shoal baselines" say what
+# China asserts or built, not whose the feature is.
+_NOT_A_CLAIM = (r"(?!\w*(?:\s+(?:Shoal|Islands?|Dao|Reef|Qundao|Jiao))?\s+"
+                r"(?:claims?|baselines?|outposts?|bases?|dispute)\b)")
 _FEATURE_RE = re.compile(r"\b" + _FEATURE, re.IGNORECASE)
 _TERM_RE = re.compile(
     r"\bterritorial\s+(?:seas?|waters?|airspace)\b"
-    r"|\bChina['’]s\s+(?:own\s+)?" + _FEATURE, re.IGNORECASE)
+    r"|\bChina['’]s\s+(?:own\s+)?" + _FEATURE + _NOT_A_CLAIM +
+    r"|\b(?:China['’]s|Chinese)\s+(?:(?:inherent|sovereign|lawful|legitimate|"
+    r"indisputable|undisputed|own)\s+){0,2}(?:territory|sovereignty|jurisdiction)\b"
+    r"(?!\s+(?:claims?|disputes?)\b)"
+    r"|\billegal(?:ly)?\s+(?:enter|intrud|trespass|intrusion|entry)", re.IGNORECASE)
 
 _REPORTING_RE = re.compile(
     r"\b(?:said|says|saying|stated|stating|states that|according to|"
@@ -35,12 +48,14 @@ _REPORTING_RE = re.compile(
     r"(?<!sovereignty )(?<!territorial )(?<!its )(?<!['’]s )claims|"
     r"asserted|asserts|asserting|alleged|alleges|alleging|accused|accuses|"
     r"accusing|insisted|insists|insisting|declared|declares|declaring|"
-    r"noted|noting|notes that|report(?:s|ed)?\s+that|"
+    r"noted|noting|notes that|warn(?:ed|s|ing)\s+that|stressed|stresses|"
+    r"condemned|condemns|refer(?:s|red) to|report(?:s|ed)?\s+that|"
     r"report(?:s|ed)?\s+(?!(?:during|morning|evening|nothing)\b)\w+ing|described|describes|describing|"
     r"called(?! (?:for|on|upon|in)\b)|calls(?! (?:for|on|upon)\b)|calling|"
     r"characterized|characterizes|characterizing|framed|frames|"
     r"(?<!the )(?<!this )framing|considers|regards|protested)\b"
     r"|\bsay\b|\bwhat (?:[\w'’.-]+ ){1,4}?(?:call|term|consider|regard|claim|describe)\b"
+    r"|\bwhat (?:it|he|she|they|[\w'’.-]+(?: [\w'’.-]+){0,3}) (?:called|termed|described)\b"
     r"|\bso-called\b|\bself-(?:declared|proclaimed)\b|\bpurported\b",
     re.IGNORECASE)
 # What ends the clause a reporting verb governs.
@@ -54,7 +69,7 @@ _SET_OFF_RE = re.compile(
     r"several|\d+|minutes?|hours?|days?|weeks?|months?)\s+){0,3}"
     r"(?:after|before|following|when|once|since|because|although|though|while|"
     r"despite|amid|in response to|in what|which|who|whose)\b"
-    r"|(?<!,\s)(?!according\b)\w+ing\b)[^,;]*,", re.IGNORECASE)
+    r"|(?<!,\s)(?!(?:according|during|beijing|nanjing|chongqing)\b)\w+ing\b)[^,;]*,", re.IGNORECASE)
 _DASH_ASIDE_RE = re.compile(r"\s?[—–]\s?[^—–;]*[—–]\s?")
 # The last comma of a list of short items: "its naval, air, and ... forces".
 _LIST_COMMA_RE = re.compile(

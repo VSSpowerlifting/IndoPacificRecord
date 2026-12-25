@@ -1518,9 +1518,9 @@ def run(
         run for ever — article 2678 was retried 28 times.
 
         Three outcomes, and the difference between the last two matters:
-        `retriable` keeps its place; `paused` is a spend control at the retry
-        ceiling, which `db.resume_paused_article()` will not lift; `terminal`
-        is a statement about the document's content and is reached ONLY through an adapter's
+        `retriable` keeps its place; `paused` is a spend control, reached at
+        once by a held summary and otherwise at the retry ceiling, which
+        `db.resume_paused_article()` will not lift; `terminal` is a statement about the document's content and is reached ONLY through an adapter's
         deterministic verdict, never by an attempt counter. Five bad days for
         the model API must not permanently dispose of a good document.
 
@@ -1545,14 +1545,18 @@ def run(
         elif disposition.is_paused:
             logger.warning(
                 "  article %d paused for manual review after %d attempts: %s "
-                "— at its retry ceiling; a further attempt needs an owner "
-                "decision",
+                "— %s",
                 article_id, disposition.attempts, disposition.reason,
+                "its summary has to be corrected or attempted again by hand"
+                if disposition.reason == processing_state.ATTRIBUTION_HELD
+                else "at its retry ceiling; a further attempt needs an owner "
+                     "decision",
             )
 
     # ── Stages 9–12: LLM analysis ────────────────────────────────────────────
     articles_analyzed      = 0
     passed_relevance_count = 0   # articles that passed relevance this run
+    attribution_held_count = 0   # of those, held for an unattributed claim
     # Why each "Analysis failed entirely" happened (analysis/analyzer.py
     # RELEVANCE_FAILURE_*): a returned-but-unusable response, or anything else.
     relevance_failure_kinds = []
@@ -1811,6 +1815,7 @@ def run(
 
         def _persist_analysis(item, outcome):
             nonlocal articles_analyzed, passed_relevance_count
+            nonlocal attribution_held_count
             _index, (aid, title_zh, body_zh, url) = item
             result, relevance_failure = outcome
             # Every DB mutation stays on this calling thread, in queue order.
@@ -1868,6 +1873,18 @@ def run(
                         "  ★ SIGNIFICANT: %s",
                         result.get("significance_reasoning", ""),
                     )
+            elif result.get("attribution_held"):
+                # The analysis worked and its text was refused. Asking again
+                # would buy the same answer, so the record pauses now.
+                attribution_held_count += 1
+                msg = (
+                    f"Article {aid} ({url}) held: its summary stated a disputed "
+                    "territorial claim as fact twice"
+                )
+                logger.warning(msg)
+                errors.append(msg)
+                _record_failure(aid, body_zh, processing_state.ATTRIBUTION_HELD,
+                                attempts_before, content_verdicts)
             elif result["passed_relevance"]:
                 # Passed relevance but translation/summary failed → no publishable
                 # output. analyzed_at stays NULL so this becomes pending backlog
@@ -1996,11 +2013,12 @@ def run(
     # Relevance scoring worked (≥1 article passed) but translation/summary failed
     # for ALL of them, so the run produced nothing publishable. Previously this
     # slipped through as a "success". Not a billing failure, but the run must
-    # still fail visibly so a later cron window or manual run retries.
+    # still fail visibly so a later cron window or manual run retries. A held
+    # summary is a refusal, not an outage, and a later window would not retry it.
     post_relevance_total_failure = (
         analysis_attempted
         and articles_analyzed == 0
-        and passed_relevance_count > 0
+        and passed_relevance_count > attribution_held_count
         and not relevance_total_failure
     )
     # An account-level block is only a *run* failure if it stopped everything.

@@ -199,8 +199,15 @@ class SummaryRetry(unittest.TestCase):
 
     def test_an_unusable_retry_holds(self):
         client = FakeClient(creates=[reply(BAD), reply("  ")])
-        with self.assertRaisesRegex(engine.AnalysisError, "no usable text"):
+        with self.assertRaisesRegex(engine.AttributionHold, "retry was unusable"):
             analyzer_for(client).summarize("Title", "Body.")
+        self.assertEqual(len(client.create_kwargs), 2)
+
+    def test_an_unusable_retry_does_not_spend_the_fallback_model(self):
+        client = FakeClient(creates=[reply(BAD), reply("  "), reply(GOOD)])
+        with mock.patch.object(engine, "FALLBACK_MODEL", "claude-fallback"):
+            with self.assertRaises(engine.AttributionHold):
+                analyzer_for(client).summarize("Title", "Body.")
         self.assertEqual(len(client.create_kwargs), 2)
 
 

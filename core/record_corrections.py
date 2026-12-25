@@ -121,6 +121,11 @@ def apply_to_article(rec, corrections):
         "superseded_summary_sha256": c["superseded_summary_sha256"]}
 
 
+#: Stands in the export for a summary that may not be shown. The deployment
+#: validator refuses an empty one, so the export states why there is none.
+WITHHELD_SUMMARY = "Summary withheld pending correction."
+
+
 def correct_carried_export(path, db_path, corrections=None):
     """Apply article corrections to the carried-forward ``data/articles.json``.
 
@@ -128,7 +133,7 @@ def correct_carried_export(path, db_path, corrections=None):
     a corrected summary has to be written into it. The pins are judged against
     the stored article, never against the export, so repeating this changes
     nothing. An entry whose article is missing or whose pins no longer match is
-    left with an empty summary. Returns the ids whose summary changed.
+    given ``WITHHELD_SUMMARY``. Returns the ids whose summary changed.
     """
     path = Path(path)
     corrections = load_article_corrections() if corrections is None else corrections
@@ -146,7 +151,7 @@ def correct_carried_export(path, db_path, corrections=None):
             rec = {"id": entry["id"], "content_hash": row and row[0],
                    "summary_english": row and row[1]}
             apply_to_article(rec, corrections)
-            summary = rec["summary_english"] or ""
+            summary = rec["summary_english"] or WITHHELD_SUMMARY
             if entry["summary"] != summary:
                 entry["summary"] = summary
                 changed.append(entry["id"])

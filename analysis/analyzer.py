@@ -809,8 +809,13 @@ class Analyzer:
             self.usage.mark_failed(TASK_SUMMARY, self.task_model(TASK_SUMMARY))
             logger.warning("Summary states a territorial claim without attribution "
                            "(%d sentence(s)); asking once more", len(failed))
-            summary = self._summary_once(build_summary_attribution_retry_messages(
-                messages, summary, failed), source)
+            try:
+                summary = self._summary_once(build_summary_attribution_retry_messages(
+                    messages, summary, failed), source)
+            except InvalidModelResponse as exc:
+                # An outage is not a verdict and keeps its ordinary route.
+                raise AttributionHold("Summary states a territorial claim without "
+                                      "attribution, and the retry was unusable") from exc
             if unattributed_sentences(summary):
                 self.usage.mark_failed(TASK_SUMMARY, self.task_model(TASK_SUMMARY))
                 raise AttributionHold(
@@ -840,7 +845,7 @@ class Analyzer:
                    else data.get("summary"))
         if not isinstance(summary, str) or not summary.strip():
             self.usage.mark_failed(TASK_SUMMARY, self.task_model(TASK_SUMMARY))
-            raise AnalysisError("Summary response contains no usable text")
+            raise InvalidModelResponse("Summary response contains no usable text")
         self._check_fidelity(TASK_SUMMARY, source, summary)
         return summary
 
@@ -945,6 +950,7 @@ class Analyzer:
 
         # ── Steps 3 + 4: Summary and categories (parallel) ───────────────────
         summary             = ""
+        attribution_held    = False
         categories: list[str]   = []
         is_significant          = False
         significance_reason: Optional[str] = None
@@ -959,6 +965,9 @@ class Analyzer:
                 summary = f_summary.result()
             except FatalAPIError as exc:
                 fatal = exc
+            except AttributionHold as exc:
+                attribution_held = True
+                logger.error("Summary held: %s", exc)
             except AnalysisError as exc:
                 logger.error("Summary generation failed: %s", exc)
 
@@ -992,6 +1001,7 @@ class Analyzer:
             "categories":             categories,
             "is_significant":         is_significant,
             "significance_reasoning": significance_reason,
+            "attribution_held":       attribution_held,
             "model_id":               ANALYSIS_MODEL,
             "prompt_version":         self._china_prompt_version,
         }
