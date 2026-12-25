@@ -123,7 +123,7 @@ Brief steps: [publish-edition](../.claude/commands/publish-edition.md) and the [
 
 Withdrawal mechanisms, each narrow:
 
-- [`config/record_corrections.json`](../config/record_corrections.json) replaces the machine explanation of one released shared-Daily Record, under an owner decision. A pin mismatch withholds the explanation and leaves the metadata page.
+- [`config/record_corrections.json`](../config/record_corrections.json) replaces one machine summary, under an owner decision: the explanation of a released shared-Daily Record, or the stored summary of a China article named by `article_id`. A pin mismatch withholds that text and leaves the page.
 - [`config/daily_public_originals.json`](../config/daily_public_originals.json) pins the AFP original texts that may be shown.
 - `retired_article_urls` is a database ledger that blocks re-ingestion of a retired address ([code](../core/retired_article_urls.py)). No command adds a single entry, and removing records is destructive.
 - Do not use `excluded_source_identities` in [the daily policy](../config/philippines_daily_policy.json) as a takedown. It changes the policy hash that released Records of that source are bound to, and loading them then fails.
