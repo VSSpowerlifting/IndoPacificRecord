@@ -1,5 +1,22 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-24 — Indonesia Kemhan QA: a sentence-opening word no longer hides the institution after it
+
+**Evidence.** A replay of retained private readings found three, one attempt
+each, held on `daily_institution_form_not_local` only because the passage
+opened with "Bersama", "Kehadiran" or "Keberadaan", which QA read as the first
+word of the institution's name.
+
+**Decision.** At a sentence start, and on the source side only, the name that
+follows one of those three words is also local. The list is closed: taking the
+rule from the passage fails ("Kehadiran" and "Keberadaan" never appear in
+lowercase in the originals concerned), and dropping any first word would
+shorten names such as "Badan Pusat Statistik". Numbers, names, ranks, offices
+and every other check are unchanged, as are the prompt, attempts, holds and
+spend. The quality digest moves to `id-quality-v9`. The replay flips those
+three readings to a pass and no others; no paused item changes. This is not a
+delivery claim: a scheduled retry makes a fresh model reading.
+
 ## 2026-12-24 — Engineering: Git stores the database in parts
 
 Supersedes the merge driver of 2 August 2026. `pla_watch.db` stays the working

@@ -2,7 +2,8 @@
 import re
 from datetime import date
 
-from analysis.indonesia_prompts import CATEGORIES, VERSION, evidence_passages, institutional_forms
+from analysis.indonesia_prompts import (
+    CATEGORIES, NAME_RUN, VERSION, evidence_passages, institutional_forms)
 
 # Conservative lexical gates supplement (not certify) bilingual model reading.
 NUMBER = r"(?<!\w)[+-]?\d+(?:[.,:/-]\d+)*(?:%)?"
@@ -202,6 +203,27 @@ def leading_forms(local_forms):
     return forms
 
 
+# Indonesian words ("together with", "the attendance of", "the presence of")
+# that open a sentence ahead of a name and are capitalised only for that
+# reason. A closed list of observed false holds. A word that can begin an
+# institution's own name (Badan, Pusat, Komando, ...) never belongs here.
+SENTENCE_OPENERS = ("Bersama", "Kehadiran", "Keberadaan")
+
+
+def opened_forms(evidence):
+    """The name that directly follows a sentence-opening ordinary word.
+
+    "Kehadiran Kemhan ..." also names "Kemhan". Source side only, and only at
+    that position: the same word elsewhere stays part of its run.
+    """
+    forms = set()
+    for match in re.finditer(
+            r"(?:^|[.!?]\s+|\n)\W*(?:" + "|".join(SENTENCE_OPENERS) + r")[ \t]+("
+            + NAME_RUN + r")\b", evidence):
+        forms.update(institutional_forms(match[1]))
+    return forms
+
+
 def without_local_development(evidence, english):
     """Remove only "development" phrases whose own source phrase is local."""
     for phrase, support in LOCAL_DEVELOPMENT:
@@ -348,6 +370,7 @@ def quality_check(record, reading):
         # do not exempt names. Kemhan's fixed public publisher attribution is
         # distinct from the reported institutional actors.
         local_forms = set(institutional_forms(evidence_text)) | defined_holder_forms(evidence_text)
+        local_forms |= opened_forms(evidence_text)
         local_forms |= leading_forms(local_forms)
         for public, english in ((True, sentence_text), (False, translation_text)):
             mentioned = set(institutional_forms(without_possessive(english)))
@@ -388,4 +411,4 @@ def quality_check(record, reading):
          "daily_indonesia_flag_held")
     need(type(reading.get("model_id")) is str and bool(reading["model_id"])
          and reading.get("prompt_version") == VERSION, "daily_model_provenance_incomplete")
-    return digest({"source": record["content_sha256"], "facts": facts, "version": "id-quality-v8"})
+    return digest({"source": record["content_sha256"], "facts": facts, "version": "id-quality-v9"})
