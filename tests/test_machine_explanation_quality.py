@@ -86,34 +86,19 @@ class ModelFlagAndPassageLabels(unittest.TestCase):
         for reason in ("AFP gives 14 November 2026, a future date (P1).",
                        "AFP reports a review whose date appears to be in the future.",
                        "AFP reports a review after the knowledge cutoff.",
-                       "AFP reports a review that needs independent verification.",
                        "AFP reports a review with a date anomaly.",
                        "AFP published a release of uncertain authenticity.",
                        "AFP gives conflicting dates for the inspection.",
-                       "AFP states inconsistent engineer totals.",
                        "AFP gives a date that appears erroneous.",
                        "AFP gives a questionable date.",
-                       "AFP reports a review that cannot be confirmed.",
-                       "AFP gives conflicting figures for the engineers.",
-                       "AFP gives conflicting totals of engineers.",
-                       "AFP gives conflicting accounts of the inspection.",
                        "AFP passages contradict each other on the engineers.",
-                       "AFP shows a discrepancy in the engineer total.",
-                       "AFP gives an implausible total of engineers.",
                        "AFP gives an incorrect date for the inspection.",
                        "AFP gives two different dates for the inspection.",
-                       "AFP reports an unconfirmed review.",
-                       "AFP reports a review that could not be confirmed.",
-                       "AFP reports a review that has not yet occurred.",
-                       "AFP reports a review that has not occurred yet.",
-                       "AFP reports a review that is yet to occur.",
                        "AFP reports a review beyond my training data.",
-                       "AFP reports a review that has not happened yet.",
                        "AFP reports a review dated after the current date.",
                        "AFP reports a review beyond my knowledge.",
                        "AFP gives a date that appears to be a typo.",
                        "AFP gives a date that is likely an error.",
-                       "AFP gives engineer figures that do not match.",
                        "AFP describes a review that may be fabricated."):
             with self.subTest(reason=reason):
                 with self.assertRaisesRegex(daily.IntakeHold, "daily_flag_states_model_doubt"):
@@ -164,47 +149,61 @@ class ModelFlagAndPassageLabels(unittest.TestCase):
 
     def test_doubt_about_the_document_in_a_summary_sentence_holds(self):
         # The summary is printed, so the rule for the flag applies there too.
-        for sentence in ("According to AFP, 40 engineers would repair the road, a figure that is unconfirmed.",
-                         "According to AFP, engineers would repair the road on a date that is likely an error.",
-                         "According to AFP, engineers would repair the road, beyond my knowledge."):
-            with self.subTest(sentence=sentence):
+        for ending in ("on a date that is likely an error", "beyond my knowledge",
+                       "though the release text is garbled"):
+            with self.subTest(ending=ending):
+                sentence = f"According to AFP, engineers would repair the road, {ending}."
                 with self.assertRaisesRegex(daily.IntakeHold, "daily_summary_states_model_doubt"):
                     daily.quality_check(*candidate(self.BODY, (self.SENTENCES[0], sentence)))
 
-    def test_summary_of_uncertain_news_is_not_a_doubt_about_the_document(self):
-        # The source may say the same thing in other words. Each hold would be
-        # a paid attempt, and the flag rule still covers the flag sentence.
-        for text in ("the casualties remain unconfirmed", "both sides gave conflicting accounts of the clash",
+    def test_each_kind_of_document_doubt_is_recognized(self):
+        for kind, texts in {
+                "unreadable": ("the release text is unreadable", "the passages are garbled",
+                               "a truncated document", "the article text appears corrupted",
+                               "the text is cut off"),
+                "wrong document": ("this appears to be the wrong document", "an unrelated release",
+                                   "a different article was supplied"),
+                "title and body": ("the body does not match the title", "the text doesn't match the headline",
+                                   "the release is mismatched"),
+                "misdated": ("the date appears to be incorrect", "the date is inaccurate",
+                             "the year appears to be wrong", "the release is misdated", "an incorrect year"),
+                "unverified document": ("this release is unverified", "the document cannot be confirmed",
+                                        "the stated figures are inconsistent",
+                                        "totals inconsistent with the stated total")}.items():
+            for text in texts:
+                with self.subTest(kind=kind, text=text):
+                    self.assertTrue(daily.document_doubts(f"AFP reports a review, but {text}.", ""))
+
+    def test_uncertain_news_is_not_a_doubt_about_the_document(self):
+        # Every number is checked against its passage, and each hold is a paid
+        # attempt, so uncertainty in the news itself must pass.
+        for text in ("the casualties remain unconfirmed", "casualty figures remain unconfirmed",
+                     "the collision toll remains unconfirmed",
+                     "the two sides gave conflicting figures on the damage",
+                     "both sides gave conflicting accounts of the clash",
+                     "the date of the next talks is still unconfirmed",
+                     "the date for the next talks is unconfirmed",
+                     "a revised date remains unconfirmed",
+                     "the exercise moved to a different date", "observers will verify the ceasefire",
                      "the trucks require verification before delivery", "an anomaly in the radar feed",
                      "a discrepancy in the ammunition inventory", "the earlier report was erroneous",
                      "the turnover has not yet occurred", "inconsistent with the law of the sea",
-                     "a number of discrepancies found this year", "claims that remain unconfirmed to date"):
-            with self.subTest(text=text):
-                daily.check_summary_is_not_a_doubt(f"According to AFP, {text}.", self.BODY)
-                self.assertTrue(daily.model_doubts(text, self.BODY))
-        for text in ("training data from its simulators", "the training cut-off for reservist applicants",
+                     "actions inconsistent with international law", "conduct inconsistent with UNCLOS",
+                     "claims that contradict the arbitral ruling",
+                     "a number of discrepancies found this year", "claims that remain unconfirmed to date",
+                     "unconfirmed plans for next year", "corrupted maintenance files at the depot",
+                     "the release of a different detainee", "the text of the wrong treaty",
+                     "training data from its simulators", "the training cut-off for reservist applicants",
+                     "the cut-off date for enlistment", "authentic Filipino cuisine",
+                     "a joint verification mechanism for the ceasefire",
                      "to announce the date of the exercise in the future"):
             with self.subTest(text=text):
-                self.assertEqual(daily.model_doubts(text, self.BODY), [])
+                self.assertEqual(daily.document_doubts(f"According to AFP, {text}.", ""), [])
 
     def test_doubtful_wording_the_source_prints_may_be_summarized(self):
-        body = self.BODY + " The road survey figure remains unconfirmed."
+        body = self.BODY + " The army had announced an erroneous date for the coastal road survey."
         self.assertTrue(daily.quality_check(*candidate(body, (
-            self.SENTENCES[0], "According to AFP, the figure for the road remains unconfirmed."))))
-
-    def test_lawful_wording_about_events_is_not_a_doubt(self):
-        for text in ("actions inconsistent with international law", "conduct inconsistent with UNCLOS",
-                     "claims inconsistent with the 2016 arbitral award",
-                     "claims that contradict the arbitral ruling",
-                     "a joint verification mechanism for the ceasefire", "teams verified the survey",
-                     "authentic Filipino cuisine", "the cut-off date for enlistment"):
-            with self.subTest(text=text):
-                self.assertEqual(daily.model_doubts(text, ""), [])
-        for text in ("totals inconsistent with the first passage", "an unverified total",
-                     "a date that should be verified", "a figure not verified by the text",
-                     "a date after my cutoff", "a release of doubtful authenticity"):
-            with self.subTest(text=text):
-                self.assertTrue(daily.model_doubts(text, ""))
+            self.SENTENCES[0], "According to AFP, the survey of the road was announced with an erroneous date."))))
 
     def test_indonesian_and_korean_summaries_follow_the_same_rule(self):
         # Their evidence is not English, so the private translation decides
@@ -212,8 +211,8 @@ class ModelFlagAndPassageLabels(unittest.TestCase):
         from processing import indonesia_quality, korea_dapa_quality
         from tests import test_dapa_daily_source as dapa, test_indonesia_shared_daily as kemhan
         for module, source, wording in (
-                (indonesia_quality, kemhan, "Kemhan describes an unconfirmed date for a planned joint exercise."),
-                (korea_dapa_quality, dapa, "DAPA describes an unconfirmed review date for another program.")):
+                (indonesia_quality, kemhan, "Kemhan describes an erroneous date for a planned joint exercise."),
+                (korea_dapa_quality, dapa, "DAPA describes a review of another program on an erroneous date.")):
             with self.subTest(module=module.__name__):
                 reading_ = source.reading()
                 module.quality_check(source.record(), reading_)
@@ -222,7 +221,7 @@ class ModelFlagAndPassageLabels(unittest.TestCase):
                 fact["sentence"] = wording
                 with self.assertRaisesRegex(daily.IntakeHold, "daily_summary_states_model_doubt"):
                     module.quality_check(source.record(), reading_)
-                fact["evidence_translation"] += " It is unconfirmed."
+                fact["evidence_translation"] += " It is an erroneous date."
                 module.quality_check(source.record(), reading_)
 
     def test_indonesian_and_korean_summaries_hold_a_passage_label(self):
@@ -242,13 +241,26 @@ class ModelFlagAndPassageLabels(unittest.TestCase):
                     labelled = fact["sentence"][:-1] + f" {label}."
                     reading_["summary_english"] = reading_["summary_english"].replace(fact["sentence"], labelled)
                     fact["sentence"] = labelled
-                    with self.assertRaisesRegex(daily.IntakeHold, "daily_passage_label_in_summary"):
-                        module.quality_check(item, reading_)
+                    # The model writes the translation, so a label there excuses nothing.
+                    for translation in (fact["evidence_translation"], fact["evidence_translation"] + f" {label}"):
+                        fact["evidence_translation"] = translation
+                        with self.assertRaisesRegex(daily.IntakeHold, "daily_passage_label_in_summary"):
+                            module.quality_check(item, reading_)
 
     def test_same_characters_printed_by_the_source_are_not_a_label(self):
         body = self.BODY + " The work costs P2 million and uses a C208 aircraft."
         self.assertTrue(daily.quality_check(*candidate(body, (
             self.SENTENCES[0], "According to AFP, the road work costs P2 million and uses a C208."))))
+
+    def test_peso_amount_is_not_a_label(self):
+        for printed in ("\u20b1500 million", "PHP500 million", "P500 million"):
+            for written in ("P500 million", "P500-million", "P1.5 billion", "P25,000"):
+                with self.subTest(printed=printed, written=written):
+                    daily.check_no_passage_label(f"AFP said the road work costs {written}.",
+                                                 f"The road work costs {printed}.")
+        for label in ("(P2)", "in P2 by AFP", "P2, a million-peso contract", "per P12."):
+            with self.subTest(label=label), self.assertRaises(daily.IntakeHold):
+                daily.check_no_passage_label(f"AFP described the road work {label}", "The road work costs more.")
 
 
 class VietnamInstitutionalAttribution(unittest.TestCase):
