@@ -36,14 +36,15 @@ line and immutable source appendix from the sent TXT:
 
 It rejects missing/reordered sections, injected source IDs, unresolved tracked
 changes, unsafe archives and unchanged manuscripts. In the article layout only the
-title and subtitle are fixed: subheadings may be changed or removed.
+title, the subtitle, and the heading above the source list are fixed: subheadings
+may be changed or removed.
 
 It also refuses content it cannot carry or would wrongly keep: tables, pictures,
-notes, comments, struck-through or hidden text, a link whose address would be
-lost, words added outside the article (including in a page header or footer), and
-a source list whose heading was removed. It lists these problems from the top of
-the document down with what the editor should do. Missing, renamed, or reordered
-fixed headings are reported once that list is clear.
+notes, comments, struck-through or hidden text, a link whose address would be lost,
+words added outside the article (including in a page header or footer), a source
+list whose heading was removed, and source-list text in the article. It lists these
+problems from the top of the document down with what the editor should do. Missing,
+renamed, or reordered fixed headings are reported once that list is clear.
 
 Highlighting, list numbering, and all-capitals formatting do not stop the import.
 Each is printed as `not carried: ...` with the paragraph's opening words, so read

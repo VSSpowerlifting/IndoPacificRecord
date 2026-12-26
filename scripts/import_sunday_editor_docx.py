@@ -74,8 +74,9 @@ OBJECT_REMEDIES = (
      "a picture or drawing: copy it into your email if you want it seen, type any words "
      "it holds as ordinary text, then delete it"),
     ("an equation", "an equation: write it out in ordinary words, then delete it"),
-    ("an embedded object", "a file or chart placed inside the document: copy it into your "
-                           "email if you want it seen, then delete it"),
+    ("an embedded object", "a file or chart placed inside the document: if you want it "
+                           "seen, attach a second copy of this Word file that still holds it "
+                           "to your email, then delete it here"),
     ("an embedded document", "another document placed inside this one: type any "
                              "words you want kept as ordinary text, then delete it"),
     ("a content control", "text held in a special Word box (such as a form box or an "
@@ -334,43 +335,82 @@ def _flat(text):
     return " ".join(text.split())
 
 
-def _lost_source_heading(returned, rendered):
-    """The source list would be read as article text if its heading is gone."""
+def _source_list_finder(rendered):
+    """Return a test for source-list text, or None when the draft has no list."""
     heading = rendered.source_heading()
-    if heading is None or returned.source_heading() is not None:
+    if heading is None:
         return None
+    article = [_flat(text) for text in rendered.text[:heading]]
     listed = [_flat(text) for text in rendered.text[heading + 1:] if text.strip()]
     sentences = [part for text in listed for part in re.split(r"(?<=\.) ", text)
-                 if len(part) > 25]
-    links = {(words.strip(), _address(url))
-             for index, words, url in rendered.linked() if index > heading}
-    for index, (_, paragraph) in enumerate(returned.paragraphs):
+                 if len(part) > 25 and not any(part in line for line in article)]
+    pairs = {(index > heading, words.strip(), _address(url))
+             for index, words, url in rendered.linked()}
+    links = {pair[1:] for pair in pairs if pair[0] and (False, *pair[1:]) not in pairs}
+
+    def find(paragraph):
+        """The first words of the source list in this paragraph, if it holds any."""
         text = _flat(paragraph.text)
-        if (text in listed or any(part in text for part in sentences)
-                or any(url and (words.strip(), _address(url)) in links
-                       for words, url in paragraph.runs)):
-            return index, (
-                "the heading %r was deleted or changed, so the source list under it would "
-                "be read as part of the article: copy that heading line from the draft you "
-                "were sent and paste it on a line of its own directly under the last line of "
-                "the article, so that the whole source list is below it (the list includes the "
-                "line that begins %r). Put anything you typed in the list in your email. If the "
-                "old heading, or part of it, is still there, put any words you added to it in "
-                "your email and delete only that heading, not the rest of its line"
-                % (SOURCE_HEADING, _opening(paragraph.text)))
+        if text in listed and text not in article:
+            return text
+        found = [part for part in sentences if part in text] + [
+            words.strip() for words, url in paragraph.runs
+            if url and (words.strip(), _address(url)) in links]
+        return min(found, key=text.find) if found else None
+    return find
+
+
+def _lost_source_heading(returned, rendered):
+    """The source list would be read as article text if its heading is gone."""
+    find = _source_list_finder(rendered)
+    if find is None or returned.source_heading() is not None:
+        return None
+    for index, (_, paragraph) in enumerate(returned.paragraphs):
+        found = find(paragraph)
+        if not found:
+            continue
+        steps = [
+            "copy that heading line from the draft you were sent and paste it on a line of its "
+            "own directly under the last line of the article. Keep its look (Word style "
+            "Heading 2). The whole source list must be below it; the list includes the line "
+            "that begins %r" % _opening(found),
+            "put anything you typed in the list in your email",
+            "if the old heading, or part of it, is still there, move any words you added to it "
+            "into your email, then delete the heading words and keep the rest of the line"]
+        if not _flat(paragraph.text).startswith((found, SOURCE_HEADING)):
+            steps.insert(0, "the source list is joined to the line that begins %r. Click just "
+                            "before %r and press Enter, so that the list starts a new line"
+                         % (_opening(paragraph.text), _opening(found)))
+        return index, (
+            "the heading %r was deleted or changed, so the source list under it would be read "
+            "as part of the article:" % SOURCE_HEADING
+            + "".join("\n      %d. %s" % step for step in enumerate(steps, 1)))
     return None
 
 
-def _leftover_source_heading(returned, rendered):
-    """Heading words left inside the article, for example joined to its last line."""
-    def article(draft):
-        end = draft.source_heading()
-        return [_flat(text).lower() for text in draft.text[:end]]
-
-    words = SOURCE_HEADING.lower()
-    if any(words in text for text in article(rendered)):
-        return []
-    return [index for index, text in enumerate(article(returned)) if words in text]
+def _list_text_in_article(returned, rendered):
+    """Anything of the source list, or its heading, above the heading itself."""
+    find = _source_list_finder(rendered)
+    end = returned.source_heading()
+    if find is None or end is None:
+        return
+    own = any(SOURCE_HEADING in _flat(text)
+              for text in rendered.text[:rendered.source_heading()])
+    for index, (_, paragraph) in enumerate(returned.paragraphs[:end]):
+        text = _flat(paragraph.text)
+        if not own and (SOURCE_HEADING in text or text.lower() == SOURCE_HEADING.lower()):
+            yield index, (
+                "the words %r are still in the article: move any words you added to them into "
+                "your email, then delete the heading words and keep the rest of the line. If "
+                "this is your own sentence, reword it (%s)"
+                % (SOURCE_HEADING, returned.where(index)))
+        found = find(paragraph)
+        if found:
+            yield index, (
+                "the words %r come from the source list, which is not part of the article: "
+                "delete them here, keep the rest of the line, and put anything you want to say "
+                "about that source in your email (%s)"
+                % (_opening(found), returned.where(index)))
 
 
 def _refuse_uncarried(returned, rendered):
@@ -412,10 +452,8 @@ def _refuse_uncarried(returned, rendered):
     if lost:
         add(*lost)
     elif not marks & REVISIONS:
-        for index in _leftover_source_heading(returned, rendered):
-            add(index, "the words %r are still in the article: put any words you added to them "
-                       "in your email and delete only that heading, not the rest of its line (%s)"
-                       % (SOURCE_HEADING, returned.where(index)))
+        for problem in _list_text_in_article(returned, rendered):
+            add(*problem)
 
     kept = {_flat(rendered.text[n]) for n in rendered.outside()}
     added = {n for n in returned.outside()
@@ -497,15 +535,21 @@ def _not_carried(returned):
     return lines
 
 
-def _missing(expected, result):
-    """Say which headings are gone, since a lost Word style looks unchanged on the page."""
+def _missing(expected, result, early=None):
+    """Say which headings are gone, since a lost Word style looks unchanged on the page.
+
+    ``early`` is a line in a heading style that comes before the subtitle.
+    """
     names = {"WORKING TITLE": "the title", "DEK": "the subtitle", ARTICLE_KEY: "the article"}
     gone = [names.get(key) or repr(PROSE_TITLES.get(key, key))
-            for key in expected if key not in result]
+            for key in expected if key not in result and not (early and key == ARTICLE_KEY)]
     return ("Word manuscript headings missing or reordered: put the title, subtitle and "
             "headings back in the order of the draft you were sent, each in the Word style it "
             "had there (Title, Subtitle, or Heading)"
-            + ("; not found: " + ", ".join(gone) if gone else ""))
+            + ("; not found: " + ", ".join(gone) if gone else "")
+            + ("; this line has a heading style and comes before the subtitle: %r. If you "
+               "added it, move it into the article or your email" % _opening(early)
+               if early else ""))
 
 
 def _word_sections(draft, article=False):
@@ -529,11 +573,13 @@ def _word_sections(draft, article=False):
                 ended = True
                 current = None
                 continue
+            if ended:
+                continue        # below that heading nothing is read, whatever its style
             if article:
                 # Subheads are free text inside the one ARTICLE section; the
                 # title and dek must come first.
                 if "DEK" not in result:
-                    raise ReturnValidationError(_missing(expected, result))
+                    raise ReturnValidationError(_missing(expected, result, early=value))
                 if current != ARTICLE_KEY:
                     current = ARTICLE_KEY
                     result.setdefault(ARTICLE_KEY, [])
@@ -546,6 +592,11 @@ def _word_sections(draft, article=False):
         else:
             key = None
         if key is not None:
+            if key in ("WORKING TITLE", "DEK") and list(result)[-1:] == [key]:
+                raise ReturnValidationError(
+                    "the %s is on more than one line: join the lines into one, or move the "
+                    "second line into the article or your email (%r)"
+                    % ("title" if key == "WORKING TITLE" else "subtitle", _opening(value)))
             if ended or key in result:
                 raise ReturnValidationError(
                     "duplicate or misplaced Word manuscript heading: keep each heading once, "

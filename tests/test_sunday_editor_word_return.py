@@ -426,7 +426,7 @@ class PlainMessageTests(unittest.TestCase):
                     message = self.refusal(self.edited(article, mutate), article)
                     self.assertIn("copy that heading line from the draft you were sent and "
                                   "paste it on a line of its own directly under the last line", message)
-                    self.assertIn("delete only that heading", message)
+                    self.assertIn("then delete the heading words", message)
                     self.assertEqual(len(self.lines(message)), 1, message)
 
     def test_removing_the_whole_source_list_is_accepted(self):
@@ -571,6 +571,78 @@ class PlainMessageTests(unittest.TestCase):
                             if change is join else
                             "under 'Source links for context' are not read", message)
 
+    def test_source_list_text_never_stays_in_the_article(self):
+        """The list joined to the article, with and without its heading in place."""
+        def join_list(doc, heading, last):
+            line = self.list_line(doc)
+            last.add_run(line.text)
+            for gone in (line._p, heading._p):
+                gone.getparent().remove(gone)
+
+        def move_link(doc, heading, last):
+            last._p.append(source_links(doc)[-1]._p.find(qn("w:hyperlink")))
+
+        for article in (False, True):
+            with self.subTest("joined", article=article):
+                data, last = self.lost_heading(article, join_list)
+                message = self.refusal(data, article)
+                self.assertIn("1. the source list is joined to the line that begins ", message)
+                self.assertIn(last, message)
+                self.assertIn("Click just before 'These are links cited", message)
+                # The heading pasted back, but the first step missed.
+                doc = Document(BytesIO(self.follow_advice(data, article, last)))
+                message = self.refusal(WordReturnTests.save(doc), article)
+                self.assertIn("come from the source list, which is not part", message)
+                joined = next(q for q in doc.paragraphs if q.text.startswith(last))
+                self.list_line(doc).insert_paragraph_before(joined.runs[-1].text)
+                joined.runs[-1].text = ""
+                candidate, _ = reconstruct_return(
+                    self.packets[article], WordReturnTests.save(doc))
+                self.assertNotIn("These are links cited", article_text(candidate))
+            with self.subTest("link", article=article):
+                data, _ = self.lost_heading(article, move_link)
+                message = self.refusal(data, article)
+                self.assertIn("come from the source list, which is not part", message)
+                self.assertEqual(len(self.lines(message)), 1, message)
+
+    def test_list_lines_in_a_heading_style_stay_out_of_the_article(self):
+        def join_heading(doc, heading, last):
+            line = self.list_line(doc)
+            heading.add_run(line.text)
+            line._p.getparent().remove(line._p)
+
+        def restyle_list(doc, p):
+            for q in (self.list_line(doc), source_links(doc)[-1]):
+                q.style = "Heading 2"
+
+        for article in (False, True):
+            with self.subTest(article=article):
+                data, last = self.lost_heading(article, join_heading)
+                doc = Document(BytesIO(self.follow_advice(data, article, last, leave=True)))
+                joined = next(q for q in doc.paragraphs
+                              if q.text.startswith(SOURCE_HEADING) and q.text != SOURCE_HEADING)
+                joined.runs[0].text = ""
+                candidate, _ = reconstruct_return(
+                    self.packets[article], WordReturnTests.save(doc))
+                self.assertNotIn("These are links cited", article_text(candidate))
+        candidate, _ = reconstruct_return(self.packets[True], self.edited(True, restyle_list))
+        self.assertNotIn("These are links cited", article_text(candidate))
+
+    def test_heading_words_in_the_article(self):
+        def own_sentence(doc, p):
+            p.add_run(" The ministry gave no source links for context.")
+
+        def with_a_note(doc, p):
+            p.add_run(SOURCE_HEADING + " - check these")
+
+        for article in (False, True):
+            with self.subTest(article=article):
+                candidate, _ = reconstruct_return(
+                    self.packets[article], self.edited(article, own_sentence))
+                self.assertIn("gave no source links for context.", article_text(candidate))
+                message = self.refusal(self.edited(article, with_a_note), article)
+                self.assertIn("move any words you added to them into your email", message)
+
     def test_words_typed_in_a_list_without_its_heading_never_reach_the_article(self):
         def on_the_first_line(doc, heading, last):
             self.list_line(doc).add_run(" ZEBRA note.")
@@ -619,8 +691,25 @@ class PlainMessageTests(unittest.TestCase):
             next(q for q in doc.paragraphs if q.style.name == "Subtitle"
                  ).insert_paragraph_before("ZEBRA line")
 
+        def split(style):
+            def mutate(doc, p):
+                next(q for q in doc.paragraphs if q.style.name == style
+                     ).insert_paragraph_before("First half", style=style)
+            return mutate
+
+        def heading_above_subtitle(doc, p):
+            next(q for q in doc.paragraphs if q.style.name == "Subtitle"
+                 ).insert_paragraph_before("ZEBRA head", style="Heading 2")
+
+        message = self.refusal(self.edited(True, heading_above_subtitle), True)
+        self.assertIn("comes before the subtitle: 'ZEBRA head'", message)
+        self.assertNotIn("the article,", message)
         for article in (False, True):
             with self.subTest(article=article):
+                for style in ("Title", "Subtitle"):
+                    self.assertIn(
+                        "the %s is on more than one line" % style.lower(),
+                        self.refusal(self.edited(article, split(style)), article))
                 for old, gone in (("Title", "the title"), ("Subtitle", "the subtitle")):
                     message = self.refusal(self.edited(article, styled(old, "Normal")), article)
                     self.assertIn("in the Word style it had there", message)
