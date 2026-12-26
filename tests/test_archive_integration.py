@@ -120,7 +120,8 @@ class CorpusBoundaryTests(unittest.TestCase):
 
     def test_link_references_reject_text_and_summary(self):
         for record_type, error in (("official_link", "official_link_text_prohibited"),
-                                   ("independent_link", "link_reference_text_prohibited")):
+                                   ("independent_link", "link_reference_text_prohibited"),
+                                   ("ipr_link", "link_reference_text_prohibited")):
             row = c.projection(id="fixture:link", record_type=record_type, desks=[],
                                source_url="https://example.org/x")
             for field in ("text", "summary"):

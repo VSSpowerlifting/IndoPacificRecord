@@ -6,7 +6,9 @@ import unittest
 from urllib.parse import urlsplit
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
+from markupsafe import escape
 
+from config import SITE_ORIGIN
 from core import cited_source_records as cited, vietnam_source_use
 from core.archive_research import with_cited
 from core.brief_collection import load_collection
@@ -214,6 +216,51 @@ class ArchiveIndexTests(unittest.TestCase):
         self.assertIsNone(row["summary"])
         self.assertIn("Independent-publication", row["processing"])
 
+    def test_outside_rows_say_no_text_and_no_ipr_verification(self):
+        for independence in ("official", "independent"):
+            records, _, _, _ = cited.resolve(collection(brief(
+                "a", 1, [ref("s1", "https://x.gov/a", independence=independence)])))
+            self.assertIn("includes no source text or independent IPR verification",
+                          next(cited.archive_rows(records))["processing"])
+
+    def test_every_reference_states_both_roles_once(self):
+        both = "Issuer and publisher: Same"
+        for independence, url in (("official", "https://x.gov/a"),
+                                  ("independent", "https://x.org/a"),
+                                  ("independent", "https://indopacificrecord.org/a")):
+            same = ref("s1", url, independence=independence, issuer="Same", publisher="Same")
+            stated = [cited.reference_tag(same), *cited.reference_detail(same)]
+            self.assertEqual(stated.count(both), 1, stated)
+            differ = ref("s1", url, independence=independence)
+            stated = [cited.reference_tag(differ), *cited.reference_detail(differ)]
+            self.assertEqual([p for p in stated if p.startswith(("Issuer", "Publisher"))],
+                             ["Issuer: Issuer", "Publisher: Publisher"], stated)
+
+    def test_a_japanese_issuer_name_is_marked_as_japanese(self):
+        r = ref("s1", "https://x.gov/a", issuer="統合幕僚監部", lang="ja")
+        self.assertEqual(cited.reference_tag(r), 'Issuer: <span lang="ja">統合幕僚監部</span>')
+        self.assertEqual(cited.reference_detail(r), ["Publisher: Publisher"])
+
+    def test_a_url_on_iprs_own_site_is_never_tagged_as_an_outside_publication(self):
+        self.assertEqual(cited.IPR_HOST, urlsplit(SITE_ORIGIN).hostname)
+        for url in ("https://indopacificrecord.org/briefs/x.html",
+                    "https://WWW.IndoPacificRecord.org/methodology.html"):
+            for independence in ("official", "independent"):
+                own = ref("s1", url, independence=independence)
+                self.assertEqual(cited.reference_tag(own), "IPR publication")
+        for url in ("https://indopacificrecord.org.example.com/a",
+                    "https://notindopacificrecord.org/a",
+                    "https://example.com/?u=https://indopacificrecord.org/"):
+            self.assertEqual(cited.reference_tag(ref("s1", url, independence="independent")),
+                             "Independent publication")
+        records, _, _, _ = cited.resolve(collection(brief("a", 1, [
+            ref("s1", "https://indopacificrecord.org/briefs/x.html",
+                independence="independent")])))
+        row = next(cited.archive_rows(records))
+        self.assertEqual(row["record_type"], "ipr_link")
+        self.assertTrue(row["processing"].startswith("IPR publication citation metadata"))
+        self.assertIn("does not independently confirm any Brief that cites it", row["processing"])
+
 
 # The five approved Briefs this rule was first applied to. Their exact
 # outcome is pinned so a regression in them is caught, while Briefs approved
@@ -292,7 +339,9 @@ def check_every_reference_resolves(test, c):
         test.assertIn(record["independence"], ("official", "independent"))
         test.assertNotIn("verification", record)
     for row, record in zip(cited.archive_rows(records), records):
-        test.assertEqual(row["record_type"], "official_link" if record["independence"] == "official"
+        test.assertEqual(row["record_type"],
+                         "ipr_link" if urlsplit(record["url"]).hostname == "indopacificrecord.org"
+                         else "official_link" if record["independence"] == "official"
                          else "independent_link")
         test.assertEqual(row["desks"], [])
     return records, links, omitted
@@ -362,7 +411,19 @@ class ApprovedBriefsTests(unittest.TestCase):
         tmpl = env.get_template("_cited_source.html")
         for record in self.records:
             page = tmpl.render(record=record, cite=cited.citation(record, "https://o"))
-            self.assertIn("Independent publication" if record["independence"] == "independent" else "Official source", page)
+            ipr = urlsplit(record["url"]).hostname == "indopacificrecord.org"
+            same = record["issuer"] == record["publisher"]
+            issued = cited.reference_tag(dict(record, independence="official"))
+            tag = ("IPR publication" if ipr
+                   else "Independent publication" if record["independence"] == "independent"
+                   else issued)
+            self.assertIn('<span class="evidence evidence--record">%s</span>' % tag, page)
+            self.assertNotIn("Official source", page)
+            self.assertEqual("This is the issuer's own account" in page,
+                             not ipr and record["independence"] == "official")
+            role = "Issuer and publisher: " if same else "Publisher: "
+            if record["publisher"].isascii():
+                self.assertIn(role + str(escape(record["publisher"])), page)
             self.assertIn('href="%s"' % record["url"].replace("&", "&amp;"), page)
             for c in record["cited_in"]:
                 self.assertIn('href="../%s#%s"' % (c["url"], c["anchor"]), page)
