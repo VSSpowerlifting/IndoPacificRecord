@@ -35,7 +35,10 @@ line and immutable source appendix from the sent TXT:
       --out /private/Dylan-review-candidate.txt
 
 It rejects missing/reordered sections, injected source IDs, unresolved tracked
-changes, unsafe archives and unchanged manuscripts. Its output is a
+changes, unsafe archives and unchanged manuscripts. It also refuses anything it
+would lose or wrongly keep (for example tables, pictures, notes, comments,
+struck-through or hidden text, added or retargeted links, and words added outside
+the article), listing every problem with what the editor should do. Its output is a
 **review-only local candidate**, never an approved or published sidecar.
 Review it for factual/source-language accuracy and perform normal publication
 approval separately. The output file must not already exist.
