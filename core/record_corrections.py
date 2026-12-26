@@ -4,7 +4,10 @@ A correction replaces only the public explanation of one Record, under an
 owner decision named in the entry. It is pinned to that Record's signed row
 (evidence, quality and policy hashes) and to the SHA-256 of the superseded
 machine summary. The signed row and its private envelope are never altered:
-the superseded text stays in that history and is not republished.
+the superseded text stays in that history and is not republished. A Record that
+takes a correction also publishes no second machine note about the same text
+(``flag_reason``, or ``significance_reasoning`` for a stored article): the note
+is left out, not rewritten, and the stored copy is kept.
 
 The corrected text must pass the same public-output contract as the machine
 text it replaces (``validate_output``: length, source holds, word limit). If
@@ -12,7 +15,7 @@ any pin drifts, the Record withholds its explanation and falls back to its
 metadata page at the same URL, so neither the superseded nor a new,
 unreviewed explanation reappears for that identity.
 
-An entry may instead name a stored article by ``article_id``. It replaces only
+An entry may instead name a stored article by ``article_id``. It replaces
 the machine summary the site prints for that article and is pinned to the
 article's ``content_hash`` and to the SHA-256 of the summary it supersedes.
 The database row is not altered. If either pin no longer matches, or the new
@@ -210,6 +213,8 @@ def apply_to_article(rec, corrections):
         rec["correction_withheld"] = True
         return
     rec["summary_english"] = c["summary"]
+    if "significance_reasoning" in rec:
+        rec["significance_reasoning"] = None
     rec["correction"] = {
         "date": c["corrected_on"], "notice": c["notice"], "decision": c["decision"],
         "superseded_summary_sha256": c["superseded_summary_sha256"]}
@@ -227,7 +232,8 @@ def correct_carried_export(path, db_path, corrections=None):
     a corrected summary has to be written into it. The pins are judged against
     the stored article, never against the export, so repeating this changes
     nothing. An entry whose article is missing or whose pins no longer match is
-    given ``WITHHELD_SUMMARY``. Returns the ids whose summary changed.
+    given ``WITHHELD_SUMMARY``. An applied correction also empties the entry's
+    ``significance_reason``. Returns the ids whose entry changed.
     """
     path = Path(path)
     corrections = load_article_corrections() if corrections is None else corrections
@@ -246,8 +252,11 @@ def correct_carried_export(path, db_path, corrections=None):
                    "summary_english": row and row[1]}
             apply_to_article(rec, corrections)
             summary = rec["summary_english"] or WITHHELD_SUMMARY
-            if entry["summary"] != summary:
+            drop_note = "correction" in rec and bool(entry.get("significance_reason"))
+            if entry["summary"] != summary or drop_note:
                 entry["summary"] = summary
+                if drop_note:
+                    entry["significance_reason"] = ""
                 changed.append(entry["id"])
     finally:
         con.close()
@@ -279,6 +288,8 @@ def apply(row, corrections, validate):
         # withdrawal, never a site-render crash; tests require every
         # configured correction to apply.
         return None
+    # Dropped only after the check above, which counts the note's words.
+    corrected["flag_reason"] = None
     corrected["correction"] = {
         "date": c["corrected_on"], "notice": c["notice"], "decision": c["decision"],
         "superseded_summary_sha256": c["superseded_summary_sha256"]}
