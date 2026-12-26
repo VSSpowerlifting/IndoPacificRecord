@@ -267,7 +267,7 @@ class KoreaOwnerDrafts(unittest.TestCase):
 
 
 class RefreshedPacket(unittest.TestCase):
-    """The workflow's order: build the week's packet, then run its roster gates."""
+    """The workflow's order: gate the committed packet, rebuild it, gate again."""
 
     WEEK = "2026-10-10"
 
@@ -285,6 +285,31 @@ class RefreshedPacket(unittest.TestCase):
     def committed(self):
         return json.loads((vn_feeder_pack_dir() / (self.WEEK + ".json"))
                           .read_text(encoding="utf-8"))
+
+    def first_gate(self, tmp, packet):
+        path = Path(tmp) / (self.WEEK + ".json")
+        path.write_text(json.dumps(packet, ensure_ascii=False), encoding="utf-8")
+        return korea_gate.inspect(packet=path, week_ending=self.WEEK,
+                                  as_of=self.WEEK, permit_missing=True)
+
+    def test_first_gate_passes_a_committed_packet_listing_a_withdrawn_source(self):
+        raw = self.committed()
+        with tempfile.TemporaryDirectory() as tmp:
+            for flag in (None, "1"):
+                with self.subTest(flag=flag), configured(
+                        planted(raw["items"][0]["source_url"]), flag):
+                    self.assertEqual(
+                        self.first_gate(tmp, raw)["other_desk_source_count"],
+                        len(raw["items"]) - 1)
+
+    def test_first_gate_still_refuses_a_withdrawn_korea_row(self):
+        raw = self.committed()
+        url = raw["items"][0]["source_url"]
+        raw["items"][0] = dict(raw["items"][0], desk="korea")
+        with configured(planted(url)), tempfile.TemporaryDirectory() as tmp, \
+                self.assertRaisesRegex(korea_gate.KoreaSundayHold,
+                                       "korea_not_admitted_to_sunday"):
+            self.first_gate(tmp, raw)
 
     def test_withdrawn_source_is_dropped_and_the_gates_still_pass(self):
         raw = self.committed()
