@@ -91,9 +91,14 @@ class SourceLinkedTests(unittest.TestCase):
         return env.get_template("brief.html").render(brief=view)
 
     def test_reference_note_is_true_of_every_entry_it_stands_over(self):
-        refs = self.value["publisher_references"]
+        value = copy.deepcopy(self.value)
+        refs = value["publisher_references"]
+        # A page fragment is part of the citation: it names the cited page.
+        refs[1]["url"] += "#page=141"
         routes = {refs[0]["id"]: "record/cited-fixture.html"}
-        page = self.render(reference_records=routes)
+        page = self.render(value, reference_records=routes)
+        self.assertIn('<p class="brief-trail-key"><span>Title</span>'
+                      '<span>Who published it</span></p>', page)
         listed = ReferenceList(page)
         self.assertEqual(
             listed.note,
@@ -108,6 +113,7 @@ class SourceLinkedTests(unittest.TestCase):
                 expected.append((None, "../" + routes[ref["id"]]))
             links = listed.entries[ref["id"]]
             self.assertEqual([(kind, href) for kind, href, _ in links], expected, ref["id"])
+            self.assertEqual(links[0][2], ref["original_title"] or ref["publisher"], ref["id"])
             self.assertEqual([text for _, _, text in links[1:]],
                              ["IPR Record"] * (len(expected) - 1), ref["id"])
         # A held publisher can have a collected Record that the Brief does not
@@ -651,17 +657,16 @@ class SourceLinkedTests(unittest.TestCase):
                     catalogue_media={}, review_mode=True, collection_name="Indo-Pacific Record Briefs")
         row["is_review"] = True
         html = render()
-        # With a source-linked Brief in the collection the catalogue says, in
-        # plain words, that a Brief's sources are of two kinds: records IPR
-        # keeps, and links to a publisher's own page. It never says every
-        # Brief rests on kept records.
-        both = ("shows its sources: records kept by Indo-Pacific Record, and "
-                "links to pages on a publisher's own site.")
+        # With a source-linked Brief in the collection the catalogue claims
+        # only what holds for every Brief: a named author and links to the
+        # cited pages. It never says every Brief rests on kept records, names
+        # an editor, or cites only a publisher's own site.
+        linked = "Each Brief names its author and links to the pages it cites."
         records_only = "Each Brief cites the records it rests on and names its editor."
         boundary = ("A link to a publisher's page belongs to the Brief that cites it. "
                     "It adds no record to a desk and does not change what a desk collects.")
         self.assertIn('<p class="evidence evidence--analysis">Human-controlled analysis</p>', html)
-        self.assertIn(both, html)
+        self.assertIn(linked, html)
         self.assertIn(boundary, html)
         self.assertIn("0 published · 1 unapproved review candidate", html)
         self.assertNotIn(records_only, html)
@@ -669,7 +674,7 @@ class SourceLinkedTests(unittest.TestCase):
         plain = render()
         self.assertIn('<p class="evidence evidence--analysis">Human-controlled analysis</p>', plain)
         self.assertIn(records_only, plain)
-        self.assertNotIn(both, plain)
+        self.assertNotIn(linked, plain)
         self.assertNotIn(boundary, plain)
 
 

@@ -106,7 +106,7 @@
     <section class="brief-section brief-trail" id="s-publishers"{% if brief.presentation %} tabindex="-1"{% endif %} aria-labelledby="h-publishers">
       <h2 id="h-publishers">Publisher references</h2>
       <p class="section-note">Each title links to the cited page. Where a reference also has an IPR Record link, that link opens IPR's page for the publication. A reference without one links only to the cited page. Citing a publisher here does not mean a desk covers it.</p>
-      <p class="brief-trail-key"><span>Title as published</span><span>Who published it</span></p>
+      <p class="brief-trail-key"><span>Title</span><span>Who published it</span></p>
       <ol class="brief-trail-list">
       {% for source in brief.publisher_references %}
         <li class="brief-record" id="publisher-{{ source.id }}">
