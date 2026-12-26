@@ -586,9 +586,9 @@ class PlainMessageTests(unittest.TestCase):
             with self.subTest("joined", article=article):
                 data, last = self.lost_heading(article, join_list)
                 message = self.refusal(data, article)
-                self.assertIn("1. the source list is joined to the line that begins ", message)
+                self.assertIn("1. the line that begins ", message)
                 self.assertIn(last, message)
-                self.assertIn("Click just before 'These are links cited", message)
+                self.assertIn("holds words from the source list, near 'These are links", message)
                 # The heading pasted back, but the first step missed.
                 doc = Document(BytesIO(self.follow_advice(data, article, last)))
                 message = self.refusal(WordReturnTests.save(doc), article)
@@ -604,6 +604,66 @@ class PlainMessageTests(unittest.TestCase):
                 message = self.refusal(data, article)
                 self.assertIn("come from the source list, which is not part", message)
                 self.assertEqual(len(self.lines(message)), 1, message)
+
+    def opened(self, article):
+        """An edited draft, and the last line of its article."""
+        doc = Document(BytesIO(self.edited(article)))
+        at = next(n for n, p in enumerate(doc.paragraphs) if p.text == SOURCE_HEADING)
+        return doc, next(p for p in reversed(doc.paragraphs[:at]) if p.text.strip())
+
+    def test_deleting_exactly_what_is_quoted_removes_all_source_text(self):
+        """The editor deletes the quoted words and nothing else, round by round."""
+        def reworded(text):
+            return text.replace("not independently verified", "NOT YET checked")
+
+        def unfinished(text):
+            return text[:text.index("Ben will")]
+
+        for article in (False, True):
+            for change in (str, reworded, unfinished):
+                with self.subTest(change.__name__, article=article):
+                    doc, last = self.opened(article)
+                    source = self.list_line(doc).text
+                    kept = last.text
+                    joined = last.add_run(change(source))
+                    message = self.refusal(WordReturnTests.save(doc), article)
+                    quoted = re.findall(r"'([^']+)'", message[
+                        message.index("not part of the article: "):message.index(". Delete all")])
+                    for words in quoted:
+                        self.assertIn(words, joined.text)
+                        joined.text = joined.text.replace(words, "")
+                    left = joined.text.split()
+                    if change is not reworded:
+                        self.assertEqual(left, [])
+                    candidate, _ = reconstruct_return(
+                        self.packets[article], WordReturnTests.save(doc))
+                    self.assertIn(kept.split(". ")[-1], article_text(candidate))
+                    self.assertEqual(
+                        [n for n in range(len(left) - 4) if " ".join(left[n:n + 5]) in source], [])
+
+    def test_short_phrases_shared_with_the_list_are_the_editors_own(self):
+        """Fewer than five words in a row, and a source named in passing, are ordinary."""
+        for article in (False, True):
+            with self.subTest(article=article):
+                doc, last = self.opened(article)
+                own = " The ministry will check original wording. Links cited by the draft vary."
+                last.add_run(own + " See " + source_links(doc)[-1].text + ".")
+                candidate, _ = reconstruct_return(
+                    self.packets[article], WordReturnTests.save(doc))
+                self.assertIn(own.strip(), article_text(candidate))
+
+    def test_heading_words_left_behind_after_the_list_is_removed(self):
+        """Nothing of the list is left but its heading, which no longer is one."""
+        for article in (False, True):
+            with self.subTest(article=article):
+                doc, _ = self.opened(article)
+                at = next(n for n, p in enumerate(doc.paragraphs) if p.text == SOURCE_HEADING)
+                heading, *listed = doc.paragraphs[at:]
+                heading.style = doc.styles["Normal"]
+                for line in listed:
+                    line._p.getparent().remove(line._p)
+                self.assertIn("are still in the article",
+                              self.refusal(WordReturnTests.save(doc), article))
 
     def test_list_lines_in_a_heading_style_stay_out_of_the_article(self):
         def join_heading(doc, heading, last):

@@ -13,6 +13,7 @@ The rules for reading Word content are those of scripts.import_brief_manuscript.
 from __future__ import annotations
 
 import argparse
+from difflib import SequenceMatcher
 from io import BytesIO
 import os
 from pathlib import Path
@@ -64,6 +65,8 @@ REMEDIES = (
     ("an endnote", "put what it says in the text or in your email, then delete the note"),
 )
 # Complaints about how words look, which "undo the change" already covers.
+# So many words in a row shared with the source list are taken to come from it.
+COPIED_WORDS = 5
 LOOKS = ("struck-through text", "hidden text", "raised text", "lowered text")
 OTHER_REMEDY = "type any words it held as ordinary text or put them in your email, then delete it"
 # Things Word holds as objects, by the shared reader's name for them.
@@ -335,28 +338,44 @@ def _flat(text):
     return " ".join(text.split())
 
 
+def _shared_spans(line, text):
+    """Every stretch of ``line`` in ``text`` that is ``COPIED_WORDS`` long or more."""
+    if len(line.split()) < COPIED_WORDS:
+        return
+    for at, start, size in SequenceMatcher(None, line, text, False).get_matching_blocks():
+        span = line[at:at + size]
+        # Drop half a word only where it is half a word in both texts.
+        if re.match(r"\w\w", line[max(at - 1, 0):at + 1] if at else "") and re.match(
+                r"\w\w", text[start - 1:start + 1] if start else ""):
+            span = span.partition(" ")[2]
+        if re.match(r"\w\w", line[at + size - 1:at + size + 1]) and re.match(
+                r"\w\w", text[start + size - 1:start + size + 1]):
+            span = span.rpartition(" ")[0]
+        if len(span.split()) >= COPIED_WORDS:
+            yield span.strip()
+
+
 def _source_list_finder(rendered):
-    """Return a test for source-list text, or None when the draft has no list."""
+    """Return a search for source-list text, or None when the draft has no list."""
     heading = rendered.source_heading()
     if heading is None:
         return None
     article = [_flat(text) for text in rendered.text[:heading]]
     listed = [_flat(text) for text in rendered.text[heading + 1:] if text.strip()]
-    sentences = [part for text in listed for part in re.split(r"(?<=\.) ", text)
-                 if len(part) > 25 and not any(part in line for line in article)]
     pairs = {(index > heading, words.strip(), _address(url))
              for index, words, url in rendered.linked()}
     links = {pair[1:] for pair in pairs if pair[0] and (False, *pair[1:]) not in pairs}
 
     def find(paragraph):
-        """The first words of the source list in this paragraph, if it holds any."""
+        """(lines and passages, linked words) of the source list in this paragraph."""
         text = _flat(paragraph.text)
         if text in listed and text not in article:
-            return text
-        found = [part for part in sentences if part in text] + [
-            words.strip() for words, url in paragraph.runs
-            if url and (words.strip(), _address(url)) in links]
-        return min(found, key=text.find) if found else None
+            return [text], []
+        spans = [span for line in listed for span in _shared_spans(line, text)
+                 if not any(span in sent for sent in article)]
+        linked = [words.strip() for words, url in paragraph.runs
+                  if url and (words.strip(), _address(url)) in links]
+        return sorted(dict.fromkeys(spans), key=text.find), list(dict.fromkeys(linked))
     return find
 
 
@@ -365,38 +384,40 @@ def _lost_source_heading(returned, rendered):
     find = _source_list_finder(rendered)
     if find is None or returned.source_heading() is not None:
         return None
-    for index, (_, paragraph) in enumerate(returned.paragraphs):
-        found = find(paragraph)
-        if not found:
-            continue
-        steps = [
-            "copy that heading line from the draft you were sent and paste it on a line of its "
-            "own directly under the last line of the article. Keep its look (Word style "
-            "Heading 2). The whole source list must be below it; the list includes the line "
-            "that begins %r" % _opening(found),
-            "put anything you typed in the list in your email",
-            "if the old heading, or part of it, is still there, move any words you added to it "
-            "into your email, then delete the heading words and keep the rest of the line"]
-        if not _flat(paragraph.text).startswith((found, SOURCE_HEADING)):
-            steps.insert(0, "the source list is joined to the line that begins %r. Click just "
-                            "before %r and press Enter, so that the list starts a new line"
-                         % (_opening(paragraph.text), _opening(found)))
-        return index, (
-            "the heading %r was deleted or changed, so the source list under it would be read "
-            "as part of the article:" % SOURCE_HEADING
-            + "".join("\n      %d. %s" % step for step in enumerate(steps, 1)))
-    return None
+    hits = [(index, *find(paragraph)) for index, (_, paragraph) in enumerate(returned.paragraphs)]
+    if not any(spans for _, spans, _ in hits):
+        return None
+    index, spans, linked = next(hit for hit in hits if hit[1] or hit[2])
+    text = _flat(returned.text[index])
+    found = min(spans + linked, key=text.find)
+    steps = [
+        "copy that heading line from the draft you were sent and paste it on a line of its "
+        "own directly under the last line of the article. Keep its look (Word style "
+        "Heading 2). The whole source list must be below it; the list includes the words "
+        "%r" % _opening(found),
+        "put anything you typed in the list in your email",
+        "if the old heading, or part of it, is still there, move any words you added to it "
+        "into your email, then delete the heading words and keep the rest of the line"]
+    if not text.startswith((found, SOURCE_HEADING)):
+        steps.insert(0, "the line that begins %r holds words from the source list, near %r. If "
+                        "it also holds words of the article, click just after the last of "
+                        "those and press Enter, so that the list starts a new line"
+                     % (_opening(text), _opening(found)))
+    return index, (
+        "the heading %r was deleted or changed, so the source list under it would be read "
+        "as part of the article:" % SOURCE_HEADING
+        + "".join("\n      %d. %s" % step for step in enumerate(steps, 1)))
 
 
 def _list_text_in_article(returned, rendered):
     """Anything of the source list, or its heading, above the heading itself."""
     find = _source_list_finder(rendered)
-    end = returned.source_heading()
-    if find is None or end is None:
+    if find is None:
         return
     own = any(SOURCE_HEADING in _flat(text)
               for text in rendered.text[:rendered.source_heading()])
-    for index, (_, paragraph) in enumerate(returned.paragraphs[:end]):
+    # Without a heading the whole document is read as the article.
+    for index, (_, paragraph) in enumerate(returned.paragraphs[:returned.source_heading()]):
         text = _flat(paragraph.text)
         if not own and (SOURCE_HEADING in text or text.lower() == SOURCE_HEADING.lower()):
             yield index, (
@@ -404,13 +425,15 @@ def _list_text_in_article(returned, rendered):
                 "your email, then delete the heading words and keep the rest of the line. If "
                 "this is your own sentence, reword it (%s)"
                 % (SOURCE_HEADING, returned.where(index)))
-        found = find(paragraph)
+        found = [words for kind in find(paragraph) for words in kind]
         if found:
+            # Quoted in full: the editor deletes exactly what is quoted here.
             yield index, (
-                "the words %r come from the source list, which is not part of the article: "
-                "delete them here, keep the rest of the line, and put anything you want to say "
-                "about that source in your email (%s)"
-                % (_opening(found), returned.where(index)))
+                "these words come from the source list, which is not part of the article: %s. "
+                "Delete all of them here, with anything beside them that is not your article, "
+                "and put what you want to say about that source in your email. If they are "
+                "your own words, reword them (%s)"
+                % (" and ".join("%r" % words for words in found), returned.where(index)))
 
 
 def _refuse_uncarried(returned, rendered):
@@ -538,7 +561,7 @@ def _not_carried(returned):
 def _missing(expected, result, early=None):
     """Say which headings are gone, since a lost Word style looks unchanged on the page.
 
-    ``early`` is a line in a heading style that comes before the subtitle.
+    ``early`` is a line in a heading style found where the subtitle was due.
     """
     names = {"WORKING TITLE": "the title", "DEK": "the subtitle", ARTICLE_KEY: "the article"}
     gone = [names.get(key) or repr(PROSE_TITLES.get(key, key))
@@ -547,9 +570,11 @@ def _missing(expected, result, early=None):
             "headings back in the order of the draft you were sent, each in the Word style it "
             "had there (Title, Subtitle, or Heading)"
             + ("; not found: " + ", ".join(gone) if gone else "")
-            + ("; this line has a heading style and comes before the subtitle: %r. If you "
+            + ("" if not early else
+               "; this line has a heading style and comes before the subtitle: %r. If you "
                "added it, move it into the article or your email" % _opening(early)
-               if early else ""))
+               if "DEK" in result else
+               "; the subtitle belongs above this line: %r" % _opening(early)))
 
 
 def _word_sections(draft, article=False):
@@ -579,7 +604,10 @@ def _word_sections(draft, article=False):
                 # Subheads are free text inside the one ARTICLE section; the
                 # title and dek must come first.
                 if "DEK" not in result:
-                    raise ReturnValidationError(_missing(expected, result, early=value))
+                    styles = {p.style.name for p in draft.document.paragraphs if p.text.strip()}
+                    found = {key for key, name in (("WORKING TITLE", "Title"), ("DEK", "Subtitle"))
+                             if name in styles}
+                    raise ReturnValidationError(_missing(expected, found, early=value))
                 if current != ARTICLE_KEY:
                     current = ARTICLE_KEY
                     result.setdefault(ARTICLE_KEY, [])
@@ -594,8 +622,9 @@ def _word_sections(draft, article=False):
         if key is not None:
             if key in ("WORKING TITLE", "DEK") and list(result)[-1:] == [key]:
                 raise ReturnValidationError(
-                    "the %s is on more than one line: join the lines into one, or move the "
-                    "second line into the article or your email (%r)"
+                    "the %s is on more than one line (the second begins %r): join the lines "
+                    "into one. If the second line belongs to the article, move it there and "
+                    "set its Word style to Normal"
                     % ("title" if key == "WORKING TITLE" else "subtitle", _opening(value)))
             if ended or key in result:
                 raise ReturnValidationError(

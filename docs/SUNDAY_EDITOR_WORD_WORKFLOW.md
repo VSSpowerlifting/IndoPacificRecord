@@ -42,7 +42,9 @@ may be changed or removed.
 It also refuses content it cannot carry or would wrongly keep: tables, pictures,
 notes, comments, struck-through or hidden text, a link whose address would be lost,
 words added outside the article (including in a page header or footer), a source
-list whose heading was removed, and source-list text in the article. It lists these
+list whose heading was removed, and source-list text in the article (a whole line, a
+link, or five words in a row from that list; anything shorter is taken as the editor's
+own). It lists these
 problems from the top of the document down with what the editor should do. Missing,
 renamed, or reordered fixed headings are reported once that list is clear.
 
