@@ -110,13 +110,14 @@ def build_inventory(*, registry, rows, week_ending, as_of, review_day,
     # Audit is necessary, but does NOT assert source completeness or publisher
     # rights. Its verdict is retained distinctly from editorial eligibility.
     snapshot = list(rows)
+    withdrawn = load_withdrawals()
     try:
         audit = evaluate(rows=snapshot, desks=live, week_ending=week_ending,
-                         as_of=as_of, review_day=review_day, marker=marker)
+                         as_of=as_of, review_day=review_day, marker=marker,
+                         withdrawn=withdrawn)
     except ReadinessError as exc:
         raise InventoryError("Sunday readiness audit: " + str(exc)) from exc
 
-    withdrawn = load_withdrawals()
     ids = set()
     urls = set()
     included = []

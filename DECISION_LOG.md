@@ -9,8 +9,9 @@ characters, set on 25 October. Measured on the stored corpus, the weeks ending
 12 and 19 December need 368,806 and 322,085 characters for 172 and 147 records,
 so story selection would have refused both. The three weeks before them fit.
 
-**Changed.** The limit is 560,000 characters, about 256 records at the measured
-2,150 characters each, so the unchanged 256-record limit is the working bound.
+**Changed.** The limit is 560,000 characters. At the measured 2,150 to 2,250
+characters for each record, it and the unchanged 256-record limit both stop a
+week of roughly 250 records.
 Nothing is sampled or shortened, and an oversize week still refuses before any
 paid request. There is still at most one request for each draft, with the same
 output limit. At the listed input price the added text should cost less than one

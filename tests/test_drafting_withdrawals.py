@@ -489,6 +489,20 @@ class WeeklyInventory(unittest.TestCase):
         with configured([]):
             self.assertEqual(self.held()[0], [])
 
+    def test_withdrawn_record_does_not_count_toward_the_two_desks(self):
+        def preflight():
+            report = regional_inventory.build_inventory(
+                registry=inventory_case.registry(),
+                rows=[inventory_case.row(1, "china"), inventory_case.row(2, "singapore")],
+                week_ending=SAT, as_of=SAT, review_day="2026-10-11")
+            return report["unmet_production_gates"]
+
+        gate = "fewer_than_two_desks_with_usable_source_text"
+        with configured([]):
+            self.assertNotIn(gate, preflight())
+        with configured(planted(inventory_case.row(2, "singapore")["url"])):
+            self.assertIn(gate, preflight())
+
     def test_malformed_list_stops_the_inventory(self):
         with configured(MALFORMED), self.assertRaisesRegex(ValueError, "withdrawal 1"):
             self.held()

@@ -13,8 +13,8 @@ from collections import defaultdict
 
 from core.regional_editorial_slate import WEIGHTS, heuristic_score
 
-# A record's digest averages about 2,150 characters, so this holds a full week
-# of MAX_DISCOVERY_RECORDS. Both bound the size of the one paid request.
+# A record's digest averages 2,150 to 2,250 characters, so either limit stops a
+# week of roughly 250 records. Both bound the size of the one paid request.
 MAX_DISCOVERY_CHARS = 560000
 MAX_DISCOVERY_RECORDS = 256
 MAX_CANDIDATES = 5
