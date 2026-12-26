@@ -4,6 +4,7 @@ import io
 import contextlib
 from datetime import date, timedelta
 import hashlib
+from html.parser import HTMLParser
 import json
 from pathlib import Path
 import tempfile
@@ -23,6 +24,41 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "briefs/what-is-being-built-in-laos.json"
 
 
+class ReferenceList(HTMLParser):
+    """The reference note, and each list entry's links as (class, href, text)."""
+
+    def __init__(self, page):
+        super().__init__()
+        self.entries, self.note = {}, ""
+        self.entry = self.link = None
+        self.in_note = False
+        self.feed(page)
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "li" and (attrs.get("id") or "").startswith("publisher-"):
+            self.entry = self.entries[attrs["id"][len("publisher-"):]] = []
+        elif tag == "a" and self.entry is not None:
+            self.link = [attrs.get("class"), attrs.get("href"), ""]
+            self.entry.append(self.link)
+        elif tag == "p" and attrs.get("class") == "section-note":
+            self.in_note = True
+
+    def handle_endtag(self, tag):
+        if tag == "li":
+            self.entry = None
+        elif tag == "a":
+            self.link = None
+        elif tag == "p":
+            self.in_note = False
+
+    def handle_data(self, data):
+        if self.link is not None:
+            self.link[2] += data
+        if self.in_note:
+            self.note += data
+
+
 class SourceLinkedTests(unittest.TestCase):
     def setUp(self):
         self.value = json.loads(SOURCE.read_text())
@@ -38,11 +74,13 @@ class SourceLinkedTests(unittest.TestCase):
         value["editorial_review"] = dict(attestation, checks={k: True for k in CHECKS})
         return value
 
-    def render(self, value=None):
+    def render(self, value=None, reference_records=None):
         value = value or self.value
         view = brief_collection.brief_view("fixture", value, desk_names={},
                     state_labels={}, state_order=[], language_label=str)
         view["citation"] = brief_collection.brief_citation(view)
+        if reference_records is not None:
+            view["reference_records"] = reference_records
         env = Environment(loader=ChoiceLoader([
             DictLoader({"base.html": "{% block hero %}{% endblock %}{% block content %}{% endblock %}",
                         "_atlas.html": "{% macro breadcrumb(items) %}{% endmacro %}"}),
@@ -51,6 +89,38 @@ class SourceLinkedTests(unittest.TestCase):
         env.filters["reader_date"] = str
         env.filters["brief_prose"] = brief_collection.linked_prose
         return env.get_template("brief.html").render(brief=view)
+
+    def test_reference_note_is_true_of_every_entry_it_stands_over(self):
+        value = copy.deepcopy(self.value)
+        refs = value["publisher_references"]
+        # A page fragment is part of the citation: it names the cited page.
+        refs[1]["url"] += "#page=141"
+        routes = {refs[0]["id"]: "record/cited-fixture.html"}
+        page = self.render(value, reference_records=routes)
+        self.assertIn('<p class="brief-trail-key"><span>Title</span>'
+                      '<span>Who published it</span></p>', page)
+        listed = ReferenceList(page)
+        self.assertEqual(
+            listed.note,
+            "Each title links to the cited page. Where a reference also has an IPR "
+            "Record link, that link opens IPR's page for the publication. A reference "
+            "without one links only to the cited page. Citing a publisher here does "
+            "not mean a desk covers it.")
+        self.assertEqual(list(listed.entries), [ref["id"] for ref in refs])
+        for ref in refs:
+            expected = [("brief-record-title", ref["url"])]
+            if ref["id"] in routes:
+                expected.append((None, "../" + routes[ref["id"]]))
+            links = listed.entries[ref["id"]]
+            self.assertEqual([(kind, href) for kind, href, _ in links], expected, ref["id"])
+            self.assertEqual(links[0][2], ref["original_title"] or ref["publisher"], ref["id"])
+            self.assertEqual([text for _, _, text in links[1:]],
+                             ["IPR Record"] * (len(expected) - 1), ref["id"])
+        # A held publisher can have a collected Record that the Brief does not
+        # link, so the page never says that none exists.
+        for claim in ("without a separate Record", "holds the citation only",
+                      "part of IPR's collected records"):
+            self.assertNotIn(claim, page)
 
     def test_role_specific_credits_keep_a_single_author(self):
         draft = copy.deepcopy(self.value)
@@ -587,17 +657,16 @@ class SourceLinkedTests(unittest.TestCase):
                     catalogue_media={}, review_mode=True, collection_name="Indo-Pacific Record Briefs")
         row["is_review"] = True
         html = render()
-        # With a source-linked Brief in the collection the catalogue says, in
-        # plain words, that a Brief's sources are of two kinds: records IPR
-        # keeps, and links to a publisher's own page. It never says every
-        # Brief rests on kept records.
-        both = ("shows its sources: records kept by Indo-Pacific Record, and "
-                "links to pages on a publisher's own site.")
+        # With a source-linked Brief in the collection the catalogue claims
+        # only what holds for every Brief: a named author and links to the
+        # cited pages. It never says every Brief rests on kept records, names
+        # an editor, or cites only a publisher's own site.
+        linked = "Each Brief names its author and links to the pages it cites."
         records_only = "Each Brief cites the records it rests on and names its editor."
         boundary = ("A link to a publisher's page belongs to the Brief that cites it. "
                     "It adds no record to a desk and does not change what a desk collects.")
         self.assertIn('<p class="evidence evidence--analysis">Human-controlled analysis</p>', html)
-        self.assertIn(both, html)
+        self.assertIn(linked, html)
         self.assertIn(boundary, html)
         self.assertIn("0 published · 1 unapproved review candidate", html)
         self.assertNotIn(records_only, html)
@@ -605,7 +674,7 @@ class SourceLinkedTests(unittest.TestCase):
         plain = render()
         self.assertIn('<p class="evidence evidence--analysis">Human-controlled analysis</p>', plain)
         self.assertIn(records_only, plain)
-        self.assertNotIn(both, plain)
+        self.assertNotIn(linked, plain)
         self.assertNotIn(boundary, plain)
 
 
