@@ -71,10 +71,11 @@ OBJECT_REMEDIES = (
     ("a table", "a table: type its words as ordinary paragraphs, then delete the table"),
     ("a text box", "a text box: type its words as ordinary paragraphs, then delete it"),
     ("a picture or drawing",
-     "a picture or drawing: delete it, and attach it to your email if you want it seen"),
+     "a picture or drawing: copy it into your email if you want it seen, type any words "
+     "it holds as ordinary text, then delete it"),
     ("an equation", "an equation: write it out in ordinary words, then delete it"),
-    ("an embedded object", "a file or chart placed inside the document: delete it, "
-                           "and attach it to your email if you want it seen"),
+    ("an embedded object", "a file or chart placed inside the document: copy it into your "
+                           "email if you want it seen, then delete it"),
     ("an embedded document", "another document placed inside this one: type any "
                              "words you want kept as ordinary text, then delete it"),
     ("a content control", "text held in a special Word box (such as a form box or an "
@@ -343,24 +344,33 @@ def _lost_source_heading(returned, rendered):
                  if len(part) > 25]
     links = {(words.strip(), _address(url))
              for index, words, url in rendered.linked() if index > heading}
-    addresses = {address for _, address in links}
-    present = {_flat(text) for text in returned.text}
-    first = next((text for text in listed if text in present), None)
-    above = "just above the source list" if first is None else (
-        "just above the line that begins %r" % _opening(first))
     for index, (_, paragraph) in enumerate(returned.paragraphs):
         text = _flat(paragraph.text)
         if (text in listed or any(part in text for part in sentences)
-                or any(url and _address(url) in addresses
-                       and ((words.strip(), _address(url)) in links or _shows_address(words, url))
+                or any(url and (words.strip(), _address(url)) in links
                        for words, url in paragraph.runs)):
             return index, (
                 "the heading %r was deleted or changed, so the source list under it would "
                 "be read as part of the article: copy that heading line from the draft you "
-                "were sent and paste it %s. If a changed copy of the heading is still there, put "
-                "any words you added to it in your email, then delete that copy (%s)"
-                % (SOURCE_HEADING, above, returned.where(index)))
+                "were sent and paste it on a line of its own directly under the last line of "
+                "the article, so that the whole source list is below it (the list includes the "
+                "line that begins %r). Put anything you typed in the list in your email. If the "
+                "old heading, or part of it, is still there, put any words you added to it in "
+                "your email and delete only that heading, not the rest of its line"
+                % (SOURCE_HEADING, _opening(paragraph.text)))
     return None
+
+
+def _leftover_source_heading(returned, rendered):
+    """Heading words left inside the article, for example joined to its last line."""
+    def article(draft):
+        end = draft.source_heading()
+        return [_flat(text).lower() for text in draft.text[:end]]
+
+    words = SOURCE_HEADING.lower()
+    if any(words in text for text in article(rendered)):
+        return []
+    return [index for index, text in enumerate(article(returned)) if words in text]
 
 
 def _refuse_uncarried(returned, rendered):
@@ -401,6 +411,11 @@ def _refuse_uncarried(returned, rendered):
     lost = None if marks & REVISIONS else _lost_source_heading(returned, rendered)
     if lost:
         add(*lost)
+    elif not marks & REVISIONS:
+        for index in _leftover_source_heading(returned, rendered):
+            add(index, "the words %r are still in the article: put any words you added to them "
+                       "in your email and delete only that heading, not the rest of its line (%s)"
+                       % (SOURCE_HEADING, returned.where(index)))
 
     kept = {_flat(rendered.text[n]) for n in rendered.outside()}
     added = {n for n in returned.outside()
@@ -427,7 +442,8 @@ def _refuse_uncarried(returned, rendered):
         if index in added:
             continue        # already covered by the words around it
         if (words.strip(), _address(url)) not in sent and not _shows_address(words, url):
-            action = ("undo the change, or put the web address in your email" if index in outside
+            action = ("undo the change, and if you want the new address used, put it in your "
+                      "email" if index in outside
                       else "remove the link, and put the web address in your email or type it "
                            "as plain text")
             add(index, "a new or changed link on %r to %s, whose address would be lost: %s (%s)"
@@ -481,6 +497,17 @@ def _not_carried(returned):
     return lines
 
 
+def _missing(expected, result):
+    """Say which headings are gone, since a lost Word style looks unchanged on the page."""
+    names = {"WORKING TITLE": "the title", "DEK": "the subtitle", ARTICLE_KEY: "the article"}
+    gone = [names.get(key) or repr(PROSE_TITLES.get(key, key))
+            for key in expected if key not in result]
+    return ("Word manuscript headings missing or reordered: put the title, subtitle and "
+            "headings back in the order of the draft you were sent, each in the Word style it "
+            "had there (Title, Subtitle, or Heading)"
+            + ("; not found: " + ", ".join(gone) if gone else ""))
+
+
 def _word_sections(draft, article=False):
     expected = (list(ARTICLE_HEADINGS) if article
                 else ["WORKING TITLE", "DEK", *list(HEADINGS[2:])])
@@ -491,6 +518,8 @@ def _word_sections(draft, article=False):
     for paragraph, text in zip(draft.document.paragraphs, draft.text):
         style = paragraph.style.name
         value = text.strip()
+        if not value:
+            continue        # Enter beside a heading leaves an empty line in its style
         if style == "Title":
             key = "WORKING TITLE"
         elif style == "Subtitle":
@@ -504,13 +533,11 @@ def _word_sections(draft, article=False):
                 # Subheads are free text inside the one ARTICLE section; the
                 # title and dek must come first.
                 if "DEK" not in result:
-                    raise ReturnValidationError(
-                        "%s (%r)" % (UNKNOWN_HEADING, _opening(value)))
+                    raise ReturnValidationError(_missing(expected, result))
                 if current != ARTICLE_KEY:
                     current = ARTICLE_KEY
                     result.setdefault(ARTICLE_KEY, [])
-                if value:
-                    result[ARTICLE_KEY].append("**" + value.replace("*", "") + "**")
+                result[ARTICLE_KEY].append("**" + value.replace("*", "") + "**")
                 continue
             key = inverse.get(value)
             if key is None:
@@ -523,23 +550,25 @@ def _word_sections(draft, article=False):
                 raise ReturnValidationError(
                     "duplicate or misplaced Word manuscript heading: keep each heading once, "
                     "where it was in the draft you were sent (%r)" % _opening(value))
+            if key == "DEK" and len(result.get("WORKING TITLE", ())) > 1:
+                raise ReturnValidationError(
+                    "a line was added between the title and the subtitle (%r): move it into "
+                    "the article or your email" % _opening(result["WORKING TITLE"][1]))
             result[key] = []
             current = key
             if value not in (PROSE_TITLES.get(key), SOURCE_HEADING):
                 if key in ("WORKING TITLE", "DEK"):
                     result[key].append(value)
             continue
-        if article and not ended and current == "DEK" and key is None and value:
+        if article and not ended and current == "DEK":
             # The first body paragraph after the dek opens the single ARTICLE.
             current = ARTICLE_KEY
             result[ARTICLE_KEY] = []
-        if not ended and current and value:
+        if not ended and current:
             result[current].append(value)
 
     if list(result) != expected:
-        raise ReturnValidationError(
-            "Word manuscript headings missing or reordered: put the title, subtitle and "
-            "headings back in the order of the draft you were sent")
+        raise ReturnValidationError(_missing(expected, result))
     completed = {}
     for key, paragraphs in result.items():
         text = "\n\n".join(paragraphs).strip()

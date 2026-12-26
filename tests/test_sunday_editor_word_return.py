@@ -217,6 +217,10 @@ REFUSED = (
 )
 
 
+def article_text(candidate):
+    return "\n".join(str(section) for section in editable_sections(candidate))
+
+
 class UncarriedContentTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -421,8 +425,8 @@ class PlainMessageTests(unittest.TestCase):
                 with self.subTest(mutate.__name__, article=article):
                     message = self.refusal(self.edited(article, mutate), article)
                     self.assertIn("copy that heading line from the draft you were sent and "
-                                  "paste it just above the line that begins", message)
-                    self.assertIn("then delete that copy", message)
+                                  "paste it on a line of its own directly under the last line", message)
+                    self.assertIn("delete only that heading", message)
                     self.assertEqual(len(self.lines(message)), 1, message)
 
     def test_removing_the_whole_source_list_is_accepted(self):
@@ -493,34 +497,157 @@ class PlainMessageTests(unittest.TestCase):
         self.assertIn("words added or changed in the page footer", message)
         self.assertEqual(len(self.lines(message)), 2, message)
 
+    @staticmethod
+    def list_line(doc):
+        """The sentence that opens the source list, just under its heading."""
+        nodes = [q._p for q in doc.paragraphs]
+        return doc.paragraphs[nodes.index(heading_paragraph(doc)._p) + 1]
+
+    def follow_advice(self, data, article, last_line, leave=False):
+        """Do what the message says, and only that; ``leave`` skips the last step."""
+        message = self.refusal(data, article)
+        self.assertEqual(len(self.lines(message)), 1, message)
+        self.assertIn("directly under the last line of the article", message)
+        doc = Document(BytesIO(data))
+        last = next(n for n, q in enumerate(doc.paragraphs) if q.text.startswith(last_line))
+        pasted = doc.paragraphs[last + 1].insert_paragraph_before(
+            SOURCE_HEADING, style="Heading 2")
+        for q in doc.paragraphs:
+            if q._p is pasted._p or leave:
+                continue
+            if q.text.startswith(SOURCE_HEADING) or q.text == "Links":
+                q._p.getparent().remove(q._p)
+            elif q.text.endswith(SOURCE_HEADING):
+                q.runs[-1].text = ""
+        return WordReturnTests.save(doc)
+
+    def lost_heading(self, article, change):
+        """A returned draft without its source heading; also the article's last line."""
+        seen = []
+
+        def mutate(doc, p):
+            heading = heading_paragraph(doc)
+            nodes = [q._p for q in doc.paragraphs]
+            before = doc.paragraphs[:nodes.index(heading._p)]
+            seen.append(next(q for q in reversed(before) if q.text.strip()))
+            change(doc, heading, seen[0])
+
+        data = self.edited(article, mutate)
+        return data, seen[0].text[:40]
+
     def test_pasting_the_heading_back_as_told_lets_the_file_in(self):
         """The advice, followed word for word, with a changed copy still in place."""
-        for article in (False, True):
-            for changed in (None, "Links", SOURCE_HEADING + " - check these"):
-                with self.subTest(changed, article=article):
-                    data = self.edited(article, lambda doc, p: self.swap_heading(doc, changed))
-                    message = self.refusal(data, article)
-                    begins = re.search(r"the line that begins '([^']+)'", message)[1]
-                    doc = Document(BytesIO(data))
-                    target = next(q for q in doc.paragraphs
-                                  if " ".join(q.text.split()).startswith(begins.rstrip(".\u2026 ")))
-                    target.insert_paragraph_before(SOURCE_HEADING, style="Heading 2")
-                    for q in doc.paragraphs:
-                        if changed and q.text == changed:
-                            q._p.getparent().remove(q._p)
-                    candidate, _ = reconstruct_return(self.packets[article],
-                                                      WordReturnTests.save(doc))
-                    self.assertNotIn("check these", candidate)
-                    self.assertNotIn("**Links**", candidate)
-
-    @staticmethod
-    def swap_heading(doc, changed):
-        heading = heading_paragraph(doc)
-        if changed is None:
+        def delete(doc, heading, last):
             heading._p.getparent().remove(heading._p)
-        else:
-            heading.text = changed
-        doc.paragraphs[4].add_run(" An edited sentence.")
+
+        def rename(doc, heading, last):
+            heading.text = "Links"
+
+        def extend(doc, heading, last):
+            heading.text = SOURCE_HEADING + " - check these"
+
+        def restyle(doc, heading, last):
+            heading.style = "Normal"
+
+        def join(doc, heading, last):
+            last.add_run(SOURCE_HEADING)
+            heading._p.getparent().remove(heading._p)
+
+        for article in (False, True):
+            for change in (delete, rename, extend, restyle, join):
+                with self.subTest(change.__name__, article=article):
+                    data, last = self.lost_heading(article, change)
+                    candidate, _ = reconstruct_return(
+                        self.packets[article], self.follow_advice(data, article, last))
+                    self.assertIn(last, candidate)
+                    for stray in ("check these", "**Links**", SOURCE_HEADING,
+                                  "These are links cited"):
+                        self.assertNotIn(stray, article_text(candidate))
+                    if change in (extend, restyle, join):
+                        message = self.refusal(
+                            self.follow_advice(data, article, last, leave=True), article)
+                        self.assertIn(
+                            "the words 'Source links for context' are still in the article"
+                            if change is join else
+                            "under 'Source links for context' are not read", message)
+
+    def test_words_typed_in_a_list_without_its_heading_never_reach_the_article(self):
+        def on_the_first_line(doc, heading, last):
+            self.list_line(doc).add_run(" ZEBRA note.")
+            heading._p.getparent().remove(heading._p)
+
+        def in_place_of_the_first_line(doc, heading, last):
+            self.list_line(doc).text = "ZEBRA note."
+            heading._p.getparent().remove(heading._p)
+
+        def above_the_first_line(doc, heading, last):
+            self.list_line(doc).insert_paragraph_before("ZEBRA note.")
+            heading.style = "Normal"
+
+        for article in (False, True):
+            for change in (on_the_first_line, in_place_of_the_first_line, above_the_first_line):
+                with self.subTest(change.__name__, article=article):
+                    data, last = self.lost_heading(article, change)
+                    message = self.refusal(self.follow_advice(data, article, last), article)
+                    self.assertIn("under 'Source links for context' are not read", message)
+
+    def test_a_cited_address_kept_in_the_article_is_not_taken_for_the_list(self):
+        def keep_one(doc, p):
+            cited = source_links(doc)[-1]._p.find(qn("w:hyperlink"))
+            target = doc.part.rels[cited.get(qn("r:id"))].target_ref
+            seen = False
+            for q in list(doc.paragraphs):
+                seen = seen or q.text == SOURCE_HEADING
+                if seen:
+                    q._p.getparent().remove(q._p)
+            _hyperlink(p, target, target)
+
+        for article in (False, True):
+            reconstruct_return(self.packets[article], self.edited(article, keep_one))
+
+    def test_heading_messages_say_what_is_wrong(self):
+        def styled(old, new):
+            def mutate(doc, p):
+                next(q for q in doc.paragraphs if q.style.name == old).style = new
+            return mutate
+
+        def retitled(doc, p):
+            next(q for q in doc.paragraphs if q.style.name.startswith("Heading")
+                 and q.text != SOURCE_HEADING).text = "A new heading"
+
+        def line_after_title(doc, p):
+            next(q for q in doc.paragraphs if q.style.name == "Subtitle"
+                 ).insert_paragraph_before("ZEBRA line")
+
+        for article in (False, True):
+            with self.subTest(article=article):
+                for old, gone in (("Title", "the title"), ("Subtitle", "the subtitle")):
+                    message = self.refusal(self.edited(article, styled(old, "Normal")), article)
+                    self.assertIn("in the Word style it had there", message)
+                    self.assertIn("not found: " + gone, message)
+                message = self.refusal(self.edited(article, line_after_title), article)
+                self.assertIn("between the title and the subtitle ('ZEBRA line')", message)
+        self.assertIn("('A new heading')", self.refusal(self.edited(False, retitled)))
+
+    def test_an_empty_line_in_a_heading_style_is_ignored(self):
+        def blank_lines(doc, p):
+            for q in list(doc.paragraphs):
+                if q.style.name.startswith("Heading") or q.style.name in ("Title", "Subtitle"):
+                    q.insert_paragraph_before("", style=q.style.name)
+
+        for article in (False, True):
+            plain, _ = reconstruct_return(self.packets[article], self.edited(article))
+            candidate, _ = reconstruct_return(
+                self.packets[article], self.edited(article, blank_lines))
+            self.assertEqual(candidate, plain)
+
+    def test_untracked_words_in_a_page_header_are_refused(self):
+        def header_words(doc, p):
+            doc.sections[0].header.paragraphs[0].add_run("A header note.")
+
+        for article in (False, True):
+            message = self.refusal(self.edited(article, header_words), article)
+            self.assertIn("words added or changed in the page header are not read", message)
 
     def test_changes_tracked_only_in_a_header_or_footer_are_refused(self):
         def tracked(place, tag):
@@ -590,7 +717,7 @@ class PlainMessageTests(unittest.TestCase):
                 self.assertIn("into the article or your email, or undo the change", message)
                 self.assertEqual(len(self.lines(message)), 1, message)
         message = self.refusal(self.edited(False, retargeted_link))
-        self.assertIn("undo the change, or put the web address in your email", message)
+        self.assertIn("undo the change, and if you want the new address used, put it in your email", message)
 
     def test_a_tracked_change_is_reported_once(self):
         def tracked_heading(doc, p):
