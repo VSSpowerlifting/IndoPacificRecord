@@ -2,7 +2,6 @@
 
 See core/record_corrections.py and DECISION_LOG.md (2026-12-14, Kendari).
 """
-import contextlib
 import hashlib
 import importlib.util
 import json
@@ -314,14 +313,22 @@ class CarriedExport(unittest.TestCase):
                     self.export, self.db, self._corrections()), [])
                 self.assertEqual(self.export.read_bytes(), once)
 
-    def test_a_drifted_article_keeps_its_note(self):
-        entry = {"id": 7, "summary": STORED, "significance_reason": "Fictional note."}
-        self._export(entry)
-        self._store((7, "b" * 64, STORED))
-        with self.assertLogs(rc.logger, "WARNING"):
-            rc.correct_carried_export(self.export, self.db, self._corrections())
-        self.assertEqual(json.loads(self.export.read_text(encoding="utf-8")),
-                         [{**entry, "summary": rc.WITHHELD_SUMMARY}])
+    def test_a_drifted_or_missing_article_loses_its_carried_note(self):
+        note = "Fictional note."
+        neighbour = {"id": 8, "summary": STORED, "significance_reason": note}
+        for reason, rows in (("drifted", [(7, "b" * 64, STORED)]), ("missing", [])):
+            # The summary is already withheld, as in an export an earlier run wrote.
+            for summary in (STORED, rc.WITHHELD_SUMMARY):
+                with self.subTest(reason=reason, summary=summary):
+                    self._export(neighbour, {"id": 7, "summary": summary,
+                                             "significance_reason": note})
+                    self._store(*rows)
+                    with self.assertLogs(rc.logger, "WARNING"):
+                        self.assertEqual(rc.correct_carried_export(
+                            self.export, self.db, self._corrections()), [7])
+                    self.assertEqual(json.loads(self.export.read_text(encoding="utf-8")), [
+                        neighbour, {"id": 7, "summary": rc.WITHHELD_SUMMARY,
+                                    "significance_reason": ""}])
 
     def test_a_drifted_or_missing_article_leaves_no_superseded_summary(self):
         for reason, rows in (("content hash", [(7, "b" * 64, STORED)]),
@@ -394,17 +401,18 @@ class SecondMachineNote(unittest.TestCase):
         self.assertEqual(other["flag_reason"], self.NOTE)
         self.assertIsNone(rc.apply({**row, "summary": "Changed."}, corrections, lambda r: None))
 
-    def test_a_stored_article_loses_the_note_only_when_the_correction_applies(self):
+    def test_a_configured_article_loses_the_note_and_a_neighbour_keeps_it(self):
         corrections = {7: _article_entry()}
         rec = _article(significance_reasoning=self.NOTE)
         rc.apply_to_article(rec, corrections)
         self.assertIsNone(rec["significance_reasoning"])
-        for other in (_article(id=8, significance_reasoning=self.NOTE),
-                      _article(content_hash="b" * 64, significance_reasoning=self.NOTE)):
-            with self.assertLogs(rc.logger, "WARNING") if other["id"] == 7 \
-                    else contextlib.nullcontext():
-                rc.apply_to_article(other, corrections)
-            self.assertEqual(other["significance_reasoning"], self.NOTE)
+        drifted = _article(content_hash="b" * 64, significance_reasoning=self.NOTE)
+        with self.assertLogs(rc.logger, "WARNING"):
+            rc.apply_to_article(drifted, corrections)
+        self.assertIsNone(drifted["significance_reasoning"])
+        other = _article(id=8, significance_reasoning=self.NOTE)
+        rc.apply_to_article(other, corrections)
+        self.assertEqual(other["significance_reasoning"], self.NOTE)
 
 
 class ArticleCorrectionRender(unittest.TestCase):

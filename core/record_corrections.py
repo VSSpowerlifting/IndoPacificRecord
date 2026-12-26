@@ -4,10 +4,11 @@ A correction replaces only the public explanation of one Record, under an
 owner decision named in the entry. It is pinned to that Record's signed row
 (evidence, quality and policy hashes) and to the SHA-256 of the superseded
 machine summary. The signed row and its private envelope are never altered:
-the superseded text stays in that history and is not republished. A Record that
-takes a correction also publishes no second machine note about the same text
-(``flag_reason``, or ``significance_reasoning`` for a stored article): the note
-is left out, not rewritten, and the stored copy is kept.
+the superseded text stays in that history and is not republished. A Record with
+a configured correction also publishes no second machine note about the same
+text (``flag_reason``, or ``significance_reasoning`` for a stored article),
+whether or not the correction applies: the note is left out, not rewritten, and
+the stored copy is kept.
 
 The corrected text must pass the same public-output contract as the machine
 text it replaces (``validate_output``: length, source holds, word limit). If
@@ -20,7 +21,8 @@ the machine summary the site prints for that article and is pinned to the
 article's ``content_hash`` and to the SHA-256 of the summary it supersedes.
 The database row is not altered. If either pin no longer matches, or the new
 text states an unattributed territorial claim, the correction is not applied:
-no summary is printed and the build logs which check failed. The same rule is
+no summary or second machine note is printed and the build logs which check
+failed. The same rule is
 applied to the ``data/articles.json`` export that the renderer carries forward.
 
 A withdrawal takes one official URL off the public site. It applies only to the
@@ -196,6 +198,10 @@ def apply_to_article(rec, corrections):
     c = corrections.get(rec["id"])
     if c is None:
         return
+    # Left out whether or not the correction applies: the note can repeat the
+    # wording the correction was meant to replace.
+    if "significance_reasoning" in rec:
+        rec["significance_reasoning"] = None
     failed = []
     if rec["content_hash"] != c["pins"]["content_hash"]:
         failed.append("the article content hash changed")
@@ -205,16 +211,15 @@ def apply_to_article(rec, corrections):
         failed.append("the corrected text states an unattributed territorial claim")
     if failed:
         logger.warning(
-            "Correction for article %d was not applied (%s). No summary is "
-            "printed for it; the record and its source link still publish. "
+            "Correction for article %d was not applied (%s). No summary or "
+            "machine note is printed for it; the record and its source link "
+            "still publish. "
             "Re-check its entry in config/record_corrections.json.",
             rec["id"], "; ".join(failed))
         rec["summary_english"] = None
         rec["correction_withheld"] = True
         return
     rec["summary_english"] = c["summary"]
-    if "significance_reasoning" in rec:
-        rec["significance_reasoning"] = None
     rec["correction"] = {
         "date": c["corrected_on"], "notice": c["notice"], "decision": c["decision"],
         "superseded_summary_sha256": c["superseded_summary_sha256"]}
@@ -232,8 +237,8 @@ def correct_carried_export(path, db_path, corrections=None):
     a corrected summary has to be written into it. The pins are judged against
     the stored article, never against the export, so repeating this changes
     nothing. An entry whose article is missing or whose pins no longer match is
-    given ``WITHHELD_SUMMARY``. An applied correction also empties the entry's
-    ``significance_reason``. Returns the ids whose entry changed.
+    given ``WITHHELD_SUMMARY``. Every configured entry, applied or not, has its
+    ``significance_reason`` emptied. Returns the ids whose entry changed.
     """
     path = Path(path)
     corrections = load_article_corrections() if corrections is None else corrections
@@ -252,7 +257,7 @@ def correct_carried_export(path, db_path, corrections=None):
                    "summary_english": row and row[1]}
             apply_to_article(rec, corrections)
             summary = rec["summary_english"] or WITHHELD_SUMMARY
-            drop_note = "correction" in rec and bool(entry.get("significance_reason"))
+            drop_note = bool(entry.get("significance_reason"))
             if entry["summary"] != summary or drop_note:
                 entry["summary"] = summary
                 if drop_note:

@@ -189,7 +189,7 @@ Only the publisher applies the list. The copy of the site kept in the repository
 
 Other mechanisms, each narrow:
 
-- [`config/record_corrections.json`](../config/record_corrections.json) replaces one machine summary, under an owner decision: the explanation of a released shared-Daily Record, or the stored summary of a China article named by `article_id`. A corrected record also publishes without the second machine note about that article; the stored note is kept. A pin mismatch withholds that text and leaves the page.
+- [`config/record_corrections.json`](../config/record_corrections.json) replaces one machine summary, under an owner decision: the explanation of a released shared-Daily Record, or the stored summary of a China article named by `article_id`. A record with a configured correction also publishes without the second machine note about that article; the stored note is kept. A pin mismatch withholds the machine text and the note, and leaves the page.
 - [`config/daily_public_originals.json`](../config/daily_public_originals.json) pins the Armed Forces of the Philippines original texts that may be shown.
 - `retired_article_urls` is a database ledger that blocks re-ingestion of a retired address ([code](../core/retired_article_urls.py)). No command adds a single entry, and removing records is destructive.
 - Do not use `excluded_source_identities` in [the daily policy](../config/philippines_daily_policy.json) as a takedown. It changes the policy hash that released Records of that source are bound to, and loading them then fails.
