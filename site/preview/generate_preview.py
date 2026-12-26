@@ -175,6 +175,7 @@ from core.brief_collection import (                                  # noqa: E40
     build_briefs_feed, load_collection, Collection, brief_entry, order_rows, linked_prose,
     adjacent_items, catalogue_rows, load_publication_dates)
 from core.article_media import native_article_media                  # noqa: E402
+from core.cited_source_records import IPR_TAG, reference_tag         # noqa: E402
 from core.brief_photography import article_cover                    # noqa: E402
 from core.brief_social_card import (                             # noqa: E402
     render_brief_social_card, social_preview_granted)
@@ -1316,6 +1317,7 @@ def corpus_facets(corpus: list) -> dict:
 #: Published items that are not a desk component, for the Source filter.
 OTHER_PUBLICATION_KINDS = (
     ("independent_link", "independent link", "independent links"),
+    ("ipr_link", "IPR publication", "IPR publications"),
     ("reviewed_translation", "reviewed translation", "reviewed translations"),
     ("reviewed_analysis", "reviewed analysis", "reviewed analyses"),
     ("living_dossier", "dossier", "dossiers"),
@@ -1332,7 +1334,12 @@ def public_source_options(records) -> list:
     kinds = defaultdict(Counter)
     for r in records:
         if r["record_type"] != "archive_record" and r["source"]:
-            kinds[r["source"]][r["record_type"]] += 1
+            # IPR's own cited work shares the independent filter type; it is
+            # never counted to readers as an independent link.
+            own = (r["record_type"] == "independent_link"
+                   and reference_tag({"url": r["source_url"],
+                                      "independence": "independent"}) == IPR_TAG)
+            kinds[r["source"]]["ipr_link" if own else r["record_type"]] += 1
     named = COMPONENTS + OTHER_PUBLICATION_KINDS
     options = []
     for source, found in sorted(kinds.items()):

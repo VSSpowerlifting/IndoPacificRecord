@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
+from config import SITE_ORIGIN
 from core import cited_source_records as cited, vietnam_source_use
 from core.archive_research import with_cited
 from core.brief_collection import load_collection
@@ -214,6 +215,25 @@ class ArchiveIndexTests(unittest.TestCase):
         self.assertIsNone(row["summary"])
         self.assertIn("Independent-publication", row["processing"])
 
+    def test_a_url_on_iprs_own_site_is_never_tagged_as_an_outside_publication(self):
+        self.assertEqual(cited.IPR_HOST, urlsplit(SITE_ORIGIN).hostname)
+        for url in ("https://indopacificrecord.org/briefs/x.html",
+                    "https://WWW.IndoPacificRecord.org/methodology.html"):
+            for independence in ("official", "independent"):
+                own = ref("s1", url, independence=independence)
+                self.assertEqual(cited.reference_tag(own), "IPR publication")
+        for url in ("https://indopacificrecord.org.example.com/a",
+                    "https://notindopacificrecord.org/a",
+                    "https://example.com/?u=https://indopacificrecord.org/"):
+            self.assertEqual(cited.reference_tag(ref("s1", url, independence="independent")),
+                             "Independent publication")
+        records, _, _, _ = cited.resolve(collection(brief("a", 1, [
+            ref("s1", "https://indopacificrecord.org/briefs/x.html",
+                independence="independent")])))
+        row = next(cited.archive_rows(records))
+        self.assertTrue(row["processing"].startswith("IPR publication citation metadata"))
+        self.assertIn("does not independently confirm any Brief that cites it", row["processing"])
+
 
 # The five approved Briefs this rule was first applied to. Their exact
 # outcome is pinned so a regression in them is caught, while Briefs approved
@@ -362,7 +382,10 @@ class ApprovedBriefsTests(unittest.TestCase):
         tmpl = env.get_template("_cited_source.html")
         for record in self.records:
             page = tmpl.render(record=record, cite=cited.citation(record, "https://o"))
-            self.assertIn("Independent publication" if record["independence"] == "independent" else "Official source", page)
+            tag = ("IPR publication" if urlsplit(record["url"]).hostname == "indopacificrecord.org"
+                   else "Independent publication" if record["independence"] == "independent"
+                   else "Official source")
+            self.assertIn('<span class="evidence evidence--record">%s</span>' % tag, page)
             self.assertIn('href="%s"' % record["url"].replace("&", "&amp;"), page)
             for c in record["cited_in"]:
                 self.assertIn('href="../%s#%s"' % (c["url"], c["anchor"]), page)

@@ -41,6 +41,8 @@ HELD_HOSTS = {
     "datafiles.chinhphu.vn": vietnam_source_use.VPCP,
 }
 MINDEF_HOSTS = {"mindef.gov.sg", "www.mindef.gov.sg"}
+IPR_HOST = "indopacificrecord.org"  # config.SITE_ORIGIN, without its dotenv import
+IPR_TAG = "IPR publication"
 
 
 def _under(host: str, domains):
@@ -64,6 +66,18 @@ def url_key(url: str) -> str:
     parts = urlsplit(url)
     return urlunsplit((parts.scheme.lower(), parts.netloc.lower(),
                        parts.path, parts.query, ""))
+
+
+def reference_tag(ref: dict) -> str:
+    """What a reader is told about a cited source, on the Brief and its Record.
+
+    A URL on IPR's own site is IPR's own work, whatever its stored
+    classification: it is never an outside or independent publication.
+    """
+    if _under((urlsplit(ref["url"]).hostname or "").lower(), (IPR_HOST,)):
+        return IPR_TAG
+    return ("Official source" if ref["independence"] == "official"
+            else "Independent publication")
 
 
 def cited_id(url: str) -> str:
@@ -167,7 +181,7 @@ def resolve(collection, *, corpus_by_url=None, machine_by_url=None):
             if record is None:
                 record = by_key[key] = dict({k: ref[k] for k in FIELDS},
                     id=cited_id(url), record_path=cited_path(url),
-                    cited_only=True, cited_in=[])
+                    reference_tag=reference_tag(ref), cited_only=True, cited_in=[])
             elif any(record[k] != ref[k] for k in FIELDS[1:]):
                 # Two Briefs describing one URL differently is an editorial
                 # discrepancy to resolve, never one to paper over silently.
@@ -206,15 +220,22 @@ def archive_rows(records):
     from core.archive_research import projection, ORIGIN
     for r in records:
         briefs = ", ".join("%s No. %s" % (c["series_name"], c["issue"]) for c in r["cited_in"])
+        if r["reference_tag"] == IPR_TAG:
+            processing = ("%s citation metadata cited in %s; this Record includes "
+                          "no source text, and it does not independently confirm any "
+                          "Brief that cites it" % (IPR_TAG, briefs))
+        else:
+            processing = (("Official-source citation metadata"
+                           if r["independence"] == "official"
+                           else "Independent-publication citation metadata")
+                          + " cited in " + briefs
+                          + "; this Record includes no source text or independent IPR verification")
         yield projection(id="cited:" + r["id"], title=r["original_title"],
             original_title=r["original_title"], date=r["date"],
             date_kind="source-stated publication" if r["date"] else "Undated",
             desks=[], source=r["publisher"], issuer=r["issuer"],
             record_type=("official_link" if r["independence"] == "official"
                          else "independent_link"),
-            processing=("Official-source citation metadata" if r["independence"] == "official"
-                        else "Independent-publication citation metadata")
-                + " cited in " + briefs
-                + "; this Record includes no source text or independent IPR verification",
+            processing=processing,
             ipr_url=ORIGIN + "/" + r["record_path"], source_url=r["url"],
             citation=citation(r, ORIGIN))

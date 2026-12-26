@@ -7,9 +7,11 @@ import hashlib
 from html.parser import HTMLParser
 import json
 from pathlib import Path
+from urllib.parse import urlsplit
 import tempfile
 from types import SimpleNamespace
 import unittest
+from collections import Counter
 from unittest import mock
 
 from jinja2 import ChoiceLoader, DictLoader, Environment, FileSystemLoader, select_autoescape
@@ -128,17 +130,34 @@ class SourceLinkedTests(unittest.TestCase):
                       "part of IPR's collected records"):
             self.assertNotIn(claim, page)
 
-    def test_no_category_tag_is_printed_on_a_reference(self):
-        # The sidecar records only "official" or "independent", which does not
-        # describe a commentary, a think tank report, a reproduction of a law,
-        # or an earlier IPR Brief. Each line opens with who published it.
-        refs = self.value["publisher_references"]
-        self.assertEqual({ref["independence"] for ref in refs}, {"official", "independent"})
-        listed = ReferenceList(self.render())
-        self.assertEqual(list(listed.metas), [ref["id"] for ref in refs])
-        for ref in refs:
-            line = " ".join(listed.metas[ref["id"]].split())
-            self.assertTrue(line.startswith(ref["publisher"] + " \u00b7 "), (ref["id"], line))
+    def test_every_published_reference_carries_its_one_true_tag(self):
+        tags = ("Official source", "Independent publication", "IPR publication")
+        seen = Counter()
+        published = 0
+        for path in sorted((ROOT / "briefs").glob("*.json")):
+            value = json.loads(path.read_text(encoding="utf-8"))
+            refs = value.get("publisher_references")
+            if value.get("editorial_status") != "approved" or not refs:
+                continue
+            published += 1
+            listed = ReferenceList(self.render(value))
+            self.assertEqual(list(listed.metas), [ref["id"] for ref in refs], path.stem)
+            for ref in refs:
+                line = " ".join(listed.metas[ref["id"]].split())
+                if urlsplit(ref["url"]).hostname == "indopacificrecord.org":
+                    tag = "IPR publication"
+                elif ref["independence"] == "official":
+                    tag = "Official source"
+                else:
+                    tag = "Independent publication"
+                with self.subTest(brief=path.stem, reference=ref["id"]):
+                    self.assertTrue(line.startswith(tag + " " + ref["publisher"]), line)
+                    self.assertEqual(sum(line.count(t) for t in tags), 1, line)
+                    self.assertNotIn("Official account", line)
+                    self.assertNotIn("Independent reporting", line)
+                seen[tag] += 1
+        self.assertGreaterEqual(published, 14)
+        self.assertEqual(set(seen), set(tags))
 
     def test_role_specific_credits_keep_a_single_author(self):
         draft = copy.deepcopy(self.value)
