@@ -460,7 +460,7 @@ class TestReviewedHome(HomeCase):
         # count, and the note says what else the search covers.
         self.assertEqual(form.select_one('input[name=scope]')['value'], 'published')
         self.assertEqual(flat(form.select_one('label[for=home-q]')),
-                         'Search titles of records and Briefs, in English or the original language')
+                         'Search titles, source and issuer names, and summaries')
         self.assertEqual(form.select_one('#home-q')['aria-describedby'], 'home-search-scope')
         self.assertIn('It also covers Briefs and everything else the Archive lists, including links '
                       'to official pages and the sources Briefs cite.',

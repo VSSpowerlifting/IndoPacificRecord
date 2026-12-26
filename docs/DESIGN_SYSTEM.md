@@ -674,8 +674,8 @@ Budgets for all future work:
   only) has a temporary 130 KB allowance (owner, DECISION_LOG 2026-11-13), as does the root Korea desk page
   (`korea.html` only; owner, DECISION_LOG 2026-11-16); other desk pages keep 120 KB.
 - Client JS, including linked modules/imports and inline executable scripts, ≤ 10 KB per page, vanilla only; no frameworks, no chart libs,
-  The Archive page (`archive.html` only) may reach 10.3 KB, raised 2026-12-25 for reader-chosen search scope.
   no canvas unless a spec explicitly justifies it.
+  The Archive page (`archive.html` only) may reach 10.3 KB, raised 2026-12-25 for reader-chosen search scope.
 - Images: explicit width/height (no CLS), `loading="lazy"` below fold,
   cover thumbs ≤ 60 KB, full covers ≤ 250 KB, og-image PNG ≤ 300 KB.
 - Current frontend candidate fonts: Instrument Serif (400 regular/italic), Inter (400/600), Source Serif 4 (400/600 regular, 400 italic). Self-hosted Latin WOFF2 subsets, OFL licenses and SHA-256 receipts live in `site/assets/fonts/`; CJK uses system stacks. Historical weekly fonts remain unchanged.

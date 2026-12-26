@@ -62,8 +62,8 @@ LICENCE_TEXT = {
 REPEATED_FAILURE = {
     "could not be read": (
         "and the latest one could not read an official licence page", "owner",
-        "Decide what to do about it. Leave the hold in place. The site's engineer can say "
-        "which page it is."),
+        "Open the licence page in a browser and see whether it loads. The site's engineer can "
+        "say which page it is. Leave the hold in place. The site tries again every day."),
     "": ("and this page has no record of the reason", "engineer",
          "Find out why the attempts fail."),
     None: ("and the reason could not be read", "engineer", "Find out why the attempts fail."),

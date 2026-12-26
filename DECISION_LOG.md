@@ -1,5 +1,18 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-25 — Engineering: Archive search scope and script budget
+
+Recorded under the delegated engineering authority. PR #1301 supersedes parts
+of the 1 December 2026 entry "Archive search reaches published material from
+the homepage and from an empty scope". A search or filter with no chosen scope
+now covers all published material; the unfiltered opening list and addresses
+that name a scope are unchanged. Matching is no longer title-only: it also
+reads source and issuer names and the summaries the rows show. Clearing the
+search and filters now returns to the opening list instead of keeping the
+scope. The script budgets are now 10,300 bytes for the Archive page and 9,900
+for `browse.js`. The current rules are in
+`docs/ARCHIVE_PRODUCTION_INTEGRATION.md`.
+
 ## 2026-12-24 — Indonesia Kemhan QA: a sentence-opening word no longer hides the institution after it
 
 **Evidence.** A replay of retained private readings found three, one attempt
