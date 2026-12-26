@@ -297,6 +297,39 @@ class CarriedExport(unittest.TestCase):
         self.assertEqual(rc.correct_carried_export(self.export, self.db, self._corrections()), [])
         self.assertEqual(self.export.read_text(encoding="utf-8"), after)
 
+    def test_the_carried_note_is_emptied_once_and_the_stored_one_is_not_read(self):
+        note = "Fictional note."
+        neighbour = {"id": 8, "summary": STORED, "significance_reason": note}
+        # The summary is already corrected, as in an export an earlier run wrote.
+        for summary in (STORED, CORRECTED):
+            with self.subTest(summary=summary):
+                self._export(neighbour, {"id": 7, "summary": summary, "significance_reason": note})
+                self.assertEqual(rc.correct_carried_export(
+                    self.export, self.db, self._corrections()), [7])
+                once = self.export.read_bytes()
+                self.assertEqual(json.loads(once), [neighbour, {
+                    "id": 7, "summary": CORRECTED, "significance_reason": ""}])
+                self.assertEqual(rc.correct_carried_export(
+                    self.export, self.db, self._corrections()), [])
+                self.assertEqual(self.export.read_bytes(), once)
+
+    def test_a_drifted_or_missing_article_loses_its_carried_note(self):
+        note = "Fictional note."
+        neighbour = {"id": 8, "summary": STORED, "significance_reason": note}
+        for reason, rows in (("drifted", [(7, "b" * 64, STORED)]), ("missing", [])):
+            # The summary is already withheld, as in an export an earlier run wrote.
+            for summary in (STORED, rc.WITHHELD_SUMMARY):
+                with self.subTest(reason=reason, summary=summary):
+                    self._export(neighbour, {"id": 7, "summary": summary,
+                                             "significance_reason": note})
+                    self._store(*rows)
+                    with self.assertLogs(rc.logger, "WARNING"):
+                        self.assertEqual(rc.correct_carried_export(
+                            self.export, self.db, self._corrections()), [7])
+                    self.assertEqual(json.loads(self.export.read_text(encoding="utf-8")), [
+                        neighbour, {"id": 7, "summary": rc.WITHHELD_SUMMARY,
+                                    "significance_reason": ""}])
+
     def test_a_drifted_or_missing_article_leaves_no_superseded_summary(self):
         for reason, rows in (("content hash", [(7, "b" * 64, STORED)]),
                              ("stored summary", [(7, CONTENT_HASH, STORED + " Changed.")]),
@@ -336,6 +369,50 @@ class CarriedExport(unittest.TestCase):
                                           environ={}, snapshot={})
         self.assertEqual(order, ["publish", (self.export.resolve(), self.db)])
         self.assertEqual(report["corrected_in_data_export"], [7])
+
+
+class SecondMachineNote(unittest.TestCase):
+    """A corrected record publishes no second machine note about the same text."""
+
+    NOTE = "Fictional note repeating the replaced wording."
+
+    def _rows(self):
+        row = {key: "a" for key in rc.PINS}
+        row.update(source_family="fictional_family", source_identity="one",
+                   summary=STORED, model_flagged=True, flag_reason=self.NOTE)
+        entry = {"pins": {key: "a" for key in rc.PINS}, "summary": CORRECTED,
+                 "superseded_summary_sha256": hashlib.sha256(STORED.encode()).hexdigest(),
+                 "corrected_on": "2026-01-02", "notice": "Synthetic notice.",
+                 "decision": "DECISION_LOG.md: synthetic test entry"}
+        return row, {("fictional_family", "one"): entry}
+
+    def test_a_signed_row_loses_the_note_after_the_note_was_checked(self):
+        row, corrections = self._rows()
+        checked, before = [], dict(row)
+        result = rc.apply(row, corrections, lambda r: checked.append(r["flag_reason"]))
+        self.assertIsNone(result["flag_reason"])
+        self.assertEqual(checked, [self.NOTE])
+        self.assertEqual(row, before)
+
+    def test_a_neighbour_and_a_drifted_row_behave_as_before(self):
+        row, corrections = self._rows()
+        other = {**row, "source_identity": "two"}
+        self.assertIs(rc.apply(other, corrections, lambda r: None), other)
+        self.assertEqual(other["flag_reason"], self.NOTE)
+        self.assertIsNone(rc.apply({**row, "summary": "Changed."}, corrections, lambda r: None))
+
+    def test_a_configured_article_loses_the_note_and_a_neighbour_keeps_it(self):
+        corrections = {7: _article_entry()}
+        rec = _article(significance_reasoning=self.NOTE)
+        rc.apply_to_article(rec, corrections)
+        self.assertIsNone(rec["significance_reasoning"])
+        drifted = _article(content_hash="b" * 64, significance_reasoning=self.NOTE)
+        with self.assertLogs(rc.logger, "WARNING"):
+            rc.apply_to_article(drifted, corrections)
+        self.assertIsNone(drifted["significance_reasoning"])
+        other = _article(id=8, significance_reasoning=self.NOTE)
+        rc.apply_to_article(other, corrections)
+        self.assertEqual(other["significance_reasoning"], self.NOTE)
 
 
 class ArticleCorrectionRender(unittest.TestCase):
