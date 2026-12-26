@@ -619,16 +619,23 @@ class PlainMessageTests(unittest.TestCase):
         def unfinished(text):
             return text[:text.index("Ben will")]
 
+        def second_half(text):
+            return " " + text[text.index("Please flag"):]
+
+        def unpunctuated(text):
+            return " " + text[text.index("Ben will"):].rstrip(".")
+
         for article in (False, True):
-            for change in (str, reworded, unfinished):
+            for change in (str, reworded, unfinished, second_half, unpunctuated):
                 with self.subTest(change.__name__, article=article):
                     doc, last = self.opened(article)
                     source = self.list_line(doc).text
-                    kept = last.text
+                    clean, _ = reconstruct_return(
+                        self.packets[article], WordReturnTests.save(doc))
                     joined = last.add_run(change(source))
                     message = self.refusal(WordReturnTests.save(doc), article)
                     quoted = re.findall(r"'([^']+)'", message[
-                        message.index("not part of the article: "):message.index(". Delete all")])
+                        message.index("not part of the article: "):message.index(". Delete the")])
                     for words in quoted:
                         self.assertIn(words, joined.text)
                         joined.text = joined.text.replace(words, "")
@@ -637,7 +644,8 @@ class PlainMessageTests(unittest.TestCase):
                         self.assertEqual(left, [])
                     candidate, _ = reconstruct_return(
                         self.packets[article], WordReturnTests.save(doc))
-                    self.assertIn(kept.split(". ")[-1], article_text(candidate))
+                    if not left:    # Every word and full stop of the editor's is kept.
+                        self.assertEqual(article_text(candidate), article_text(clean))
                     self.assertEqual(
                         [n for n in range(len(left) - 4) if " ".join(left[n:n + 5]) in source], [])
 
@@ -646,11 +654,33 @@ class PlainMessageTests(unittest.TestCase):
         for article in (False, True):
             with self.subTest(article=article):
                 doc, last = self.opened(article)
-                own = " The ministry will check original wording. Links cited by the draft vary."
+                own = (" Read it closely. Please flag any factual slips. The ministry will "
+                       "check original wording. Links cited by the draft vary.")
                 last.add_run(own + " See " + source_links(doc)[-1].text + ".")
                 candidate, _ = reconstruct_return(
                     self.packets[article], WordReturnTests.save(doc))
                 self.assertIn(own.strip(), article_text(candidate))
+
+    def test_a_passage_is_found_beside_words_that_echo_the_list(self):
+        for article in (False, True):
+            for article_words in ("The claim is not independently verified.",
+                                  "Neither account carries any publication approvals."):
+                with self.subTest(article_words, article=article):
+                    doc, last = self.opened(article)
+                    last.add_run(" " + article_words + " These are links cited by")
+                    message = self.refusal(WordReturnTests.save(doc), article)
+                    self.assertIn("article: 'These are links cited by'. Delete", message)
+
+    def test_lost_heading_steps_start_at_the_list_not_at_an_echo_of_it(self):
+        for article in (False, True):
+            with self.subTest(article=article):
+                doc, _ = self.opened(article)
+                body = next(p for p in doc.paragraphs if "An ordinary edit." in p.text)
+                body.add_run(" They will check original wording, dates and more.")
+                heading = heading_paragraph(doc)
+                heading._p.getparent().remove(heading._p)
+                message = self.refusal(WordReturnTests.save(doc), article)
+                self.assertIn("the list includes the words 'These are links", message)
 
     def test_heading_words_left_behind_after_the_list_is_removed(self):
         """Nothing of the list is left but its heading, which no longer is one."""

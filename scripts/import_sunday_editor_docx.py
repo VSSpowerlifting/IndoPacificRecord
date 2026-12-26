@@ -13,7 +13,6 @@ The rules for reading Word content are those of scripts.import_brief_manuscript.
 from __future__ import annotations
 
 import argparse
-from difflib import SequenceMatcher
 from io import BytesIO
 import os
 from pathlib import Path
@@ -339,20 +338,24 @@ def _flat(text):
 
 
 def _shared_spans(line, text):
-    """Every stretch of ``line`` in ``text`` that is ``COPIED_WORDS`` long or more."""
-    if len(line.split()) < COPIED_WORDS:
-        return
-    for at, start, size in SequenceMatcher(None, line, text, False).get_matching_blocks():
-        span = line[at:at + size]
-        # Drop half a word only where it is half a word in both texts.
-        if re.match(r"\w\w", line[max(at - 1, 0):at + 1] if at else "") and re.match(
-                r"\w\w", text[start - 1:start + 1] if start else ""):
-            span = span.partition(" ")[2]
-        if re.match(r"\w\w", line[at + size - 1:at + size + 1]) and re.match(
-                r"\w\w", text[start + size - 1:start + size + 1]):
-            span = span.rpartition(" ")[0]
-        if len(span.split()) >= COPIED_WORDS:
-            yield span.strip()
+    """The passages of ``COPIED_WORDS`` whole words or more that ``text`` shares with ``line``.
+
+    Whole words, so that a full stop the editor typed is never taken for the list's.
+    """
+    words, done = line.split(), 0
+    for at in range(len(words) - COPIED_WORDS + 1):
+        passage = None
+        for end in range(at + COPIED_WORDS, len(words) + 1):
+            run = " ".join(words[at:end])
+            # The last word may have lost the punctuation after it.
+            found = [r for r in (run, run.rstrip(".,;:"))
+                     if re.search(re.escape(r) + r"(?!\w)", text)]
+            if not found:
+                break
+            passage, last = found[0], end
+        if passage and last > done:
+            done = last
+            yield passage
 
 
 def _source_list_finder(rendered):
@@ -384,17 +387,22 @@ def _lost_source_heading(returned, rendered):
     find = _source_list_finder(rendered)
     if find is None or returned.source_heading() is not None:
         return None
-    hits = [(index, *find(paragraph)) for index, (_, paragraph) in enumerate(returned.paragraphs)]
-    if not any(spans for _, spans, _ in hits):
+    hits = [(index, find(paragraph)[0]) for index, (_, paragraph) in enumerate(returned.paragraphs)
+            if paragraph.text.strip()]
+    if not any(spans for _, spans in hits):
         return None
-    index, spans, linked = next(hit for hit in hits if hit[1] or hit[2])
+    # The list is where its longest passage is, not where a phrase of it is echoed.
+    at = max(range(len(hits)), key=lambda n: max(map(len, hits[n][1]), default=0))
+    while at and hits[at - 1][1]:
+        at -= 1
+    index, spans = hits[at]
     text = _flat(returned.text[index])
-    found = min(spans + linked, key=text.find)
+    found = spans[0]
     steps = [
         "copy that heading line from the draft you were sent and paste it on a line of its "
         "own directly under the last line of the article. Keep its look (Word style "
         "Heading 2). The whole source list must be below it; the list includes the words "
-        "%r" % _opening(found),
+        "%r. If you wrote those words yourself, reword them instead" % _opening(found),
         "put anything you typed in the list in your email",
         "if the old heading, or part of it, is still there, move any words you added to it "
         "into your email, then delete the heading words and keep the rest of the line"]
@@ -425,15 +433,18 @@ def _list_text_in_article(returned, rendered):
                 "your email, then delete the heading words and keep the rest of the line. If "
                 "this is your own sentence, reword it (%s)"
                 % (SOURCE_HEADING, returned.where(index)))
-        found = [words for kind in find(paragraph) for words in kind]
-        if found:
-            # Quoted in full: the editor deletes exactly what is quoted here.
+        passages, linked = find(paragraph)
+        if passages or linked:
+            # Quoted in full: the editor deletes what is quoted here and no more.
             yield index, (
                 "these words come from the source list, which is not part of the article: %s. "
-                "Delete all of them here, with anything beside them that is not your article, "
-                "and put what you want to say about that source in your email. If they are "
-                "your own words, reword them (%s)"
-                % (" and ".join("%r" % words for words in found), returned.where(index)))
+                "Delete the words you did not write, with anything beside them that is not "
+                "your article, and put what you want to say about that source in your email. "
+                "Keep your own words and punctuation, and reword them if they are refused "
+                "again%s (%s)"
+                % (" and ".join("%r" % words for words in passages + linked),
+                   ". To cite a source in the article, type its name without the link"
+                   if linked else "", returned.where(index)))
 
 
 def _refuse_uncarried(returned, rendered):
@@ -574,7 +585,8 @@ def _missing(expected, result, early=None):
                "; this line has a heading style and comes before the subtitle: %r. If you "
                "added it, move it into the article or your email" % _opening(early)
                if "DEK" in result else
-               "; the subtitle belongs above this line: %r" % _opening(early)))
+               "; the subtitle goes on the line directly under the title, in the Word style "
+               "Subtitle"))
 
 
 def _word_sections(draft, article=False):
@@ -623,9 +635,11 @@ def _word_sections(draft, article=False):
             if key in ("WORKING TITLE", "DEK") and list(result)[-1:] == [key]:
                 raise ReturnValidationError(
                     "the %s is on more than one line (the second begins %r): join the lines "
-                    "into one. If the second line belongs to the article, move it there and "
-                    "set its Word style to Normal"
-                    % ("title" if key == "WORKING TITLE" else "subtitle", _opening(value)))
+                    "into one. If the second line belongs to the article, move it below the "
+                    "%s and set its Word style to Normal. If it is a note or another choice, "
+                    "put it in your email and delete it here"
+                    % ("title" if key == "WORKING TITLE" else "subtitle", _opening(value),
+                       "subtitle" if article else "first heading"))
             if ended or key in result:
                 raise ReturnValidationError(
                     "duplicate or misplaced Word manuscript heading: keep each heading once, "
