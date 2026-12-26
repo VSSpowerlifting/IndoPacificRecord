@@ -6,8 +6,9 @@ from the unmodified original and checked by validate_return. No publication,
 mail, model, source rights approval, or repository writes are performed.
 
 A returned file holding anything that would be silently dropped or wrongly kept
-(see _refuse_uncarried) is refused whole. The rules for reading Word content are
-those of scripts.import_brief_manuscript.
+(see _refuse_uncarried) is refused whole. Marks that only change how words look
+(see _not_carried) do not stop it; they are listed for whoever runs the import.
+The rules for reading Word content are those of scripts.import_brief_manuscript.
 """
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ from io import BytesIO
 import os
 from pathlib import Path
 import re
+import unicodedata
 from urllib.parse import unquote
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
@@ -24,7 +26,8 @@ from docx import Document
 
 from scripts.import_brief_manuscript import (
     CHARACTERS, COMMENTS, FORMAT_CHANGES, REVISIONS, W, _Paragraph, _main_part,
-    _name, _object, _opening, _plain_text, _read_notes, _read_styles,
+    _name, _object, _opening, _paragraph_chain, _plain_text, _read_notes, _read_styles,
+    _setting,
 )
 from scripts.sunday_editor_docx import render_editor_docx
 from scripts.sunday_editor_readable import (
@@ -42,6 +45,10 @@ NO_COPY_MARKERS = (
     "END OF UNAPPROVED WORKSHEET",
 )
 SOURCE_HEADING = "Source links for context"
+UNKNOWN_HEADING = ("unknown or altered Word section heading: change the headings back to "
+                   "the way they were in the draft you were sent")
+INVALID_DOCX = ("Word return is not a valid DOCX: open it in Word and save it again as "
+                "\"Word Document (.docx)\"")
 # A returned draft keeps reading hyphens as it did before: an ordinary hyphen,
 # and nothing for an optional one.
 RETURN_CHARACTERS = {**CHARACTERS, "noBreakHyphen": "-", "softHyphen": ""}
@@ -55,16 +62,145 @@ REMEDIES = (
     ("lowered text", None),
     ("a footnote", "delete the note; put what it says in the text or in your email"),
     ("an endnote", "delete the note; put what it says in the text or in your email"),
-    ("a table", "delete the table and type its words as ordinary paragraphs"),
-    ("a Word field", "delete it and type the words as ordinary text"),
-    ("a link whose address", "remove the link; type the web address as plain text"),
 )
+# Complaints about how words look, which "undo the change" already covers.
+LOOKS = ("struck-through text", "hidden text", "raised text", "lowered text")
 OTHER_REMEDY = "delete it, then type any words it held as ordinary text or put them in your email"
+# Things Word holds as objects, by the shared reader's name for them.
+OBJECT_REMEDIES = (
+    ("a table", "a table: delete the table and type its words as ordinary paragraphs"),
+    ("a text box", "a text box: delete it and type its words as ordinary paragraphs"),
+    ("a picture or drawing",
+     "a picture or drawing: delete it, and attach it to your email if you want it seen"),
+    ("an equation", "an equation: delete it and write it out in ordinary words"),
+    ("an embedded object", "a file or chart placed inside the document: delete it, "
+                           "and attach it to your email if you want it seen"),
+    ("an embedded document", "another document placed inside this one: delete it, "
+                             "and type any words you want kept as ordinary text"),
+    ("a content control", "text held in a special Word box (such as a form box or an "
+                          "automatic list): delete the box and type its words as ordinary "
+                          "paragraphs [technical name: content control]"),
+)
+PAGE_FIELDS = {"PAGE", "NUMPAGES", "SECTIONPAGES"}
+PAGE_REMEDY = "a page number that was added: delete the page number"
+# What Word's AutoCorrect makes of typed arrows and smileys (Wingdings codes).
+AUTOCORRECTED = {
+    0xF0E0: ("arrow", "->"), 0xF0DF: ("arrow", "<-"), 0xF0E8: ("arrow", "=>"),
+    0xF0E7: ("arrow", "<="), 0xF0F3: ("arrow", "<=>"),
+    0xF04A: ("smiley", ":)"), 0xF04B: ("smiley", ":|"), 0xF04C: ("smiley", ":("),
+}
 
 
-def _advised(problem):
+def _symbol(element):
+    """Name an emoji or symbol and quote it when it can be read; else None."""
+    for inner in element.iter():
+        kind = _name(inner)
+        if kind not in ("sym", "symEx"):
+            continue
+        given = {key.rsplit("}", 1)[-1]: value for key, value in inner.attrib.items()}
+        try:
+            code = int(given.get("char", ""), 16)
+            character = chr(code)
+        except (ValueError, OverflowError):
+            code, character = None, ""
+        font = given.get("font", "")
+        tag = "[technical name: symbol %s %s]" % (font, given.get("char", ""))
+        if kind == "sym" and font == "Wingdings" and code in AUTOCORRECTED:
+            what, typed = AUTOCORRECTED[code]
+            return ("%s that Word made automatically from %r: delete it and write what you "
+                    "mean in words %s" % (
+                        "an arrow" if what == "arrow" else "a smiley", typed, tag))
+        readable = character and unicodedata.category(character)[0] in "LNPS"
+        if kind == "symEx" and readable:
+            return "an emoji or smiley (%r): delete it %s" % (character, tag)
+        return ("a special symbol%s: delete it and write it in words %s"
+                % (" (%r)" % character if readable else "", tag))
+    words = _plain_text(element).strip()
+    if words and len(words) <= 16 and any(unicodedata.category(c) == "So" for c in words):
+        return "an emoji or smiley (%r): delete it [technical name: %s]" % (words, _name(element))
+    return None
+
+
+def _holds_page_number(element):
+    """Whether the element is, or boxes, a page number Word fills in."""
+    for inner in element.iter():
+        code = (inner.text if _name(inner) == "instrText"
+                else inner.get(W + "instr") if _name(inner) == "fldSimple" else None)
+        words = (code or "").split()
+        if words and words[0].upper() in PAGE_FIELDS:
+            return True
+    return False
+
+
+def _explain(problem, element=None):
+    """One problem in ordinary words, with the one thing to do about it."""
+    if element is not None:
+        symbol = _symbol(element)
+        if symbol and (problem.startswith("a special symbol")
+                       or problem.startswith("a Word element")):
+            return symbol
+        if _holds_page_number(element):
+            return PAGE_REMEDY + " [technical name: Word field PAGE]"
+    for start, text in OBJECT_REMEDIES:
+        if problem.startswith(start):
+            # The shared name of a text box already quotes its words.
+            return text.replace(start, problem, 1) if start == "a text box" else text
+    if problem.startswith("a Word field"):
+        found = re.match(r"a Word field \(([^\s)]+)", problem)
+        name = found[1].upper() if found else ""
+        technical = " [technical name: Word field%s]" % (" " + name if name else "")
+        if name in PAGE_FIELDS:
+            return PAGE_REMEDY + technical
+        return ("text that Word fills in by itself, such as a date, cross-reference or "
+                "citation: delete it and type the words yourself" + technical)
+    if problem.startswith("a Word element"):
+        return ("something Word added that cannot be read: delete it and type any words it "
+                "held as ordinary text [technical name: %s]"
+                % (_name(element) if element is not None else "unknown"))
+    if problem.startswith("a link whose address"):
+        return problem.replace("a link whose address is missing from the file",
+                               "a link with no web address behind it") + ": remove the link"
     advice = next((text for start, text in REMEDIES if problem.startswith(start)), OTHER_REMEDY)
     return problem if advice is None else problem + ": " + advice
+
+
+def _explained(paragraph):
+    """A paragraph's problems, explained; one line only for all its fields."""
+    found, fields = [], []
+    for position, problem in enumerate(paragraph.problems):
+        if problem == "hidden text ('')":
+            continue        # nothing the editor could see or delete
+        text = _explain(problem, paragraph.unread.get(position))
+        if problem.startswith("a Word field"):
+            fields.append(text)
+        else:
+            found.append((problem, text))
+    if fields:          # the one that names a page number says the most
+        best = next((t for t in fields if t.startswith(PAGE_REMEDY)), fields[0])
+        found.append(("a Word field", best))
+    return found
+
+
+def _typed_words(element):
+    """A paragraph's words without the ones Word filled in from a field."""
+    words, depth = [], 0
+
+    def walk(parent):
+        nonlocal depth
+        for child in parent:
+            name = _name(child)
+            if name == "fldSimple":
+                continue
+            if name == "fldChar":
+                mark = child.get(W + "fldCharType")
+                depth += 1 if mark == "begin" else -1 if mark == "end" else 0
+            elif name == "t" and depth <= 0:
+                words.append(child.text or "")
+            else:
+                walk(child)
+
+    walk(element)
+    return " ".join("".join(words).split())
 
 
 class _Draft:
@@ -72,7 +208,9 @@ class _Draft:
 
     def __init__(self, word_bytes):
         if not isinstance(word_bytes, bytes) or not word_bytes or len(word_bytes) > MAX_DOCX_BYTES:
-            raise ReturnValidationError("Word return must be nonempty and at most 3 MB")
+            raise ReturnValidationError(
+                "Word return must be nonempty and at most 3 MB: delete any pictures and "
+                "save the file again")
         try:
             with ZipFile(BytesIO(word_bytes)) as archive:
                 entries = archive.infolist()
@@ -88,12 +226,12 @@ class _Draft:
                            if re.fullmatch(r"word/(header|footer)\d*\.xml", part)]
             self.document = Document(BytesIO(word_bytes))
         except (BadZipFile, KeyError, ET.ParseError) as exc:
-            raise ReturnValidationError("Word return is not a valid DOCX") from exc
+            raise ReturnValidationError(INVALID_DOCX) from exc
         except ValueError as exc:       # the shared reader's own plain message
             raise ReturnValidationError(str(exc)) from exc
         body = self.root.find(W + "body")
         if body is None:
-            raise ReturnValidationError("Word return is not a valid DOCX")
+            raise ReturnValidationError(INVALID_DOCX)
         for parent in list(self.root.iter()):
             for child in [c for c in parent if c.tag in MOVE_MARKS]:
                 parent.remove(child)
@@ -111,8 +249,15 @@ class _Draft:
                 self.others.append((len(self.paragraphs), block))
         # python-docx lists the same body paragraphs in the same order.
         self.text = [paragraph.text for _, paragraph in self.paragraphs]
-        self.margins = [(re.search("header|footer", part)[0], element, read(element, targets))
-                        for part, root, targets in margins for element in root.iter(W + "p")]
+        self.styles = styles
+        self.margins = []
+        for part, root, targets in margins:
+            # Paragraphs inside a text box belong to the box, which is reported itself.
+            nested = {inner for outer in root.iter(W + "p")
+                      for inner in outer.iter(W + "p") if inner is not outer}
+            self.margins += [(re.search("header|footer", part)[0], element,
+                              read(element, targets))
+                             for element in root.iter(W + "p") if element not in nested]
 
     @staticmethod
     def _links(archive, part):
@@ -127,95 +272,185 @@ class _Draft:
         """Indices of paragraphs the manuscript reader never takes words from."""
         styles = [p.style.name for p in self.document.paragraphs]
         start = styles.index("Title") if "Title" in styles else 0
-        end = next((n for n, style in enumerate(styles)
-                    if style.startswith("Heading") and self.text[n].strip() == SOURCE_HEADING),
-                   len(styles))
+        end = self.source_heading()
+        end = len(styles) if end is None else end
         return {*range(start), *range(end + 1, len(styles))}
 
+    def source_heading(self):
+        """Index of the heading over the source list, or None."""
+        return next((n for n, p in enumerate(self.document.paragraphs)
+                     if p.style.name.startswith("Heading")
+                     and self.text[n].strip() == SOURCE_HEADING), None)
+
     def linked(self):
-        """(where, words, address) for every web link."""
+        """(paragraph index, words, address) for every web link."""
         for index, (_, paragraph) in enumerate(self.paragraphs):
             for words, url in paragraph.runs:
                 if url is not None:
-                    yield self.where(index), words, url
+                    yield index, words, url
 
-    def where(self, index):
-        if 0 <= index < len(self.text) and self.text[index].strip():
-            return "in the paragraph beginning %r" % _opening(self.text[index])
-        for before in range(min(index, len(self.text)) - 1, -1, -1):
+    def after(self, count):
+        """Where something sits that follows the first ``count`` paragraphs."""
+        for before in range(min(count, len(self.text)) - 1, -1, -1):
             if self.text[before].strip():
                 return "just after the paragraph beginning %r" % _opening(self.text[before])
         return "at the top of the document"
 
+    def where(self, index):
+        if 0 <= index < len(self.text) and self.text[index].strip():
+            return "in the paragraph beginning %r" % _opening(self.text[index])
+        return self.after(index)
+
 
 def _address(url):
-    return unquote(url).strip().rstrip("/")
+    """A web address for comparison: capitals matter only after the host."""
+    address = unquote(url).strip().rstrip("/")
+    return re.sub(r"^([A-Za-z][A-Za-z0-9+.-]*:)(//(?:[^/?#@]*@)?[^/?#]*)?",
+                  lambda found: found[1].lower() + _lower_host(found[2] or ""), address)
+
+
+def _lower_host(authority):
+    user, at, host = authority.rpartition("@")
+    return user + at + host.lower()
 
 
 def _shows_address(words, url):
     """Whether the linked words are the address itself, so plain text loses nothing."""
-    shown, target = _address(words), _address(url)
-    return shown == target or target in (
-        "http://" + shown, "https://" + shown, "mailto:" + shown)
+    target = _address(url)
+    return any(_address(prefix + words.strip()) == target
+               for prefix in ("", "http://", "https://", "mailto:"))
+
+
+def _flat(text):
+    return " ".join(text.split())
+
+
+def _lost_source_heading(returned, rendered):
+    """The source list would be read as article text if its heading is gone."""
+    heading = rendered.source_heading()
+    if heading is None or returned.source_heading() is not None:
+        return None
+    listed = [_flat(text) for text in rendered.text[heading + 1:] if text.strip()]
+    sentences = [part for text in listed for part in re.split(r"(?<=\.) ", text)
+                 if len(part) > 25]
+    addresses = {_address(url) for index, _, url in rendered.linked() if index > heading}
+    for index, (_, paragraph) in enumerate(returned.paragraphs):
+        text = _flat(paragraph.text)
+        if (text in listed or any(part in text for part in sentences)
+                or any(url and _address(url) in addresses for _, url in paragraph.runs)):
+            return index, (
+                "the heading %r was deleted or changed, so the source list under it would "
+                "be read as part of the article: put that heading back exactly as it was, "
+                "just above the source list (%s)" % (SOURCE_HEADING, returned.where(index)))
+    return None
 
 
 def _refuse_uncarried(returned, rendered):
     """Refuse, all at once, whatever plain text would drop or wrongly keep.
 
     ``rendered`` is the draft as sent: its own links, labels and footer are
-    expected, and everything else of those kinds came from the editor.
+    expected, and everything else of those kinds came from the editor. The list
+    runs from the top of the document to the bottom.
     """
-    problems = []
+    problems = []       # ((part of the page, paragraph position), message)
+
+    def add(position, message, part=1):
+        problems.append(((part, position), message))
+
     marks = {_name(e) for e in returned.root.iter()}
     for found, what in (
             (REVISIONS | FORMAT_CHANGES,
-             "Word tracked changes must be accepted or rejected before intake "
+             "Word tracked changes must be accepted or rejected before the file can be read "
              "(Review > Accept All or Reject All, then turn off Track Changes)"),
             (COMMENTS, "comments are not read: put anything you want to say in your email, "
                        "then delete each comment")):
         if marks & found:
             tags = {W + name for name in found}
-            places = [returned.where(n) for n, (element, _) in enumerate(returned.paragraphs)
-                      if any(e.tag in tags for e in element.iter())]
-            problems.append(what + "".join("\n      " + place for place in places))
+            at = [n for n, (element, _) in enumerate(returned.paragraphs)
+                  if any(e.tag in tags for e in element.iter())]
+            add(at[0] if at else 0,
+                what + "".join("\n      " + returned.where(n) for n in at))
 
+    # A tracked change alters the words as read; accepting or rejecting it, asked
+    # for above, comes first, so the same spot is not reported a second way.
+    tracked = {W + name for name in REVISIONS}
+    lost = None if marks & REVISIONS else _lost_source_heading(returned, rendered)
+    if lost:
+        add(*lost)
+
+    kept = {_flat(rendered.text[n]) for n in rendered.outside()}
+    added = {n for n in returned.outside()
+             if returned.text[n].strip() and _flat(returned.text[n]) not in kept
+             and not any(e.tag in tracked for e in returned.paragraphs[n][0].iter())}
+    for index in sorted(added):
+        add(index, "words added or changed above the title or under %r are not read: move "
+                   "the words into the article, or undo the change (%s)"
+                   % (SOURCE_HEADING, returned.where(index)))
+
+    outside = returned.outside()
     for index, (_, paragraph) in enumerate(returned.paragraphs):
-        problems += [_advised(item) + " (%s)" % returned.where(index)
-                     for item in paragraph.problems]
+        for problem, message in _explained(paragraph):
+            if not (index in added and problem.startswith(LOOKS)):
+                add(index, "%s (%s)" % (message, returned.where(index)))
     for before, block in returned.others:
         words = _opening(_plain_text(block))
-        problems.append(_advised(_object(block)) + " (%s%s)" % (
-            returned.where(before - 1), "; it reads %r" % words if words else ""))
+        add(before - 0.5, "%s (%s%s)" % (
+            _explain(_object(block), block), returned.after(before),
+            "; it reads %r" % words if words else ""))
 
     sent = {(words.strip(), _address(url)) for _, words, url in rendered.linked()}
-    for where, words, url in returned.linked():
+    for index, words, url in returned.linked():
+        if index in added:
+            continue        # already covered by the words around it
         if (words.strip(), _address(url)) not in sent and not _shows_address(words, url):
-            problems.append(
-                "a new or changed link on %r to %s, whose address would be lost: remove the "
-                "link, and put the web address in your email or type it as plain text (%s)"
-                % (_opening(words), url, where))
+            action = ("undo the change, or put the web address in your email" if index in outside
+                      else "remove the link, and put the web address in your email or type it "
+                           "as plain text")
+            add(index, "a new or changed link on %r to %s, whose address would be lost: %s (%s)"
+                % (_opening(words), url, action, returned.where(index)))
 
-    kept = {" ".join(rendered.text[n].split()) for n in rendered.outside()}
-    for index in sorted(returned.outside()):
-        if returned.text[index].strip() and " ".join(returned.text[index].split()) not in kept:
-            problems.append(
-                "words added or changed above the title or under %r are not read: move them "
-                "into the article or your email (%s)" % (SOURCE_HEADING, returned.where(index)))
-
-    kept = {" ".join(paragraph.text.split()) for _, _, paragraph in rendered.margins}
-    for kind, _, paragraph in returned.margins:
-        words = " ".join(paragraph.text.split())
-        problems += ["%s (in the page %s)" % (_advised(item), kind)
-                     for item in paragraph.problems]
-        if words and words not in kept:
-            problems.append(
-                "words added or changed in the page %s are not read: move them into the article "
-                "or your email (%r)" % (kind, _opening(words)))
+    kept = {_flat(paragraph.text) for _, _, paragraph in rendered.margins}
+    for kind, element, paragraph in returned.margins:
+        part = 0 if kind == "header" else 2
+        found = _explained(paragraph)
+        words = _flat(paragraph.text)
+        if any(problem == "a Word field" for problem, _ in found):
+            words = _typed_words(element)   # a page number is not typed words
+        changed = bool(words) and words not in kept
+        for problem, message in found:
+            if not (changed and problem.startswith(LOOKS)):
+                add(0, "%s (in the page %s)" % (message, kind), part)
+        if changed:
+            add(0, "words added or changed in the page %s are not read: move the words into "
+                   "the article, or undo the change (%r)" % (kind, _opening(words)), part)
 
     if problems:
+        ordered = [message for _, message in sorted(problems, key=lambda item: item[0])]
         raise ReturnValidationError(
             "nothing was imported. The returned Word file has content that would be lost or "
-            "wrongly kept:\n  - " + "\n  - ".join(dict.fromkeys(problems)))
+            "wrongly kept:\n  - " + "\n  - ".join(dict.fromkeys(ordered)))
+
+
+def _not_carried(returned):
+    """Marks that plain text flattens: reported so a marked passage is seen, not refused."""
+    lines = []
+    for index, (element, paragraph) in enumerate(returned.paragraphs):
+        if not paragraph.text.strip():
+            continue
+        layout = element.findall(W + "pPr") + _paragraph_chain(returned.styles, element, "pPr")
+        numbering = _setting(layout, "numPr")
+        number = None if numbering is None else numbering.find(W + "numId")
+        # Some editors write highlighting as background shading.
+        shaded = any(shade.get(W + "fill", "auto").lower() not in ("auto", "ffffff")
+                     for shade in element.findall(".//" + W + "r/" + W + "rPr/" + W + "shd"))
+        for marked, what in (
+                (paragraph.highlighted or shaded, "highlighting"),
+                (number is not None and number.get(W + "val") != "0",
+                 "list numbering or bullets"),
+                (paragraph.capitals, "all-capitals formatting")):
+            if marked:
+                lines.append("not carried: %s %s" % (what, returned.where(index)))
+    return lines
 
 
 def _word_sections(draft, article=False):
@@ -241,7 +476,7 @@ def _word_sections(draft, article=False):
                 # Subheads are free text inside the one ARTICLE section; the
                 # title and dek must come first.
                 if "DEK" not in result:
-                    raise ReturnValidationError("unknown or altered Word section heading")
+                    raise ReturnValidationError(UNKNOWN_HEADING)
                 if current != ARTICLE_KEY:
                     current = ARTICLE_KEY
                     result.setdefault(ARTICLE_KEY, [])
@@ -250,12 +485,14 @@ def _word_sections(draft, article=False):
                 continue
             key = inverse.get(value)
             if key is None:
-                raise ReturnValidationError("unknown or altered Word section heading")
+                raise ReturnValidationError(UNKNOWN_HEADING)
         else:
             key = None
         if key is not None:
             if ended or key in result:
-                raise ReturnValidationError("duplicate or misplaced Word manuscript heading")
+                raise ReturnValidationError(
+                    "duplicate or misplaced Word manuscript heading: keep each heading once, "
+                    "where it was in the draft you were sent")
             result[key] = []
             current = key
             if value not in (PROSE_TITLES.get(key), SOURCE_HEADING):
@@ -270,12 +507,16 @@ def _word_sections(draft, article=False):
             result[current].append(value)
 
     if list(result) != expected:
-        raise ReturnValidationError("Word manuscript headings missing or reordered")
+        raise ReturnValidationError(
+            "Word manuscript headings missing or reordered: put the title, subtitle and "
+            "headings back in the order of the draft you were sent")
     completed = {}
     for key, paragraphs in result.items():
         text = "\n\n".join(paragraphs).strip()
         if not text or any(marker in text for marker in NO_COPY_MARKERS):
-            raise ReturnValidationError("Word manuscript is empty or contains protected source markers")
+            raise ReturnValidationError(
+                "Word manuscript is empty or contains protected source markers: undo the "
+                "change that emptied a section or added a source ID line")
         completed[key] = text
     return completed
 
@@ -287,11 +528,14 @@ def reconstruct_return(original, edited_word):
     rendered = _Draft(render_editor_docx(original))
     _refuse_uncarried(returned, rendered)
     new_text = _word_sections(returned, article)
+    marked = _not_carried(returned)
     # The DOCX projection normalizes line wrapping and Markdown emphasis.
     # Such presentation changes are NOT Dylan's edits. Compare against the
     # generated Word baseline, rather than the differently formatted TXT.
     if new_text == _word_sections(rendered, article):
-        raise ReturnValidationError("no edits or editorial notes detected in Word return")
+        raise ReturnValidationError("\n".join(
+            ["no edits or editorial notes detected in Word return: check that this is the "
+             "edited file", *marked]))
     header, manuscript, appendix = _split(original)
     source_sections = _sections(manuscript)
     rebuilt = []
@@ -316,6 +560,7 @@ def reconstruct_return(original, edited_word):
         "\n\n".join(rebuilt) + "\n" + appendix + "\n"
     )
     receipt = validate_return(original, candidate)
+    receipt["not_carried"] = marked
     return candidate, receipt
 
 
@@ -339,6 +584,8 @@ def main(argv=None):
     except (ReturnValidationError, OSError, ValueError) as exc:
         parser.exit(2, "REFUSED: " + str(exc) + "\n")
     print("Created unapproved local review-only candidate")
+    for line in receipt["not_carried"]:
+        print(line)
     print("Changed sections:", receipt["changed_sections"])
     print("Source appendix SHA-256:", receipt["appendix_sha256"])
     print("No Brief imported, approved, numbered, sent or published.")

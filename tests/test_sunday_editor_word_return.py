@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import base64
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 import io
 from io import BytesIO
 from pathlib import Path
@@ -16,7 +16,7 @@ from docx.opc.constants import RELATIONSHIP_TYPE
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
 
-from scripts.import_sunday_editor_docx import main, reconstruct_return
+from scripts.import_sunday_editor_docx import SOURCE_HEADING, main, reconstruct_return
 from scripts.sunday_editor_docx import _hyperlink, render_editor_docx
 from scripts.sunday_editor_readable import editable_sections, is_article_layout
 from scripts.validate_editorial_return import ReturnValidationError, _split
@@ -192,9 +192,9 @@ REFUSED = (
     ("comment", comment, "comments are not read"),
     ("equation", append_xml("<m:oMath><m:r><m:t>x</m:t></m:r></m:oMath>"), "an equation"),
     ("field", append_xml('<w:fldSimple w:instr="REF mark"><w:r><w:t>see above</w:t></w:r>'
-                         "</w:fldSimple>"), "a Word field"),
+                         "</w:fldSimple>"), "Word field REF"),
     ("symbol", append_xml('<w:r><w:sym w:font="Symbol" w:char="F0B1"/></w:r>'), "a special symbol"),
-    ("content control", block_control, "a content control"),
+    ("content control", block_control, "technical name: content control"),
     ("struck", font("strike"), "struck-through text ('marked words'): delete those words"),
     ("double struck", font("double_strike"), "struck-through text"),
     ("hidden", font("hidden"), "hidden text"),
@@ -361,6 +361,261 @@ class UncarriedContentTests(unittest.TestCase):
             self.assertEqual(caught.exception.code, 2)
             self.assertIn("REFUSED: nothing was imported", errors.getvalue())
             self.assertFalse((root / "candidate.txt").exists())
+
+
+def emoji(doc, p):
+    p._p.append(xml(
+        '<w:r><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/'
+        'markup-compatibility/2006"><mc:Choice xmlns:w16se="http://schemas.microsoft.com/'
+        'office/word/2015/wordml/symex" Requires="w16se"><w16se:symEx '
+        'w16se:font="Segoe UI Emoji" w16se:char="1F60A"/></mc:Choice><mc:Fallback>'
+        '<w:t>\U0001F60A</w:t></mc:Fallback></mc:AlternateContent></w:r>'))
+
+
+def symbol(font_name, char):
+    return append_xml('<w:r><w:sym w:font="%s" w:char="%s"/></w:r>' % (font_name, char))
+
+
+def page_number(doc, p):
+    footer = doc.sections[0].footer
+    footer._element.append(xml(
+        '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> PAGE </w:instrText>'
+        '</w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>2</w:t></w:r>'
+        '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>'))
+
+
+def heading_paragraph(doc):
+    return next(p for p in doc.paragraphs if p.text == SOURCE_HEADING)
+
+
+class PlainMessageTests(unittest.TestCase):
+    setUpClass = classmethod(UncarriedContentTests.setUpClass.__func__)
+    edited = UncarriedContentTests.edited
+    refusal = UncarriedContentTests.refusal
+
+    def lines(self, message):
+        return [line for line in message.split("\n  - ")[1:]]
+
+    def test_lost_source_heading_is_refused_while_its_list_remains(self):
+        def delete(doc, p):
+            gone = heading_paragraph(doc)._p
+            gone.getparent().remove(gone)
+
+        def rename(doc, p):
+            heading_paragraph(doc).text = "Links"
+
+        def restyle(doc, p):
+            heading_paragraph(doc).style = "Normal"
+
+        def links_only(doc, p):
+            """Heading and the sentence under it deleted; the link list stays."""
+            q = heading_paragraph(doc)
+            following = doc.paragraphs[[x._p for x in doc.paragraphs].index(q._p) + 1]
+            for gone in (q._p, following._p):
+                gone.getparent().remove(gone)
+
+        for article in (False, True):
+            for mutate in (delete, rename, restyle, links_only):
+                with self.subTest(mutate.__name__, article=article):
+                    message = self.refusal(self.edited(article, mutate), article)
+                    self.assertIn("put that heading back exactly as it was", message)
+                    self.assertEqual(len(self.lines(message)), 1, message)
+
+    def test_removing_the_whole_source_list_is_accepted(self):
+        def remove_section(doc, p):
+            seen = False
+            for q in list(doc.paragraphs):
+                seen = seen or q.text == SOURCE_HEADING
+                if seen:
+                    q._p.getparent().remove(q._p)
+
+        for article in (False, True):
+            candidate, _ = reconstruct_return(
+                self.packets[article], self.edited(article, remove_section))
+            self.assertNotIn("These are links cited", candidate)
+
+    def test_each_remedy_is_in_ordinary_words(self):
+        cases = (
+            (emoji, "an emoji or smiley ('\U0001F60A'): delete it"),
+            (symbol("Wingdings", "F0E0"), "an arrow that Word made automatically from '->'"),
+            (symbol("Wingdings", "F04A"), "a smiley that Word made automatically from ':)'"),
+            (symbol("Arial", "00A7"), "a special symbol ('\u00a7')"),
+            (symbol("Symbol", "F0B1"), "a special symbol: delete it and write it in words"),
+            (page_number, "a page number that was added: delete the page number "
+                          "[technical name: Word field PAGE] (in the page footer)"),
+            (append_xml("<w:ruby/>"), "something Word added that cannot be read: delete it"),
+        )
+        for mutate, expected in cases:
+            with self.subTest(expected):
+                message = self.refusal(self.edited(False, mutate))
+                self.assertIn(expected, message)
+                self.assertEqual(len(self.lines(message)), 1, message)
+                for jargon in ("AlternateContent", "a Word field", "a content control"):
+                    self.assertNotIn(jargon, message.split("[")[0])
+
+    def test_typed_footer_words_beside_a_page_number_are_still_reported(self):
+        message = self.refusal(self.edited(False, page_number, footer_words))
+        self.assertIn("delete the page number", message)
+        self.assertIn("words added or changed in the page footer", message)
+
+    def test_a_table_is_reported_after_its_neighbour(self):
+        message = self.refusal(self.edited(True, table), True)
+        self.assertIn("(just after the paragraph beginning 'The Tavaran Navy", message)
+
+    def test_outside_words_offer_both_actions_and_are_reported_once(self):
+        def linked_note(doc, p):
+            _hyperlink(doc.add_paragraph("See "), "this page", "https://example.gov/x")
+
+        def struck_note(doc, p):
+            doc.add_paragraph().add_run("A struck note.").font.strike = True
+
+        for mutate in (words_after_sources, words_above_title, footer_words,
+                       linked_note, struck_note):
+            with self.subTest(mutate.__name__):
+                message = self.refusal(self.edited(False, mutate))
+                self.assertIn("into the article, or undo the change", message)
+                self.assertEqual(len(self.lines(message)), 1, message)
+        message = self.refusal(self.edited(False, retargeted_link))
+        self.assertIn("undo the change, or put the web address in your email", message)
+
+    def test_a_tracked_change_is_reported_once(self):
+        def tracked_heading(doc, p):
+            run = heading_paragraph(doc).runs[0]._r
+            run.find(qn("w:t")).tag = qn("w:delText")
+            made = element("w:del", id="9")
+            run.addprevious(made)
+            made.append(run)
+
+        message = self.refusal(self.edited(True, tracked_heading), True)
+        self.assertIn("tracked changes", message)
+        self.assertEqual(len(self.lines(message)), 1, message)
+
+    def test_a_boxed_page_number_and_a_text_box_keep_their_own_words(self):
+        boxed = append_xml(
+            "<w:r><w:pict><w:txbxContent><w:p><w:fldSimple w:instr=\" PAGE \"><w:r><w:t>2</w:t>"
+            "</w:r></w:fldSimple></w:p></w:txbxContent></w:pict></w:r>")
+        message = self.refusal(self.edited(False, boxed))
+        self.assertIn("a page number that was added", message)
+        self.assertEqual(len(self.lines(message)), 1, message)
+        box = next(mutate for label, mutate, _ in REFUSED if label == "text box")
+        self.assertIn("a text box ('Boxed'): delete it", self.refusal(self.edited(False, box)))
+
+    def test_hidden_runs_without_words_do_not_stop_the_file(self):
+        def hidden_blank(doc, p):
+            p.add_run("").font.hidden = True
+            p.add_run(" ").font.hidden = True
+
+        candidate, _ = reconstruct_return(self.packets[False], self.edited(False, hidden_blank))
+        self.assertIn("An ordinary edit.", candidate)
+
+    def test_style_based_formatting_and_hyphens(self):
+        def styled(name, attribute):
+            def mutate(doc, p):
+                made = doc.styles.add_style(name, 2)
+                setattr(made.font, attribute, True)
+                p.add_run(" styled words").style = made
+            return mutate
+
+        self.assertIn("struck-through", self.refusal(self.edited(False, styled("S", "strike"))))
+        self.assertIn("hidden text", self.refusal(self.edited(False, styled("H", "hidden"))))
+
+        def marks(doc, p):
+            p._p.append(element("w:moveFromRangeStart", id="1", name="move1"))
+            p._p.append(xml("<w:r><w:t xml:space=\"preserve\"> Sino</w:t><w:noBreakHyphen/>"
+                            "<w:t>Tavaran.</w:t></w:r>"))
+
+        candidate, _ = reconstruct_return(self.packets[False], self.edited(False, marks))
+        self.assertIn("Sino-Tavaran.", candidate)
+
+    def test_scheme_and_host_capitals_are_not_a_changed_link(self):
+        def relink(change):
+            def mutate(doc, p):
+                link = source_links(doc)[0]._p.find(qn("w:hyperlink"))
+                url = doc.part.rels[link.get(qn("r:id"))].target_ref
+                link.set(qn("r:id"), doc.part.relate_to(
+                    change(url), RELATIONSHIP_TYPE.HYPERLINK, is_external=True))
+            return mutate
+
+        def capitals(url):
+            scheme, rest = url.split("://")
+            host, slash, path = rest.partition("/")
+            return scheme.upper() + "://" + host.upper() + slash + path
+
+        for change in (capitals, lambda url: url + "/", lambda url: url.replace("e", "%65", 1)
+                       if "e" in url.split("/", 3)[-1] else url):
+            candidate, _ = reconstruct_return(
+                self.packets[False], self.edited(False, relink(change)))
+            self.assertIn("An ordinary edit.", candidate)
+        message = self.refusal(self.edited(False, relink(lambda url: url + "/PATH")))
+        self.assertIn("whose address would be lost", message)
+
+        def typed(doc, p):
+            p.add_run(" See ")
+            _hyperlink(p, "WWW.Example.gov/report", "http://www.example.gov/report")
+
+        reconstruct_return(self.packets[False], self.edited(False, typed))
+
+    def test_marks_that_are_not_carried_are_listed_not_refused(self):
+        def highlight(doc, p):
+            p.add_run(" marked").font.highlight_color = 7
+
+        def numbered(doc, p):
+            following = doc.add_paragraph("Numbered point.", style="List Number")
+            p._p.addnext(following._p)
+
+        def capitals(doc, p):
+            p.add_run(" loud").font.all_caps = True
+
+        def shaded(doc, p):
+            p.add_run(" shaded")._r.get_or_add_rPr().append(element("w:shd", fill="FFFF00"))
+
+        for article in (False, True):
+            plain, receipt = reconstruct_return(self.packets[article], self.edited(article))
+            self.assertEqual(receipt["not_carried"], [])
+            for mutate, what in ((highlight, "highlighting"), (shaded, "highlighting"),
+                                 (numbered, "list numbering or bullets"),
+                                 (capitals, "all-capitals formatting")):
+                with self.subTest(what, article=article):
+                    _, receipt = reconstruct_return(
+                        self.packets[article], self.edited(article, mutate))
+                    self.assertEqual(len(receipt["not_carried"]), 1, receipt)
+                    self.assertTrue(receipt["not_carried"][0].startswith("not carried: " + what))
+                    self.assertIn("paragraph beginning '", receipt["not_carried"][0])
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "original.txt").write_text(self.packets[False], encoding="utf-8")
+            (root / "edited.docx").write_bytes(self.edited(False, highlight))
+            output = io.StringIO()
+            with redirect_stdout(output):
+                main(["--original", str(root / "original.txt"),
+                      "--edited-word", str(root / "edited.docx"),
+                      "--out", str(root / "candidate.txt")])
+        self.assertIn("not carried: highlighting in the paragraph beginning", output.getvalue())
+
+    def test_a_highlight_alone_is_still_mentioned(self):
+        document = Document(BytesIO(render_editor_docx(self.packets[True])))
+        next(p for p in document.paragraphs if p.text.startswith("The Tavaran Navy")
+             ).runs[0].font.highlight_color = 7
+        message = self.refusal(WordReturnTests.save(document), True)
+        self.assertIn("no edits", message)
+        self.assertIn("not carried: highlighting", message)
+
+    def test_five_problems_run_from_top_to_bottom(self):
+        def table_at_end_of_article(doc, p):
+            q = heading_paragraph(doc)
+            made = doc.add_table(rows=1, cols=1)
+            made.cell(0, 0).text = "A table sentence."
+            q._p.addprevious(made._tbl)
+
+        message = self.refusal(self.edited(
+            True, page_number, table_at_end_of_article, emoji,
+            words_above_title, words_after_sources), True)
+        lines = self.lines(message)
+        self.assertEqual(len(lines), 5, message)
+        for line, expected in zip(lines, ("above the title", "emoji or smiley", "a table:",
+                                          "under 'Source links", "page number")):
+            self.assertIn(expected, line)
 
 
 if __name__ == "__main__":

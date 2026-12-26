@@ -205,6 +205,7 @@ class _Paragraph:
         self.characters = characters
         self.style = _paragraph_chain(styles, element, "rPr")
         self.runs, self.problems, self.internal, self.styled = [], [], 0, False
+        self.unread = {}        # problem position -> the element it names
         self.fields = []        # open Word fields, outermost first
         self.linking = 0        # hyperlink elements around the current run
         self.capitals = self.highlighted = self.broken = False
@@ -301,6 +302,7 @@ class _Paragraph:
                 self.problems.append("%s %s (%r)" % (
                     "an" if kind == "endnote" else "a", kind, _opening(self.notes.get((kind, element.get(W + "id")), "no text found"))))
             else:
+                self.unread[len(self.problems)] = element
                 self.problems.append(_object(element))
 
     def _formatting(self, run, linked):
