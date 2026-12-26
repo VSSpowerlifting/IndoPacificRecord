@@ -62,6 +62,13 @@ triggering Daily outcome. A Sunday collection writes no draft; its recheck
 notice states whether the triggering Daily was green or red only for its
 source-health alert.
 
+A Saturday with usable source text on only one desk, and no typed research note
+from a second desk, is not a fault. The before-model gate then ends successfully,
+the job summary says that no draft was made and why, gives each desk's record
+counts, and reports source liveness, and no model call, reservation, or email
+happens. A stale marker, a week with no usable text on any desk, and every other
+refusal still fail the run.
+
 The Saturday draft is attempted **at most once per reporting week** (ported from
 #957). Immediately before the model call the draft job runs a step named
 `Model attempt ipr-weekend-saturday-<Saturday>`; the trigger reads this workflow's
