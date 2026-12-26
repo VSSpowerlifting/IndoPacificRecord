@@ -132,6 +132,11 @@ def _holds_page_number(element):
     return False
 
 
+def _page_wording(words):
+    """Whether these words are only what goes around a page number, as in "Page 1 of 9"."""
+    return re.fullmatch(r"(?:page|of|[\s\d/|.\u2013\u2014-])*", words, re.I) is not None
+
+
 def _explain(problem, element=None):
     """One problem in ordinary words, with the one thing to do about it."""
     if element is not None:
@@ -139,7 +144,8 @@ def _explain(problem, element=None):
         if symbol and (problem.startswith("a special symbol")
                        or problem.startswith("a Word element")):
             return symbol
-        if _holds_page_number(element):
+        # A box holding other words is named as a box, so they are not lost.
+        if _holds_page_number(element) and _page_wording(_typed_words(element)):
             return PAGE_REMEDY + " [technical name: Word field PAGE]"
     for start, text in OBJECT_REMEDIES:
         if problem.startswith(start):
@@ -340,8 +346,9 @@ def _lost_source_heading(returned, rendered):
                 or any(url and _address(url) in addresses for _, url in paragraph.runs)):
             return index, (
                 "the heading %r was deleted or changed, so the source list under it would "
-                "be read as part of the article: put that heading back exactly as it was, "
-                "just above the source list (%s)" % (SOURCE_HEADING, returned.where(index)))
+                "be read as part of the article: copy that heading line from the draft you "
+                "were sent and paste it just above the source list (%s)"
+                % (SOURCE_HEADING, returned.where(index)))
     return None
 
 
@@ -360,8 +367,9 @@ def _refuse_uncarried(returned, rendered):
     marks = {_name(e) for e in returned.root.iter()}
     for found, what in (
             (REVISIONS | FORMAT_CHANGES,
-             "Word tracked changes must be accepted or rejected before the file can be read "
-             "(Review > Accept All or Reject All, then turn off Track Changes)"),
+             "Word tracked changes must be accepted or rejected before the file can be read: "
+             "reject any change you do not want, then choose Review > Accept All (this keeps "
+             "your edits) and turn off Track Changes"),
             (COMMENTS, "comments are not read: put anything you want to say in your email, "
                        "then delete each comment")):
         if marks & found:
@@ -417,6 +425,8 @@ def _refuse_uncarried(returned, rendered):
         if any(problem == "a Word field" for problem, _ in found):
             words = _typed_words(element)   # a page number is not typed words
         changed = bool(words) and words not in kept
+        if _holds_page_number(element) and _page_wording(words):
+            changed = False     # "Page of" goes with the page number reported above
         for problem, message in found:
             if not (changed and problem.startswith(LOOKS)):
                 add(0, "%s (in the page %s)" % (message, kind), part)

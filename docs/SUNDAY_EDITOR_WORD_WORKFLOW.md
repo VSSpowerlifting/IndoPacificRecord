@@ -40,9 +40,10 @@ would lose or wrongly keep (for example tables, pictures, notes, comments,
 struck-through or hidden text, added or retargeted links, words added outside
 the article, or a removed source-list heading), listing every problem from the top
 of the document down with what the editor should do. Highlighting, list numbering
-and all-capitals formatting do not stop the import; each is printed (and kept in
-the receipt) as `not carried: ...` with the paragraph's opening words, so read the
-marked passages. The draft email asks for flags in the reply. Its output is a
+and all-capitals formatting do not stop the import; each is printed as
+`not carried: ...` with the paragraph's opening words, so read the marked
+passages. `scripts.analyze_editor_return` prints the same lines when it is given
+the Word file. The draft email asks for flags in the reply. Its output is a
 **review-only local candidate**, never an approved or published sidecar.
 Review it for factual/source-language accuracy and perform normal publication
 approval separately. The output file must not already exist.

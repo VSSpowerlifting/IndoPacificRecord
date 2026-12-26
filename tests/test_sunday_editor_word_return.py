@@ -16,6 +16,7 @@ from docx.opc.constants import RELATIONSHIP_TYPE
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
 
+from scripts import analyze_editor_return as analyzer
 from scripts.import_sunday_editor_docx import SOURCE_HEADING, main, reconstruct_return
 from scripts.sunday_editor_docx import _hyperlink, render_editor_docx
 from scripts.sunday_editor_readable import editable_sections, is_article_layout
@@ -418,7 +419,8 @@ class PlainMessageTests(unittest.TestCase):
             for mutate in (delete, rename, restyle, links_only):
                 with self.subTest(mutate.__name__, article=article):
                     message = self.refusal(self.edited(article, mutate), article)
-                    self.assertIn("put that heading back exactly as it was", message)
+                    self.assertIn("copy that heading line from the draft you were sent and "
+                                  "paste it just above the source list", message)
                     self.assertEqual(len(self.lines(message)), 1, message)
 
     def test_removing_the_whole_source_list_is_accepted(self):
@@ -457,6 +459,31 @@ class PlainMessageTests(unittest.TestCase):
         message = self.refusal(self.edited(False, page_number, footer_words))
         self.assertIn("delete the page number", message)
         self.assertIn("words added or changed in the page footer", message)
+
+    def test_page_wording_around_page_numbers_is_one_problem(self):
+        def page_of_pages(doc, p):
+            doc.sections[0].footer._element.append(xml(
+                '<w:p><w:r><w:t xml:space="preserve">Page </w:t></w:r>'
+                '<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>'
+                '<w:r><w:t xml:space="preserve"> of </w:t></w:r>'
+                '<w:fldSimple w:instr=" NUMPAGES "><w:r><w:t>9</w:t></w:r></w:fldSimple></w:p>'))
+
+        message = self.refusal(self.edited(False, page_of_pages))
+        self.assertIn("delete the page number", message)
+        self.assertEqual(len(self.lines(message)), 1, message)
+
+    def test_a_box_of_words_with_a_page_number_is_named_as_a_box(self):
+        def chapter_box(doc, p):
+            p._p.addnext(xml(
+                '<w:sdt><w:sdtContent><w:p><w:r><w:t xml:space="preserve">Chapter words </w:t>'
+                '</w:r><w:fldSimple w:instr=" PAGE "><w:r><w:t>2</w:t></w:r></w:fldSimple>'
+                "</w:p></w:sdtContent></w:sdt>"))
+
+        message = self.refusal(self.edited(False, chapter_box))
+        self.assertIn("delete the box and type its words as ordinary paragraphs", message)
+        self.assertIn("Chapter words", message)
+        self.assertNotIn("delete the page number", message)
+        self.assertEqual(len(self.lines(message)), 1, message)
 
     def test_a_table_is_reported_after_its_neighbour(self):
         message = self.refusal(self.edited(True, table), True)
@@ -591,6 +618,29 @@ class PlainMessageTests(unittest.TestCase):
                 main(["--original", str(root / "original.txt"),
                       "--edited-word", str(root / "edited.docx"),
                       "--out", str(root / "candidate.txt")])
+        self.assertIn("not carried: highlighting in the paragraph beginning", output.getvalue())
+
+    def test_tracked_change_advice_never_throws_the_edits_away(self):
+        message = self.refusal(self.edited(False, wrapped("w:ins")))
+        self.assertIn("reject any change you do not want, then choose Review > Accept All "
+                      "(this keeps your edits) and turn off Track Changes", message)
+        self.assertNotIn("Reject All", message)
+
+    def test_analysis_of_a_word_return_says_what_was_dropped(self):
+        def highlight(doc, p):
+            p.add_run(" marked").font.highlight_color = 7
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "original.txt").write_text(self.packets[False], encoding="utf-8")
+            (root / "edited.docx").write_bytes(self.edited(False, highlight))
+            output = io.StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(analyzer.main([
+                    "--original", str(root / "original.txt"),
+                    "--edited-word", str(root / "edited.docx"),
+                    "--out", str(root / "analysis.md")]), 0)
+            self.assertTrue((root / "analysis.md").is_file())
         self.assertIn("not carried: highlighting in the paragraph beginning", output.getvalue())
 
     def test_a_highlight_alone_is_still_mentioned(self):
