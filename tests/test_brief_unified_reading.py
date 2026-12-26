@@ -17,6 +17,8 @@ from unittest import mock
 
 from bs4 import BeautifulSoup
 
+from core.cited_source_records import url_key
+
 ROOT = Path(__file__).resolve().parent.parent
 HISTORICAL = (
     "05-09", "05-16", "05-23", "05-30", "06-06", "06-13", "06-20",
@@ -73,6 +75,24 @@ class UnifiedBriefReadingTests(unittest.TestCase):
                 built = self.auth_tmp / "briefs" / (slug + ".html")
                 soup = BeautifulSoup(built.read_text(encoding="utf-8"), "html.parser")
                 _toc_ok(self, built, soup)
+
+    def test_each_reference_record_link_leads_to_a_page_linking_that_reference(self):
+        checked = 0
+        for path in sorted((self.auth_tmp / "briefs").glob("*.html")):
+            soup = BeautifulSoup(path.read_text(encoding="utf-8"), "html.parser")
+            for entry in soup.select('li[id^="publisher-"]'):
+                cited = url_key(entry.select_one("a.brief-record-title")["href"])
+                for link in entry.select(".brief-record-meta a"):
+                    with self.subTest(brief=path.stem, reference=entry["id"]):
+                        self.assertEqual(link.get_text(), "IPR Record")
+                        record = BeautifulSoup(
+                            (path.parent / link["href"]).read_text(encoding="utf-8"),
+                            "html.parser")
+                        self.assertIn(cited, [url_key(a["href"])
+                                              for a in record.select("a[href]")
+                                              if a["href"].startswith("http")])
+                        checked += 1
+        self.assertGreater(checked, 0)
 
     def test_unified_css_is_generated_and_uses_turquoise_not_red(self):
         source = (ROOT / "site/preview/briefs.css").read_bytes()

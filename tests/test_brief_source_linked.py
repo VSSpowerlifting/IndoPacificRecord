@@ -25,19 +25,23 @@ SOURCE = ROOT / "briefs/what-is-being-built-in-laos.json"
 
 
 class ReferenceList(HTMLParser):
-    """The reference note, and each list entry's links as (class, href, text)."""
+    """The reference note, each entry's byline line, and its links as (class, href, text)."""
 
     def __init__(self, page):
         super().__init__()
-        self.entries, self.note = {}, ""
-        self.entry = self.link = None
+        self.entries, self.metas, self.note = {}, {}, ""
+        self.entry = self.link = self.meta = None
         self.in_note = False
         self.feed(page)
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
         if tag == "li" and (attrs.get("id") or "").startswith("publisher-"):
-            self.entry = self.entries[attrs["id"][len("publisher-"):]] = []
+            self.current = attrs["id"][len("publisher-"):]
+            self.entry = self.entries[self.current] = []
+        elif attrs.get("class") == "brief-record-meta" and self.entry is not None:
+            self.meta = self.current
+            self.metas[self.meta] = ""
         elif tag == "a" and self.entry is not None:
             self.link = [attrs.get("class"), attrs.get("href"), ""]
             self.entry.append(self.link)
@@ -46,7 +50,7 @@ class ReferenceList(HTMLParser):
 
     def handle_endtag(self, tag):
         if tag == "li":
-            self.entry = None
+            self.entry = self.meta = None
         elif tag == "a":
             self.link = None
         elif tag == "p":
@@ -57,6 +61,8 @@ class ReferenceList(HTMLParser):
             self.link[2] += data
         if self.in_note:
             self.note += data
+        if self.meta is not None:
+            self.metas[self.meta] += data
 
 
 class SourceLinkedTests(unittest.TestCase):
@@ -121,6 +127,18 @@ class SourceLinkedTests(unittest.TestCase):
         for claim in ("without a separate Record", "holds the citation only",
                       "part of IPR's collected records"):
             self.assertNotIn(claim, page)
+
+    def test_no_category_tag_is_printed_on_a_reference(self):
+        # The sidecar records only "official" or "independent", which does not
+        # describe a commentary, a think tank report, a reproduction of a law,
+        # or an earlier IPR Brief. Each line opens with who published it.
+        refs = self.value["publisher_references"]
+        self.assertEqual({ref["independence"] for ref in refs}, {"official", "independent"})
+        listed = ReferenceList(self.render())
+        self.assertEqual(list(listed.metas), [ref["id"] for ref in refs])
+        for ref in refs:
+            line = " ".join(listed.metas[ref["id"]].split())
+            self.assertTrue(line.startswith(ref["publisher"] + " \u00b7 "), (ref["id"], line))
 
     def test_role_specific_credits_keep_a_single_author(self):
         draft = copy.deepcopy(self.value)
@@ -666,14 +684,14 @@ class SourceLinkedTests(unittest.TestCase):
         boundary = ("A link to a publisher's page belongs to the Brief that cites it. "
                     "It adds no record to a desk and does not change what a desk collects.")
         self.assertIn('<p class="evidence evidence--analysis">Human-controlled analysis</p>', html)
-        self.assertIn(linked, html)
+        self.assertIn('<p class="lede">%s</p>' % linked, html)
         self.assertIn(boundary, html)
         self.assertIn("0 published · 1 unapproved review candidate", html)
         self.assertNotIn(records_only, html)
         row["source_linked"] = False
         plain = render()
         self.assertIn('<p class="evidence evidence--analysis">Human-controlled analysis</p>', plain)
-        self.assertIn(records_only, plain)
+        self.assertIn('<p class="lede">%s</p>' % records_only, plain)
         self.assertNotIn(linked, plain)
         self.assertNotIn(boundary, plain)
 
