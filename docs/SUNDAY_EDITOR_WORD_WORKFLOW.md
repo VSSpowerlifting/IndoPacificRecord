@@ -35,12 +35,15 @@ line and immutable source appendix from the sent TXT:
       --out /private/Dylan-review-candidate.txt
 
 It rejects missing/reordered sections, injected source IDs, unresolved tracked
-changes, unsafe archives and unchanged manuscripts. It also refuses anything it
-would lose or wrongly keep (for example tables, pictures, notes, comments,
+changes, unsafe archives and unchanged manuscripts. It also refuses content
+it cannot carry or would wrongly keep (tables, pictures, notes, comments,
 struck-through or hidden text, added or retargeted links, words added outside
-the article, or a removed source-list heading), listing every problem from the top
-of the document down with what the editor should do. Highlighting, list numbering
-and all-capitals formatting do not stop the import; each is printed as
+the article, a changed page header or footer, or a removed source-list heading),
+listing these problems from the top of the document down with what the editor should
+do. Missing, renamed, or reordered section headings are reported once that list is
+clear. Highlighting, list numbering, and all-capitals formatting do not stop the
+import (bold, italic, and underlining are dropped without being listed); each is
+printed as
 `not carried: ...` with the paragraph's opening words, so read the marked
 passages. `scripts.analyze_editor_return` prints the same lines when it is given
 the Word file. The draft email asks for flags in the reply. Its output is a

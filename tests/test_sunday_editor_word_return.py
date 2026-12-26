@@ -6,6 +6,7 @@ from contextlib import redirect_stderr, redirect_stdout
 import io
 from io import BytesIO
 from pathlib import Path
+import re
 import tempfile
 import unittest
 import zipfile
@@ -184,7 +185,7 @@ def footer_words(doc, p):
 
 
 REFUSED = (
-    ("table", table, "a table: delete the table"),
+    ("table", table, "then delete the table"),
     ("picture", lambda d, p: p.add_run().add_picture(BytesIO(PNG)), "a picture or drawing"),
     ("text box", append_xml("<w:r><w:pict><w:txbxContent><w:p><w:r><w:t>Boxed</w:t></w:r></w:p>"
                             "</w:txbxContent></w:pict></w:r>"), "a text box"),
@@ -420,7 +421,8 @@ class PlainMessageTests(unittest.TestCase):
                 with self.subTest(mutate.__name__, article=article):
                     message = self.refusal(self.edited(article, mutate), article)
                     self.assertIn("copy that heading line from the draft you were sent and "
-                                  "paste it just above the source list", message)
+                                  "paste it just above the line that begins", message)
+                    self.assertIn("then delete that copy", message)
                     self.assertEqual(len(self.lines(message)), 1, message)
 
     def test_removing_the_whole_source_list_is_accepted(self):
@@ -436,6 +438,22 @@ class PlainMessageTests(unittest.TestCase):
                 self.packets[article], self.edited(article, remove_section))
             self.assertNotIn("These are links cited", candidate)
 
+    def test_own_words_linked_to_a_cited_page_are_not_taken_for_the_source_list(self):
+        def relink_after_removal(doc, p):
+            cited = source_links(doc)[-1]._p.find(qn("w:hyperlink"))
+            target = doc.part.rels[cited.get(qn("r:id"))].target_ref
+            seen = False
+            for q in list(doc.paragraphs):
+                seen = seen or q.text == SOURCE_HEADING
+                if seen:
+                    q._p.getparent().remove(q._p)
+            _hyperlink(p, "the ministry said so", target)
+
+        message = self.refusal(self.edited(False, relink_after_removal))
+        self.assertIn("a new or changed link", message)
+        self.assertNotIn("was deleted or changed", message)
+        self.assertEqual(len(self.lines(message)), 1, message)
+
     def test_each_remedy_is_in_ordinary_words(self):
         cases = (
             (emoji, "an emoji or smiley ('\U0001F60A'): delete it"),
@@ -445,7 +463,7 @@ class PlainMessageTests(unittest.TestCase):
             (symbol("Symbol", "F0B1"), "a special symbol: delete it and write it in words"),
             (page_number, "a page number that was added: delete the page number "
                           "[technical name: Word field PAGE] (in the page footer)"),
-            (append_xml("<w:ruby/>"), "something Word added that cannot be read: delete it"),
+            (append_xml("<w:ruby/>"), "something Word added that cannot be read: type any words"),
         )
         for mutate, expected in cases:
             with self.subTest(expected):
@@ -459,6 +477,75 @@ class PlainMessageTests(unittest.TestCase):
         message = self.refusal(self.edited(False, page_number, footer_words))
         self.assertIn("delete the page number", message)
         self.assertIn("words added or changed in the page footer", message)
+
+    def test_page_number_in_the_line_that_was_sent_is_one_problem(self):
+        """The number in the sent footer line; then real words typed on that line too."""
+        def in_line(doc, p):
+            line = next(q for q in doc.sections[0].footer.paragraphs if q.text.strip())
+            line._p.append(xml(
+                '<w:fldSimple w:instr=" PAGE "><w:r><w:t>2</w:t></w:r></w:fldSimple>'))
+
+        message = self.refusal(self.edited(False, in_line))
+        self.assertIn("delete the page number", message)
+        self.assertEqual(len(self.lines(message)), 1, message)
+        message = self.refusal(self.edited(False, in_line, footer_words))
+        self.assertIn("delete the page number", message)
+        self.assertIn("words added or changed in the page footer", message)
+        self.assertEqual(len(self.lines(message)), 2, message)
+
+    def test_pasting_the_heading_back_as_told_lets_the_file_in(self):
+        """The advice, followed word for word, with a changed copy still in place."""
+        for article in (False, True):
+            for changed in (None, "Links", SOURCE_HEADING + " - check these"):
+                with self.subTest(changed, article=article):
+                    data = self.edited(article, lambda doc, p: self.swap_heading(doc, changed))
+                    message = self.refusal(data, article)
+                    begins = re.search(r"the line that begins '([^']+)'", message)[1]
+                    doc = Document(BytesIO(data))
+                    target = next(q for q in doc.paragraphs
+                                  if " ".join(q.text.split()).startswith(begins.rstrip(".\u2026 ")))
+                    target.insert_paragraph_before(SOURCE_HEADING, style="Heading 2")
+                    for q in doc.paragraphs:
+                        if changed and q.text == changed:
+                            q._p.getparent().remove(q._p)
+                    candidate, _ = reconstruct_return(self.packets[article],
+                                                      WordReturnTests.save(doc))
+                    self.assertNotIn("check these", candidate)
+                    self.assertNotIn("**Links**", candidate)
+
+    @staticmethod
+    def swap_heading(doc, changed):
+        heading = heading_paragraph(doc)
+        if changed is None:
+            heading._p.getparent().remove(heading._p)
+        else:
+            heading.text = changed
+        doc.paragraphs[4].add_run(" An edited sentence.")
+
+    def test_changes_tracked_only_in_a_header_or_footer_are_refused(self):
+        def tracked(place, tag):
+            def mutate(doc, p):
+                line = getattr(doc.sections[0], place).paragraphs[0]
+                if tag == "w:ins" or not line.runs:
+                    line._p.append(xml(
+                        '<w:ins w:id="7" w:author="E"><w:r><w:t>Tracked words</w:t></w:r></w:ins>'))
+                    return
+                run = line.runs[0]._r
+                made = element("w:del", id="7")
+                run.addprevious(made)
+                made.append(run)
+                for text in run.iter(qn("w:t")):
+                    text.tag = qn("w:delText")
+            return mutate
+
+        for article in (False, True):
+            for place in ("header", "footer"):
+                for tag in ("w:ins", "w:del"):
+                    with self.subTest(place, tag=tag, article=article):
+                        message = self.refusal(self.edited(article, tracked(place, tag)), article)
+                        self.assertIn("this keeps your edits", message)
+                        self.assertIn("in the page " + place, message)
+                        self.assertEqual(len(self.lines(message)), 1, message)
 
     def test_page_wording_around_page_numbers_is_one_problem(self):
         def page_of_pages(doc, p):
@@ -480,7 +567,7 @@ class PlainMessageTests(unittest.TestCase):
                 "</w:p></w:sdtContent></w:sdt>"))
 
         message = self.refusal(self.edited(False, chapter_box))
-        self.assertIn("delete the box and type its words as ordinary paragraphs", message)
+        self.assertIn("type its words as ordinary paragraphs, then delete the box", message)
         self.assertIn("Chapter words", message)
         self.assertNotIn("delete the page number", message)
         self.assertEqual(len(self.lines(message)), 1, message)
@@ -500,7 +587,7 @@ class PlainMessageTests(unittest.TestCase):
                        linked_note, struck_note):
             with self.subTest(mutate.__name__):
                 message = self.refusal(self.edited(False, mutate))
-                self.assertIn("into the article, or undo the change", message)
+                self.assertIn("into the article or your email, or undo the change", message)
                 self.assertEqual(len(self.lines(message)), 1, message)
         message = self.refusal(self.edited(False, retargeted_link))
         self.assertIn("undo the change, or put the web address in your email", message)
@@ -525,7 +612,7 @@ class PlainMessageTests(unittest.TestCase):
         self.assertIn("a page number that was added", message)
         self.assertEqual(len(self.lines(message)), 1, message)
         box = next(mutate for label, mutate, _ in REFUSED if label == "text box")
-        self.assertIn("a text box ('Boxed'): delete it", self.refusal(self.edited(False, box)))
+        self.assertIn("a text box ('Boxed'): type its words", self.refusal(self.edited(False, box)))
 
     def test_hidden_runs_without_words_do_not_stop_the_file(self):
         def hidden_blank(doc, p):

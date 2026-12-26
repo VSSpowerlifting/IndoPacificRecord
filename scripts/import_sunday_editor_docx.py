@@ -60,26 +60,26 @@ REMEDIES = (
     ("hidden text", "delete it, or turn off Hidden in the Font settings"),
     ("raised text", None),      # the shared description already says what to do
     ("lowered text", None),
-    ("a footnote", "delete the note; put what it says in the text or in your email"),
-    ("an endnote", "delete the note; put what it says in the text or in your email"),
+    ("a footnote", "put what it says in the text or in your email, then delete the note"),
+    ("an endnote", "put what it says in the text or in your email, then delete the note"),
 )
 # Complaints about how words look, which "undo the change" already covers.
 LOOKS = ("struck-through text", "hidden text", "raised text", "lowered text")
-OTHER_REMEDY = "delete it, then type any words it held as ordinary text or put them in your email"
+OTHER_REMEDY = "type any words it held as ordinary text or put them in your email, then delete it"
 # Things Word holds as objects, by the shared reader's name for them.
 OBJECT_REMEDIES = (
-    ("a table", "a table: delete the table and type its words as ordinary paragraphs"),
-    ("a text box", "a text box: delete it and type its words as ordinary paragraphs"),
+    ("a table", "a table: type its words as ordinary paragraphs, then delete the table"),
+    ("a text box", "a text box: type its words as ordinary paragraphs, then delete it"),
     ("a picture or drawing",
      "a picture or drawing: delete it, and attach it to your email if you want it seen"),
-    ("an equation", "an equation: delete it and write it out in ordinary words"),
+    ("an equation", "an equation: write it out in ordinary words, then delete it"),
     ("an embedded object", "a file or chart placed inside the document: delete it, "
                            "and attach it to your email if you want it seen"),
-    ("an embedded document", "another document placed inside this one: delete it, "
-                             "and type any words you want kept as ordinary text"),
+    ("an embedded document", "another document placed inside this one: type any "
+                             "words you want kept as ordinary text, then delete it"),
     ("a content control", "text held in a special Word box (such as a form box or an "
-                          "automatic list): delete the box and type its words as ordinary "
-                          "paragraphs [technical name: content control]"),
+                          "automatic list): type its words as ordinary paragraphs, then "
+                          "delete the box [technical name: content control]"),
 )
 PAGE_FIELDS = {"PAGE", "NUMPAGES", "SECTIONPAGES"}
 PAGE_REMEDY = "a page number that was added: delete the page number"
@@ -158,10 +158,10 @@ def _explain(problem, element=None):
         if name in PAGE_FIELDS:
             return PAGE_REMEDY + technical
         return ("text that Word fills in by itself, such as a date, cross-reference or "
-                "citation: delete it and type the words yourself" + technical)
+                "citation: type the words yourself, then delete it" + technical)
     if problem.startswith("a Word element"):
-        return ("something Word added that cannot be read: delete it and type any words it "
-                "held as ordinary text [technical name: %s]"
+        return ("something Word added that cannot be read: type any words it held as "
+                "ordinary text, then delete it [technical name: %s]"
                 % (_name(element) if element is not None else "unknown"))
     if problem.startswith("a link whose address"):
         return problem.replace("a link whose address is missing from the file",
@@ -257,6 +257,8 @@ class _Draft:
         self.text = [paragraph.text for _, paragraph in self.paragraphs]
         self.styles = styles
         self.margins = []
+        self.margin_roots = [(re.search("header|footer", part)[0], root)
+                             for part, root, _ in margins]
         for part, root, targets in margins:
             # Paragraphs inside a text box belong to the box, which is reported itself.
             nested = {inner for outer in root.iter(W + "p")
@@ -339,16 +341,25 @@ def _lost_source_heading(returned, rendered):
     listed = [_flat(text) for text in rendered.text[heading + 1:] if text.strip()]
     sentences = [part for text in listed for part in re.split(r"(?<=\.) ", text)
                  if len(part) > 25]
-    addresses = {_address(url) for index, _, url in rendered.linked() if index > heading}
+    links = {(words.strip(), _address(url))
+             for index, words, url in rendered.linked() if index > heading}
+    addresses = {address for _, address in links}
+    present = {_flat(text) for text in returned.text}
+    first = next((text for text in listed if text in present), None)
+    above = "just above the source list" if first is None else (
+        "just above the line that begins %r" % _opening(first))
     for index, (_, paragraph) in enumerate(returned.paragraphs):
         text = _flat(paragraph.text)
         if (text in listed or any(part in text for part in sentences)
-                or any(url and _address(url) in addresses for _, url in paragraph.runs)):
+                or any(url and _address(url) in addresses
+                       and ((words.strip(), _address(url)) in links or _shows_address(words, url))
+                       for words, url in paragraph.runs)):
             return index, (
                 "the heading %r was deleted or changed, so the source list under it would "
                 "be read as part of the article: copy that heading line from the draft you "
-                "were sent and paste it just above the source list (%s)"
-                % (SOURCE_HEADING, returned.where(index)))
+                "were sent and paste it %s. If a changed copy of the heading is still there, put "
+                "any words you added to it in your email, then delete that copy (%s)"
+                % (SOURCE_HEADING, above, returned.where(index)))
     return None
 
 
@@ -364,7 +375,8 @@ def _refuse_uncarried(returned, rendered):
     def add(position, message, part=1):
         problems.append(((part, position), message))
 
-    marks = {_name(e) for e in returned.root.iter()}
+    marks = {_name(e) for root in [returned.root, *(r for _, r in returned.margin_roots)]
+             for e in root.iter()}
     for found, what in (
             (REVISIONS | FORMAT_CHANGES,
              "Word tracked changes must be accepted or rejected before the file can be read: "
@@ -376,8 +388,12 @@ def _refuse_uncarried(returned, rendered):
             tags = {W + name for name in found}
             at = [n for n, (element, _) in enumerate(returned.paragraphs)
                   if any(e.tag in tags for e in element.iter())]
-            add(at[0] if at else 0,
-                what + "".join("\n      " + returned.where(n) for n in at))
+            edges = [kind for kind, root in returned.margin_roots
+                     if any(e.tag in tags for e in root.iter())]
+            places = [returned.where(n) for n in at] + [
+                "in the page " + kind for kind in dict.fromkeys(edges)]
+            part = 1 if at or not edges else 0 if "header" in edges else 2
+            add(at[0] if at else 0, what + "".join("\n      " + p for p in places), part)
 
     # A tracked change alters the words as read; accepting or rejecting it, asked
     # for above, comes first, so the same spot is not reported a second way.
@@ -392,7 +408,7 @@ def _refuse_uncarried(returned, rendered):
              and not any(e.tag in tracked for e in returned.paragraphs[n][0].iter())}
     for index in sorted(added):
         add(index, "words added or changed above the title or under %r are not read: move "
-                   "the words into the article, or undo the change (%s)"
+                   "the words into the article or your email, or undo the change (%s)"
                    % (SOURCE_HEADING, returned.where(index)))
 
     outside = returned.outside()
@@ -427,12 +443,14 @@ def _refuse_uncarried(returned, rendered):
         changed = bool(words) and words not in kept
         if _holds_page_number(element) and _page_wording(words):
             changed = False     # "Page of" goes with the page number reported above
+        if any(e.tag in tracked for e in element.iter()):
+            changed = False     # reported above as a tracked change
         for problem, message in found:
             if not (changed and problem.startswith(LOOKS)):
                 add(0, "%s (in the page %s)" % (message, kind), part)
         if changed:
             add(0, "words added or changed in the page %s are not read: move the words into "
-                   "the article, or undo the change (%r)" % (kind, _opening(words)), part)
+                   "the article or your email, or undo the change (%r)" % (kind, _opening(words)), part)
 
     if problems:
         ordered = [message for _, message in sorted(problems, key=lambda item: item[0])]
@@ -486,7 +504,8 @@ def _word_sections(draft, article=False):
                 # Subheads are free text inside the one ARTICLE section; the
                 # title and dek must come first.
                 if "DEK" not in result:
-                    raise ReturnValidationError(UNKNOWN_HEADING)
+                    raise ReturnValidationError(
+                        "%s (%r)" % (UNKNOWN_HEADING, _opening(value)))
                 if current != ARTICLE_KEY:
                     current = ARTICLE_KEY
                     result.setdefault(ARTICLE_KEY, [])
@@ -495,14 +514,15 @@ def _word_sections(draft, article=False):
                 continue
             key = inverse.get(value)
             if key is None:
-                raise ReturnValidationError(UNKNOWN_HEADING)
+                raise ReturnValidationError(
+                    "%s (%r)" % (UNKNOWN_HEADING, _opening(value)))
         else:
             key = None
         if key is not None:
             if ended or key in result:
                 raise ReturnValidationError(
                     "duplicate or misplaced Word manuscript heading: keep each heading once, "
-                    "where it was in the draft you were sent")
+                    "where it was in the draft you were sent (%r)" % _opening(value))
             result[key] = []
             current = key
             if value not in (PROSE_TITLES.get(key), SOURCE_HEADING):
