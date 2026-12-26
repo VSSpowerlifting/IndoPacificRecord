@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 from core.brief_story_discovery import (
     content_digest, discovery_packet, decision_score, validate_selection, NoQualifyingStory,
-    receipt, MAX_DISCOVERY_RECORDS,
+    receipt, MAX_DISCOVERY_CHARS, MAX_DISCOVERY_RECORDS,
 )
 from scripts.sunday_briefs_auto_writer import (
     ARTICLE_PROSE_FIELDS, AUDIT_TEXT_FIELDS, choose_evidence, compose,
@@ -223,6 +223,20 @@ class DiscoveryContracts(unittest.TestCase):
             send.assert_not_called();self.assertFalse(out.exists())
             self.assertEqual(json.loads(out.with_suffix('.selection.json').read_text())['selected_slug'],None)
             self.assertEqual(out.with_suffix('.selection.json').stat().st_mode & 0o777,0o600)
+
+    def test_a_busy_week_fits_and_an_oversize_one_refuses(self):
+        # 172 records and 368,806 characters is the week ending 2026-12-12.
+        rows = [source(i) for i in range(1, 173)]
+        for entry in rows:
+            entry['summary_english'] = 'Synopsis. ' * 150
+        chosen, _ = inventory(rows)
+        packet = discovery_packet(chosen, [])
+        self.assertEqual(len(packet['sources']), 172)
+        self.assertGreater(packet['input_chars'], 280000)
+        self.assertLessEqual(packet['input_chars'], MAX_DISCOVERY_CHARS)
+        with patch('core.brief_story_discovery.MAX_DISCOVERY_CHARS', packet['input_chars'] - 1):
+            with self.assertRaisesRegex(ValueError, 'character budget'):
+                discovery_packet(chosen, [])
 
     def test_overflow_refuses_without_silent_sampling_or_paid_retry(self):
         r=source(1)

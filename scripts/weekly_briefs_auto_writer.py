@@ -13,6 +13,7 @@ from pathlib import Path
 from config import DB_PATH
 from core import china_source_use_hold as china_hold
 from core.brief_contract import trail_entry
+from core.record_corrections import load_withdrawals
 from scripts.reconcile_db import read_only
 from storage.db import get_articles_for_desks
 
@@ -54,8 +55,11 @@ def choose_evidence(sidecar, *, as_of, db=DB_PATH):
     with read_only(Path(db)) as conn:
         rows = get_articles_for_desks(start.isoformat(), as_of, sidecar["desks"], conn=conn)
     offered = {entry["record_id"]: entry for entry in sidecar["source_trail"]}
+    withdrawn = load_withdrawals()
     verified = []
     for row in rows:
+        if row["url"] in withdrawn:
+            continue  # the owner took this record off the site
         if china_hold.is_held_row(row):
             continue  # interim source-use hold: no stored text from a held publisher
         reference = offered.get(row["id"])
@@ -226,7 +230,8 @@ def compose(sidecar, as_of, *, db=DB_PATH, client=None, supplemental=()):
         # Leave automatic retries disabled to avoid surprise duplicate API costs.
         client = anthropic.Anthropic(api_key=key, timeout=240.0, max_retries=0)
     allowed_ids = sorted({row["id"] for row, _ in chosen})
-    supplemental = tuple(supplemental)
+    withdrawn = load_withdrawals()
+    supplemental = tuple(s for s in supplemental if s.get("url") not in withdrawn)
     supplemental_ids = [s["id"] for s in supplemental]
     # The citation vocabularies remain independent: only production records
     # can satisfy the two-production-desk source-coverage gate.

@@ -6,7 +6,7 @@ from scripts.reconcile_db import read_only
 from core import daily_record_originals
 from core.daily_sources import SOURCES, source_for
 from core.record_corrections import (apply as apply_correction, load_corrections,
-                                     publishing_withdrawals)
+                                     load_withdrawals, publishing_withdrawals)
 from core.mindef_permissions import MINDEF_SOURCE_SLUG
 from processing.daily_intake import load_policy, policy_binding, validate_output
 
@@ -281,12 +281,15 @@ def editorial_candidates(db_path, start, cutoff, *, limit=2):
 
     These are leads for human source verification, never a human source review
     receipt or an automatically approved Brief citation.
+
+    A withdrawn Record is never offered. The configured list is read directly,
+    because drafting does not run as the publisher.
     """
     if limit <= 0:
         return []
     limit = min(2, limit)
     result = []
-    for r in load(db_path):
+    for r in load(db_path, load_withdrawals()):
         if r["desk_id"] != "philippines" or not start <= r["published_date"] <= cutoff:
             continue
         ident = "PH-DAILY-" + r["source_label"] + "-" + r["content_sha256"][:24]

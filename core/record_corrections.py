@@ -25,9 +25,10 @@ no summary or second machine note is printed and the build logs which check
 failed. The same rule is
 applied to the ``data/articles.json`` export that the renderer carries forward.
 
-A withdrawal takes one official URL off the public site. It applies only to the
-publisher (scripts/publish_site.py), the one writer of that site: its readers
-skip the address and each page it had shows a dated notice. A plain render, the
+A withdrawal takes one official URL off the public site. On the site it applies
+only to the publisher (scripts/publish_site.py), the one writer of that site: its
+readers skip the address and each page it had shows a dated notice. Brief drafting
+reads the same list and does not offer a withdrawn Record. A plain render, the
 tests, Daily's commit and the admission workflows see the whole corpus. No row,
 text or history is deleted, so removing the entry restores the Record. This
 hides a Record; it does not erase it from the public repository.
@@ -130,8 +131,11 @@ def load_withdrawals(path=None):
     except json.JSONDecodeError as error:
         refuse("the file is not valid JSON at line %d. Check the commas and quotation marks."
                % error.lineno)
+    # A missing or misspelled list would otherwise put every withdrawn Record back.
+    if type(data) is not dict or type(data.get("withdrawals")) is not list:
+        refuse('"withdrawals" must be a list. Write [] when nothing is withdrawn.')
     result = {}
-    for number, w in enumerate(data.get("withdrawals", []), 1):
+    for number, w in enumerate(data["withdrawals"], 1):
         where = "withdrawal %d: " % number
         if (type(w) is not dict or set(w) != _WITHDRAWAL_FIELDS
                 or not all(type(v) is str and v and v == v.strip() for v in w.values())):
