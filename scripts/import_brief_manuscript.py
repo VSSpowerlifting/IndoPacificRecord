@@ -200,10 +200,12 @@ def _object(element):
 class _Paragraph:
     """One paragraph as (text, url) runs, with what it could not represent."""
 
-    def __init__(self, element, links, notes, styles):
+    def __init__(self, element, links, notes, styles, characters=CHARACTERS):
         self.links, self.notes, self.styles = links, notes, styles
+        self.characters = characters
         self.style = _paragraph_chain(styles, element, "rPr")
         self.runs, self.problems, self.internal, self.styled = [], [], 0, False
+        self.unread = {}        # problem position -> the element it names
         self.fields = []        # open Word fields, outermost first
         self.linking = 0        # hyperlink elements around the current run
         self.capitals = self.highlighted = self.broken = False
@@ -269,8 +271,8 @@ class _Paragraph:
                     url or self.linking or any(f["url"] for f in self.fields)))
             if name == "t":
                 self._emit(element.text or "", url)
-            elif name in CHARACTERS:
-                self._emit(CHARACTERS[name], url)
+            elif name in self.characters:
+                self._emit(self.characters[name], url)
             elif name == "br":
                 if element.get(W + "type") in (None, "textWrapping"):
                     self._emit("\n", url)
@@ -300,6 +302,7 @@ class _Paragraph:
                 self.problems.append("%s %s (%r)" % (
                     "an" if kind == "endnote" else "a", kind, _opening(self.notes.get((kind, element.get(W + "id")), "no text found"))))
             else:
+                self.unread[len(self.problems)] = element
                 self.problems.append(_object(element))
 
     def _formatting(self, run, linked):
