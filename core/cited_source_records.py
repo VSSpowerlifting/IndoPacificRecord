@@ -26,6 +26,8 @@ from __future__ import annotations
 import hashlib
 from urllib.parse import urlsplit, urlunsplit
 
+from markupsafe import Markup
+
 from core import vietnam_source_use
 from core.record_corrections import publishing_withdrawals
 
@@ -41,6 +43,8 @@ HELD_HOSTS = {
     "datafiles.chinhphu.vn": vietnam_source_use.VPCP,
 }
 MINDEF_HOSTS = {"mindef.gov.sg", "www.mindef.gov.sg"}
+IPR_HOST = "indopacificrecord.org"  # config.SITE_ORIGIN, without its dotenv import
+IPR_TAG = "IPR publication"
 
 
 def _under(host: str, domains):
@@ -64,6 +68,44 @@ def url_key(url: str) -> str:
     parts = urlsplit(url)
     return urlunsplit((parts.scheme.lower(), parts.netloc.lower(),
                        parts.path, parts.query, ""))
+
+
+def is_ipr(url: str) -> bool:
+    return bool(_under((urlsplit(url).hostname or "").lower(), (IPR_HOST,)))
+
+
+def _parties(ref: dict) -> list:
+    """Who issued and who published, one statement when the two are the same."""
+    def state(label, name):
+        if any(ord(c) >= 0x2E80 for c in name):  # CJK name: mark its language
+            name = Markup('<span lang="%s">%s</span>') % (ref["lang"], name)
+            label = Markup(label)
+        return label % name
+    if ref["issuer"] == ref["publisher"]:
+        return [state("Issuer and publisher: %s", ref["issuer"])]
+    return [state("Issuer: %s", ref["issuer"]),
+            state("Publisher: %s", ref["publisher"])]
+
+
+def reference_tag(ref: dict) -> str:
+    """What a reader is told about a cited source, on the Brief and its Record.
+
+    A URL on IPR's own site is IPR's own work, whatever its stored
+    classification. "official" is not worded as such: the stored issuer may be
+    a company, and the linked copy may be hosted by someone else.
+    """
+    if is_ipr(ref["url"]):
+        return IPR_TAG
+    if ref["independence"] == "official":
+        return _parties(ref)[0]
+    return "Independent publication"
+
+
+def reference_detail(ref: dict) -> list:
+    """The issuer and publisher statements that the tag does not already make."""
+    parties = _parties(ref)
+    in_tag = ref["independence"] == "official" and not is_ipr(ref["url"])
+    return parties[1:] if in_tag else parties
 
 
 def cited_id(url: str) -> str:
@@ -167,7 +209,8 @@ def resolve(collection, *, corpus_by_url=None, machine_by_url=None):
             if record is None:
                 record = by_key[key] = dict({k: ref[k] for k in FIELDS},
                     id=cited_id(url), record_path=cited_path(url),
-                    cited_only=True, cited_in=[])
+                    reference_tag=reference_tag(ref),
+                    reference_detail=reference_detail(ref), cited_only=True, cited_in=[])
             elif any(record[k] != ref[k] for k in FIELDS[1:]):
                 # Two Briefs describing one URL differently is an editorial
                 # discrepancy to resolve, never one to paper over silently.
@@ -206,15 +249,23 @@ def archive_rows(records):
     from core.archive_research import projection, ORIGIN
     for r in records:
         briefs = ", ".join("%s No. %s" % (c["series_name"], c["issue"]) for c in r["cited_in"])
+        if is_ipr(r["url"]):
+            record_type = "ipr_link"
+            processing = ("IPR publication citation metadata cited in %s; this Record "
+                          "includes no source text, and it does not independently "
+                          "confirm any Brief that cites it" % briefs)
+        else:
+            record_type, label = (
+                ("official_link", "Citation metadata")
+                if r["independence"] == "official"
+                else ("independent_link", "Independent-publication citation metadata"))
+            processing = (label + " cited in " + briefs
+                          + "; this Record includes no source text or independent IPR verification")
         yield projection(id="cited:" + r["id"], title=r["original_title"],
             original_title=r["original_title"], date=r["date"],
             date_kind="source-stated publication" if r["date"] else "Undated",
             desks=[], source=r["publisher"], issuer=r["issuer"],
-            record_type=("official_link" if r["independence"] == "official"
-                         else "independent_link"),
-            processing=("Official-source citation metadata" if r["independence"] == "official"
-                        else "Independent-publication citation metadata")
-                + " cited in " + briefs
-                + "; this Record includes no source text or independent IPR verification",
+            record_type=record_type,
+            processing=processing,
             ipr_url=ORIGIN + "/" + r["record_path"], source_url=r["url"],
             citation=citation(r, ORIGIN))

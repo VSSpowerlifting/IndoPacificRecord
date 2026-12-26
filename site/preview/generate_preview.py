@@ -1316,6 +1316,7 @@ def corpus_facets(corpus: list) -> dict:
 #: Published items that are not a desk component, for the Source filter.
 OTHER_PUBLICATION_KINDS = (
     ("independent_link", "independent link", "independent links"),
+    ("ipr_link", "IPR publication", "IPR publications"),
     ("reviewed_translation", "reviewed translation", "reviewed translations"),
     ("reviewed_analysis", "reviewed analysis", "reviewed analyses"),
     ("living_dossier", "dossier", "dossiers"),
