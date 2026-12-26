@@ -12,13 +12,25 @@ from pathlib import Path
 from unittest import mock
 
 from config import DB_PATH
+from core import brief_story_discovery as discovery
 from core import daily_machine_records as dmr
 from core import record_corrections as rc
+from core import regional_weekly_inventory as regional_inventory
+from core import vietnam_briefs_handoff as vietnam_links
 from core.brief_editorial_evidence import load_editorial_evidence
 from scripts import author_brief, draft_korea_english_analysis as korea_draft
+from scripts import build_vietnam_sunday_packet as vn_builder
+from scripts import indonesia_weekly_writer_sources as indonesia_loader
+from scripts import japan_weekly_writer_sources as japan_loader
+from scripts import prepare_vietnam_briefs_evidence as vn_feeder
+from scripts import sunday_korea_quarantine_gate as korea_gate
+from scripts import sunday_research_editor_delivery_gate as delivery_gate
 from scripts import send_korea_english_owner_drafts as korea_send
 from scripts import sunday_briefs_auto_writer as sunday
 from scripts import weekly_briefs_auto_writer as friday
+from scripts import weekly_editorial_handoff as friday_email
+from tests import test_regional_weekly_inventory as inventory_case
+from tests import test_vietnam_briefs_evidence_feeder as feeder_case
 
 SAT, FRI = "2026-10-10", "2026-10-09"
 
@@ -44,6 +56,14 @@ def planted(*urls):
 
 
 MALFORMED = [{"source_url": "https://example.com/1"}]
+
+
+def vn_feeder_pack_dir():
+    return Path(__file__).resolve().parents[1] / "research" / "briefs_editorial_evidence"
+
+
+def vietnam_feeder_fixtures():
+    return feeder_case.queue(), feeder_case.NOTES
 
 
 def row(ident, desk):
@@ -244,6 +264,185 @@ class KoreaOwnerDrafts(unittest.TestCase):
     def test_malformed_list_stops_planning(self):
         with configured(MALFORMED), self.assertRaisesRegex(ValueError, "withdrawal 1"):
             self.plan()
+
+
+class RefreshedPacket(unittest.TestCase):
+    """The workflow's order: build the week's packet, then run its roster gates."""
+
+    WEEK = "2026-10-10"
+
+    def refresh(self, tmp, sources):
+        """The builder's merge of a committed packet, with no new Vietnam rows."""
+        queue = {"schema": "vietnam-mps-pilot-review-queue/1"}
+        with mock.patch.object(vn_feeder, "verified_queue", return_value=[]):
+            packet = vn_feeder.make_packet(
+                queue, {"schema": "vietnam-editorial-notes/1", "entries": []},
+                self.WEEK, previous=sources)
+        path = Path(tmp) / (self.WEEK + ".json")
+        path.write_text(vn_feeder.canonical_json(packet), encoding="utf-8")
+        return path, packet
+
+    def committed(self):
+        return json.loads((vn_feeder_pack_dir() / (self.WEEK + ".json"))
+                          .read_text(encoding="utf-8"))
+
+    def test_withdrawn_source_is_dropped_and_the_gates_still_pass(self):
+        raw = self.committed()
+        japan = [x for x in raw["items"] if x["desk"] == "japan"]
+        with configured(planted(japan[0]["source_url"])), \
+                tempfile.TemporaryDirectory() as tmp:
+            path, packet = self.refresh(tmp, dict(raw, items=japan))
+            self.assertEqual(packet["items"], japan[1:])
+            gate = korea_gate.inspect(packet=path, week_ending=self.WEEK,
+                                      as_of=self.WEEK)
+            self.assertEqual(gate["other_desk_source_count"], len(japan) - 1)
+
+    def test_withholding_gate_counts_the_same_roster(self):
+        raw = self.committed()
+        japan = [x for x in raw["items"] if x["desk"] == "japan"]
+        vietnam = [x for x in raw["items"] if x["desk"] == "vietnam"]
+        with configured(planted(japan[0]["source_url"])), \
+                tempfile.TemporaryDirectory() as tmp:
+            _, packet = self.refresh(tmp, dict(raw, items=japan))
+            # Vietnam rows as the builder would have selected them.
+            path = Path(tmp) / (self.WEEK + ".json")
+            path.write_text(json.dumps(dict(packet, items=packet["items"] + vietnam),
+                                       ensure_ascii=False), encoding="utf-8")
+            safe = Path(tmp) / "safe"
+            safe.mkdir()
+            receipt = delivery_gate.check(
+                week_ending=self.WEEK, as_of=self.WEEK, packet=path,
+                send_email=True, safe_out=safe / path.name)
+            self.assertEqual(receipt["editor_packet_source_count"], len(japan) - 1)
+
+    def test_withdrawn_vietnam_candidate_takes_no_slot(self):
+        queue, notes = vietnam_feeder_fixtures()
+        with configured([]):
+            before = vn_feeder.make_packet(queue, notes, self.WEEK)["items"]
+        with configured(planted(before[0]["source_url"])):
+            self.assertEqual(
+                vn_feeder.make_packet(queue, notes, self.WEEK)["items"], before[1:])
+
+    def test_withdrawn_vietnam_source_is_not_counted_as_eligible(self):
+        queue, notes = vietnam_feeder_fixtures()
+
+        def prepared(_repo, _commit, queue_dir):
+            queue_dir.mkdir()
+            (queue_dir / "review_queue.json").write_text(
+                vn_feeder.canonical_json(queue), encoding="utf-8")
+
+        with configured(planted(queue["records"][0]["canonical_url"])), \
+                tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(vn_builder.queue_builder, "prepare", prepared):
+            path = Path(tmp) / "notes.json"
+            path.write_text(vn_feeder.canonical_json(notes), encoding="utf-8")
+            result = vn_builder.build(
+                state_repo=tmp, state_commit="a" * 40, week_ending=self.WEEK,
+                notes=path, output=Path(tmp) / (self.WEEK + ".json"))
+        self.assertEqual((result["vietnam_sources"],
+                          result["in_window_machine_eligible"]), (1, 1))
+
+    def test_malformed_list_stops_the_packet_build(self):
+        queue, notes = vietnam_feeder_fixtures()
+        with configured(MALFORMED), self.assertRaisesRegex(ValueError, "withdrawal 1"):
+            vn_feeder.make_packet(queue, notes, self.WEEK)
+
+
+class DiscoveryPrompt(unittest.TestCase):
+    SLUG = "2026/10/08/headline-spelled-out-in-the-address"
+
+    def test_writer_is_told_nothing_about_a_withdrawn_entry(self):
+        kept = {"id": "kept-1", "desk": "indonesia", "date": "2026-10-08",
+                "reason": "official_link_lane_not_full_text_evidence"}
+        gone = dict(kept, id=self.SLUG, reason="withdrawn")
+        packet = discovery.discovery_packet([], [], inventory=[kept, gone])
+        self.assertEqual(packet["inventory"], [kept, gone])  # private receipt
+        prompt = json.dumps(discovery.prompt_packet(packet))
+        self.assertIn("kept-1", prompt)
+        self.assertNotIn(self.SLUG, prompt)
+
+
+class FridayEmail(unittest.TestCase):
+    ROWS = [{"id": "JP-%d" % n, "url": "https://example.com/%d" % n} for n in (1, 2)]
+
+    class Rendered(Exception):
+        pass
+
+    def offered(self):
+        """What main() hands to the writer and to the emailed appendix."""
+        seen = {}
+
+        def compose(_side, _as_of, *, supplemental=()):
+            seen["model"] = [r["id"] for r in supplemental]
+
+        def render(_side, *, japan_sources, indonesia_sources, **_):
+            seen["email"] = [r["id"] for r in japan_sources + indonesia_sources]
+            raise self.Rendered
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(japan_loader, "load_japan_writer_sources",
+                                  return_value=self.ROWS), \
+                mock.patch.object(indonesia_loader, "load_indonesia_writer_sources",
+                                  return_value=[]), \
+                mock.patch.object(friday, "compose", compose), \
+                mock.patch.object(friday_email, "render_packet", render), \
+                mock.patch.object(vietnam_links, "load_candidates", return_value=[]), \
+                self.assertRaises(self.Rendered):
+            side = Path(tmp) / "side.json"
+            side.write_text(json.dumps({"week_ending": SAT}), encoding="utf-8")
+            friday_email.main([
+                "--sidecar", str(side), "--out", str(Path(tmp) / "out.txt"),
+                "--write-automatic", "--as-of", FRI,
+                "--use-japan-research", "--use-indonesia-research"])
+        return seen
+
+    def test_withdrawn_source_reaches_neither_writer_nor_email(self):
+        with configured(planted(self.ROWS[0]["url"])):
+            self.assertEqual(self.offered(), {"model": ["JP-2"], "email": ["JP-2"]})
+        with configured([]):
+            self.assertEqual(self.offered()["email"], ["JP-1", "JP-2"])
+
+    def test_malformed_list_stops_the_handoff(self):
+        with configured(MALFORMED), self.assertRaisesRegex(ValueError, "withdrawal 1"):
+            self.offered()
+
+
+class VietnamLinkPointers(unittest.TestCase):
+    def pointers(self):
+        return [r["canonical_url"] for r in vietnam_links.load_candidates(SAT, FRI)]
+
+    def test_withdrawn_link_is_left_out_of_the_email(self):
+        with configured([]):
+            before = self.pointers()
+        self.assertTrue(before)
+        with configured(planted(before[0])):
+            self.assertEqual(self.pointers(), before[1:])
+
+    def test_malformed_list_stops_the_pointers(self):
+        with configured(MALFORMED), self.assertRaisesRegex(ValueError, "withdrawal 1"):
+            self.pointers()
+
+
+class WeeklyInventory(unittest.TestCase):
+    def held(self):
+        report = regional_inventory.build_inventory(
+            registry=inventory_case.registry(),
+            rows=[inventory_case.row(1, "china"), inventory_case.row(2, "singapore")],
+            week_ending=SAT, as_of=SAT, review_day="2026-10-11")
+        return report["held_production_records"], report["production_evidence"]
+
+    def test_withdrawn_record_is_held_as_withdrawn(self):
+        url = inventory_case.row(1, "china")["url"]
+        with configured(planted(url)):
+            held, evidence = self.held()
+        self.assertEqual(held, [{"record_id": 1, "desk": "china", "reason": "withdrawn"}])
+        self.assertEqual([e["id"] for e in evidence], [2])
+        with configured([]):
+            self.assertEqual(self.held()[0], [])
+
+    def test_malformed_list_stops_the_inventory(self):
+        with configured(MALFORMED), self.assertRaisesRegex(ValueError, "withdrawal 1"):
+            self.held()
 
 
 if __name__ == "__main__":

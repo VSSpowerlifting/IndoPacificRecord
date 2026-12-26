@@ -103,6 +103,10 @@ def prompt_packet(packet):
     """Compress repetitive metadata, never the roster of eligible content."""
     grouped = defaultdict(list)
     for row in packet["inventory"]:
+        # The receipt keeps a withdrawn entry. The writer is told nothing about
+        # it: an official link's identity can spell out the headline.
+        if row["reason"] == "withdrawn":
+            continue
         grouped[(row["desk"], row["reason"])].append(row["id"])
     return {**{k: v for k, v in packet.items()
                if k not in ("inventory", "sources", "input_sha256", "input_chars")},

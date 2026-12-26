@@ -15,6 +15,8 @@ from email.message import EmailMessage
 from email.utils import getaddresses
 from pathlib import Path
 
+from core.record_corrections import load_withdrawals
+
 
 EDIT_SECTIONS = (
     ("WORKING TITLE", "One concrete development, not a regional roundup"),
@@ -312,6 +314,10 @@ def main(argv=None):
         from scripts.indonesia_weekly_writer_sources import load_indonesia_writer_sources
         indonesia_sources = load_indonesia_writer_sources(
             sidecar["week_ending"], args.as_of)
+    # One filtered list serves the writer and the emailed appendix.
+    withdrawn = load_withdrawals()
+    japan_sources = [s for s in japan_sources if s["url"] not in withdrawn]
+    indonesia_sources = [s for s in indonesia_sources if s["url"] not in withdrawn]
     if args.write_automatic:
         if not args.as_of:
             parser.error("--write-automatic requires --as-of Friday date")
