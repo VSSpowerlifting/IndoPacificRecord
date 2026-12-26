@@ -334,6 +334,12 @@ class Configuration(unittest.TestCase):
                               encoding="utf-8")
             with self.assertRaisesRegex(ValueError, '"withdrawals" is written twice'):
                 rc.load_withdrawals(broken)
+            for text in ("{}", '{"withdrawal": []}', '{"withdrawals": {}}',
+                         '{"withdrawals": null}', "[]"):
+                with self.subTest(text=text):
+                    broken.write_text(text, encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, '"withdrawals" must be a list'):
+                        rc.load_withdrawals(broken)
 
     def test_bad_entries_get_a_plain_message(self):
         cited_id = min(evidence_ids())

@@ -80,7 +80,7 @@ Full-week automatic selection uses at most one model request, with the existing
 PR #805 output ceiling of 5,400 tokens and no malformed-response paid retry.
 This is fewer possible calls than main's two-attempt ordinary writer. Input
 can be substantially larger than the former ten excerpts: at most 256 source
-digests and 280,000 serialized discovery characters, plus the existing bounded
+digests and 560,000 serialized discovery characters, plus the existing bounded
 instructions/schema. These are character bounds, **not a dollar/token quota**;
 actual model usage still needs normal operational spend observation. Overflow
 refuses before spending rather than silently sampling the week. No paid call
@@ -121,7 +121,7 @@ its proposals and manuscript material remain outside this repository.
   of a multinational connection. No particular historical candidate must win.
 - **Request/failure bounds:** revised production-only discovery serializes to
   271,231 characters against the historical scratch database and 271,279 against
-  today's database, below the unchanged 280,000-character/256-record limits.
+  today's database, below the 280,000-character/256-record limits then in force.
   The frozen receipt remains unchanged at 246,662 characters: its older digest
   algorithm is not the revised replay. Extra research or a larger future week
   can overflow and must fail before spending. The input bounds are not a

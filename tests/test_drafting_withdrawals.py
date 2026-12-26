@@ -27,6 +27,7 @@ from scripts import sunday_korea_quarantine_gate as korea_gate
 from scripts import sunday_research_editor_delivery_gate as delivery_gate
 from scripts import send_korea_english_owner_drafts as korea_send
 from scripts import sunday_briefs_auto_writer as sunday
+from scripts import sunday_corpus_readiness as readiness
 from scripts import weekly_briefs_auto_writer as friday
 from scripts import weekly_editorial_handoff as friday_email
 from tests import test_regional_weekly_inventory as inventory_case
@@ -371,6 +372,29 @@ class RefreshedPacket(unittest.TestCase):
         queue, notes = vietnam_feeder_fixtures()
         with configured(MALFORMED), self.assertRaisesRegex(ValueError, "withdrawal 1"):
             vn_feeder.make_packet(queue, notes, self.WEEK)
+
+
+class SundayReadiness(unittest.TestCase):
+    def inspect(self):
+        rows = [row(1, "china"), row(2, "singapore")]
+        with mock.patch.object(readiness, "get_articles_for_desks", return_value=rows):
+            return readiness.inspect(week_ending=SAT, as_of=SAT, review_day="2026-10-11",
+                                     marker_path=Path("no-such-marker"))
+
+    def test_a_wholly_withdrawn_second_desk_does_not_count(self):
+        gate = "fewer_than_two_desks_with_usable_source_text"
+        with configured([]):
+            before = self.inspect()
+        self.assertEqual(before["desks_with_usable_text"], ["china", "singapore"])
+        self.assertNotIn(gate, before["unmet_gates"])
+        with configured(planted("https://example.com/2")):
+            after = self.inspect()
+        self.assertEqual(after["desks_with_usable_text"], ["china"])
+        self.assertIn(gate, after["unmet_gates"])
+
+    def test_malformed_list_stops_the_check(self):
+        with configured(MALFORMED), self.assertRaises(ValueError):
+            self.inspect()
 
 
 class DiscoveryPrompt(unittest.TestCase):
