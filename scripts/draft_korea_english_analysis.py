@@ -21,6 +21,7 @@ from core.korea_english_publication import (
     SCHEMA, KoreaEnglishHold, digest, public_registry, verify_review,
 )
 from core.korea_published_originals import is_pdf_derived, read_release_index
+from core.record_corrections import load_withdrawals
 
 ROOT = Path(__file__).resolve().parents[1]
 MODEL = "claude-sonnet-4-6"
@@ -418,6 +419,8 @@ def draft(source, *, client):
     # Founder decision 2: an original extracted from an MND PDF-only release
     # is published as text only and is never sent to an external model.
     need(not is_pdf_derived(source), "korea_pdf_derived_original_excluded_from_model")
+    need(source["official_url"] not in load_withdrawals(),
+         "korea_withdrawn_original_excluded_from_model")
     original, body, footer, _ = model_input(source)
     numbered = [{
         "index": i, "original_sha256": digest(s.encode("utf-8")), "text_ko": s

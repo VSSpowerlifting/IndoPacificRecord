@@ -13,6 +13,8 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from core.record_corrections import load_withdrawals
+
 ROOT = Path(__file__).resolve().parents[1]
 PACKS_DIR = ROOT / "research" / "vietnam_briefs_candidates"
 SCHEMA = "vietnam-briefs-human-review-candidates/1"
@@ -150,5 +152,7 @@ def load_candidates(week_ending, as_of, *, directory=PACKS_DIR):
              "duplicate candidate identity or URL")
     for item in items:
         item["state_commit"] = data["state_commit"]
+    withdrawn = load_withdrawals()
+    items = [r for r in items if r["canonical_url"] not in withdrawn]
     return sorted(items, key=lambda r: (r["published_date"],
                                        r["source_identity"]), reverse=True)

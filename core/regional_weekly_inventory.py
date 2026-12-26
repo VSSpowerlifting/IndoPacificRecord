@@ -19,6 +19,7 @@ from core.brief_contract import (
 )
 from core.brief_editorial_evidence import load_editorial_evidence
 from core.desk_registry import load_registry
+from core.record_corrections import load_withdrawals
 from core.regional_editorial_slate import SCHEMA as SLATE_SCHEMA, validate_slate
 from scripts.reconcile_db import read_only
 from scripts.sunday_corpus_readiness import ReadinessError, evaluate, iso_day
@@ -109,9 +110,11 @@ def build_inventory(*, registry, rows, week_ending, as_of, review_day,
     # Audit is necessary, but does NOT assert source completeness or publisher
     # rights. Its verdict is retained distinctly from editorial eligibility.
     snapshot = list(rows)
+    withdrawn = load_withdrawals()
     try:
         audit = evaluate(rows=snapshot, desks=live, week_ending=week_ending,
-                         as_of=as_of, review_day=review_day, marker=marker)
+                         as_of=as_of, review_day=review_day, marker=marker,
+                         withdrawn=withdrawn)
     except ReadinessError as exc:
         raise InventoryError("Sunday readiness audit: " + str(exc)) from exc
 
@@ -137,7 +140,8 @@ def build_inventory(*, registry, rows, week_ending, as_of, review_day,
         if not saturday - timedelta(days=6) <= iso_day(row["published_date"]) <= cutoff:
             raise InventoryError("archive row escapes reporting window")
         stats[desk]["stored"] += 1
-        pointer, hold = _source_record(row, known_sources=manifest_sources[desk])
+        pointer, hold = ((None, "withdrawn") if url in withdrawn else
+                         _source_record(row, known_sources=manifest_sources[desk]))
         if hold:
             stats[desk]["held"] += 1
             held.append({"record_id": rid, "desk": desk, "reason": hold})

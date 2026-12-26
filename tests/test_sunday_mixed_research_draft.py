@@ -16,6 +16,7 @@ def row(ident, desk):
         "id": ident,
         "desk_id": desk,
         "published_date": "2026-10-16",
+        "url": "https://example.org/record/%s" % ident,
         "text_english": "Verified original-language source representation. " * 9,
         "text_original": None,
         "analyzed_at": None,

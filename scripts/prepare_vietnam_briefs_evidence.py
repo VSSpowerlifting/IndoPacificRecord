@@ -19,6 +19,8 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from core.record_corrections import load_withdrawals
+
 SCHEMA = "ipr-private-drafting-evidence/1"
 STATUS = "unapproved-source-linked-editorial-candidate"
 SCOPE = "private-model-drafting-only-no-source-body"
@@ -194,6 +196,10 @@ def make_packet(queue, authored, week_ending, *, previous=None):
             "copy_scope": SCOPE,
         })
     selected.sort(key=lambda x: (x["published_date"], x["id"]), reverse=True)
+    # A withdrawn address takes no slot here or in the merged packet, so every
+    # later roster check counts the same sources the drafting loader returns.
+    withdrawn = load_withdrawals()
+    selected = [x for x in selected if x["source_url"] not in withdrawn]
     selected = selected[:MAX_VIETNAM]
     packet = previous if previous is not None else {
         "schema": SCHEMA, "week_ending": week_ending, "status": STATUS, "items": [],
@@ -211,7 +217,8 @@ def make_packet(queue, authored, week_ending, *, previous=None):
     require(all(set(x) == FIELDS for x in non_vietnam),
             "existing Japan entries have changed schema")
     merged = dict(packet)
-    merged["items"] = non_vietnam + selected
+    merged["items"] = [x for x in non_vietnam
+                       if x["source_url"] not in withdrawn] + selected
     require(len(merged["items"]) <= 8, "combined regional research quota exceeded")
     urls = [item["source_url"] for item in merged["items"]]
     ids = [item["id"] for item in merged["items"]]

@@ -20,6 +20,7 @@ from core.brief_editorial_evidence import evidence_prompt as research_prompt
 from core.brief_prose_standard import (
     MAX_BLOCKS, MAX_BLOCK_CHARS, MAX_HEADING_CHARS, MIN_BLOCKS, MIN_BLOCK_CHARS,
     PROMPT_STANDARD, RESERVED_HEADINGS, check_article, words as _words)
+from core.record_corrections import load_withdrawals
 from scripts.reconcile_db import read_only
 from storage.db import get_articles_for_desks
 
@@ -79,6 +80,7 @@ def choose_evidence(sidecar, *, as_of, db=DB_PATH, selected_ids=None,
     if (end.weekday() != 5 or cutoff not in (end - timedelta(days=1), end)
             or start > cutoff):
         raise ValueError("evidence cutoff must be Friday or Saturday of the reporting week")
+    withdrawn = load_withdrawals()
     with read_only(Path(db)) as conn:
         rows = get_articles_for_desks(start.isoformat(), as_of, sidecar["desks"], conn=conn)
         if discovery_inventory is not None:
@@ -86,28 +88,39 @@ def choose_evidence(sidecar, *, as_of, db=DB_PATH, selected_ids=None,
             # presence is never permission to offer originals to the model.
             tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             if "regional_official_source_links" in tables:
-                for ident, desk, posted in conn.execute(
-                        "SELECT source_identity,desk,publisher_posted_date FROM regional_official_source_links "
+                for ident, desk, posted, url in conn.execute(
+                        "SELECT source_identity,desk,publisher_posted_date,canonical_official_url "
+                        "FROM regional_official_source_links "
                         "WHERE publisher_posted_date BETWEEN ? AND ?", (start.isoformat(), as_of)):
                     discovery_inventory.append({"id": ident, "desk": desk, "date": posted,
-                        "reason": "official_link_lane_not_full_text_evidence"})
+                        "reason": "withdrawn" if url in withdrawn else
+                        "official_link_lane_not_full_text_evidence"})
             if "korea_official_source_records" in tables:
-                for ident, posted in conn.execute(
-                        "SELECT source_identity,publisher_posted_date FROM korea_official_source_records "
+                for ident, posted, url in conn.execute(
+                        "SELECT source_identity,publisher_posted_date,canonical_official_url "
+                        "FROM korea_official_source_records "
                         "WHERE publisher_posted_date BETWEEN ? AND ?", (start.isoformat(), as_of)):
                     discovery_inventory.append({"id": ident, "desk": "korea", "date": posted,
-                        "reason": "official_link_lane_not_full_text_evidence"})
+                        "reason": "withdrawn" if url in withdrawn else
+                        "official_link_lane_not_full_text_evidence"})
             for table in ("uscc_official_source_records", "treasury_official_source_records",
                           "bis_authenticated_official_source_records"):
                 if table in tables:
-                    for ident, posted in conn.execute(
-                            "SELECT source_identity,publisher_posted_date FROM " + table +
+                    for ident, posted, url in conn.execute(
+                            "SELECT source_identity,publisher_posted_date,canonical_official_url FROM " + table +
                             " WHERE publisher_posted_date BETWEEN ? AND ?", (start.isoformat(), as_of)):
                         discovery_inventory.append({"id": ident, "desk": "us-indopacific", "date": posted,
-                            "reason": "official_link_lane_not_full_text_evidence"})
+                            "reason": "withdrawn" if url in withdrawn else
+                            "official_link_lane_not_full_text_evidence"})
     offered = {entry["record_id"]: entry for entry in sidecar["source_trail"]}
     verified = []
     for row in rows:
+        if row["url"] in withdrawn:
+            # The owner took this record off the site; it is not offered either.
+            if discovery_inventory is not None:
+                discovery_inventory.append({"id": row["id"], "desk": row["desk_id"],
+                    "date": row["published_date"], "reason": "withdrawn"})
+            continue
         if china_hold.is_held_row(row):
             # Interim source-use hold: stored text from a held publisher is
             # never offered to the model (disabled unless the hold is enabled).
@@ -794,7 +807,11 @@ def compose(sidecar, as_of, *, db=DB_PATH, client=None, supplemental=(),
     # synopses only. Never let typed research influence its evidence selection.
     if selected_theme is not None and supplemental:
         raise ValueError("themed trial refuses unattested supplemental research")
-    extra = list(supplemental)
+    # A withdrawn address must not return as research once its stored record
+    # is no longer in the production evidence that blocks duplicates.
+    withdrawn = load_withdrawals()
+    extra = [e for e in supplemental
+             if not (isinstance(e, dict) and e.get("source_url") in withdrawn)]
     if selected_theme is None:
         from core.daily_machine_records import editorial_candidates
         used = {r.get("source_url") for r in extra}
