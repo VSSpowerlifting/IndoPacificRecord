@@ -298,7 +298,7 @@ class SundayBeforeModelContracts(unittest.TestCase):
         self.assertIn("        shell: bash", ready)
         script = [line.strip() for line in ready[ready.index("        run: |") + 1:]]
         # The whole script, so that the gate's exit status is the step's: nothing
-        # follows the command, and nothing before it can override the status.
+        # before the command can override it, and what follows only refuses.
         self.assertEqual(script, [
             "set -euo pipefail",
             'args=(--week-ending "$IPR_SUNDAY_WEEK_END"',
@@ -309,6 +309,9 @@ class SundayBeforeModelContracts(unittest.TestCase):
             "fi",
             'args+=(--github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY")',
             'python -m scripts.sunday_before_model_gate "${args[@]}"',
+            "grep -Eqx 'draft=(true|false)' \"$GITHUB_OUTPUT\" || {",
+            'echo "::error::HELD readiness gave no draft answer"; exit 2;',
+            "}",
         ])
 
     def test_workflow_gate_precedes_research_and_model(self):

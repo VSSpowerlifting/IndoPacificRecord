@@ -476,6 +476,11 @@ jobs:
           fi
           args+=(--github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY")
           python -m scripts.sunday_before_model_gate "${args[@]}"
+          # Later steps run only on draft == 'true', so a missing answer would look
+          # like a quiet week. It is a fault.
+          grep -Eqx 'draft=(true|false)' "$GITHUB_OUTPUT" || {
+            echo "::error::HELD readiness gave no draft answer"; exit 2;
+          }
 
       - name: Create read-only full Saturday-ending week source scaffold
         if: steps.readiness.outputs.draft == 'true'
