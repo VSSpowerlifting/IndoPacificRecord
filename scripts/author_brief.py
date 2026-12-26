@@ -52,6 +52,7 @@ from core.brief_collection import CollectionError, load_briefs, SLUG_RE, RESERVE
 from core.brief_source_linked import (                     # noqa: E402
     CHECKS, PREDATES, fingerprint, is_source_linked)
 from core.desk_registry import load_registry                   # noqa: E402
+from core.record_corrections import load_withdrawals            # noqa: E402
 from core.edition_identity import (                            # noqa: E402
     TIMING_REGULAR, TIMING_RETROSPECTIVE, brief_identity_fields)
 from scripts.reconcile_db import read_only                     # noqa: E402
@@ -420,16 +421,20 @@ def build_draft(records, *, desks, week_start: str, week_ending: str,
                 timing: str = TIMING_REGULAR, exception=None,
                 include_not_selected: bool = False) -> dict:
     """
-    The draft sidecar for `records`. No I/O; every analyst field empty.
+    The draft sidecar for `records`. Reads only the withdrawals list; every
+    analyst field is empty.
 
     Coverage counts every record the desks hold in the window. The candidate
     trail leaves out records that were screened and not selected — a judgement
     was made about those — unless `include_not_selected`; records never
     screened stay in, because no judgement was made about them, and leaving
     them out would silently drop a desk whose records are not screened yet.
+    A withdrawn record is never a candidate, though coverage still counts it.
     """
-    candidates = [r for r in records if include_not_selected
-                  or screening_state(r) != SCREENING_NOT_SELECTED]
+    withdrawn = load_withdrawals()
+    candidates = [r for r in records if r["url"] not in withdrawn
+                  and (include_not_selected
+                       or screening_state(r) != SCREENING_NOT_SELECTED)]
     draft = brief_identity_fields(timing)
     draft.update({
         "brief_schema": BRIEF_SCHEMA,

@@ -19,6 +19,7 @@ from pathlib import Path
 
 from core.korea_english_publication import public_registry, KoreaEnglishHold
 from core.korea_published_originals import is_pdf_derived, read_release_index
+from core.record_corrections import load_withdrawals
 from scripts.draft_korea_english_analysis import (
     RUN_CALL_CEILING, RUN_OUTPUT_TOKEN_CEILING, RUN_SOURCES,
     copy_disclosure, draft, footer_disclosure, source_paragraphs,
@@ -162,6 +163,7 @@ def plan_run_with_backoff(ledger=RECEIPT_PATH, *, now=None):
         failures.setdefault((item["source_identity"],item["source_sha256"]),
                             []).append(_utc(item["failed_at_utc"]))
     originals=read_release_index()
+    withdrawn=load_withdrawals()
     reviewed={r["source_identity"] for r,_,_ in public_registry()}
     selected, held, deferred, backoff=[],[],[],[]
     calls=tokens=0
@@ -172,6 +174,8 @@ def plan_run_with_backoff(ledger=RECEIPT_PATH, *, now=None):
             continue
         # Founder decision 2: PDF-derived originals never reach a model.
         if is_pdf_derived(row):
+            continue
+        if row["official_url"] in withdrawn:
             continue
         if key in failures and now < backoff_until(failures[key]):
             backoff.append({
