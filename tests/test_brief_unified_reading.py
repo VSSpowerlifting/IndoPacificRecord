@@ -112,9 +112,17 @@ class UnifiedBriefReadingTests(unittest.TestCase):
                 with self.subTest(brief=path.stem, reference=entry["id"]):
                     tag = entry.select_one(".brief-record-kind").get_text()
                     self.assertEqual(tag, mark.get_text())
-                    checked[tag] += 1
+                    byline, source_line = (
+                        " ".join(node.get_text().split()) for node in (
+                            entry.select_one(".brief-record-meta"),
+                            record.select_one(".record-source-line")))
+                    named = byline[len(tag):].strip()
+                    stated = source_line.split("Date stated by the source:")[0]
+                    stated = stated.split("Undated")[0].strip()
+                    self.assertTrue(named.startswith(stated), (stated, named))
+                    checked["Issuer" if tag.startswith("Issuer: ") else tag] += 1
         self.assertEqual(set(checked),
-                         {"Official source", "Independent publication", "IPR publication"})
+                         {"Issuer", "Independent publication", "IPR publication"})
 
     def test_ipr_work_is_never_presented_as_independent(self):
         pages = [BeautifulSoup(p.read_text(encoding="utf-8"), "html.parser")
@@ -137,12 +145,19 @@ class UnifiedBriefReadingTests(unittest.TestCase):
         own_rows = [r for r in rows if r["id"].startswith("cited:")
                     and "//indopacificrecord.org/" in r["source_url"]]
         self.assertEqual(len(own_rows), len(own))
+        self.assertEqual({r["source_url"] for r in rows if r["record_type"] == "ipr_link"},
+                         {r["source_url"] for r in own_rows})
+        self.assertEqual([r["source_url"] for r in rows
+                          if r["record_type"] == "independent_link"
+                          and "//indopacificrecord.org/" in r["source_url"]], [])
         for row in own_rows:
             self.assertTrue(row["processing"].startswith("IPR publication citation metadata"),
                             row["processing"])
             self.assertNotIn("Independent-publication", row["processing"])
         archive = BeautifulSoup((self.auth_tmp / "archive.html").read_text(encoding="utf-8"),
                                 "html.parser")
+        self.assertEqual(archive.select_one('#f-record_type option[value="ipr_link"]')
+                         .get_text(), "Link to an IPR publication")
         option = archive.select_one('#f-source option[value="Indo-Pacific Record"]')
         self.assertIn("IPR publication", option.get_text())
         self.assertNotIn("independent link", option.get_text())

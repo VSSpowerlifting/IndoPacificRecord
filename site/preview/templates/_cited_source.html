@@ -6,7 +6,7 @@
     {{ breadcrumb([('Records', '../archive.html'), ('Cited source', none)]) }}
     <p class="record-mark record-mark--original"><span class="evidence evidence--record">{{ record.reference_tag }}</span> <span>Cited in IPR analysis · reference details and link only</span></p>
     <h1 class="as-published" lang="{{ record.lang }}">{{ record.original_title }}</h1>
-    <p class="record-source-line">Issuer: <b>{{ record.issuer }}</b> · Publisher: {{ record.publisher }} · {% if record.date %}Date stated by the source: <time datetime="{{ record.date }}">{{ record.date }}</time>{% else %}Undated{% endif %}</p>
+    <p class="record-source-line">{% for part in record.reference_detail %}{{ part }} · {% endfor %}{% if record.date %}Date stated by the source: <time datetime="{{ record.date }}">{{ record.date }}</time>{% else %}Undated{% endif %}</p>
     <div class="record-actions"><a class="btn btn--primary" href="{{ record.url }}" rel="noopener nofollow">Read the original on the publisher's site</a><a href="#record-citation">Cite this source</a></div>
   </header>
   <section class="record-section" aria-labelledby="page-holds"><div class="layer-head"><span class="evidence evidence--record">Source record</span><h2 id="page-holds">What this page holds</h2></div>
@@ -14,7 +14,7 @@
     <dl class="provenance">
       <dt>Original URL</dt><dd>{{ record.url }}</dd>
     </dl>
-    <p class="meta">Publication dates describe when the source published, not necessarily when an event happened. {% if record.reference_tag == "IPR publication" %}This is IPR's own earlier work. It does not independently confirm any Brief that cites it.{% elif record.independence == "official" %}An official account is the issuer's statement, not independent confirmation of it.{% else %}This independent publication is cited by IPR; inclusion is not IPR verification or endorsement of its findings.{% endif %}</p>
+    <p class="meta">Publication dates describe when the source published, not necessarily when an event happened. {% if record.reference_tag == "IPR publication" %}This is IPR's own earlier work. It does not independently confirm any Brief that cites it.{% elif record.independence == "official" %}This is the issuer's own account, not independent confirmation of it.{% else %}This independent publication is cited by IPR; inclusion is not IPR verification or endorsement of its findings.{% endif %}</p>
   </section>
   <aside class="record-rail" aria-label="Where IPR analysis cites this source"><div class="rail-block trail-panel">
     <h2 id="cited-in"><span class="evidence evidence--analysis">Human-controlled analysis</span> Cited in</h2>

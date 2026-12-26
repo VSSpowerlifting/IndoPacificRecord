@@ -68,16 +68,31 @@ def url_key(url: str) -> str:
                        parts.path, parts.query, ""))
 
 
+def is_ipr(url: str) -> bool:
+    return bool(_under((urlsplit(url).hostname or "").lower(), (IPR_HOST,)))
+
+
 def reference_tag(ref: dict) -> str:
     """What a reader is told about a cited source, on the Brief and its Record.
 
     A URL on IPR's own site is IPR's own work, whatever its stored
-    classification: it is never an outside or independent publication.
+    classification. "official" is not worded as such: the stored issuer may be
+    a company, and the linked copy may be hosted by someone else.
     """
-    if _under((urlsplit(ref["url"]).hostname or "").lower(), (IPR_HOST,)):
+    if is_ipr(ref["url"]):
         return IPR_TAG
-    return ("Official source" if ref["independence"] == "official"
-            else "Independent publication")
+    if ref["independence"] == "official":
+        return "Issuer: %s" % ref["issuer"]
+    return "Independent publication"
+
+
+def reference_detail(ref: dict) -> list:
+    """Issuer and publisher as printed after the tag, neither one repeated."""
+    in_tag = reference_tag(ref).startswith("Issuer: ")
+    if ref["issuer"] == ref["publisher"]:
+        return [] if in_tag else [ref["publisher"]]
+    publisher = "Publisher: %s" % ref["publisher"]
+    return [publisher] if in_tag else ["Issuer: %s" % ref["issuer"], publisher]
 
 
 def cited_id(url: str) -> str:
@@ -181,7 +196,8 @@ def resolve(collection, *, corpus_by_url=None, machine_by_url=None):
             if record is None:
                 record = by_key[key] = dict({k: ref[k] for k in FIELDS},
                     id=cited_id(url), record_path=cited_path(url),
-                    reference_tag=reference_tag(ref), cited_only=True, cited_in=[])
+                    reference_tag=reference_tag(ref),
+                    reference_detail=reference_detail(ref), cited_only=True, cited_in=[])
             elif any(record[k] != ref[k] for k in FIELDS[1:]):
                 # Two Briefs describing one URL differently is an editorial
                 # discrepancy to resolve, never one to paper over silently.
@@ -220,22 +236,23 @@ def archive_rows(records):
     from core.archive_research import projection, ORIGIN
     for r in records:
         briefs = ", ".join("%s No. %s" % (c["series_name"], c["issue"]) for c in r["cited_in"])
-        if r["reference_tag"] == IPR_TAG:
-            processing = ("%s citation metadata cited in %s; this Record includes "
-                          "no source text, and it does not independently confirm any "
-                          "Brief that cites it" % (IPR_TAG, briefs))
+        if is_ipr(r["url"]):
+            record_type = "ipr_link"
+            processing = ("IPR publication citation metadata cited in %s; this Record "
+                          "includes no source text, and it does not independently "
+                          "confirm any Brief that cites it" % briefs)
         else:
-            processing = (("Official-source citation metadata"
-                           if r["independence"] == "official"
-                           else "Independent-publication citation metadata")
-                          + " cited in " + briefs
+            record_type, label = (
+                ("official_link", "Citation metadata")
+                if r["independence"] == "official"
+                else ("independent_link", "Independent-publication citation metadata"))
+            processing = (label + " cited in " + briefs
                           + "; this Record includes no source text or independent IPR verification")
         yield projection(id="cited:" + r["id"], title=r["original_title"],
             original_title=r["original_title"], date=r["date"],
             date_kind="source-stated publication" if r["date"] else "Undated",
             desks=[], source=r["publisher"], issuer=r["issuer"],
-            record_type=("official_link" if r["independence"] == "official"
-                         else "independent_link"),
+            record_type=record_type,
             processing=processing,
             ipr_url=ORIGIN + "/" + r["record_path"], source_url=r["url"],
             citation=citation(r, ORIGIN))

@@ -73,7 +73,7 @@ from pathlib import Path
 from typing import Iterable, Mapping, Optional
 from xml.sax.saxutils import escape as xml_escape
 
-from core.cited_source_records import reference_tag
+from core.cited_source_records import reference_detail, reference_tag
 from core.brief_contract import (
     BASIS_COMPARISON, BASIS_STATED, STATUS_APPROVED, STATUS_DRAFT,
     UNRECONCILED_ISSUES, assigned_number, check_numbering, validate_brief)
@@ -834,7 +834,8 @@ def brief_view(slug: str, sidecar: Mapping, *, desk_names: Mapping,
         "trail_count": len(trail),
         "source_linked": sidecar.get("evidence_type") == "source-linked-editorial-v1",
         "body_paragraphs": sidecar.get("body_paragraphs") or [],
-        "publisher_references": [dict(s, reference_tag=reference_tag(s))
+        "publisher_references": [dict(s, reference_tag=reference_tag(s),
+                                      reference_detail=reference_detail(s))
                                  for s in sidecar.get("publisher_references") or []],
         "publisher_urls": {s["id"]: s["url"] for s in sidecar.get("publisher_references") or []},
         # Additional *publisher-linked* references: never count these as

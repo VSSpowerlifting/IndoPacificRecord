@@ -106,14 +106,15 @@ class SourceLinkedTests(unittest.TestCase):
         routes = {refs[0]["id"]: "record/cited-fixture.html"}
         page = self.render(value, reference_records=routes)
         self.assertIn('<p class="brief-trail-key"><span>Title</span>'
-                      '<span>Who published it</span></p>', page)
+                      '<span>Who issued and published it</span></p>', page)
         listed = ReferenceList(page)
         self.assertEqual(
             listed.note,
             "Each title links to the cited page. Where a reference also has an IPR "
             "Record link, that link opens IPR's page for the publication. A reference "
             "without one links only to the cited page. Citing a publisher here does "
-            "not mean a desk covers it.")
+            "not mean a desk covers it. An entry that begins with an issuer is that "
+            "issuer's own account, not independent confirmation of it.")
         self.assertEqual(list(listed.entries), [ref["id"] for ref in refs])
         for ref in refs:
             expected = [("brief-record-title", ref["url"])]
@@ -130,8 +131,7 @@ class SourceLinkedTests(unittest.TestCase):
                       "part of IPR's collected records"):
             self.assertNotIn(claim, page)
 
-    def test_every_published_reference_carries_its_one_true_tag(self):
-        tags = ("Official source", "Independent publication", "IPR publication")
+    def test_every_published_reference_names_issuer_and_publisher_truthfully(self):
         seen = Counter()
         published = 0
         for path in sorted((ROOT / "briefs").glob("*.json")):
@@ -144,20 +144,28 @@ class SourceLinkedTests(unittest.TestCase):
             self.assertEqual(list(listed.metas), [ref["id"] for ref in refs], path.stem)
             for ref in refs:
                 line = " ".join(listed.metas[ref["id"]].split())
+                issuer, publisher = (" ".join(ref[k].split()) for k in ("issuer", "publisher"))
                 if urlsplit(ref["url"]).hostname == "indopacificrecord.org":
-                    tag = "IPR publication"
+                    kind, start = "ipr", "IPR publication "
                 elif ref["independence"] == "official":
-                    tag = "Official source"
+                    kind, start = "issuer", "Issuer: %s " % issuer
                 else:
-                    tag = "Independent publication"
+                    kind, start = "independent", "Independent publication "
+                if issuer != publisher:
+                    start += (("Publisher: %s · " % publisher) if kind == "issuer" else
+                              "Issuer: %s · Publisher: %s · " % (issuer, publisher))
+                elif kind != "issuer":
+                    start += publisher + " · "
                 with self.subTest(brief=path.stem, reference=ref["id"]):
-                    self.assertTrue(line.startswith(tag + " " + ref["publisher"]), line)
-                    self.assertEqual(sum(line.count(t) for t in tags), 1, line)
-                    self.assertNotIn("Official account", line)
-                    self.assertNotIn("Independent reporting", line)
-                seen[tag] += 1
+                    self.assertTrue(line.startswith(start), line)
+                    self.assertEqual(line.count(publisher),
+                                     start.count(publisher), line)
+                    for claim in ("Official source", "Official account",
+                                  "Official issuer", "Independent reporting"):
+                        self.assertNotIn(claim, line)
+                seen[kind] += 1
         self.assertGreaterEqual(published, 14)
-        self.assertEqual(set(seen), set(tags))
+        self.assertEqual(set(seen), {"ipr", "issuer", "independent"})
 
     def test_role_specific_credits_keep_a_single_author(self):
         draft = copy.deepcopy(self.value)

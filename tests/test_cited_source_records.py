@@ -6,6 +6,7 @@ import unittest
 from urllib.parse import urlsplit
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
+from markupsafe import escape
 
 from config import SITE_ORIGIN
 from core import cited_source_records as cited, vietnam_source_use
@@ -231,6 +232,7 @@ class ArchiveIndexTests(unittest.TestCase):
             ref("s1", "https://indopacificrecord.org/briefs/x.html",
                 independence="independent")])))
         row = next(cited.archive_rows(records))
+        self.assertEqual(row["record_type"], "ipr_link")
         self.assertTrue(row["processing"].startswith("IPR publication citation metadata"))
         self.assertIn("does not independently confirm any Brief that cites it", row["processing"])
 
@@ -312,7 +314,9 @@ def check_every_reference_resolves(test, c):
         test.assertIn(record["independence"], ("official", "independent"))
         test.assertNotIn("verification", record)
     for row, record in zip(cited.archive_rows(records), records):
-        test.assertEqual(row["record_type"], "official_link" if record["independence"] == "official"
+        test.assertEqual(row["record_type"],
+                         "ipr_link" if urlsplit(record["url"]).hostname == "indopacificrecord.org"
+                         else "official_link" if record["independence"] == "official"
                          else "independent_link")
         test.assertEqual(row["desks"], [])
     return records, links, omitted
@@ -382,10 +386,16 @@ class ApprovedBriefsTests(unittest.TestCase):
         tmpl = env.get_template("_cited_source.html")
         for record in self.records:
             page = tmpl.render(record=record, cite=cited.citation(record, "https://o"))
-            tag = ("IPR publication" if urlsplit(record["url"]).hostname == "indopacificrecord.org"
+            ipr = urlsplit(record["url"]).hostname == "indopacificrecord.org"
+            tag = ("IPR publication" if ipr
                    else "Independent publication" if record["independence"] == "independent"
-                   else "Official source")
+                   else "Issuer: %s" % escape(record["issuer"]))
             self.assertIn('<span class="evidence evidence--record">%s</span>' % tag, page)
+            self.assertNotIn("Official source", page)
+            self.assertEqual("This is the issuer's own account" in page,
+                             not ipr and record["independence"] == "official")
+            if record["issuer"] != record["publisher"]:
+                self.assertIn("Publisher: %s" % escape(record["publisher"]), page)
             self.assertIn('href="%s"' % record["url"].replace("&", "&amp;"), page)
             for c in record["cited_in"]:
                 self.assertIn('href="../%s#%s"' % (c["url"], c["anchor"]), page)
