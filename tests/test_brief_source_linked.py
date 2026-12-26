@@ -113,8 +113,9 @@ class SourceLinkedTests(unittest.TestCase):
             "Each title links to the cited page. Where a reference also has an IPR "
             "Record link, that link opens IPR's page for the publication. A reference "
             "without one links only to the cited page. Citing a publisher here does "
-            "not mean a desk covers it. An entry that begins with an issuer is that "
-            "issuer's own account, not independent confirmation of it.")
+            "not mean a desk covers it. Where the details for a title begin with "
+            "Issuer, the work is that issuer's own account, not independent "
+            "confirmation of it.")
         self.assertEqual(list(listed.entries), [ref["id"] for ref in refs])
         for ref in refs:
             expected = [("brief-record-title", ref["url"])]
@@ -145,17 +146,19 @@ class SourceLinkedTests(unittest.TestCase):
             for ref in refs:
                 line = " ".join(listed.metas[ref["id"]].split())
                 issuer, publisher = (" ".join(ref[k].split()) for k in ("issuer", "publisher"))
+                parties = (["Issuer and publisher: %s" % issuer] if issuer == publisher
+                           else ["Issuer: %s" % issuer, "Publisher: %s" % publisher])
                 if urlsplit(ref["url"]).hostname == "indopacificrecord.org":
-                    kind, start = "ipr", "IPR publication "
+                    kind, start = "ipr", ["IPR publication " + parties[0]] + parties[1:]
                 elif ref["independence"] == "official":
-                    kind, start = "issuer", "Issuer: %s " % issuer
+                    kind, start = "issuer", parties
                 else:
-                    kind, start = "independent", "Independent publication "
-                if issuer != publisher:
-                    start += (("Publisher: %s · " % publisher) if kind == "issuer" else
-                              "Issuer: %s · Publisher: %s · " % (issuer, publisher))
-                elif kind != "issuer":
-                    start += publisher + " · "
+                    kind, start = "independent", (["Independent publication " + parties[0]]
+                                                  + parties[1:])
+                if kind == "issuer":  # the tag is followed by a space, not a dot
+                    start = " ".join([start[0], *[p + " ·" for p in start[1:]]]) + " "
+                else:
+                    start = " · ".join(start) + " · "
                 with self.subTest(brief=path.stem, reference=ref["id"]):
                     self.assertTrue(line.startswith(start), line)
                     self.assertEqual(line.count(publisher),

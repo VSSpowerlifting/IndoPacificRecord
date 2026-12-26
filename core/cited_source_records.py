@@ -26,6 +26,8 @@ from __future__ import annotations
 import hashlib
 from urllib.parse import urlsplit, urlunsplit
 
+from markupsafe import Markup
+
 from core import vietnam_source_use
 from core.record_corrections import publishing_withdrawals
 
@@ -72,6 +74,19 @@ def is_ipr(url: str) -> bool:
     return bool(_under((urlsplit(url).hostname or "").lower(), (IPR_HOST,)))
 
 
+def _parties(ref: dict) -> list:
+    """Who issued and who published, one statement when the two are the same."""
+    def state(label, name):
+        if any(ord(c) >= 0x2E80 for c in name):  # CJK name: mark its language
+            name = Markup('<span lang="%s">%s</span>') % (ref["lang"], name)
+            label = Markup(label)
+        return label % name
+    if ref["issuer"] == ref["publisher"]:
+        return [state("Issuer and publisher: %s", ref["issuer"])]
+    return [state("Issuer: %s", ref["issuer"]),
+            state("Publisher: %s", ref["publisher"])]
+
+
 def reference_tag(ref: dict) -> str:
     """What a reader is told about a cited source, on the Brief and its Record.
 
@@ -82,17 +97,15 @@ def reference_tag(ref: dict) -> str:
     if is_ipr(ref["url"]):
         return IPR_TAG
     if ref["independence"] == "official":
-        return "Issuer: %s" % ref["issuer"]
+        return _parties(ref)[0]
     return "Independent publication"
 
 
 def reference_detail(ref: dict) -> list:
-    """Issuer and publisher as printed after the tag, neither one repeated."""
-    in_tag = reference_tag(ref).startswith("Issuer: ")
-    if ref["issuer"] == ref["publisher"]:
-        return [] if in_tag else [ref["publisher"]]
-    publisher = "Publisher: %s" % ref["publisher"]
-    return [publisher] if in_tag else ["Issuer: %s" % ref["issuer"], publisher]
+    """The issuer and publisher statements that the tag does not already make."""
+    parties = _parties(ref)
+    in_tag = ref["independence"] == "official" and not is_ipr(ref["url"])
+    return parties[1:] if in_tag else parties
 
 
 def cited_id(url: str) -> str:

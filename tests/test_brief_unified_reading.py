@@ -116,11 +116,14 @@ class UnifiedBriefReadingTests(unittest.TestCase):
                         " ".join(node.get_text().split()) for node in (
                             entry.select_one(".brief-record-meta"),
                             record.select_one(".record-source-line")))
-                    named = byline[len(tag):].strip()
+                    date = entry.select_one(".brief-record-meta time")
+                    named = byline[len(tag):].split(date.get_text() if date else "Undated")[0]
                     stated = source_line.split("Date stated by the source:")[0]
-                    stated = stated.split("Undated")[0].strip()
-                    self.assertTrue(named.startswith(stated), (stated, named))
-                    checked["Issuer" if tag.startswith("Issuer: ") else tag] += 1
+                    stated = stated.split("Undated")[0]
+                    self.assertEqual(named.strip(), stated.strip())
+                    self.assertRegex(tag + " " + stated,
+                                     "Issuer and publisher: |Issuer: .*Publisher: ")
+                    checked["Issuer" if tag.startswith("Issuer") else tag] += 1
         self.assertEqual(set(checked),
                          {"Issuer", "Independent publication", "IPR publication"})
 
