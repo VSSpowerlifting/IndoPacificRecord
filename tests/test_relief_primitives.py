@@ -252,7 +252,9 @@ class ProductionIsolationTests(unittest.TestCase):
     The home page drew emblems and the Singapore Strait, and four page families
     linked relief.css, until the parallel-text identity retired drawn scenery.
     The last two unstyled hooks (`rl-finder`, `rl-brief`) are retired too
-    (2026-11-16), so no template may match the pattern at all.
+    (2026-11-16). The homepage's desk cards draw the desk emblems again
+    (October 11 Expressive Frontend restored 2026-12-14): `_records.html`
+    may name the emblem sprite, through its own classes, and nothing else.
     """
 
     PATTERN = re.compile(r"relief\.css|_relief\.html|assets/(geo|flags|glyphs)/[\w.-]*|\brl-[a-z]+")
@@ -260,8 +262,11 @@ class ProductionIsolationTests(unittest.TestCase):
     def test_no_production_template_reaches_the_relief_primitives(self):
         for path in sorted(TEMPLATES.glob("*.html")):
             found = {m.group(0) for m in self.PATTERN.finditer(path.read_text(encoding="utf-8"))}
-            # The Desks page's own flag tabs are the one admitted asset family.
+            # The Desks page's own flag tabs are one admitted asset family;
+            # the homepage desk cards' emblem sprite is the other.
             found = {f for f in found if not f.startswith("assets/flags/")}
+            if path.name == "_records.html":
+                found -= {"assets/geo/emblems.svg"}
             self.assertEqual(found, set(), path.name)
         home = (TEMPLATES / "home.html").read_text(encoding="utf-8")
         self.assertIsNone(self.PATTERN.search(home))
@@ -342,8 +347,12 @@ class ProductionAssetTests(unittest.TestCase):
         self.assertEqual(self.gp.ATLAS_ASSETS, ("assets/geo/atlas.svg",))
         self.assertEqual((self.out / "assets/geo/atlas.svg").read_bytes(),
                          (REPO_ROOT / "site/assets/geo/atlas.svg").read_bytes())
+        # The homepage desk cards' emblems (restored 2026-12-14).
+        self.assertEqual(self.gp.HOME_GEO_ASSETS, ("assets/geo/emblems.svg",))
+        self.assertEqual((self.out / "assets/geo/emblems.svg").read_bytes(),
+                         (REPO_ROOT / "site/assets/geo/emblems.svg").read_bytes())
         self.assertEqual(sorted(p.name for p in (self.out / "assets/geo").iterdir()),
-                         ["atlas.svg", "region.svg"])
+                         ["atlas.svg", "emblems.svg", "region.svg"])
         # A public Desk flag is an explicitly referenced asset and the MIT
         # notice travels with it; gallery-only glyphs must still stay private.
         expected = {"%s.svg" % iso for iso in FLAGS} | {"LICENSE"}
@@ -364,12 +373,25 @@ class ProductionAssetTests(unittest.TestCase):
         self.assertNotIn('class="atlas-seats"', self.index)
         self.assertFalse((self.out / "atlas-footer.css").exists())
 
-    def test_the_homepage_draws_no_relief_art(self):
+    def test_the_homepage_draws_only_the_desk_emblems(self):
         # The pinned fixture Brief lists Singapore: the case that used to draw
-        # the strait and both desks' emblems beside it.
+        # the strait and both desks' emblems beside it in the Briefs band.
+        # Since 2026-12-14 each desk card draws its own desk's emblem, from
+        # the sprite, decoratively; the strait and the Briefs-band art stay
+        # retired.
         from bs4 import BeautifulSoup
-        self.assertEqual(re.findall(r'<use href="assets/[^"]+"', self.index), [])
-        retired = ("emblems.svg", "strait.svg", "Singapore Strait",
+        uses = re.findall(r'<use href="(assets/[^"]+)"', self.index)
+        self.assertTrue(uses)
+        for href in uses:
+            self.assertRegex(href, r"^assets/geo/emblems\.svg#[a-z]+(-seat)?$")
+        soup0 = BeautifulSoup(self.index, "html.parser")
+        for svg in soup0.select("svg.desk-emblem"):
+            self.assertEqual(svg.get("aria-hidden"), "true")
+            self.assertTrue(svg.get("viewbox"))  # html.parser lowercases names
+            self.assertIsNotNone(svg.find_parent("section", class_="desk-card"))
+        self.assertEqual(len(soup0.select("svg use")), len(uses))
+        self.assertFalse(soup0.select("#analysis svg"))
+        retired = ("strait.svg", "Singapore Strait",
                    "not a navigation or boundary chart")
         soup = BeautifulSoup(self.index, "html.parser")
         for tag in soup.find_all(True):

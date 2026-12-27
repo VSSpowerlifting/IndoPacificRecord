@@ -162,6 +162,50 @@ class TestTheAcceptedSnapshot(unittest.TestCase):
         self.assertNotEqual(derived["logical_sha256"],
                             self.ACCEPTED["logical_sha256"])
 
+    # Ported from the retired China post-cull / legacy-capture verifiers.
+    PINNED_RETIRED_CASES = (
+        170, 793, 1246, 1954, 2753, 3180, 3181, 792, 1630,
+        2180, 4348, 4346, 946, 419, 905,
+    )
+    SURVIVING_CASES = (2849, 2391, 2265)
+
+    def test_retired_articles_stay_tombstoned_and_never_rehosted(self):
+        """Every retired article ID is tombstoned, inactive and unpublished.
+
+        Retired Global Times originals must not be rehosted: neither the
+        record route nor the legacy article route may exist in the tracked
+        output for any ID in the retired-URL ledger. The check is skipped
+        only when output/ itself is absent from the checkout.
+        """
+        from scripts.reconcile_db import read_only
+        with read_only(gp.TRACKED_DB) as conn:
+            retired = {row[0] for row in conn.execute(
+                "SELECT original_article_id FROM retired_article_urls")}
+            ids = sorted(set(self.PINNED_RETIRED_CASES)
+                         | set(self.SURVIVING_CASES))
+            active = {row[0] for row in conn.execute(
+                "SELECT id FROM articles WHERE id IN (%s)"
+                % ",".join("?" for _ in ids), ids)}
+        self.assertGreaterEqual(len(retired), 4400)
+        self.assertTrue(set(self.PINNED_RETIRED_CASES) <= retired,
+                        "historical samples must have exact retired-ID custody")
+        self.assertFalse(active & set(self.PINNED_RETIRED_CASES),
+                         "retired sample reentered the active corpus")
+        self.assertEqual(active & set(self.SURVIVING_CASES),
+                         set(self.SURVIVING_CASES))
+        self.assertFalse(retired & set(self.SURVIVING_CASES),
+                         "surviving case was incorrectly retired")
+        output = ROOT / "output"
+        if not output.is_dir():
+            self.skipTest("output/ is absent from this checkout")
+        self.assertTrue((output / "record").is_dir(), "output/record missing")
+        for ident in sorted(retired):
+            for route in ("record", "article"):
+                path = output / route / ("%d.html" % ident)
+                self.assertFalse(
+                    path.exists(),
+                    "retired Global Times source must not be rehosted: %s" % path)
+
     def test_a_corpus_that_has_moved_past_the_pin_still_renders(self):
         """
         The production symptom, asserted directly. A daily build asks for no
@@ -202,36 +246,27 @@ class TestTheAcceptedSnapshot(unittest.TestCase):
 class TestTheLaunchDomainIsCommittedEverywhereItIsNeeded(unittest.TestCase):
     """
     The inverse of the pre-launch pin. Before the launch the domain was an
-    owner decision and no file was allowed to pre-empt it. Now four files carry
-    it and they must agree: a CNAME that disagrees with a workflow means the
-    next scheduled run silently takes the domain back.
+    owner decision and no file was allowed to pre-empt it. Now the CNAME, the
+    configuration, the validator and the publisher carry it and must agree: a
+    publisher that named another host would read back the wrong site.
     """
-
-    WORKFLOWS = (".github/workflows/deploy_output_only.yml",
-                 ".github/workflows/daily_update.yml")
 
     def test_the_committed_cname_is_the_launch_domain(self):
         self.assertEqual((ROOT / "output" / "CNAME").read_text("utf-8").strip(),
                          LAUNCH_DOMAIN)
 
-    def test_every_deploy_workflow_publishes_the_same_domain(self):
-        for rel in self.WORKFLOWS:
-            text = (ROOT / rel).read_text(encoding="utf-8")
-            found = re.findall(r"^\s*cname:\s*(\S+)\s*$", text, re.M)
-            with self.subTest(file=rel):
-                self.assertEqual(found, [LAUNCH_DOMAIN])
-
-    def test_no_deploy_workflow_still_claims_the_predecessor_domain(self):
+    def test_the_publisher_names_the_launch_domain_and_no_workflow_sets_one(self):
         """
-        This is the one that would undo the redirect site. The redirect host
-        and the publication cannot both hold chinamilwatch.org, so a workflow
-        that still names it would reclaim the domain on the next run and turn
-        every preserved legacy address back into the old site.
+        A `cname:` in a workflow is what could undo the redirect site: the
+        redirect host and the publication cannot both hold chinamilwatch.org,
+        so a deploy step that named it would reclaim the domain and turn every
+        preserved legacy address back into the old site.
         """
-        for rel in self.WORKFLOWS:
-            with self.subTest(file=rel):
-                self.assertNotIn("cname: " + PREDECESSOR_DOMAIN,
-                                 (ROOT / rel).read_text(encoding="utf-8"))
+        from scripts.publish_site import DOMAIN
+        self.assertEqual(DOMAIN, LAUNCH_DOMAIN)
+        for path in (ROOT / ".github/workflows").glob("*.yml"):
+            with self.subTest(file=path.name):
+                self.assertNotRegex(path.read_text(encoding="utf-8"), r"(?m)^\s*cname:")
 
     def test_the_configured_origin_and_the_cname_name_one_host(self):
         cname = (ROOT / "output" / "CNAME").read_text("utf-8").strip()

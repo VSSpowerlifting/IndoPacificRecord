@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from core.mindef_public_boundary import (
-    project, assert_projected, table_digests, editorial_hold,
+    project, assert_projected, table_digests, editorial_hold, missing_guards,
 )
 from scripts.stage_mindef_public_projection import install_candidate
 from tests import test_mindef_stage_projection as fixtures
@@ -39,6 +39,9 @@ class MINDEFPublicBoundary(unittest.TestCase):
                         "VALUES(303,1,'https://example.invalid/synthetic','SYNTHETIC HASH')")
             con.commit()
             assert_projected(con)
+            self.assertEqual(missing_guards(con), [])
+            con.execute("DROP TRIGGER mindef_source_identity_no_delete")
+            self.assertEqual(missing_guards(con), ["mindef_source_identity_no_delete"])
 
     def test_projection_retry_is_logically_idempotent(self):
         self.run_stage()

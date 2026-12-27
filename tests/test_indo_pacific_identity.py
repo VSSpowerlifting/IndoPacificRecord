@@ -146,7 +146,7 @@ class TestTheMastheadIsTheNewIdentity(IdentityCase):
                                "and source-linked research, with findings, counterevidence and revision history.")
             elif name == "team.html":
                 description = "Meet the team behind Indo-Pacific Record's source-grounded defense and security research."
-            elif re.match(r"(%s)-official-links(\.html|/\d{4}-\d{2}\.html)\Z"
+            elif re.match(r"(%s)-official-links(\.html|/\d{4}-\d{2}(-\d+)?\.html)\Z"
                           % "|".join(map(re.escape, _index_desks())), name):
                 # Official-link index pages (2026-11-21) describe their own
                 # scope: the hub, or one month of admitted metadata records.
@@ -165,7 +165,7 @@ class TestTheMastheadIsTheNewIdentity(IdentityCase):
             elif name.startswith("authors/"):
                 from core.staff_directory import load_staff
                 member = next(p for p in load_staff(REPO_ROOT / "site/preview/staff.json") if p["route"] == name)
-                description = "%s, %s at Indo-Pacific Record. Biography and explicitly credited published work." % (member["name"], member["role"])
+                description = "%s, %s at Indo-Pacific Record." % (member["name"], member["role"])
             with self.subTest(page=name):
                 from bs4 import BeautifulSoup
                 tags = BeautifulSoup(html, "html.parser").select('meta[name="description"]')

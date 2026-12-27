@@ -35,6 +35,7 @@
 .status-panel--access_blocked { border-left-color: var(--warning); background: var(--bg); }
 .status-panel--access_blocked .status-glyph { color: var(--warning); }
 
+.num + * { padding-left: .9rem; }
 @media (max-width: 720px) {
 table.stacking thead { position: absolute; left: -9999px; }
 table.stacking, table.stacking tbody, table.stacking tr, table.stacking td { display: block; width: 100%; }

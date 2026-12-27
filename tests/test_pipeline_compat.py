@@ -29,7 +29,7 @@ if str(REPO_ROOT) not in sys.path:
 from core.collection import status as st                       # noqa: E402
 from core.collection.contract import SourceRunResult           # noqa: E402
 from core.collection.health import (                           # noqa: E402
-    aggregate_status, human_report, machine_report, silence_verdict,
+    aggregate_status, human_report, machine_report,
 )
 from core.registry import SourceRegistry, sync_desk_config     # noqa: E402
 from migrations.runner import (                                # noqa: E402
@@ -89,7 +89,7 @@ class TestRegistryDrivesCollection(unittest.TestCase):
             ["china_mil_online", "global_times_mil", "id_kemhan_news",
              "jp_jcg_press_en", "jp_mod_news_ja", "kr_policy_mnd_releases", "mod_china",
              "ph_afp_articles", "ph_nsc_official_statements", "pla_daily",
-             "sg_mindef_releases", "us_treasury_press_official_metadata",
+             "sg_mindef_releases", "tw_mofa_en", "us_treasury_press_official_metadata",
              "us_uscc_press_en", "uscc_press_official_metadata", "vn_mps_foreign_affairs_vi",
              "vn_vpcp_official_documents_vi", "xinhua_mil"],
         )
@@ -184,32 +184,6 @@ class TestSilenceIsNotFailure(unittest.TestCase):
             self.assertLess(len(line), 400)
 
 
-class TestSilenceThresholds(unittest.TestCase):
-    """
-    A source that publishes twice a month is not sick after seven quiet days
-    (DECISION_LOG 2026-08-09 §8). Thresholds come from the manifest.
-    """
-
-    def setUp(self):
-        self.registry = SourceRegistry()
-
-    def test_mod_china_tolerates_a_quiet_fortnight(self):
-        src = self.registry.get_source("mod_china")
-        self.assertEqual(src.silence_threshold_days, 21)
-        self.assertEqual(silence_verdict(14, src), "within_cadence")
-
-    def test_mod_china_overdue_past_its_own_threshold(self):
-        src = self.registry.get_source("mod_china")
-        self.assertEqual(silence_verdict(33, src), "overdue")
-
-    def test_daily_source_is_overdue_sooner(self):
-        src = self.registry.get_source("pla_daily")
-        self.assertEqual(silence_verdict(14, src), "overdue")
-
-    def test_unknown_silence_is_reported_as_unknown(self):
-        self.assertEqual(silence_verdict(None), "unknown")
-
-
 class TestNoSourceStarvesAnother(unittest.TestCase):
     """
     One high-volume source must not consume the run and leave others
@@ -236,12 +210,13 @@ class TestNoSourceStarvesAnother(unittest.TestCase):
             result("id_kemhan_news", st.SKIPPED_DISABLED),
             result("jp_mod_news_ja", st.SKIPPED_DISABLED),
             result("jp_jcg_press_en", st.SKIPPED_DISABLED),
+            result("tw_mofa_en", st.OK_ALL_DUPLICATES),
             result("us_uscc_press_en", st.SKIPPED_DISABLED),
             result("uscc_press_official_metadata", st.SKIPPED_DISABLED),
             result("us_treasury_press_official_metadata", st.SKIPPED_DISABLED),
         ]
         report = machine_report(results)
-        self.assertEqual(report["source_count"], 17)
+        self.assertEqual(report["source_count"], 18)
         self.assertEqual(
             sorted(s["source_slug"] for s in report["sources"]),
             SourceRegistry().slugs,
@@ -390,9 +365,9 @@ class TestConfigSyncIsIdempotent(unittest.TestCase):
         desks = conn.execute("SELECT COUNT(*) FROM desks").fetchone()[0]
         insts = conn.execute("SELECT COUNT(*) FROM institutions").fetchone()[0]
         conn.close()
-        self.assertEqual(n, 17)         # 9 fetched + 8 manual registrations (PH x2, ID, JP x2, US x3)
-        self.assertEqual(desks, 8)
-        self.assertEqual(insts, 39)     # Korea adds Policy Briefing and MND; Vietnam the Government Office; PH AFP+NSC, ID Kemhan, JP MOD+JCG, US USCC+Treasury; plus 23 source-less dossier issuers (DECISION_LOG.md 2026-11-14)
+        self.assertEqual(n, 18)         # Includes Taiwan foreign ministry metadata
+        self.assertEqual(desks, 9)
+        self.assertEqual(insts, 40)     # Korea adds Policy Briefing and MND; Vietnam the Government Office; PH AFP+NSC, ID Kemhan, JP MOD+JCG, US USCC+Treasury; plus 23 source-less dossier issuers (DECISION_LOG.md 2026-11-14)
 
     def test_sync_populates_authority_and_originality(self):
         conn = connect(self.db_path)
@@ -430,7 +405,7 @@ class TestScrapersSlugView(unittest.TestCase):
 
     def test_iteration_and_len(self):
         self.assertEqual(sorted(self.pipeline.SCRAPERS), SourceRegistry().slugs)
-        self.assertEqual(len(self.pipeline.SCRAPERS), 17)
+        self.assertEqual(len(self.pipeline.SCRAPERS), 18)
 
     def test_subscripting_raises_with_a_pointer_to_the_real_api(self):
         with self.assertRaises(TypeError) as ctx:
@@ -624,7 +599,7 @@ class TestNeutralLanguagePersistence(unittest.TestCase):
     def test_production_manifest_declares_no_russia_desk(self):
         configs = __import__("core.manifests", fromlist=["load_all_desks"]) \
             .load_all_desks()
-        self.assertEqual(sorted(configs), ["china", "indonesia", "japan", "korea", "philippines", "singapore", "us-indopacific", "vietnam"])
+        self.assertEqual(sorted(configs), ["china", "indonesia", "japan", "korea", "philippines", "singapore", "taiwan", "us-indopacific", "vietnam"])
         for cfg in configs.values():
             for src in cfg.sources:
                 self.assertNotEqual(src.language_tag.split("-")[0], "ru")
@@ -665,7 +640,7 @@ class TestNeutralLanguagePersistence(unittest.TestCase):
         registry = SourceRegistry()
         declared_slugs, declared_desks = set(registry.slugs), set(registry.configs)
         self.assertEqual(declared_desks, {"china", "indonesia", "japan", "korea",
-                                          "philippines", "singapore", "us-indopacific",
+                                          "philippines", "singapore", "taiwan", "us-indopacific",
                                           "vietnam"})
         self.assertLessEqual({"china", "korea", "singapore", "vietnam"}, desks)
         self.assertLessEqual(desks, declared_desks)
@@ -677,7 +652,7 @@ class TestNeutralLanguagePersistence(unittest.TestCase):
         # The three US reference sources are manifest-registered
         # (desks/us-indopacific) and admitted through the governed dispatcher
         # from preserved history; the Daily run never fetches them.
-        manual_registrations = {"ph_afp_articles", "ph_nsc_official_statements",
+        manual_registrations = {"tw_mofa_en", "ph_afp_articles", "ph_nsc_official_statements",
                                 "id_kemhan_news", "jp_mod_news_ja", "jp_jcg_press_en", "us_uscc_press_en",
                                 "uscc_press_official_metadata",
                                 "us_treasury_press_official_metadata"}

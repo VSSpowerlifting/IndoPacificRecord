@@ -247,10 +247,17 @@ class TestTextOverTheVeilIsMeasuredAtItsGlyphs(VeilCase):
                         ".transform === 'matrix(0, 0, 0, 1, 0, 0)'"
                     )
 
+    #: The October 11 material art the restored homepage lays on the finder
+    #: and the Briefs band (restored 2026-12-14): paper and navy textures and
+    #: the chart-sounding band. Drawn by IPR, decorative, never a picture.
+    MATERIAL = ("assets/material/chart-paper.png", "assets/material/navy-paper.png",
+                "assets/material/chart-shelf.svg")
+
     def test_the_only_picture_is_the_credited_homepage_photograph(self):
         """One image, the stable homepage photograph (founder direction, 16
-        November), its gradient the only layer, its full credit beneath, and
-        no record mark or record link in the opening."""
+        November), its gradient its only overlay, its full credit beneath, and
+        no record mark or record link in the opening. Every other background
+        layer in the opening and the Briefs band is IPR's material art."""
         hero = gp.home_hero(REPO_ROOT)
         self.assertIsNotNone(hero, "the homepage photograph did not verify")
         context = self.browser.new_context(viewport={"width": 1280, "height": 900})
@@ -261,10 +268,10 @@ class TestTextOverTheVeilIsMeasuredAtItsGlyphs(VeilCase):
                 "() => ({"
                 " layers: [...document.querySelectorAll("
                 "'.masthead, .home-open, .home-open *, #analysis, #analysis *')]"
-                ".filter(e => getComputedStyle(e).backgroundImage !== 'none'"
-                " || getComputedStyle(e, '::before').backgroundImage !== 'none'"
-                " || getComputedStyle(e, '::after').backgroundImage !== 'none')"
-                ".map(e => e.className || e.tagName),"
+                ".map(e => ({name: e.className || e.tagName, bg: [null, '::before', '::after']"
+                ".map(p => getComputedStyle(e, p).backgroundImage)"
+                ".filter(b => b !== 'none')}))"
+                ".filter(e => e.bg.length),"
                 " images: [...document.querySelectorAll('.home-open img')]"
                 ".map(i => ({src: i.getAttribute('src'), current: i.currentSrc,"
                 " loaded: i.complete && i.naturalWidth > 0})),"
@@ -274,7 +281,19 @@ class TestTextOverTheVeilIsMeasuredAtItsGlyphs(VeilCase):
                 " marks: document.querySelectorAll('.home-open .evidence').length,"
                 " records: document.querySelectorAll('.home-open a[href^=\"record/\"]').length,"
                 " credit: (document.querySelector('#home-photo-credit') || {}).textContent || ''})")
-            self.assertEqual(found["layers"], ["home-photo"])
+            photo = [l for l in found["layers"] if l["name"] == "home-photo"]
+            self.assertEqual(len(photo), 1, found["layers"])
+            self.assertEqual(len(photo[0]["bg"]), 1)
+            self.assertTrue(photo[0]["bg"][0].startswith("linear-gradient("), photo)
+            self.assertNotIn("url(", photo[0]["bg"][0])
+            import re as _re
+            for layer in found["layers"]:
+                if layer["name"] == "home-photo":
+                    continue
+                urls = _re.findall(r'url\("?([^")]+)"?\)', " ".join(layer["bg"]))
+                self.assertTrue(urls, layer)
+                for url in urls:
+                    self.assertTrue(url.endswith(self.MATERIAL), (layer["name"], url))
             self.assertEqual(found["other"], 0)
             self.assertEqual(found["marks"], 0)
             self.assertEqual(found["records"], 0)

@@ -131,7 +131,7 @@ class TestIsolationFromProduction(unittest.TestCase):
         """
         from core.manifests import load_all_desks
         configs = load_all_desks()
-        self.assertEqual(sorted(configs), ["china", "indonesia", "japan", "korea", "philippines", "singapore", "us-indopacific", "vietnam"])
+        self.assertEqual(sorted(configs), ["china", "indonesia", "japan", "korea", "philippines", "singapore", "taiwan", "us-indopacific", "vietnam"])
         sg_sources = {s.slug: s for s in configs["singapore"].sources}
         self.assertIn("sg_mindef_releases", sg_sources)
         self.assertTrue(sg_sources["sg_mindef_releases"].enabled)
@@ -180,7 +180,7 @@ class TestIsolationFromProduction(unittest.TestCase):
         # appear once Daily's migration step has synced them.
         self.assertLessEqual({"china", "korea", "singapore", "vietnam"}, set(desks))
         self.assertLessEqual(set(desks), {"china", "indonesia", "japan", "korea",
-                                          "philippines", "singapore", "us-indopacific", "vietnam"})
+                                          "philippines", "singapore", "taiwan", "us-indopacific", "vietnam"})
         self.assertEqual(promoted, 57)
         self.assertEqual(orphaned, 0,
                          "a Singapore record names a scrape run that does not exist")
@@ -220,21 +220,6 @@ class TestIsolationFromProduction(unittest.TestCase):
         for token in ("sgmindefadapter", "scraper.sources.sg_mindef", "requests."):
             with self.subTest(token=token):
                 self.assertNotIn(token, gp)
-
-    def test_no_workflow_makes_the_shadow_run_write_to_main(self):
-        wf = (REPO_ROOT / ".github" / "workflows"
-              / "singapore_shadow.yml").read_text(encoding="utf-8")
-        # Checking out main is fine and necessary — that is where the collector
-        # lives. What must never happen is a push to it.
-        pushes = re.findall(r"git push\s+\S+\s+(\S+)", wf)
-        self.assertTrue(pushes, "no push found to check")
-        for ref in pushes:
-            with self.subTest(ref=ref):
-                self.assertEqual(ref, "shadow/singapore-mindef")
-        self.assertNotIn("--force", wf)
-        self.assertNotIn("actions/deploy-pages", wf)
-        self.assertNotIn("pipeline.py", wf)
-        self.assertIn("permissions:\n  contents: write", wf)
 
 
 # ── Extraction discipline ────────────────────────────────────────────────────
@@ -347,7 +332,8 @@ class ShadowRunCase(unittest.TestCase):
     def go(self, session=None, run_id="test-1", target=date(2026, 8, 31),
            lookback=365, cap=40):
         return runner.run(self.state, target, lookback, cap, run_id, "testsha",
-                          adapter=adapter(session or FakeSession(), cap=cap))
+                          adapter=adapter(session or FakeSession(), cap=cap),
+                          custody_start=date.min)   # fixtures predate custody
 
 
 class TestShadowRun(ShadowRunCase):
@@ -386,7 +372,7 @@ class TestShadowRun(ShadowRunCase):
         other = Path(tempfile.mkdtemp(prefix="sg-shadow-b-"))
         self.addCleanup(shutil.rmtree, other, True)
         runner.run(other / "state", date(2026, 8, 31), 365, 40, "b", "testsha",
-                   adapter=adapter(FakeSession(), cap=40))
+                   adapter=adapter(FakeSession(), cap=40), custody_start=date.min)
         def rows(p):
             con = sqlite3.connect(str(p))
             r = con.execute("SELECT url, content_sha256, published_date, "
@@ -448,7 +434,7 @@ class TestShadowRun(ShadowRunCase):
         other = Path(tempfile.mkdtemp(prefix="sg-cap-"))
         self.addCleanup(shutil.rmtree, other, True)
         b = runner.run(other / "s", date(2026, 8, 31), 365, 3, "b", "sha",
-                       adapter=adapter(FakeSession(), cap=3))
+                       adapter=adapter(FakeSession(), cap=3), custody_start=date.min)
         self.assertEqual(a["content_hashes"], b["content_hashes"])
 
 
@@ -535,7 +521,7 @@ class TestPartialFailuresNeverQualifyAsHealthy(unittest.TestCase):
     def go(self, session, run_id):
         return runner.run(
             self.state, date(2026, 8, 31), 365, 40, run_id, "offline",
-            adapter=adapter(session))
+            adapter=adapter(session), custody_start=date.min)
 
     def test_new_records_do_not_hide_one_unparseable_source(self):
         bad_url = self.bad_url

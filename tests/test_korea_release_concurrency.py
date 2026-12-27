@@ -22,18 +22,16 @@ class KoreaMetadataSchedulerIsolation(unittest.TestCase):
             "korea-prod-main-before",
             "git fetch origin main",
             "git push origin HEAD:main",
-            "git push origin HEAD:gh-pages",
-            "git rev-parse origin/gh-pages",
             "korea-prod-source-before",
             "current_source",
             "sha256sum -c",
-            "git add -- pla_watch.db output/korea.html",
+            "git add -- corpus/ output/korea.html",
             "test -z \"$(git status --porcelain --untracked-files=all)\"",
         )
         for protection in required:
             with self.subTest(protection=protection):
                 self.assertIn(protection, content)
-        self.assertNotIn("peaceiris/actions-gh-pages", content)
+        self.assertNotIn("gh-pages", content)  # publish_site.yml publishes
         self.assertNotIn("git push --force", content)
 
 

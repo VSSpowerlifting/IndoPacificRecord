@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% from "_atlas.html" import breadcrumb %}
+{% set nested = true %}
+{# A withdrawn Record (core/record_corrections.py). The date and the owner's
+   notice only: never the old title, text, summary or source address. #}
+{% block title %}Withdrawn record — {{ title }}{% endblock %}
+{% block head_scripts %}<link rel="stylesheet" href="../record.css">{% endblock %}
+{% block main_class %} class="record-reading"{% endblock %}
+{% block content %}
+<article class="record-page">
+  <header class="page-head record-head record-head--metadata">
+    {{ breadcrumb([('Records', '../archive.html'), ('Withdrawn record', none)]) }}
+    <h1>Withdrawn record</h1>
+    <p class="record-source-line">Withdrawn on <time datetime="{{ entry.withdrawn_on }}">{{ entry.withdrawn_on | reader_date }}</time>.</p>
+    <p class="record-lead">{{ entry.notice }}</p>
+  </header>
+</article>
+{% endblock %}

@@ -14,6 +14,7 @@ from core import dossiers as d
 from core.archive_research import dossier_records
 from core.dossier_contract import read_dossier
 from scripts import validate_output
+from tests.archive_browser_support import wait_for_archive
 from tests.test_dossiers import PILOT, ROOT, approve_fixture, fixture_decisions, draft_fixture
 
 sys.path.insert(0,str(ROOT/'site/preview'))
@@ -344,6 +345,7 @@ class DossierRendering(unittest.TestCase):
                 context=browser.new_context(accept_downloads=True)
                 page=context.new_page()
                 page.goto('http://127.0.0.1:%s/archive.html?scope=published&record_type=living_dossier&keywords=synthetic'%server.server_port,wait_until='networkidle')
+                wait_for_archive(page)
                 self.assertFalse(page.locator('#research-error').is_visible())
                 row=page.locator('#results .record-row')
                 self.assertEqual(row.count(),1)

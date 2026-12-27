@@ -113,16 +113,20 @@ class UnscoredRetryHistoryContracts(unittest.TestCase):
         self.assertIsNotNone(self.snapshot(1)[3])
         self.assertIsNotNone(self.snapshot(1)[4])
 
-    def test_paused_article_requires_explicit_resume(self):
+    def test_exhausted_article_cannot_be_resumed_past_its_ceiling(self):
         for _ in range(ps.RETRY_BUDGET):
             self.fail(1)
-        original_body = self.snapshot(1)[-1]
+        before = self.snapshot(1)
+        self.assertEqual(before[0], ps.PAUSED)
         self.assertNotIn(1, self.history())
-        self.assertTrue(sdb.resume_paused_article(1))
-        self.assertEqual(self.history()[1], 0)
-        self.assertEqual(self.fail(1).attempts, 1)
-        self.assertEqual(self.snapshot(1)[-1], original_body)
-        self.assertEqual(self.snapshot(1)[0], ps.RETRIABLE)
+        # The count is never reset (#1170), and resume refuses a record at its
+        # ceiling: repeating it must not buy one more paid attempt each time.
+        # Extra attempts come only from a dated owner grant.
+        for _ in range(3):
+            self.assertFalse(sdb.resume_paused_article(1))
+        self.assertEqual(self.snapshot(1), before)
+        self.assertNotIn(1, self.history())
+        self.assertNotIn(1, [r["id"] for r in sdb.get_articles_unscored()])
 
     def test_pending_lane_retains_existing_retry_semantics(self):
         for i in range(1, ps.RETRY_BUDGET + 1):

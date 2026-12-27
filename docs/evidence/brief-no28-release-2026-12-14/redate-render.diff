@@ -1,0 +1,36 @@
+70c70
+< <span>Week ending <time datetime="2026-12-19">19 December 2026</time>
+---
+> <span>Week ending <time datetime="2026-12-13">13 December 2026</time>
+92c92
+< <li>Research and analysis by Benjamin Yang</li>      <li>Covers <time datetime="2026-12-13">13 December 2026</time> – <time datetime="2026-12-19">19 December 2026</time>
+---
+> <li>Research and analysis by Benjamin Yang</li>      <li>Covers <time datetime="2026-12-07">7 December 2026</time> – <time datetime="2026-12-13">13 December 2026</time>
+179c179
+< <span class="brief-record-kind">Official account</span> Viet Nam News (bizhub) · Viet Nam News / Vietnam News Agency (VNA/VNS) · <time datetime="2026-12-12">12 December 2026</time> · Historical background</span>
+---
+> <span class="brief-record-kind">Official account</span> Viet Nam News (bizhub) · Viet Nam News / Vietnam News Agency (VNA/VNS) · <time datetime="2026-12-12">12 December 2026</time> · Published in the week this Brief covers</span>
+194c194
+< <span class="brief-record-kind">Independent reporting</span> Tạp chí Hàng không · Tạp chí Hàng không (Thịnh Hồ) · <time datetime="2026-12-12">12 December 2026</time> · Historical background</span>
+---
+> <span class="brief-record-kind">Independent reporting</span> Tạp chí Hàng không · Tạp chí Hàng không (Thịnh Hồ) · <time datetime="2026-12-12">12 December 2026</time> · Published in the week this Brief covers</span>
+199c199
+< <span class="brief-record-kind">Official account</span> PR Newswire · Viettel Group (press release) · <time datetime="2026-12-11">11 December 2026</time> · Historical background</span>
+---
+> <span class="brief-record-kind">Official account</span> PR Newswire · Viettel Group (press release) · <time datetime="2026-12-11">11 December 2026</time> · Published in the week this Brief covers</span>
+204c204
+< <span class="brief-record-kind">Official account</span> John Cockerill · John Cockerill Defense · <time datetime="2026-12-10">10 December 2026</time> · Historical background</span>
+---
+> <span class="brief-record-kind">Official account</span> John Cockerill · John Cockerill Defense · <time datetime="2026-12-10">10 December 2026</time> · Published in the week this Brief covers</span>
+224c224
+< <span class="brief-record-kind">Official account</span> Viet Nam News (bizhub) · Viet Nam News / Vietnam News Agency (VNA/VNS) · <time datetime="2026-12-11">11 December 2026</time> · Historical background</span>
+---
+> <span class="brief-record-kind">Official account</span> Viet Nam News (bizhub) · Viet Nam News / Vietnam News Agency (VNA/VNS) · <time datetime="2026-12-11">11 December 2026</time> · Published in the week this Brief covers</span>
+229c229
+< <span class="brief-record-kind">Independent reporting</span> CNA · Reuters · <time datetime="2026-12-11">11 December 2026</time> · Historical background</span>
+---
+> <span class="brief-record-kind">Independent reporting</span> CNA · Reuters · <time datetime="2026-12-11">11 December 2026</time> · Published in the week this Brief covers</span>
+247c247
+<         <p class="cite-text" id="cite-viettel-vietnam-defense-industrial-ambitions">Peter Nguyen, “Viettel and the Economics of Vietnam’s Defense-Industrial Ambitions,” Indo-Pacific Record Briefs, Indo-Pacific Record, week ending 2026-12-19. briefs/viettel-vietnam-defense-industrial-ambitions.html</p>
+---
+>         <p class="cite-text" id="cite-viettel-vietnam-defense-industrial-ambitions">Peter Nguyen, “Viettel and the Economics of Vietnam’s Defense-Industrial Ambitions,” Indo-Pacific Record Briefs, Indo-Pacific Record, week ending 2026-12-13. briefs/viettel-vietnam-defense-industrial-ambitions.html</p>

@@ -236,5 +236,6 @@ class PrivateWorkflowBoundary(unittest.TestCase):
         for required in ('vars.VIETNAM_MPS_RELEASE_ENABLED', 'VIETNAM_LINK_REVIEW_KEY',
             'VIETNAM_PRIVATE_BRIDGE_KEY','VIETNAM_PRIVATE_PROVENANCE_TOKEN','--private-projection',
             'verify_private_projection_head','group: daily-update','scripts/validate_output.py',
-            'refs/heads/main','refs/heads/gh-pages','--vietnam-https'):
+            'refs/heads/main'):
             self.assertIn(required,release)
+        self.assertNotIn('gh-pages',text)  # publish_site.yml publishes

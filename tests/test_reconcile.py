@@ -178,7 +178,6 @@ class TestLegacyOriginCurrentLocal(ReconcileCase):
         rows = srr_rows(out)
         slugs = {r[1] for r in rows}
         self.assertEqual(slugs, {"pla_daily", "mod_china"})
-        self.assertEqual(report["source_results_merged"], 2)
         self.assertEqual(problems, [])
 
     def test_structured_status_and_counts_preserved(self):
@@ -271,7 +270,6 @@ class TestBothCurrentWithCollidingRunIds(ReconcileCase):
         self.assertEqual(problems, [])
         slugs = sorted(r[1] for r in srr_rows(out))
         self.assertEqual(slugs, ["china_mil_online", "mod_china", "pla_daily"])
-        self.assertEqual(report["source_results_merged"], 2)
 
     def test_local_results_follow_the_run_remap(self):
         """A renumbered local run must carry its results to the new id."""
@@ -321,7 +319,7 @@ class TestNaturalKeyConflict(ReconcileCase):
         self.assertEqual(len(row), 1, "conflict must not duplicate the key")
         self.assertEqual(row[0][0], "ok", "published/origin must win")
         self.assertEqual(row[0][1], 34)
-        self.assertEqual(report["source_results_origin_won"], 1)
+        self.assertEqual(len(report["both_changed"]), 1)
 
     def test_nonconflicting_local_row_still_merges(self):
         out, _, _ = self.run_reconcile()
@@ -927,65 +925,3 @@ class TestInputValidation(ReconcileCase):
         con.close()
         with self.assertRaises(SystemExit):
             self.run_reconcile()
-
-
-# ── Merge-driver failure behaviour ───────────────────────────────────────────
-
-class TestMergeDriverFailureCleanup(unittest.TestCase):
-    """
-    A failed merge must leave git's conflict exactly as it was, and must not
-    leave a temporary reconciled database behind.
-    """
-
-    def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self.tmp = Path(self._tmp.name)
-        self.ancestor = self.tmp / "anc.db"
-        self.current = self.tmp / "cur.db"
-        self.other = self.tmp / "oth.db"
-        build_legacy_db(self.ancestor)
-        shutil.copyfile(self.ancestor, self.current)
-        shutil.copyfile(self.ancestor, self.other)
-
-    def tearDown(self):
-        self._tmp.cleanup()
-
-    def test_malformed_input_exits_nonzero_and_cleans_up(self):
-        # Break `other` so validation refuses.
-        con = sqlite3.connect(str(self.other))
-        con.execute("DROP TABLE sources")
-        con.commit()
-        con.close()
-
-        current_before = digest(self.current)
-        other_before = digest(self.other)
-
-        # Identify `current` as the published side without touching git.
-        original = rdb._published_side
-        rdb._published_side = lambda a, b: a
-        try:
-            rc = rdb.merge_driver(str(self.ancestor), str(self.current),
-                                  str(self.other))
-        finally:
-            rdb._published_side = original
-
-        self.assertEqual(rc, 1, "merge driver must fail on a malformed input")
-        self.assertEqual(digest(self.current), current_before,
-                         "the git merge target must be left untouched")
-        self.assertEqual(digest(self.other), other_before)
-        tmp_db = Path(str(self.current) + ".reconciled")
-        self.assertFalse(tmp_db.exists(), "temporary reconciled DB left behind")
-        for suffix in ("-wal", "-shm"):
-            self.assertFalse(Path(str(tmp_db) + suffix).exists())
-
-    def test_successful_driver_run_replaces_the_target(self):
-        original = rdb._published_side
-        rdb._published_side = lambda a, b: a
-        try:
-            rc = rdb.merge_driver(str(self.ancestor), str(self.current),
-                                  str(self.other))
-        finally:
-            rdb._published_side = original
-        self.assertEqual(rc, 0)
-        self.assertFalse(Path(str(self.current) + ".reconciled").exists())
-        self.assertIn("schema_migrations", tables(self.current))

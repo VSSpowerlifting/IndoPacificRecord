@@ -1,5 +1,7 @@
 # Regional Topic v2 — exact-definition compatibility audit
 
+> **Tooling retired (6 December 2026, #1185).** `scripts/audit_topic_v2_compatibility.py` and its tests were removed in the engineering simplification: no workflow or runtime module called it. Commands below are historical; recover the tool from Git history (present at `5a317554d1`) if it is needed again.
+
 **Status:** read-only analysis, pending v2 merge and editorial review. This phase never authorizes migration, bulk classification, human approval or publication.
 
 Matching taxonomy slugs do not mean old record assignments were approved against new scope. In v2, 11 existing topic definitions have revised scope guidance, eight are textually identical, and one entirely new topic is added.

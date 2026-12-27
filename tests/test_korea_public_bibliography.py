@@ -85,9 +85,12 @@ class KoreaPublicMetadataContracts(unittest.TestCase):
                 self.assertNotIn(forbidden, page)
             desks_html = (target / "desks.html").read_text(encoding="utf-8")
             self.assertIn('href="korea.html"', desks_html)
-            self.assertIn("Shadow evaluation — not in corpus", desks_html)
+            # A desk that publishes links and explanations says so; none is
+            # described by its corpus status alone.
+            self.assertIn("Publishing official links and machine explanations", desks_html)
             self.assertNotIn("Shadow evaluation — not public", desks_html)
-            self.assertIn("approved official-source links", desks_html)
+            korea_plate = desks_html.split('id="desk-korea"', 1)[1].split("</section>", 1)[0]
+            self.assertNotIn("Trial collection", korea_plate)
             self.assertIn("Ministry of National Defense — official references", page)
             sitemap = (target / "sitemap.xml").read_text(encoding="utf-8")
             self.assertIn("https://indopacificrecord.org/korea.html", sitemap)

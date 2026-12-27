@@ -211,6 +211,7 @@ def cover_view(cover: Mapping, root: str) -> dict:
                                 for f in cover["webp"]),
             "alt": entry["alt"], "focus": entry.get("focal") or "",
             "caption": entry["caption"], "date_note": entry.get("date_note") or "",
+            "depicts": entry["depicts"],
             "credit": credit_parts(
                 entry["credit"], license_name=entry["license"],
                 license_url=entry.get("license_url") or "",

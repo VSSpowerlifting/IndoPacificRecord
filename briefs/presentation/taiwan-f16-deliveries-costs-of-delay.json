@@ -1,0 +1,44 @@
+{
+  "version": "brief-presentation-v1",
+  "article": "taiwan-f16-deliveries-costs-of-delay",
+  "manuscript_fingerprint": "812132db25d25d06ce77b309abf2c1e7c0ac333d737664f30b20c9b3158d67ba",
+  "status": "approved",
+  "sections": [
+    {
+      "id": "reading-section-1",
+      "start": 1,
+      "end": 2,
+      "heading": "Introduction"
+    },
+    {
+      "id": "reading-section-2",
+      "start": 3,
+      "end": 5,
+      "heading": "Paying Before the Aircraft Arrive"
+    },
+    {
+      "id": "reading-section-3",
+      "start": 6,
+      "end": 8,
+      "heading": "The Cost of the Delay"
+    },
+    {
+      "id": "reading-section-4",
+      "start": 9,
+      "end": 11,
+      "heading": "Bringing the New Fighters Into Service"
+    }
+  ],
+  "approval": {
+    "reviewed_by": "Benjamin Yang",
+    "reviewed_on": "2026-12-21",
+    "reference": "Owner’s 21 December 2026 release conversation, approving the exact source-linked candidate under the Brief policy: “I approve the exact source-linked manuscript and rendered presentation, including the reporting window, cover, and catalogue crop. I authorize publication under my sole byline. Proceed through release, deployment, and independent live verification.”",
+    "fingerprint": "6d22d7d9a77d8df814b11cf7ed8e1511e43d9c09f529ad366f32262c02d544a8",
+    "checks": {
+      "excerpts": true,
+      "headings": true,
+      "media": true,
+      "rendered_page": true
+    }
+  }
+}

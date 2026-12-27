@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - 'scripts/collect_uscc_press_metadata.py'
+      - 'scripts/us_listing_observations.py'
       - 'tests/test_uscc_press_metadata.py'
       - '.github/workflows/uscc_press_metadata_shadow.yml'
       - 'docs/engineering/USCC_OFFICIAL_METADATA_COLLECTION_2026-10-15.md'
@@ -33,9 +34,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Open the database
+        run: python3 scripts/corpus_commit.py open
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.9'
+          python-version: '3.13'
       - run: python -m pip install -r requirements.txt
       - name: Run negative source, robots, canonical date contracts
         run: python -m unittest tests.test_uscc_press_metadata -v
@@ -57,7 +60,8 @@ jobs:
           print('USCC first-party dated official links verified:',len(x['rows']))
           PY
           sha256sum -c "$RUNNER_TEMP/uscc-db.sha"
-          git diff --exit-code -- pla_watch.db output/ desks/
+          python scripts/corpus_commit.py unchanged
+          git diff --exit-code -- corpus/ output/ desks/
           test ! -e pla_watch.db-wal
           test ! -e pla_watch.db-shm
 
@@ -81,9 +85,12 @@ jobs:
           path: repo
           fetch-depth: 0
           persist-credentials: false
+      - name: Open the database
+        working-directory: repo
+        run: python3 scripts/corpus_commit.py open
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.9'
+          python-version: '3.13'
       - run: python -m pip install -r repo/requirements.txt
       - name: Collect bounded metadata-only official listing to temp
         shell: bash
@@ -91,13 +98,14 @@ jobs:
           set -euo pipefail
           cd repo
           test -z "$(git status --porcelain --untracked-files=all)"
+          python3 scripts/corpus_commit.py unchanged
           python -m unittest tests.test_uscc_press_metadata -q
           python -m scripts.collect_uscc_press_metadata --owner-authorized-readonly-collection --private-output "$RUNNER_TEMP/uscc-new.json"
           test -s "$RUNNER_TEMP/uscc-new.json"
-          git diff --exit-code -- pla_watch.db output/ desks/
+          python scripts/corpus_commit.py unchanged
+          git diff --exit-code -- corpus/ output/ desks/
           test ! -e pla_watch.db-wal
           test ! -e pla_watch.db-shm
-          date -u +%F > "$RUNNER_TEMP/uscc-utc-day"
       - name: Preserve each actual UTC listing observation as append-only Git state
         shell: bash
         env:
@@ -114,22 +122,18 @@ jobs:
             printf '%s\n' '# USCC bounded press listing metadata shadow history' 'This is a congressional commission source, not US Pacific Command.' 'Only genuine observed official URL/date/issuer metadata, no source bodies, titles, media or analysis.' 'No public IPR database admission or site publication follows automatically.' > README.md
             git add -- README.md
           fi
-          day="$(cat "$RUNNER_TEMP/uscc-utc-day")"
-          mkdir -p observations
-          receipt="observations/$day.json"
-          if [ -f "$receipt" ]; then
-            cmp -s "$RUNNER_TEMP/uscc-new.json" "$receipt" || { echo '::error::Different observation already exists for this day'; exit 1; }
-            echo 'Identical daily observation already preserved.'
-          else
-            cp "$RUNNER_TEMP/uscc-new.json" "$receipt"
-            chmod 0644 "$receipt"
+          receipt="$(python "$GITHUB_WORKSPACE/repo/scripts/us_listing_observations.py" \
+            --packet "$RUNNER_TEMP/uscc-new.json" --directory observations)"
+          if [ -n "$receipt" ]; then
             git add -- "$receipt"
+          else
+            echo 'Identical same-day observation already preserved.'
           fi
-          git diff --cached --name-only | grep -vE '^README.md$|^observations/[0-9]{4}-[0-9]{2}-[0-9]{2}\.json$' && { echo '::error::Unexpected staged file'; exit 1; } || true
+          git diff --cached --name-only | grep -vE '^README.md$|^observations/[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{6}Z-[0-9a-f]{16})?\.json$' && { echo '::error::Unexpected staged file'; exit 1; } || true
           if ! git diff --cached --quiet; then
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git commit -m "USCC: verified metadata-only observation $day"
+            git commit -m "USCC: verified metadata-only observation $(basename "$receipt" .json)"
             git push origin HEAD:refs/heads/shadow/uscc-press
           fi
       - name: Confirm public working checkout remains unchanged
@@ -137,5 +141,6 @@ jobs:
           set -euo pipefail
           cd repo
           test -z "$(git status --porcelain --untracked-files=all)"
+          python3 scripts/corpus_commit.py unchanged
           test ! -e pla_watch.db-wal
           test ! -e pla_watch.db-shm

@@ -116,7 +116,7 @@ _TRANSLATION_V = "v1"
 # source does not use) and three at E_NAME_DIACRITICS (a Vietnamese name
 # written without its diacritics). v3 adds only the instruction below, for
 # new attempts.
-_MPS_ANALYSIS_V = "v3"
+_MPS_ANALYSIS_V = "v4"
 MPS_NAME_DISCIPLINE = (
     "Never introduce an acronym or abbreviation that the report itself does "
     "not use: write the full English title or name instead (for example "
@@ -124,6 +124,26 @@ MPS_NAME_DISCIPLINE = (
     "operating officer, not COO). Keep every Vietnamese personal and place "
     "name exactly as the report writes it, with all its diacritics and in "
     "the same word order; never drop or change a diacritic. ")
+# MPS analysis v4 and relevance v2 (prompt only; earlier outputs stay
+# admissible). The 5 December source-to-claim reconciliation withheld two
+# recovery projections (mps-vi:1791803388, mps-vi:1791881212) for headline,
+# summary and stored relevance-reasoning claims the report does not make: a
+# link to an earlier agreement the report does not draw, an agreement's
+# subject and contents the report does not state, and a hedge turned into a
+# proposal. The relevance reasoning is stored
+# with the public record, so it now takes the same discipline as the summary.
+_MPS_RELEVANCE_V = "v2"
+MPS_CLAIM_DISCIPLINE = (
+    "Do not connect the event to an earlier agreement, document, meeting or "
+    "event unless the report itself makes that connection; mentioning both "
+    "is not a connection. Do not state the subject, contents, terms or "
+    "duration of an agreement, programme or document unless the report "
+    "states them. Keep every hedge as the report gives it: studying, "
+    "considering or exploring a possibility is not a proposal, and a "
+    "proposal is not an agreement. ")
+MPS_REASONING_DISCIPLINE = (
+    "The reasoning sentence is published with the record. Base it only on "
+    "what the report states, with no outside context. ")
 
 
 @lru_cache(maxsize=1)
@@ -145,8 +165,9 @@ def _family(family: Optional[str]) -> dict:
 def prompt_version(kind: str, family: Optional[str]) -> str:
     """Stable version label; the desk-level profile has no family."""
     short = _FAMILIES[family]["short"] if family in _FAMILIES else "desk"
-    analysis_version = _MPS_ANALYSIS_V if family == "vn_mps_foreign_affairs_vi" else _ANALYSIS_V
-    version = {"relevance": _RELEVANCE_V, "analysis": analysis_version,
+    mps = family == "vn_mps_foreign_affairs_vi"
+    analysis_version = _MPS_ANALYSIS_V if mps else _ANALYSIS_V
+    version = {"relevance": _MPS_RELEVANCE_V if mps else _RELEVANCE_V, "analysis": analysis_version,
                "translation": _TRANSLATION_V}[kind]
     label = "vn-%s-%s-%s" % (short, kind, version)
     if kind in ("analysis", "translation"):
@@ -206,12 +227,16 @@ def relevance_builder(family: Optional[str]) -> Callable[[str, str], List[dict]]
             "Do not score a report lower because it does not concern China or "
             "a military. Chinese involvement is neither required nor a reason "
             "to score higher.\n\n%s\n\n"
+            "%s"
             "Return only the raw JSON object with two fields: \"score\" "
             "(float) and \"reasoning\" (one English sentence explaining the "
             "score). Do not wrap the response in markdown code fences. Do not "
             "include any other text.\n\n%s"
             % (f["publisher"], f["surface"], f["focus"], f["high"], f["low"],
-               f["cautions"], _UNTRUSTED, _source(title, body)))
+               f["cautions"], _UNTRUSTED,
+               (MPS_REASONING_DISCIPLINE + MPS_CLAIM_DISCIPLINE + MPS_NAME_DISCIPLINE
+                + "\n\n") if family == "vn_mps_foreign_affairs_vi" else "",
+               _source(title, body)))
         return [{"role": "user", "content": content}]
     return build
 
@@ -305,7 +330,9 @@ def analysis_builder(family: Optional[str]) -> Callable[[str, str], List[dict]]:
             "\"flag\" is true; null otherwise). Do not wrap the response in "
             "markdown code fences. Do not include any other text.\n\n%s"
             % (f["publisher"], f["focus"], f["cautions"],
-               (" " + MPS_NAME_DISCIPLINE.rstrip()) if family == "vn_mps_foreign_affairs_vi" else "",
+               (" " + MPS_NAME_DISCIPLINE + MPS_CLAIM_DISCIPLINE.rstrip()
+                + " Apply the same rules to the headline and the flag reason.")
+               if family == "vn_mps_foreign_affairs_vi" else "",
                ", ".join('"%s"' % e for e in EVENT_TYPES), f["high"],
                _glossary(), _UNTRUSTED, fields, _source(title, body)))
         return [{"role": "user", "content": content}]

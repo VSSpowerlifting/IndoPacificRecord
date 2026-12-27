@@ -929,7 +929,7 @@ class IndonesiaSharedDaily(unittest.TestCase):
             model_flagged=False,publisher='id_kemhan',published_date='2026-10-19',
             url=record()['canonical_official_url']))
         self.assertIn('../indonesia.html',html)
-        self.assertIn('cited passages translated privately',html)
+        self.assertIn('cited passages translated for processing and not published',html)
         self.assertNotIn('No translation was needed',html)
         self.assertNotIn('Philippines Desk',html)
 

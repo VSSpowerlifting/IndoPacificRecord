@@ -65,6 +65,10 @@ unused optional components are reviewed as absent. `fingerprint` is the helper's
 digest of the exact entire presentation payload, excluding status and receipt.
 That payload includes the canonical manuscript fingerprint. Altering a heading,
 boundary, excerpt, figure placement or bound manuscript invalidates approval.
+One owner reply may carry this authorization together with the manuscript's,
+provided it states each separately: the presentation digest and each of the four
+checks by name. A reply that approves only the manuscript does not cover the
+presentation.
 
 The helper never creates approval receipts. Once a human actually approves the
 exact preview, an editor records that real authorization and exact digest; do

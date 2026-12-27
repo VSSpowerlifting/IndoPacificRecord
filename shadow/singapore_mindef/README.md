@@ -1,9 +1,10 @@
 # Singapore Desk — shadow scope
 
 This document describes the shadow evaluation only. The shadow collector
-(`scripts/shadow_collect.py`, `.github/workflows/singapore_shadow.yml`)
-itself still collects nothing into production and writes only to isolated
-shadow state, as it always has. The Singapore desk as a whole is no longer
+(`scripts/shadow_collect.py`) collects nothing into production and writes only
+to the state directory it is given. Its public scheduled workflow is retired;
+the `shadow/singapore-mindef` branch is kept as evidence.
+The Singapore desk as a whole is no longer
 shadow-only, though: `desks/singapore/manifest.json` holds a one-time governed
 promotion of 57 corrected shadow records (DECISION_LOG.md, 2026-09-21), is
 publicly rendered, and — as of the scheduled-production work referenced there
@@ -82,13 +83,28 @@ a warning, and no fetch follows it.
 
 **Authority tier.** A — the ministry's own authorized public position.
 
+**Completeness.** A green run is not proof that nothing was missed. Each run
+compares the ministry's sitemap, from 30 October 2026, with the releases held in
+custody and requests what is missing, within the per-run cap. The ledger names
+every release the ministry has listed, on this run or an earlier one, that
+custody does not hold (`outstanding_releases`), so one removed from the sitemap
+before it was collected stays visible. A release the sitemap never showed to any
+run cannot be counted. A sitemap that lists nothing already held fails the run.
+
+A release inside the lookback that fails to load, or is refused (HTTP 403), turns
+the run red. An older one is retried last and reported as `partial`, so one
+broken page cannot stop the others. After three refusals an older page is not
+requested again; it stays named under `outstanding_refused`.
+
 ## Known limitations
 
 * One source family. Broad Singapore defence activity is not covered.
 * Institutional output (scholarships, awards, parliamentary replies) is a large
   share of the volume; this is not an operational record.
-* No historical backfill. The initial window is bounded and recent; collecting
-  the 2013–2026 archive is a separate future decision.
+* No historical backfill. Custody answers for releases dated 30 October 2026
+  onward, the day after the public corpus closes; closing a gap inside that
+  range is recovery, not backfill. Collecting the 2013–2026 archive is a
+  separate future decision.
 * No translation, classification, significance scoring, or editorial analysis.
   The shadow phase proves retrieval, identity, preservation and reliability
   first.

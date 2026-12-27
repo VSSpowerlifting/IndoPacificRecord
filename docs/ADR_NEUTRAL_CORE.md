@@ -115,8 +115,8 @@ decision first. No Russia or US desk. No public rename.
 **Costs.** Two ways to express a source (legacy columns and manifest) until the
 cleanup. The `SCRAPERS` slug view. `init_db()` now does more than its name
 implies — documented in its docstring. `reconcile_db.py` now depends on the
-migration package; the whole chain is stdlib-only, so `--install-driver` still
-runs on a CI runner before `pip install`.
+migration package; the whole chain is stdlib-only, so a merge runs on a CI
+runner before `pip install`.
 
 **Phase 1–2 durability vs. Phase 3 storage separation.** What is finished here is
 *migration and reconciliation durability*: the schema and the per-source records

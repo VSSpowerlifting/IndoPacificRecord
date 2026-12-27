@@ -13,7 +13,9 @@ from collections import defaultdict
 
 from core.regional_editorial_slate import WEIGHTS, heuristic_score
 
-MAX_DISCOVERY_CHARS = 280000
+# A record's digest averages 2,150 to 2,250 characters, so either limit stops a
+# week of roughly 250 records. Both bound the size of the one paid request.
+MAX_DISCOVERY_CHARS = 560000
 MAX_DISCOVERY_RECORDS = 256
 MAX_CANDIDATES = 5
 
@@ -103,6 +105,11 @@ def prompt_packet(packet):
     """Compress repetitive metadata, never the roster of eligible content."""
     grouped = defaultdict(list)
     for row in packet["inventory"]:
+        # The writer is told nothing about a withdrawn entry: an official
+        # link's identity can spell out the headline. The private receipt, which
+        # the editor's worksheet prints, still records it for the Saturday diff.
+        if row["reason"] == "withdrawn":
+            continue
         grouped[(row["desk"], row["reason"])].append(row["id"])
     return {**{k: v for k, v in packet.items()
                if k not in ("inventory", "sources", "input_sha256", "input_chars")},

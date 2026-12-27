@@ -41,6 +41,7 @@ from core import vietnam_daily_qa as qa
 from core import vietnam_official_link_admission as vn
 from core.collection.vietnam_sources import PROCESSING_SOURCES as SOURCES
 from core.retired_article_urls import is_retired, next_available_article_id
+from core.vietnam_bridge_errors import BridgeError  # re-exported as bridge.BridgeError
 from core.vietnam_source_use import SourceUse
 from processing.screening import profile_for_source
 from scripts import review_vietnam_ministry_state as ministry
@@ -56,10 +57,6 @@ _INSTITUTIONS = {
     "vn_mps": ("Ministry of Public Security", "Bộ Công an"),
     "vn_moit": ("Ministry of Industry and Trade", "Bộ Công Thương"),
 }
-
-
-class BridgeError(RuntimeError):
-    """The run cannot continue (bad ledger path, unauthenticated source)."""
 
 
 def desk_promoted(desk) -> bool:
@@ -252,6 +249,14 @@ def _insert(conn: sqlite3.Connection, family: str, record: dict, row: dict,
 
 # ── Second pass ──────────────────────────────────────────────────────────────
 
+# The VPCP ceiling stays 300: its cost policy reserves each call from this
+# value and admits only that route (processing/vpcp_policy.py). MPS reserves
+# nothing from it; on 6 December four MPS second passes at 300 failed as an
+# invalid model response (truncation or a broken reason string; the run kept
+# only the exception class, so the verdict now keeps the log-safe message).
+VPCP_SECOND_PASS_MAX_TOKENS = 300
+SECOND_PASS_MAX_TOKENS = 800
+
 def model_second_pass(analyzer, family: str) -> Callable[[dict, str, str, dict], dict]:
     """The bounded QA second pass on the shared client, budget and telemetry.
 
@@ -281,7 +286,9 @@ def model_second_pass(analyzer, family: str) -> Callable[[dict, str, str, dict],
                 "chairpersons. Verify the actor and action in each public claim and private fact "
                 "against its cited page. Keep reason in English without source quotations.\n"
                 + json.dumps(result.get("document_facts"),ensure_ascii=False))
-        raw = analyzer._call(messages, max_tokens=300,
+        raw = analyzer._call(messages, max_tokens=(VPCP_SECOND_PASS_MAX_TOKENS
+                             if family == "vn_vpcp_official_documents_vi"
+                             else SECOND_PASS_MAX_TOKENS),
                              temperature=0.0, system=system, task=TASK_SUMMARY)
         data = analyzer._parse_task_json(raw, TASK_SUMMARY, ANALYSIS_MODEL)
         if not isinstance(data, dict) or not isinstance(data.get("ok"), bool):
@@ -364,8 +371,6 @@ def _run_family(conn: sqlite3.Connection, state_repo, commit: str, family: str, 
         item = {"source_identity": identity, "content_sha256": sha}
         document_attempted = False
         manual_correction = False
-        recovery = False
-        recovery_evidence = {}
 
         def done(outcome, failures=(), article_id=None, details=None, qa_json=None,
                  article=None):
@@ -392,13 +397,11 @@ def _run_family(conn: sqlite3.Connection, state_repo, commit: str, family: str, 
                     ledger["items"][identity]["manual_correction"] = prior_item["manual_correction"]
                     if prior_item.get("private_document_review"):
                         ledger["items"][identity]["private_document_review"] = prior_item["private_document_review"]
-                if recovery:
-                    from processing.mps_recovery import DECISION
-                    ledger["items"][identity]["recovery_exception"] = dict(
-                        recovery_evidence, decision=DECISION, run_id=run_id,
-                        prior_attempt=prior_item)
-                elif same and prior_item.get("recovery_exception"):
+                if same and prior_item.get("recovery_exception"):
                     ledger["items"][identity]["recovery_exception"] = prior_item["recovery_exception"]
+                if same and prior_item.get("repair_attempts"):
+                    # Repair history survives every later rewrite of the item.
+                    ledger["items"][identity]["repair_attempts"] = prior_item["repair_attempts"]
                 if article is not None:
                     # Only the permitted projection; offered again, never re-analysed.
                     ledger["items"][identity]["article"] = article
@@ -420,13 +423,10 @@ def _run_family(conn: sqlite3.Connection, state_repo, commit: str, family: str, 
                 manual_correction=eligible(identity,prior_item,candidate_version)
         if (prior_item.get("content_sha256") == sha and prior_item.get("recovery_exception")
                 and prior_item.get("outcome") != qa.PUBLISHED):
-            # The owner's one recovery attempt is spent; a new failure stays held.
+            # The owner's one recovery attempt is spent; this version stays held.
             done(SETTLED)
             continue
-        if prior_item.get("content_sha256") == sha:
-            from processing.mps_recovery import eligible as recovery_eligible
-            recovery = recovery_eligible(family, identity, prior_item)
-        if format_draft is None and not manual_correction and not recovery and prior_item.get("content_sha256") == sha and prior_item.get("outcome") in (
+        if format_draft is None and not manual_correction and prior_item.get("content_sha256") == sha and prior_item.get("outcome") in (
                 qa.SCREENED_OUT, qa.HELD_REVIEW, qa.HELD_ESCALATED):
             # Settled earlier; do not re-spend a model call on the same version.
             done(SETTLED)
@@ -531,9 +531,6 @@ def _run_family(conn: sqlite3.Connection, state_repo, commit: str, family: str, 
                         result, document_holds, generation_run_id)
                     continue
         else:
-            if recovery:
-                from processing.mps_recovery import snapshot
-                usage_before = snapshot(getattr(analyzer, "usage", None))
             result = analyzer.analyze_record(title, body, profile)  # FatalAPIError aborts the run
         permissions = source_use.snapshot(identity)
         show_title = permissions["public_title_display"]
@@ -553,11 +550,6 @@ def _run_family(conn: sqlite3.Connection, state_repo, commit: str, family: str, 
                             projection=projection, attempts=attempts,
                             second_pass=second_pass, budget=budget,
                             force_second_pass=family == "vn_vpcp_official_documents_vi")
-        if recovery:
-            from processing.mps_recovery import retain, usage_delta
-            # Private ledger only: the model output, accepted or rejected, and its spend.
-            recovery_evidence.update(retained=retain(result), model_usage=usage_delta(
-                usage_before, getattr(analyzer, "usage", None)))
         if verdict.outcome != qa.PUBLISHED:
             done(verdict.outcome, verdict.failures, details=verdict.details,
                  qa_json=verdict.as_json())
@@ -632,7 +624,51 @@ def _run_family(conn: sqlite3.Connection, state_repo, commit: str, family: str, 
         "rights_decision_sha256": source_use.decision_sha256,
         "qa_rubric_version": qa.RUBRIC_VERSION, "second_pass_used": budget.used,
         "counts": counts, "outcomes": outcomes,
+        "links": _held_links(conn, family, packet, ledger, source_use),
     }
+
+
+#: Failures of the machine explanation. The source, its rights and its official
+#: URL already passed, so only the explanation waits.
+_EXPLANATION_HELD = (qa.HELD_REVIEW, qa.HELD_RETRYABLE, qa.HELD_ESCALATED)
+#: Checks that run only on finished model output, after the source and relevance
+#: checks. Any other code, including one added later, gets no link.
+_OUTPUT_CODES = frozenset({
+    "E_SECOND_PASS_UNAVAILABLE", "E_SECOND_PASS", "E_TRANSLATION_COVERAGE",
+    "E_TRANSLATION_UNTRANSLATED", "E_EVENT_TYPE", "E_NUMBER_MISMATCH", "E_DATE_MISMATCH",
+    "E_ACRONYM", "E_NAME_DIACRITICS", "E_INFLATION", "E_FLAG_LOW_STAGE",
+    "E_OUTCOME_CLAIM", "E_UNATTRIBUTED"})
+
+
+def _held_links(conn, family: str, packet: dict, ledger: dict, source_use: SourceUse) -> List[dict]:
+    """Link metadata of every record whose explanation alone is held.
+
+    Read from the ledger, not from this run's outcomes, so an item settled on
+    an earlier run is offered again until it is public. A link already stored
+    with the same URL and date is skipped, so a full envelope always has room
+    for one that is not. Screened-out, rights-held and source-held records are
+    never offered.
+    """
+    from processing.mps_recovery import link_withheld
+    if family != vn.MPS:
+        return []
+    links = []
+    for record in packet["records"]:
+        identity = record["source_identity"]
+        item = ledger["items"].get(identity) or {}
+        if (item.get("content_sha256") == record["content_sha256"]
+                and item.get("outcome") in _EXPLANATION_HELD
+                and item.get("failures") and _OUTPUT_CODES.issuperset(item["failures"])
+                and source_use.allows("public_ipr_analysis", identity)
+                and not link_withheld(identity, item)
+                and _existing(conn, identity) is None
+                and conn.execute(
+                    "SELECT 1 FROM regional_official_source_links WHERE source_family=? AND "
+                    "source_identity=? AND canonical_official_url=? AND publisher_posted_date=?",
+                    (family, identity, record["canonical_official_url"],
+                     record["publisher_posted_date"])).fetchone() is None):
+            links.append(dict(record))
+    return links
 
 
 def run_family(*args, **kwargs):

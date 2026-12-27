@@ -19,7 +19,7 @@ or another agent's worktree. Local checkout names do not define architecture.
 
 | Layer | Source of truth | Producer | Output |
 |---|---|---|---|
-| Scrape + analyze | official PRC outlets | `pipeline.py` (scraper/, analysis/, storage/) | `pla_watch.db` (SQLite, committed) |
+| Scrape + analyze | official PRC outlets | `pipeline.py` (scraper/, analysis/, storage/) | `pla_watch.db` (SQLite; committed as `corpus/`) |
 | Mode selection | — | **`site/render.py`** — the only place a frontend is chosen; `DEFAULT_SITE_MODE` is `indo-pacific-record` | dispatches to one of the two renderers below |
 | Record site (production) | `pla_watch.db` | `site/preview/generate_preview.py`, driven by `render_site()` | `output/index.html`, `record/*.html`, `archive.html`, `coverage.html`, `methodology.html`, desk pages, `article/*.html` compatibility stubs, `data/`, sitemap |
 | Legacy site (rollback only) | `pla_watch.db` | `site/generator.py` + `site/templates/{base,index,archive,article,signals,methodology}.html` | the predecessor's tree; **not** the production build |
@@ -86,7 +86,7 @@ The input map includes Git paths, modes, types and blob IDs for code, tests,
 workflows, dependencies, schemas/migrations, templates/assets, prompts, policies,
 source config and unknown paths. Two classes are treated differently:
 
-* **Data** — ordinary non-executable blobs at `pla_watch.db`, `output/**` and
+* **Data** — ordinary non-executable blobs at `corpus/`, `output/**` and
   `.github/state/**` are omitted. Daily, desk handoffs and bot commits rewrite
   them every day (for example `output/indonesia-official-links/2026-11.html`,
   which a closed path list missed). They are gated on the fresh render instead:
@@ -179,26 +179,42 @@ screenshots at 1280 and 375 widths.
 - `daily_update.yml` — scheduled (five retry windows, one success per NY
   day): verifies reusable full qualification or runs the offline fallback, then
   the pipeline (which renders through
-  `site/render.py`), commits `pla_watch.db` + `output/` to main, deploys
-  `output/` → `gh-pages` (peaceiris/actions-gh-pages@v3,
-  `cname: indopacificrecord.org`). Python 3.9 on the runner — keep the
-  validator and both renderers 3.9-compatible.
-- `deploy_output_only.yml` — manual: validates then publishes the
-  already-committed `output/` from main, with the same CNAME. Use after local
-  re-renders.
+  `site/render.py`), commits `corpus/` + `output/` to main, then runs
+  `scripts/publish_site.py`. Python 3.13 on the runner — keep the validator
+  and both renderers 3.13-compatible. If the run fails, is cancelled or reaches
+  a time limit once the pipeline has started, the rows the pipeline committed
+  are still merged into main, or kept on `salvage/<run>`. The pipeline step
+  stops after two hours and the job after four.
+- `publish_site.yml` — the same script, started when any workflow that changes
+  published rows completes, every three hours, and by hand. Dispatch it to
+  publish a merged change at once. Its last step turns the run red when no
+  Daily has run on a New York date once that date has ended there, and keeps
+  doing so until one runs; the site is published first either way. If GitHub
+  starts no scheduled workflow at all, this check does not run either, and
+  nothing on the Actions page says so.
 - `pr_offline_checks.yml` — offline checks on pull requests.
-- `singapore_shadow.yml`, `japan_shadow.yml` — daily shadow collection into
-  isolated orphan state branches. They publish nothing, deploy nothing, and
-  never open `pla_watch.db` or `output/`. See `docs/SHADOW_COLLECTION.md`.
+- `japan_shadow.yml` — daily shadow collection into an
+  isolated orphan state branch. It publishes nothing, deploys nothing, and
+  never opens `pla_watch.db` or `output/`. See `docs/SHADOW_COLLECTION.md`.
 
-**Both deploy workflows must keep naming `indopacificrecord.org`.** A domain is
-held by one Pages site at a time, and `chinamilwatch.org` is served by a
-separate redirect-only site; a workflow that reclaimed the old domain would
-turn every preserved legacy address back into the predecessor's site. Pinned by
-test.
+**One program writes `gh-pages`: `scripts/publish_site.py`.** Collectors and
+reviewed releases commit to main and stop. The publisher renders the whole of
+the newest main in a separate checkout, runs the release checks, moves
+`gh-pages` forward by one commit (never forced) and reads the live pages back.
+Every page that depends on a row — its Record, desk, month index, Archive,
+search index and sitemap — therefore changes together. A push that loses a
+race starts again from the newer main. A failed site-wide check keeps the last
+good site; a failed check on one desk keeps that desk's last published pages,
+without any item that has since been withdrawn, retired, held or reworded,
+publishes the rest, and turns the run red. Its counts are those of the earlier
+page. Each run also reads back the most recent publication that changed the
+site, so a change the host has not served stays red until it is served or a
+newer one replaces it. `tests/test_publish_site.py` pins this, and that no other
+workflow writes `gh-pages`.
 
-`peaceiris/actions-gh-pages` writes `.nojekyll` at the root of `gh-pages`. It
-is not tracked under `output/`, and it does not need to be.
+**Nothing may reclaim the old domain.** A domain is held by one Pages site at a
+time, and `chinamilwatch.org` is served by a separate redirect-only site. The
+published `CNAME` names `indopacificrecord.org`. Pinned by test.
 
 **A green Actions run is not evidence that the pipeline executed.** Five
 scheduled windows report success each day and a scheduling guard admits one;
@@ -213,13 +229,19 @@ the marker there published the *previous* run's date. The scheduling
 guard's `today_ny` is passed to the pipeline as `PLA_WATCH_DAILY_RUN_DATE`,
 through `site/render.py` into `PublicView.freshness()`, and is used instead.
 The marker itself is unchanged, unwritten during the render, and still
-advances only at `Record successful run`. Builds with no run context
-(local, and every other workflow) keep reading the marker. Pinned by
+advances only at `Record successful run`. The publisher passes the later of
+the marker and the date already in main's `output/index.html`, so the public
+date never steps back. Builds with no run context keep reading the marker.
+Pinned by
 `tests/test_daily_render_freshness.py`.
 
-**Deploys publish what is committed on main.** There is no build step in
-Pages — `output/` must be committed for anything to go live. Nothing blocks
-a hand-commit to main; discipline lives in the validator + review flow.
+**The site is a render of main, not a copy of its `output/`.** The publisher
+renders again from main's database, templates and research files, so committed
+`output/` can lag without readers seeing it. It is still the input for the
+parts `site/render.py` carries forward (The PLA Watch, assets, data). Anything
+merged to main is live within about three hours, or at once by dispatching
+`publish_site.yml`. Nothing blocks a hand-commit to main; discipline lives in
+the checks and the review flow.
 
 ## 5. Commit strategy (approved 2026-07-11; nothing auto-commits from sessions)
 
@@ -234,7 +256,7 @@ Do not commit/push/deploy without the analyst's explicit request. When asked:
    reviewable; keeping it adjacent keeps main deployable at every point.
 4. **Validation / cleanup fixes** where needed — own commit(s) after the
    output commit, narrowest scope.
-5. **Never** mix `pla_watch.db` changes into design commits — the daily
+5. **Never** mix `corpus/` changes into design commits — the daily
    workflow owns DB commits.
 6. Run `scripts/validate_output.py` before any commit that touches output,
    and before asking to deploy.
@@ -305,17 +327,101 @@ It does not amend canonical manuscript approvals or the native Sunday anatomy.
    Approval assigns one more than the collection's highest number, including
    native and predecessor issues. A local publication lock serializes assignment,
    and the canonical source is replaced atomically. An identical repeated
-   approval is a no-op; changed evidence or a second number is refused. Scaffold
+   approval is a no-op; changed evidence or a second number is refused, with the
+   one exception below. `approve` also refuses a work that another approved
+   Brief already holds: the same manuscript, the same title and week, or the
+   same body text.
+
+   The approval stores what was approved: a fingerprint of the text, number, and
+   approval details, and the cover record that the editorial manifest holds for
+   the Brief. That record covers the words, licence, creator, and source shown,
+   the retained source file of the cover, and the three resized images made for
+   the opened Brief. A source photograph under `briefs/media`, the catalogue
+   card image, and the crop position of the cover (`focal`) are not tied to the
+   approval. So attach the cover before you run `approve`. Scaffold
    refuses an existing destination. The command records authorization supplied
    by its caller; it cannot independently establish that a human gave it.
    Approval freezes the reviewed evidence snapshot. Later pipeline screening
    does not rewrite an approved Brief or block its ordinary re-render.
+
+   **Correcting an approved Brief.** These steps cover a Brief whose approval
+   stores a fingerprint, which every approval recorded by the current `approve`
+   does. Nos. 15 to 31 store none, so any correction to their text or cover is
+   work for an engineer: restore the approved text, or ask an engineer. Removing
+   or renaming a published Brief is also work for an engineer.
+
+   Work on a branch for a pull request. The number stays, and the earlier
+   approval is kept under `replaces`. The pull-request checks fail until the new
+   approval is recorded.
+
+   Correct one approved Brief at a time. While the text, number, or approval
+   record of a second one differs from its approval, `check` and `approve`
+   refuse both. Save a copy of the second change, restore that Brief as it is on
+   `main`, finish the first, and then make the second change again.
+
+   1. Change the text in `briefs/<slug>.json`. Leave the approval as it is.
+   2. For a source-linked Brief, move its presentation to the new text:
+
+      ```sh
+      .venv/bin/python scripts/brief_presentation.py rebind briefs/presentation/<slug>.json
+      ```
+
+      This keeps the headings, sections, quotes and pictures. It returns the
+      presentation to draft, so the owner must approve it again. It never
+      writes an approval. It changes nothing when the text is unchanged. If a
+      quote or section no longer fits the new text, it names the problem and
+      changes nothing: correct that part of the file and run `rebind` again.
+   3. Check the new text. Run the second command for a source-linked Brief.
+
+      ```sh
+      .venv/bin/python scripts/author_brief.py check briefs/<slug>.json
+      .venv/bin/python scripts/brief_presentation.py check briefs/presentation/<slug>.json
+      ```
+
+      `check` runs everything that `approve` will run, short of the owner's
+      reply, and writes nothing. It reads the database and the remote. **Ask the
+      owner only after `check` passes.** Anything that `check` still refuses
+      after steps 1 and 2 is work for an engineer. The one exception is a remote
+      that cannot be reached: restore the connection and run `check` again.
+   4. Preview it from a throwaway copy, because the previews refuse an approved
+      Brief whose text changed. Use new, empty folders outside the checkout.
+
+      ```sh
+      copy=$(mktemp -d) && view=$(mktemp -d)
+      rsync -a --exclude .git --exclude output --exclude .venv ./ "$copy/"
+      .venv/bin/python -c 'import json,sys; p=sys.argv[1]; b=json.load(open(p)); b.update(editorial_status="draft", issue_number=None); b.pop("approval"); json.dump(b, open(p,"w"))' "$copy/briefs/<slug>.json"
+      # Record-backed Brief:
+      .venv/bin/python "$copy/site/render.py" --review-brief "$copy/briefs/<slug>.json" --out "$view/site"
+      # Source-linked Brief:
+      .venv/bin/python "$copy/scripts/brief_presentation.py" preview "$copy/briefs/presentation/<slug>.json" --out "$view/site"
+      ```
+
+      The pages say that the text is unapproved. Never commit from the copy.
+   5. Send the owner one new approval request for the changed text, as
+      `.claude/commands/publish-edition.md` describes.
+   6. After the reply, for a source-linked Brief, record the new
+      `editorial_review`, `policy_ruling` and presentation approval. Then run
+      `approve` with that reply as `--approval-reference`. It needs a new
+      reference and a date no earlier than the recorded one.
+
+   The same `check` and `approve` steps apply when the cover changes, or when a
+   cover is attached after approval. The build does not refuse a changed cover:
+   only the pull-request check does. The build refuses a changed text. It refuses
+   a changed number or approval detail too, except for a source-linked Brief
+   approved before approvals stored a fingerprint, where only the pull-request
+   check does.
+
+   To give up a correction, restore the Brief and its presentation file from
+   Git together. The build shows no reading layout for a draft presentation, and
+   the pull-request checks refuse an approved Brief that has one.
 6. Render with `.venv/bin/python site/render.py`; validate with
    `.venv/bin/python scripts/validate_output.py`. The native article is
    `briefs/<slug>.html`; Analysis and the homepage use the same unified catalog.
-   Both the catalog and native feed sort newest coverage endpoint first,
-   breaking ties by number and slug. Numbers remain approval order; Atom dates
-   remain actual approval dates. Predecessor feed entries are untouched.
+   The All Briefs catalogue runs by descending issue number and shows each
+   Brief's recorded publication date before its reporting period. The native
+   feed and the Archive sort newest coverage endpoint first, breaking ties by
+   number and slug. Numbers remain approval order; Atom dates remain actual
+   approval dates. Predecessor feed entries are untouched.
    The validator refuses draft/stale native routes, missing approved pages,
    mismatched title/number, missing canonical, catalog/feed/sitemap entries,
    and a native feed without approved sources. Its historical baseline remains
@@ -326,6 +432,18 @@ It does not amend canonical manuscript approvals or the native Sunday anatomy.
    public article, Analysis, home, native feed and sitemap after deployment and
    verify the correct title, number, source links and editorial version. A
    subsequent ordinary render must preserve it without any paid API call.
+   Then record the publication date and commit it with the release receipt:
+
+   ```sh
+   git fetch origin gh-pages
+   .venv/bin/python scripts/record_brief_publication.py
+   ```
+
+   It adds the America/New_York date of the gh-pages commit that first added
+   each live Brief page, with that commit and its UTC time, to
+   `research/brief_publication_dates.json`. The catalogue shows the date from
+   the next render. A test refuses any published Brief left undated behind a
+   later dated one.
 
 **The existing issues** (published as *The PLA Watch*) re-render from their
 sidecars with `scripts/rerender_pla_watch.py`. `scripts/generate_pla_watch.py`

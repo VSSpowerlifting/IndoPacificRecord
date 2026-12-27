@@ -225,10 +225,6 @@ class IndonesiaEditorialEvidence(unittest.TestCase):
         self.assertFalse(gate["eligible_for_production"])
         self.assertFalse(gate["scheduled"])
         self.assertEqual(gate["evidence"]["source_article_byte_captures"], 0)
-        workflow = (DEFAULT_PACKET.parents[3] /
-                    ".github/workflows/weekly_briefs_editorial_handoff.yml")
-        self.assertIn("--use-japan-research --use-indonesia-research",
-                      workflow.read_text(encoding="utf-8"))
         from scripts.indonesia_weekly_writer_sources import DEFAULT_PACKET as source
         self.assertNotEqual(path, source)
 

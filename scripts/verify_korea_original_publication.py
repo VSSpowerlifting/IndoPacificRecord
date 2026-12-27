@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 
 from core.korea_archived_kogl_replay import KoreaArchivedMarkAdapter, MarkHold
 from core.korea_current_policy_replay import CurrentKoreaPolicyReplay, PolicyHold
+from core import korea_published_originals as registry
 from core.korea_published_originals import PublishedKoreaHold, read_release_index
 from core.korea_text_only_exception_replay import (
     ExceptionHold, KoreaTextOnlyExceptionReplay,
@@ -27,7 +28,8 @@ from scripts.stage_korea_production_candidates import IntakeHold
 SCHEMA = "ipr-korea-original-text-publication-preflight/1"
 SHA = re.compile(r"[0-9a-f]{64}\Z")
 SOURCE = re.compile(r"korea-policy:[0-9]{9}\Z")
-MAX_LIVE_ORIGINALS = 50
+# No cumulative live-original ceiling (founder's 7 December 2026 decision).
+# The registered count is bounded only by the shared registry file format.
 
 
 class ReleaseHold(ValueError):
@@ -45,7 +47,8 @@ def validate_intent(records, identity, exact_original_sha):
             and type(exact_original_sha) is str
             and SHA.fullmatch(exact_original_sha) is not None,
             "owner_release_identity_or_sha_invalid")
-    require(type(records) is list and 1 <= len(records) <= MAX_LIVE_ORIGINALS,
+    require(type(records) is list
+            and 1 <= len(records) <= registry.INDEX_MAX_RECORDS,
             "registered_original_count_out_of_bounds")
     selected = [r for r in records if r["source_identity"] == identity]
     require(len(selected) == 1 and

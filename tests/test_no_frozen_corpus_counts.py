@@ -65,6 +65,14 @@ ways, positively and negatively:
        `assertEqual(metrics.records, 3611)`. Whole-identifier matches only, so
        `add_run` is not `runs` and `count` is not `record_count`.
 
+Scoped to introduced literals, 2026-12-06
+-----------------------------------------
+The live comparison now judges only literals a change adds relative to its
+base (`introduced_literals`). The tree held 52 rule-shaped literals in 23
+files, mostly fixture ids (1718, 3924, 4466); live totals climb through every
+integer, so each was a scheduled collision that would turn an unrelated PR
+red. A literal is checked when it is written, which is when the defect is made.
+
 What it does NOT do
 -------------------
 It does not ban numbers. Governed constants stay: thirteen published editions,
@@ -416,6 +424,49 @@ def frozen_total_literals_from(text: str, suffix: str):
     return template_total_literals(text) if suffix == ".html" else grouped_literals(text)
 
 
+def literal_base() -> str | None:
+    """
+    The commit a change is measured against, or None when unknowable.
+
+    CI checks out with `fetch-depth: 2`: on a pull request HEAD is the merge
+    commit and HEAD^1 its base; on a push to main HEAD^1 is the previous main.
+    Locally, the merge base with origin/main. IPR_FROZEN_LITERAL_BASE overrides.
+    """
+    import os
+    import subprocess
+    explicit = os.environ.get("IPR_FROZEN_LITERAL_BASE")
+    if explicit:
+        return explicit
+    args = (["rev-parse", "--verify", "-q", "HEAD^1"]
+            if os.environ.get("GITHUB_ACTIONS") == "true"
+            else ["merge-base", "HEAD", "origin/main"])
+    try:
+        out = subprocess.run(["git", *args], cwd=REPO_ROOT, capture_output=True,
+                             text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return out or None
+
+
+def introduced_literals(path: Path, base: str) -> set:
+    """
+    Frozen-total-shaped literals that `path` has now and did not have at `base`.
+
+    Only a change can freeze a figure. Comparing every literal already in the
+    tree against figures that grow daily guarantees a collision: totals climb
+    through every integer, and fixture ids like 1718 or 3924 sit in their path.
+    A literal is judged when it is introduced, against the corpus as it then
+    stands, which is exactly when the defect is made.
+    """
+    import subprocess
+    rel = path.relative_to(REPO_ROOT).as_posix()
+    shown = subprocess.run(["git", "show", f"{base}:{rel}"], cwd=REPO_ROOT,
+                           capture_output=True, text=True)
+    before = (frozen_total_literals_from(shown.stdout, path.suffix)
+              if shown.returncode == 0 else set())
+    return frozen_total_literals(path) - before
+
+
 class FrozenCountCase(unittest.TestCase):
 
     @classmethod
@@ -424,8 +475,9 @@ class FrozenCountCase(unittest.TestCase):
             raise unittest.SkipTest("production database not present")
         cls.figures = moving_figures()
 
-    def assert_no_frozen_figure(self, path: Path):
-        present = frozen_total_literals(path)
+    def assert_no_frozen_figure(self, path: Path, base: str | None = None):
+        present = (frozen_total_literals(path) if base is None
+                   else introduced_literals(path, base))
         for name, value in self.figures.items():
             with self.subTest(figure=name):
                 self.assertNotIn(
@@ -478,6 +530,9 @@ class TestNoFrozenCorpusCounts(FrozenCountCase):
                 and os.environ.get("GITHUB_EVENT_NAME") not in ("pull_request", "push")):
             raise unittest.SkipTest(
                 "frozen-literal scan runs on pull_request and push only")
+        cls.base = literal_base()
+        if cls.base is None:
+            raise unittest.SkipTest("no base commit to measure introduced literals against")
         super().setUpClass()
 
     def test_no_test_freezes_a_moving_corpus_figure(self):
@@ -485,18 +540,44 @@ class TestNoFrozenCorpusCounts(FrozenCountCase):
             if path.name in EXEMPT_FILES:
                 continue
             with self.subTest(test_file=path.name):
-                self.assert_no_frozen_figure(path)
+                self.assert_no_frozen_figure(path, self.base)
 
     def test_no_template_freezes_a_moving_corpus_figure(self):
         for path in sorted(TEMPLATES_DIR.glob("*.html")):
             with self.subTest(template=path.name):
-                self.assert_no_frozen_figure(path)
+                self.assert_no_frozen_figure(path, self.base)
 
     def test_no_configuration_file_freezes_a_moving_corpus_figure(self):
         for path in (REPO_ROOT / "desks" / "registry.json",
                      REPO_ROOT / "site" / "url_transition_map.json"):
             with self.subTest(config=path.name):
-                self.assert_no_frozen_figure(path)
+                self.assert_no_frozen_figure(path, self.base)
+
+
+class TestOnlyIntroducedLiteralsAreJudged(unittest.TestCase):
+    """A literal already at the base never collides with tomorrow's corpus."""
+
+    def test_pre_existing_literal_is_ignored_and_a_new_one_is_caught(self):
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            git = lambda *a: subprocess.run(["git", "-C", tmp, *a], check=True,
+                                            capture_output=True)
+            git("init", "-q")
+            case = root / "tests" / "test_case.py"
+            case.parent.mkdir()
+            case.write_text('assertIn("4,466", page)\n', encoding="utf-8")
+            git("add", "-A")
+            git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base")
+            case.write_text('assertIn("4,466", page)\nassertIn("5,012", page)\n',
+                            encoding="utf-8")
+            global REPO_ROOT
+            saved, REPO_ROOT = REPO_ROOT, root
+            try:
+                self.assertEqual(introduced_literals(case, "HEAD"), {5012})
+            finally:
+                REPO_ROOT = saved
 
 
 class TestTheScanReadsCodeNotProse(unittest.TestCase):

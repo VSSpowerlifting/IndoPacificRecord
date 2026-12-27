@@ -24,11 +24,62 @@ URL_PREFIX = "https://www.korea.kr/briefing/pressReleaseView.do?newsId="
 ARTICLE = re.compile(r"korea-policy:([0-9]{9})\Z")
 HEX = re.compile(r"[0-9a-f]{64}\Z")
 GIT = re.compile(r"[0-9a-f]{40}\Z")
+# Reader-side registry bounds. Both writers (the standing writer and the
+# owner-dispatched release) use these same values through index_fits() before
+# anything is written, and the owner-release verifier and no-op parity witness
+# bound the registered count by INDEX_MAX_RECORDS, so they are
+# file-format safety bounds, not a publication ceiling (founder's 7 December
+# 2026 decision).
+INDEX_MAX_BYTES = 250_000
+INDEX_MAX_RECORDS = 1000
+TEXT_MIN_BYTES = 80
+TEXT_MAX_BYTES = 200_000
 FIELDS = frozenset((
     "source_identity", "official_url", "publisher_posted_date",
     "source_git_commit", "original_text_sha256", "policy_sha256",
     "source_html_sha256", "release_decision_sha256", "released_at_utc",
 ))
+#: Optional marker, present only on originals extracted from an MND PDF-only
+#: release (founder decision 2), always with the value "pdf". Such originals
+#: may be published as KOGL Type 1 text but are never handed to the English
+#: draft lane, the corpus bridge or any other external-model processing.
+DOCUMENT_FORMAT = "original_document_format"
+PDF_FORMAT = "pdf"
+
+
+def is_pdf_derived(rec):
+    """True for a release-index row whose original text came from a PDF."""
+    return rec.get(DOCUMENT_FORMAT) == PDF_FORMAT
+
+
+def index_row(rec):
+    """The exact stored registry row for a read or proposed record.
+
+    Every writer rebuilds prior rows through this one function so the
+    optional PDF marker survives each rewrite and index_fits() measures the
+    bytes that will actually be written.
+    """
+    row = {k: rec[k] for k in sorted(FIELDS)}
+    if is_pdf_derived(rec):
+        row[DOCUMENT_FORMAT] = PDF_FORMAT
+    return row
+
+
+def index_payload(rows):
+    """Exact canonical bytes the registry file would hold for these rows."""
+    return json.dumps({"schema": SCHEMA, "records": rows}, ensure_ascii=False,
+                      sort_keys=True, separators=(",", ":"),
+                      allow_nan=False).encode("utf-8") + b"\n"
+
+
+def index_fits(rows):
+    """True when read_release_index() would accept an index of these rows.
+
+    The bounds are read at call time, so every writer, the owner-release
+    verifier and the reader share one definition of registry capacity.
+    """
+    return (len(rows) <= INDEX_MAX_RECORDS
+            and len(index_payload(rows)) <= INDEX_MAX_BYTES)
 
 
 class PublishedKoreaHold(ValueError):
@@ -45,7 +96,7 @@ def read_release_index(index=INDEX, original_dir=ORIGINAL_DIR):
     index = Path(index)
     original_dir = Path(original_dir)
     require(index.is_file() and not index.is_symlink()
-            and index.stat().st_size <= 250_000,
+            and index.stat().st_size <= INDEX_MAX_BYTES,
             "korea_public_original_registry_unavailable")
     try:
         payload = json.loads(index.read_text(encoding="utf-8"))
@@ -53,11 +104,13 @@ def read_release_index(index=INDEX, original_dir=ORIGINAL_DIR):
         raise PublishedKoreaHold("korea_public_original_registry_invalid") from None
     require(type(payload) is dict and set(payload) == {"schema", "records"}
             and payload["schema"] == SCHEMA and type(payload["records"]) is list
-            and len(payload["records"]) <= 1000,
+            and len(payload["records"]) <= INDEX_MAX_RECORDS,
             "korea_public_original_registry_invalid")
     results, known = [], set()
     for rec in payload["records"]:
-        require(type(rec) is dict and set(rec) == FIELDS,
+        require(type(rec) is dict and (
+                    set(rec) == FIELDS or (set(rec) == FIELDS | {DOCUMENT_FORMAT}
+                                           and rec[DOCUMENT_FORMAT] == PDF_FORMAT)),
                 "korea_public_original_row_unrecognized")
         ident = rec["source_identity"]
         matched = ARTICLE.fullmatch(ident) if type(ident) is str else None
@@ -83,7 +136,7 @@ def read_release_index(index=INDEX, original_dir=ORIGINAL_DIR):
                 "korea_public_original_date_invalid")
         path = original_dir / (rid + ".txt")
         require(path.is_file() and not path.is_symlink()
-                and 80 <= path.stat().st_size <= 200000,
+                and TEXT_MIN_BYTES <= path.stat().st_size <= TEXT_MAX_BYTES,
                 "korea_public_original_text_missing_or_oversize")
         raw = path.read_bytes()
         require(hashlib.sha256(raw).hexdigest() == rec["original_text_sha256"],

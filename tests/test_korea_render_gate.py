@@ -51,6 +51,24 @@ STAGED_MANIFEST = next(p for p in (ROOT / "config" / "korea_daily_activation" / 
                        if p.is_file())
 
 
+# The stored-English recheck (bridge.english_recheck_failures, D4) would hold
+# every synthetic fixture line below, which is a test input, not a
+# translation. The contracts in this module are about the gate's other rules,
+# so the recheck is neutralised here and exercised on real reviewed English in
+# TestStoredEnglishRecheck.
+REAL_RECHECK = bridge.english_recheck_failures
+_RECHECK_PATCH = mock.patch.object(bridge, "english_recheck_failures",
+                                   lambda rows, article_ids: set())
+
+
+def setUpModule():
+    _RECHECK_PATCH.start()
+
+
+def tearDownModule():
+    _RECHECK_PATCH.stop()
+
+
 def synthetic_english(text_original):
     """Line-aligned synthetic English: blank where the original is blank."""
     return "\n".join("Synthetic machine translation line %d." % n if line.strip() else ""
@@ -283,9 +301,59 @@ class TestRenderedKoreaRecords(unittest.TestCase):
             gp.build(cls.unreleased, gp.PUBLIC_TITLE, cls.activated,
                      snapshot=gp.snapshot_from_corpus(cls.activated), legacy_routes=True)
 
+        # D3: the processed release's summary failed or was held; its
+        # QA-passed translation publishes alone.
+        cls.translation_only_db = root / "translation-only.db"
+        shutil.copyfile(cls.activated, cls.translation_only_db)
+        conn = sqlite3.connect(str(cls.translation_only_db))
+        conn.execute("UPDATE articles SET summary_english = NULL, analyzed_at = NULL "
+                     "WHERE id = ?", (cls.ids[cls.processed],))
+        conn.execute("UPDATE korea_corpus_admissions SET summary_state = 'qa_held', "
+                     "summary_reason = 'qa_summary_unattributed', "
+                     "translation_original_sha256 = original_text_sha256 "
+                     "WHERE source_identity = ?", (cls.processed,))
+        conn.commit()
+        conn.close()
+        cls.translation_only = root / "translation-only"
+        with mock.patch.object(gp, "load_registry", return_value=live_registry()), \
+                mock.patch("core.korea_corpus_bridge.excluded_identities", return_value={}):
+            gp.build(cls.translation_only, gp.PUBLIC_TITLE, cls.translation_only_db,
+                     snapshot=gp.snapshot_from_corpus(cls.translation_only_db),
+                     legacy_routes=True)
+
     @classmethod
     def tearDownClass(cls):
         cls.tmp.cleanup()
+
+    def test_translation_without_summary_publishes_alone(self):
+        html = self.page(self.translation_only,
+                         "record/%d.html" % self.ids[self.processed])
+        flat = re.sub(r"\s+", " ", html)
+        self.assertIn("data-korea-translation-only", html)
+        self.assertIn("No machine summary is published for this release.", flat)
+        self.assertNotIn('id="record-summary"', html)
+        self.assertNotIn("Synthetic summary", html)
+        self.assertNotIn("Machine summary", html)
+        # Machine label, change notice, KOGL attribution. No source-version
+        # line: like a full processed record, the gate does not re-prove the
+        # ledger pin against the released original for this state.
+        self.assertIn("Full text in English", html)
+        self.assertIn("Synthetic machine translation line", html)
+        self.assertIn("data-korea-change-notice", html)
+        self.assertIn("This machine English may contain errors", flat)
+        self.assertIn("https://www.korea.kr/guide/copyRight.do", html)
+        self.assertNotIn("Source version SHA-256", html)
+        self.assertNotIn("record-english-status", html)
+
+    def test_korea_summary_note_names_the_translation_source(self):
+        flat = re.sub(r"\s+", " ", self.page(
+            self.after, "record/%d.html" % self.ids[self.processed]))
+        self.assertIn("Machine-generated from IPR's machine translation of "
+                      "the Korean original", flat)
+        self.assertNotIn("Machine-generated from the original text", flat)
+        self.assertIn("This machine English may contain errors; where wording "
+                      "matters or the two differ, the", flat)
+        self.assertNotIn("data-korea-translation-only", flat)
 
     def page(self, out, rel):
         return (out / rel).read_text(encoding="utf-8")
@@ -428,8 +496,15 @@ class TestRenderedKoreaRecords(unittest.TestCase):
 
     def test_desk_links_records_and_keeps_every_released_original(self):  # scenario 12
         desk = self.page(self.after, "korea.html")
-        links = set(re.findall(r'data-korea-record-link="([^"]+)"', desk))
-        self.assertEqual(links, {self.processed, self.no_english, self.held, self.pending})
+        # Older originals take one short line, so read the routes themselves.
+        originals = desk[desk.index('class="korea-published-originals"'):]
+        originals = originals[:originals.index("</section>")]
+        entries = re.findall(r'<li data-korea-original-text="([^"]+)">(.*?)</li>',
+                             originals, re.S)
+        links = {ident: re.findall(r'href="(record/[^"]+)"', entry)
+                 for ident, entry in entries if 'href="record/' in entry}
+        self.assertEqual(links, {ident: ["record/%d.html" % self.ids[ident]] for ident in (
+            self.processed, self.no_english, self.held, self.pending)})
         for ident in (self.processed, self.held, self.pending, self.no_english):
             self.assertIn("korea-originals/%s.html" % self.news_id(ident), desk)
 
@@ -537,13 +612,104 @@ class TestExcludedIdentityRefusal(BridgeCase):
         self.run_bridge()
         self.conn.execute("UPDATE korea_corpus_admissions SET processing_state='processed'")
         publishable, _ = bridge.publication_gate(self.conn)
-        excluded = bridge.excluded_identities()
-        # In the real repository three of the four released texts are frozen
-        # or editor-reviewed; the renderer refuses to route those. Only the
-        # release with an unreviewed draft handoff may be machine-published.
         self.assertEqual(len(publishable), 4)
-        self.assertEqual(set(publishable.values()) - set(excluded),
-                         {"korea-policy:156785691"})
+        released = sorted(set(publishable.values()))
+        # Synthetic exclusions, not the live registries: an editor's reviewed
+        # English release must never turn this contract red.
+        with tempfile.TemporaryDirectory() as tmp:
+            english = Path(tmp) / "english.json"
+            english.write_text(json.dumps({"releases": [
+                {"source_identity": released[1]}]}), encoding="utf-8")
+            excluded = bridge.excluded_identities(english_index=english,
+                                                  frozen=[released[0], released[2]])
+        self.assertEqual(set(released) - set(excluded), {released[3]})
+        self.assertEqual(excluded[released[0]], "excluded_frozen_baseline")
+        self.assertEqual(excluded[released[1]], "excluded_reviewed_english")
+
+
+class TestStoredEnglishRecheck(BridgeCase):
+    """A processed row publishes only while its stored English passes QA."""
+
+    def setUp(self):
+        super().setUp()
+        activate(self.conn)
+        for rec in self.records:
+            admit_metadata(self.conn, rec)
+        self.run_bridge()
+        self.ids = dict(self.conn.execute(
+            "SELECT source_identity, article_id FROM korea_corpus_admissions"))
+        self.digests = {r["source_identity"]: r["original_text_sha256"]
+                        for r in self.records}
+
+    def store(self, identity, english):
+        self.conn.execute(
+            "UPDATE articles SET text_english = ? WHERE id = ?",
+            (english, self.ids[identity]))
+        self.conn.execute(
+            "UPDATE korea_corpus_admissions SET processing_state='processed' "
+            "WHERE source_identity = ?", (identity,))
+        self.conn.commit()
+
+    def reviewed(self, news_id):
+        data = json.loads((ROOT / "research/korea_english_reviewed"
+                           / (news_id + ".json")).read_text(encoding="utf-8"))
+        return "\n".join(t["text_en"] for t in data["translations"])
+
+    def gate(self):
+        with mock.patch.object(bridge, "english_recheck_failures", REAL_RECHECK):
+            return bridge.publication_gate_detail(
+                self.conn, released=self.digests, excluded={})
+
+    def test_passing_stored_english_publishes(self):
+        ident = "korea-policy:156784297"
+        self.store(ident, self.reviewed("156784297"))
+        publishable, _, held = self.gate()
+        self.assertEqual(publishable[self.ids[ident]], ident)
+        self.assertNotIn(self.ids[ident], held)
+
+    def test_altered_stored_english_is_held(self):
+        ident = "korea-policy:156784297"
+        english = self.reviewed("156784297")
+        self.store(ident, english)
+        self.assertNotIn(self.ids[ident], self.gate()[2])
+        # The real risk: a stored line loses a number the source has.
+        lines = english.split("\n")
+        changed = next(i for i, line in enumerate(lines)
+                       if NUMBER.search(line))
+        lines[changed] = NUMBER.sub("", lines[changed])
+        self.store(ident, "\n".join(lines))
+        publishable, hidden, held = self.gate()
+        # Released original: the Record stays, English is withheld.
+        self.assertEqual(held[self.ids[ident]], "qa_held")
+        self.assertIn(self.ids[ident], publishable)
+
+    def test_translation_bound_to_another_digest_is_held(self):
+        ident = "korea-policy:156784297"
+        self.store(ident, self.reviewed("156784297"))
+        pin = self.digests[ident]
+        for bound, held_expected in ((pin, False), ("0" * 64, True)):
+            self.conn.execute(
+                "UPDATE korea_corpus_admissions SET translation_original_sha256 = ? "
+                "WHERE source_identity = ?", (bound, ident))
+            self.conn.commit()
+            publishable, _, held = self.gate()
+            self.assertIn(self.ids[ident], publishable)
+            self.assertEqual(self.ids[ident] in held, held_expected)
+            if held_expected:
+                self.assertEqual(held[self.ids[ident]], "qa_held")
+
+    def test_processed_row_without_english_fails_closed(self):
+        ident = "korea-policy:156785691"
+        self.store(ident, None)
+        publishable, hidden, held = self.gate()
+        self.assertEqual(held[self.ids[ident]], "qa_held")
+        digests = dict(self.digests)
+        del digests[ident]
+        with mock.patch.object(bridge, "english_recheck_failures", REAL_RECHECK):
+            publishable, hidden, _ = bridge.publication_gate_detail(
+                self.conn, released=digests, excluded={})
+        # No released original to stand on: the row is hidden entirely.
+        self.assertIn(self.ids[ident], hidden)
 
 
 class TestStagedManifest(unittest.TestCase):

@@ -2,10 +2,13 @@
 import hashlib
 import json
 import re
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from scripts import verify_korea_original_deployed_readback as readback
 from scripts.verify_korea_original_deployed_readback import (
     ReadbackHold, main, validate_branch_parity, verify_readback,
 )
@@ -13,6 +16,13 @@ from core.korea_published_originals import read_release_index, render_original_p
 
 ID = "156784297"
 RAW = ("국방부의 가상 시험 공표 문장입니다. " * 16).encode("utf-8")
+
+
+def setUpModule():
+    # These prove branch parity on fictional pages, so no configured withdrawal
+    # applies. tests/test_record_withdrawals.py covers the readback with one.
+    unittest.enterModuleContext(
+        mock.patch.object(readback, "load_withdrawals", return_value={}))
 
 
 class Response:
@@ -82,45 +92,6 @@ class KoreaOriginalReadbackTests(unittest.TestCase):
     def _verify(self, **kwargs):
         return verify_readback(self.main, self.pages, **kwargs)
 
-    def test_workflow_installs_template_renderer_for_pr_and_scheduled_jobs(self):
-        # The exact original-page readback invokes render_original_page(),
-        # which imports jinja2 lazily. The runner must install it in BOTH
-        # offline contracts and public verification paths, not just site CI.
-        workflow = (Path(__file__).resolve().parents[1] /
-                    ".github/workflows/korea_original_deployed_readback.yml"
-                    ).read_text(encoding="utf-8")
-        self.assertEqual(
-            workflow.count("python -m pip install requests 'jinja2>=3.1.4,<4'"),
-            2,
-            "PR and scheduled source-rendering jobs must both install Jinja2",
-        )
-
-    def test_deployed_readback_covers_both_korea_publication_workflows(self):
-        # The original-text release and metadata-only desk release are two
-        # distinct Pages writers. BOTH must trigger an independent HTTPS
-        # verification job after a successful main-branch release.
-        workflow = (Path(__file__).resolve().parents[1] /
-                    ".github/workflows/korea_original_deployed_readback.yml"
-                    ).read_text(encoding="utf-8")
-        self.assertIn(
-            "      - Korea — Owner-authorized exact original-text Pages release",
-            workflow)
-        self.assertIn(
-            "      - Korea — Verified Government Links to Production and Pages",
-            workflow)
-        self.assertIn("github.event.workflow_run.conclusion == 'success'",
-                      workflow)
-        self.assertIn("github.event.workflow_run.head_branch == 'main'",
-                      workflow)
-        self.assertIn("--require-https-readback --attempts 8", workflow)
-        self.assertIn("--pages-checkout korea-pages-readback", workflow)
-        self.assertIn("permissions:\n  contents: read", workflow)
-        self.assertNotIn("contents: write", workflow)
-        self.assertNotIn("git push", workflow)
-        # No new publisher URLs or official-page collection in a verifier.
-        self.assertNotIn("www.dapa.go.kr", workflow)
-        self.assertNotIn("data.go.kr", workflow)
-
     def test_exact_branch_parity_verified_not_misreported_as_https(self):
         out = self._verify()
         self.assertEqual(out["registered_originals"], 1)
@@ -149,6 +120,20 @@ class KoreaOriginalReadbackTests(unittest.TestCase):
         (self.pages / "korea.html").write_text("No sources", encoding="utf-8")
         with self.assertRaisesRegex(ReadbackHold, "korea_desk_main_pages_bytes_differ"):
             validate_branch_parity(self.main, self.pages)
+
+    def test_a_withdrawal_elsewhere_lets_only_the_desk_bytes_differ(self):
+        url = "https://example.gov/gone"
+        desk = (self.pages / "korea.html").read_bytes()
+        (self.pages / "korea.html").write_bytes(desk + b"<p>3,679 records</p>")
+        listed = mock.patch.object(readback, "load_withdrawals", return_value={url: {}})
+        with listed:
+            validate_branch_parity(self.main, self.pages)
+            (self.pages / "korea.html").write_bytes(desk + url.encode())
+            with self.assertRaisesRegex(ReadbackHold, "korea_desk_shows_a_withdrawn_record"):
+                validate_branch_parity(self.main, self.pages)
+            (self.pages / "korea.html").write_text("No sources", encoding="utf-8")
+            with self.assertRaisesRegex(ReadbackHold, "original_links_count_drift"):
+                validate_branch_parity(self.main, self.pages)
 
     def test_source_txt_changed_even_with_old_pages_is_held(self):
         (self.main / "research/korea_published_original_texts" /
@@ -314,6 +299,113 @@ class KoreaRecordReadbackTests(KoreaOriginalReadbackTests):
             (parent / "korea-originals" / (ID + ".html")).write_bytes(tampered)
         with self.assertRaisesRegex(ReadbackHold, "rendered_bytes_differ"):
             self._verify()
+
+class KoreaPinnedMainReadbackTests(KoreaRecordReadbackTests):
+    """Owner-draft pre-spend gate: a Pages lag behind a later main commit.
+
+    A real temporary git history: commit 1 is what Pages holds; commit 2
+    (HEAD) re-renders a Korea surface on main only, as a site-wide merge does
+    before the next Pages deploy. Fictional source text only.
+    """
+
+    def _git(self, *args):
+        done = subprocess.run(
+            ["git", "-C", str(self.main), "-c", "user.name=t",
+             "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
+             "-c", "core.hooksPath=/dev/null", *args],
+            capture_output=True, text=True, check=True)
+        return done.stdout.strip()
+
+    def _commit(self, message):
+        self._git("add", "-A")
+        self._git("commit", "-q", "--allow-empty", "-m", message)
+        return self._git("rev-parse", "HEAD")
+
+    def setUp(self):
+        super().setUp()
+        self._git("init", "-q")
+        self.deployed = self._commit("state on Pages")
+
+    def _lag_record_on_main(self):
+        (self.main / "output" / RECORD).write_bytes(
+            self.record.replace(b"</html>", b"<p>Last full update</p></html>"))
+        return self._commit("re-render on main only")
+
+    def test_record_lag_is_held_without_the_pinned_flag(self):
+        self._lag_record_on_main()
+        with self.assertRaisesRegex(ReadbackHold, "korea_record_main_pages_bytes_differ"):
+            self._verify()
+
+    def test_record_lag_is_proved_at_the_deployed_main_commit(self):
+        head = self._lag_record_on_main()
+        out = self._verify(pinned_history=5)
+        self.assertFalse(out["main_head_pages_parity"])
+        self.assertEqual(out["main_pinned_commit"], self.deployed)
+        self.assertNotEqual(head, self.deployed)
+        self.assertEqual(out["registered_originals"], 1)
+        self.assertEqual(out["korea_record_pages_verified"], 1)
+
+    def test_desk_lag_is_proved_at_the_deployed_main_commit(self):
+        desk = (self.main / "output/korea.html").read_bytes()
+        (self.main / "output/korea.html").write_bytes(desk + b"\n")
+        self._commit("desk re-render on main only")
+        self.assertEqual(self._verify(pinned_history=5)["main_pinned_commit"],
+                         self.deployed)
+
+    def test_head_parity_reports_no_pinned_commit(self):
+        out = self._verify(pinned_history=5)
+        self.assertTrue(out["main_head_pages_parity"])
+        self.assertIsNone(out["main_pinned_commit"])
+
+    def test_https_is_proved_against_the_pinned_bytes(self):
+        self._lag_record_on_main()
+        out = self._verify(pinned_history=5, require_https=True,
+                           session=Session(self.http_pages), attempts=1)
+        self.assertTrue(out["public_https_verified"])
+        self.assertEqual(out["main_pinned_commit"], self.deployed)
+
+    def test_registry_change_since_pages_is_never_pinned_past(self):
+        # HEAD registers a source that Pages does not carry: the walk stops
+        # at the registry boundary rather than proving an older source set.
+        self._lag_record_on_main()
+        (self.main / "research/korea_published_original_texts.json").write_text(
+            (self.main / "research/korea_published_original_texts.json").read_text(
+                encoding="utf-8") + "\n", encoding="utf-8")
+        self._commit("registry change on main")
+        with self.assertRaisesRegex(ReadbackHold, "korea_record_main_pages_bytes_differ"):
+            self._verify(pinned_history=5)
+
+    def test_pages_matching_no_commit_in_the_window_is_held(self):
+        self._lag_record_on_main()
+        self._write_record(self.record + b" ", pages_only=True)
+        with self.assertRaisesRegex(ReadbackHold, "korea_record_main_pages_bytes_differ"):
+            self._verify(pinned_history=5)
+
+    def test_history_window_is_bounded(self):
+        for _ in range(2):
+            (self.main / "output" / RECORD).write_bytes(
+                (self.main / "output" / RECORD).read_bytes() + b" ")
+            self._commit("another main-only re-render")
+        with self.assertRaisesRegex(ReadbackHold, "korea_record_main_pages_bytes_differ"):
+            self._verify(pinned_history=1)
+        self.assertEqual(self._verify(pinned_history=2)["main_pinned_commit"],
+                         self.deployed)
+        for bad in (-1, 51, True):
+            with self.subTest(bad=bad), self.assertRaisesRegex(
+                    ReadbackHold, "korea_pinned_history_budget_invalid"):
+                self._verify(pinned_history=bad)
+
+    def test_non_lag_hold_is_never_re_read(self):
+        self._lag_record_on_main()
+        (self.pages / RECORD).unlink()
+        with self.assertRaisesRegex(ReadbackHold, "original_deployed_html_missing_or_oversize"):
+            self._verify(pinned_history=5)
+
+    def test_owner_handoff_gate_uses_the_pinned_reread(self):
+        root = Path(__file__).resolve().parents[1] / ".github/workflows"
+        handoff = (root / "korea_english_owner_draft_handoff.yml").read_text(encoding="utf-8")
+        self.assertIn("--require-https-readback --attempts 8 --pinned-main-history 30", handoff)
+
 
 if __name__ == "__main__":
     unittest.main()

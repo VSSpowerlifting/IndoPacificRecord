@@ -117,7 +117,7 @@ class TestNoPageDescribesItselfAsUnpublished(BuildCase):
             (self.out / "corpus-index.json").read_text(encoding="utf-8"))
         self.assertGreater(len(index["records"]), 0)
         self.assertGreater(len(self.pages), len(index["records"]))
-        from core.daily_machine_records import load as load_machine_records
+        from core.daily_machine_records import load_all as load_machine_records
         machine = {Path(r["record_path"]).stem for r in load_machine_records(TRACKED_DB)}
         from core.brief_collection import load_collection
         from core.cited_source_records import resolve

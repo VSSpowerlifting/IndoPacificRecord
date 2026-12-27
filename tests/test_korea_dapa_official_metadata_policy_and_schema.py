@@ -11,6 +11,7 @@ from core.korea_dapa_official_metadata_policy import (
 from migrations.versions import (
     m0008_korea_official_source_metadata as old,
     m0011_korea_dapa_metadata_source_separation as new,
+    m0027_korea_official_link_original_format as fmt,
 )
 
 CANONICAL = "https://www.korea.kr/briefing/pressReleaseView.do?newsId="
@@ -131,6 +132,87 @@ class DapaSourceSchemaTests(unittest.TestCase):
             conn.execute("CREATE TABLE korea_official_source_records (id INTEGER)")
             with self.assertRaisesRegex(ValueError, "schema drift"):
                 new.up(conn)
+
+
+class OriginalFormatMigration(unittest.TestCase):
+    """0027 names each original's format and changes nothing already stored."""
+
+    NAMES = ("source_identity,canonical_official_url,publisher_posted_date,"
+             "source_git_commit,source_db_sha256,candidate_version_sha256,"
+             "original_title_sha256,original_text_sha256,publisher_html_sha256,"
+             "original_hwpx_sha256,official_issuer,official_republisher,"
+             "source_language,authority_tier,originality,public_scope,"
+             "admitted_at_utc,released_at_utc")
+
+    def setUp(self):
+        self.conn = sqlite3.connect(":memory:")
+        self.addCleanup(self.conn.close)
+        old.up(self.conn)
+        new.up(self.conn)
+        for row in (sample(MND_ID, "kr_mnd"), sample(DAPA_ID, "kr_dapa")):
+            self.conn.execute("INSERT INTO korea_official_source_records VALUES ("
+                              + ",".join("?" * 18) + ")", row)
+        self.before = self.rows()
+
+    def rows(self):
+        return self.conn.execute(
+            "SELECT %s FROM korea_official_source_records ORDER BY 1"
+            % self.NAMES).fetchall()
+
+    def test_stored_rows_are_unchanged_and_marked_hwpx(self):
+        fmt.up(self.conn)
+        self.assertTrue(fmt.is_already_applied(self.conn))
+        fmt.up(self.conn)
+        self.assertEqual(self.rows(), self.before)
+        self.assertEqual(self.conn.execute(
+            "SELECT DISTINCT original_document_format,original_pdf_sha256 "
+            "FROM korea_official_source_records").fetchall(), [("hwpx", None)])
+        self.assertEqual(self.conn.execute(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='index' "
+            "AND name='idx_korea_official_source_date'").fetchone()[0], 1)
+
+    def test_a_hash_is_only_accepted_in_the_column_for_its_format(self):
+        fmt.up(self.conn)
+        bad = (
+            (MND_ID, "pdf", "4" * 64, None),
+            (MND_ID, "hwpx", None, "4" * 64),
+            (MND_ID, "hwpx", "4" * 64, "4" * 64),
+            (MND_ID, "pdf", None, None),
+            (MND_ID, "pdf", None, "short"),
+            (MND_ID, "docx", "4" * 64, None),
+            # PDF originals are approved for MND only.
+            (DAPA_ID, "pdf", None, "4" * 64),
+        )
+        for ident, kind, hwpx, pdf in bad:
+            with self.subTest(ident=ident, kind=kind, hwpx=hwpx, pdf=pdf), \
+                    self.assertRaises(sqlite3.IntegrityError):
+                self.conn.execute(
+                    "UPDATE korea_official_source_records SET "
+                    "original_document_format=?,original_hwpx_sha256=?,"
+                    "original_pdf_sha256=? WHERE source_identity=?",
+                    (kind, hwpx, pdf, ident))
+        self.conn.execute(
+            "UPDATE korea_official_source_records SET "
+            "original_document_format='pdf',original_hwpx_sha256=NULL,"
+            "original_pdf_sha256=? WHERE source_identity=?", ("4" * 64, MND_ID))
+
+    def test_the_migration_leaves_the_tracked_corpus_verifiable(self):
+        from core.korea_reference_gate import ROOT
+        from migrations.runner import apply_all, verify
+        from scripts.reconcile_db import read_only
+        conn = sqlite3.connect(":memory:")
+        self.addCleanup(conn.close)
+        with read_only(ROOT / "pla_watch.db") as source:
+            source.backup(conn)
+        count = "SELECT COUNT(*) FROM korea_official_source_records"
+        before = conn.execute(count).fetchone()[0]
+        self.assertGreater(before, 0)
+        apply_all(conn, sync_config=False)
+        self.assertEqual(conn.execute(count).fetchone()[0], before)
+        self.assertEqual(apply_all(conn, sync_config=False)["applied"], [])
+        orphans = verify(conn)["orphans"]
+        self.assertEqual({k: v for k, v in orphans.items()
+                          if k.startswith("daily_machine") and v}, {})
 
 
 class DapaPolicyTests(unittest.TestCase):

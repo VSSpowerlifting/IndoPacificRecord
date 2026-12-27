@@ -5,8 +5,8 @@ This module is deliberately free of China-specific knowledge: no source slugs,
 no outlet names, no Chinese-language terms, no topical categories. Everything
 country-specific lives in `desks/<desk_id>/manifest.json` and its taxonomy.
 
-Python 3.9 compatible (the CI runner pins 3.9): no PEP 604 unions (`X | None`),
-no `match`. `Optional[...]` and `List[...]` throughout.
+Written for Python 3.9, so it uses `Optional[...]` and `List[...]` rather than
+PEP 604 unions or `match`. CI now pins 3.13; the older spelling is still valid.
 """
 
 from __future__ import annotations
@@ -53,10 +53,18 @@ COLLECTING_DESK_STATUSES = ("live",)
 DESK_STATUS_LABELS = {
     "planned": "Planned — nothing collected",
     "research": "Researched — not yet collecting",
-    "shadow": "Shadow evaluation — not in corpus",
+    "shadow": "Trial collection — not in the archive",
     "live": "Live — collecting",
     "paused": "Paused — collection stopped",
     "access_blocked": "Access blocked — not collecting",
+}
+
+#: Why one publisher on a desk is not collected. Separate from the desk's
+#: status, so a refusal by one publisher is never printed as the desk's state.
+#: Worded to follow the publisher's name and a colon.
+SOURCE_RESTRICTION_LABELS = {
+    "access_blocked": "access refused by the publisher",
+    "paused": "paused by IPR",
 }
 
 #: Proximity to an institution's authorized public position.

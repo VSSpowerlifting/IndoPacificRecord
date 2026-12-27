@@ -22,8 +22,8 @@ These tests pin three things:
 
 A mocked model cannot show that the Singapore rubric selects the right
 releases; what it can show is that the rubric is what gets sent, and that a
-verdict flows through unchanged. The fixtures are excerpts of stored records,
-labelled from their text.
+verdict flows through unchanged. The China fixtures are excerpts of stored
+records; the Singapore texts are synthetic and keep the subject of each label.
 """
 
 import hashlib

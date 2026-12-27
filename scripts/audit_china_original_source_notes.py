@@ -98,7 +98,31 @@ def _original_record(html):
     return body, _original_url(html)
 
 
-def validate_packet(packet, index, pages):
+WITHHELD_MARKER = "data-china-text-withheld"
+
+
+def _withheld_record(html, stored_body, anchor, title):
+    """Body evidence for a page whose publisher text is withheld by rights policy.
+
+    Since #1157 the public Record page of a restricted China family carries no
+    stored body. The research anchor is then checked against the privately
+    stored body, read-only from the database, and the page must prove it is
+    the withheld projection: marker present, no original-text block, and the
+    anchor not reproduced on the page unless it is part of the headline, which
+    the restricted projection still shows as permitted metadata.
+    """
+    parsed = OriginalBodyParser()
+    parsed.feed(html)
+    if WITHHELD_MARKER not in html or parsed.hits or parsed.depth:
+        raise ValueError("cannot locate one complete original-text block in record HTML")
+    if not isinstance(stored_body, str) or not stored_body.strip():
+        raise ValueError("withheld page has no privately stored body to check")
+    if anchor and anchor not in (title or "") and anchor in " ".join(unescape(html).split()):
+        raise ValueError("withheld page reproduces the stored publisher text")
+    return " ".join(stored_body.split()), _original_url(html)
+
+
+def validate_packet(packet, index, pages, withheld_bodies=None):
     if not isinstance(packet, dict) or set(packet) != {
         "version", "purpose", "publication_enabled", "owner_approved",
         "baseline_snapshot", "checks",
@@ -185,7 +209,12 @@ def validate_packet(packet, index, pages):
                 raise ValueError("original text now present; old absence must be re-reviewed")
             stored_url = _original_url(pages[i])
         else:
-            body, stored_url = _original_record(pages[i])
+            if WITHHELD_MARKER in pages[i]:
+                body, stored_url = _withheld_record(
+                    pages[i], (withheld_bodies or {}).get(i), c["stored_body_anchor"],
+                    c["title"])
+            else:
+                body, stored_url = _original_record(pages[i])
             if c["stored_body_anchor"] not in body:
                 raise ValueError("stored body anchor changed; re-review the capture")
         if stored_url != c["captured_url"]:

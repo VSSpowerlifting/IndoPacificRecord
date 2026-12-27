@@ -182,11 +182,11 @@ class TestAuthorIdentity(unittest.TestCase):
         self.assertNotIn(HISTORICAL_NAME, fields["author_title"])
 
     def test_new_author_identity_matches_the_about_page(self):
-        """Derived from output/about.html, not invented."""
+        roster = json.loads((REPO_ROOT / "site/preview/staff.json").read_text(encoding="utf-8"))
+        founder = next(p for p in roster if p["slug"] == "benjamin-yang")
         fields = current_identity_fields()
-        self.assertIn("Creator and Editor", fields["author_title"])
-        self.assertIn(CURRENT_NAME, fields["author_title"])
-        self.assertIn("studies International Affairs", fields["author_bio"])
+        self.assertEqual(fields["author_title"], founder["role"] + ", " + CURRENT_NAME)
+        self.assertEqual(fields["author_bio"], founder["bio"])
         self.assertIn("George Washington University", fields["author_bio"])
 
     def test_historical_defaults_keep_the_predecessor_identity(self):
@@ -423,7 +423,7 @@ class TestFixtureRenders(unittest.TestCase):
         html = self.render({"date": "2026-08-15", "issue_number": 14,
                             "title": "T", "dek": "D"})
         self.assertNotIn("incoming", html.lower())
-        self.assertIn("Creator and Editor", html)
+        self.assertIn("Founder and Executive Director", html)
 
     def test_a_retrospective_edition_shows_a_visible_label(self):
         html = self.render({"date": "2026-08-15", "issue_number": 14,

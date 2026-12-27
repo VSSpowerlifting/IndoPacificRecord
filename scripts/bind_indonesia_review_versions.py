@@ -16,12 +16,16 @@ import tempfile
 from pathlib import Path
 
 from scripts import private_country_desk_reader as reader
-from scripts.prepare_indonesia_reference_review_queue import HELD_PATH
 
 ROOT = Path(__file__).resolve().parents[1]
 PIN = "0595c6677be24f8f0f33aecb28eec0050e36e8f9"
 HEX64 = re.compile(r"[0-9a-f]{64}\Z")
 SCHEMA = "ipr-id-kemhan-source-version-review-manifest/1"
+HELD_PATH = (
+    "/2026/10/02/kunker-ke-kaltara-menhan-sjafrie-tinjau-yonif-tp-880-banuanta-"
+    "di-bulungan-tegaskan-kemampuan-tempur-dan-teritorial-pembangunan-"
+    "untuk-kedaulatan-perbatasan.html"
+)
 HELD_ID = "kemhan:" + HELD_PATH
 ROW_FIELDS = frozenset((
     "publication_date", "title_original", "official_url",

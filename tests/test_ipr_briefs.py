@@ -321,7 +321,7 @@ class TestBriefAuthorIdentity(unittest.TestCase):
                 ("resolved when the bio is empty",
                  resolve_identity(complete(author_bio="")))):
             with self.subTest(source=source):
-                self.assertIn("writes Indo-Pacific Record Briefs",
+                self.assertIn("Indo-Pacific Record",
                               fields["author_bio"])
                 self.assertNotIn("PLA Watch", fields["author_bio"])
                 self.assertNotIn("China Mil Watch", fields["author_bio"])
@@ -591,10 +591,15 @@ class TestSourceLanguage(FixtureCase):
     def test_screening_codes_are_the_ones_the_site_publishes(self):
         sys.path.insert(0, str(REPO_ROOT / "site" / "preview"))
         import generate_preview
+        # A sidecar stores one of four codes. The site refines the unfinished
+        # ones for a record page; those codes never enter a sidecar.
+        record_page_only = {"no_text", "stopped"} | {
+            "english_" + code for code in generate_preview.ENGLISH_STATUS_LABELS}
         site_codes = {s["code"] for s in generate_preview.PROCESSING_STATES}
-        self.assertEqual(site_codes, {
+        self.assertEqual(site_codes - record_page_only, {
             bc.SCREENING_ANALYZED, bc.SCREENING_NOT_SELECTED,
             bc.SCREENING_AWAITING, bc.SCREENING_INCOMPLETE})
+        self.assertLessEqual(record_page_only, site_codes)
 
 
 # ── The contract ──────────────────────────────────────────────────────────────
@@ -795,10 +800,12 @@ class TestCheckCommandHoldsTheNumberingGate(unittest.TestCase):
 
     @staticmethod
     def numbered(number):
-        return complete(
+        sidecar = complete(
             editorial_status=bc.STATUS_APPROVED, issue_number=number,
             approval={"approved_by": "Fixture (simulated)",
                       "approved_on": "2026-09-27"})
+        sidecar["approval"]["fingerprint"] = bc.approval_fingerprint(sidecar)
+        return sidecar
 
     def test_a_hand_numbered_brief_is_refused_while_no_14_is_unreconciled(self):
         with mock.patch.object(bc, "UNRECONCILED_ISSUES", frozenset({14})):

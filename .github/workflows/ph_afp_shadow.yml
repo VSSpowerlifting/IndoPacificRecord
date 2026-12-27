@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 jobs:
-  retired-source-contract:
+  retired-afp-source-contract:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
@@ -28,6 +28,6 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.9'
+          python-version: '3.13'
       - name: Check retired-public-source binding and no writer
         run: python -m unittest tests.test_shadow_workflow_bindings -q

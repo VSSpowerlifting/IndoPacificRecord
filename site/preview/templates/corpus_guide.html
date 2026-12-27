@@ -39,7 +39,8 @@ and it is marked as a machine translation.</p>
   <div><dt>In English</dt>
   <dd>A machine translation of the title, where one exists. It leads to the record's page.</dd></div>
   <div><dt>As published</dt>
-  <dd>The title as the institution wrote it, in its own script. Every record has one.</dd></div>
+  <dd>The title as the institution wrote it, in its own script. Every record shows one,
+  except where a source-use decision withholds it.</dd></div>
   <div><dt>The date</dt>
   <dd>The publication date the source stated. It is not the date of the event described, and
   not the date the item was collected.</dd></div>
@@ -56,16 +57,16 @@ a source record, machine output and human-controlled analysis are defined once, 
 <p>The corpus holds {{ guide_stats.total | count }} items collected from the
 declared sources of desks that publish into the record, held as they were captured.
 It includes more than one desk; <a href="desks.html">Desks</a> names
-which desks contribute and which do not. Each item keeps its original-language
-title, the address it came from, the date its source stated, and the details of how it was
-collected.</p>
+which desks contribute and which do not. Each item keeps the address it came from,
+the date its source stated, and the details of how it was collected. Its original-language
+title is shown too, except where a source-use decision withholds it.</p>
 <p>It is a record of what these institutions published. It is not a measure of
 what they did, and it is not a census of everything they published. An item is
 here because collection reached it and stored it, which is a narrower claim than
 it may look. Coverage is selective by design and incomplete in practice, and the
 sections below say where.</p>
 <p>Each record has its own page carrying every stored field described under
-<a href="#dictionary">Fields</a>. Records are reachable
+<a href="#dictionary">Fields</a>, except a title or text that is withheld. Records are reachable
 <a href="corpus.html">by publication week</a> without JavaScript, and through
 search and filters on the <a href="archive.html">Records page</a>.</p>
 </div>
@@ -74,7 +75,7 @@ search and filters on the <a href="archive.html">Records page</a>.</p>
 <section class="doc-section">
 <h2 id="scope">Scope and limits</h2>
 <div class="doc-body">
-<p>Four limits shape what any count from this corpus can support.</p>
+<p>These limits shape what any count from this corpus can support.</p>
 
 <h3>The corpus is concentrated in one institution</h3>
 <p>{{ guide_stats.top_institution }} accounts for
@@ -86,6 +87,21 @@ search and filters on the <a href="archive.html">Records page</a>.</p>
 institutions in this corpus is a comparison of very unequal samples, and a
 pattern found here is first a pattern in what this project stored from one
 publisher. It cannot establish the balance of that publisher's output.</p>
+
+{% if guide_stats.removals %}
+<h3 id="removed-records">IPR has removed records</h3>
+{% for removal in removals %}
+<p>{{ removal.text }} Record counts and weekly bars do not include
+{{ 'it' if removal.total == 1 else 'them' }}.</p>
+{% endfor %}
+{% endif %}
+
+{% if guide_stats.missed_days_text %}
+<h3>Some days have no daily run</h3>
+<p>{{ guide_stats.missed_days_text }} A later run may have recovered some of what was published
+then, but not reliably all of it. <a href="coverage.html#collection-gaps">Coverage lists
+every missed day</a>.</p>
+{% endif %}
 
 <h3>Repeats across outlets are stored once</h3>
 <p>When more than one configured outlet carries the same item, duplicate copies
@@ -101,6 +117,10 @@ title, the source, the date and the original address are all recorded for each; 
 the body is missing. An empty capture is a defect in what was stored, not
 evidence that the source page carried nothing, and consulting the original address
 remains the way to establish what was published.</p>
+<p>Text that is withheld is a different case. For {{ guide_stats.withheld_text | count }} other
+records these pages do not reproduce the source text, because of a source-use decision or
+the publisher's own notice. For {{ guide_stats.withheld_original_titles | count }} of them the
+original title is withheld too. Each Record page says so.</p>
 
 <h3>Which records have English titles and summaries</h3>
 {# Three fields, measured separately. The combined sentence is rendered only
@@ -121,8 +141,9 @@ state.</p>
 the same records, so no single figure describes English coverage.</p>
 {% endif %}
 <p>English text is a property of the analyzed subset, not of the corpus, and a
-search over English titles reaches only that subset. The original title is
-present on every record, and searching it reaches all of them.</p>
+search over English titles reaches only that subset. A search over original titles
+reaches every record except the {{ guide_stats.withheld_original_titles | count }} whose
+original title is withheld.</p>
 </div>
 </section>
 
@@ -144,17 +165,16 @@ anyone read it. Because publication dates are stated on the source's calendar
 and collection times are UTC, the two do not align, and a record is
 routinely stored on a later calendar date than the one it carries.</p>
 <p><strong>A date with no recorded run is not a quiet day.</strong> The run
-record shows which UTC dates carried at least one collection run. Where a date
-carries none, nothing was collected, which says nothing at all about what
-sources published. A gap in the run record is a gap in observation and must
+record shows which UTC dates carried at least one daily run. Where a date
+carries none, the daily run collected nothing, which says nothing at all about what
+sources published. Other desks' collectors keep their own schedules. A gap in the run record is a gap in observation and must
 never be read as an observed absence.</p>
 <p><strong>The run record is thinner than it looks.</strong> A run row proves a
-collection run happened. It does not preserve which publication dates were sought,
-and it does not preserve historical per-source outcomes. So a run identifier
-cannot establish which sources were reached on a given day, and this corpus
-cannot support a per-source history of failures. The latest results, and the
-words used to describe them, are on
-<a href="coverage.html">Coverage</a>. The three dates the site reports about itself are
+collection run happened. {{ dictionary_source_history }}
+{% if guide_stats.source_results_since %}For earlier runs this corpus cannot show which sources were
+reached on a given day, or support a per-source history of failures.{% else %}So a run identifier
+cannot establish which sources were reached on a given day.{% endif %} Only the latest results, and
+the words used to describe them, are shown on <a href="coverage.html">Coverage</a>. The three dates the site reports about itself are
 explained in <a href="methodology.html#freshness">Methodology</a>.</p>
 </div>
 </section>
@@ -162,7 +182,7 @@ explained in <a href="methodology.html#freshness">Methodology</a>.</p>
 <section class="doc-section">
 <h2 id="states">Processing states</h2>
 <div class="doc-body">
-<p>Every record is in exactly one of four processing states, and the four sum to
+<p>Every record is in exactly one of these processing states, and they sum to
 the total. This matters more than it may appear: reading the corpus as
 though records were simply analyzed or not merges records that were screened and
 deliberately set aside with records that were never screened at all. Those are
@@ -170,8 +190,8 @@ different claims about what is known.</p>
 
 <div class="table-scroll">
 <table class="corpus-states">
-  <caption>The four processing states. Every stored record is
-  in exactly one; the four sum to {{ guide_stats.total | count }}.</caption>
+  <caption>The processing states. Every stored record is
+  in exactly one; they sum to {{ guide_stats.total | count }}.</caption>
   <thead>
     <tr>
       <th scope="col">State</th>
@@ -183,7 +203,7 @@ different claims about what is known.</p>
     {% for state in state_counts %}
     <tr>
       <th scope="row">{{ state.label }}</th>
-      <td class="c-count">{{ state.count | count }}<span class="c-unit"> records</span></td>
+      <td class="c-count">{{ state.count | count }}<span class="c-unit"> {{ "record" if state.count == 1 else "records" }}</span></td>
       <td class="c-definition">{{ state.definition }}</td>
     </tr>
     {% endfor %}
@@ -279,12 +299,13 @@ behind it. Identifiers are not contiguous either: the highest is
 {{ guide_stats.max_id }} across {{ guide_stats.total | count }} records, so a
 range of identifiers never describes this corpus, and no citation should quote
 one.</p>
-<p>A citation therefore has to carry the snapshot date with it. Citing a record means citing
-two things: the source text as its publisher issued it, and the record as this corpus holds it.
+<p>A citation therefore has to carry a date. A record citation gives the dates IPR collected
+and analyzed that record; a citation of the whole corpus gives the snapshot date. Citing a
+record means citing two things: the source text as its publisher issued it, and the record as this corpus holds it.
 Those are separate claims with separate evidence.</p>
-<p>The snapshot is dated, not versioned: use the snapshot date. When the corpus
-changes, the date advances and the change is recorded in the changelog
-below.</p>
+<p>The snapshot is dated, not versioned. The date advances as newer
+records are added, without a changelog entry. The changelog below gives dated changes to the
+corpus, and says which changes it leaves out.</p>
 
 <h3>Citing the corpus</h3>
 {# Borderless: plain editorial text, no tinted ground and no accent rule. A
@@ -299,8 +320,8 @@ below.</p>
 <p>Each record page carries its own citation in two blocks: the source text as
 its publisher issued it, then the record as this corpus holds it. A note follows, stating
 exactly how far that record was processed. The source-text block
-always quotes the original-language title; the machine translation is never
-substituted for it.</p>
+quotes the original-language title, or says that it is withheld; the machine translation
+is never substituted for it.</p>
 
 <h3>Citing an edition</h3>
 <p>Editions of <em>The PLA Watch</em> are published works with their own
@@ -315,21 +336,24 @@ keeps ISO dates.</p>
 <section class="doc-section">
 <h2 id="changelog">Corpus changelog</h2>
 <div class="doc-body">
-<p>A hand-written record of what changed in this corpus and what is known to be
-missing from it. It is maintained by the editor, entry by entry. It is not
+<p>A hand-written record of what is known to be missing from this corpus, then of dated changes
+to it. Its counts are taken from the data. It is not a full history: records added by collection,
+later changes to a stored record, and decisions to withhold text have no entry. It is not
 generated from repository history, and it is not a collection-health log:
 the latest results and the words used to describe them belong to
 <a href="coverage.html">Coverage</a>, which this does not duplicate.</p>
 
-{% for entry in changelog %}
-<h3 id="{{ entry.id }}">{{ entry.title }} — {{ entry.date }}</h3>
-<p>{{ entry.summary }}</p>
+<h3 id="snapshot-limits">What is missing from the current snapshot</h3>
 <dl class="changelog">
-  {% for heading, body in entry.points %}
+  {% for heading, body in snapshot_limits %}
   <dt>{{ heading }}</dt>
   <dd>{{ body }}</dd>
   {% endfor %}
 </dl>
+
+{% for entry in changelog %}
+<h3 id="{{ entry.id }}">{{ entry.title }} — {{ entry.date }}</h3>
+<p>{{ entry.summary }}</p>
 {% endfor %}
 </div>
 </section>

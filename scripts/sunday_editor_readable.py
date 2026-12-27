@@ -38,13 +38,17 @@ PROSE_TITLES = {
     "WHAT I'M WATCHING NEXT": "What we're watching",
     "CROSS-DESK COMPARISON": "Across the region",
 }
+FLAGS_IN_REPLY = (
+    "Put flags and questions in your reply email, not in Word comments, "
+    "highlighting or tracked changes.")
 INTRO = (
     "Hi Dylan,\n\n"
     "Here's this week's working IPR Brief in a cleaner reading format. "
     "Could you focus on the language, flow, clarity, and whether the argument "
     "sounds natural? Feel free to rewrite paragraphs or suggest cuts. "
     "If a claim strikes you as questionable, just flag it—I’ll handle the "
-    "source verification and final publication review.\n\n"
+    "source verification and final publication review. "
+    + FLAGS_IN_REPLY + "\n\n"
     "Please edit and return the attached Word manuscript, or reply with "
     "language suggestions. The separate .txt file is only a source-audit "
     "reference and does not need your edits. This is still a provisional draft.\n\n"
@@ -56,7 +60,7 @@ INTRO_ARTICLE = (
     "Please feel free to reorder, merge, split or rewrite paragraphs, change or "
     "drop subheads, and suggest cuts. If a claim strikes you as questionable, "
     "just flag it—I’ll handle the source verification, permissions and final "
-    "publication review.\n\n"
+    "publication review. " + FLAGS_IN_REPLY + "\n\n"
     "Please edit and return the attached Word manuscript, or reply with "
     "language suggestions. The separate .txt file is only a source-audit "
     "reference and does not need your edits. This is still a provisional draft.\n\n"

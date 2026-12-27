@@ -33,8 +33,16 @@ RETIRED = frozenset((
 ))
 
 
+def stored_surviving_bodies(connection):
+    """Read-only private bodies of the surviving cases, for withheld pages."""
+    ids = sorted(SURVIVING)
+    return {r[0]: r[1] for r in connection.execute(
+        "SELECT id, text_original FROM articles WHERE id IN (" +
+        ",".join("?" for _ in ids) + ")", ids)}
+
+
 def validate_postcull(packet, index, tombstones, active_ids,
-                      record_dir, article_dir):
+                      record_dir, article_dir, stored_bodies=None):
     """Prove custody without treating deleted records as failed source checks."""
     if packet.get("baseline_snapshot") != HISTORICAL_SNAPSHOT:
         raise ValueError("historical research snapshot drift")
@@ -85,7 +93,7 @@ def validate_postcull(packet, index, tombstones, active_ids,
         if not path.is_file():
             raise ValueError("surviving original-source page missing: %d" % ident)
         pages[ident] = path.read_text(encoding="utf-8")
-    result = validate_packet(current_projection, index, pages)
+    result = validate_packet(current_projection, index, pages, stored_bodies)
     if result["research_cases"] != len(SURVIVING) or result["publication_enabled"]:
         raise ValueError("surviving receipt validation did not remain nonpublishing")
     return {
@@ -113,9 +121,10 @@ def main():
         active = {r[0] for r in connection.execute(
             "SELECT id FROM articles WHERE id IN (" +
             ",".join("?" for _ in ids) + ")", ids)}
+        bodies = stored_surviving_bodies(connection)
     print(json.dumps(validate_postcull(
         packet, index, tombstones, active,
-        ROOT / "output/record", ROOT / "output/article",
+        ROOT / "output/record", ROOT / "output/article", bodies,
     ), sort_keys=True, ensure_ascii=False, indent=2))
 
 

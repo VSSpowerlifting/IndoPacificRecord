@@ -18,7 +18,7 @@ from markupsafe import escape
 
 from core.article_media import (CHANGE_NOTE, CONTEXT_NOTE, PLATE_ART, PLATE_NOTE,
                                 PLATE_CONTEXT, PLATE_VIEWBOX, PRESERVED_MEDIA)
-from scripts.historical_brief_render import (next_brief_after, render_historical_brief,
+from scripts.historical_brief_render import (_site_definition, next_brief_after, render_historical_brief,
                                              render_historical_utility, SECTIONS)
 from scripts.pw_env import format_date, inline_markup, make_pw_env
 from scripts.rerender_pla_watch import _build_post_context, _flatten_term
@@ -160,6 +160,20 @@ class HistoricalBriefShellTests(unittest.TestCase):
                 if source.get("date"):
                     self.assertEqual(item.time["datetime"], source["date"])
                 self.assertEqual("Model-flagged" in item.get_text(), source["is_significant"])
+
+    def test_a_record_page_link_lands_on_its_source_trail_entry(self):
+        gp = _site_definition()
+        pages = {ctx["date"]: soup for ctx, _, soup in self.posts}
+        editions = [dict.fromkeys(("issue", "date", "title", "url", "series_name",
+                                   "publication"), None) | {"slug": day} for day in pages]
+        links, _ = gp.trail_citations(ROOT, editions)
+        self.assertTrue(links)
+        for url, refs in links.items():
+            for ref in refs:
+                with self.subTest(issue=ref["slug"], entry=ref["position"]):
+                    entry = pages[ref["slug"]].find(id="source-%d" % ref["position"])
+                    self.assertIsNotNone(entry)
+                    self.assertEqual(entry.a["href"], url)
 
     def test_historical_author_information_is_labelled_and_unmodified(self):
         for ctx, page, soup in self.posts:

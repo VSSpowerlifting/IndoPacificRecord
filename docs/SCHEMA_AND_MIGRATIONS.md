@@ -37,9 +37,9 @@ write path does not.
    local runs that were renumbered. Observed per-source data survives the merge.
    (It previously did not: local rows were deleted wholesale while every gate
    passed.)
-3. **CI applies and verifies migrations before collection, and verifies after
-   every rebase that precedes a push** — fail-closed, so a regressed database
-   cannot reach origin.
+3. **CI applies and verifies migrations before collection, and every merge of two
+   databases is verified before it is packed** — fail-closed, so a regressed
+   database cannot reach origin.
 
 `init_db()` still applies migrations, but it is now the last line of defence
 rather than the only one. Relying on it alone was insufficient: by the time the

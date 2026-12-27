@@ -12,6 +12,7 @@ from pathlib import Path
 
 from core.collection.vietnam_government_documents import (FAMILY, ISSUER, PUBLISHER,
     METADATA_FIELDS, TYPES, canonical_url, digest, identity, need)
+from core.collection.vietnam_sources import topics
 from core.regional_official_link_release import store_verified_links
 
 POLICY = Path(__file__).resolve().parents[1] / "config/vietnam_vpcp_metadata_policy.json"
@@ -25,19 +26,6 @@ def policy():
         "attachment_download": False, "public_document_body": False,
         "public_translation": False, "public_machine_explanation": False}, "vpcp_source_use_held")
     return value
-
-
-def topics(metadata):
-    """Conservative subject-index routing, not a full-document relevance claim."""
-    subject = metadata["subject"].casefold()
-    groups = {
-        "Energy security": ("bảo đảm cung ứng điện", "an ninh năng lượng", "phát triển năng lượng", "kinh doanh xăng dầu"),
-        "Aviation security": ("an ninh hàng không",),
-        "Defense and maritime security": ("quốc phòng", "an ninh quốc gia", "biển đông", "an ninh biển"),
-        "Strategic infrastructure": ("cảng biển", "đường sắt", "công trình trọng điểm quốc gia"),
-        "Strategic industry": ("khoáng sản", "bán dẫn", "đất hiếm"),
-    }
-    return [name for name, phrases in groups.items() if any(p in subject for p in phrases)]
 
 
 def validate(metadata):
@@ -54,7 +42,7 @@ def admit(conn, captures, *, source_sha, run_id, observed_utc):
     rules = policy()
     need(re.fullmatch(r"[a-f0-9]{40}", source_sha) and re.fullmatch(r"[A-Za-z0-9_.-]{1,120}", run_id),
          "vpcp_provenance_invalid")
-    added = unchanged = revised = filtered = 0
+    added = unchanged = revised = filtered = filtered_new = 0
     for metadata, capture_sha in captures:
         validate(metadata)
         need(re.fullmatch(r"[a-f0-9]{64}", capture_sha), "vpcp_capture_hash_invalid")
@@ -62,11 +50,12 @@ def admit(conn, captures, *, source_sha, run_id, observed_utc):
         need(metadata["issue_date"] <= observed_utc[:10], "vpcp_future_document")
         old = conn.execute("SELECT metadata_version_sha256,first_seen_run FROM regional_official_source_links "
             "WHERE source_family=? AND source_identity=?", (FAMILY, ident)).fetchone()
-        conn.execute("INSERT OR IGNORE INTO official_document_versions VALUES (?,?,?,?,?,?,?,?)",
+        stored = conn.execute("INSERT OR IGNORE INTO official_document_versions VALUES (?,?,?,?,?,?,?,?)",
             (FAMILY, ident, version, json.dumps(metadata, ensure_ascii=False, sort_keys=True),
              capture_sha, observed_utc, run_id, source_sha))
         if not topics(metadata):
             filtered += 1
+            filtered_new += stored.rowcount
             # A revised subject outside the bounded topical scope withdraws
             # the old public reference; the version history stays intact.
             if old:
@@ -94,7 +83,7 @@ def admit(conn, captures, *, source_sha, run_id, observed_utc):
             added += result["new_official_links"]
             unchanged += result["unchanged_official_links"]
     return {"new": added, "unchanged": unchanged, "revised": revised, "filtered": filtered,
-            "scope": "bibliographic_metadata_only", "model_calls": 0}
+            "filtered_new": filtered_new, "scope": "bibliographic_metadata_only", "model_calls": 0}
 
 
 def processing_metadata(conn,ident):

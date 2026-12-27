@@ -17,6 +17,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from core import official_link_index as link_index
+from core.corpus_store import ensure
+from core.record_corrections import not_withdrawn
 from scripts.verify_regional_source_index_readback import (
     ReadbackHold, hub_link_count, https_exact, index_partition, need, read_page,
     verify_index,
@@ -42,7 +44,8 @@ def us_group_rows(db_path):
     from core.us_bis_authenticated_metadata import load_public_links as bis
     from core.us_treasury_official_metadata import load_public_links as treasury
     from core.uscc_official_metadata import load_public_links as uscc
-    return (uscc(db_path), treasury(db_path), bis(db_path))
+    return tuple(not_withdrawn(rows) for rows in
+                 (uscc(db_path), treasury(db_path), bis(db_path)))
 
 
 def merged_rows(groups):
@@ -172,7 +175,7 @@ def validate_desk(html, groups, rows):
         hidden = [r for r in tagged if r["source_identity"] not in
                   {s["source_identity"] for s in latest}]
         if hidden:
-            month = link_index.day_of(DESK, hidden[0])[:7]
+            month = link_index.month_of(DESK, rows, hidden[0])
             need('<a href="%s">' % link_index.month_route(DESK, month) in html,
                  "desk_older_month_link_missing")
     need(len(parsed) == len(shown),
@@ -245,6 +248,7 @@ def main(argv=None):
                    help="Print the desk and index routes the DB requires, one per line")
     args = p.parse_args(argv)
     try:
+        ensure(args.db)
         if args.print_routes:
             print("\n".join(index_routes(args.db)))
             return 0

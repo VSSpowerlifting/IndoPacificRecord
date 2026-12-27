@@ -33,7 +33,7 @@
 .desks-title a:hover{text-decoration:underline;text-decoration-thickness:1px}
 .desks-latest .original{grid-column:2;grid-row:2/span 2;padding-left:1.3rem;border-left:1px solid var(--rule);font-size:1.0625rem;line-height:1.5;overflow-wrap:anywhere}
 .desks-latest .meta{grid-column:1;margin-top:.35rem;font-size:.8125rem}
-.desks-none{max-width:56ch}
+.desks-none{max-width:56ch;margin:.35rem 0 0;font-size:.875rem;line-height:1.5}
 .desks-latest .deskmap-enter{margin-top:.5rem}
 .deskmap-enter a,.desks-none a{display:inline-flex;align-items:center;min-height:40px;max-width:100%}
 .deskmap-enter a{font:600 var(--step-meta)/1.3 var(--sans)}
@@ -67,6 +67,7 @@
 .seat-mark{display:inline-grid;place-items:center;flex:none;color:var(--ink);line-height:1}
 .seat-mark::before{content:"◐"}
 .seat-mark--live{color:var(--positive)}.seat-mark--live::before{content:"■";font-size:.85em}
+.seat-mark--publishing::before{content:"▪"}
 .seat-mark--access_blocked{color:var(--warning)}.seat-mark--access_blocked::before{content:"▣"}
 .seat-mark--research::before{content:"◻"}.seat-mark--planned::before{content:"▫"}.seat-mark--paused::before{content:"□"}
 /* The ring answers a pointer or the keyboard; it never moves on its own. */

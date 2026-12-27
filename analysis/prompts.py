@@ -10,9 +10,10 @@ model ID so that results can be re-analyzed against improved prompts without
 losing provenance.
 """
 
+import json
 from typing import Any
 
-PROMPT_VERSION = "v1"
+PROMPT_VERSION = "v2"
 
 # ── Shared system prompt ──────────────────────────────────────────────────────
 
@@ -340,6 +341,14 @@ intends." When the source cannot support a stronger conclusion, say specifically
 what remains unknown (unit, scale, location, timing) in one short clause rather than \
 softening the whole summary.
 
+A territorial, sovereignty or legality term for a disputed feature or the waters and \
+airspace around it ("territorial sea", "territorial waters", "territorial airspace", \
+"China's Huangyan Dao", "illegal intrusion") is the source's claim, not established \
+fact. Attribute it in the same clause, including in the first sentence: "the Southern \
+Theater Command said it patrolled what it calls the territorial waters of Huangyan \
+Dao", not "naval units patrolled the territorial waters of Huangyan Dao". Write no \
+Chinese characters that the article below does not print.
+
 If the article is genuinely routine, name the specific category of routine and its \
 narrow use — e.g., "This is a quarterly readiness assessment; it documents the \
 detachment's training cycle but does not indicate changed posture." or "This is \
@@ -373,6 +382,25 @@ Title: {title_en}
 Body:
 {body_en}"""
     return [{"role": "user", "content": user_content}]
+
+
+def build_summary_attribution_retry_messages(
+        messages: list[dict], summary: str, failed: list[str]) -> list[dict]:
+    """The same request, the rejected summary, and the sentences that failed."""
+    listed = "\n".join("- " + sentence for sentence in failed)
+    return messages + [
+        {"role": "assistant",
+         "content": json.dumps({"summary": summary}, ensure_ascii=False)},
+        {"role": "user", "content": f"""\
+These sentences state a territorial claim about a disputed feature as fact:
+{listed}
+
+Rewrite the summary so that each of them attributes the term in the same clause to \
+whoever the article shows using it ("said it patrolled", "what China calls its \
+territorial waters"). Do not add a speaker the article does not support, and keep \
+every other fact as it was. Return only the raw JSON object with one field: \
+"summary" (string)."""},
+    ]
 
 
 # ── Task 4: Category tagging + significance flag ──────────────────────────────

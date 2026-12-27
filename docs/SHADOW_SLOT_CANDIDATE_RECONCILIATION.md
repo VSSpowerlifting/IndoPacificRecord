@@ -1,5 +1,7 @@
 # Offline shadow logical-slot candidate reconciliation
 
+> **Tooling retired (6 December 2026, #1185).** `scripts/reconcile_shadow_slot_candidates.py` and its tests were removed in the engineering simplification: no workflow or runtime module called it. Commands below are historical; recover the tool from Git history (present at `5a317554d1`) if it is needed again.
+
 **Status:** Internal, read-only **candidate** report. No production readiness or publication authorization.
 
 This module solves a narrow operational question: given a fixed starting date, daily UTC cron and a bounded set of **previously reviewed** per-source run observations, which logical dates have plausible scheduled evidence, are still inside the late-start grace interval, require investigation, or are missing from the *supplied* evidence?

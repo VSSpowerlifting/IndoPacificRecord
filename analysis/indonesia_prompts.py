@@ -23,9 +23,17 @@ _BACK_REFERENCE = re.compile(
     re.I)
 
 
+# A period after one of these does not end a sentence; the name follows it.
+ABBREVIATION_END = re.compile(r"(?:\b(?:dr|Dr|Prof|Sp|Subsp)|\b(?:[A-Z]\.)*[A-Z])\.$")
+
+
 def context_dependent(text):
     """True when a passage opens by pointing back to earlier text."""
     return bool(_BACK_REFERENCE.match(text))
+
+
+# One run of capitalised words, with "of/the/for" allowed inside it.
+NAME_RUN = r"[A-Z][A-Za-z'-]*(?:[ \t]+(?:(?:of|the|for)[ \t]+)*[A-Z][A-Za-z'-]*)*"
 
 
 def institutional_forms(text):
@@ -36,8 +44,7 @@ def institutional_forms(text):
     Office labels are checked separately, against their named holder.
     """
     text = re.sub(r"\bNo\.(?=\s*\d)", " ", text, flags=re.I)
-    word = r"[A-Z][A-Za-z'-]*"
-    runs = re.findall(r"\b" + word + r"(?:[ \t]+(?:(?:of|the|for)[ \t]+)*" + word + r")*\b", text)
+    runs = re.findall(r"\b" + NAME_RUN + r"\b", text)
     forms = set()
     for form in runs:
         form = re.sub(r"^(?:The |A |An |Meanwhile |Menurut )", "", form)
@@ -84,7 +91,7 @@ def evidence_passages(body):
             chunks, sentences, start = [], [], 0
             for boundary in re.finditer(r"(?<=[.!?])\s+", paragraph):
                 before = paragraph[start:boundary.start()]
-                if re.search(r"(?:\b(?:dr|Dr|Prof|Sp|Subsp)|\b(?:[A-Z]\.)*[A-Z])\.$", before):
+                if ABBREVIATION_END.search(before):
                     continue
                 sentences.append((start, boundary.start()))
                 start = boundary.end()

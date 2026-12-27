@@ -2,7 +2,8 @@
 import re
 from datetime import date
 
-from analysis.indonesia_prompts import CATEGORIES, VERSION, evidence_passages, institutional_forms
+from analysis.indonesia_prompts import (
+    ABBREVIATION_END, CATEGORIES, NAME_RUN, VERSION, evidence_passages, institutional_forms)
 
 # Conservative lexical gates supplement (not certify) bilingual model reading.
 NUMBER = r"(?<!\w)[+-]?\d+(?:[.,:/-]\d+)*(?:%)?"
@@ -202,6 +203,49 @@ def leading_forms(local_forms):
     return forms
 
 
+# Indonesian words ("together with", "the attendance of", "the presence of")
+# that open a sentence ahead of a name and are capitalised only for that
+# reason. A closed list of observed false holds. A word that can begin an
+# institution's own name (Badan, Pusat, Komando, ...) never belongs here.
+SENTENCE_OPENERS = ("Bersama", "Kehadiran", "Keberadaan")
+# A listed word can also begin a proper name ("Bersama Lima"). It is set aside
+# only when what follows begins a name on its own: an institution, office or unit
+# word, or an initialism.
+OPENS_A_NAME = re.compile(
+    r"(?:Kemen\w*|Kemhan|Puskeshan|Kapuskeshan|Pusat|Rumah Sakit|Badan|Lembaga|"
+    r"Direktorat|Universitas|Institut|Dewan|Sekretariat|Inspektorat|Komando|"
+    r"Satuan|Satgas|Yonif|Kodam|"
+    r"Panglima|Pangdam|Menhan|Wamenhan|Wakil|Kepala|Sekjen|Irjen|Dirjen|Menteri)\b|(?:[a-z]*[A-Z]){2}")
+
+
+def starts_sentence(before):
+    """Whether text ending here has finished a sentence or a paragraph.
+
+    A single line break inside a sentence and the period of an abbreviation
+    finish neither.
+    """
+    if re.search(r"(?:\A|\n[ \t\r]*\n)\W*\Z", before):
+        return True
+    end = re.search(r"[.!?](?=[^\w.!?]*\Z)", before)
+    return end is not None and not ABBREVIATION_END.search(before[:end.end()])
+
+
+def opened_forms(evidence):
+    """The name that directly follows a sentence-opening ordinary word.
+
+    "Kehadiran Kemhan ..." also names "Kemhan". Source side only, and only at
+    that position: the same word elsewhere stays part of its run.
+    """
+    forms = set()
+    for match in re.finditer(
+            r"(?:^|[.!?]\s+|\n)\W*(?:" + "|".join(SENTENCE_OPENERS) + r")[ \t]+("
+            + NAME_RUN + r")\b", evidence):
+        word = re.compile("|".join(SENTENCE_OPENERS)).search(evidence, match.start())
+        if starts_sentence(evidence[:word.start()]) and OPENS_A_NAME.match(match[1]):
+            forms.update(institutional_forms(match[1]))
+    return forms
+
+
 def without_local_development(evidence, english):
     """Remove only "development" phrases whose own source phrase is local."""
     for phrase, support in LOCAL_DEVELOPMENT:
@@ -292,7 +336,8 @@ def office_checked_text(evidence, sentence):
 
 
 def quality_check(record, reading):
-    from processing.daily_intake import need, digest
+    from processing.daily_intake import (
+        check_no_document_doubt, check_no_passage_label, need, digest)
     need(type(reading) is dict and reading.get("passed_relevance") is True
          and reading.get("requires_translation") is False,
          "daily_analysis_incomplete")
@@ -347,6 +392,7 @@ def quality_check(record, reading):
         # do not exempt names. Kemhan's fixed public publisher attribution is
         # distinct from the reported institutional actors.
         local_forms = set(institutional_forms(evidence_text)) | defined_holder_forms(evidence_text)
+        local_forms |= opened_forms(evidence_text)
         local_forms |= leading_forms(local_forms)
         for public, english in ((True, sentence_text), (False, translation_text)):
             mentioned = set(institutional_forms(without_possessive(english)))
@@ -372,6 +418,8 @@ def quality_check(record, reading):
             if len(original_words) >= 6:
                 need(" " + " ".join(original_words) + " " not in normalized,
                      "daily_original_sentence_prohibited")
+        check_no_passage_label(sentence, evidence)
+        check_no_document_doubt(sentence, evidence, "daily_summary_states_model_doubt")
     cats = reading.get("categories")
     need(type(cats) is list and cats and all(type(c) is str and c in CATEGORIES for c in cats),
          "daily_analysis_incomplete")
@@ -385,4 +433,4 @@ def quality_check(record, reading):
          "daily_indonesia_flag_held")
     need(type(reading.get("model_id")) is str and bool(reading["model_id"])
          and reading.get("prompt_version") == VERSION, "daily_model_provenance_incomplete")
-    return digest({"source": record["content_sha256"], "facts": facts, "version": "id-quality-v8"})
+    return digest({"source": record["content_sha256"], "facts": facts, "version": "id-quality-v10"})

@@ -80,6 +80,8 @@ _SOURCE_AUTHORITY_TIER: dict[str, str] = {
     "id_kemhan_news":     "A",
     "jp_mod_news_ja":     "A",
     "jp_jcg_press_en":    "A",
+    # Taiwan Ministry of Foreign Affairs, English listing metadata only.
+    "tw_mofa_en":         "A",
     # desks/us-indopacific: USCC and Treasury official listing metadata,
     # governed admission under the standing 2026-10-15 approval; never fetched.
     "uscc_press_official_metadata": "A",
@@ -304,8 +306,8 @@ def authority_priority(article: dict) -> int:
 # ── The canonical winner key ─────────────────────────────────────────────────
 #
 # ONE definition, used by every consumer that has to pick a survivor from a
-# duplicate group — the pipeline's dedup_articles() and the destructive
-# scripts/cleanup_duplicates.py. They previously ranked by different rules:
+# duplicate group — the pipeline's dedup_articles() and (formerly) the
+# destructive cleanup tool, retired 6 December 2026. They previously ranked by different rules:
 # the pipeline gained authority-first ordering while cleanup still sorted by
 # source_priority(url) alone, so cleanup would have scored a MOD China URL at
 # 50 against PLA Daily's 要闻 at 100 and deleted the Tier A ministry copy the
@@ -603,8 +605,8 @@ def dedup_articles_detailed(articles: list[dict], key=None) -> DedupResult:
     deduped: list[int] = []
     for h, group in groups.items():
         # Canonical selection uses the shared key — see canonical_sort_key().
-        # scripts/cleanup_duplicates.py ranks with the same function, so a
-        # destructive cleanup can never disagree with what the pipeline stored.
+        # The retired cleanup tool ranked with the same function, so a
+        # destructive cleanup could never disagree with what the pipeline stored.
         if len(group) == 1:
             # The legacy singleton path never reads ranking fields.
             winner = group[0]

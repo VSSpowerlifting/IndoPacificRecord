@@ -7,7 +7,7 @@
     "excerpt_bytes": 6874,
     "hex_apostrophes_in_excerpt": 6,
     "utf8_right_quotes_in_excerpt": 2,
-    "note": "Trimmed recording of the page as served: the real charset meta, og:title, h1 and a contiguous slice of the article body. Bytes are unmodified; only surrounding chrome was cut. The served Content-Type carries no charset, which is the whole point of the charset regression test."
+    "note": "Trimmed recording with synthetic words: the markup, charset meta, entities and non-ASCII characters are as served and in place, every text block has the length it had, and the ministry's own words are gone. full_page_bytes is the size of the page it was cut from. The served Content-Type carries no charset, which is the whole point of the charset regression test."
   },
   "entity_body_apostrophes.html": {
     "url": "https://www.mindef.gov.sg/news-and-events/latest-releases/12sep26-nr/",
@@ -17,7 +17,7 @@
     "excerpt_bytes": 3647,
     "hex_apostrophes_in_excerpt": 1,
     "utf8_right_quotes_in_excerpt": 0,
-    "note": "Trimmed recording of the page as served: the real charset meta, og:title, h1 and a contiguous slice of the article body. Bytes are unmodified; only surrounding chrome was cut. The served Content-Type carries no charset, which is the whole point of the charset regression test."
+    "note": "Trimmed recording with synthetic words: the markup, charset meta, entities and non-ASCII characters are as served and in place, every text block has the length it had, and the ministry's own words are gone. full_page_bytes is the size of the page it was cut from. The served Content-Type carries no charset, which is the whole point of the charset regression test."
   },
   "charset_undeclared_utf8.html": {
     "url": "https://www.mindef.gov.sg/news-and-events/latest-releases/31jul26-fr/",
@@ -28,6 +28,6 @@
     "requests_would_say": "ISO-8859-1",
     "utf8_right_quotes_in_excerpt": 10,
     "utf8_left_quotes_in_excerpt": 0,
-    "note": "Trimmed recording kept as BYTES. The server declares no charset on Content-Type, the document declares utf-8, and requests' RFC 2616 default would decode it as ISO-8859-1. A str fixture would erase exactly the defect under test."
+    "note": "Trimmed recording kept as BYTES, with synthetic words: markup, entities and non-ASCII characters are as served. The server declares no charset on Content-Type, the document declares utf-8, and requests' RFC 2616 default would decode it as ISO-8859-1. A str fixture would erase exactly the defect under test."
   }
 }

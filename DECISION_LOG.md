@@ -1,5 +1,1410 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-25 — Engineering: weekend drafting accepts a full week, and never a withdrawn Record
+
+Recorded under the delegated engineering authority.
+
+**Evidence.** The input limit for weekend story selection was 280,000
+characters, set on 25 October. Measured on the stored corpus, the weeks ending
+12 and 19 December need 368,806 and 322,085 characters for 172 and 147 records,
+so story selection would have refused both. The three weeks before them fit.
+
+**Changed.** The limit is 560,000 characters. At the measured 2,150 to 2,250
+characters for each record, it and the unchanged 256-record limit both stop a
+week of roughly 250 records.
+Nothing is sampled or shortened, and an oversize week still refuses before any
+paid request. There is still at most one request for each draft, with the same
+output limit. At the listed input price the added text should cost less than one
+dollar a draft; this is an estimate from characters, not a bill.
+
+A Record on the withdrawal list is no longer offered to Brief drafting, counted
+toward the two-desk check, or named to the writer. The list is empty today. A
+missing or misspelled list now stops the reader instead of meaning "none".
+
+**Unchanged.** The two-desk check, every factual check, and human approval.
+
+## 2026-12-25 — Engineering: Archive search scope and script budget
+
+Recorded under the delegated engineering authority. PR #1301 supersedes parts
+of the 1 December 2026 entry "Archive search reaches published material from
+the homepage and from an empty scope". A search or filter with no chosen scope
+now covers all published material; the unfiltered opening list and addresses
+that name a scope are unchanged. Matching is no longer title-only: it also
+reads source and issuer names and the summaries the rows show. Clearing the
+search and filters now returns to the opening list instead of keeping the
+scope. The build and test budgets are now 10,300 bytes for the Archive page's
+script and 9,900 for `browse.js`; the 12,000-byte delivery limit for
+`archive.html` in `scripts/verify_frontend_delivery.py` is unchanged. The
+current rules are in `docs/ARCHIVE_PRODUCTION_INTEGRATION.md`.
+
+## 2026-12-24 — Indonesia Kemhan QA: a sentence-opening word no longer hides the institution after it
+
+**Evidence.** A replay of retained private readings found three, one attempt
+each, held on `daily_institution_form_not_local` only because the passage
+opened with "Bersama", "Kehadiran" or "Keberadaan", which QA read as the first
+word of the institution's name.
+
+**Decision.** At a sentence start, and on the source side only, the name that
+follows one of those three words is also local. The list is closed: taking the
+rule from the passage fails ("Kehadiran" and "Keberadaan" never appear in
+lowercase in the originals concerned), and dropping any first word would
+shorten names such as "Badan Pusat Statistik". Numbers, names, ranks, offices
+and every other check are unchanged, as are the prompt, attempts, holds and
+spend. The quality digest moves to `id-quality-v9`. The replay flips those
+three readings to a pass and no others; no paused item changes. This is not a
+delivery claim: a scheduled retry makes a fresh model reading.
+
+Correction, 25 December 2026: the three replayed passages open with
+"Keberadaan", "Bersama", and "Keberadaan". None opens with "Kehadiran", which is
+listed as a word of the same kind without an observed false hold. Review also
+narrowed the rule (`id-quality-v10`): a period after an abbreviation or a single
+line break does not start a sentence, and the word is set aside only before an
+institution word, an office word, a unit word, or an initialism, so a name such
+as one beginning with "Bersama" is not shortened.
+
+## 2026-12-24 — Engineering: Git stores the database in parts
+
+Supersedes the merge driver of 2 August 2026. `pla_watch.db` stays the working
+file, with the same schema, ids and rows; only its stored form changes.
+
+The tracked file was 34.8 MiB and grows by about 0.5 MB a day. GitHub warns at
+50 MiB and refuses 100 MiB, which the file would have reached between May and
+June 2027. From then on no Daily could have been saved.
+
+- Git holds the database as 1 MiB slices and a manifest of their digests, under
+  `corpus/`. The largest stored file no longer depends on the corpus.
+- `scripts/corpus_commit.py` is the one way to store, check, merge and restore
+  it. The seven workflows that write the database use it. The Git merge driver
+  and the Daily's rebase script are removed.
+- Every pull request and every database push is checked for rows, decisions,
+  values, attempts, originals and write guards that it would remove, and must
+  carry a database made from main's present one. An intended loss is named in the
+  commit; restoring an earlier database needs a founder decision for whatever it
+  drops. Run over all 493 database changes since May, the rules stop no routine
+  run after 1 November. Those they stop earlier had lost something, such as 117
+  analyses on 3 August and the MINDEF write guards on 29 October.
+- Every table is merged three ways from the commit both sides started from, and
+  a local change that ends up nowhere stops the merge. Where both changed one
+  value, main's stays: a person must accept that, and a Daily reports it. Before,
+  a Daily could undo a correction made on main while it ran.
+- The publisher may read back files up to 100 MB. It stopped at 25 MB, which the
+  archive index would have reached in summer 2027.
+
+Considered: a database outside Git (a new provider, credentials and a second
+authority), one text file per record (changes bytes and every reader), and Git
+LFS (metered, and each day's version stored whole). Slices keep one authority,
+the existing readers and a byte-exact database.
+
+This does not shrink Git history. Generated pages were the main cause of its
+growth, and the previous entry on Record pages addresses that.
+
+Execution record: issue #1267.
+
+## 2026-12-23 — Engineering: one owner request per Brief, and agent rules kept in one place
+
+No approval, rights, publication or release authority changes.
+
+Brief approvals could be requested piece by piece, instruction files repeated
+each other and held stale facts, and the merge and CI tools had gaps that could
+let an unchecked or unrun job read as acceptable.
+
+- A Brief now gets one consolidated owner request. The reply names the article
+  fingerprint and presentation digest, confirms each source and presentation
+  check by name and rules on the listed points. The same receipts are recorded
+  from it, and a check the reply does not give stays unrecorded. The request
+  also asks who checked each item the reviewer left unchecked, and whether the
+  approval covers merging and publishing. Without that statement it does not.
+- A new binding constraint: an agent never originates a reviewer, approver,
+  ruling or human-check field. It only transcribes a real decision with its
+  reference.
+- The editorial checklist states the 14 December reporting-period rule, records
+  gaps in the edition's issue or PR and names agents that exist. The release
+  check points to `AGENTS.md` for release authority.
+- `CLAUDE.md` imports `AGENTS.md` and drops text that `AGENTS.md` already
+  states. The editorial reviewer also checks source-linked Briefs, and only a stored
+  original of the same publication confirms its original-language text.
+- `scripts/merge_when_green.py` refuses when no required check is named, and
+  lists skipped and neutral checks apart from successes. `--require` adds to the
+  repository's default check and never replaces it, and an incomplete list of
+  commit statuses is refused.
+- The two retired-source jobs have different check names, and a test requires
+  pull-request job names to be unique.
+- Added or modified Markdown under `.claude/` takes the documentation CI lane.
+  Settings, hooks, scripts, deletions, renames and symlinks stay full.
+- The private-vault tests create their fixture GPG homes under `/tmp`, so a
+  long temporary directory no longer stops them from running.
+
+## 2026-12-23 — Engineering: a Record page changes only when its own record does
+
+Supersedes the as-held citation wording in the 2026-11-13 entry (item 3).
+
+Every Record page carried the sitewide record count, the snapshot date and the
+site's update dates. One new record therefore rewrote about 4,000 pages in each
+Daily, which was most of the repository's growth.
+
+- A Record page no longer states sitewide figures. They stay on Home, the
+  archive, the desks and the other pages that describe the site.
+- The IPR citation gives the record's own dates: "As held. Indo-Pacific Record,
+  Record 847, collected 2026-05-30, analyzed 2026-05-30." A citation of the
+  whole corpus still gives the snapshot date and count.
+- Citations that readers already copied stay accurate: the record numbers and
+  addresses are unchanged.
+
+For the real Daily of 22 December, the published pages that change fall from
+4,234 to 330, and the push from 6.8 MB to 2.2 MB.
+
+Execution record: issue #1267.
+
+## 2026-12-23 — Engineering: a finished Daily is never discarded, and an older database never replaces a newer one
+
+Two Dailies this quarter (18 November and 10 December) collected and paid for
+analysis, then failed in the commit step. The salvage step ran before the
+commit step, so it could not see that failure. Separately, nothing on the push
+path refused an older but valid database.
+
+- The Daily saves its database, and the commit it started from, as soon as the
+  pipeline ends. The salvage step now follows the commit step. It merges that
+  saved copy with main's current database and commits it directly, without the
+  working tree, so an unfinished rebase cannot stop it. A database main cannot
+  accept is kept on `salvage/<run>` and the run fails.
+- After salvage the runner returns to main. Before, the later telemetry step
+  could push the run's leftover, unvalidated commit.
+- `scripts/corpus_commit.py check` refuses to publish a database that drops a
+  row main holds, a screening decision or a recorded attempt, or that changes a
+  preserved original. It covers every table by its primary key, so a new table
+  is protected without being listed. The last 149 database commits all pass it.
+- A merge keeps a correction made to an article main had already screened. When
+  both sides changed the same fields, main wins and the article is named.
+
+Execution record: issue #1267.
+
+## 2026-12-21 — Owner approves Brief No. 31 and its cover
+
+Benjamin Yang approved the exact source-linked manuscript and rendered
+presentation of “Singapore’s Rules on Fighting Abroad,” including the
+December 13–19 reporting window, cover, catalogue crop and documented
+source-access limitations. Dylan Tanzi is the sole author. Benjamin Yang
+receives the editing and research and analysis credits. The authoring
+command assigned No. 31 after the editorial and presentation receipts
+were recorded.
+
+The 1931 commentary cited at PDF page 141 was checked against indexed
+text of the original scan after direct retrieval timed out. The
+parliamentary citations use reproduced Hansard. All 25 inline links
+retain their exact destinations. The existing MINDEF citation Record
+hold remains in force.
+
+The owner approved Chainwit.’s CC BY 4.0 photograph of Singapore
+Parliament House for the article and catalogue. It accompanies the
+discussion of Singaporean law. The paired admissions record the credit,
+licence, context and hashes of the photo and the 3:2 catalogue crop.
+
+## 2026-12-21 — Owner approves Brief No. 30 and its cover
+
+Benjamin Yang approved the exact source-linked manuscript and private
+presentation of “Taiwan’s F-16 Deliveries and the Costs of Delay,” including
+the December 13–19 reporting window. He confirmed completion of human source
+review and authorized publication under his sole byline. The manuscript and
+presentation receipts bind the approved versions. The locked authoring command
+assigned No. 30.
+
+The owner approved Duncan Kirk’s photograph of F-16V 93-0814 in Tucson,
+Arizona, for the article and catalogue card, with the photograph treatment
+and 3:2 catalogue crop. The cover is training context from the earlier
+Block 20 fleet. The photographer’s Flickr entry and the Commons licence
+review identify CC BY 4.0. The cover and card records retain the credit,
+source and licence links, modification notice, and file hashes.
+
+## 2026-12-21 — Owner: preserve complete source-linked Brief citations
+
+The owner approved removing the arbitrary 20-publisher-reference ceiling and
+supporting precise PDF page links after the editorial manuscript required 32
+distinct publisher addresses. A source-linked Brief must still cite at least
+one source and validate each reference, its unique URL and identity, source
+metadata, chronology, all paragraph support, and the exact-version human
+review and policy ruling. Only positive ASCII `#page=N` locators are admitted;
+arbitrary fragments and previously unsafe URLs remain refused. The full
+publisher URL remains bound to the manuscript and rendered link. Citation-only
+Record identity continues to ignore the fragment, preserving one Record per
+document; no source-use permissions, public-source holds, or publication
+authorizations change.
+
+## 2026-12-20 — Engineering: the site says what each source's collector reads
+
+- **Fault.** An independent reader test looked for recent publisher items on the
+  live site. Where an item was absent because it sits in a section IPR never reads,
+  no page said so, and Coverage showed the source as "Collected". A pasted official
+  address found no stored record, though every record page shows its address.
+  Coverage's "New" left out stored items that did not meet the topic filter.
+- **Source pages.** Each states what IPR reads there and what that leaves out. The
+  text is in `core/source_scope.py`, and `tests/test_source_scope.py` compares it with
+  the sections and addresses the collectors declare.
+- **Archive search.** A search by web address now finds stored records. The address
+  goes only into the index's display fields. The exported record still has none.
+  This replaces the 19 December note that such a search leaves these records out.
+  The China source-use determination lets official links continue, and the guard it
+  relies on, which keeps text out of the index, does not change.
+- **Coverage.** "New" counts every stored item, and the note says how many did not
+  meet the topic filter and that later screening can rule out more. The stored run
+  results do not change.
+- **Vietnam.** The pages say how Ministry of Public Security releases are scored
+  and that a low score keeps one off the site. They name the exception: three links
+  approved on 21 October, before the model scored them. The rule does not change.
+- **Not changed.** No section, source or publisher request is added. Whether to
+  read more sections is a separate scope decision.
+
+## 2026-12-20 — Engineering: the owner is told before a GitHub token runs out
+
+- **Fault.** The token that reads Vietnam's signed handoff was saved on 20 November
+  2026. GitHub refused it with HTTP 401 on 20 December, 30 days later. The Daily
+  recorded `unclassified_hold` for both Vietnam sources. Its health check allows seven
+  days without a healthy run, so a dead token alone can go unreported for a week.
+  Nothing was lost: the private bridge offers each item again until it is public.
+- **Rule.** `credential_expiry.yml` reads GitHub's own expiry date for each token a
+  running workflow needs. It fails from 14 days before that date until a new token
+  is saved, and names the token, its permissions and what stops. The private
+  repository checks its own token with the same script. No value is printed.
+  For that token, which starts public workflows, only the date can be checked.
+- **Daily.** When GitHub does not give the handoff, the reason is now
+  `private_repository_unreadable`.
+- **Not covered.** The Anthropic API keys, which can also have an expiry date.
+- **Reserved.** Only the owner can create or renew a token. The Vietnam token is not
+  replaced with another that can read the same repository:
+  `docs/engineering/VIETNAM_FULL_OPERATION_2026-10-19.md` forbids that reuse.
+- Pinned by `tests/test_credential_expiry.py`.
+
+## 2026-12-20 — Engineering: China Military Online and PLA Daily items posted late are found
+
+- **Fault.** China Military Online posts most Training & Exercise items, and some
+  in other sections, days or weeks after the date it prints on them. The daily run
+  accepted two dates on page 1. On 20 December, 33 items dated 17 October to
+  4 December were listed and not held. No page or check said so. PLA Daily's
+  section pages do it now and then: a document dated 4 November carries an
+  identifier of 1 December.
+- **Basis.** Internal technical limits, under the standing engineering authority
+  in `AGENTS.md`. Same sites, sections, pages and permissions.
+- **Rule.** Besides its window, a run accepts listed items dated up to 65 days
+  back. It reads up to three pages of each China Military Online section, and only
+  the pages it already read for PLA Daily. It requests an older item only if its
+  address is not stored and no article of that date has the same title, unless a
+  fuller text could still replace that article under the duplicate rules.
+- **Links without a date.** On PLA Daily, a second link in a listed row ("答记者问")
+  takes the row's date. The three items featured above the Central Military
+  Commission section's list are requested like listed articles until they are
+  stored, and take the date on their own pages. One that IPR already holds under
+  another address is read and set aside each day while featured. One dated after
+  the day being collected waits for a run that reaches its date. One of them was the only listed copy
+  of the Commission's measures on personnel selection, issued on 3 December, a day
+  with no daily run. One that cannot be read, or prints no date, is named as an
+  unread article each day while featured. Items featured in other sections are
+  mostly photographs and copies of listed articles, and are not read.
+- **Unchanged.** The catch-up window and its cap of seven days, which the 19
+  December entry on MOD China set for these two sources. The duplicate rules. The
+  retirement rule: nothing dated on or before the latest retirement, 16 October
+  2026, is stored, and no listed item of that age is requested. A featured item's
+  age is known only from its page, so an old one is read and set aside.
+- **Cost.** About eight more listing requests a day. On the first day about 50
+  articles. After that, the few posted late, and about 15 that IPR already holds
+  but cannot recognize from the listing alone; they are read and set aside each
+  day while listed. The daily analysis cap does not change.
+- **Limits.** A listed item posted more than 65 days late, or that has left the pages
+  read, is not found. PLA Daily's Top News page shows about two days, so a late
+  item there can be missed. A dead late item is asked for and named every day until
+  it is 65 days old, and for its first week it also keeps the catch-up window open,
+  so ordinary days are read again. A copy under a different title is stored twice,
+  as on an ordinary day. Xinhua and Global Times keep a margin of two days.
+- **Rollback.** Set `PRODUCTION_LATE_DAYS` to 0 in either scraper.
+- Pinned by `tests/test_china_late_listings.py`.
+
+## 2026-12-19 — Engineering: DAPA releases listed late are found
+
+- **Fault.** The Korean Policy Briefing portal adds some DAPA releases to a past
+  day late. Newsids 156785913, 156788399, 156788855, 156791726 and 156792587
+  were absent when their day was read, 10 to 26 hours after it ended. One such
+  listing finished a day, so no run went back.
+- **Basis.** Internal technical limits, under the standing engineering authority
+  in `AGENTS.md`. The same public search form, issuer filter and access
+  approval; about three requests more on a quiet day.
+- **Rule.** A day is finished only by a listing read at least 30 days after it
+  ended. A run lists its own day, then one range from the earliest unfinished
+  day, at most 92 days and the existing ten pages. If the range cannot be read,
+  the run lists days one by one, as before. If it is refused, the run stops and
+  the range is tried daily, then weekly.
+- **Signing.** The bridge accepts a range for a day's listing only when the
+  ledger says it was read and every page of it was preserved. Its limit on
+  requests now counts at most eight days listed alone, plus one range.
+- **Unchanged.** Five originals a run, oldest first; release retries; every
+  identity, hash, rights and link-only check; attempts and ledgers.
+- **Limits.** A release added more than 30 days late is not seen. If the portal
+  refuses every range, late releases are found one day a run and ever later, and
+  one run a week is red: look into it, do not wait.
+- **Rollback.** Revert the collector first. Keep the bridge change until every
+  attempt that used a range is public, or the old bridge will refuse to sign it.
+- Details: `docs/engineering/KOREA_DESK_OPERATION.md`, "DAPA carry-over". Pinned
+  by `tests/test_korea_dapa_carry_over.py`.
+
+## 2026-12-19 — Engineering: a Korea ministry release keeps its link when IPR cannot use its attachment
+
+- **Fault.** A ministry release whose attachment failed as original text got no
+  official link, and no public page named or counted it. Known on 19 December:
+  156794155 (unreliable PDF text), 156794100 and 156793143 (no HWPX and no PDF
+  with the ministry's release label).
+- **Basis.** Founder decision D3 of 10 December 2026 (below): verified, permitted
+  metadata publishes without waiting for processing, and a failed stage holds
+  only its component. The link is already a permitted MND component. The 7
+  December decision on PDF originals governs their text. The 16 November entry,
+  which records the founder's 15 November direction, says a held release is
+  "never stored as a record, signed or published". D3 is later, and this entry
+  applies it to the link only. The line still holds for text, title, original
+  and English.
+- **Rule.** Staging rereads the preserved release page named by the ledger. If
+  address, issuer and date are proven and the hold is for no usable attachment,
+  unreliable PDF text or size, the release is linked and marked "Text not
+  captured". Migration 0028 stores the page's hash and no title, text or
+  document hash. When the text is stored later, the same row is upgraded.
+- **Limits.** No text, title, original or English. Several HWPX variants stay an
+  owner decision. Refusals, unknown reasons and any mismatch get no link. The
+  156785161 chronology hold and the other held notices do not change.
+- **Rollback.** Revert the change and delete the `not_captured` rows. Earlier
+  code would list them without the "Text not captured" mark, and would hold the
+  whole link run once custody stored the text of one. The wider table can stay.
+  Details: `docs/engineering/KOREA_DESK_OPERATION.md`.
+
+## 2026-12-19 — Engineering: Coverage counts the Japan MOD items behind the site's block
+
+- The run result of `jp_mod_news_ja` now says how many listed items its
+  collector did not retrieve, how many of those are behind the site's block on
+  automated access, the date of the newest blocked one and the collection that
+  counted them. Coverage, the source page and the Japan desk give it in words.
+- **Why.** Coverage said "Nothing new" while the collector's 19 December ledger
+  listed 328 items as `access_challenged`. That total covers two feeds and one
+  item of unknown feed. This source's own number was 175, the newest dated
+  17 December. All 175 are web pages. The site puts those behind a challenge, so
+  the collector marks them without a request. The pages say so, and do not say
+  that each request was refused. A PDF that the site refuses has the same code.
+- **Basis.** The aggregate uses the RSS date, a field the standing metadata
+  policy permits. No title, address or identity of an unretrieved item is stored.
+- **Rule.** The count comes from the collection that the same run authenticated,
+  and only if it agrees with that ledger's own totals. Without one the result
+  says "unknown", never zero. A count from an earlier collection than the one
+  expected says so. The result's status does not change, and a count that fails
+  for any reason cannot report the admitted links as lost.
+- **Limits.** Not counted: the site-update feed (152 items that day), which has
+  no Coverage row, items whose feed was never recorded (1), and items older than
+  the collector's start. If no document at all is served, the collector's result
+  is `access_challenged`, link admission refuses that ledger as before, and the
+  count reads "unknown" although the ledger holds one.
+- **Rollback.** Revert the change. No stored record, ledger or retrieval rule
+  depends on it. Pinned by `tests/test_japan_not_retrieved.py`.
+
+## 2026-12-19 — Engineering: a MOD China outage is caught up and reported by name
+
+**Fault.** MOD China's six section pages were read with a fixed window of seven
+dates. A section that was refused, moved or timed out while the others answered
+left the run `ok`, and after seven dates its releases were lost. A refusal of
+the whole site lost them too. The Health gate looked only at the newest article,
+so it stayed healthy, and the alert did not say which source was at fault.
+
+**Rule.**
+
+- Each scraper states one catch-up bound. It limits the window, how long an
+  unread page is owed and `--lookback-days`. The default stays seven days.
+- MOD China: 30 days, for one section or the whole site. An ordinary day still
+  reads seven dates. Each section is one page, so a wider window adds no listing
+  request. On the saved pages checked, sections reached back 25 days or more.
+- Xinhua Military: 12 days, the shorter of the two reaches measured for its one
+  page, at about five items a day. This replaces "up to seven days" in "an
+  MPS link publishes while its explanation is held" below.
+- China Military Online stays at seven. Its volume is as low, but about 70% of
+  its stored items come from a section that shows only three or four days.
+- PLA Daily stays at seven. It stores about 25 items a day and up to 47, at about
+  3.3 seconds a page. Thirty days would add 40 minutes or more to a run, and its
+  listing limit does not reach that far.
+- A window is widened once the gap is longer than the dates the source always
+  reads, and then keeps those dates as a margin for late posting. Under a bound
+  above seven, the dates it adds cost only the articles not yet stored. The
+  ordinary dates are read again as on any day. Nothing stored is analyzed again.
+- An article that fails on the day its section returns is owed back to the start
+  of that section's outage, so the next run asks for it again. This holds for
+  every source with a catch-up.
+- One dead article page does not fail a run. If such a widened window leaves
+  nothing else to read, the run reads up to three stored articles: if one gives
+  text, the source works and the dead page is named. If two or more articles of the
+  ordinary dates were requested and none could be read, the run failed.
+- A section page with no dated item counts as unread. If at least one section
+  was read, a run with nothing to collect is not a failure.
+- The stored result names a listing that ends inside a widened window, and one
+  that was unread for longer than the bound. PLA Daily only logs the first case.
+  While an article is also owed, the first case names only a listing that some
+  run marked unread, so after an outage of the whole site it can go unnamed.
+- A source whose every run failed, or that left the same listing page unread, on
+  three daily runs in a row is `UNHEALTHY` in the gate and the weekend report.
+  The alert prints the source names. Coverage says "Partly read", also when one
+  listed article could not be read.
+
+**Limits.** After 30 days a dead section no longer widens the window. It stays
+reported. If it returns later, the ordinary run takes the last seven dates and
+`pipeline.py --source mod_china --lookback-days 30` can collect the rest that is
+still listed. Items that have left a section page are lost. So is an item posted
+under a date before an outage that was no longer than the ordinary dates, because
+only a widened window has the margin for late posting. A recovery through
+the Daily's dispatch form is still offered for PLA Daily only.
+
+**Unchanged.** Page caps, the analysis cap, source-use holds, withheld items,
+attempts and the retirement rules. A later retirement of any URL still holds
+catch-up items dated on or before it.
+
+**Rollback.** Remove `PRODUCTION_CATCHUP` from `MODChinaScraper` and
+`PRODUCTION_CATCHUP_MAX_DAYS` from `XinhuaMilScraper`, and set the latter's
+`MAX_LOOKBACK_DAYS` to 7. Set `UNREAD_RUNS` high to silence the new gate rule. No
+data migration. Pinned by `tests/test_mod_china_outage_recovery.py`.
+
+## 2026-12-20 — Engineering: an unanswered GitHub read does not stop a Vietnam run
+
+- One failed GitHub API read stopped a Vietnam run on 6, 11, 14 and 19 December.
+  `GithubRead.get` now repeats a read that got no answer, a 5xx or a rate limit
+  after 5, 20 and 60 seconds, and prints why each attempt failed.
+- A denial, a missing object, a redirect, or an oversized or malformed answer
+  still holds at once. What must be proven before collection is unchanged.
+- Pinned by `tests/test_vietnam_run_state_attestation.py`.
+
+## 2026-12-19 — Engineering: pages separate withheld, missing and unlisted
+
+- The records guide counts withheld titles and texts by the Record page's rule.
+  Only a capture with no text is called a defect.
+- Vietnam pages and Coverage say that a release the relevance check screens out
+  is not listed. No count: the public data holds only single runs' numbers.
+- The Korea desk and Coverage say when the last Korean text was added, from the
+  release index, once that is more than three days before the latest daily run.
+- The Korea desk names every reason a published Korean text makes no article
+  record, and no longer says that each such release is machine-translated.
+- The Japan desk says what its shadow status means beside what it publishes. No
+  right or sign-off is added.
+- An address search still leaves out archive records. `core/archive_research.py`
+  refuses their addresses, and the China source-use determination relies on
+  that guard. The page now says how else to look.
+- Each Source option in the Archive says what it holds, because one publisher's
+  archive records and links can sit under two names. No stored name changed.
+- Pinned by `tests/test_reader_truth.py`.
+
+## 2026-12-19 — Engineering: the Japan desk lists its Coast Guard links
+
+- The Japan desk lists its newest 10 Coast Guard links that have no machine
+  explanation, and links the archive view that lists every Japan official link.
+- **Why.** It listed five, did not say so and linked nothing further. Three new
+  links on 19 December pushed three older ones off the desk. They kept their
+  Record pages and archive entries. The release guard still forbids the
+  unfiltered Japan archive link. Pinned by `tests/test_regional_live_site_wiring.py`.
+
+## 2026-12-19 — Engineering: one edited Korea ministry release costs only itself
+
+- An edit to a stored Korea ministry release no longer discards the batch. The
+  stored version stays, the changed capture is held and named in the ledger.
+- A release that leaves the six-day window unstored is named and requested
+  again: daily until three failures, then weekly. After missed runs the listing
+  looks back 30 days at most. Every release request stays within the existing
+  limit for one run.
+- A refusal by the publisher still fails the run and stores nothing. If it
+  refuses a late release, late releases wait seven days. Then they go one a run
+  while a refused one is still owed. The size limit and the rule that picks the
+  original attachment did not change.
+- DAPA did not change: its schedule never requests a stored release again.
+- Details: `docs/engineering/KOREA_DESK_OPERATION.md`. Pinned by
+  `tests/test_korea_mnd_edited_release.py`.
+
+## 2026-12-19 — Engineering: Korea MND attachment cap raised to 10,000,000 bytes
+
+Internal technical limit, under the standing engineering authority in
+`AGENTS.md` and D6/D7. It supersedes the value in the 7 December entry, not
+its rules.
+
+- **Change.** `KoreaPolicyAdapter.ATTACHMENT_MAX_BYTES` goes from 5,000,000 to
+  10,000,000 bytes and the expanded-archive limit in `hwpx_text()` from
+  10,000,000 to 15,000,000.
+- **Why.** newsId 156793054 (the ministry's Nuclear Consultative Group joint
+  statement of 10 December) declared 8,619,677 bytes and was refused on every
+  run until it left the six-day window, so IPR had no link to it.
+  `audit_korea_source_fidelity` already accepts captures up to 10,000,000
+  bytes. Stored MND files expand by less than 1 MB over their packed size.
+- **Unchanged.** HTML, robots, DAPA, Indonesia and JCG limits; the per-release
+  hold; which attachment is the original; every rights and factual check.
+- **Recovery.** Releases refused under an earlier cap come back through the
+  existing dated manual run of the private collector, at no model cost.
+
+## 2026-12-19 — Engineering: a busy month of official links continues on another page
+
+- An official-link index page lists at most 50 rows (Vietnam 25). A fuller
+  month continues at `<month>-2.html`, `<month>-3.html` and so on. The month's
+  own address still opens its newest rows, and the hub lists every page.
+- **Why.** A month was one page with no row limit. Indonesia's December page
+  held 68 links after 19 days. At about 112 it would have passed the 120,000
+  byte page cap, and the cap holds the writer, so the desk would have stopped
+  updating around 31 December. No page cap changed.
+- Supersedes "month pages are not split" in the 26 November entry of
+  `docs/desks/MIGRATION.md`. Pinned by `tests/test_official_link_index.py`.
+
+## 2026-12-19 — Engineering: pages state what the record data shows about itself
+
+- A stored run result for a source with its own collector is worded as what
+  that collector delivered, never as what the publisher's listing offered.
+  The recorded cause (stale, not confirmed, not delivered) picks the label.
+- A Korean Record whose English is withheld has one processing state, taken
+  from its ledger, on every page and in both search indexes.
+- A link that names a count opens a list of that count. The Archive's default
+  list says what it leaves out and links to everything published.
+- Singapore releases use the same month index as other desks' links.
+- Coverage lists every day without a recorded daily run, single days
+  included, and how many releases each source holds back. It gives no reason
+  where the public data has none, and no identity. It says the list is
+  incomplete, because some collectors report no number.
+- A result that IPR's checks held is worded as held, never as off topic. A
+  fault in the separate official-link step is worded as a link fault and says
+  nothing about the source's other results.
+- A China record with no captured text, or on which processing has stopped, has
+  its own state. Neither is "Awaiting screening". The stored columns do not
+  change.
+- A source with published links shows their number and dates, never zero. A
+  source whose text IPR does not show is not described as showing it.
+- A publisher's refusal is read from its stored run results. Only a successful
+  run ends it; any other failure neither ends nor extends it. For the NSC the
+  recorded refusals begin on 18 November; the 5 November date below is not in
+  them.
+- Korean releases without text are counted over every ministry release the desk
+  links, including the one in the fixed list that is held out of the database.
+- A Korean release over the translation length limit is "Too long to
+  translate". It was never attempted, so it is not counted as held for QA.
+- A Philippine or Indonesian link row also links the release's own Record.
+  `verify_regional_source_index_readback` accepts that one extra link only when
+  it names that source's Record and the page exists.
+- The Archive's first search field also matches the official web address when
+  the query has a dot or a slash.
+- Source Trail entries carry the ids that record pages link to. The 14 issue
+  pages were regenerated with `rerender_pla_watch.py --no-covers`; only those
+  ids changed.
+- No rights rule, hold, collector, workflow or page budget changed.
+- Pinned by `tests/test_reader_truth.py`.
+
+## 2026-12-19 — Engineering: an MPS link publishes while its explanation is held
+
+**Fault.** Vietnam MPS releases reached the site only as finished machine
+explanations. When a check held the explanation, the official link was held
+with it. On 19 December 22 releases had no public trace for that reason.
+
+**Basis.** Founder decision D3 of 10 December 2026 (below): verified, permitted
+metadata and official links publish without waiting for processing, and a held
+stage holds only that component. D3 covers these links, so the older per-link
+human seal in `core/vietnam_official_link_admission.py` is not required for
+them. No new source right is claimed. Only the identity, official URL,
+publisher date, issuer and hashes cross. Titles, text, translations and held
+explanations stay private.
+
+**Rule.** A link is offered only when every recorded failure comes from a check
+on finished model output (`_OUTPUT_CODES` in `core/vietnam_corpus_bridge.py`).
+A source, rights or relevance hold, a suspected prompt injection, an incomplete
+analysis or an unknown code gets no link. A later accepted explanation takes
+the same identity and URL.
+
+**Withheld items.** Nine identities stay out entirely: every entry in
+`processing/mps_recovery.py` `RECORDS` that is not in `RELEASED`. The signer
+skips them and the public reader refuses them.
+
+**A later withhold.** Adding an identity to `RECORDS` stops its link from being
+signed or admitted. If an envelope signed earlier still names it, the public
+side refuses that whole Vietnam envelope for the run, and the next signing
+clears it. A link that is already public is not removed automatically. Its row
+in `regional_official_source_links` has to be deleted in a reviewed database
+change, after the identity is in `RECORDS`.
+
+**Rollback.** Set `SIGN_LINKS = False` in `core/vietnam_daily_handoff.py` and
+let one private run sign before reverting the reader. Links already public stay.
+
+**In the same change.** Link steps report to the Daily source row. Xinhua reads
+back to its last successful collection, up to seven days. A stored row with no
+body now records why; this does not recover its text. On 19 December 21 China
+rows had none: ten still queued, which need a manual re-extraction, and eleven
+already screened out. The link indexes said that held records cannot appear in
+them. That was untrue on every desk with machine explanations, and they now say
+what is listed.
+
+## 2026-12-19 — Engineering: three collectors no longer lose items in silence
+
+- **BIS.** A release address may end in "." or contain one ("plexon-inc.").
+  A press-release card that still cannot be used is named in the receipt and
+  in the run's warnings. Other teasers are still skipped.
+- **China catch-up.** A page a run could not read is named in the stored
+  result, and the next run reaches back to it. This lasts at most seven days
+  from its first failure, for each page on its own. After that an article is
+  named once as lost. A section listing that stays down is named in every
+  result but no longer widens the window. The longest catch-up and the request
+  limits did not change.
+- **Kemhan and AFP links.** One source may hold 5,000 records instead of 300.
+  The signed envelope keeps its 48 KiB limit and leaves out records that are
+  already public; the public side rebuilds the packet and must match its signed
+  digest.
+- No hold, rights rule, attempt count, spend cap or page-size cap changed.
+
+## 2026-12-19 — Engineering: one program publishes the site
+
+**Fault.** Fourteen workflows wrote `gh-pages`. Ten of them published only
+one desk's pages, so an admitted item reached its desk page but not its
+Record, the Archive, the search index or the sitemap until the next Daily. On
+19 December three admitted Kemhan items (`source-1683de1d18a1684e830048a6`,
+`source-995e070a4d90416c472e613f`, `source-e5ad51dbcd8ab78eb4e6b98c`) were
+linked from the Indonesia desk while their Records returned 404. Since Records
+launched on 14 December, 29 earlier items had waited the same way, for about 5
+to 27.5 hours. "Output-only" deploys repeated the gap, because committed
+`output/` carried it too. A run that committed to main and then failed before
+Pages waited for a later run to repair it.
+
+**Decision** (engineering delegation of 10 December; the founder's recovery
+assignment of 19 December). `scripts/publish_site.py` is the only writer of
+`gh-pages`. Every other workflow commits to main and stops. `publish_site.yml`
+runs the script when a row writer completes, every three hours, and by hand;
+Daily runs the same script before its success marker. Behaviour and limits:
+`docs/ARCHITECTURE_AND_PUBLISHING.md` §4.
+
+**Alternatives rejected.** Adding the missing pages to each desk writer keeps
+ten copies of one rule. Extending the overlay in PR #1068 keeps two site
+states to reconcile.
+
+**Retired.** `deploy_output_only.yml`,
+`country_research_render_only_release.yml`,
+`us_pacom_pages_file_only_release.yml`, `china_retirement_postdaily_audit.yml`,
+`us_bis_deployed_metadata_readback.yml`, `korea_english_deployed_readback.yml`,
+`korea_original_deployed_readback.yml`, Daily's separate Vietnam and Japan
+readbacks, and the scripts only they used. The publisher runs the same desk
+checks on the full render before publishing and reads the live bytes back
+after. Admission, source, rights and factual checks are unchanged.
+
+**Consequence.** A merge to main that changes a page goes live within about
+three hours instead of at the next Daily.
+
+## 2026-12-19 — Engineering: a desk's reader state comes from what it has published
+
+One registry `status` had been read as three facts: whether originals enter the
+article corpus, whether a publisher refuses collection, and what a reader can
+open. Home therefore listed Japan, the Philippines, Indonesia and the United
+States under "No public records yet" while their pages linked published Records,
+and U.S. Pacific Command's refusal was printed as the state of the whole U.S.
+desk.
+
+- `status` keeps one meaning: corpus admission. It promotes no source.
+- `source_restrictions` in `desks/registry.json` records a refusal or pause
+  against the publisher it belongs to. U.S. Pacific Command stays blocked and
+  DVIDS stays paused; the U.S. desk's own status moves from `access_blocked` to
+  `shadow`, the status of the other desks without an article corpus.
+- What a desk has published is counted from the Archive index
+  (`core/desk_availability.py`), kind by kind. Official links, licensed
+  originals and machine explanations are never added to archive-record totals.
+- The Philippines' `public_status_label` is removed; the computed state says it.
+
+No collection, admission, rights, spending or factual-check rule changed.
+
+## 2026-12-14 — Owner: compact Brief photo captions; issue-number navigation and catalogue
+
+Benjamin Yang directed, on 14 December 2026, a permanent simplification of
+Brief cover captions and attribution across the Briefs collection (#1224),
+preserving "required image credits, rights notices, and factual context", and
+navigation by issue number. A later instruction the same day, before #1224
+merged, replaced "Retain reporting-date chronology in the catalogue" with:
+"sort the All Briefs catalogue by descending published issue number. No. 29
+should appear above No. 28. Display publication dates as the primary dates,
+where verified, while retaining reporting periods separately. Preserve the
+Archive's independent research chronology."
+
+**Captions.** One macro, `compact_caption` in
+`site/preview/templates/_catalogue_credit.html`, serves opened Brief covers,
+the Analysis lead and catalogue cards. A long caption on a context photograph
+shows "Context photo (not the reported event)" and the recorded image
+description; the complete approved caption and date note stay one click away
+in a native disclosure. Event and unclassified captions and their dates stay
+visible verbatim. Creator, licence and source links, IPR's change note,
+"Visual context, not evidence" and any required notice stay visible beside
+every image. Historical issue pages keep their one-line captions in the same
+smaller type. No media, manifest, admission, receipt, rights determination or
+approved sidecar changed. Standing rule: `docs/DESIGN_SYSTEM.md`.
+
+**Navigation.** `core.brief_collection.adjacent_items` and
+`brief_after_issue` now link the next lower and next higher published issue
+number (an unnumbered item keeps its collection-order neighbours). Numbers
+absent from the published collection are skipped, so No. 14 still leads to
+No. 18. Only Nos. 27-29 change: No. 28 now leads to No. 29, which has no Next
+Brief. This supersedes the No. 29 release's chronological navigation (the
+entry below).
+
+**Catalogue.** `core.brief_collection.catalogue_rows` orders the Analysis
+catalogue: a private review candidate first, then the highest issue number
+down. Only the catalogue takes that order. `collection.rows`, `briefs/feed.xml`
+and the Archive keep their reporting-period chronology (owner ruling
+2026-09-30), and Latest Brief stays the item published last.
+
+**Publication dates.** A catalogue card and the Analysis lead show
+"Published" first, then the reporting period ("Covers 6 December 2026 –
+12 December 2026", or "Week ending" for an earlier issue). Benjamin Yang then
+set the convention: "Use America/New_York as IPR's consistent publication-date
+convention. Preserve the exact UTC deployment timestamps as evidence".
+
+- Briefs: `research/brief_publication_dates.json` holds the America/New_York
+  date of the gh-pages commit that first added each live page, with that
+  commit and its UTC time. Nos. 23 and 24 first deployed on the evening of
+  7 November Eastern time (8 November UTC) and show 7 November.
+  `scripts/record_brief_publication.py` derives the whole record from gh-pages
+  history and adds each new release after deployment
+  (`docs/ARCHITECTURE_AND_PUBLISHING.md` §7). Approval is not publication:
+  Nos. 19 and 20 were approved on 18 and 25 October and first deployed just
+  after midnight on 19 and 26 October.
+- Earlier issues: the `published_date` their own sidecar records, which is
+  Nos. 1 and 2 only.
+
+No sidecar changed. The feed's `<published>` stamps (approval dates) and the
+Archive's dates are unchanged.
+
+## 2026-12-14 — Owner: Brief No. 29 credits, cover and Latest Brief designation
+
+Benjamin Yang authorized, on 14 December 2026, publication of "Manila and
+Hanoi Put Military Logistics on the Bilateral Agenda" with these decisions:
+"Sole author: Dylan Tanzi. Research and analysis: Benjamin Yang. Editing:
+Benjamin Yang." He approved the frozen manuscript's content, argument and four
+reading sections, the four source-handling decisions in the review request,
+and the existing institutional AI-assistance disclosure. He asked that
+unpublished editorial exchanges and tracked changes stay confidential.
+
+**Credits.** The byline is Dylan Tanzi (Lead Research Analyst, with the profile
+published on No. 24). Benjamin Yang is credited for Editing and for Research and
+analysis. The article body is unchanged from the reviewed text. Only the
+attribution fields and the frozen manuscript's byline line changed, giving
+fingerprint e308dd1e, manuscript d1a54816 and presentation digest c9a32553. The
+review packet's credit recommendation is marked superseded.
+
+**Cover.** "Prefer cover option A, subject to a defensible rights
+determination." The cover is the Presidential Communications Office photograph
+of the 1 June 2026 state visit, used as a context image. The rights basis is
+RA 8293 §176.1: no copyright subsists in Philippine Government works, and the
+prior-approval clause reaches only exploitation for profit. IPR's use is
+not-for-profit editorial illustration with credit, and there is a U.S.
+fair-use backup. Provenance rests on the Commons record and the PCO seal in the
+photograph. The PCO page refused automated retrieval with a 403, and that was
+not circumvented. The caption states only what the sources establish: signed
+documents held, the June visit, not the December signing. The determination,
+its limits and the alternatives considered are in
+`docs/evidence/brief-cover-ph-vn-2026-12-14/receipt.json`.
+
+**Latest Brief.** "The latest Brief designation should reflect actual
+publication sequence. Preserve reporting-period information and historical
+chronology." The collection keeps its reporting-period order (owner ruling
+2026-09-30) in the Analysis catalogue, the Archive and the feed. Only the lead,
+`Collection.lead` / `lead_row` via `core.brief_collection.latest_row`, now
+names the item published last. Numbers are assigned on approval in
+publication order, so that is the highest number; a private review candidate
+still leads its own preview. The homepage check in
+`scripts/validate_output.py` uses the same rule. No. 29 covers 6–12 December
+and was published after No. 28 (7–13 December). No. 29 therefore leads as
+Latest Brief, and No. 28 stays above it in the chronological list.
+
+## 2026-12-14 — Owner: source-linked Brief reporting periods may end on any date
+
+Benjamin Yang directed, on 14 December 2026: "Implement the approved
+reporting-period reform, allowing source-linked Briefs to cover completed
+periods ending on any date. Preserve historical compatibility and factual,
+chronological, and editorial safeguards."
+
+Implementation (`core/brief_source_linked.py`): a source-linked Brief's
+`week_start`–`week_ending` must still span exactly seven consecutive days,
+so every "Week ending" label and catalogue date stays literally true, but the
+last day no longer has to be a Saturday. Unchanged safeguards: in-window
+sources must fall inside the period and background sources before it; human
+review and the policy ruling must be dated on or after the last day, and on
+or before approval, so only a completed period can be released; exact-version
+fingerprints still bind both. Every published source-linked Brief (all
+Sunday–Saturday) still validates. Corpus-derived Briefs
+(`brief_contract.validate_readiness`), the Saturday–Sunday editorial cycle,
+and the weekly automation keep their Sunday-through-Saturday rule. Numbering
+is unaffected (dates play no part), and the collection still sorts newest
+period first, so periods ending mid-week can place a lower-numbered Brief
+above a higher-numbered one.
+
+Brief No. 28 (Viettel; week ending Sunday 13 December) was released the same
+day under this rule: #1222 merged at `7605699075` after exact-head CI passed;
+the output-only deploy and Pages build succeeded and the article and its
+discovery surfaces read back byte-identical to the merged output. See
+`docs/evidence/brief-no28-release-2026-12-14/RELEASE_RECEIPT.md`.
+
+## 2026-12-14 — Owner: Kendari Record correction
+
+Benjamin Yang approved one correction, for one Record only:
+`record/source-ccf043a7dc8be4b09cc6c91a.html`, Kemhan identity
+`kemhan:/2026/11/25/wamenhan-jenderal-tni-richard-bahas-pemanfaatan-lahan-lanud-haluoleo-kendari-untuk-mendukung-penguatan-pertahanan.html`.
+The released machine explanation said Kemhan and TNI "are working to
+formulate" a land-use plan. The release says only that further coordination
+is hoped ("diharapkan") to enable one. That is a status overstatement.
+
+Published explanation (66 words): "Indonesia's Ministry of Defense (Kemhan)
+reported that Deputy Defense Minister Richard T.H. Tampubolon chaired a
+meeting on November 24, 2026, concerning the proposed use of land at
+Haluoleo Air Base in Kendari for strategic defense purposes. The discussion
+addressed the land's status and legality. The ministry expressed hope that
+further coordination with relevant government bodies and other parties
+would enable formulation of a comprehensive land-use plan." The owner
+approved adding "(Kemhan)" so the text meets Kemhan's existing attribution
+check. Notice: "An earlier machine explanation described formulation of the
+land-use plan as ongoing work. The official release expressed hope that
+further coordination would enable its formulation. The explanation has been
+corrected against the original source."
+
+Verification: every clause was checked against the retained capture
+(private commit `1330ac6f`, capture SHA-256 `5b41fcaf…868`): the meeting,
+the date (Tuesday 24 November 2026), the status and legality discussion, and
+the hope of coordination with ministries, agencies and related parties. No
+material discrepancy remains. The official page still answered HTTP 200 on
+14 December.
+
+Source use: the owner authorized this human-approved, AI-assisted
+correction under the existing 27 October Kemhan restrictions. Those
+restrictions cover a short, independently worded factual explanation,
+precisely attributed to Kemhan, of at most 90 words, with the canonical
+link, the source date, the version binding and a truthful processing
+disclosure. Quotations, translations, originals, media, human Briefs and
+editorial analysis remain excluded. The corrected text passes the same
+public-output contract as machine text (`validate_output`, including
+Kemhan's attribution check). The basis is unchanged: the factual-reporting
+analysis in `docs/engineering/INDONESIA_SHARED_DAILY_2026-10-27.md`. The
+AI assistance ran in the owner's Claude Code session. That session's account
+terms were not checked against the 27 October acceptance of commercial API
+handling. This is recorded as a limitation, not a publication condition.
+
+Mechanism: `config/record_corrections.json`, read by
+`core/record_corrections.py`. The entry is pinned to the Record's signed
+row (evidence, quality and policy hashes) and to the SHA-256 of the
+superseded summary. The signed row, the private envelope, the policy binding
+and the URL are unchanged. The superseded text stays in that history and is
+not republished. If any pin drifts, the Record falls back to its metadata
+page at the same URL. No source-family rebind, paid processing or separate
+pipeline. The page labels the explanation as corrected by IPR's editor,
+AI-assisted and human-approved, and shows the dated notice.
+
+## 2026-12-10 — Founder: campaign close-out (artifact custody, make-up runs, deferred retries)
+
+The founder made four decisions in chat on 10 December 2026, at the close of
+the D1–D7 campaign.
+
+1. **Public Indonesia artifacts deleted after preservation.** The founder
+   authorized deleting exactly the 57 Indonesia Actions artifacts held in the
+   public repository, provided their IDs and the integrity of their private
+   copies were verified first.
+   - **Private copies:** all 57 are in `ipr-source-evidence-private`, branch
+     `archive/indonesia-actions-zips-20261210`, commit `523b67a9b7`, with
+     manifests and `SHA256SUMS`. That branch also holds the 30 Kemhan and
+     Indonesia artifacts from the private repository.
+   - **Checks before deletion:** a fresh clone matched all 57 checksums, and
+     the IDs, names and sizes matched the archived manifest.
+   - **Deletion:** after those checks the 57 artifacts were deleted. Each now
+     returns 404, and no Indonesia or Kemhan artifact remains in the public
+     repository.
+   - **Not deleted:** workflow runs and their logs, private copies, manifests
+     and checksums.
+2. **Make-up Daily runs.** A manual Daily counts toward the baseline when it
+   demonstrably replaces a missed scheduled run without duplicating that run's
+   allowance. Any other manual run counts against incremental spending
+   (`extra_unscheduled_runs`).
+3. **Paid retries deferred.** Additional paid retries for Kemhan and USCC are
+   deferred. The standing operating authority is unchanged.
+4. **Future scheduled verification is routine.** It is left to ordinary
+   operations, including the first full Daily on the campaign's code.
+
+## 2026-12-10 — Founder: radical simplification and operational delivery (decisions D1–D7)
+
+The founder approved seven decisions individually on 10 December 2026, in the
+directive "Radical Simplification and Operational Delivery". Within their
+stated scope they supersede earlier internal requirements that conflict.
+They change internal engineering and editorial-process requirements. They do
+not create source rights, raise spending authority, or relax a factual check.
+
+- **D1 — Desk certification abolished.** The six-gate certification, the
+  qualification exercises, readiness matrices, historical launch requirements
+  and the minimum-family operational program no longer apply. A desk is
+  described by its actual coverage, public components, source health,
+  freshness and disclosed limitations. The substantive obligations those gates
+  restated (authentic collection, provenance, source use, factual accuracy,
+  production integrity, reliability) still bind, but not as a separate
+  certification exercise. No replacement certification, readiness score or
+  launch clock is to be created.
+- **D2 — One verified fact is enough.** One accurate, useful, independently
+  verified substantive claim is sufficient for an original-backed Record. The
+  two-distinct-passing-claims requirement and fixed structural-completeness or
+  minimum-output conditions are removed. Every per-claim check (numbers,
+  dates, names, attribution, negation, action status, slot spans, the excerpt
+  rule and source-version binding) stays at least as strict. Unsupported
+  claims stay prohibited. The 8 December entry's "target is two" is superseded;
+  its rejection of relaxing the action-word rule stands.
+- **D3 — Metadata first.** Verified, permitted source metadata and official
+  links publish without waiting for successful AI processing. A later verified
+  component enriches the same logical Record, keeping its identity and URL. A
+  failed processing stage ordinarily holds only that component. Metadata-only,
+  machine-generated and human-controlled material stay distinguishable, and no
+  prohibited field is exposed. The earlier rule "a metadata-only link is not an
+  original-backed Record" remains true as a description; it is no longer a
+  reason to withhold permitted metadata.
+- **D4 — Korea machine English publishes unattended.** Eligible machine English
+  translations and factual explanations of Korea MND originals may publish
+  unattended after source-grounded QA. The routine founder or editor review
+  imposed only because the output is English is removed. Previously generated
+  outputs may be reused where rights, provenance and verification permit.
+  Machine output is labelled as such; genuinely human-reviewed output keeps its
+  attribution. Item-level KOGL conditions, source-version binding, extraction
+  integrity, provider terms and withheld material are unchanged. D4 grants no
+  new rights for PDF-derived inputs, DAPA components or attachments.
+- **D5 — The sixteen families are a nonbinding roadmap.** Neither sixteen-family
+  completion nor one substantive family per desk is an engineering completion
+  milestone. The eight public desk identities and existing coverage stay.
+  Further source work is prioritized by reader value, feasibility, lawful use
+  and maintenance burden; a restricted or low-value source may remain a
+  disclosed limitation. Activation outside the designated families still
+  needs separate authorization.
+- **D6 — Aggressive retirement.** Obsolete or redundant engineering assets may
+  be retired through ordinary reviewed Git changes: workflows, watchdogs, pilot
+  and rollout machinery, unused scripts, superseded paths, tests that enforce
+  obsolete internal requirements, redundant registries and documents,
+  artificial technical ceilings and unnecessary approval mechanisms. Source
+  evidence, custody, attempt and spending history, canonical editorial
+  artifacts, publication history and stable citations are preserved. No
+  history rewrite, force-push or evidence deletion.
+- **D7 — Blanket internal simplification authority.** The engineering agent may
+  revise, consolidate, replace or retire internal engineering restrictions
+  (architecture, implementation, internal limits, scheduling, queues,
+  workflows, CI contracts, validation implementations, engineering governance)
+  without further routine approval. The 1 and 5 December delegations remain in
+  force where compatible. Still reserved: new source rights, spending beyond
+  the 5 December aggregates, bypassing access controls, removing substantive
+  factual protection, reversing withheld content, changing human editorial
+  publication authority, destructive evidence operations and external
+  commitments.
+
+**Governance reconciled in the same change:** `AGENTS.md`, `CLAUDE.md`,
+`docs/desks/README.md` and `docs/desks/EIGHT_DESK_OPERATIONAL_COMPLETION_PLAN.md`
+(now marked historical), with the private repository's instructions in its
+companion PR. Implementation lands in separate PRs, each recorded there.
+
+## 2026-12-08 — Founder: candidate counts not enforced; claim-grounding change assessed and rejected; USCC v6 retained
+
+The founder's bounded operational-completion brief of 8 December 2026 decided three things.
+
+- **Candidate counts are not enforced.** Prompts may keep asking for extra
+  candidates, but a reading with fewer candidates is accepted when its claims
+  meet the substantive contract. The target is two genuinely supported,
+  complementary claims. `select()` / `parse_claims` already accept 2–5 claims,
+  so nothing changes in code.
+- **Claim-grounding improvement was authorized, bounded, and is not adopted.**
+  - **Hypothesis.** The action-word rule in `processing/claim_grounding.py`
+    (`verify_claim`, the exact action-word match after the negation check)
+    falsely rejects inflected paraphrases. The case was MINDEF `6dec26-nr` C2:
+    the action is "took the opportunity to visit" and the sentence says
+    "visited".
+  - **Expected improvement.** Supported claims would be admitted and Records
+    released, with no new unsupported acceptance.
+  - **Falsifying evidence, obtained.** The rule was removed entirely, which
+    is an upper bound on any normalization, and all 10 stored claims were
+    replayed from runs 47950096270 (MINDEF, 3 readings) and 47956640174
+    (USCC, 1 reading). Exactly one claim changed: `6dec26-nr` C2. It then
+    failed `daily_original_excerpt_prohibited`, because the sentence copies
+    "Peace Carvin II Detachment at Luke Air Force Base, Arizona on 4 December"
+    (13 consecutive source words). The excerpt check runs last, so the
+    stored hold never recorded it. No stored reading would be admitted, and
+    no Record released, under any relaxation of this rule.
+  - **Delivery impact.** The current MINDEF queue holds come chiefly from
+    copied excerpts, then unsupported quantities or dates, names, slot spans
+    and cross-passage relations. The action-word rule accounts for one claim,
+    and that claim is masked.
+  - **Decision.** Keep the baseline. Morphological normalization, a prompt-only
+    MINDEF revision and any looser alternative were not implemented. With zero
+    authentic payoff, relaxing a guard (the rule also keeps an infinitive
+    "to visit" from licensing a past-tense "visited") is not justified.
+  - **Evidence not generated.** The independent adversarial evaluation (Agent
+    B) and the implementation (Agent A) were not run, because the candidate
+    failed its delivery precondition on authentic replay.
+  - **Reopen** if a future stored reading fails *only* at this rule, with
+    every other check passing.
+- **USCC `us-uscc-analysis-v6` is retained** (#1199, #1200). No further USCC
+  prompt revision before `departs` attempt 6 is read. The v6 prompt already
+  tells the model to repeat an action-span word exactly, which is the
+  prompt-only correction for this failure class.
+
+Attempt ceilings, cumulative history, rights limits, the excerpt rule and
+spending controls are unchanged. Nothing was spent.
+
+## 2026-12-08 — Founder: USCC `us-uscc-analysis-v6` prompt and grant re-point approved
+
+The founder approved this in chat on 8 December 2026, answering "Do you
+approve the USCC v6 prompt and the grant re-point before `departs` spends
+attempt 6?" with "Yes".
+
+- **Prompt.** The USCC claims prompt moves to
+  `us-uscc-relevance-v1+us-uscc-analysis-v6`. It keeps every v5 rule,
+  including exactly four candidates, and adds three:
+  - the sentence repeats at least one action-span word exactly;
+  - the model never invents short names or abbreviations;
+  - every span, short_names included, appears verbatim in the cited passage.
+- **Why.** The only v5 reading for the "returns" release (run 47956640174)
+  gave two claims. Both listed "USCC delegation" as a short_names span, which
+  the passage never writes (`daily_slot_span_unverified`). With that span
+  removed, C2 passes and C1 copies too many source words
+  (`daily_original_excerpt_prohibited`). These outcomes come from replaying
+  the unchanged verifier on the stored reading.
+- **Grants.** The two 5 December (D2/R1) attempt grants in
+  `config/daily_attempt_grants.json` are re-pointed from `...-analysis-v5`
+  to `...-analysis-v6`. A second `repointed` history entry is appended and
+  the 7 December entry is kept.
+- **Unchanged:** the ceiling (7), the extra attempts (2), the 2026-12-05
+  decision, the stored attempt counts (`departs` 5, `returns` paused at 7),
+  the spend history, the verifier (`processing/claim_grounding.py`,
+  `ipr-claims-v2`) and the 12-word excerpt rule. Versions v1 to v5 stay
+  admissible.
+- **Effect.** `departs` keeps two remaining attempts, which now run on v6.
+  `returns` stays paused at its ceiling. This approval resets no attempts.
+
+## 2026-12-07 — Founder: Korea original-text ceiling removed; MND PDF originals approved; USCC grant transfer confirmed
+
+The founder's 7 December decision, given in chat on 7 December 2026, states
+three rulings. They are recorded here as given; the implementation of ruling 1
+is in the same PR as this entry.
+
+**1. Korea original-text publication ceiling: removed.**
+
+- The cumulative 50-original ceiling (`MAX_PUBLISHED` in
+  `scripts/admit_korea_standing_original_texts.py`) was a historical rollout
+  restriction. It was not a substantive research or source-rights
+  requirement, and it is removed. The `KOREA_ORIGINAL_ROSTER_CAP_REACHED`
+  receipt and its `roster_cap_waiting` field (#1188) go with it.
+- **Retained unchanged:** the four-per-run limit (`MAX_NEW_PER_RUN = 4`),
+  source eligibility checks, exact-version verification, item-specific rights
+  checks (the article-local KOGL Type 1 text-only mark, current-terms replay
+  and the exception screen), and every publication safeguard. Per-item holds
+  are unchanged.
+- **Index and page-size limits must not become another permanent corpus
+  ceiling;** when growth requires it, the existing Archive and pagination
+  mechanisms are used, and no unnecessary redesign is undertaken now.
+  *Implementation (this PR):* the same historical 50 also capped the
+  owner-dispatched release path (`scripts/admit_korea_original_text.py`,
+  `korea_public_original_roster_full`, and
+  `scripts/verify_korea_original_publication.py`, `MAX_LIVE_ORIGINALS = 50`)
+  and the standing workflow's no-op parity witness
+  (`scripts/verify_korea_standing_noop_parity.py`, `MAX_ROWS = 50`); all
+  three are removed too. Every writer and the owner-release verifier now share
+  one bound, `core/korea_published_originals.index_fits`: the
+  registry-format limits that `read_release_index` already enforces
+  (250,000 bytes, 1,000 records), checked before any write. If the next
+  standing admission would breach them, the run admits nothing
+  more and writes nothing beyond what fits; the receipt reports
+  `index_capacity_waiting` and the run log carries a warning annotation. When
+  nothing fits, the status is `KOREA_ORIGINAL_INDEX_CAPACITY_HOLD` and the
+  script exits non-zero so the scheduled run fails visibly. That status means "use the
+  existing Archive and pagination mechanisms". It does not mean the corpus is
+  full. The 160 KB desk-page gate is also unchanged. No desk-page or index
+  redesign was undertaken. Pagination is expected to be needed soon:
+  `korea.html` lists every published original, and on 7 December it measured 136,896 of its 160,000
+  HTML+CSS bytes with 50 originals (about 590 bytes each), so the page gate
+  will hold the publication run after roughly 39 more originals.
+
+**2. Korea MND PDF acquisition and extraction: approved as a narrow
+extension of the existing MND original-text program.**
+
+- **(A)** When a release has no HWPX, its single official MND release PDF
+  (the `[국방부 보도자료]` attachment) may be retained in private custody.
+- **(B)** Where an HWPX original is unavailable, accurately extracted PDF text
+  may satisfy the original-text evidence requirement (condition 2 of
+  `docs/engineering/KOREA_STANDING_ORIGINAL_TEXT_PRODUCTION_2026-10-15.md`).
+- **Conditions.** The applicable legal basis and publisher terms must be
+  verified, which means the existing item-level KOGL Type 1 mark check and
+  current-terms replay still run for every item. Item-level KOGL
+  qualification, exact source-version binding, extraction integrity,
+  attribution, third-party and privacy exclusions, and all existing factual
+  safeguards are preserved. Incomplete or unreliable extraction is held.
+- **Not approved.** No public redistribution of PDF binaries, images, ZIPs or
+  other excluded components. The approval does not expand external-model
+  processing or English-publication authority. The Korea English handoff must
+  not start consuming PDF-derived originals unless it already would under the
+  unchanged rules; where that is uncertain, PDF-derived rows are excluded
+  from it.
+- **Recovery.** The three identified PDF-only releases (newsId 156792298,
+  156791981 and 156791788) are to be recovered through the existing
+  authorized collection mechanism, the private collector dispatched with an
+  explicit `target_date`.
+  *Engineering note (not part of the ruling):* the documented explicit-date
+  recovery window is publication date plus six days
+  (`docs/engineering/KOREA_DESK_OPERATION.md`, MND attachment size hold), so
+  the implementation PR should confirm the three dates are still recoverable.
+  This entry does not claim that they are.
+- **Reuse.** Extraction reuses the shared PDF infrastructure
+  (`processing/pdf_text.py`, pypdf). No new extractor.
+- **Status.** Recorded here only. The implementation follows in a separate
+  engineering PR. Until that PR merges, the standing writer still requires
+  HWPX.
+
+**3. USCC: v4-to-v5 grant transfer confirmed.**
+
+- The founder confirms that the two 5 December (D2/R1) attempt grants in
+  `config/daily_attempt_grants.json` were transferred from
+  `us-uscc-relevance-v1+us-uscc-analysis-v4` to `...-analysis-v5`. #1193 made
+  that change under standing engineering authority and recorded it in the
+  grants' `repointed` entries. The config is not edited again.
+- **Unchanged:** the seven-attempt ceiling, the existing cumulative attempt
+  counts, the expenditure history, and the 12-word excerpt restriction
+  (`processing/daily_intake.check_no_excerpt`, `daily_original_excerpt_prohibited`).
+
+**Correction.** #1188 added a line to `docs/engineering/KOREA_DESK_OPERATION.md`
+saying that raising the 50-original ceiling was "the owner's decision, not
+engineering's". That overstated its basis: the ceiling was a rollout
+restriction, not an owner-reserved rights limit. The line is corrected in the
+same PR as this entry.
+
+## 2026-12-07 — Engineering: Korea MND HWPX attachment cap raised to 5,000,000 bytes
+
+Internal technical limit, under the standing engineering authority in
+`AGENTS.md` (1 and 5 December). It supersedes "Not decided or done: any change
+to the cap" in the 16 November entry, for the cap only.
+
+- **Change.** MND HWPX attachment requests only
+  (`KoreaPolicyAdapter.ATTACHMENT_MAX_BYTES = 5_000_000`, used when
+  `binary=True`). Robots, listing and release-page HTML, and the DAPA,
+  Indonesia and JCG adapters, keep the shared 2,000,000-byte `MAX_BYTES`.
+  DAPA sets its own value explicitly so it does not inherit the MND cap.
+- **Why this value.** Every size refusal observed on the MND desk was an
+  ordinary HTTP 200 `application/x-download` HWPX response: newsId 156788921
+  (3,907,779 bytes), 156789190 (3,480,632), 156791068 (3,924,648), 156790641
+  (3,290,935) and 156791795 (3,464,124). 5,000,000 is about 27% above the
+  largest. The stored MND HWPX captures expand at most about 1.15x above
+  1 MB, so the unchanged 10,000,000-byte expanded limit in `hwpx_text()`
+  still applies with margin. That expansion figure is measured on stored
+  captures, not on the refused files.
+- **Unchanged.** The per-release hold rule, its scope and the rule that a run
+  with holds and nothing new to store is recorded as failed. No ledger entry,
+  attempt or clock is reset; refused releases already outside the scheduled
+  six-day window are collected only by a separately authorized dispatch with
+  a target date.
+
+## 2026-12-06 — Brief "The Agreements Behind a New Indo-Pacific Trilateral": credits, context cover and source access
+
+Benjamin Yang approved the reconciled manuscript (SHA-256
+`57e500545c5e897ef8a7251407f6d290c1e71f01062562cc016a5f71b9083b0c`, recovered
+from the Google Doc review tab) and authorized publication on 6 December 2026,
+subject to the mandatory release requirements. The instruction was given in the
+release session; the Brief's own receipts bind review and ruling to the exact
+version.
+
+- **Credits.** Authors Benjamin Yang and Dylan Tanzi (co-author);
+  Peter Nguyen credited for research and analysis. This supersedes an earlier
+  instruction in the same session.
+- **Cover.** Use DVIDS image 8326462 (VIRIN 240407-N-XF387-1038) with the
+  standard Brief gradient on the article and catalogue. It shows the
+  Australia–Japan–Philippines–United States Maritime Cooperative Activity in
+  the South China Sea on April 7, 2024: a context image that does not depict
+  the December 2026 meeting. The page marks the photograph public domain; the
+  photographer credit and DVIDS non-endorsement notice are preserved.
+  [Cover receipt](docs/evidence/brief-cover-no27-2026-12-06/receipt.json)
+  While the Brief is an unnumbered draft the grant is staged on the article
+  only; the catalogue surface and its admission are added when the Brief is
+  approved and numbered.
+- **Source access.** For publishers that refuse identified automated
+  retrieval (mod.go.jp, mofa.go.jp, minister.defence.gov.au, dfat.gov.au), link
+  to the publisher page, record an honest verification note, and use
+  independently accessible corroboration. Do not rely on improperly retrieved
+  copies or route around the access controls. The disclosure that the original
+  research read some of these pages in a browser on 5 December is preserved.
+- **Founder approval of the final review request (6 December).** Benjamin
+  Yang approved every recommendation in
+  [the review request](docs/evidence/brief-no27-review-2026-12-06/REVIEW_REQUEST.md):
+  - the source-handling approach (§2), recorded as the Brief's `policy_ruling`
+    against editorial fingerprint `9af7ded3…`;
+  - the presentation (§3): the "Introduction" heading, the cover, the No. 25
+    link to the published reader page, the "Research and analysis" credit, and
+    the LinkedIn companion copy. These are recorded as the presentation
+    approval against fingerprint `b009607e…`.
+
+  His approval rests on the review packet and its 1280 px and 375 px
+  screenshots. In his words, it is not to be represented as independent source
+  inspection that he did not perform. The request's factual items (§4 A–F)
+  all defaulted to no change, so no factual corrections were made.
+
+  The Brief's `editorial_review` is therefore still unrecorded. The release
+  gate requires a named human's own reading of the 13 access-limited pages;
+  the agent's source comparison is preparation only (precedent: 2026-10-25).
+  The Brief stays an unnumbered draft until that review is recorded. If the
+  reviewer finds a sentence unsupported, the founder's instruction is to
+  correct it through permitted evidence or remove it.
+- **Founder-authorized factual corrections (6 December, second
+  instruction).** Benjamin Yang directed that the corrections be made before
+  the human review rather than left at "no change". This supersedes the
+  statement above that no factual corrections were made.
+  - Removed: the Japan–New Zealand ACSA date sentence and its MOFA reference
+    (s14). The only accessible support was a reposted MOFA notice and a
+    business-press report, not independent substantiation.
+  - Removed: Koizumi's "consulted on numerous occasions" remark. No
+    accessible account corroborates it.
+  - Narrowed: "Central to the discussion" now reads "Japan's readout named two
+    agreements … among the frameworks …". This matches the readout's quoted
+    "frameworks and initiatives such as" (Anadolu) and the "building on"
+    wording of DND/PNA.
+  - Adjusted to match that narrowing: the wording of ¶7, ¶8, and ¶9.
+  - Moved: the SOVFA "since 2012" citation, from the unreadable DFAT country
+    brief (s8, removed) to PNA (s9), which states the agreement "entered into
+    force in 2012".
+  - LinkedIn: no longer claims access and logistics agreements "across all
+    three bilateral relationships"; it now names only the two RAAs the
+    readouts cited and the separate Australia–Philippines agreement.
+  - Style: the Oxford comma is applied throughout IPR-authored text,
+    including the cover caption; verbatim source titles are unchanged.
+
+  The Brief now has 15 references. The founder stated that his policy,
+  presentation, credit, and publication approvals remain valid within this
+  scope, so `policy_ruling` and the presentation approval were rebound,
+  each with a note recording that basis:
+  - editorial fingerprint `7992e0d7…`;
+  - presentation fingerprint `790efa3f…`.
+
+  One [consolidated source-review request](docs/evidence/brief-no27-review-2026-12-06/REVIEW_REQUEST.md)
+  replaces the earlier one. It lists the 11 access-limited pages, with each
+  one's citing sentences, points to confirm, and links to accessible
+  corroboration. `editorial_review` remains the sole release blocker, and
+  PR #1175 stays open until it is recorded.
+
+  Research note: Firecrawl credits ran out during the corroboration pass,
+  which then fell back to direct fetches by the identified client. An audit
+  of that pass's transcripts found no request to mod.go.jp, mofa.go.jp,
+  minister.defence.gov.au, or dfat.gov.au after the recorded refusals.
+- **Founder editorial review and publication approval (6 December).**
+  Benjamin Yang replied to the consolidated request: "I have personally
+  reviewed the source materials and approve the corrected Brief". His reply
+  names editorial fingerprint `7992e0d7…` and presentation fingerprint
+  `790efa3f…`, requests no further corrections and confirms his earlier
+  approvals. His words are recorded as the Brief's `editorial_review`. The
+  Brief is approved as No. 27, and the DVIDS 8326462 cover is admitted to the
+  catalogue card.
+
+  The production render then refused the release with
+  `cited_source_metadata_conflict`. No. 27's s11 and the published No. 22's
+  s1 cite the same MOD joint press statement with a different issuer and a
+  hyphen where No. 22 has an en dash in the title. No other reference
+  overlaps differ. Aligning s11 to the published record changes both
+  fingerprints. The human review is bound to `7992e0d7…`, so it is not
+  rebound without the reviewer's own confirmation of the new values.
+
+  s11 was aligned to No. 22's values ("Japan Ministry of Defense";
+  "Japan–Philippines Defense Ministerial Joint Press Statement", en dash).
+  Prose, citations, and URL are unchanged. Asked to confirm that his review
+  applies to the aligned version, editorial `33880d3b…` and presentation
+  `01bc57d6…`, the founder replied "Confirmed". The review, policy ruling,
+  presentation approval, and publication approval are rebound to those
+  fingerprints, each citing that reply.
+
+  Released the same day. #1175 merged at `9cb454a09a` after exact-head CI
+  passed. The output-only deploy and the Pages build succeeded, and the live
+  article and its discovery surfaces read back byte-identical to the merged
+  output. See `docs/evidence/brief-no27-review-2026-12-06/RELEASE_RECEIPT.md`.
+
+## 2026-12-05 — Founder: 5 December directive — approvals, spending, retries and staged activation
+
+**Authority.** The founder's 5 December 2026 directive, answering the
+consolidated packet in #673. It stands until the founder withdraws it.
+
+**Approved.**
+- **D1, Vietnam MPS (#1130).** Release `mps-vi:1791803388`, `1791881212` and
+  `1791960707` after a final source-to-claim reconciliation, merged at its
+  reviewed head outside a Vietnam collection run.
+  *Outcome:* the reconciliation passed only `mps-vi:1791960707`, so #1130
+  releases that identity alone. `1791803388` (unsupported claims in its title
+  and summary) and `1791881212` (an unsupported claim in its stored relevance
+  reasoning) stay held.
+- **D2, USCC R1–R3.** R1: two further attempts each for the 18 July `departs`
+  and 25 July `returns` identities after the USCC prompt repair merges, with the
+  5-of-5 history kept. R2: an exact trailing `###` paragraph is excluded
+  boilerplate, and a release without a social-label paragraph is accepted.
+  R3: narrative paragraphs linking to USCC reports are processed with anchors
+  removed and text kept; the reports stay excluded and claims must be grounded
+  in the release text.
+- **D3, Korea DAPA, all three stages,** including secure provisioning of
+  `DAILY_KR_POLICY_DAPA_RELEASES_KEY`. Each stage is subject to verifying the
+  provider's actual terms, the established source-use rights (7 November
+  option A) and a successful review of the private stage-1 output.
+- **D6.** One bounded, robots-compliant PLA Daily listing-pagination probe on
+  81.cn, then pagination in catch-up if the pages exist.
+- **D7.** The #1135 body withholding extends to `mod_china`, `pla_daily` and
+  `xinhua_mil` rows stored before 2 December.
+- **D4** (Korea MND English drafts) is prepared for the founder's human
+  review. **D5** (Japan MOD human-attested terms capture and MSIP allowlist)
+  is deferred.
+
+**Spending authority.** Two aggregate ceilings, in addition to the existing
+per-run limits: **$25 one-time** for recovery, processing, backlog and
+qualification, and **$25 a month** recurring above the existing baseline.
+They are ceilings, not targets. The **baseline** is the scheduled runs of the
+families active on 4 December at their configured per-run ceilings; work inside
+it (for example USCC R3 releases, or more MINDEF records per run within $0.35)
+costs nothing against the aggregates. One-time money pays for extra dispatched
+runs for recovery, backlog and qualification. Monthly money pays for newly
+activated lanes and for extra runs outside the schedule; a per-run cap raised
+above its 4 December value counts the difference here. Engineering may revise
+the allocation and per-run limits by reviewed PR within the aggregates. The
+configured per-run caps (`max_estimated_cost_usd_per_run`, VPCP's run/day/month
+caps) and the private cost receipts remain the enforcement; no code yet sums
+the aggregates, so they are reconciled from per-run receipts.
+*Implementation:* `config/spend_aggregates.json` now records this table and the
+baseline, and `processing/spend_aggregates.py` refuses a paid shared Daily run,
+before any model call, when its row or aggregate cannot cover the run's per-run
+cap. It records each such run in an append-only private ledger, and
+`scripts/spend_aggregate_report.py` reports spend read-only. Vietnam MPS/VPCP and
+dispatched public `daily_update` runs are reported, not ledger-enforced.
+
+| Use | One-time | Monthly | Basis |
+|---|---|---|---|
+| USCC R1 | $1.40 | $0 | 4 extra runs × $0.35 |
+| Singapore MINDEF backlog drain | $4.90 | $0 | 14 extra runs × $0.35 |
+| Korea DAPA (stage 1; 6 preserved items) | $2.45 | $10.50 | 7 extra runs × $0.35; new lane, 30 runs × $0.35 |
+| Vietnam MPS/VPCP recovery | $3.00 | $0 | 6 extra runs × $0.50 (VPCP run cap) |
+| Japan JCG repaired holds | $1.40 | $0 | 4 extra runs × $0.35 |
+| AFP, Kemhan, NSC repaired holds | $2.80 | $0 | 8 extra runs × $0.35 |
+| Global Times | $0 | $0 | collection repair; no new paid lane |
+| Extra unscheduled runs, any active family | — | $7.00 | 20 runs × $0.35 |
+| Unallocated reserve | $9.05 | $7.50 | |
+| **Total** | **$25.00** | **$25.00** | |
+
+**Retry authority.** After a material repair, each affected version may
+receive up to **two attempts beyond its ceiling**. Engineering reads "material
+repair" as a merged code, prompt, rule or evidence change that addresses the
+recorded hold. Further retries need a
+substantive diagnosis of why the repaired attempts held. Attempt, hold and
+cost history is preserved; nothing is reset.
+
+**Advance staged activation.** Engineering may advance staged activation
+(private processing, then public explanation, then unattended release) for
+all sixteen designated families, without a further per-stage founder
+decision, where:
+1. the applicable source-specific rights determination explicitly permits
+   the intended use;
+2. actual publisher restrictions and access controls are respected;
+3. applicable model-provider terms and data-handling requirements have been
+   verified;
+4. existing substantive factual and production safeguards pass;
+5. required credentials can be securely provisioned within authorized
+   access; and
+6. processing remains within the approved financial limits.
+
+A stage advances only after the preceding stage is verified. This creates
+no source rights: where rights or access are unresolved (model input for the restricted
+China families, Japan MOD's terms capture and MSIP list, NSC's access
+challenge), the stage stays held.
+
+**Process removed.** Approval gates that protect no genuine factual, legal,
+financial, security, evidence-integrity or editorial requirement are removed.
+The audit is in the PR that records this entry.
+
+**Reserved to the founder.**
+- new source-rights determinations;
+- spending beyond the aggregates above;
+- external contracts and accounts;
+- human editorial publication;
+- reversing expressly withheld content, such as `mps-vi:1792026540` and
+  Vietnam batch 2;
+- destructive evidence operations.
+
 ## 2026-12-01 — Engineering: founder direction of 1 December executed
 
 **Context.** The founder's 1 December message approved:
@@ -260,6 +1665,14 @@ qualified changes without another routine approval.
     history legitimately holds 65 run receipts on 53 dates, from recovery
     Dailies and retries. Each receipt is now keyed by date and recording
     time. An exact duplicate receipt is still refused.
+  - `desks_p4a_render_only_release.yml` was the one-off October overlay
+    release of the Phase 4A Desks map. Phase 4A shipped. The Desks page has
+    since been redesigned and is rendered and published by the Daily. The
+    guard's frozen page markers ("8 declared", the `dm-country` map) no
+    longer exist, and a ready pull request touching the workflow could only
+    fail. The workflow, its staging and guard scripts, and its contract test
+    are retired. Current Desks output is covered by the validator and the
+    Daily's render.
 - **No. 17 source photograph withdrawn from output.** The 18 November
   regeneration copied the unaltered Trident Resolve photograph into
   `output/assets/editorial/`. That contradicts the 12 October owner decision

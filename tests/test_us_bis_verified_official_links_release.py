@@ -41,20 +41,19 @@ class VerifiedBISPublicationContracts(unittest.TestCase):
         self.assertNotIn("shadow/us-treasury-press",self.wf)
 
     def test_only_us_desk_and_live_sqlite_published(self):
-        self.assertIn("group: daily-update",self.wf)
-        self.assertIn("git add -- pla_watch.db output/us-indopacific.html",self.wf)
-        self.assertIn("cp ../output/us-indopacific.html us-indopacific.html",self.wf)
-        # Pages may receive only the desk and the full U.S. official-link
-        # index routes (hub and month pages), each staged by name.
-        self.assertIn("grep -vE '^(us-indopacific\\.html|us-indopacific-official-links\\.html|"
-                      "us-indopacific-official-links/[0-9]{4}-[0-9]{2}\\.html)$'",self.wf)
-        self.assertIn("grep -vE '^(pla_watch\\.db|output/us-indopacific\\.html|"
+        # A shared group let each Daily cron cancel the waiting release.
+        self.assertIn("group: us-bis-verified-official-links",self.wf)
+        self.assertNotIn("group: daily-update",self.wf)
+        self.assertIn('test "$(git rev-parse origin/main)" = "$(cat "$RUNNER_TEMP/bis-main-before.sha")"',self.wf)
+        self.assertIn("git add -- corpus/ output/us-indopacific.html",self.wf)
+        # main may receive only the database, the desk and the full U.S.
+        # official-link index routes (hub and month pages), staged by name.
+        self.assertIn("grep -vE '^(corpus/(manifest\\.json|pages/[0-9]-[0-9]-[0-9]\\.part)|output/us-indopacific\\.html|"
                       "output/us-indopacific-official-links\\.html|"
-                      "output/us-indopacific-official-links/[0-9]{4}-[0-9]{2}\\.html|)$'",self.wf)
-        self.assertIn("git push origin HEAD:refs/heads/gh-pages",self.wf)
+                      "output/us-indopacific-official-links/[0-9]{4}-[0-9]{2}(-[0-9]+)?\\.html|)$'",self.wf)
+        self.assertNotIn("gh-pages",self.wf)  # publish_site.yml publishes
         self.assertIn("source-free-release-contracts:",self.wf)
         self.assertIn("genuine-scheduled-source-only:",self.wf)
-        self.assertNotIn("deploy_output_only",self.wf)
         self.assertNotIn("git add -A",self.wf)
         self.assertNotIn("git add output/",self.wf)
 
@@ -79,17 +78,14 @@ class VerifiedBISPublicationContracts(unittest.TestCase):
                              "            --site-dir output")
         routes=self.wf.index('--print-routes > "$RUNNER_TEMP/us-routes"')
         gate=self.wf.index('--receipt "$RUNNER_TEMP/bis-budget.json" "${only[@]}"')
-        stage=self.wf.index("git add -- pla_watch.db output/us-indopacific.html")
+        stage=self.wf.index("git add -- corpus/ output/us-indopacific.html")
         self.assertLess(verify,routes)
         self.assertLess(routes,gate)
         self.assertLess(gate,stage)
         self.assertIn('test "$(head -n 1 "$RUNNER_TEMP/us-routes")" = "us-indopacific.html"',self.wf)
         self.assertIn('while read -r route; do git add -- "output/$route"; done < "$RUNNER_TEMP/us-routes"',self.wf)
-        self.assertIn("rm -rf us-indopacific-official-links.html us-indopacific-official-links",self.wf)
-        self.assertIn("cp -R ../output/us-indopacific-official-links us-indopacific-official-links",self.wf)
-        self.assertIn('while read -r route; do cmp "../output/$route" "$route"; done',self.wf)
 
-    def test_source_branch_and_main_locks_precede_both_pushes(self):
+    def test_source_branch_and_main_locks_precede_the_push(self):
         self.assertIn("bis-source-before.sha",self.wf)
         self.assertIn("bis-main-before.sha",self.wf)
         self.assertLess(
@@ -98,8 +94,6 @@ class VerifiedBISPublicationContracts(unittest.TestCase):
         self.assertLess(
             self.wf.index("git fetch --quiet origin main"),
             self.wf.index("git push origin HEAD:refs/heads/main"))
-        self.assertIn("git fetch --quiet origin gh-pages",self.wf)
-        self.assertIn("test \"$(git rev-parse origin/gh-pages)\" = \"$before\"",self.wf)
 
     def test_site_renderer_only_reads_authenticated_bis(self):
         generator=(ROOT/"site/preview/generate_preview.py").read_text(encoding="utf-8")

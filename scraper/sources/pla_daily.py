@@ -8,11 +8,25 @@ URL structure (verified May 2026):
   Listing page:  http://www.81.cn/{section_slug}_{section_id}/index.html
   Article page:  http://www.81.cn/{section_slug}_{section_id}/{numeric_id}.html
 
+Listing pagination (probed 5 December 2026, one section, robots.txt 404):
+  page 1 is index.html, page N >= 2 is index_N.html (index_1.html is 404), and
+  the listing declares its page count in a `createPageHTML('<count>', ...)`
+  script. Only a run with a lookback window reads past page 1, and only
+  while a page still reaches into the window; see
+  `PLADailyScraper.get_article_urls`.
+
 Date filtering is done via link text on listing pages, which include
 the publication datetime (e.g. "2026-05-07 06:00").  Since the article
 URL path carries no date, this is the most reliable date filter. A scheduled
 run accepts every date in [target - lookback, target] (see
-`pipeline.production_window`); lookback is zero unless a day was missed.
+`pipeline.production_window`); lookback is zero unless a day was missed. On the
+pages it reads it also accepts older dates down to `late_from`, because the
+section pages post some items weeks after the date they print.
+
+Two kinds of link carry no date. A row can list a second article ("答记者问")
+beside the dated one: it takes the row's date. The three items featured above
+the list of the CMC section print none at all, and one can be the only listed
+copy of a document, so their date is read from their own pages.
 
 Article structure (verified May 2026):
   Title:  <h2> (no class, first h2 on page)
@@ -49,6 +63,26 @@ _BASE = "http://www.81.cn"
 #: Hard ceiling on the listing-date window, whatever the caller asks for.
 MAX_LOOKBACK_DAYS = 7
 
+#: How old the date on a late-posted item may be. On 1 December 2026 the CMC
+#: section posted a document it dated 4 November.
+LATE_DAYS = 65
+
+#: Listing pages a catch-up run may read per section, page 1 included.
+MAX_LISTING_PAGES = 5
+
+#: Hard ceiling on listing pages per section, whatever the caller asks for.
+MAX_LISTING_PAGES_CEILING = 10
+
+#: The page count a section listing declares, e.g. `createPageHTML('10', 0, ...)`.
+_PAGE_COUNT = re.compile(r"createPageHTML\(\s*['\"]?(\d+)")
+
+#: The listing date in an item's link text, e.g. "2026-05-07 06:00".
+_LISTING_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+#: An item featured above the list of the CMC section. The other sections
+#: feature photographs and copies of listed articles, and are not read.
+_FEATURED_URL = re.compile(r"https?://www\.81\.cn/jw_208551/jdt_\d+/\d+\.html$")
+
 #: The class token both article templates put on the body container.
 _CONTENT_CLASS = "m-t-list"
 
@@ -76,14 +110,35 @@ class PLADailyScraper(BaseScraper):
     #: collection (capped), instead of exactly one listing date.
     PRODUCTION_CATCHUP = True
     ACCEPTS_LOOKBACK = True
+    #: Read by the adapter: an explicit recovery window may set the page cap
+    #: and a skip test for URLs that are already stored.
+    ACCEPTS_RECOVERY_OPTIONS = True
+    #: Read by the adapter, which then passes `late_from`.
+    PRODUCTION_LATE_DAYS = LATE_DAYS
 
     def __init__(self, target_date: Optional[date] = None,
-                 lookback_days: int = 0) -> None:
+                 lookback_days: int = 0,
+                 max_listing_pages: int = MAX_LISTING_PAGES,
+                 skip_url=None,
+                 late_from: Optional[date] = None) -> None:
         super().__init__("pla_daily", target_date=target_date)
         self.lookback_days = min(MAX_LOOKBACK_DAYS, max(0, int(lookback_days)))
+        self.max_listing_pages = min(MAX_LISTING_PAGES_CEILING,
+                                     max(1, int(max_listing_pages)))
         # url -> the listing date it was discovered under. Used only as the
         # publication-date fallback for pages that carry no 发布 marker.
         self._listing_dates: dict[str, date] = {}
+        self.late_from = late_from
+        #: url -> the texts its listing links show, for recognizing a stored copy.
+        self.listing_texts: dict[str, set[str]] = {}
+        #: Listed URLs whose date only their own page gives.
+        self.undated: list[str] = []
+        # Optional: true for a URL that is already stored (recovery only).
+        self._skip_url = skip_url
+        self.skipped_stored = 0
+        # section label -> oldest date its readable pages listed, for a section
+        # that does not reach back to the window's first day.
+        self.short_sections: dict[str, date] = {}
 
     def window_dates(self) -> list[date]:
         """[target, target-1, ..., target-lookback], newest first."""
@@ -93,42 +148,127 @@ class PLADailyScraper(BaseScraper):
     # ── Listing pages ─────────────────────────────────────────────────────────
 
     def get_article_urls(self) -> list[str]:
+        """Discover window items, section by section, in on-page order.
+
+        A run without a lookback (an explicit single-date run) reads page 1
+        of each section, as it always has. A run with a lookback, which
+        includes the ordinary scheduled run (lookback 1: today and yesterday,
+        `pipeline.production_window`) and any catch-up after a missed day,
+        may read further listing pages of a section. Page N+1 is requested
+        only while page N's oldest listed item is still inside the window, so
+        a section whose page 1 already reaches back before the window costs
+        no extra request. It stops at the first of:
+
+        * the configured cap (`max_listing_pages`, default 5);
+        * the page count the section itself declares, so a page past the last
+          is never requested (it would 404, be retried and be reported as a
+          listing failure);
+        * a page that cannot be fetched;
+        * a page that adds no item not already seen in the section;
+        * a page whose oldest listed date is before the window's first day,
+          or that carries no listed date at all.
+
+        Items dated from `late_from` to the window's first day are accepted on
+        the pages read, and never cause a further page to be read.
+
+        Every page goes through `fetch()`, so the politeness delay, retries
+        and failure reporting are those of page 1.
+        """
         # e.g. [(date(2026, 5, 7), "2026-05-07")]; one entry unless widened.
         window = [(d, d.strftime("%Y-%m-%d")) for d in self.window_dates()]
+        window_start = window[-1][0]
         seen: set[str] = set()
         ordered_urls: list[str] = []
 
         for section_id, label in _SECTIONS.items():
-            listing_url = f"{_BASE}/{section_id}/index.html"
+            listing_url = listing_page_url(section_id, 1)
             html = self.fetch(listing_url)
             if not html:
                 self.logger.warning("Could not fetch section: %s", label)
                 continue
 
-            soup = self.parse(html)
+            last_page = 1
+            if self.lookback_days > 0:
+                last_page = min(self.max_listing_pages,
+                                _declared_page_count(html) or 1)
+
             count = 0
-            for a in soup.find_all("a", href=True):
-                href: str = a["href"]
-                full_url = urljoin(listing_url, href)
-                link_text = a.get_text()
+            section_seen: set[str] = set()
+            page = 1
+            while True:
+                soup = self.parse(html)
+                new_on_page = 0
+                oldest_listed: Optional[date] = None
+                for a in soup.find_all("a", href=True):
+                    href: str = a["href"]
+                    full_url = urljoin(listing_url, href)
+                    link_text = a.get_text()
 
-                if not _is_article_url(full_url) or full_url in seen:
-                    continue
-                listed = next(
-                    (d for d, d_str in window if d_str in link_text), None)
-                if listed is None:
-                    continue
-                seen.add(full_url)
-                ordered_urls.append(full_url)
-                self._listing_dates[full_url] = listed
-                count += 1
+                    if _FEATURED_URL.match(full_url):
+                        if self.late_from is not None and full_url not in seen:
+                            seen.add(full_url)
+                            self.undated.append(full_url)
+                        continue
+                    if not _is_article_url(full_url):
+                        continue
+                    stamped = _listed_date(link_text)
+                    if stamped is not None and (oldest_listed is None
+                                                or stamped < oldest_listed):
+                        oldest_listed = stamped
+                    if full_url not in section_seen:
+                        section_seen.add(full_url)
+                        new_on_page += 1
+                    # A section may put title and date in separate links.
+                    self.listing_texts.setdefault(full_url, set()).update(
+                        a.stripped_strings)
+                    if full_url in seen:
+                        continue
+                    if stamped is None:
+                        link_text = _row_text(a)
+                        stamped = _listed_date(link_text)
+                    listed = next(
+                        (d for d, d_str in window if d_str in link_text), None)
+                    if (listed is None and self.late_from is not None
+                            and stamped is not None
+                            and self.late_from <= stamped < window_start):
+                        listed = stamped
+                    if listed is None:
+                        continue
+                    seen.add(full_url)
+                    if self._skip_url is not None and self._skip_url(full_url):
+                        self.skipped_stored += 1
+                        continue
+                    ordered_urls.append(full_url)
+                    self._listing_dates[full_url] = listed
+                    count += 1
 
-            self.logger.debug("Section %s: %d articles in window", label, count)
+                if (page >= last_page or new_on_page == 0
+                        or oldest_listed is None or oldest_listed < window_start):
+                    break
+                page += 1
+                listing_url = listing_page_url(section_id, page)
+                html = self.fetch(listing_url)
+                if not html:
+                    self.logger.warning("Could not fetch page %d of section: %s",
+                                        page, label)
+                    break
+
+            if oldest_listed is not None and oldest_listed > window_start:
+                self.short_sections[label] = oldest_listed
+            self.logger.debug("Section %s: %d articles in window (to page %d)",
+                              label, count, page)
+
+        if self._skip_url is not None and self.short_sections:
+            self.logger.warning(
+                "Recovery window starts %s, but these sections list nothing "
+                "that old; older items in them are out of reach: %s",
+                window_start, ", ".join("%s (oldest %s)" % pair for pair
+                                        in self.short_sections.items()))
 
         # Preserve section and on-page order, not Python set/hash iteration.
         # The caller stores and cap-selects fresh documents in discovery order.
         # A set remains only the membership guard for cross-section duplicates.
-        return ordered_urls
+        return ordered_urls + self.undated
 
     # ── Article parsing ───────────────────────────────────────────────────────
 
@@ -141,7 +281,19 @@ class PLADailyScraper(BaseScraper):
             return None
 
         text  = self._extract_text(soup)
-        pub_date = self._extract_date(soup, url)
+        pub_date = self._extract_date(soup, url, url in self.undated)
+        if not pub_date:
+            self.logger.warning("No date in the listing or on the page: %s", url)
+            return None
+        if url in self.undated:
+            listed_for = date.fromisoformat(pub_date)
+            if listed_for > self.target_date:
+                # A run stores nothing dated after its target: the last-success
+                # marker relies on it. Left owed, for the run that reaches it.
+                self.logger.warning("Dated %s, after this run's target %s: %s",
+                                    pub_date, self.target_date, url)
+                return None
+            self._listing_dates[url] = listed_for
 
         record = {
             "url":            url,
@@ -206,7 +358,8 @@ class PLADailyScraper(BaseScraper):
         return "\n".join(paragraphs)
 
     def _extract_date(self, soup: BeautifulSoup,
-                      url: Optional[str] = None) -> str:
+                      url: Optional[str] = None,
+                      undated: bool = False) -> str:
         # Primary: <div class="container artichle-info"> → <p> with "发布："
         info_div = soup.find("div", class_=lambda c: c and "artichle-info" in c)
         if info_div:
@@ -221,6 +374,8 @@ class PLADailyScraper(BaseScraper):
             if match:
                 return match.group(1)
 
+        if undated:
+            return ""
         # Nothing on the page says when this was published, so fall back to the
         # date this run is collecting for — never to the wall clock.
         #
@@ -246,6 +401,39 @@ class PLADailyScraper(BaseScraper):
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
+
+def listing_page_url(section_id: str, page: int) -> str:
+    """Listing page `page` (1-based) of a section: index.html, index_2.html, ..."""
+    if page <= 1:
+        return f"{_BASE}/{section_id}/index.html"
+    return f"{_BASE}/{section_id}/index_{page}.html"
+
+
+def _declared_page_count(html: str) -> Optional[int]:
+    """The page count a listing declares in its pager script, or None."""
+    match = _PAGE_COUNT.search(html or "")
+    if not match:
+        return None
+    count = int(match.group(1))
+    return count if count >= 1 else None
+
+
+def _listed_date(link_text: str) -> Optional[date]:
+    """The listing date carried in an item's link text, or None."""
+    match = _LISTING_DATE.search(link_text)
+    if not match:
+        return None
+    try:
+        return date.fromisoformat(match.group(0))
+    except ValueError:
+        return None
+
+
+def _row_text(link) -> str:
+    """The text of the listing row a link stands in, or "" outside one."""
+    row = link.find_parent("li", class_="article")
+    return row.get_text() if row is not None else ""
+
 
 def _is_article_url(url: str) -> bool:
     """

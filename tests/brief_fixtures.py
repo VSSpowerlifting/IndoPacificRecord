@@ -43,6 +43,14 @@ def write_synthetic_veil(path: Path, size=(1200, 630)) -> Path:
     return path
 
 
+def seal(sidecar: dict) -> dict:
+    """Record the approval fingerprint for a fixture changed after "approval"."""
+    from core.brief_contract import approval_fingerprint
+
+    sidecar["approval"]["fingerprint"] = approval_fingerprint(sidecar)
+    return sidecar
+
+
 def stage(dest: Path, *, veil: bool = True) -> Path:
     """Copy the fixtures to `dest/briefs` and return that directory."""
     from core.brief_collection import MEDIA_DIRNAME, veil_name

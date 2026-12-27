@@ -110,6 +110,17 @@ class Page:
 class ListingShadowAdapter(SourceAdapter):
     # Subclasses may allow one longer initial robots request; no retries.
     ROBOTS_TIMEOUT = 30
+    # Byte cap for binary attachment requests only (binary=True). Robots,
+    # listing and release-page HTML always keep their own caps. A subclass
+    # may raise this for its own attachments; the default is unchanged.
+    ATTACHMENT_MAX_BYTES = MAX_BYTES
+    # Hours from UTC of a publisher that may already list releases dated after
+    # the run's logical day. Those are selected too, up to the publisher's own
+    # calendar day when the run happens. None: the window is exact.
+    PUBLISHER_UTC_OFFSET = None
+    # Set by a collector that widened the window after missed runs: the lookback
+    # the listing must prove even if the rest exceeds the page cap. None: all.
+    required_lookback = None
 
     def __init__(self, source, session=None, sleeper=time.sleep):
         super().__init__(source)
@@ -123,6 +134,16 @@ class ListingShadowAdapter(SourceAdapter):
         self.listing_report = {}
         self.evidence = []
         self.references = {}
+        self.listed = {}  # everything the last listing walk saw, by URL
+
+    def accepted_document_types(self):
+        """Content types a binary attachment response may carry.
+
+        The shared default is unchanged for every desk. A subclass may widen
+        it only for a narrowly scoped request of its own (Korea MND PDF-only
+        releases) and must then verify the payload signature itself.
+        """
+        return DOCUMENT_TYPES
 
     def _request(self, url, form=None, robots=False, binary=False):
         parts = urlsplit(url)
@@ -143,7 +164,8 @@ class ListingShadowAdapter(SourceAdapter):
             if headers.get("content-encoding", "identity").lower() != "identity":
                 raise Refused(st.UNEXPECTED_CONTENT_TYPE, "encoded response refused")
             payload = bytearray()
-            limit = 512_000 if robots else MAX_BYTES
+            limit = 512_000 if robots else (
+                self.ATTACHMENT_MAX_BYTES if binary else MAX_BYTES)
             for chunk in response.iter_content(65536):
                 payload.extend(chunk)
                 if len(payload) > limit:
@@ -182,7 +204,7 @@ class ListingShadowAdapter(SourceAdapter):
                 raise Refused(st.FETCH_FAILURE, "HTTP %d" % response.status_code)
             ctype = headers.get("content-type", "").lower()
             if binary:
-                if not ctype.startswith(DOCUMENT_TYPES):
+                if not ctype.startswith(self.accepted_document_types()):
                     raise Refused(st.UNEXPECTED_CONTENT_TYPE, "unexpected document type")
                 return payload
             if not ctype.startswith("text/plain" if robots else "text/html"):
@@ -206,10 +228,24 @@ class ListingShadowAdapter(SourceAdapter):
                 self.session.cookies.clear()
             self.last_request = time.monotonic()
 
+    def publisher_today(self):
+        return (datetime.now(timezone.utc) + timedelta(hours=self.PUBLISHER_UTC_OFFSET)).date()
+
+    def readmit(self, url, listed):
+        """Let a release that an earlier run's listing named be fetched again.
+
+        ``listed`` is the title and date that listing gave. The release page
+        must still agree with both, exactly as on the run that listed it.
+        """
+        self.references[url] = dict(listed, url=url)
+        return CandidateReference(url, self.slug, self.listing, listed["date"])
+
     def discover(self, window):
         self.references, self.evidence, self.listing_report = {}, [], {}
+        self.listed = {}
         self.rules, self.robots_status = None, None
         start = window.target_date - timedelta(days=window.lookback_days)
+        oldest = start.isoformat()
         try:
             text = self._request("https://" + self.host + "/robots.txt", robots=True)
             if self.rules is None:
@@ -242,11 +278,27 @@ class ListingShadowAdapter(SourceAdapter):
                     break
                 request = page.next_request
             else:
-                raise Refused(st.LISTING_FAILURE, "window exceeds listing-page cap")
-            selected = [i for i in items if start.isoformat() <= i["date"] <= window.target_date.isoformat()]
+                # A window widened after missed runs may not fit. What was walked
+                # still counts if it covers the desk's ordinary window; it then
+                # starts after the last, possibly incomplete, day. What was read
+                # of that day is selected too, but the day stays unproven.
+                walked = date.fromisoformat(dates[-1]) + timedelta(days=1) if dates else None
+                if (walked is None or self.required_lookback is None or
+                        walked > window.target_date - timedelta(days=self.required_lookback)):
+                    raise Refused(st.LISTING_FAILURE, "window exceeds listing-page cap")
+                start, oldest = walked, dates[-1]
+            end = last = window.target_date.isoformat()
+            if self.PUBLISHER_UTC_OFFSET is not None:
+                last = max(end, self.publisher_today().isoformat())
+            selected = [i for i in items if oldest <= i["date"] <= last]
             self.listing_report = {"pages_walked": number, "items_listed": len(items),
-                                   "window_start": start.isoformat(), "window_end": window.target_date.isoformat(),
+                                   "window_start": start.isoformat(), "window_end": end,
                                    "window_proven": True}
+            if self.PUBLISHER_UTC_OFFSET is not None:
+                self.listing_report["listed_after_window"] = sum(i["date"] > end for i in selected)
+                self.listing_report["dated_in_the_future"] = [i["url"] for i in items
+                                                              if i["date"] > last]
+            self.listed = self.references
             # Only selected references may subsequently be fetched.
             self.references = {i["url"]: i for i in selected}
             refs = [CandidateReference(i["url"], self.slug, self.listing,

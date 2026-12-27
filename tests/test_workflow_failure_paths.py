@@ -25,12 +25,15 @@ and remote here is a temporary file that is deleted again.
 from __future__ import annotations
 
 import ast
+import contextlib
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -38,12 +41,14 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from tests.test_corpus_commit import corpus_repo               # noqa: E402
 from tests.test_workflow_contract import (                     # noqa: E402
     WORKFLOW, step_blocks, strip_comment, workflow_text,
 )
 
 PERSIST_STEP = "Persist scraped articles"
 PIPELINE_STEP = "Run pipeline"
+SAVE_STEP = "Keep this run's database"
 
 
 # ── Extracting a step's `if:` and `run:` ──────────────────────────────────────
@@ -91,17 +96,20 @@ class ExprError(AssertionError):
     pass
 
 
-def evaluate_if(expr: str, *, job_failed: bool, outputs: dict, outcomes: dict):
+def evaluate_if(expr: str, *, job_failed: bool, outputs: dict, outcomes: dict,
+                cancelled: bool = False):
     """
     Evaluate a workflow `if:` expression.
 
     Supports exactly what the workflow uses: `&&`, `||`, parentheses, `==`, `!=`,
-    single-quoted strings, `failure()`, `success()`, `always()`,
+    single-quoted strings, `failure()`, `success()`, `always()`, `cancelled()`,
     `steps.<id>.outputs.<name>` and `steps.<id>.outcome`. Anything else raises
     rather than being quietly treated as truthy — a test that guesses about the
     predicate under test is worth nothing.
 
     An id that never ran yields '' for `outcome`, which is what Actions reports.
+    A cancelled job (by hand or by its time limit) is neither failed nor
+    successful: `failure()` is false in it even after a failed step.
     """
     tokens = re.findall(r"\(|\)|&&|\|\||==|!=|'[^']*'|[A-Za-z0-9_.]+", expr)
     pos = 0
@@ -126,16 +134,16 @@ def evaluate_if(expr: str, *, job_failed: bool, outputs: dict, outcomes: dict):
             return tok[1:-1]
         if tok == "failure":
             _call()
-            return job_failed
+            return job_failed and not cancelled
         if tok == "success":
             _call()
-            return not job_failed
+            return not job_failed and not cancelled
         if tok == "always":
             _call()
             return True
         if tok == "cancelled":
             _call()
-            return False
+            return cancelled
         m = re.match(r"^steps\.([A-Za-z0-9_-]+)\.outputs\.([A-Za-z0-9_-]+)$", tok)
         if m:
             return outputs.get(m.group(1), {}).get(m.group(2), "")
@@ -192,6 +200,11 @@ class TestEvaluatorIsHonest(unittest.TestCase):
             ("failure()", False, dict(job_failed=False)),
             ("success()", True, dict(job_failed=False)),
             ("always()", True, dict(job_failed=True)),
+            ("failure()", False, dict(job_failed=True, cancelled=True)),
+            ("success()", False, dict(job_failed=False, cancelled=True)),
+            ("always()", True, dict(job_failed=False, cancelled=True)),
+            ("cancelled()", True, dict(job_failed=False, cancelled=True)),
+            ("cancelled()", False, dict(job_failed=True)),
         ]
         for expr, expected, kw in cases:
             self.assertEqual(
@@ -219,10 +232,11 @@ class TestEvaluatorIsHonest(unittest.TestCase):
 
 # ── The nine job states the persist step can be in ───────────────────────────
 
-def _persist_predicate(*, job_failed, should_run, pipeline_outcome):
+def _persist_predicate(*, job_failed, should_run, pipeline_outcome, cancelled=False,
+                       step=PERSIST_STEP):
     return evaluate_if(
-        _block_scalar(_step_source(PERSIST_STEP), "if"),
-        job_failed=job_failed,
+        _block_scalar(_step_source(step), "if"),
+        job_failed=job_failed, cancelled=cancelled,
         outputs={"timecheck": {"should_run": should_run}},
         outcomes={"pipeline": pipeline_outcome},
     )
@@ -289,6 +303,29 @@ class TestPersistEligibility(unittest.TestCase):
         self.assertFalse(_persist_predicate(
             job_failed=False, should_run="true", pipeline_outcome="success"))
 
+    # ── Case 9: cancelled by hand or by a time limit ──────────────────────
+
+    #: What reads the pipeline's work after it stopped.
+    AFTER = (SAVE_STEP, PERSIST_STEP, "Commit LLM usage telemetry")
+
+    def test_9_a_cancelled_run_keeps_what_the_pipeline_collected(self):
+        """Cancelled while it ran, or after it had succeeded or failed."""
+        for step in self.AFTER:
+            for outcome in ("cancelled", "success", "failure"):
+                with self.subTest(step=step, outcome=outcome):
+                    self.assertTrue(_persist_predicate(
+                        step=step, job_failed=outcome == "failure", cancelled=True,
+                        should_run="true", pipeline_outcome=outcome))
+
+    def test_9b_a_run_cancelled_before_its_pipeline_keeps_nothing(self):
+        """Cancelled in the offline tests, say: the database may hold residue."""
+        for step in self.AFTER:
+            for outcome, should_run in (("skipped", "true"), ("", "true"), ("cancelled", "false")):
+                with self.subTest(step=step, outcome=outcome, should_run=should_run):
+                    self.assertFalse(_persist_predicate(
+                        step=step, job_failed=False, cancelled=True,
+                        should_run=should_run, pipeline_outcome=outcome))
+
     # ── Guard rails ───────────────────────────────────────────────────────
 
     def test_guarded_run_never_persists(self):
@@ -329,130 +366,144 @@ class TestPersistEligibility(unittest.TestCase):
 
 # ── Executing the real shell body ────────────────────────────────────────────
 
-class PersistBodyHarness(unittest.TestCase):
-    """
-    Runs the persist step's real `run:` body in a throwaway repository.
-
-    `python` is shimmed to a no-op so `verify_db_current.py` does not need the
-    real environment; this harness is about what the body COMMITS and PUSHES.
-    That the body verifies at all, after its rebase and before its push, is
-    asserted by test_workflow_contract.TestPostRebaseVerification.
-    """
-
-    body = None
+class TestPersistBodyBehaviour(unittest.TestCase):
+    """Runs the step's real `run:` body, and the real script it calls, in a
+    throwaway repository with small databases on the production schema."""
 
     @classmethod
     def setUpClass(cls):
         cls.body = _block_scalar(_step_source(PERSIST_STEP), "run")
+        cls.save = _block_scalar(_step_source(SAVE_STEP), "run")
 
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="persist-body-")
-        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
-        self.work = Path(self.tmp) / "repo"
-        self.origin = Path(self.tmp) / "origin.git"
-        self.bin = Path(self.tmp) / "bin"
-        self.bin.mkdir(parents=True)
-        shim = self.bin / "python"
-        shim.write_text("#!/bin/sh\nexit 0\n")
-        shim.chmod(0o755)
+        self.repo = corpus_repo(self)
+        shims = self.repo.tmp / "bin"
+        shims.mkdir()
+        (shims / "python").write_text(
+            '#!/bin/sh\nscript="$1"; shift\nexec "%s" "%s/$script" "$@"\n'
+            % (sys.executable, REPO_ROOT))
+        (shims / "python").chmod(0o755)
+        self.env = {**os.environ, "PATH": "%s%s%s" % (shims, os.pathsep, os.environ["PATH"]),
+                    "RUNNER_TEMP": str(self.repo.tmp), "GITHUB_RUN_ID": "77",
+                    "GITHUB_RUN_ATTEMPT": "1"}
 
-        self._git("init", "--bare", "-b", "main", str(self.origin), cwd=Path(self.tmp))
-        self.work.mkdir()
-        self._git("init", "-b", "main", cwd=self.work)
-        self._git("config", "user.name", "seed", cwd=self.work)
-        self._git("config", "user.email", "seed@example.invalid", cwd=self.work)
-        (self.work / "scripts").mkdir()
-        (self.work / "scripts" / "verify_db_current.py").write_text("")
-        (self.work / "pla_watch.db").write_bytes(b"BASELINE")
-        (self.work / "output").mkdir()
-        (self.work / "output" / "index.html").write_text("baseline render")
-        self._git("add", "-A", cwd=self.work)
-        self._git("commit", "-m", "seed", cwd=self.work)
-        self._git("remote", "add", "origin", str(self.origin), cwd=self.work)
-        self._git("push", "-u", "origin", "main", cwd=self.work)
-
-    def _git(self, *args, cwd):
-        return subprocess.run(
-            ("git",) + args, cwd=str(cwd), check=True,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-
-    def run_body(self, pipeline_outcome="failure"):
-        env = dict(os.environ)
-        env["PATH"] = str(self.bin) + os.pathsep + env["PATH"]
-        env["PIPELINE_OUTCOME"] = pipeline_outcome
-        env["GIT_AUTHOR_NAME"] = env["GIT_COMMITTER_NAME"] = "t"
-        env["GIT_AUTHOR_EMAIL"] = env["GIT_COMMITTER_EMAIL"] = "t@example.invalid"
-        proc = subprocess.run(
-            ["bash", "-e", "-c", self.body], cwd=str(self.work), env=env,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    def bash(self, body, **env):
+        proc = subprocess.run(["bash", "-e", "-c", body], cwd=str(self.repo.work),
+                              env={**self.env, **env}, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT)
         return proc.returncode, proc.stdout.decode("utf-8", "replace")
 
-    def commits_on_origin(self):
-        out = subprocess.run(
-            ["git", "log", "--format=%s", "main"], cwd=str(self.origin),
-            check=True, stdout=subprocess.PIPE).stdout.decode()
-        return [line for line in out.splitlines() if line]
-
-    def files_in_tip(self):
-        out = subprocess.run(
-            ["git", "show", "--name-only", "--format=", "main"],
-            cwd=str(self.origin), check=True,
-            stdout=subprocess.PIPE).stdout.decode()
-        return sorted(f for f in out.split() if f)
-
-
-class TestPersistBodyBehaviour(PersistBodyHarness):
+    def run_body(self, pipeline_outcome="failure", between=lambda: None):
+        rc, out = self.bash(self.save)
+        self.assertEqual(rc, 0, out)
+        between()
+        return self.bash(self.body, PIPELINE_OUTCOME=pipeline_outcome)
 
     def test_no_database_delta_creates_no_commit(self):
-        """Case 9. An unchanged database must not produce an empty, misleading
-        'Persist collection' commit."""
         rc, out = self.run_body()
         self.assertEqual(rc, 0, out)
-        self.assertIn("No newly scraped articles to persist.", out)
-        self.assertEqual(self.commits_on_origin(), ["seed"], out)
+        self.assertIn("No newly collected records to persist.", out)
+        self.assertEqual(self.repo.subjects(), ["seed"], out)
 
-    def test_database_delta_is_committed_and_pushed(self):
-        (self.work / "pla_watch.db").write_bytes(b"BASELINE+COLLECTION")
+    def test_only_the_database_is_committed_and_the_render_is_left_out(self):
+        self.repo.collect("day")
+        (self.repo.work / "output/index.html").write_text("UNVALIDATED RENDER")
         rc, out = self.run_body()
         self.assertEqual(rc, 0, out)
-        self.assertEqual(len(self.commits_on_origin()), 2, out)
-        self.assertEqual(self.files_in_tip(), ["pla_watch.db"], out)
-
-    def test_generated_output_is_never_carried_into_the_commit(self):
-        """
-        The whole reason the normal commit is gated on success() is that an
-        unvalidated render must not publish. The salvage path must not become a
-        way around that, even when output/ happens to be dirty.
-        """
-        (self.work / "pla_watch.db").write_bytes(b"BASELINE+COLLECTION")
-        (self.work / "output" / "index.html").write_text("UNVALIDATED RENDER")
-        rc, out = self.run_body()
-        self.assertEqual(rc, 0, out)
-        self.assertEqual(self.files_in_tip(), ["pla_watch.db"], out)
-        blob = subprocess.run(
-            ["git", "show", "main:output/index.html"], cwd=str(self.origin),
-            check=True, stdout=subprocess.PIPE).stdout.decode()
-        self.assertEqual(blob, "baseline render",
-                         "the unvalidated render reached origin")
-
-    def test_message_says_analysis_incomplete_when_the_pipeline_failed(self):
-        (self.work / "pla_watch.db").write_bytes(b"BASELINE+COLLECTION")
-        rc, out = self.run_body(pipeline_outcome="failure")
-        self.assertEqual(rc, 0, out)
-        self.assertIn("analysis incomplete", self.commits_on_origin()[0])
+        self.assertEqual(self.repo.git("show", "--name-only", "--format=", "origin/main"),
+                         "corpus/manifest.json\ncorpus/pages/0-0-0.part")
+        self.assertIn("analysis incomplete", self.repo.subjects()[0])
+        self.assertIn("day", self.repo.published())
 
     def test_message_does_not_claim_analysis_failed_when_it_did_not(self):
-        """
-        Case 7's commit must not say 'analysis incomplete': the pipeline
-        completed and a publication step failed. A wrong message here is how
-        483d154 came to announce a collection that never happened.
-        """
-        (self.work / "pla_watch.db").write_bytes(b"BASELINE+COLLECTION")
+        self.repo.collect("day")
         rc, out = self.run_body(pipeline_outcome="success")
         self.assertEqual(rc, 0, out)
-        subject = self.commits_on_origin()[0]
-        self.assertNotIn("analysis incomplete", subject)
-        self.assertIn("a later publication step failed", subject)
+        self.assertNotIn("analysis incomplete", self.repo.subjects()[0])
+        self.assertIn("a later publication step did not finish", self.repo.subjects()[0])
+
+    def test_a_pipeline_killed_while_writing_keeps_only_what_it_committed(self):
+        """Killed inside a transaction whose pages had already reached the file."""
+        self.repo.collect("day")
+        killed = subprocess.run([sys.executable, "-c", """if 1:
+            import os, signal, sqlite3, sys
+            db = sqlite3.connect(sys.argv[1], isolation_level=None)
+            db.execute("PRAGMA cache_size=1")
+            db.execute("BEGIN")
+            db.execute("UPDATE articles SET url = replace(url, 'day', 'half-written')")
+            for column in range(200):
+                db.execute("CREATE TABLE unfinished_%d (value)" % column)
+            os.kill(os.getpid(), signal.SIGKILL)
+            """, str(self.repo.work / "pla_watch.db")])
+        self.assertEqual(killed.returncode, -signal.SIGKILL)
+        left = [path for path in self.repo.work.glob("pla_watch.db-*") if path.stat().st_size]
+        self.assertTrue(left, "the kill left no unfinished transaction behind")
+        rc, out = self.run_body(pipeline_outcome="cancelled")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("analysis incomplete", self.repo.subjects()[0])
+        published = self.repo.published()
+        self.assertIn("day", published)
+        self.assertNotIn("half-written", published)
+
+    def test_a_failed_commit_step_leaves_nothing_for_a_later_step_to_push(self):
+        """The telemetry step pushes the branch. It must not carry the run's
+        unvalidated commit, nor merge the salvaged rows a second time."""
+        self.repo.collect("day")
+
+        def commit_step_stopped():
+            (self.repo.work / "output/index.html").write_text("UNVALIDATED RENDER")
+            self.repo.git("commit", "-qam", "Daily update")
+        rc, out = self.run_body("success", commit_step_stopped)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.repo.git("rev-parse", "HEAD"),
+                         self.repo.git("rev-parse", "origin/main"))
+        self.assertEqual(self.repo.git("status", "--porcelain"), "")
+        self.assertEqual(self.repo.git("show", "origin/main:output/index.html"), "baseline render")
+
+
+class TestPipelineStops(unittest.TestCase):
+    """GitHub signals the process a step started, waits a few seconds and kills
+    that process. Anything it had started itself keeps running."""
+
+    def test_an_interrupt_reaches_the_pipeline_itself(self):
+        tmp = Path(tempfile.mkdtemp(prefix="pipeline-stop-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        worker = tmp / "worker.py"
+        worker.write_text(
+            "import pathlib, sys, time\n"
+            "here = pathlib.Path(__file__).parent\n"
+            "try:\n"
+            "    (here / 'started').write_text(sys.argv[1])\n"
+            "    time.sleep(60)\n"
+            "except KeyboardInterrupt:\n"
+            "    (here / 'stopped').write_text('')\n"
+            "    raise SystemExit(130)\n")
+        (tmp / "python").write_text('#!/bin/sh\nexec "%s" "%s" "$1"\n' % (sys.executable, worker))
+        (tmp / "python").chmod(0o755)
+        (tmp / "step.sh").write_text(_block_scalar(_step_source(PIPELINE_STEP), "run"))
+        for metadata_only, script in (("false", "pipeline.py"), ("true", "site/render.py")):
+            with self.subTest(script):
+                for name in ("started", "stopped"):
+                    (tmp / name).unlink(missing_ok=True)
+                step = subprocess.Popen(
+                    ["bash", "-e", str(tmp / "step.sh")], start_new_session=True,
+                    # A test run started in the background ignores interrupts.
+                    preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
+                    env={**os.environ, "PATH": "%s%s%s" % (tmp, os.pathsep, os.environ["PATH"]),
+                         "VPCP_METADATA_ONLY": metadata_only})
+                try:
+                    deadline = time.monotonic() + 30
+                    while not (tmp / "started").exists() and time.monotonic() < deadline:
+                        time.sleep(0.05)
+                    time.sleep(0.2)
+                    self.assertEqual((tmp / "started").read_text(), script)
+                    step.send_signal(signal.SIGINT)
+                    self.assertEqual(step.wait(timeout=15), 130)
+                    self.assertTrue((tmp / "stopped").exists())
+                finally:
+                    with contextlib.suppress(ProcessLookupError):
+                        os.killpg(step.pid, signal.SIGKILL)
+                    step.wait()
 
 
 # ── Parser robustness ────────────────────────────────────────────────────────
@@ -754,6 +805,81 @@ class TestTrackedDatabaseIsNotOpenedForWriting(unittest.TestCase):
                 digest(), before,
                 "the tracked database changed while its own tests ran")
 
+
+class TestTheCommitStep(unittest.TestCase):
+    """The Daily's own commit step, run against a main that moves under it."""
+
+    # Rendering and its checks need the whole site; the step's order and its
+    # handling of the database and of Git are what is tested here.
+    STUB = """#!/bin/sh
+case "$1" in
+  site/render.py) echo "$(ls corpus/pages | wc -l) $(cat corpus/manifest.json | grep generation)" > output/index.html; %s; exit 0;;
+  scripts/validate_output.py|scripts/verify_frontend_delivery.py|-m) exit 0;;
+esac
+script="$1"; shift
+case "$script" in scripts/verify_db_current.py) set -- "$@" --db pla_watch.db;; esac
+exec "%s" "%s/$script" "$@"
+"""
+
+    def setUp(self):
+        self.repo = corpus_repo(self)
+        self.other = None
+        self.step = _block_scalar(_step_source("Commit updated database and site output"), "run")
+
+    def run_step(self, during_render=":"):
+        shims = self.repo.tmp / "bin"
+        shims.mkdir(exist_ok=True)
+        (shims / "python").write_text(self.STUB % (during_render, sys.executable, REPO_ROOT))
+        (shims / "python").chmod(0o755)
+        env = {**os.environ, "PATH": "%s%s%s" % (shims, os.pathsep, os.environ["PATH"]),
+               "RUNNER_TEMP": str(self.repo.tmp), "GITHUB_RUN_ID": "77", "GITHUB_RUN_ATTEMPT": "1"}
+        proc = subprocess.run(["bash", "-e", "-c", self.step], cwd=str(self.repo.work), env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        return proc.returncode, proc.stdout.decode("utf-8", "replace")
+
+    def save(self):
+        from scripts import corpus_commit
+        corpus_commit.save(self.repo.tmp / "corpus", self.repo.work)
+
+    def test_a_quiet_day_commits_the_database_and_the_site(self):
+        self.repo.collect("day")
+        self.save()
+        rc, out = self.run_step()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("day", self.repo.published())
+        self.assertIn("Daily update", self.repo.subjects()[0])
+        self.assertIn("output/index.html", self.repo.git("show", "--name-only", "--format=", "origin/main"))
+
+    def test_a_push_lost_to_another_writer_starts_again_and_keeps_both(self):
+        self.repo.collect("day")
+        self.save()
+        # Prepared now, pushed while the first attempt is rendering.
+        push = self.repo.tmp / "race"
+        self.repo.overtake(push=False)
+        push.write_text("")
+        rc, out = self.run_step("if [ -e '%s' ]; then rm '%s'; git -C '%s' push -q origin HEAD:main; fi"
+                                % (push, push, self.repo.other))
+        self.assertEqual(rc, 0, out)
+        self.assertIn("starting again from the new main", out)
+        self.assertEqual(self.repo.published(), {"published": 7000, "other": 7001, "day": 7002})
+        self.assertEqual(len(self.repo.subjects()), 3)
+
+    def test_a_render_that_writes_the_database_is_not_pushed(self):
+        self.repo.collect("day")
+        self.save()
+        rc, out = self.run_step("'%s' -c \"import sqlite3; c=sqlite3.connect('pla_watch.db'); "
+                                "c.execute('UPDATE articles SET summary_english=1'); c.commit()\""
+                                % sys.executable)
+        self.assertNotEqual(rc, 0, out)
+        self.assertEqual(self.repo.subjects(), ["seed"])
+
+    def test_repeating_a_finished_step_adds_nothing(self):
+        self.repo.collect("day")
+        self.save()
+        self.assertEqual(self.run_step()[0], 0)
+        rc, out = self.run_step()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(len(self.repo.subjects()), 2)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

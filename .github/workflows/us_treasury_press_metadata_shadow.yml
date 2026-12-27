@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - scripts/collect_us_treasury_press_metadata.py
+      - scripts/us_listing_observations.py
       - tests/test_us_treasury_press_metadata.py
       - .github/workflows/us_treasury_press_metadata_shadow.yml
       - docs/engineering/US_TREASURY_OFFICIAL_METADATA_2026-10-15.md
@@ -33,9 +34,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Open the database
+        run: python3 scripts/corpus_commit.py open
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.9'
+          python-version: '3.13'
       - run: python -m pip install -r requirements.txt
       - name: Denied-access, source identity, single-date tests
         run: python -m unittest tests.test_us_treasury_press_metadata -v
@@ -65,7 +68,8 @@ jobs:
           print("Real Treasury official dated URL/issuer rows:",len(packet["rows"]))
           PY
           sha256sum -c "$RUNNER_TEMP/treasury-prod-before.sha"
-          git diff --exit-code -- pla_watch.db output/ desks/
+          python scripts/corpus_commit.py unchanged
+          git diff --exit-code -- corpus/ output/ desks/
           test ! -e pla_watch.db-wal
           test ! -e pla_watch.db-shm
 
@@ -89,9 +93,12 @@ jobs:
           path: repo
           fetch-depth: 0
           persist-credentials: false
+      - name: Open the database
+        working-directory: repo
+        run: python3 scripts/corpus_commit.py open
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.9'
+          python-version: '3.13'
       - run: python -m pip install -r repo/requirements.txt
       - name: Verify and collect one bounded official source listing
         shell: bash
@@ -99,15 +106,16 @@ jobs:
           set -euo pipefail
           cd repo
           test -z "$(git status --porcelain --untracked-files=all)"
+          python3 scripts/corpus_commit.py unchanged
           python -m unittest tests.test_us_treasury_press_metadata -q
           python -m scripts.collect_us_treasury_press_metadata \
             --owner-authorized-readonly-collection \
             --private-output "$RUNNER_TEMP/treasury-today.json"
           test -s "$RUNNER_TEMP/treasury-today.json"
-          git diff --exit-code -- pla_watch.db output/ desks/
+          python scripts/corpus_commit.py unchanged
+          git diff --exit-code -- corpus/ output/ desks/
           test ! -e pla_watch.db-wal
           test ! -e pla_watch.db-shm
-          date -u +%F > "$RUNNER_TEMP/treasury-utc-day"
       - name: Append genuine daily UTC metadata observation in Git history
         shell: bash
         env:
@@ -127,25 +135,19 @@ jobs:
               'Observations do not authorize production/public release.' > README.md
             git add -- README.md
           fi
-          day="$(cat "$RUNNER_TEMP/treasury-utc-day")"
-          mkdir -p observations
-          receipt="observations/$day.json"
-          if [ -f "$receipt" ]; then
-            cmp -s "$RUNNER_TEMP/treasury-today.json" "$receipt" || {
-              echo "::error::Conflicting same-day observation; no overwrite"; exit 1;
-            }
-            echo 'Identical observed day already preserved.'
-          else
-            cp "$RUNNER_TEMP/treasury-today.json" "$receipt"
-            chmod 0644 "$receipt"
+          receipt="$(python "$GITHUB_WORKSPACE/repo/scripts/us_listing_observations.py" \
+            --packet "$RUNNER_TEMP/treasury-today.json" --directory observations)"
+          if [ -n "$receipt" ]; then
             git add -- "$receipt"
+          else
+            echo 'Identical same-day observation already preserved.'
           fi
-          unexpected="$(git diff --cached --name-only | grep -vE '^(README.md|observations/[0-9]{4}-[0-9]{2}-[0-9]{2}\.json)$' || true)"
+          unexpected="$(git diff --cached --name-only | grep -vE '^(README.md|observations/[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{6}Z-[0-9a-f]{16})?\.json)$' || true)"
           test -z "$unexpected" || { echo "::error::Unexpected source state"; exit 1; }
           if ! git diff --cached --quiet; then
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git commit -m "Treasury: genuine official metadata observation $day"
+            git commit -m "Treasury: genuine official metadata observation $(basename "$receipt" .json)"
             git push origin HEAD:refs/heads/shadow/us-treasury-press
           fi
       - name: Prove source checkout unchanged
@@ -153,5 +155,6 @@ jobs:
           set -euo pipefail
           cd repo
           test -z "$(git status --porcelain --untracked-files=all)"
+          python3 scripts/corpus_commit.py unchanged
           test ! -e pla_watch.db-wal
           test ! -e pla_watch.db-shm

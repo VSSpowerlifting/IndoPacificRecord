@@ -23,7 +23,7 @@
   <ul aria-label="Desk collection states">
   {% for desk in desks if not focus or desk.slug == focus.slug %}
     <li><a href="{{ '../' if nested else '' }}{{ desk.route }}">{{ desk.name }}</a>
-      <span class="desk-state desk-state--{{ desk.status }}">{{ desk.status_label }}</span>{% if desk.record_count is not none %}
+      <span class="desk-state desk-state--{{ desk.state }}">{{ desk.status_label }}</span>{% if desk.record_count is not none %}
       <span class="atlas-spine-count">{{ desk.record_count|count }} records</span>{% endif %}</li>
   {% endfor %}
   </ul>

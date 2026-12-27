@@ -9,7 +9,7 @@ from __future__ import annotations
 import sqlite3
 
 from migrations.versions.m0008_korea_official_source_metadata import (
-    EXPECTED_COLUMNS, INDEX, TABLE,
+    INDEX, KNOWN_COLUMN_SETS, TABLE,
 )
 
 VERSION = "0011"
@@ -84,7 +84,7 @@ def is_already_applied(conn: sqlite3.Connection) -> bool:
     if row is None:
         return False
     columns = {r[1] for r in conn.execute("PRAGMA table_info(%s)" % TABLE)}
-    if columns != EXPECTED_COLUMNS:
+    if columns not in KNOWN_COLUMN_SETS:
         raise ValueError("Korea metadata schema drift: cannot migrate")
     if "korea-dapa-policy:" not in row[0]:
         return False

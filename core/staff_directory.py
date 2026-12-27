@@ -44,6 +44,12 @@ def load_staff(path: Path) -> tuple:
     return tuple(members)
 
 
+def founder_profile() -> dict:
+    """Current identity for the directory, citations and newly authored Briefs."""
+    roster = Path(__file__).resolve().parents[1] / "site/preview/staff.json"
+    return next(p for p in load_staff(roster) if p["slug"] == "benjamin-yang")
+
+
 def credited_works(collection, name: str) -> dict:
     """Exact named credits only, excluding private or synthetic entries."""
     authored, contributed = [], []

@@ -1,0 +1,49 @@
+{
+  "schema": "ipr-spend-aggregates/1",
+  "decision": "DECISION_LOG.md#2026-12-05--founder-5-december-directive--approvals-spending-retries-and-staged-activation",
+  "effective_from": "2026-12-05",
+  "ceilings_usd": {
+    "one_time": 25.0,
+    "monthly": 25.0
+  },
+  "baseline": {
+    "as_of": "2026-12-04",
+    "policy_commit": "3d6d3f40501c4c55ce67d69a481526b63f9877ef",
+    "shared_daily_max_cost_usd_per_run": {
+      "ph_afp_articles": 0.35,
+      "ph_nsc_official_statements": 0.35,
+      "id_kemhan_news": 0.35,
+      "sg_mindef_releases": 0.35,
+      "jp_jcg_press_en": 0.35,
+      "us_uscc_press_en": 0.35
+    },
+    "vpcp": {
+      "max_cost_usd_per_run": 0.5,
+      "max_cost_usd_per_day": 1.0,
+      "max_cost_usd_per_month": 10.0
+    }
+  },
+  "allocations": [
+    {"id": "uscc_r1", "decision_row": "USCC R1", "aggregate": "one_time", "usd": 1.40,
+     "families": ["us_uscc_press_en"], "uses": ["dispatch"]},
+    {"id": "mindef_backlog", "decision_row": "Singapore MINDEF backlog drain", "aggregate": "one_time", "usd": 4.90,
+     "families": ["sg_mindef_releases"], "uses": ["dispatch"]},
+    {"id": "dapa_stage1", "decision_row": "Korea DAPA (stage 1; 6 preserved items)", "aggregate": "one_time", "usd": 2.45,
+     "families": ["kr_policy_dapa_releases"], "uses": ["dispatch"]},
+    {"id": "dapa_lane", "decision_row": "Korea DAPA (stage 1; 6 preserved items)", "aggregate": "monthly", "usd": 10.50,
+     "families": ["kr_policy_dapa_releases"], "uses": ["new_lane"]},
+    {"id": "vietnam_recovery", "decision_row": "Vietnam MPS/VPCP recovery", "aggregate": "one_time", "usd": 3.00,
+     "families": [], "uses": [],
+     "reported_only": "Vietnam runs outside the shared Daily lane. VPCP calls stay bounded by the durable VPCP run/day/month checkpoint; this ledger does not gate them."},
+    {"id": "jcg_repaired_holds", "decision_row": "Japan JCG repaired holds", "aggregate": "one_time", "usd": 1.40,
+     "families": ["jp_jcg_press_en"], "uses": ["dispatch"]},
+    {"id": "afp_kemhan_nsc_repaired_holds", "decision_row": "AFP, Kemhan, NSC repaired holds", "aggregate": "one_time", "usd": 2.80,
+     "families": ["ph_afp_articles", "id_kemhan_news", "ph_nsc_official_statements"], "uses": ["dispatch"]},
+    {"id": "extra_unscheduled_runs", "decision_row": "Extra unscheduled runs, any active family", "aggregate": "monthly", "usd": 7.00,
+     "families": ["*"], "uses": ["dispatch", "rerun"]},
+    {"id": "reserve_one_time", "decision_row": "Unallocated reserve", "aggregate": "one_time", "usd": 9.05,
+     "families": [], "uses": []},
+    {"id": "reserve_monthly", "decision_row": "Unallocated reserve", "aggregate": "monthly", "usd": 7.50,
+     "families": [], "uses": []}
+  ]
+}

@@ -1416,5 +1416,309 @@
     "built_with": {
       "pillow": "13.0.0"
     }
+  },
+  {
+    "id": "dvids-8326462",
+    "file": "dvids-8326462.jpg",
+    "sha256": "23a8616531c23992be0ab51cb919ed3e171091f5661e5c772044009afa9492c5",
+    "alt": "Four warships sail in a single column across open blue sea, the nearest flying the Philippine flag.",
+    "caption": "Ships from Australia, Japan, the Philippines, and the United States sail in formation during a Maritime Cooperative Activity in the South China Sea, April 7, 2024. Context image; it does not depict the December 2026 ministerial meeting.",
+    "creator": "Mass Communication Specialist 1st Class Liz Dunagan, U.S. Navy",
+    "credit": "Mass Communication Specialist 1st Class Liz Dunagan, U.S. Navy · Public domain · via DVIDS",
+    "license": "Public domain",
+    "license_url": "https://www.dvidshub.net/about/copyright",
+    "license_basis": "DVIDS publication marks the image public domain. Used for news/editorial context with credit and the non-endorsement notice. Retained bytes are the openly linked DVIDS preview JPEG.",
+    "source_page": "https://www.dvidshub.net/image/8326462/australia-japan-philippines-and-united-states-conduct-maritime-cooperative-activity",
+    "source_label": "DVIDS",
+    "original_url": "https://d1ldvf68ux039x.cloudfront.net/thumbs/photos/2404/8326462/2000w_q95.jpg",
+    "retrieval": {
+      "url": "https://d1ldvf68ux039x.cloudfront.net/thumbs/photos/2404/8326462/2000w_q95.jpg",
+      "status": 200,
+      "bytes": 624559,
+      "etag": "\"69ebafa09842f75bd80297a6e2e60ded\"",
+      "retrieved_at": "2026-12-06T18:01:36+00:00",
+      "user_agent": "Indo-Pacific-Record/1.0 (manual source review; https://indopacificrecord.org)"
+    },
+    "dod_id": "240407-N-XF387-1038",
+    "date_note": "Photographed April 7, 2024; historical context.",
+    "notice": "The appearance of U.S. Department of War (DoW) visual information does not imply or constitute DoW endorsement.",
+    "depicts": "context",
+    "cover_treatment": "gradient",
+    "derivative_builder": "scripts/build_brief_cover.py",
+    "match": {
+      "briefs": [
+        "japan-australia-philippines-trilateral-agreements-2026"
+      ]
+    },
+    "surfaces": [
+      "article",
+      "catalogue"
+    ],
+    "derivatives": [
+      {
+        "file": "derivatives/dvids-8326462-1600.jpg",
+        "width": 1600,
+        "height": 1067,
+        "sha256": "4f9bf566ca7d7d51f38f72f3ab2582d474acaeb969329db0b40f168967fd239d"
+      },
+      {
+        "file": "derivatives/dvids-8326462-800.webp",
+        "width": 800,
+        "height": 533,
+        "sha256": "069358c26709ebd68a8c4f312be018d200aa498fd2c9af98d9ea28ca65644a76"
+      },
+      {
+        "file": "derivatives/dvids-8326462-1600.webp",
+        "width": 1600,
+        "height": 1067,
+        "sha256": "665415a028f45ab66ae0692b09488af560d6dfe777acb7aea3722ddf10199154"
+      }
+    ],
+    "built_with": {
+      "pillow": "11.3.0"
+    }
+  },
+  {
+    "id": "dvids-8812914",
+    "file": "dvids-8812914.jpg",
+    "sha256": "108d007a999e15d86c38c932df300c60d7221e416ce0eb9c2d4cedb30fb532e8",
+    "alt": "A long blue banner reading Vietnam Defence Expo 2024 runs beneath a line of international flags, with apartment blocks in Hanoi behind.",
+    "caption": "The entrance to Vietnam Defence Expo 2024 in Hanoi, December 19, 2024. Context image; it does not depict the December 2026 exhibition or any Viettel product.",
+    "creator": "Mass Communication Specialist 1st Class John Bellino, U.S. Navy",
+    "credit": "Mass Communication Specialist 1st Class John Bellino, U.S. Navy · Public domain · via DVIDS",
+    "license": "Public domain",
+    "license_url": "https://www.dvidshub.net/about/copyright",
+    "license_basis": "DVIDS publication marks the image public domain. Used for news/editorial context with credit and the non-endorsement notice. Retained bytes are the openly linked DVIDS preview JPEG.",
+    "source_page": "https://www.dvidshub.net/image/8812914/usindopacom-commander-attends-vietnam-defence-expo-2024",
+    "source_label": "DVIDS",
+    "original_url": "https://d1ldvf68ux039x.cloudfront.net/thumbs/photos/2412/8812914/2000w_q95.jpg",
+    "retrieval": {
+      "url": "https://d1ldvf68ux039x.cloudfront.net/thumbs/photos/2412/8812914/2000w_q95.jpg",
+      "status": 200,
+      "bytes": 747271,
+      "etag": "\"4314829226abecd01f94db98192afaae\"",
+      "retrieved_at": "2026-12-14T06:36:12+00:00",
+      "user_agent": "Indo-Pacific-Record/1.0 (manual source review; https://indopacificrecord.org)"
+    },
+    "dod_id": "241219-N-PC065-2007",
+    "date_note": "Photographed December 19, 2024; historical context.",
+    "notice": "The appearance of U.S. Department of War (DoW) visual information does not imply or constitute DoW endorsement.",
+    "depicts": "context",
+    "cover_treatment": "gradient",
+    "derivative_builder": "scripts/build_brief_cover.py",
+    "match": {
+      "briefs": [
+        "viettel-vietnam-defense-industrial-ambitions"
+      ]
+    },
+    "surfaces": [
+      "article",
+      "catalogue"
+    ],
+    "derivatives": [
+      {
+        "file": "derivatives/dvids-8812914-1600.jpg",
+        "width": 1600,
+        "height": 1065,
+        "sha256": "5f892ae45c4729dcfeb8b714aa7a2b0d5d59d8260d562bb54bdd823a16111033"
+      },
+      {
+        "file": "derivatives/dvids-8812914-800.webp",
+        "width": 800,
+        "height": 532,
+        "sha256": "5b335ce96163ed2129d9c877e4a643d1245aa41029159093b105b254e33eadf4"
+      },
+      {
+        "file": "derivatives/dvids-8812914-1600.webp",
+        "width": 1600,
+        "height": 1065,
+        "sha256": "a83954f196ce263d6e644a46cb21956f0d1af8d358f36f22a4d619faf9d885a3"
+      }
+    ],
+    "built_with": {
+      "pillow": "11.3.0"
+    }
+  },
+  {
+    "id": "pco-ph-vn-2026-06-01-02",
+    "file": "pco-ph-vn-2026-06-01-02.jpg",
+    "sha256": "ba16f963ad77433f56c2ab653b704496748f9bdb6936b868a322d272c66926ad",
+    "alt": "Vietnamese Defense Minister General Phan Van Giang and Philippine Defense Secretary Gilberto Teodoro Jr. hold folders of signed documents, standing on either side of Vietnamese President To Lam and Philippine President Ferdinand Marcos Jr., with both countries' flags behind them.",
+    "caption": "Defense ministers Phan Van Giang and Gilberto Teodoro Jr. hold signed documents beside Presidents To Lam and Ferdinand Marcos Jr. in Manila, June 1, 2026. Context image; it shows the June state visit, not the December 9 signing.",
+    "creator": "Presidential Communications Office, Republic of the Philippines",
+    "credit": "Presidential Communications Office, Republic of the Philippines · Public domain · via Wikimedia Commons",
+    "license": "Public domain",
+    "license_url": "https://commons.wikimedia.org/wiki/Template:PD-PhilippinesGov",
+    "license_basis": "Work of the Government of the Philippines (RA 8293 §176.1), tagged {{PD-PhilippinesGov}} with PCO authorship on the Commons file page; PCO seal in frame. Not-for-profit editorial context use with credit; PCO page returned 403 and was not read. See docs/evidence/brief-cover-ph-vn-2026-12-14/receipt.json.",
+    "source_page": "https://commons.wikimedia.org/wiki/File:2026-06-01_%E2%80%93_Joint_Statement_on_the_Enhanced_Strategic_Partnership_between_the_Republic_of_the_Philippines_and_the_Socialist_Republic_of_Viet_Nam_(02).jpg",
+    "source_label": "Wikimedia Commons",
+    "original_url": "https://upload.wikimedia.org/wikipedia/commons/e/e7/2026-06-01_%E2%80%93_Joint_Statement_on_the_Enhanced_Strategic_Partnership_between_the_Republic_of_the_Philippines_and_the_Socialist_Republic_of_Viet_Nam_%2802%29.jpg",
+    "retrieval": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/e/e7/2026-06-01_%E2%80%93_Joint_Statement_on_the_Enhanced_Strategic_Partnership_between_the_Republic_of_the_Philippines_and_the_Socialist_Republic_of_Viet_Nam_%2802%29.jpg",
+      "status": 200,
+      "bytes": 486649,
+      "etag": "bff6aa6abca0612a80817a8e0dd44d80",
+      "retrieved_at": "2026-12-14T16:55:52+00:00",
+      "user_agent": "Indo-Pacific-Record/1.0 (manual source review; https://indopacificrecord.org)"
+    },
+    "commons_sha1": "062c45dc8ec2c4b7f752e9632a2c508c9071c599",
+    "date_note": "Photographed June 1, 2026, during the state visit; context for the December 9 memorandum.",
+    "depicts": "context",
+    "cover_treatment": "gradient",
+    "derivative_builder": "scripts/build_brief_cover.py",
+    "match": {
+      "briefs": [
+        "philippines-vietnam-military-logistics-memorandum"
+      ]
+    },
+    "surfaces": [
+      "article",
+      "catalogue"
+    ],
+    "derivatives": [
+      {
+        "file": "derivatives/pco-ph-vn-2026-06-01-02-1600.jpg",
+        "width": 1600,
+        "height": 1200,
+        "sha256": "8fec1e5d8cad5101fba0c6104d268ae42949e2553a6d9b243e218d2bda0da937"
+      },
+      {
+        "file": "derivatives/pco-ph-vn-2026-06-01-02-800.webp",
+        "width": 800,
+        "height": 600,
+        "sha256": "0d9c9af33f41f9d21b0751ae6ee9511d86ea4711693eeb23d1c10ec81bb4a739"
+      },
+      {
+        "file": "derivatives/pco-ph-vn-2026-06-01-02-1600.webp",
+        "width": 1600,
+        "height": 1200,
+        "sha256": "6b8ffae7217f739672ab0e0a6c84c650af8fb6f81f0c6b51b9e5ee7d98f5ec1d"
+      }
+    ],
+    "built_with": {
+      "pillow": "11.3.0"
+    }
+  },
+  {
+    "id": "duncan-kirk-tucson-f16v-93-0814",
+    "file": "duncan-kirk-tucson-f16v-93-0814.jpg",
+    "sha256": "073e2cf959342f1b54647b98f01968e3423138217bf9dfb701b4cb37ffc6d444",
+    "alt": "Side view of F-16V 93-0814 on the pavement, with a playing-card design on the tail.",
+    "caption": "An upgraded Block 20 F-16V used in Taiwan’s pilot training program, photographed in Tucson, Arizona, on February 6, 2026.",
+    "creator": "Duncan Kirk",
+    "credit": "Duncan Kirk · CC BY 4.0 · via Duncan Kirk on Flickr",
+    "license": "CC BY 4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "license_basis": "The photographer’s Flickr page links to CC BY 4.0. Wikimedia Commons independently confirmed this licence on February 9, 2026: https://commons.wikimedia.org/wiki/File:93-0814_F-16V,_Tucson_02-06-26_(55084269038).jpg",
+    "source_page": "https://www.flickr.com/photos/182528221%40N07/55084269038/",
+    "source_label": "Duncan Kirk on Flickr",
+    "original_url": "https://upload.wikimedia.org/wikipedia/commons/c/cc/93-0814_F-16V%2C_Tucson_02-06-26_%2855084269038%29.jpg",
+    "flickr_id": "55084269038",
+    "source_title": "93-0814 F-16V, Tucson 02-06-26",
+    "retrieval": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/c/cc/93-0814_F-16V%2C_Tucson_02-06-26_%2855084269038%29.jpg",
+      "status": 200,
+      "bytes": 3245188,
+      "etag": "81d671af64dc226becb71e2286bb0c8f",
+      "retrieved_at": "2026-12-21T06:08:29Z",
+      "user_agent": "IndoPacificRecord/1.0 (editorial verification)"
+    },
+    "commons_sha1": "368a7600edae96680507db9ef9bf2dad17bea6f3",
+    "date_note": "The photographer identifies Tucson and February 6, 2026. This is an upgraded Block 20 training aircraft, from an earlier fleet.",
+    "depicts": "context",
+    "cover_treatment": "photograph",
+    "derivative_builder": "scripts/build_brief_cover.py",
+    "match": {
+      "briefs": [
+        "taiwan-f16-deliveries-costs-of-delay"
+      ]
+    },
+    "surfaces": [
+      "article",
+      "catalogue"
+    ],
+    "derivatives": [
+      {
+        "file": "derivatives/duncan-kirk-tucson-f16v-93-0814-1600.jpg",
+        "width": 1600,
+        "height": 1067,
+        "sha256": "f2bcf0d7082fe7752fa399c489110233312ad97fd58ed0fc2f651e5d5cf3be22"
+      },
+      {
+        "file": "derivatives/duncan-kirk-tucson-f16v-93-0814-800.webp",
+        "width": 800,
+        "height": 533,
+        "sha256": "b65f38585dc4fdf147039ed4be100df7b8172b361ceed7cbe7976f195948ff91"
+      },
+      {
+        "file": "derivatives/duncan-kirk-tucson-f16v-93-0814-1600.webp",
+        "width": 1600,
+        "height": 1067,
+        "sha256": "51eaaa6b02f98a9884bc7c988c902dbcc18aec0d7ba48e4b4c3f67e293a489f7"
+      }
+    ],
+    "built_with": {
+      "pillow": "11.3.0"
+    }
+  },
+  {
+    "id": "chainwit-parliament-house-singapore-2025",
+    "file": "chainwit-parliament-house-singapore-2025.jpg",
+    "sha256": "7cd1ceabfb0beda44783c78151be5691a0aa356316e726b74a9be1b35e44e0a9",
+    "alt": "Singapore Parliament House behind a white gate, with the national flag above the red-tiled roof.",
+    "caption": "Parliament House in Singapore on 2 March 2025.",
+    "creator": "Chainwit.",
+    "credit": "Chainwit. · CC BY 4.0 · via Wikimedia Commons",
+    "license": "CC BY 4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "license_basis": "Chainwit. identifies the Commons file as their own photograph and licenses it under CC BY 4.0.",
+    "source_page": "https://commons.wikimedia.org/wiki/File:Downtown_Core,_Singapore_-_Parliament_House_of_Singapore_(MAR_2025)_-_img_02.jpg",
+    "source_label": "Wikimedia Commons",
+    "original_url": "https://upload.wikimedia.org/wikipedia/commons/e/e5/Downtown_Core%2C_Singapore_-_Parliament_House_of_Singapore_%28MAR_2025%29_-_img_02.jpg",
+    "commons_sha1": "4161cd19ccc311e6bb34260ff6b13ef49ccb071d",
+    "retrieval": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/e/e5/Downtown_Core%2C_Singapore_-_Parliament_House_of_Singapore_%28MAR_2025%29_-_img_02.jpg",
+      "status": 200,
+      "bytes": 1733565,
+      "etag": "89650b7522635b296d5e8f6f0335f1d5",
+      "retrieved_at": "2026-12-21T18:13:52Z",
+      "user_agent": "IndoPacificRecord/1.0 (editorial verification)"
+    },
+    "date_note": "The photograph shows Parliament House, a context image for the discussion of Singaporean law.",
+    "depicts": "context",
+    "cover_treatment": "photograph",
+    "derivative_builder": "scripts/build_brief_cover.py",
+    "match": {
+      "briefs": [
+        "singapore-rules-on-fighting-abroad"
+      ]
+    },
+    "surfaces": [
+      "article",
+      "catalogue"
+    ],
+    "derivatives": [
+      {
+        "file": "derivatives/chainwit-parliament-house-singapore-2025-1600.jpg",
+        "width": 1600,
+        "height": 1200,
+        "sha256": "34493a88b904492627434752070543a5ea851beef51b9dd7e7de8b2e0775e514"
+      },
+      {
+        "file": "derivatives/chainwit-parliament-house-singapore-2025-800.webp",
+        "width": 800,
+        "height": 600,
+        "sha256": "873b03d07d7c180ef630582c32edadadf1b2215cdf25fb6a0713b408311185e4"
+      },
+      {
+        "file": "derivatives/chainwit-parliament-house-singapore-2025-1600.webp",
+        "width": 1600,
+        "height": 1200,
+        "sha256": "9e302a22f4239ea1c7f4b486239ea7f9324188b5dd64ef7c27d313b7699bf277"
+      }
+    ],
+    "built_with": {
+      "pillow": "11.3.0"
+    }
   }
 ]

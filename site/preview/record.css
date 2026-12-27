@@ -58,6 +58,9 @@
 .original-text:lang(ja) p{font-family:var(--ja-serif)}.original-text:lang(ko) p{font-family:var(--ko-serif)}
 :is(.interpretation,.machine-translation,.original-text)>:last-child{margin-bottom:0}
 .record-section>.meta{font:13px/1.75 var(--sans);max-width:70ch;margin:14px 0}
+/* A dated, owner-approved correction of a machine explanation. */
+.record-correction{border-left:3px solid var(--ink);padding:2px 0 2px 17px;margin:18px 0 0;max-width:70ch}
+.record-correction p{font:15px/1.65 var(--sans);color:var(--ink-2);margin:0}
 .record-lead{font:18px/1.65 var(--serif);margin:0 0 12px}
 .record-absent{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem .8rem;font:14px/1.6 var(--sans);color:var(--muted);margin:0;max-width:none}
 .record-absent+.record-section{margin-top:28px}

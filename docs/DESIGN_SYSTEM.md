@@ -8,6 +8,81 @@ direction and source/route verification remain in
 `docs/FRONTEND_PRODUCTION_2026-10-09.md`.
 Motion and flagship visual components: docs/VISUAL_AND_MOTION_SYSTEM.md.
 
+## Restored editorial identity — 14 December 2026 (standing standard)
+
+The founder approved this direction on 14 December 2026, after reviewing the
+rendered pages and the revised reading folio and catalogue opening (#1227). It
+is the standing visual standard for these surfaces: keep it, and change it only
+through a reviewed design decision, not as part of unrelated work.
+
+This section governs the homepage (`index.html`), the Analysis catalogue
+(`analysis.html`) and every Brief page, native and earlier. On those three
+surfaces it wins over the parallel text identity below wherever they differ;
+every other page keeps that section. It restores the material treatment of two
+earlier checkpoints: the homepage of the October 11 Expressive Frontend
+(PR #391, `c9b2c380`) and the Briefs of the October 14 Cartographic Journal
+(PR #570, `64e88541`). It builds them on current main: current data, search,
+desk coverage, captions, notices, credits and issue navigation are unchanged.
+The coastal tokens in §3, the accessibility standards in §7 and the byte
+budgets in §8 still apply.
+
+**Materials.** The existing files in `site/assets/material/` and the emblem
+sprite `site/assets/geo/emblems.svg`; nothing new is drawn. `navy-paper.png`
+lies under navy planes, `chart-paper.png` under paper planes, and the
+`chart-shelf.svg` soundings mark the foot of a navy plane or the top of a shelf
+band. Texture never sits behind small type where it would cost contrast: every
+on-navy label and caption meets 4.5:1 against the lightest pixel of the navy
+paper.
+
+**Relief.** A raised surface sits on a hard, offset under-plate: navy
+`#081a20` under navy, pale `#c9d6d3` under paper. It never uses `box-shadow`,
+and there is no glassmorphism. One ambient motion is allowed on the homepage,
+the drawn rule. It runs only with scripting enabled and reduced motion off.
+
+**Homepage.** The photograph opens the page on navy. Below it, the finder is a
+raised chart-paper plane with the title search, the Archive and the desk links.
+"Newest from each desk" is a set of staggered record cards; a desk that has a
+regional emblem shows it, purely as decoration (`aria-hidden`), and a desk
+without one gets a plain card. Analysis is a navy coast band with a curved
+upper-left edge and the soundings behind the label. The latest Brief sits in it
+as a raised plane. The newest-records and method shelves keep the chart band.
+
+**Analysis catalogue.** The head is a navy band (`.catalog-head.band`) read
+top to bottom: a compact, full-width publication heading (title with the lede
+beside it), then the latest Brief as one balanced feature, with the label,
+headline, description, byline and turquoise "Read this Brief" button on the
+left and the credited photograph with its compact caption on the right. Nothing
+stacks under the introduction, so the band leaves no empty navy. Soundings fill
+only its bottom padding, never behind text, and an ivory shelf curves under it. "All Briefs" is a grid of mounted
+cards with the photograph first: three columns at 1040px and wider, two from
+640px, one below that. A Brief whose cover is not admitted shows no picture.
+Issue order, dates, credits and catalogue-media admission are unchanged.
+
+**Brief pages.** The opening is a navy band (`.brief-hero.band`) with the title
+beside the credited photograph, all text in band colours, and a chart-paper
+strip under the soundings. The article is a folio on paper, with a hairline border
+and generous top and bottom padding, set on chart paper, with the contents in a
+turquoise-ruled box beside it. The prose measure (`--brief-measure`, 42.5rem)
+sets the folio's width: at the 19px reading size Source Serif 4 averages about
+9px a character, so a desktop line holds about 75 characters, the comfortable
+upper limit. The folio's paper margin widens with the viewport, the gap to the
+contents stays at most 48px, and the contents column is 13–16rem, so the pair
+fills the desktop canvas instead of floating in it. Judge the measure by
+rendered characters per line, not by container width. Findings and
+signals are turquoise objects: a tinted plane with a 2px accent rule and a
+contour corner. Publisher references, the citation and evidence sit on tinted
+source-paper panels. At 600px and narrower the folio border and margins drop
+away so the text takes the full width. Print is white with no art, and forced
+colors use system colours with the art hidden.
+
+**Departures from the references, kept deliberately.** The October 11 "A record
+to explore" panel and the breadcrumb are not revived. The drawn rule runs only
+on the homepage Brief plane. Current typography, parallel record titles,
+compact captions, mandatory notices, publication and coverage dates, and
+issue-number navigation are kept as they are. The author rule stays rule-hard,
+so the jade rule appears once per page. Catalogue cards keep current captions
+in place of the October Editorial plates and ghost numerals.
+
 ## Parallel text identity — 15–16 November 2026 (pending review)
 
 This section governs the active `site/preview/` renderer. Where it conflicts
@@ -37,7 +112,9 @@ and the marks survive grayscale and print:
 **Shell.** One navy masthead (`--band`) and one navy colophon on every page,
 including earlier Briefs, with plain paper between them. The masthead carries
 the ivory mark, the name on one line and a dateline that states the record
-count and the snapshot date. The colophon opens on the standing qualification:
+count and the snapshot date. A Record page omits that count and date, and the
+site's update dates: it states only its own, so it changes only when the record
+does. The colophon opens on the standing qualification:
 coverage is selective, and a record shows what an institution published, not
 whether its claims are true. Navigation is Records, Briefs, Timelines (when
 any exist), Desks, Methodology, About.
@@ -94,6 +171,20 @@ photographs of real scenes, never generated images or illustration:
 - **Briefs**: catalogue cards and opened-Brief covers, as before. The home
   page's Briefs card carries no picture: covers are granted for those two
   surfaces only.
+  **Standing Brief cover presentation (founder direction, 14 December 2026):**
+  use a compact caption and attribution immediately beneath the image, not a
+  rights dossier. Write new captions as one short, factual sentence whenever
+  possible; name the event or distinguish historical context, with the date
+  where known. Avoid repeating the same date and context caveat. Keep the
+  creator, source link, licence and required change/rights notices visible in
+  small, readable type. The full approved caption and supplementary date or
+  context remain accessible in a native disclosure when a shorter recorded
+  description suffices for a context image. Event captions and uncertain event
+  dates remain visible. Never clip or invent facts, obscure a required notice,
+  or use this presentation rule to clear an image. Maintain the full provenance,
+  rights determination, licence and evidence in the existing manifest, admission
+  record and source receipt under CONTENT_AND_DATA_RIGHTS.md §7. No new rights
+  approval form or separate public legal essay is required.
 Records never carry source media.
 
 **Motion.** The photo and atlas remain still. Button, disclosure and atlas
@@ -109,7 +200,8 @@ headline, not a translation" (`title_kind`). Rows shown outside a list with a
 column head (the Desks page) keep "Machine-translated title · human review not
 recorded". Singapore metadata-only rows are set quieter (`record-row--metadata`).
 
-**Home.** The opening (photograph, claim, paper finder, then the photograph's
+**Home.** (Material treatment: see the restored editorial identity above.)
+The opening (photograph, claim, paper finder, then the photograph's
 credit), then "Newest from each desk": the first row of each public-record
 desk's own page (`desk_front_rows`), the desk name in the left column and the
 date in the meta line; a line saying how many desks hold public records and,
@@ -583,6 +675,7 @@ Budgets for all future work:
   (`korea.html` only; owner, DECISION_LOG 2026-11-16); other desk pages keep 120 KB.
 - Client JS, including linked modules/imports and inline executable scripts, ≤ 10 KB per page, vanilla only; no frameworks, no chart libs,
   no canvas unless a spec explicitly justifies it.
+  The Archive page (`archive.html` only) may reach 10.3 KB, raised 2026-12-25 for reader-chosen search scope.
 - Images: explicit width/height (no CLS), `loading="lazy"` below fold,
   cover thumbs ≤ 60 KB, full covers ≤ 250 KB, og-image PNG ≤ 300 KB.
 - Current frontend candidate fonts: Instrument Serif (400 regular/italic), Inter (400/600), Source Serif 4 (400/600 regular, 400 italic). Self-hosted Latin WOFF2 subsets, OFL licenses and SHA-256 receipts live in `site/assets/fonts/`; CJK uses system stacks. Historical weekly fonts remain unchanged.
@@ -596,4 +689,4 @@ the 2026-09-26 snapshot): `styles.css` 161 KB → 90 KB; the home page no longer
 loads the 435 KB cover PNG (the edition plate is inline SVG); `archive.html`
 no longer fetches the 668 KB / 269 KB-gzip search index on arrival (it loads
 on the first search or filter), and its newest 50 records are server-rendered.
-browse.js ≤ 9.5 KB, citation.js ≤ 5 KB; no library.
+browse.js ≤ 9.9 KB, citation.js ≤ 5 KB; no library.

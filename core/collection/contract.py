@@ -11,8 +11,9 @@ deposit — presents the same four operations to the pipeline:
 
 Two constraints shaped the design:
 
-  * **Python 3.9.** An abstract base class rather than `typing.Protocol` with
-    `runtime_checkable` generics, and `Optional[...]` rather than `X | None`.
+  * **Python 3.9 at the time of writing** (CI now pins 3.13). An abstract base
+    class rather than `typing.Protocol` with `runtime_checkable` generics, and
+    `Optional[...]` rather than `X | None`.
 
   * **No network in unit tests.** Nothing here performs I/O. Adapters are
     constructed with their dependencies and every result type is a plain
@@ -29,9 +30,10 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from core.collection import status as st
+from core.collection.unread_pages import CATCHUP_MAX_LOOKBACK_DAYS
 
 
 def _now() -> str:
@@ -46,6 +48,25 @@ class CollectionWindow:
 
     target_date: date
     lookback_days: int = 0
+    # `max_listing_pages` is set only by an explicit recovery window (pipeline
+    # --lookback-days) and read only by a scraper that declares
+    # ACCEPTS_RECOVERY_OPTIONS. `skip_url(url)` true means the URL is already
+    # stored, so it is not fetched again. Recoveries set it, and so does a
+    # widened production window of a source with its own catch-up bound; that
+    # one also sets `ordinary_from`, the first date an ordinary day reads, and
+    # items listed from then on are read again as on any day, so the batch
+    # duplicate rules see them.
+    max_listing_pages: Optional[int] = field(default=None, compare=False)
+    skip_url: Optional[Callable[[str], bool]] = field(default=None,
+                                                      compare=False)
+    ordinary_from: Optional[date] = field(default=None, compare=False)
+    # Set for a source that posts items under an earlier date: the first listing
+    # date accepted besides the window. An item listed before `ordinary_from` is
+    # requested only if `skip_url` and `skip_copy(slug, listing texts, date)` are
+    # both false for it.
+    late_from: Optional[date] = field(default=None, compare=False)
+    skip_copy: Optional[Callable[[str, Iterable[str], date], bool]] = field(
+        default=None, compare=False)
 
     @property
     def is_single_day(self) -> bool:
@@ -159,6 +180,8 @@ class DiscoveryResult:
     references: List[CandidateReference] = field(default_factory=list)
     failed_endpoints: List[str] = field(default_factory=list)
     error_detail: Optional[str] = None
+    #: Listed in the window, but left out because they are stored already.
+    already_stored: List[CandidateReference] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -284,7 +307,7 @@ class SourceAdapter(ABC):
     #: asks this adapter to discover, as `CollectionWindow.lookback_days`.
     #: Zero, a single-day window, is the default and is what every China
     #: source is handed; their legacy scrapers keep any window they need
-    #: internally (MOD China's seven dates, Xinhua's three). An adapter that
+    #: themselves (MOD China's seven dates, Xinhua's three). An adapter that
     #: discovers strictly by the window it is given must set this, or a day
     #: with no successful production run, and any document listed after the
     #: date it is stamped with, is never collected at all.
@@ -292,10 +315,14 @@ class SourceAdapter(ABC):
 
     #: Opt-in only. When True, `pipeline.production_window()` widens this
     #: adapter's lookback to the number of days since its last successful
-    #: collection (bounded by `pipeline.CATCHUP_MAX_LOOKBACK_DAYS`), so a day
-    #: on which the scheduled run did not collect it is still reachable on the
+    #: collection (bounded by `production_catchup_max_days`), so a day on
+    #: which the scheduled run did not collect it is still reachable on the
     #: next run. False keeps exactly `production_lookback_days`.
     production_catchup: bool = False
+
+    #: The most days a catch-up looks back, and the most days an unread page
+    #: of this source stays owed (`core.collection.unread_pages`).
+    production_catchup_max_days: int = CATCHUP_MAX_LOOKBACK_DAYS
 
     def __init__(self, source) -> None:
         self.source = source            # core.domain.Source

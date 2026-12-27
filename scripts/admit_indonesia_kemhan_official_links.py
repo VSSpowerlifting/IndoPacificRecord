@@ -38,6 +38,8 @@ from core.crossdesk_official_metadata_candidates import IntakeHold  # noqa: E402
 from core.regional_official_link_release import (  # noqa: E402
     TABLE, RegionalLinkHold, admit,
 )
+from core.corpus_store import ensure, replace  # noqa: E402
+from scripts.reconcile_db import read_only  # noqa: E402
 
 PRODUCTION_DB = ROOT / "pla_watch.db"
 DESK = "indonesia"
@@ -102,6 +104,21 @@ def _unrelated_digest(conn):
                                 % (name, where)):
             h.update(repr(row).encode("utf-8", "surrogatepass"))
     return h.hexdigest()
+
+
+def public_links(db_path, family):
+    """Links of one source that are already public; none without a database.
+
+    A private runner may hold this code without ``pla_watch.db``. Its envelope
+    then carries every record, as it did before, until it no longer fits.
+    """
+    ensure(db_path, required=False)
+    if not Path(db_path).is_file():
+        return []
+    with read_only(db_path) as conn:
+        return [dict(zip(validator.LINK_FIELDS, row)) for row in conn.execute(
+            "SELECT %s FROM %s WHERE source_family=?"
+            % (",".join(validator.LINK_FIELDS), TABLE), (family,))]
 
 
 _STABLE_COLUMNS = ("canonical_official_url,publisher_posted_date,official_issuer,"
@@ -194,7 +211,7 @@ def admit_validated(db_path, validations, *, as_of_utc, fail_after_insert=None,
         validator.need(validator.HELD_IDENTITY not in stored, "semantic_hold_admitted")
         validator.need(_sha256(db_path) == before, "production_database_changed_concurrently")
         os.chmod(tmp, db_path.stat().st_mode & 0o777)
-        os.replace(tmp, db_path)
+        replace(tmp, db_path)
         return receipts, len(stored)
     finally:
         if tmp.exists():
@@ -226,7 +243,8 @@ def cmd_admit(args):
         mac = Path(args.signed_mac).read_text(encoding="ascii").strip()
         validations.append(validator.validate_signed_envelope(
             body, mac, key=key, public_checkout=checkout, public_frozen_tip=tip,
-            validator_ref=ref, public_main=ROOT, fetch_run=fetch))
+            validator_ref=ref, public_main=ROOT, fetch_run=fetch,
+            public_links=public_links(db, validator.FAMILY)))
     receipts, total = admit_validated(db, validations, as_of_utc=_now(), frozen_first=True)
     print(json.dumps({
         "status": "ADMITTED", "desk": DESK,
@@ -254,9 +272,10 @@ def cmd_sign_private(args):
     validated = validator.validate_source_checkout(
         checkout, args.source_commit, fetch_run=fetch, validator_ref=_head(ROOT))
     key = os.environ.get("KEMHAN_BRIDGE_KEY", "").encode()
+    public = public_links(PRODUCTION_DB, validator.FAMILY)
     body, mac = validator.sign_envelope(
         validated, key=key, source_run_attempt=args.source_run_attempt,
-        public_frozen_tip=args.public_frozen_tip)
+        public_frozen_tip=args.public_frozen_tip, public_links=public)
     out = Path(args.output_dir)
     out.mkdir(parents=True, exist_ok=True)
     (out / "kemhan-envelope.json.gz").write_bytes(body)
@@ -264,6 +283,7 @@ def cmd_sign_private(args):
     print(json.dumps({"status": "SIGNED", "eligible": len(validated["eligible"]),
                       "approved_for_release": len(validated["approved"]),
                       "envelope_bytes": len(body),
+                      "public_records_seen": len(public),
                       "metadata_manifest_sha256": validated["packet"]["metadata_manifest_sha256"]},
                      sort_keys=True))
     return 0

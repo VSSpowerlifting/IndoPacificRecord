@@ -40,7 +40,9 @@
 {# One navy masthead on every page (2026-11-14): the ivory mark, the name on
    one line, and the dateline that says how current the record is. #}
 <header class="masthead masthead--dark">
-  <div class="publication-status"><span>Independent publication</span>{% if snapshot is defined and corpus_total is defined %}<span>{{ corpus_total | count }} records, as of {{ snapshot.date | reader_date }}</span>{% endif %}</div>
+  {# A Record page states no sitewide count or date: it would change every
+     Record on every update (2026-12-23). #}
+  <div class="publication-status"><span>Independent publication</span>{% if snapshot is defined and corpus_total is defined and record is not defined %}<span>{{ corpus_total | count }} records, as of {{ snapshot.date | reader_date }}</span>{% endif %}</div>
   <div class="wrap header-inner">
     <a class="brand" href="{{ root }}index.html" aria-label="{{ title }} home">
       <img class="brand-mark" src="{{ root }}assets/identity/selected-ipr/ipr-ivory-160.png"
@@ -76,7 +78,7 @@
   </div>
 {% block after_content %}{% endblock %}
 </main>
-{% if run_status %}
+{% if run_status and record is not defined %}
 <details class="publication-freshness wrap"><summary>When this record was last updated</summary>
 <aside class="freshness-bar" aria-label="How current the record is">
   <div class="wrap">

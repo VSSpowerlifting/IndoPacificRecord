@@ -40,6 +40,12 @@ slots or make failed attempts successful.
 | `156787071` | 2026-10-29 | `198579982` / 238,043 | Preserved HWPX in failed `40988894694-1`, absent from source DB. Another item (`156787009`) failed listing/detail agreement, rolling back the batch. Do not admit this orphan by bypassing the failed-batch contract. Its heading also needs variation review. |
 | `156785254` | 2026-10-15 | `198570147` / 230,559 | Separate historical owner-capture/import, not scheduled acquisition. Existing link-only approval does not clear substantive use; retained semantic/rights flags remain false. Useful regression sample. |
 
+19 December 2026, on `156787071`: the failed October run's capture is still not
+admitted. The schedule now lists 29 October again and fetches the release anew,
+so its record rests on a run that listed, fetched and stored it. Only the link
+can publish; English processing still refuses it (`REFUSED_IDENTITIES`). See
+"DAPA carry-over" below.
+
 The recent successful scheduled runs
 [`41372802102`](https://github.com/VSSpowerlifting/ipr-source-evidence-private/actions/runs/41372802102)
 and [`41572372748`](https://github.com/VSSpowerlifting/ipr-source-evidence-private/actions/runs/41572372748)
@@ -336,7 +342,7 @@ Shared `PROJECT_STATE.md` was left untouched while other desk PRs are open.
 | Public links | Production contains 20 MND + 1 DAPA records. Four additional eligible MND identities remain private: `156786154`, `156786296`, `156786306`, `156786587`. The metadata publisher admits them in runner scratch, then fails its obsolete render-count assertion before committing. The new DAPA identity has not reached public admission. |
 | Licensed MND text | Eight original texts are public. The latest scheduled genuine new-text release, [39696987609](https://github.com/VSSpowerlifting/IndoPacificRecord/actions/runs/39696987609), released three originals and verified actual HTTPS. Current scheduled [40609331696](https://github.com/VSSpowerlifting/IndoPacificRecord/actions/runs/40609331696) stopped with an undifferentiated `HOLD`; its exact cause is not recoverable from that receipt. Preserved-source replay against disposable index/text copies and the current official policy qualified the four pending originals, without production writes. This does not prove the scheduled runner's next attempt. |
 | Shared Daily | `KOREA_DAILY_AUTOMATION_ENABLED=true` (since October 21). The registered Korea profile and source-version bridge are active. Five corpus admissions exist: three QA-held, two screened out; zero completed machine analyses. Processing is configured and prior paid attempts are recorded, but a successful machine-analysis-to-live continuation is unverified. |
-| Reviewed English | Three reviewed translation/analysis pairs remain public and source-pinned. They remain excluded from machine admission; the existing supersession rule is unchanged. |
+| Reviewed English | Three reviewed translation/analysis pairs remain public and source-pinned. They remain excluded from machine admission; the existing supersession rule is unchanged. As of 8 December 2026 the handoff receipts record 43 delivered drafts; only the three owner releases of 16–17 October are reviewed, so 40 are unreviewed. They are prepared for delegated research-team review: see the [guide](KOREA_ENGLISH_DELEGATED_REVIEW_GUIDE_2026-12-05.md) and the [batches](KOREA_ENGLISH_REVIEW_ASSIGNMENTS_2026-12-05.md). The reviewer allowlist is empty by default, so review stays founder-only until the founder names reviewers. |
 | Monitoring | Scheduled private-ledger watchdog [40690021177](https://github.com/VSSpowerlifting/IndoPacificRecord/actions/runs/40690021177) passed for the mature October 27 MND slot. It truthfully retains earlier missing slots, including October 22. That failure and DAPA's corresponding failure were Python 3.9 setup on Ubuntu 26.04, before collection; current private workflows already pin Ubuntu 24.04. They were infrastructure failures, not publisher denials or quiet days. DAPA Actions exposes the present handoff failure; recipient delivery of operational notifications was not tested. |
 
 The enabled private variables were independently read as true:
@@ -448,8 +454,9 @@ or a configured trigger is not verified unattended machine-analysis publication.
   after the 17:47 slot), succeeded: robots read, 10 listed and retrieved, 10
   duplicates, no failures, 17 stored, ledger and independent readback preserved
   at `0fe16d7708`. GitHub cron delay on these repositories is routinely hours.
-- DAPA: private `korea_dapa_private_first_collector.yml`, 22:17 UTC, one logical
-  UTC day, no lookback, at most five complete article/HWPX pairs. Private
+- DAPA: private `korea_dapa_private_first_collector.yml`, 22:17 UTC, at most five
+  complete article/HWPX pairs. Each run lists its own UTC day, then earlier
+  unfinished days (see "DAPA carry-over" below). Private
   `DAPA_DAILY_ORIGINAL_ACCESS_APPROVED` and both repositories'
   `DAPA_METADATA_BRIDGE_ENABLED` were independently read as `true`.
   Both required private secret names exist; values were not read or changed.
@@ -513,7 +520,8 @@ Manual source recovery does not rewrite historical scheduled failures.
 2. `ok_no_publications` requires robots and a complete filtered listing.
    `ok_all_duplicates` can also be healthy. Neither should manufacture a signed
    packet or dispatch a publication. Failed/partial retrieval remains failed,
-   with one named MND exception: see "MND attachment size hold" below.
+   with named MND exceptions: see "MND edited, unreadable and late releases"
+   and "MND attachment size hold" below.
 3. The MND repair permits one additional transient request TOTAL across
    listing/article/HWPX per collection, after the existing crawl delay. Its
    separate single robots-timeout retry remains. Denials/challenges, redirects,
@@ -529,47 +537,237 @@ Manual source recovery does not rewrite historical scheduled failures.
 5. After successful private DAPA capture but failed publication, use private
    `retry_verified_metadata` with the exact saved `source_run_attempt` and no
    original-access approval. It rereads existing evidence, without fetching a
-   government original. `scripts/korea_dapa_private_recovery_plan.py` separates
+   government original. The schedule does this by itself, one earlier attempt a
+   run, and takes up a failed or missed DAPA day (see "DAPA carry-over"). `scripts/korea_dapa_private_recovery_plan.py` separates
    this from failed/missing capture. Failed source attempts cannot publish.
-6. After a main commit but failed Pages/readback, inspect the existing release
-   guards and retry the established publisher. Independently compare current
+6. After a main commit but failed publication, read the latest `Publish site`
+   run; it retries every three hours and can be dispatched. Compare current
    SQLite identities, generated Korea HTML, Pages bytes and HTTPS. A successful
    main commit alone proves no deployment. Preserve concurrent main changes.
+
+### DAPA carry-over
+
+Until 19 December 2026 a DAPA day was collected whole or lost. One release that
+could not be stored discarded the day's others, a day over the limit fetched
+nothing, and no later run returned to either. This lost 156787009, 156787071
+and 156789687, the seven releases of 15 December, and two days (22 October and
+29 November) on which no run left a ledger.
+
+With `--carry-over-unfinished-days`, which only the authorized schedule may
+use, DAPA takes each release on its own, through the same code as Indonesia and
+JCG (`collect_releases` in `scripts/shadow_collect_desk.py`). Its window is one
+day, so `list_unfinished_days` first lists earlier days again, from the
+preserved ledgers.
+
+The portal adds some releases to a past day late. Five were absent from the
+listing IPR preserved for their day, which was read 10 to 26 hours after that
+day ended in Korea: `156785913` (20 October), `156788399` (9 November),
+`156788855` (12 November), `156791726` (1 December) and `156792587`
+(7 December). One listing after the day ended used to finish it, so nothing
+went back. The rules are now:
+
+- A day is finished only by a listing that covers it and was read at least
+  30 days after it ended in Korea (15:00 UTC). The first preserved ledger
+  (17 October 2026) is the earliest day considered.
+- A run lists its own day. Then it makes one search from the earliest unfinished
+  day to the day before its own, at most 92 days long. In steady state that is
+  30 days. The portal gives 20 releases a page and the walk allows ten pages;
+  DAPA listed 54 releases in the 64 days to 19 December, and 39 in the busiest
+  30 of them. At that rate 92 days hold about 120, or six pages. A range over
+  ten pages counts as one that cannot be read.
+- Then it lists, one by one, at most seven days that the range does not cover
+  and that are due, and stops once it has five releases to fetch. Due are days
+  never listed since they ended and days with a release that is not stored and
+  is due to be asked for; after those, days that are due their last listing
+  30 days on.
+- It fetches at most five releases in all, oldest first; releases that failed
+  before come last. It never fetches one already stored, so a release whose date
+  moves later is not duplicated. It never fetches one whose day it did not list.
+- A range that cannot be read (a malformed row, a page that is missing, more
+  than ten pages, a timeout) proves no day. The same run goes on with the days
+  one by one, as above, so late releases are still found, about 30 days after
+  their day at the latest. The days already older than that when this rule
+  starts are taken seven a run, so their releases come later than that. A day
+  that cannot be read on its own either is left out of the next range, which
+  starts after it, and is listed alone until it can be read.
+- Every listed release that is not stored is named in the ledger under
+  `outstanding_releases`, with the reason. A run that left a failed release
+  behind has health `partial` and exits 0. A run whose own day's releases all
+  failed, or that was refused and stored nothing, is red.
+- A refusal (401, 403, a challenge or robots) of one release ends the fetching
+  for that run and keeps what was already read. A refused listing or robots
+  file still stops the run before any release is fetched. A range that is
+  refused is tried on three runs, then once a week, and an earlier day whose own
+  listing is refused on three more runs, then once a week.
+- Once a catch-up has been refused, runs list one earlier day each instead of
+  seven, until none is left. The portal may allow fewer requests than a full
+  catch-up makes, and the same refusal would otherwise repeat on every run.
+- A listing page or document that crashes the parser counts as a failure of that
+  day or release alone, for Indonesia and JCG documents too.
+- The ledger's `days` names every day that a listing of the run proves, and
+  `range_listing` the range, its status and its pages. A range that fails is
+  named in a warning. Days still waiting to be listed for the first time are
+  named under `unlisted_days` and in a warning.
+
+At worst a run makes 37 requests: two for its own day, eleven for a range of ten
+pages, fourteen for seven days alone and ten for five releases. At the 30-second
+request timeout and the 2-second delay that is about 20 minutes of the job's 30.
+The first run under this rule searches from 17 October to the day before its
+own, about 50 releases on three pages. It should name all five releases above
+and fetch them, because they never failed and are the oldest. Five releases that
+were already owed (`156787009`, `156789687`, `156793829`, `156793830`,
+`156793831`) follow on the next run.
+
+A release that keeps failing follows the same rule as Indonesia and JCG
+(`ReleaseHistory`, counted from all preserved ledgers): it is asked for on its
+own day and for three more failures, then once a week, and is never given up.
+Between tries it is named on every run. The fault may be this parser's or a
+refusal of this client, and either can end later. The private workflow prints a
+warning for each outstanding release, with its public URL and status only. A
+manual `collect_one_day` can still take it sooner.
+
+Stored releases whose link never reached public main are signed again by the
+schedule (`export-unpublished` in `scripts/korea_dapa_signed_metadata_bridge.py`),
+on a run that has nothing new of its own to deliver, one earlier attempt a run, from that attempt's exact commit and with every check
+of a manual retry. It needs no new access: the job already reads public main.
+One that cannot be signed is named in a warning. If nothing is signed and at
+least one waiting attempt might still be, the command ends non-zero, and the
+private watchdog reports it. An attempt from a collector run that failed is
+never signed. That run was already red, so it is only counted
+(`failed_run_holds`). A red collection skips this
+step, and the next green run takes it up. Deleting a public DAPA row therefore
+does not withdraw it: the schedule would sign it again. A withdrawal needs a
+refusal in the public admission code.
+
+These limits remain. A release the publisher adds to a day, or moves to it, more
+than 30 days after that day ended is not seen; a named one that has moved to a
+finished day keeps failing once a week. While the portal refuses every range,
+one run a week is red and fetches nothing, and the others list one earlier day
+each. Seven days a week become due and five or six are listed, so late releases
+are still found, oldest day first, but ever later. In a replay from 20 December
+against a test portal, 13 of the first 75 daily runs were red, and the five
+releases above were taken one at a time from 1 January to 5 March instead of
+on the first run. If the first scheduled runs show a refused range
+(`range_listing` in the ledger), do not wait for it to clear: find out why the
+portal refuses it. A long outage is taken 92 days at a time. The bridge refuses
+a ledger over 128,000 bytes, about 400 outstanding releases; a range of 92 days
+adds about 10,000.
+
+The signed packet may cover several days, each of which the run must have
+listed. The bridge accepts a range in place of a day's own listing only when the
+ledger says that range was read and every page of it is among the preserved
+requests. The limit of five, the private signature, the identity and hash checks
+and the link-only scope are unchanged. A manual run is still one authorized
+day, all or nothing.
+
+Expected outcome of the releases lost in October and November, from the
+preserved captures; the live pages were not requested again:
+
+- `156787009` (29 October): the listing and the page differ by one space. The
+  title rule added after that run (`ec4089e956`, 30 October) accepts that, and
+  the preserved listing and page agree under today's code. It should be stored,
+  unless its document, which was never fetched, fails.
+- `156787071` (29 October): its page and document were read before the batch
+  failed. It should be fetched anew and stored, link only.
+- `156789687` (18 November): its document exceeded the 2,000,000-byte limit,
+  which is unchanged for DAPA. It should be refused again and then asked for
+  once a week, unless the publisher has replaced the file. Collecting it
+  at its present size needs a separate decision on the DAPA limit.
+
+### Standing original texts: licence check and archive verification
+
+The two policy pages are fetched once per run. A failure names the host and the
+kind of failure, for example
+`official_policy_unavailable_www_kogl_or_kr_connection_closed`, and never a
+body or header. DNS failures, timeouts and closed connections get two more
+attempts, after 5 and 20 seconds. Anything else holds at once. The check stays
+mandatory: without both pages nothing publishes.
+
+The private archive is verified once at the start of a run and again before any
+write. Earlier code rebuilt that stage three times for every published release.
+
+### MND edited, unreadable and late releases
+
+Until 19 December 2026 one edited stored release failed the whole MND batch on
+every run while it stayed in the six-day window, and a release that left the
+window unstored was never requested again. The rules now match Indonesia and
+JCG, in `scripts/shadow_collect_desk.py`:
+
+- **An edit costs only itself.** The stored record does not change. Both
+  captures are kept, the ledger names the release under
+  `changed_original_items`, and the rest of the batch is stored.
+- **A stored release that cannot be read again** is named under
+  `nonblocking_failures` and costs only itself. The run's result does not show
+  it. If no listed release can be read, the run fails.
+- **Every listed release that custody lacks is named** under
+  `outstanding_releases`. After it leaves the window, ordinary runs request it
+  again: daily until it has failed three times, then once a week. Its failure
+  costs only itself, unless the publisher refuses it. These requests come after
+  the window's own and share the same `--cap`. A manual run for a past day also
+  makes them. The attachment rules and the size cap are unchanged.
+- **After missed runs** the listing window widens, to 30 days at most. The
+  first run under this rule looks back 30 days once, because older ledgers do
+  not name what they left behind. For anything older, use one explicit-date run.
+- **A refusal (HTTP 401/403, a challenge or robots) still fails the run**, ends
+  its requests and stores nothing, whichever release it meets. If it met a late
+  release, no late release is requested for seven days. While a refused release
+  is still owed, each run requests at most one late release. So late releases
+  can fail one run a week at most, however many of them are refused, and the
+  window's releases from that run are collected by the next one.
+- A release of the current window that custody lacks and that cannot be read
+  still fails the batch, except for the holds below. Health is only `ok` or
+  `fail`, because the private commit step accepts no other.
+
+DAPA keeps its own rule. Its schedule never requests a stored release, so an
+edit cannot stop it, but it does not notice the edit either.
 
 ### MND attachment size hold
 
 One refusal does not fail the whole MND batch. When the collector's own
-2,000,000-byte cap refuses a release's single HWPX attachment, the runner holds
+attachment cap refuses a release's single HWPX attachment, the runner holds
 that one release out of custody and stores the complete releases of the same
 run. The 12–15 November 2026 scheduled runs each lost every complete release to
 one or two such attachments (`DECISION_LOG.md`, 16 November 2026 entry).
 
+Attachment cap (19 December 2026, `DECISION_LOG.md`): MND attachment
+requests (`binary=True`) are capped at 10,000,000 bytes
+(`KoreaPolicyAdapter.ATTACHMENT_MAX_BYTES`). Robots (512,000), listing and
+release-page HTML stay at the shared 2,000,000 (`MAX_BYTES`), and so do the
+DAPA, Indonesia and JCG adapters (DAPA overrides the inherited value
+explicitly). The five refusals observed from 12 November to 6 December
+declared 3,290,935 to 3,924,648 bytes; the sixth, from 10 December, declared
+8,619,677. `hwpx_text()` still refuses an archive
+of more than 200 entries or more than 15,000,000 declared expanded bytes; such
+an archive becomes an extraction failure, which fails the batch.
+
 Scope:
 
-- Desk `korea` only, matched by exact name. DAPA shares the adapter class and
-  stays all-or-nothing, as do Indonesia and JCG.
+- Desk `korea` only, matched by exact name. DAPA shares the adapter class but
+  not this hold: a manual DAPA day is all or nothing. Its schedule, Indonesia
+  and JCG collect release by release and have no attachment hold.
 - Only an HTTP 200 document response over the cap, after the release page was
   captured and agreed with the listing. An oversized robots file, listing or
   release page, an oversized error or non-document body, and every other
   failure still fail the whole batch.
-- A hold never rescues a batch. If any release in the run fails for another
-  reason, the run fails and nothing is written, as before.
-- A release already in custody is never held. Failing to re-verify a stored
-  record stays a batch failure.
+- A hold never rescues a batch. If any other release of the window that custody
+  lacks fails for another reason, the run fails and nothing is written.
+- A release already in custody is never held. Failing to read it again is
+  recorded under `nonblocking_failures`.
 
 What a hold records and does not do:
 
-- The held release is not stored as a record, so nothing downstream can sign
-  or publish it. Its release-page capture and request row are kept as attempt
+- The held release is not stored as a record, so no text, title, original or
+  English of it can be published. It can still get an official link (see "Link
+  without captured text" below). Its release-page capture and request row are kept as attempt
   evidence on every run that requests it, as for any attempt. The refused
   attachment response is discarded unread: no capture file and no request
   row. The ledger lists the release under `attachment_holds` and
   `attachment_hold_items`, with the captured release-page hash and the refused
   response's HTTP status, content type and declared length.
-- A hold is neither `retrieved` nor a failure. On a run with no failures,
-  `selected == retrieved + attachment_holds`.
-- For this desk `health: ok` means "no failures". It no longer means every
-  listed release is in custody; read `attachment_holds`.
+- A hold is neither `retrieved` nor a failure. On a run with no failures of
+  either kind, `selected == retrieved + attachment_holds`.
+- For this desk `health: ok` means "nothing failed the batch". It does not mean
+  every listed release is in custody; read `outstanding_releases`.
 - A run with holds is `ok` only when it stored at least one new release. With
   nothing new to store it ends failed with `oversized_response`, and the
   database and clock stay byte-identical. It is never `ok_all_duplicates`.
@@ -579,10 +777,61 @@ What a hold records and does not do:
   non-exception row under the existing approval and has no numeric cap.
   `korea_standing_original_text_production.yml` (21:17 UTC,
   `scripts/admit_korea_standing_original_texts.py`) publishes eligible
-  KOGL Type 1 verbatim original text, at most four new per run and fifty in
-  total; it reads `archive/korea-policy-briefing` directly and does not
-  consult the run ledger or its health. The held release is absent from both,
-  with no public marker.
+  KOGL Type 1 verbatim original text, at most four new per run. There is no
+  cumulative ceiling: the founder's 7 December 2026 decision
+  (`DECISION_LOG.md`) removed the 50-original rollout limit. An earlier line
+  here, added by #1188, said raising that ceiling was the owner's decision and
+  not engineering's. That overstated its basis, because the ceiling was a
+  rollout restriction, not a rights limit. The only total bound is the
+  registry file format that `read_release_index` accepts (250,000 bytes,
+  1,000 records), and it is checked before any write through the shared
+  `index_fits`. The owner-dispatched release path
+  (`admit_korea_original_text.py`, `verify_korea_original_publication.py`)
+  and the no-op parity witness (`verify_korea_standing_noop_parity.py`) had
+  their own copies of the 50 limit; they now use the same shared bound. In the
+  standing writer, an admission that would
+  breach it stops the run in date order. The receipt then reports
+  `index_capacity_waiting` and the log carries a `::warning::` annotation
+  (the rows that fit are still committed). If nothing fits, the status is
+  `KOREA_ORIGINAL_INDEX_CAPACITY_HOLD` and the step exits 3, which is the
+  signal to use the existing Archive and pagination mechanisms. In practice
+  the desk page binds first. `korea.html` lists every published original, at
+  about 590 bytes each. On 7 December, with 50 originals, it measured 136,896
+  of the 160,000 HTML+CSS bytes that the unchanged delivery gate allows, so
+  that gate will hold the publication run after roughly 39 more originals.
+  That is the trigger for paginating the original list. The writer
+  reads `archive/korea-policy-briefing` directly and does not
+  consult the run ledger or its health. The held release is absent from
+  the second. The first links it without any text claim, as described next.
+
+Link without captured text (19 December 2026, `DECISION_LOG.md`):
+
+- `stage.build` reads the holds in every private ledger: `attachment_hold_items`,
+  and the late releases under `nonblocking_failures` that record the same hold
+  facts. A held release that custody lacks gets an ordinary official link when
+  the reason is `no_hwpx_attachment`, `pdf_original_text_held`, or an oversized
+  HWPX or PDF (HTTP 200). Every other reason is refused, including several HWPX
+  variants.
+- The ledger must prove its listing and record no access refusal. The release
+  page it names is hashed and read again with the collector's own reader: the
+  canonical address, issuer link and posting date must agree with the hold, and
+  the attachments on the page must fit its reason. One bad item costs only its
+  own link; the receipt counts refusals by code under `held_releases_refused`.
+- The run's health is not a condition. A run that found only held releases ends
+  `fail`, but the private workflow commits its ledger and captures before it
+  turns red, and the public link workflow runs on its own schedule. Such a run
+  therefore still delivers the link.
+- A release held in many ledgers uses the first item that verifies, so its row
+  never changes from day to day. Migration 0028 stores it with
+  `original_document_format='not_captured'`, the release-page hash, and no
+  title, text or document hash. The private PDF hash is not exported.
+- The desk and month rows say "Text not captured"; the Archive entry and the
+  text count on the desk say the same.
+- When custody later stores the release, its row is updated in place with the
+  verified version. Nothing turns a row with text back into one without.
+- `korea-policy:156785161` stays excluded.
+- A release whose page was never read, or never proved its identity, has no
+  link and is not counted in the receipt. `outstanding_releases` names it.
 
 Monitoring and recovery:
 
@@ -596,12 +845,14 @@ Monitoring and recovery:
   private run itself is green on a held `ok` run, so the watchdog is the alarm.
 - Until a held release ages out of the six-day listing window, every run
   requests it again: the release page, then up to the cap of its attachment,
-  which is discarded. While it is outstanding and nothing new is published,
-  the scheduled run fails each day.
-- The cap is unchanged, so a held release stays out of custody. Collecting it
-  needs a separate decision on the cap, then the existing explicit-date
-  recovery within publication date plus six days. A larger cap can also meet
-  the 10 MB expanded-archive limit in `hwpx_text`, an extraction failure this
+  which is discarded. While it is in the window and nothing new is published,
+  the scheduled run fails each day. After that it follows the rule for late
+  releases above and no longer counts as a hold of the run, so the slot
+  watchdog stops reporting it. The private ledger and the reviewer still name it.
+- The cap is unchanged, so a held release stays out of custody unless the
+  publisher replaces the file with a smaller one. Otherwise collecting it needs
+  a separate decision on the cap. A larger cap can also meet
+  the 15 MB expanded-archive limit in `hwpx_text`, an extraction failure this
   hold does not cover.
 - The Philippines runner records `partial` and exits non-zero for the same
   situation. That is not available here: the private Korea commit step refuses
@@ -616,6 +867,22 @@ The standing original-text publisher checks identity, HWPX parity, text licence
 and exceptions before releasing eligible future MND text. The private English
 handoff selects published originals without delivered/reviewed English; human
 review controls release. Preserve the three existing reviewed pairs.
+
+MND PDF originals (approved 7 December 2026, `DECISION_LOG.md`; collected since
+#1196): where a release publishes no HWPX, its single official MND release PDF
+(`[국방부 보도자료]`, read with or without its spaces) is kept in private custody, and text accurately extracted
+from it satisfies the original-text requirement. The item-level KOGL Type 1
+mark check, the current-terms replay, exact source-version binding, extraction
+integrity, attribution, and the third-party and privacy exclusions all still
+apply. Incomplete or unreliable extraction is held. PDF binaries, images and
+other excluded components are never published. The approval adds no model
+processing or English-publication authority.
+
+The official link does not depend on the format of the original. Since
+migration 0027, `korea_official_source_records` records
+`original_document_format` and keeps a PDF hash in `original_pdf_sha256`, never
+in the HWPX column. The table accepts a PDF for MND only. Since migration 0028
+a third value, `not_captured`, marks an MND link whose text IPR does not hold.
 
 DAPA recurring access and link permission do not authorize original text,
 translation, analysis, media or paid models. Its private evidence must receive

@@ -46,13 +46,15 @@ class JapanPublicLinkOnlyDirectory(unittest.TestCase):
             "rights-approved by IPR",
             "source-version",
             "All Japan production records remain held",
-            "not a qualifying collecting day",
+            "Published after the October 8 trial capture",
         ):
             self.assertIn(warning, s)
         for forbidden in (
             "shadow/japan-jcg", "state/shadow.db", "text_original",
             "body_original", "archive.html?desk=japan",
             "data-reference-list", "https://www.kaiho.mlit.go.jp/e/topics_archive/upload/",
+            # No desk qualification program exists (10 December D1).
+            "Day 0", "Day-0", "qualifying",
         ):
             self.assertNotIn(forbidden, s)
 
@@ -76,7 +78,7 @@ class JapanPublicLinkOnlyDirectory(unittest.TestCase):
                       self.section)
         for qualifier in (
             "37",
-            "Five are text-bearing shadow source originals",
+            "Five are source originals with text, not published on this site",
             "no extractable PDF text layer",
             "not machine-extracted records",
             "oversized October 2 original remains intentionally excluded",

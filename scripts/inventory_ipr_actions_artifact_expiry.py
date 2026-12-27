@@ -21,10 +21,9 @@ SCOPED_WORKFLOWS = frozenset((
     ".github/workflows/ph_afp_shadow.yml",
     ".github/workflows/ph_nsc_shadow.yml",
     ".github/workflows/vietnam_ministry_shadow.yml",
+    # Retired workflows stay listed: their past runs still hold artifacts.
     ".github/workflows/singapore_shadow.yml",
     ".github/workflows/japan_shadow.yml",
-    ".github/workflows/jcg_guarded_daily_shadow.yml",
-    ".github/workflows/japan_jcg_shadow_manual.yml",
     ".github/workflows/us_shadow.yml",
 ))
 MAX_DAYS = 35

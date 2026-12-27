@@ -11,15 +11,20 @@ import subprocess
 import tempfile
 import textwrap
 import unittest
-from contextlib import redirect_stdout, redirect_stderr
-from datetime import date, datetime, timezone
+from contextlib import closing, contextmanager, redirect_stdout, redirect_stderr
+from dataclasses import replace
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
 from core.collection import status as st
+from core import ph_nsc_official_link_admission as admission
+from core.shadow_schedule import resolve_target_date
+from scraper.sources import ph_nsc
 from scripts import shadow_collect_ph_nsc as runner
 from tests.test_ph_nsc_adapter import (
-    ARTICLE_URL, ARTICLE_BIN, CHALLENGE, FakeResponse, Rig, TARGET, routes)
+    ARTICLE_URL, ARTICLE_BIN, CHALLENGE, LISTING_URL, ROBOTS_URL, FakeResponse, Rig,
+    TARGET, TEXT_PLAIN, routes)
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / "tests/fixtures/ph_nsc_public_legacy_workflow.yml"
@@ -52,7 +57,7 @@ class RunnerCase(unittest.TestCase):
                           adapter=self.rig.adapter)
 
     def rows(self):
-        with sqlite3.connect(str(self.state / "shadow.db")) as db:
+        with closing(sqlite3.connect(str(self.state / "shadow.db"))) as db:
             return db.execute("SELECT url, source_identity, text_original, site_byline,"
                               " published_at_original, published_at_utc, capture_sha256"
                               " FROM shadow_records ORDER BY source_identity").fetchall()
@@ -220,6 +225,323 @@ class TestRunner(RunnerCase):
                                 .read_text(encoding="utf-8"))
         self.assertNotIn("shadow_collect_ph_nsc", json.dumps(production))
         self.assertTrue(all("adapter" not in s for s in production["sources"]))
+
+
+# Every page below is invented. Dates are relative to NOW; the window is six days.
+NOW = date(2026, 12, 25)
+
+
+def post(number, day):
+    """A fictional statement: (post id, posted date, address)."""
+    return (number, day, "https://nsc.gov.ph/%s/invented-%d/" % (day.replace("-", "/"), number))
+
+
+def older_posts(count):
+    """Newest first, all before the window of NOW and after the floor."""
+    return [post(500 - n, (date(2026, 12, 10) - timedelta(days=n)).isoformat())
+            for n in range(count)]
+
+
+NEW = post(900, "2026-12-24")
+
+
+def html(classes, head, main):
+    return ('<!DOCTYPE html><html><head><title>Invented - National Security Council</title>%s</head>'
+            '<body class="wp-theme-twentytwentyfour %s"><main>%s</main></body></html>'
+            % (head, classes, main)).encode()
+
+
+def stamp(day):
+    return '<div class="wp-block-post-date"><time datetime="%sT09:00:00+08:00">d</time></div>' % day
+
+
+def statement(item):
+    number, day, url = item
+    return FakeResponse(html(
+        "single single-post postid-%d" % number, '<link rel="canonical" href="%s">' % url,
+        '<h1 class="wp-block-post-title">Invented %d</h1>%s'
+        '<div class="wp-block-post-author-name"><a href="https://nsc.gov.ph/author/x/">Invented</a></div>'
+        '<div class="entry-content"><p>%s</p></div>'
+        % (number, stamp(day), "Entirely fictional statement text. " * 5)))
+
+
+def site(listed, over=None):
+    listed = sorted(listed, key=lambda i: (i[1], i[0]), reverse=True)
+    rows = "".join('<li class="wp-block-post post-%d category-official-statements">'
+                   '<h2 class="wp-block-post-title"><a href="%s">Invented</a></h2>%s</li>'
+                   % (number, url, stamp(day)) for number, day, url in listed)
+    pages = {ROBOTS_URL: FakeResponse(b"User-agent: *\nDisallow:\n", headers=TEXT_PLAIN),
+             LISTING_URL: FakeResponse(html(
+                 "archive category category-official-statements", "",
+                 '<ul class="wp-block-post-template">%s</ul>' % rows))}
+    pages.update({item[2]: statement(item) for item in listed})
+    pages.update(over or {})
+    return Rig(pages)
+
+
+class TestOlderItems(RunnerCase):
+    # A statement before the floor ends every listing, so the ordinary walk is complete.
+    ANCIENT = post(1, "2026-09-25")
+
+    def read(self, items, over=None, run_id="r1", target=NOW, **kw):
+        self.rig = site(list(items) + [self.ANCIENT], over)
+        with redirect_stderr(io.StringIO()) as self.err:
+            return runner.run(self.state, target, 6, 40, run_id, "collector-sha",
+                              adapter=self.rig.adapter, **kw)
+
+    def asked(self):
+        return [u for u in self.rig.urls if u not in (ROBOTS_URL, LISTING_URL)]
+
+    def held(self):
+        return sorted(row[0] for row in self.rows())
+
+    def assertGreen(self, entry):
+        self.assertEqual((entry["result"], entry["health"]), (st.OK, "ok"), entry)
+
+    def counts(self, entry):
+        return tuple(entry["older_items"][k] for k in ("unheld", "read", "failed"))
+
+    def test_nothing_older_unheld_leaves_requests_and_ledger_as_before(self):
+        entry = self.read([NEW])
+        self.assertEqual(self.rig.urls, [ROBOTS_URL, LISTING_URL, NEW[2]])
+        self.assertNotIn("older_items", entry)
+        self.assertEqual((entry["selected"], entry["retrieved"], entry["inserted"]), (1, 1, 1))
+
+    def test_after_a_refusal_older_items_are_collected_and_admissible(self):
+        old = older_posts(3)
+        refused = self.read(old + [NEW], {ROBOTS_URL: FakeResponse(status=403)}, run_id="r0")
+        self.assertEqual((refused["result"], self.asked()), (st.AUTH_FAILURE, []))
+        self.assertNotIn("older_items", refused)
+        at_floor = post(2, "2026-09-26")
+        later = post(901, "2026-12-26")          # after the target date
+        entry = self.read(old + [NEW, at_floor, later])
+        self.assertGreen(entry)
+        self.assertEqual(self.asked(), [NEW[2]] + [i[2] for i in old] + [at_floor[2]])
+        self.assertEqual(self.counts(entry), (4, 4, 0))
+        self.assertEqual(entry["older_items"]["oldest_listed"], "2026-09-25")
+        self.assertEqual((entry["inserted"], entry["stored_total"], len(entry["captures"])), (1, 5, 1))
+        packet = admission.replay_state(self.state, "a" * 40, admission.PRIVATE_REF)
+        self.assertEqual(len(packet["links"]), 5)
+
+    def test_older_rows_with_no_new_publication_are_still_admissible(self):
+        entry = self.read(older_posts(2))
+        self.assertEqual((entry["result"], entry["health"]), (st.OK_NO_PUBLICATIONS, "ok"))
+        self.assertEqual(len(admission.replay_state(
+            self.state, "a" * 40, admission.PRIVATE_REF)["links"]), 2)
+
+    def test_a_refusal_ends_the_older_reading_and_keeps_what_was_stored(self):
+        refusals = {"401": FakeResponse(status=401), "403": FakeResponse(status=403),
+                    "429": FakeResponse(status=429), "challenge": FakeResponse(CHALLENGE)}
+        old = older_posts(4)
+        for name, refusal in refusals.items():
+            for position in (0, 2):
+                with self.subTest(refusal=name, position=position):
+                    self.state = Path(self.tmp.name) / ("%s-%d" % (name, position))
+                    entry = self.read(old + [NEW], {old[position][2]: refusal})
+                    self.assertGreen(entry)
+                    self.assertEqual(self.asked(),
+                                     [NEW[2]] + [i[2] for i in old[:position + 1]])
+                    self.assertEqual(self.held(),
+                                     sorted([NEW[2]] + [i[2] for i in old[:position]]))
+                    self.assertEqual(self.counts(entry), (4, position, 1))
+                    self.assertEqual((entry["challenged"], entry["access_failures"],
+                                      entry["failures"]), (0, 0, []))
+
+    def test_an_item_that_stays_missing_for_thirty_days_never_turns_a_run_red(self):
+        old = older_posts(8)
+        missing = {old[0][2]: FakeResponse(b"gone", 404)}
+        for n in range(30):
+            entry = self.read(old, missing, run_id="d%d" % n, target=NOW + timedelta(days=n))
+            self.assertEqual(entry["health"], "ok", entry)
+            self.assertIn(old[0][2], self.asked())
+        self.assertEqual(self.held(), sorted(i[2] for i in old[1:]))
+        self.assertEqual(self.counts(entry), (1, 0, 1))
+
+    def test_other_older_failures_move_on_to_the_next(self):
+        import requests
+        old = older_posts(4)
+        wrong_page = statement((777, old[2][1], old[2][2]))       # not the listed post
+        entry = self.read(old, {old[0][2]: requests.exceptions.Timeout(),
+                                old[1][2]: FakeResponse(status=500), old[2][2]: wrong_page})
+        self.assertEqual(entry["health"], "ok")
+        self.assertEqual(self.counts(entry), (4, 1, 3))
+        self.assertEqual(self.held(), [old[3][2]])
+
+    def test_an_error_while_storing_an_older_item_never_reaches_the_run(self):
+        old = older_posts(3)
+        real = runner._collect
+
+        def break_second(adapter, ref, conn, *rest):
+            capture = real(adapter, ref, conn, *rest)
+            if ref.url == old[1][2]:
+                raise ValueError("invented storage fault after the insert")
+            return capture
+
+        with mock.patch.object(runner, "_collect", side_effect=break_second):
+            entry = self.read(old + [NEW])
+        self.assertGreen(entry)
+        self.assertEqual(self.counts(entry), (3, 2, 1))
+        self.assertEqual(self.held(), sorted([NEW[2], old[0][2], old[2][2]]))
+
+    def test_an_unreadable_earlier_ledger_never_fails_the_ordinary_run(self):
+        self.read([NEW], run_id="r0")
+        (self.state / "ledger" / "bad.json").write_text("{")
+        entry = self.read(older_posts(1) + [NEW])
+        self.assertEqual((entry["result"], entry["health"]), (st.OK_ALL_DUPLICATES, "ok"))
+        self.assertEqual(entry["older_items"]["error"], "JSONDecodeError")
+
+    def test_a_held_post_or_address_is_not_asked_again(self):
+        first, second = older_posts(2)
+        self.read([first, second])
+        moved = (first[0], first[1], first[2].replace("invented-", "renamed-"))
+        renumbered = (888, second[1], second[2])
+        entry = self.read([moved, renumbered], run_id="r2")
+        self.assertEqual((self.asked(), entry["health"]), ([], "ok"))
+        self.assertNotIn("older_items", entry)
+
+    def test_more_than_five_waiting_drain_newest_first_and_replay_adds_nothing(self):
+        old = older_posts(12)
+        for run_id, chunk in (("r1", old[:5]), ("r2", old[5:10]), ("r3", old[10:]), ("r4", [])):
+            entry = self.read(old + [NEW], run_id=run_id)
+            self.assertEqual(entry["health"], "ok")
+            expected = ([NEW[2]] + [i[2] for i in chunk])
+            self.assertEqual(self.asked(), expected)
+        self.assertEqual(len(self.rows()), 13)
+        self.assertEqual(entry["state_sha256_before"], entry["state_sha256_after"])
+        self.assertNotIn("older_items", entry)
+
+    def test_an_ordinary_failure_means_no_older_request(self):
+        old = older_posts(2)
+        for n, bad in enumerate((FakeResponse(status=404), FakeResponse(status=403),
+                                 FakeResponse(b"<html></html>"))):
+            with self.subTest(n=n):
+                entry = self.read(old + [NEW], {NEW[2]: bad}, run_id="f%d" % n)
+                self.assertEqual((entry["health"], self.asked()), ("fail", [NEW[2]]))
+                self.assertNotIn("older_items", entry)
+
+    def test_only_a_scheduled_or_explicit_date_reads_older_items(self):
+        old = older_posts(1)
+        entry = self.read(old + [NEW], target_source="manual-utc-date")
+        self.assertEqual(self.asked(), [NEW[2]])
+        self.assertNotIn("older_items", entry)
+        self.read(old + [NEW], run_id="r2", target_source="schedule-slot")
+        self.assertEqual(self.asked(), [NEW[2], old[0][2]])
+
+    def moved_on(self, run_id, **kw):
+        """The older listing page is gone: the listing now starts at 2026-11-30."""
+        self.rig = site([post(50, "2026-11-30"), NEW])
+        with redirect_stderr(io.StringIO()) as self.err:
+            return runner.run(self.state, kw.pop("target", NOW), 6, 40, run_id, "sha",
+                              adapter=self.rig.adapter, **kw)
+
+    def healthy_then_refused(self):
+        seen = post(40, "2026-10-20")
+        self.read([seen], run_id="r0", target=date(2026, 10, 21))
+        self.read([seen], {ROBOTS_URL: FakeResponse(status=403)}, run_id="r1")
+
+    def assertWarned(self, entry):
+        self.assertEqual(entry["health"], "ok", entry)
+        self.assertEqual(entry["older_items"]["earlier_days_may_have_left_after"], "2026-10-21")
+        self.assertEqual(entry["older_items"]["oldest_listed"], "2026-11-30")
+        self.assertEqual(self.err.getvalue().count("warning:"), 1)
+
+    def test_a_listing_that_moved_past_the_last_healthy_run_is_said_once(self):
+        self.healthy_then_refused()
+        self.assertWarned(self.moved_on("r2"))
+        again = self.moved_on("r3")
+        self.assertNotIn("older_items", again)
+        self.assertEqual(self.err.getvalue(), "")
+
+    def test_an_undated_manual_run_does_not_silence_the_warning(self):
+        self.healthy_then_refused()
+        self.assertGreen(self.moved_on("manual", target_source="manual-utc-date"))
+        self.assertWarned(self.moved_on("r2", target_source="schedule-slot"))
+
+    def test_a_run_named_for_a_later_date_does_not_silence_the_warning(self):
+        self.healthy_then_refused()
+        ahead = self.read([post(40, "2026-10-20")], run_id="ahead", target=date(2027, 6, 1))
+        self.assertEqual(ahead["health"], "ok", ahead)
+        self.assertWarned(self.moved_on("r2"))
+
+    @contextmanager
+    def at(self, *moment):
+        """Set the runner's clock to a moment in UTC."""
+        with mock.patch.object(runner, "datetime") as clock:
+            clock.now.return_value = datetime(*moment, tzinfo=timezone.utc)
+            clock.fromisoformat.side_effect = datetime.fromisoformat
+            yield
+
+    def test_a_run_named_ahead_of_its_own_day_never_counts(self):
+        seen = post(40, "2026-10-20")
+        with self.at(2026, 10, 21, 10, 10):
+            self.read([seen], run_id="r0", target=date(2026, 10, 21))
+        with self.at(2026, 10, 22, 4):
+            ahead = self.read([seen], run_id="ahead", target=date(2026, 12, 1))
+        self.assertEqual(ahead["health"], "ok", ahead)
+        with self.at(2026, 10, 23, 10, 10):
+            self.read([seen], {ROBOTS_URL: FakeResponse(status=403)}, run_id="refused")
+        # The calendar has now passed the date that the manual run named.
+        warnings = []
+        for n in range(4):
+            with self.at(2026, 12, 25 + n, 10, 10):
+                entry = self.moved_on("r%d" % (n + 1), target=date(2026, 12, 25 + n),
+                                      target_source="schedule-slot")
+            self.assertEqual(entry["health"], "ok", entry)
+            if n == 0:
+                self.assertWarned(entry)
+            warnings.append(self.err.getvalue().count("warning:"))
+        self.assertEqual(warnings, [1, 0, 0, 0])
+
+    def test_a_scheduled_run_late_in_the_utc_day_still_counts(self):
+        # 23:30 UTC is already the next day in Manila. Both dates are UTC days.
+        late = datetime(2026, 10, 21, 23, 30, tzinfo=timezone.utc)
+        target, source = resolve_target_date(late, "schedule", "10:10")
+        self.assertEqual(target, date(2026, 10, 21))
+        with self.at(2026, 10, 21, 23, 30):
+            self.read([post(40, "2026-10-20")], run_id="r0", target=target, target_source=source)
+        self.assertWarned(self.moved_on("r1"))
+
+    def test_a_listing_starting_on_the_last_healthy_date_is_not_warned(self):
+        self.read([post(40, "2026-10-20")], run_id="r0", target=date(2026, 11, 30))
+        entry = self.moved_on("r1")
+        self.assertGreen(entry)
+        self.assertNotIn("earlier_days_may_have_left_after", entry.get("older_items", {}))
+        self.assertEqual(self.err.getvalue(), "")
+
+    def test_a_failure_on_the_first_older_item_keeps_the_ordinary_insert(self):
+        old = older_posts(1)
+        real = runner._collect
+
+        def break_older(adapter, ref, conn, *rest):
+            capture = real(adapter, ref, conn, *rest)
+            if ref.url == old[0][2]:
+                raise ValueError("invented storage fault after the insert")
+            return capture
+
+        with mock.patch.object(runner, "_collect", side_effect=break_older):
+            entry = self.read(old + [NEW])
+        self.assertGreen(entry)
+        self.assertEqual((entry["inserted"], entry["stored_total"]), (1, 1))
+        self.assertEqual(self.counts(entry), (1, 0, 1))
+        self.assertEqual(self.held(), [NEW[2]])
+
+    def test_an_older_page_that_disagrees_with_its_listed_date_is_not_stored(self):
+        # The address check catches this first today, so the parser is replaced
+        # to prove that the listed date still reaches the adapter.
+        old = older_posts(1)
+        real = ph_nsc.parse_article
+
+        def redated(text, url):
+            art = real(text, url)
+            if url != old[0][2]:
+                return art
+            return replace(art, published=("2026-12-09",) + art.published[1:])
+
+        with mock.patch.object(ph_nsc, "parse_article", side_effect=redated):
+            entry = self.read(old + [NEW])
+        self.assertGreen(entry)
+        self.assertEqual(self.counts(entry), (1, 0, 1))
+        self.assertEqual(self.held(), [NEW[2]])
 
 
 class TestSchedule(RunnerCase):

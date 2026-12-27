@@ -57,7 +57,7 @@ class IncumbentBehavior(unittest.TestCase):
                 self.assertEqual(digest(request), CONTRACT['requests'][task])
         self.assertEqual(hashlib.sha256(Path(prompts.__file__).read_bytes()).hexdigest(),
                          CONTRACT['source_sha256']['analysis/prompts.py'])
-        self.assertEqual(analyzer_for(FakeClient())._china_prompt_version, 'v1')
+        self.assertEqual(analyzer_for(FakeClient())._china_prompt_version, 'v2')
 
     def test_fallback_uses_exact_incumbent_request_for_every_task(self):
         # Each first response fails an incumbent check. Model selection alone
@@ -131,7 +131,7 @@ class IncumbentBehavior(unittest.TestCase):
                 self.assertEqual(result['summary_english'], 'Scripted summary.')
                 self.assertEqual(result['categories'], [])
                 self.assertFalse(result['is_significant'])
-                self.assertEqual(result['prompt_version'], 'v1')
+                self.assertEqual(result['prompt_version'], 'v2')
                 self.assertEqual(len(a._client.create_kwargs), 3 if fallback else 2)
 
     def test_existing_summary_json_repair_remains_inside_task_before_fallback(self):

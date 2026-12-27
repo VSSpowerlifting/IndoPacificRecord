@@ -1,5 +1,7 @@
 # Stored model-usage evidence for backlog capacity decisions
 
+> **Tooling retired (6 December 2026, #1185).** `scripts/audit_stored_llm_capacity.py` and its tests were removed in the engineering simplification: no workflow or runtime module called it. Commands below are historical; recover the tool from Git history (present at `5a317554d1`) if it is needed again.
+
 This report uses the existing append-only
 `.github/state/llm_usage.jsonl` operational telemetry to assess
 **what the pipeline recorded using its current configuration**, not

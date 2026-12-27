@@ -55,6 +55,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from config import OUTPUT_DIR, DB_PATH, SITE_ORIGIN             # noqa: E402
+from core.record_corrections import correct_carried_export       # noqa: E402
 from core.viewmodel import (                                    # noqa: E402
     InvalidDailyRunDate, daily_run_date_from_env, normalize_daily_run_date,
 )
@@ -340,11 +341,14 @@ def render_site(mode: str = None, output_dir=None, db_path=None,
             staged = Path(scratch) / "site"
             result = _render(staged)
             carried, moved, listed = publish(staged, target, gp)
+            corrected = correct_carried_export(target / "data" / "articles.json",
+                                               selected_db)
         report = {"mode": INDO_PACIFIC_RECORD, "output_dir": str(target),
                   "snapshot_source": snapshot_source,
                   "daily_run_date": run_date,
                   "carried_forward": carried, "moved_legacy_pages": moved,
-                  "carried_pages_listed_in_sitemap": listed}
+                  "carried_pages_listed_in_sitemap": listed,
+                  "corrected_in_data_export": corrected}
     else:
         result = _render(target)
         if private_review:

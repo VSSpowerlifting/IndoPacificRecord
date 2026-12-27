@@ -153,6 +153,32 @@ class KoreaAuthenticatedSourceCallbackTests(unittest.TestCase):
         with self.assertRaisesRegex(replay.MarkHold, "source_has_unresolved_editorial_exception"):
             replay.KoreaArchivedMarkAdapter(self.folder, IDENTITY)
 
+    def test_one_authenticated_snapshot_serves_every_callback(self):
+        archive = replay.AuthenticatedKoreaArchive(self.folder)
+        for _ in range(3):
+            adapter = archive.adapter(self.folder, IDENTITY)
+            self.assertIs(type(adapter), replay.KoreaArchivedMarkAdapter)
+            proof = adapter.source_replay(adapter.source)
+            self.assertEqual(proof["entire_clean_original_text_sha256"],
+                             sha(self.body.encode()))
+            adapter.item_license_replay(adapter.source, "KOGL_TYPE_1_TEXT")
+            self.assertEqual(adapter.read_original_text_private(), self.body.encode())
+        self.assertEqual(replay.stage.build.call_count, 1)
+        archive.reverify()
+        self.assertEqual(replay.stage.build.call_count, 2)
+
+    def test_a_snapshot_still_refuses_drift_and_another_checkout(self):
+        archive = replay.AuthenticatedKoreaArchive(self.folder)
+        adapter = archive.adapter(self.folder, IDENTITY)
+        with self.assertRaisesRegex(replay.MarkHold, "archive_snapshot_checkout_mismatch"):
+            archive.adapter(self.folder / "other", IDENTITY)
+        self.packet = dict(self.packet, source_git_commit="2" * 40)
+        with self.assertRaisesRegex(replay.MarkHold, "original_git_capture_changed"):
+            archive.reverify()
+        self.capture_file.write_bytes(b"tampered")
+        with self.assertRaisesRegex(replay.MarkHold, "publisher_html_capture_hash_mismatch"):
+            adapter.source_replay(adapter.source)
+
     def test_read_only_archive_receipt_hides_original_bytes(self):
         result = replay.verify_archive(self.folder)
         self.assertEqual(result["source_original_count"], 1)

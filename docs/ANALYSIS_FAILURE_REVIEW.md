@@ -1,5 +1,7 @@
 # Stored analysis failure-cause receipt — strictly read-only
 
+> **Tooling retired (6 December 2026, #1185).** `scripts/audit_analysis_failure_causes.py` and its tests were removed in the engineering simplification: no workflow or runtime module called it. Commands below are historical; recover the tool from Git history (present at `5a317554d1`) if it is needed again.
+
 This is a diagnostic companion to [Issue #268](https://github.com/VSSpowerlifting/China-Mil-Watch/issues/268) and the merged source-attributed queue audit #280. It helps a human identify where to inspect extraction, retry behavior or contradictory processing metadata. **It does not certify causation, value, model readiness, or authorization to retry a record.**
 
 ## Usage

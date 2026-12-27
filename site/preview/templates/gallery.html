@@ -90,8 +90,8 @@
 
 <h2 id="g-status">Status</h2>
 {% for d in desks %}
-<div class="status-panel status-panel--{{ d.status }}">
-  <span class="status-glyph desk-state desk-state--{{ d.status }}" aria-hidden="true"></span>
+<div class="status-panel status-panel--{{ d.state }}">
+  <span class="status-glyph desk-state desk-state--{{ d.state }}" aria-hidden="true"></span>
   <div><h3>{{ d.name }} · {{ d.status_label }}</h3><p>{{ d.status_explanation }}</p></div>
 </div>
 {% endfor %}

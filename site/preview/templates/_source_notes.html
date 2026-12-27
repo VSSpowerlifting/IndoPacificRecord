@@ -1,0 +1,52 @@
+{# One sentence per fact about a source, used wherever a page names it. Counts
+   and dates come from generate_preview.py; nothing here is a cause the stored
+   results do not show. #}
+{%- macro refusal_note(r) -%}
+The {{ r.name }} website has refused IPR's collector. IPR's public run history shows these refusals from the update of {{ r.since | reader_date }} to the update of {{ r.last | reader_date }}, but they may have started earlier. No update since {{ r.since | reader_date }} has read the site. The site may have published items that IPR has not seen.
+{%- endmacro %}
+
+{# The same facts in one line, for a desk card or ledger row. #}
+{%- macro refusal_line(r) -%}
+{{ r.name }}: IPR's public run history shows its website refusing IPR's collector from the update of {{ r.since | reader_date }} to the update of {{ r.last | reader_date }}, but the refusals may have started earlier. No update since {{ r.since | reader_date }} has read the site.
+{%- endmacro %}
+
+{# `read`: whether the latest stored result was a success; none if there is no
+   stored result. A quiet day is only expected of a site that was read. #}
+{%- macro nsc_check_note(refusal, read) -%}
+{% if refusal %}<span data-publisher-refusal="{{ refusal.slug }}">{{ refusal_note(refusal) }}</span> IPR's collector is scheduled to ask again once a day.{% else %}Checked daily in private custody under NSC's own source checks.{% if read %} The source posts infrequently, so quiet days are expected.{% elif read is false %} The latest update did not complete this check, so newer statements may be missing here.{% endif %}{% endif %}
+{%- endmacro %}
+
+{%- macro unlisted_note(x) -%}
+{%- if x.key == 'bis' -%}
+Bureau of Industry and Security (BIS): {{ x.count }} official {{ 'link' if x.count == 1 else 'links' }}, taken from the press items on the bis.gov front page, not from its full press list. The newest is dated {{ x.last | reader_date }}.{% if x.listing %} IPR last accepted that front-page list on {{ x.listing | reader_date }}.{% endif %}
+{%- else -%}
+Defense Acquisition Program Administration (DAPA): {{ x.count }} official {{ 'link' if x.count == 1 else 'links' }}, taken from Korea Policy Briefing. The newest is dated {{ x.last | reader_date }}.
+{%- endif -%}
+{%- endmacro %}
+
+{%- macro us_links_note(u) -%}
+The Archive lists {{ u.archive }} official links for this desk. IPR collected {{ u.collected }} from USCC, the Treasury and BIS{% if u.explained %}; the Archive lists {{ u.explained }} of them as machine explanations instead{% endif %}.{% if u.fixed %} It adds {{ u.fixed }} U.S. Pacific Command links from a fixed list, which IPR does not collect.{% endif %}
+{%- endmacro %}
+
+{# The rule is core/vietnam_corpus_bridge.py _held_links. No count: the public
+   data holds only what single runs reported. #}
+{%- macro vietnam_unlisted_note() -%}
+{# The three-links sentence below describes https://bocongan.gov.vn/bai-viet/cu-the-hoa-hop-tac-dao-tao-nghien-cuu-cong-nghe-an-ninh-voi-dai-hoc-concordia-1791199677 #}
+{# The three-links sentence below describes https://bocongan.gov.vn/bai-viet/mo-rong-hop-tac-cong-nghe-cong-nghiep-an-ninh-voi-cac-doi-tac-tho-nhi-ky-1791199100 #}
+{# The three-links sentence below describes https://bocongan.gov.vn/bai-viet/thuc-day-hop-tac-quoc-te-ve-an-ninh-mang-va-chuyen-doi-so-1791971146 #}
+A model scores each Ministry of Public Security release for substantive security cooperation before IPR lists it. It is told to score courtesy calls, commemorations and greetings with no stated outcome low. A release that scores too low is not listed, and is not scored again unless the publisher changes it. Three links, dated 5 and 14 October 2026, are exceptions: they were approved by hand and listed before the model scored them, and it later scored them too low. IPR may therefore hold newer releases than it lists.
+{%- endmacro %}
+
+{%- macro korea_text_note(k) -%}
+{%- set rest = k.missing - k.held - (k.uncaptured | default(0)) - (k.historical | default(0)) - (k.waiting | default(0)) -%}
+{%- set owed = k.waiting if k.waiting is defined else rest -%}
+IPR links to {{ k.linked }} ministry {{ 'release' if k.linked == 1 else 'releases' }}. {% if k.missing %}{{ k.missing }} of them {{ 'has' if k.missing == 1 else 'have' }} no Korean text on this site yet.{% else %}All of them have their Korean text on this site.{% endif %}{% if k.newest %} The newest text published here is from a release dated {{ k.newest | reader_date }}.{% endif %} Before IPR publishes a text, it must confirm the licence terms on the official pages. It tries again each day.{% if k.added and owed > 0 %} The last Korean text was added on {{ k.added | reader_date }}, and no later attempt has added one.{% endif %}{% if k.waiting is defined and k.waiting > 0 %} {{ k.waiting }} of the releases without text can have {{ 'its text' if k.waiting == 1 else 'their texts' }} added only after that check succeeds.{% endif %}{% if k.held %} {{ k.held }} of the releases without text {{ 'is' if k.held == 1 else 'are' }} held for the reason given beside the link on the Korea desk.{% endif %}{% if k.uncaptured %} IPR has not captured the text of {{ k.uncaptured }} linked {{ 'release' if k.uncaptured == 1 else 'releases' }}.{% endif %}{% if k.historical %} {{ k.historical }} of the releases without text {{ 'was' if k.historical == 1 else 'were' }} linked before IPR began adding Korean texts automatically, and {{ 'is' if k.historical == 1 else 'are' }} not added automatically.{% endif %}{% if rest > 0 %} This page cannot say why {{ 'any other' if k.held or k.uncaptured or k.historical or k.waiting else 'a particular' }} release has no text.{% endif %}
+{%- endmacro %}
+
+{# The counts on Coverage and Desks are Archive entries; the Korea Desk counts
+   releases. `shown` releases have Korean text on the desk, and `on_records` of
+   them are archive records, listed once, as the record. The rest are listed as
+   an original text and again as an official link. #}
+{%- macro korea_counts_note(shown, on_records) -%}
+These counts are Archive entries, and a release with an archive record is listed once, as that record. The Korea Desk shows Korean original text for {{ shown }} {{ 'release' if shown == 1 else 'releases' }}; {{ on_records }} of them {{ 'is an archive record' if on_records == 1 else 'are archive records' }}, counted only as that.{% if shown - on_records == 1 %} The other 1 is counted as a licensed original text and is also among the official links.{% elif shown > on_records %} The other {{ shown - on_records }} are counted as licensed original texts and are also among the official links.{% endif %}
+{%- endmacro %}

@@ -22,12 +22,20 @@ def current():
     return packet, index, retired, active
 
 
+def stored_bodies():
+    from scripts.reconcile_db import read_only
+    with read_only(audit.DATABASE) as conn:
+        return audit.stored_surviving_bodies(conn)
+
+
 class FrozenOriginalResearchAfterCull(unittest.TestCase):
-    def assert_reconciled(self, packet, index, retired, active, record_dir=None):
+    def assert_reconciled(self, packet, index, retired, active, record_dir=None,
+                          bodies=None):
         return audit.validate_postcull(
             packet, index, retired, active,
             record_dir or audit.ROOT / "output/record",
-            audit.ROOT / "output/article")
+            audit.ROOT / "output/article",
+            stored_bodies() if bodies is None else bodies)
 
     def test_current_real_corpus_preserves_retired_and_surviving_cases(self):
         packet, index, retired, active = current()
@@ -38,6 +46,45 @@ class FrozenOriginalResearchAfterCull(unittest.TestCase):
         self.assertFalse(result["publication_authorized"])
         self.assertTrue(result["human_reverification_of_retired_originals_required"])
         self.assertEqual((packet, index, retired, active), original)
+
+    def _withheld_dir(self, directory, ident, extra=""):
+        path = Path(directory)
+        for other in audit.SURVIVING:
+            (path / ("%d.html" % other)).write_bytes(
+                (audit.ROOT / "output/record" / ("%d.html" % other)).read_bytes())
+        html = (audit.ROOT / "output/record" / ("%d.html" % ident)).read_text(encoding="utf-8")
+        if "data-china-text-withheld" not in html:
+            self.skipTest("case %d is not a withheld page in this render" % ident)
+        (path / ("%d.html" % ident)).write_text(
+            html.replace("</main>", extra + "</main>"), encoding="utf-8")
+        return path
+
+    def test_withheld_page_is_checked_against_private_stored_body(self):
+        # 81.cn/Xinhua bodies are withheld from public pages (#1135, #1157):
+        # the anchor is still verified, against the read-only stored body.
+        packet, index, retired, active = current()
+        withheld = [i for i in audit.SURVIVING if "data-china-text-withheld" in
+                    (audit.ROOT / "output/record" / ("%d.html" % i)).read_text(encoding="utf-8")]
+        if not withheld:
+            self.skipTest("no surviving case is withheld in this render")
+        titles = {c["id"]: c["title"] for c in packet["checks"]}
+        anchors = {c["id"]: c["stored_body_anchor"] for c in packet["checks"]}
+        withheld.sort(key=lambda i: anchors[i] in (titles[i] or ""))
+        ident = withheld[0]
+        bodies = stored_bodies()
+        with self.assertRaisesRegex(ValueError, "no privately stored body"):
+            self.assert_reconciled(packet, index, retired, active,
+                                   bodies={**bodies, ident: None})
+        with self.assertRaisesRegex(ValueError, "stored body anchor changed"):
+            self.assert_reconciled(packet, index, retired, active,
+                                   bodies={**bodies, ident: "unrelated stored text"})
+        anchor = anchors[ident]
+        if anchor in (titles[ident] or ""):
+            self.skipTest("no withheld case has a body-only anchor")
+        with tempfile.TemporaryDirectory() as directory:
+            leaked = self._withheld_dir(directory, ident, "<p>%s</p>" % anchor)
+            with self.assertRaisesRegex(ValueError, "reproduces the stored publisher text"):
+                self.assert_reconciled(packet, index, retired, active, leaked)
 
     def test_missing_retirement_evidence_fails_closed(self):
         packet, index, retired, active = current()

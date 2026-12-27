@@ -54,7 +54,7 @@ def render_panels(uscc=10, treasury=0, bis=0, pacom=0, machine=0,
 class USDeskSourceTruthTests(unittest.TestCase):
     def test_uscc_only_never_claims_treasury_or_bis(self):
         _, stats, limits = render_panels(uscc=10)
-        self.assertIn("Official links come only from the USCC press listing;", limits)
+        self.assertIn("Collected official links come only from the USCC press listing;", limits)
         self.assertNotIn("Treasury", limits)
         self.assertNotIn("BIS", limits)
         self.assertNotIn("Collected official Commerce BIS metadata links", stats)
@@ -66,14 +66,14 @@ class USDeskSourceTruthTests(unittest.TestCase):
         self.assertNotIn("press listing;", limits.replace("listings;", ""))
         self.assertIn("Collected official Treasury metadata links", stats)
         self.assertNotIn("Collected official Commerce BIS metadata links", stats)
-        self.assertNotIn("bounded sample", limits)
+        self.assertNotIn("BIS homepage", limits)
 
     def test_bis_rows_add_a_count_and_the_bounded_homepage_scope(self):
         soup, stats, limits = render_panels(uscc=10, treasury=48, bis=5)
         numbers = [dd.get_text(strip=True) for dd in soup.select("dt + dd")]
         self.assertEqual(numbers[:3], ["10", "48", "5"])
         self.assertIn("only from the USCC, Treasury and Commerce BIS press listings;", limits)
-        self.assertIn("bounded sample of current homepage press cards", limits)
+        self.assertIn("on the BIS homepage when IPR read it, not its full press list", limits)
         self.assertIn("None of these feeds collects a PACOM", stats)
 
     def test_the_retired_uscc_only_claim_is_gone(self):
@@ -100,7 +100,7 @@ class USDeskSourceTruthTests(unittest.TestCase):
             with self.subTest(**case):
                 _, _, limits = render_panels(**case)
                 self.assertIn("USCC English press-release text is collected by a "
-                              "separate private collector and is not republished", limits)
+                              "separate collector and is not republished", limits)
                 self.assertNotIn("Automatic collection covers", limits)
                 self.assertNotIn("link metadata from the", limits)
                 self.assertNotIn("listing only", limits)
@@ -161,14 +161,18 @@ class RegistryStatusCopyTests(unittest.TestCase):
         # The operational canary reads this exact sentence from gh-pages.
         self.assertIn("Fifteen Berita and two Siaran Pers first-party links "
                       "are available for navigation", limit)
-        self.assertIn("no admitted public corpus records", limit)
+        self.assertIn("Indonesia has no archive records", limit)
         self.assertIn("machine explanations",
                       self.desks["indonesia"]["status_explanation"])
 
     def test_us_status_is_scoped_to_pacom(self):
         text = self.desks["us-indopacific"]["status_explanation"]
         self.assertNotIn("Declared scope only", text)
-        self.assertIn("refers to U.S. Pacific Command", text)
+        self.assertIn("U.S. Pacific Command and DVIDS are not collected", text)
+        self.assertIn("U.S. Treasury", text)
+        refused = [r["source"] for r in self.desks["us-indopacific"]["source_restrictions"]
+                   if r["state"] == "access_blocked"]
+        self.assertEqual(refused, ["U.S. Pacific Command (pacom.mil)"])
         self.assertIn("fixed reference list with no collected originals", text)
 
 

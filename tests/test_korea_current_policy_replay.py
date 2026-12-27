@@ -1,11 +1,18 @@
 """Offline adversarial tests for the current Korean publisher policy callback."""
+import socket
+import threading
 import unittest
 from datetime import datetime, timezone
-from unittest.mock import Mock
+from http.client import RemoteDisconnected
+
+import requests
+from urllib3.exceptions import (
+    MaxRetryError, NameResolutionError, NewConnectionError, ProtocolError,
+)
 
 from core.korea_current_policy_replay import (
     CurrentKoreaPolicyReplay, KOGL_CLAUSES, KOGL_TERMS, PolicyHold,
-    PUBLISHER_CLAUSES, PUBLISHER_POLICY, verify_policy_pair,
+    PUBLISHER_CLAUSES, PUBLISHER_POLICY, RETRY_DELAYS, verify_policy_pair,
 )
 from core.standing_source_rights import POLICIES
 
@@ -137,6 +144,160 @@ class CurrentKoreaPolicyTests(unittest.TestCase):
         self.assertRaisesRegex(
             PolicyHold, "policy_family_not_korea",
             c, POLICIES["jp_mod_news_ja"])
+
+
+class PolicyTransportDiagnostics(unittest.TestCase):
+    """A refusal names the host and the failure class, never page content."""
+
+    def setUp(self):
+        self.pages = {PUBLISHER_POLICY: page(PUBLISHER_CLAUSES),
+                      KOGL_TERMS: page(KOGL_CLAUSES)}
+        self.calls, self.waits = [], []
+
+    def run_with(self, url, *failures):
+        """`failures` are raised for `url` in order; then it answers."""
+        queue = list(failures)
+
+        class Session:
+            def get(_, asked, **kwargs):
+                self.calls.append(asked)
+                if asked == url and queue:
+                    failure = queue.pop(0)
+                    if isinstance(failure, Exception):
+                        raise failure
+                    return failure
+                return Response(asked, self.pages[asked])
+        return CurrentKoreaPolicyReplay(
+            session=Session(), sleep=self.waits.append,
+            clock=lambda: datetime(2026, 12, 19, 23, tzinfo=timezone.utc))(
+                POLICIES["kr_policy_mnd_releases"])
+
+    def test_persistent_transport_failure_names_host_and_class(self):
+        secret = "PRIVATE-DETAIL"
+        dns = requests.ConnectionError(MaxRetryError(
+            None, "/", NameResolutionError("h", None, socket.gaierror(secret))))
+        refused = requests.ConnectionError(MaxRetryError(
+            None, "/", NewConnectionError(None, secret)))
+        closed = requests.ConnectionError(ProtocolError(
+            secret, RemoteDisconnected(secret)))
+        for failure, kind, calls in (
+                (dns, "dns", 3), (requests.ConnectTimeout(secret), "connect_timeout", 3),
+                (requests.ReadTimeout(secret), "read_timeout", 3),
+                (closed, "connection_closed", 3),
+                (refused, "connection_failed", 1),
+                (requests.exceptions.SSLError(secret), "tls", 1),
+                (requests.exceptions.InvalidSchema(secret), "request_failed", 1)):
+            for url, host in ((PUBLISHER_POLICY, "www_korea_kr"),
+                              (KOGL_TERMS, "www_kogl_or_kr")):
+                self.calls.clear()
+                with self.subTest(kind=kind, host=host):
+                    with self.assertRaises(PolicyHold) as caught:
+                        self.run_with(url, *[failure] * 9)
+                    self.assertEqual(str(caught.exception),
+                                     "official_policy_unavailable_%s_%s" % (host, kind))
+                    self.assertRegex(str(caught.exception), r"\A[a-z][a-z0-9_]{0,127}\Z")
+                    self.assertIsNone(caught.exception.__cause__)
+                    self.assertEqual(self.calls.count(url), calls)
+
+    def test_a_transient_failure_is_retried_and_each_page_is_read_once(self):
+        receipt = self.run_with(KOGL_TERMS, requests.ReadTimeout(),
+                                requests.ConnectTimeout())
+        self.assertTrue(receipt["text_reproduction_permitted"])
+        self.assertEqual(self.calls, [PUBLISHER_POLICY] + [KOGL_TERMS] * 3)
+        self.assertEqual(self.waits, list(RETRY_DELAYS))
+
+    def test_status_redirect_and_body_failures_are_not_retried(self):
+        for answer, code in (
+                (Response(KOGL_TERMS, b"x" * 900, status=503),
+                 "official_policy_http_identity_failed_www_kogl_or_kr_status_503"),
+                (Response("https://www.kogl.or.kr/other", b"x" * 900),
+                 "official_policy_http_identity_failed_www_kogl_or_kr_redirected"),
+                (Response(KOGL_TERMS, b"x" * 900, mime="application/json"),
+                 "official_policy_content_type_mismatch_www_kogl_or_kr"),
+                (Response(KOGL_TERMS, b"x"),
+                 "official_policy_response_out_of_bounds_www_kogl_or_kr"),
+                (Response(KOGL_TERMS, page(KOGL_CLAUSES[1:])),
+                 "official_policy_terms_changed_or_incomplete_www_kogl_or_kr")):
+            self.calls.clear()
+            with self.subTest(code=code):
+                with self.assertRaises(PolicyHold) as caught:
+                    self.run_with(KOGL_TERMS, answer, answer)
+                self.assertEqual(str(caught.exception), code)
+                self.assertEqual(self.calls, [PUBLISHER_POLICY, KOGL_TERMS])
+
+
+class PolicyAnswersOverARealSocket(unittest.TestCase):
+    """What the HTTP library really raises: an answer is never asked again."""
+
+    def ask(self, reply, *, scheme="http"):
+        """Serve `reply` bytes, then close, to every request for the terms."""
+        requests_seen = []
+        server = socket.create_server(("127.0.0.1", 0))
+        server.settimeout(10)
+        self.addCleanup(server.close)
+
+        def serve():
+            while True:
+                try:
+                    peer, _ = server.accept()
+                except OSError:
+                    return
+                with peer:
+                    peer.settimeout(10)
+                    requests_seen.append(peer.recv(65536))
+                    peer.sendall(reply)
+                    peer.shutdown(socket.SHUT_WR)
+                    while peer.recv(65536):
+                        pass
+        threading.Thread(target=serve, daemon=True).start()
+        local = "%s://127.0.0.1:%d/" % (scheme, server.getsockname()[1])
+
+        class Session(requests.Session):
+            def get(self, url, **kwargs):
+                if url == PUBLISHER_POLICY:
+                    return Response(url, page(PUBLISHER_CLAUSES))
+                answer = super().get(local, **kwargs)
+                answer.url = url
+                return answer
+        session = Session()
+        session.trust_env = False
+        self.addCleanup(session.close)
+        waits = []
+        try:
+            CurrentKoreaPolicyReplay(session=session, sleep=waits.append)(
+                POLICIES["kr_policy_mnd_releases"])
+            code = None
+        except PolicyHold as held:
+            code = str(held)
+        return code, len(requests_seen), waits
+
+    def test_an_answer_cut_short_keeps_its_status_and_is_asked_once(self):
+        head = ("HTTP/1.1 %s\r\nContent-Type: text/html\r\n%s"
+                "Content-Length: 9000\r\n\r\npartial")
+        identity = "official_policy_http_identity_failed_www_kogl_or_kr_status_"
+        for reply, code in (
+                (head % ("403 Forbidden", ""), identity + "403"),
+                (head % ("302 Found", "Location: /other\r\n"), identity + "302"),
+                (head % ("200 OK", ""),
+                 "official_policy_response_incomplete_www_kogl_or_kr"),
+                ("not http at all\r\n\r\n",
+                 "official_policy_unavailable_www_kogl_or_kr_reply_not_http")):
+            with self.subTest(code=code):
+                self.assertEqual(self.ask(reply.encode("ascii")), (code, 1, []))
+
+    def test_a_connection_closed_before_any_answer_is_retried(self):
+        for scheme, kind in (("http", "connection_closed"),
+                             ("https", "tls_handshake_closed")):
+            with self.subTest(kind=kind):
+                self.assertEqual(self.ask(b"", scheme=scheme), (
+                    "official_policy_unavailable_www_kogl_or_kr_" + kind, 3,
+                    list(RETRY_DELAYS)))
+
+    def test_a_complete_answer_is_accepted(self):
+        body = page(KOGL_CLAUSES)
+        self.assertEqual(self.ask(
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: "
+            + str(len(body)).encode("ascii") + b"\r\n\r\n" + body), (None, 1, []))
 
 
 if __name__ == "__main__":

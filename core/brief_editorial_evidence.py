@@ -13,6 +13,8 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from core.record_corrections import load_withdrawals
+
 ROOT = Path(__file__).resolve().parents[1]
 PACK_DIR = ROOT / "research" / "briefs_editorial_evidence"
 SCHEMA = "ipr-private-drafting-evidence/1"
@@ -276,6 +278,9 @@ def load_editorial_evidence(week_ending, as_of, *, directory=PACK_DIR):
     urls = [x["source_url"] for x in checked]
     _require(len(set(ids)) == len(ids) and len(set(urls)) == len(urls),
              "duplicate source identity or URL")
+    # A withdrawn address is neither offered to the writer nor listed for the editor.
+    withdrawn = load_withdrawals()
+    checked = [x for x in checked if x["source_url"] not in withdrawn]
     # Never let a model invent a production ID: these IDs stay letter-prefixed.
     return sorted(checked, key=lambda x: (x["published_date"], x["id"]), reverse=True)
 

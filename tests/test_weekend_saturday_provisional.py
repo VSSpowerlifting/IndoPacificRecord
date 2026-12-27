@@ -289,6 +289,10 @@ class WeekendWorkflowContracts(unittest.TestCase):
         self.assertIn("if: vars.IPR_WEEKEND_EDITORIAL_ENABLED == 'true' && "
                       "github.event_name == 'workflow_run'", jobs["weekend-collection"])
         self.assertIn("--marker .github/state/last_daily_run_date.txt", jobs["weekend-collection"])
+        # A Health-gate-only red Daily is accepted only with this day's billing state.
+        self.assertIn("--billing-marker .github/state/last_billing_failure_date.txt",
+                      jobs["weekend-collection"])
+        self.assertIn("actions: read", jobs["weekend-collection"])
         # #957 uses a different variable; the two PRs must not share one switch.
         self.assertNotIn("IPR_SATURDAY_SUNDAY_CYCLE_ENABLED", WORKFLOW.read_text(encoding="utf-8"))
 

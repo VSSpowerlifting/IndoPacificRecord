@@ -197,6 +197,8 @@ no SQL downgrade.
 | Migration committed, a defect appears, nothing admitted | `git revert -m 1 <merge sha>` for the code, plus restoring `pla_watch.db` to the pre-merge blob. Restoring the database alone is not enough: the running pipeline would reapply m0022. Revert both in one change, then verify `--status` shows 21 applied. Leaving m0022 in place is also safe because it is inert while the policy booleans are false. If only the code is reverted and the database keeps the `0022` row, `verify_db_current.py` does not object (it flags missing ledger entries, not extra ones) and the table stays as an unused additive object. |
 | Rows were admitted after the release (a later activation) | Do not delete rows by hand. Follow the source-correction path (`core/singapore_mindef_links.py` holds a drifted version rather than replacing it), preserve the ledger, and bring the founder in. |
 
+Superseded, 24 December 2026 (#1276), for a drifted version: the explanation is held and the official link follows the new version (`core/singapore_mindef_links.py`).
+
 A revert never un-publishes anything on the live site by itself; redeploy and
 verify section 7 afterwards.
 

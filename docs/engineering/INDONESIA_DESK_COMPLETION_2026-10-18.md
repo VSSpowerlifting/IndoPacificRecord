@@ -166,8 +166,9 @@ scheduled run. Elapsed days are reported, not required.
   carries no title or body.
 
 Collector-level upstream failures (markup loss, missing or repeated pages,
-partial batches, robots timeout, over-cap windows) are already covered in
-`tests/test_indonesia_korea_shadow.py`.
+robots timeout) are covered in `tests/test_indonesia_korea_shadow.py`; partial
+batches, over-cap windows and changed releases are covered in
+`tests/test_shadow_collection_convergence.py`.
 
 ## Operating procedure
 
@@ -184,10 +185,41 @@ partial batches, robots timeout, over-cap windows) are already covered in
   * `private_reader_refused_source_snapshot` or a staging failure: inspect the
     private run's ledger.
   * `signed_envelope_mac_invalid`: key mismatch between the repositories.
-* **Revised government original.** The collector refuses a changed stored
-  identity with "human disposition required". The attempt and captures are
-  preserved, but new items in that six-day window are not inserted until an
-  operator disposes of the revision in the private archive.
+* **Revised government original.** The stored version is never replaced. The
+  collector holds the changed release on its own, records both versions'
+  hashes in the run's ledger (`changed_original_items`), keeps both captures
+  and stores every other release. Accepting the revision stays a human
+  disposition in the private archive. A conflicting identity or URL still
+  fails the whole run.
+* **Releases dated after the run's logical day.** A run also stores releases
+  the ministry has already listed for a later day, up to its own calendar day
+  in Jakarta when the run happens.
+* **A release that cannot be collected.** It never costs the others. The run
+  stores the rest, records the failure by URL and ends with health `partial`
+  and exit code 0, so the stored releases reach the next step. Its day is not
+  counted as covered. A run that read nothing at all, although its window
+  listed releases, still fails. A refused release page (401,
+  403 or a challenge) ends the fetching for that run; a refused listing or
+  robots file still fails it.
+* **Outstanding releases.** The ledger's `outstanding_releases` names every
+  release custody lacks that a run's window listed, with its date, its reason
+  and how often it failed. Later runs ask again: on every run while the window
+  lists it, on every run until it has failed three more times after that, and
+  then once every seven days. It is never given up, because the fault may be
+  our own parser or a refusal that later ends. Between weekly requests it no
+  longer makes a run `partial`. More than forty releases in a window are
+  handled the same way.
+* **Missed runs.** The window widens by one day for each missed run, up to 14
+  days. If that many releases do not fit the ten listing pages a run may read,
+  it keeps the days it read in full, as long as they cover the ordinary window.
+  The ledger's `unlisted_days` and a warning name any day no run has listed.
+  Run the collector by hand for them. A run reads its target date and the six
+  days before it, and all seven must lie within the publisher's newest 100
+  releases, so a target six days after the missing day reaches furthest back.
+  Limit: after about two weeks without a run (Kemhan) or three (JCG), a release
+  that the publisher listed days after its date can be missed without a warning.
+* **Warnings.** The collector prints `::warning::` lines with public URLs,
+  field names and statuses only.
 * **Safe retry.** Re-dispatch the public workflow (no inputs) or the private
   collector with `collect_after_cutover`. Both are idempotent and never
   create duplicate public rows.
@@ -238,9 +270,15 @@ retry and a repeated envelope leave the file byte-identical; a forged MAC and a
 wrong key HOLD with the file untouched; Yonif TP 880 absent; other desks'
 rows unchanged; the rendered page equals the 49 SQLite rows.
 
-Known limit: the validator rejects envelopes over 48 KiB (about 150 bytes per
-record, so roughly 320 records) and fails closed, ahead of the shared reader's
-300-record cap (about February 2027).
+Size limits, corrected 19 December 2026: one source may hold 5,000 records
+(`MAX_FAMILY_RECORDS`), the bound the public index reader already used. The
+envelope limit stays at 48 KiB and cannot rise: in base64 that is 65,536
+characters, and GitHub takes at most 65,535 for all inputs of one run (GitHub
+Actions documentation, read 19 December 2026). The private runner now leaves
+out records that `pla_watch.db` already holds unchanged. The public side puts
+them back and refuses the envelope unless the result matches the signed packet
+digest. A private runner whose public checkout has no `pla_watch.db` still
+sends every record, and its envelope stops fitting near 320 records.
 
 **Activation order.** (1) Merge the public PR carrying this change (its
 push-triggered run replays the frozen history; no data change). (2) Set the
@@ -298,5 +336,11 @@ desk is not complete end to end. Status of the other agreed requirements:
   `f779099b…`), and a scratch admission gives 30 unchanged, 5 held
   unreviewed, 1 semantic hold. Under the Oct 18 standing authorization the
   same tip admits 35 with Yonif held.
-* The reader and candidate builder cap one snapshot at 300 records. At
-  roughly two new items a day, that limit arrives around February 2027.
+* The reader and candidate builder capped one snapshot at 300 records. The
+  February 2027 date given here assumed two new items a day. Kemhan published
+  about 3.3 a day in the 30 days to 18 December 2026, when 191 links were
+  public, so the cap would have been reached around the middle of January
+  2027. The limit is now 5,000, which lasts more than three years at four a day.
+  That is the record count only. `verify_history` reads every saved capture into
+  memory at once: 35 records had 24 MB of captures, about 680 KB each, so 2,000
+  records would need about 1.4 GB. It will need to read in batches before then.

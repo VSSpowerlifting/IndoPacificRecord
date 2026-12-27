@@ -1,5 +1,7 @@
 # Japan MOD: bounded live HTML observations — still unsigned
 
+> **Tooling retired (6 December 2026, #1185).** `scripts/japan_mod_html_observation.py` and its tests were removed in the engineering simplification: no workflow or runtime module called it. Commands below are historical; recover the tool from Git history (present at `5a317554d1`) if it is needed again.
+
 This optional operator-only tool addresses the two Japan Ministry of Defense
 English-language press releases for the October 10, 2026 research week:
 `JP-W41-01` and `JP-W41-02`. The existing research packet contains only

@@ -13,6 +13,7 @@ import re
 from pathlib import Path
 
 from core.brief_editorial_evidence import EditorialEvidenceError, load_editorial_evidence
+from core.record_corrections import load_withdrawals
 
 SCHEMA = "ipr-korea-sunday-packet-quarantine/1"
 ALLOWED_OTHER_DESKS = frozenset({"japan", "vietnam", "indonesia", "philippines"})
@@ -87,8 +88,11 @@ def inspect(*, packet, week_ending, as_of, permit_missing=False):
             week_ending, as_of, directory=path.parent)
     except (EditorialEvidenceError, OSError, TypeError) as exc:
         raise KoreaSundayHold("existing_sunday_source_contract_rejected") from exc
-    demand(len(validated) == len(data["items"]),
-           "sunday_packet_source_roster_changed")
+    # The first gate reads the committed packet, which may still list a source
+    # the loader leaves out as withdrawn. The Korea denial above saw every row.
+    withdrawn = load_withdrawals()
+    expected = sum(row["source_url"] not in withdrawn for row in data["items"])
+    demand(len(validated) == expected, "sunday_packet_source_roster_changed")
     demand(not any(_has_korean_source(row) for row in validated),
            "validated_korea_evidence_prohibited")
     return _receipt(week_ending, len(validated), "korea_held_outside_sunday")

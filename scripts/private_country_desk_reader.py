@@ -22,12 +22,15 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from core.crossdesk_official_metadata_candidates import MAX_FAMILY_RECORDS
+from processing.pdf_text import KOREAN_PDF_TEXT_RULE
+
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = "ipr-private-shadow-desk-reader/1"
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 MAX_DB_BYTES = 64 * 1024 * 1024
 MAX_SCANNED_ROWS = 20000
-MAX_RESULTS = 300
+MAX_RESULTS = MAX_FAMILY_RECORDS
 SOURCES = {
     "ph_afp_articles": ("philippines", "Armed Forces of the Philippines", "www.afp.mil.ph", "standard"),
     "ph_nsc_official_statements": ("philippines", "National Security Council (publisher)", "nsc.gov.ph", "standard"),
@@ -120,9 +123,14 @@ def _row(rec, slug, commit):
                 metadata.get("issuer") == "국방부" and
                 metadata.get("publisher") == "대한민국 정책브리핑" and
                 metadata.get("publication_kind") == "syndicated_press_release" and
-                metadata.get("body_scope") == "published_hwpx_text" and
+                metadata.get("body_scope") in ("published_hwpx_text", "published_pdf_text") and
                 metadata.get("attachments_collected") is True,
                 "Korean republication issuer, publisher, or document scope is unverified")
+        # Founder decision 2: an MND PDF-only release must name the Korean
+        # PDF extraction rule its text was taken under (replayed at staging).
+        require(metadata["body_scope"] != "published_pdf_text" or
+                metadata.get("pdf_text_rule") == KOREAN_PDF_TEXT_RULE,
+                "Korean PDF original extraction rule unverified")
         document_url = metadata.get("document_url")
         document_match = re.fullmatch(
             r"https://www\.korea\.kr/common/download\.do\?fileId=[0-9]+&tblKey=GMN",
@@ -276,7 +284,7 @@ def _read_snapshot(slug, repo, commit, term):
 
 def build(source_args, *, term="", country=None, max_results=100):
     require(type(max_results) is int and 1 <= max_results <= MAX_RESULTS,
-            "display cap must be 1..300")
+            "display cap must be 1..%d" % MAX_RESULTS)
     require(isinstance(term, str) and len(term) <= 140, "query too long")
     require(country in (None, "philippines", "vietnam", "korea", "indonesia"), "unknown desk filter")
     parsed = [parse_input(x) for x in source_args]

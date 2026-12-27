@@ -23,6 +23,6 @@ For Indonesia, selection, schedule, writer, artifact retention, source importer 
 
 ## Verification
 
-[Dedicated offline workflow](../../.github/workflows/korea_legacy_writer_contracts.yml) runs only synthetic assertions: a default successful legacy mode, every attempted private/dual transition rejected at *both* checkpoints, clock/seed changes held, ambiguous/malformed schema held, non-boolean authorization values rejected, safe CLI failure receipts and static inspection of the workflow's two gates and unchanged Indonesia schedule. The full repository offline suite is a **separate exact-head requirement**.
+A dedicated offline workflow (retired 6 December 2026; its tests run in the full offline suite) runs only synthetic assertions: a default successful legacy mode, every attempted private/dual transition rejected at *both* checkpoints, clock/seed changes held, ambiguous/malformed schema held, non-boolean authorization values rejected, safe CLI failure receipts and static inspection of the workflow's two gates and unchanged Indonesia schedule. The full repository offline suite is a **separate exact-head requirement**.
 
 **Release note:** Because this proposal touches a live scheduled GitHub workflow, do not merge it solely from a focused green test. Require owner review of the two guard insertion points and a full green exact-head suite. Merging with the existing pinned legacy policy should preserve the current behavior, but it does **not make archival custody private**. Never substitute this guard for the separately approved cutover.

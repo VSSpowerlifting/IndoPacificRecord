@@ -23,6 +23,7 @@ from core import vietnam_daily_handoff as handoff
 from core.collection import status as st
 from core import vietnam_daily_qa as qa
 from core import vietnam_official_link_admission as vn
+from processing import mps_recovery
 from tests import test_vietnam_daily_pipeline as pipeline
 from tests.test_vietnam_daily_pipeline import (ENERGY, KEY, MPS, NOW, PROMOTED,
                                                FakeAnalyzer, clone_schema, decision, grant)
@@ -382,6 +383,40 @@ class Handoff(unittest.TestCase):
             self.verify(envelope)
 
     @patch.object(handoff, "SIGN_DISPOSITIONS", True)
+    def test_an_owner_withheld_item_is_counted_apart_from_one_that_waits(self):
+        """Neither crosses. The count says which is a decision and which is a
+        backlog, all the way to the stored run detail; no identity crosses."""
+        report, _ = self.run_private(source_use=grant())
+        ledger = json.loads(self.ledger.read_text())
+        withheld, waiting = sorted(ledger["items"])
+        ledger["items"][withheld]["recovery_exception"] = {
+            "decision": mps_recovery.DECISION}
+        fields = dict(key=BRIDGE_KEY, run_id="simulated-private-run", generated_utc=NOW)
+
+        def detail(envelope):
+            entry = envelope["families"][0]
+            return ipr_pipeline._vn_dispositions_detail(
+                MPS, "1-1", handoff.dispositions_by_family(envelope), len(entry["records"]))
+        envelope = handoff.sign([report], {MPS: ledger}, **fields)
+        self.assertEqual(envelope["families"][0]["dispositions"],
+                         {handoff.OWNER_WITHHELD: 1, qa.PUBLISHED: 1})
+        self.assertEqual(len(envelope["families"][0]["records"]), 1)
+        self.assertNotIn(withheld, json.dumps(envelope))
+        self.assertEqual(detail(envelope), "private bridge: 1 owner_withheld")
+        self.verify(envelope)
+        # No room for the other one: it waits, and only it is reported as waiting.
+        with patch.object(handoff, "MAX_BYTES", 2100):
+            envelope = handoff.sign([report], {MPS: ledger}, **fields)
+        self.assertEqual((envelope["families"][0]["records"], envelope["deferred"]), ([], 1))
+        self.assertEqual(detail(envelope),
+                         "private bridge: 1 owner_withheld, 1 published not delivered")
+        # A recovery the owner released is an ordinary published item again.
+        with patch.object(mps_recovery, "RELEASED", frozenset({withheld})):
+            envelope = handoff.sign([report], {MPS: ledger}, **fields)
+        self.assertEqual(envelope["families"][0]["dispositions"], {qa.PUBLISHED: 2})
+        self.assertIsNone(detail(envelope))
+
+    @patch.object(handoff, "SIGN_DISPOSITIONS", True)
     def test_failed_and_quiet_families_dispositions(self):
         from tests.test_collection_attempts import facts
         vpcp = handoff.source_use.VPCP
@@ -476,7 +511,8 @@ class Handoff(unittest.TestCase):
     def test_disposition_codes_are_the_bridge_outcomes(self):
         self.assertEqual(set(handoff.DISPOSITIONS), {
             qa.PUBLISHED, qa.SCREENED_OUT, qa.HELD_RETRYABLE, qa.HELD_REVIEW, qa.HELD_RIGHTS,
-            qa.HELD_SOURCE, qa.HELD_ESCALATED, bridge.DUPLICATE, bridge.SETTLED})
+            qa.HELD_SOURCE, qa.HELD_ESCALATED, bridge.DUPLICATE, bridge.SETTLED,
+            handoff.OWNER_WITHHELD})
         self.assertEqual(set(qa.CODES.values()) - set(handoff.DISPOSITIONS), set())
 
     def test_verify_still_refuses_unknown_family_entry_keys(self):

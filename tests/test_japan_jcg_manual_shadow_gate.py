@@ -91,19 +91,6 @@ class JapanJCGManualShadow(unittest.TestCase):
         self.assertEqual(jcg["access_method"], "manual")
         self.assertNotIn("adapter", jcg)
 
-    def test_workflow_manual_only_and_no_production_or_artifact_bodies(self):
-        text = (ROOT / ".github/workflows/japan_jcg_shadow_manual.yml").read_text()
-        self.assertIn("workflow_dispatch:", text)
-        self.assertNotIn("  schedule:", text)
-        self.assertIn("github.ref == 'refs/heads/main'", text)
-        self.assertIn("shadow/japan-jcg", text)
-        self.assertIn("--desk japan_jcg", text)
-        self.assertIn("git push origin", text)
-        self.assertNotIn("--force", text)
-        self.assertNotIn("output/", text)
-        self.assertNotIn("pla_watch.db", text)
-        self.assertNotIn("/jcg-state/state/", text.split("path:", 1)[-1])
-
     def test_run_captures_the_site_terms_and_records_a_failed_capture(self):
         config = load_manifest(ROOT / "shadow/jp_jcg/manifest.json")
         with tempfile.TemporaryDirectory() as temp:

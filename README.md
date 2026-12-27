@@ -11,6 +11,9 @@ operating according to their verified collection status. Human-reviewed analysis
 appears as **Indo-Pacific Record Briefs**. See the published desks, coverage
 reports, and Briefs catalog for current publication status.
 
+Running an ordinary week without Git or a terminal: see the
+[operator guide](docs/OPERATOR_GUIDE.md).
+
 This is an academic portfolio project.  It does not use or claim access to any
 classified information.  All source material is publicly available.
 
@@ -104,6 +107,7 @@ IndoPacificRecord/
 ├── processing/         # Dedup, keyword filter, metadata normalization
 ├── analysis/           # LLM translation, summary, categorization (prompts.py)
 ├── storage/            # SQLite schema and data access layer
+├── corpus/             # The database, as Git holds it (docs/RECONCILIATION_AND_CI.md)
 ├── site/               # Jinja2 renderers; render.py selects the frontend
 ├── desks/              # Declared desks: registry.json + per-desk manifests
 ├── shadow/             # Shadow-desk manifests (never discoverable as desks)
@@ -123,9 +127,9 @@ IndoPacificRecord/
 
 ### Prerequisites
 
-- Python 3.9 — the version every workflow pins. `docs/ARCHITECTURE_AND_PUBLISHING.md`
+- Python 3.13 — the version every workflow pins. `docs/ARCHITECTURE_AND_PUBLISHING.md`
   §4 is the governing statement: keep the validator and the renderers
-  3.9-compatible, or CI cannot run them.
+  3.13-compatible, or CI cannot run them.
 - An [Anthropic API key](https://console.anthropic.com/)
 - A GitHub account
 
@@ -203,19 +207,19 @@ GitHub will create the `gh-pages` branch automatically on first workflow run.
 The file at `.github/workflows/daily_update.yml` schedules five windows
 between 12:23 and 14:23 UTC and lets a scheduling guard admit **one** of them
 per New York day; the other four exit immediately. The one that runs collects,
-regenerates the site, commits `pla_watch.db` and `output/` to `main`, and
-deploys `output/` to `gh-pages` via `peaceiris/actions-gh-pages` with
-`cname: indopacificrecord.org`. The action writes `.nojekyll` at the root of
-`gh-pages`; it is not tracked under `output/`.
+regenerates the site, commits `corpus/` (the database) and `output/` to `main`, and
+publishes to `gh-pages` (`indopacificrecord.org`) with
+`scripts/publish_site.py`. `publish_site.yml` runs the same script after every
+other workflow that changes published rows, and every three hours.
 
 Because the four skipped runs also report success, **a green check is not
 evidence that the pipeline executed.** To tell the two apart, open the run and
 look at the `Scheduling guard` step: it prints `should_run=true` or
 `should_run=false`, and every later step is skipped when it is false.
 
-Two shadow-collection workflows (`singapore_shadow.yml`, `japan_shadow.yml`)
-run daily into isolated orphan state branches. They publish nothing, deploy
-nothing, and never touch `pla_watch.db` or `output/`. See
+The Japan shadow-collection workflow (`japan_shadow.yml`) runs daily into an
+isolated orphan state branch. It publishes nothing, deploys
+nothing, and never touches `pla_watch.db` or `output/`. See
 `docs/SHADOW_COLLECTION.md`.
 
 This deployment serves:

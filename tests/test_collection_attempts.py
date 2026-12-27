@@ -141,11 +141,22 @@ class Verdict(unittest.TestCase):
         self.assertEqual(verdict(f, self.NOW),
                          (st.FETCH_FAILURE, "collector exited 7 without a ledger (run pilot-20261110)"))
 
-    def test_failure_outranks_exit_and_staleness(self):
+    def test_failure_outranks_staleness(self):
         f = facts(latest=latest(result="timeout", health="fail"),
-                  latest_healthy_target_date="2026-01-01",
-                  unledgered_exit={"run_id": "1", "collector_exit_status": 1})
+                  latest_healthy_target_date="2026-01-01")
         self.assertEqual(verdict(f, self.NOW)[0], st.TIMEOUT)
+
+    def test_a_crash_after_a_failed_ledger_is_reported_as_the_crash(self):
+        """The exit is newer than the ledger, whatever the ledger says."""
+        for result in (st.TIMEOUT, st.ACCESS_CHALLENGED):
+            with self.subTest(result=result):
+                f = facts(latest=latest(result=result, health="fail", healthy=False),
+                          unledgered_exit={"run_id": "pilot-20261110",
+                                           "collector_exit_status": 7})
+                self.assertEqual(
+                    verdict(f, self.NOW),
+                    (st.FETCH_FAILURE,
+                     "collector exited 7 without a ledger (run pilot-20261110)"))
 
     def test_health_only_failure_never_reads_as_collection_ok(self):
         status, detail = verdict(facts(latest=latest(result="ok", health="fail")), self.NOW)

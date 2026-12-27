@@ -118,6 +118,12 @@ class GovernmentDocuments(unittest.TestCase):
         self.assertEqual(read_live_links(self.conn, "vietnam"), [])
         self.assertEqual(self.conn.execute("SELECT count(*) FROM official_document_versions").fetchone()[0], 2)
 
+    def test_a_filtered_document_is_first_seen_once(self):
+        routine = metadata(); routine["subject"] = "Synthetic routine personnel appointment"
+        first, replay = self.admit([routine]), self.admit([routine])
+        self.assertEqual((first["filtered"], first["filtered_new"]), (1, 1))
+        self.assertEqual((replay["filtered"], replay["filtered_new"]), (1, 0))
+
     def test_rollback_leaves_no_partial_publication(self):
         bad = metadata("220078"); bad["issuer"] = "different institution"
         with self.assertRaises(ValueError):

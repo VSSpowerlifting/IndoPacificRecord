@@ -1,0 +1,37 @@
+{
+  "note": "Hash-only regression evidence for the 2026-12-05 USCC rulings R2/R3. Recorded with the qualifier at e1177896cd (before the rulings) from the preserved 11-03 qualification evidence and the archive/uscc-press custody branch; every value must stay byte-identical after the rulings.",
+  "recorded_from_commit": "e1177896cd",
+  "evidence_1103": {
+    "uscc-press:press-release-us-china-commission-departs-fact-finding-trip-china": {
+      "potential_input_sha256": "7d29108f450a4ce40b3dd5f322ad801a2dfc3e3ab9677c044f49568b4b9c65a5",
+      "manifest_sha256": "0fb9011a8bb29904f9442bd340d91849d4beae1541f182c5be586616b60a1813"
+    },
+    "uscc-press:press-release-us-china-commission-returns-fact-finding-trip-china": {
+      "potential_input_sha256": "bf1d2926736f58fc675f7bba54f517129f04633ac21379631a30381cbf080d26",
+      "manifest_sha256": "d7d1ec7bfcae2281dc4fc9bdd2eaea210b19692bf92026dec5fd8a43348a7bce"
+    }
+  },
+  "custody": {
+    "uscc-press:press-release-us-china-commission-departs-fact-finding-trip-china": {
+      "capture_sha256": "51b8b62d9dc7a08a232c36a550f2e4b4e54c03ad29032ed4b2a05032c64107d2",
+      "potential_input_sha256": "7d29108f450a4ce40b3dd5f322ad801a2dfc3e3ab9677c044f49568b4b9c65a5",
+      "manifest_sha256": "faec917af708de3408173f5edb57d75893798ef652358de3fc697e35836cedd5",
+      "metadata_version_sha256": "0335c84e7cb7de115674f26239e1063335e92ecb047e6615cee68574761f9ffb",
+      "queue_version": "f971a16c28f0ce04d3843228a141603b5e8d48f05233cd4232a0f99bff67d3d5"
+    },
+    "uscc-press:press-release-us-china-commission-returns-fact-finding-trip-china": {
+      "capture_sha256": "bf4d82b554dd70e2105b8b655e505b689612a569b0f5265004354741ae702c57",
+      "potential_input_sha256": "bf1d2926736f58fc675f7bba54f517129f04633ac21379631a30381cbf080d26",
+      "manifest_sha256": "130faee293e4298bf5a9d55bd67576737df86c7f91af73e8ee33c52dbe38dbdb",
+      "metadata_version_sha256": "4845b12eeb8c6d6324115260c5739af5c061299791dce19848a17ef22f6437a4",
+      "queue_version": "446b21c913b042d1155bfa2bcf8e8cb55fc18a9f742e774f091ba6a9b2dcf4c9"
+    }
+  },
+  "custody_holds": {
+    "uscc-press:press-release-enabling-iran-timeline-chinas-role-during-and-after-operation-epic": "uscc_unrecognized_release_structure",
+    "uscc-press:press-release-new-fact-sheet-china-russia-strategic-partnership": "uscc_unrecognized_release_structure",
+    "uscc-press:press-release-new-reports-detail-china-russia-military-cooperation-commission": "uscc_unrecognized_release_structure",
+    "uscc-press:press-release-peoples-republic-data-how-china-turning-data-capital": "uscc_unrecognized_release_structure",
+    "uscc-press:press-release-us-sanctions-chinese-procurement-network-supporting-irans-nuclear": "uscc_unrecognized_release_structure"
+  }
+}

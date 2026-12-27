@@ -76,12 +76,20 @@ if str(REPO_ROOT) not in sys.path:
 from config import SITE_ORIGIN                                    # noqa: E402
 
 from jinja2 import Environment, FileSystemLoader                    # noqa: E402
+from core.staff_directory import founder_profile
 from core.viewmodel import PublicView                               # noqa: E402
+from core.archive_research import as_held_citation                   # noqa: E402
+from core.collection import status as collection_status              # noqa: E402
+from core.collection import unread_pages                             # noqa: E402
 from core.title_translation import english_title, receipts, processing_note  # noqa: E402
 from core.china_discovery import build_focus                        # noqa: E402
+from core.daily_machine_records import SELECTED_POINTS_FAMILIES     # noqa: E402
+from core.record_corrections import (apply_to_article, load_article_corrections,  # noqa: E402
+                                     not_withdrawn, publishing_withdrawals)
 from scripts.reconcile_db import _read_only                         # noqa: E402
 from core.korea_corpus_bridge import (  # noqa: E402,F401
-    ENGLISH_STATUS_DEFINITIONS, ENGLISH_STATUS_LABELS, ENGLISH_WITHHELD_NOTE,
+    ENGLISH_STATUS_DEFINITIONS as LEDGER_ENGLISH_DEFINITIONS,
+    ENGLISH_STATUS_LABELS as LEDGER_ENGLISH_LABELS, ENGLISH_WITHHELD_NOTE,
     publication_gate, publication_gate_detail, hidden_predicate)
 from core.mindef_permissions import mindef_metadata_label, source_link_approved  # noqa: E402
 from core.china_public_projection import body_withheld_notice as china_body_withheld_notice  # noqa: E402
@@ -109,6 +117,29 @@ CATALOGUE_STATIC_ASSETS = ("assets/geo/region.svg",)
 # The regional atlas (scripts/build_atlas.py): one waterlined Natural Earth
 # drawing, cropped by CSS for the Desks page and for each desk's locator.
 ATLAS_ASSETS = ("assets/geo/atlas.svg",)
+# The homepage's desk emblems (October 11 Expressive Frontend, restored
+# 2026-12-14): one Natural Earth silhouette per desk that has one, drawn from
+# the generated sprite and always aria-hidden. Named, not a folder. Desks with
+# no symbol in the sprite (South Korea, the Philippines, Indonesia) draw none;
+# no emblem is invented for them.
+HOME_GEO_ASSETS = ("assets/geo/emblems.svg",)
+#: Desk slug -> emblem symbol in emblems.svg. The US Indo-Pacific desk is drawn
+#: as Hawaii, seat of the command its sources speak for.
+HOME_EMBLEM_IDS = {"china": "china", "singapore": "singapore", "japan": "japan",
+                   "vietnam": "vietnam", "us-indopacific": "hawaii"}
+
+
+def home_emblem_boxes(repo_root=None):
+    """Desk slug -> (symbol id, viewBox) for the emblems the sprite holds.
+
+    The viewBoxes are the builder's own (assets/geo/geo.receipt.json,
+    `symbols`); a symbol the receipt does not list is left out rather than
+    drawn with an empty viewBox."""
+    root = Path(repo_root) if repo_root else REPO_ROOT
+    receipt = json.loads((root / "site/assets/geo/geo.receipt.json").read_text(encoding="utf-8"))
+    boxes = receipt.get("symbols") or {}
+    return {slug: {"id": sym, "box": boxes[sym]}
+            for slug, sym in HOME_EMBLEM_IDS.items() if boxes.get(sym)}
 
 #: The public name. Owner-directed 2026-08-25; the governing record is
 #: docs/INDO_PACIFIC_RECORD_EVOLUTION.md §1. "The Declared Record" and
@@ -143,7 +174,7 @@ from core.brief_collection import (                                  # noqa: E40
     FEED_ROUTE as BRIEFS_FEED_ROUTE, MEDIA_DIRNAME as BRIEFS_MEDIA,
     ROUTE_DIR as BRIEFS_ROUTE_DIR, brief_citation, brief_veil, brief_view,
     build_briefs_feed, load_collection, Collection, brief_entry, order_rows, linked_prose,
-    adjacent_items)
+    adjacent_items, catalogue_rows, load_publication_dates)
 from core.article_media import native_article_media                  # noqa: E402
 from core.brief_photography import article_cover                    # noqa: E402
 from core.brief_social_card import (                             # noqa: E402
@@ -154,7 +185,10 @@ from core.catalogue_media import (                                   # noqa: E40
     resolve_catalogue_media)
 from core.timelines import load_timelines
 from core.dossiers import load_dossiers, validate_review_destination
+from core.collection.status import is_success                      # noqa: E402
+from core.desk_availability import COMPONENTS, current_refusal, desk_availability  # noqa: E402
 from core.desk_registry import load_registry                         # noqa: E402
+from core.source_scope import SOURCE_SCOPE                           # noqa: E402
 from scripts.build_atlas import atlas_view, locator_view              # noqa: E402
 from core.reviewed_source_links import load_public_desk_references    # noqa: E402
 from core.public_editorial_research import load_catalog as load_editorial_catalog, published_for_desk
@@ -175,22 +209,14 @@ PREDECESSOR_SERIES = "The PLA Watch"
 #: must be able to tell which one they are holding.
 BUILD_MODE = "indo-pacific-record"
 
-#: Maintainer. Name, role, contact and biography are owner-approved
-#: (2026-08-15); the last sentence of the bio was updated on the owner's
-#: direction (PR #72) so that it no longer says he writes The PLA Watch, and
-#: says nothing of a brief. The historical sidecar `author_bio` and `author_title` values
-#: are NOT changed by this — they are the canonical record of what each
-#: published edition said at the time.
+# The directory and the corpus citation share the current staff identity.
+_founder = founder_profile()
 MAINTAINER = {
-    "name": "Benjamin Yang",
-    "role": "Founder & Executive Director",
-    "bio": ("Benjamin Yang studies International Affairs at George Washington "
-            "University’s Elliott School, with interests in U.S.–China "
-            "relations, public diplomacy, and security affairs. He founded "
-            "Indo-Pacific Record, writes source-linked security and policy "
-            "analysis, and maintains the project’s collection pipeline."),
-    "email": "ben.yang@gwmail.gwu.edu",
-    "linkedin": "https://www.linkedin.com/in/benjamin-w-yang/",
+    "name": _founder["name"],
+    "role": _founder["role"],
+    "bio": _founder["bio"],
+    "email": _founder["links"]["Email"].removeprefix("mailto:"),
+    "linkedin": _founder["links"]["LinkedIn"],
 }
 
 #: The desk roster is NOT a constant here any more. It is loaded from
@@ -212,6 +238,7 @@ MAINTAINER = {
 #: carries an internal phrase ("adapter is a documented stub") that is
 #: repository language, not reader language.
 STATUS_RUN_NOTE = {
+    "ok_all_filtered": "Collected fine; nothing met the topic filter.",
     "not_implemented": "Configured, but no working collector exists.",
 }
 
@@ -240,10 +267,12 @@ STATUS_PROSE = {
                            "Reached the listing; it carried nothing new. "
                            "This is healthy."),
     "ok_all_duplicates": ("Nothing new",
-                          "Reached the listing; everything it offered was "
-                          "already in the archive. This is healthy."),
-    "ok_all_filtered": ("Nothing relevant",
-                        "Collected fine; nothing met the topic filter."),
+                          "Reached the listing; what it found for the dates it "
+                          "checked was already held."),
+    "ok_all_filtered": ("Nothing added",
+                        "Collection worked, but nothing new was added. Either "
+                        "nothing met the topic filter, or IPR's checks held "
+                        "what arrived. The note beside the result says which."),
     "not_implemented": ("Not implemented",
                         "Configured, but no working collector exists yet. It "
                         "contributes nothing by design — and is reported every "
@@ -261,14 +290,16 @@ STATUS_PROSE = {
                           "instead of serving the document. The site is up and "
                           "the request was well formed — this collector simply "
                           "is not being served that page. The item is recorded "
-                          "so the gap is visible; the challenge is not solved, "
-                          "retried, or worked around."),
+                          "so the gap is visible; the challenge is not solved "
+                          "or worked around. IPR asks the publisher again at its "
+                          "next scheduled collection, although not always for "
+                          "the same page."),
     "timeout": ("Timed out",
                 "The request ran past its time limit. Whether the source had "
                 "anything to offer is unknown."),
-    "disallowed_redirect": ("Redirected away",
-                            "The request was redirected outside the source's "
-                            "declared domains and was not followed."),
+    "disallowed_redirect": ("Address not followed",
+                            "A request led, or would have led, to an address "
+                            "that IPR does not follow for this source."),
     "unexpected_content_type": ("Unexpected format",
                                 "The response was not the document type the "
                                 "source declares. A challenge page served in "
@@ -278,7 +309,9 @@ STATUS_PROSE = {
                            "refused unread. No partial content was kept."),
     "fetch_failure": ("Could not retrieve documents",
                       "The listing was reached, but the documents it named "
-                      "could not be fetched. Items exist that we do not hold."),
+                      "could not be fetched. Items exist that we do not hold. "
+                      "For a source with its own collector, the note beside "
+                      "it says what was missing."),
     "extraction_failure": ("Could not read",
                            "Pages were fetched but nothing usable was parsed — "
                            "usually the source changed its markup."),
@@ -300,10 +333,342 @@ STATUS_PROSE = {
                         "source are unaffected."),
 }
 
-#: Statuses that describe an access refusal rather than a fault on our side.
-#: Grouped so the coverage page can say plainly that a refusal was respected.
-ACCESS_REFUSED_STATUSES = ("auth_failure", "disallowed_redirect",
-                           "unexpected_content_type")
+#: The daily run never reads these sources' listings itself. Each has its own
+#: collector, and the run takes only what that collector passes on, so a result
+#: here says what was delivered, not what the publisher offered.
+GOVERNED_PROSE = {
+    "ok": "This source has its own collector, which passed new items to this "
+          "run.",
+    "ok_no_publications":
+        "This source has its own collector, which passed nothing new to this "
+        "run. Releases it holds but has not passed on are not counted here.",
+    "ok_all_duplicates":
+        "This source has its own collector. Everything it passed to this run "
+        "was already here. Releases it holds but has not passed on are not "
+        "counted here.",
+    "ok_all_filtered":
+        "This source has its own collector. Nothing new from it was added by "
+        "this run.",
+    "fetch_failure":
+        "This source has its own collector, and this run could not confirm a "
+        "complete result from it.",
+    "adapter_error":
+        "This run could not accept the results delivered for this source, so "
+        "it added nothing from them.",
+    "analysis_failure":
+        "The step that checks this source's releases before publication did "
+        "not complete.",
+}
+
+_DAY = r"(\d{4}-\d{2}-\d{2})"
+_NOT_CURRENT = "Collection not current"
+_NOT_CONFIRMED = "Collection not confirmed"
+_NOT_DELIVERED = "Nothing delivered"
+_NOT_NEWER = "Nothing newer delivered"
+#: The closed forms the pipeline stores for a governed source
+#: (`pipeline.py`, `core/collection/attempts.py`), each with the label and the
+#: sentence a reader gets. Dates are the only stored values quoted.
+_RECORDED_CAUSES = (
+    (re.compile(r"collection stale: last healthy target %s \([^)]*\); "
+                r"expected slot %s" % (_DAY, _DAY)), _NOT_CURRENT,
+     "This source's own collector last completed a healthy collection for {0}. "
+     "One was expected for {1}. Anything published since may be missing here."),
+    (re.compile(r"collection stale: last healthy target none \([^)]*\); "
+                r"expected slot %s" % _DAY), _NOT_CURRENT,
+     "No healthy collection is on record for this source. One was expected for "
+     "{0}."),
+    (re.compile(r"collection_not_attested"), _NOT_CONFIRMED,
+     "This run received no confirmation that the source's own collector had "
+     "run, so it makes no claim about what the publisher released."),
+    (re.compile(r"collector exited \S+ without a ledger"), _NOT_CONFIRMED,
+     "The source's own collector stopped without recording a result, so this "
+     "run makes no claim about what the publisher released."),
+    (re.compile(r"no signed envelope delivered this run"), _NOT_DELIVERED,
+     "Nothing was delivered to this run for this source. That says nothing "
+     "about what the publisher released."),
+    (re.compile(r"signed handoff not refreshed since %sT" % _DAY),
+     _NOT_NEWER,
+     "The newest results available for this source were prepared on {0}. "
+     "Nothing newer was delivered to this run."),
+    (re.compile(r"signed handoff \(run [^)]*\) carried no report for this family"),
+     _NOT_DELIVERED,
+     "The results delivered to this run did not report on this source."),
+)
+#: A failed run that still added something. One part of a source's results can
+#: arrive, such as its official links, while another does not.
+_PARTLY_DELIVERED = "Partly delivered"
+#: Labels only a source with its own collector can get, for the Coverage key.
+GOVERNED_LABELS = {
+    _NOT_CURRENT:
+        "The source's own collector has no healthy collection on record for the "
+        "latest day expected. Anything published since may be missing here.",
+    _NOT_CONFIRMED:
+        "Nothing confirms that the source's own collector ran, or it stopped "
+        "without recording a result. Nothing is claimed about the publisher.",
+    _NOT_DELIVERED:
+        "The results delivered to the run had nothing for this source. That says "
+        "nothing about what the publisher released.",
+    _NOT_NEWER:
+        "The newest results available to the run were prepared earlier, on the "
+        "date in the note.",
+    _PARTLY_DELIVERED:
+        "New items were added, but another part of the source's results was not "
+        "delivered or could not be accepted.",
+    "Links not updated":
+        "The step that adds the source's official links failed. Newer links may "
+        "be missing here.",
+    "Held by checks":
+        "Nothing new was added, because IPR's checks held what arrived.",
+    "Nothing relevant":
+        "Nothing new was added, because nothing new met the topic filter.",
+}
+#: A refusal the source's own collector recorded under another run status.
+_REFUSED_FOR = re.compile(r"collection (auth_failure|access_challenged|disallowed_redirect) \(")
+#: Why the machine-explanation step was off for a source (`pipeline.py`).
+_RECORDS_OFF = re.compile(r"governed admission awaiting owner activation"
+                          r"|attended pilot gate closed"
+                          r"|source-use policy withholds unattended release"
+                          r"|owner public switch is off")
+_COLLECTED_FOR = re.compile(r"collection [a-z_]+ (?:\(result [a-z_]+\) )?"
+                            r"\(run [^)]*, target %s\)" % _DAY)
+_SIGNED_HELD = re.compile(r"(?:\A|; )signed_held: (\d+)(?=;|\Z)")
+#: Listed items the source's collector knows of and does not hold (`pipeline.py`).
+_NOT_RETRIEVED = re.compile(r"(?:\A|; )not_retrieved: ([^;]*)")
+_NOT_RETRIEVED_COUNTS = re.compile(
+    r"(\d+) blocked(?:, newest %s)?, (\d+) other, as of %s(, stale)?" % (_DAY, _DAY))
+#: What the separate official-link step recorded; it says nothing about the
+#: source's other results, so it is read apart from them.
+_LINK_STEP = re.compile(r"(?:\A|; )official_links: ([^;]*)")
+_LINKS_HELD = re.compile(r"(\d+) held \((?!source_version_changed)")
+_LINKS_WITHDRAWN = re.compile(r"(\d+) held \(source_version_changed\)")
+_LINKS_COUNTED = re.compile(r"\d+ (?:new\Z|new, |held \()")
+#: Codes for items this run's own checks refused, and for an empty topic filter.
+_CHECKS_HELD = re.compile(r"(?:\A|; |: )held: ([^;]+)")
+_OFF_TOPIC = re.compile(r"collection_all_filtered|\d+ first seen outside the subject index")
+_BRIDGE_HELD = re.compile(r"(\d+) held_[a-z]+")
+#: The longer form is stored in runs up to 24 December 2026 and does not say
+#: which of the two reasons applies.
+_NOT_PASSED_ON = re.compile(r"(\d+) published not delivered"
+                            r"( \(owner-withheld or deferred\))?")
+_WITHHELD = re.compile(r"(\d+) owner_withheld")
+_NOT_A_FAULT = re.compile(r"(?:[a-z_]+: )?(?:signed_held: |held: |private bridge: "
+                          r"|\d+ first seen outside|%s)" % _RECORDS_OFF.pattern)
+
+
+def _counted(n, one, many) -> str:
+    return (one if n == 1 else many).format(n)
+
+
+def not_retrieved(error_detail):
+    """{"blocked": n or None, "text": ...} for a result that reports it, else None.
+
+    Anything but the exact stored form reads as unknown, never as zero. Only
+    `jp_mod_news_ja` reports it, and the sentence about web pages is its
+    collector's rule: most blocked items were never requested, so the text must
+    not say that each request was refused.
+    """
+    stored = _NOT_RETRIEVED.search(error_detail or "")
+    if not stored:
+        return None
+    counts = _NOT_RETRIEVED_COUNTS.fullmatch(stored.group(1))
+    if not counts:
+        return {"blocked": None, "text": "How many listed items IPR could not "
+                "retrieve is not known from this run."}
+    blocked, newest, other, as_of, stale = counts.groups()
+    blocked, other = int(blocked), int(other)
+    text = "As of the collection for %s, " % reader_date(as_of)
+    if blocked:
+        text += _counted(blocked, "{} listed item", "{} listed items")
+        if newest:
+            text += (", dated %s," if blocked == 1 else ", the newest dated %s,") % reader_date(newest)
+        text += (" had not been collected because the publisher's site blocks automated access to "
+                 "%s. The site puts its web pages behind a challenge that IPR does not try to pass, "
+                 "so IPR does not request them." % ("it" if blocked == 1 else "them"))
+        if other:
+            text += _counted(other, " {} more was not collected for another reason.",
+                             " {} more were not collected for other reasons.")
+    elif other:
+        text += _counted(other, "{} listed item was not collected. The collector recorded no block "
+                         "by the site.",
+                         "{} listed items were not collected. The collector recorded no block "
+                         "by the site.")
+    else:
+        text += "the collector recorded no listed item that it could not retrieve."
+    if stale:
+        text += " A later collection was expected, so this may be out of date."
+    return {"blocked": blocked, "text": text}
+
+
+def _governed_reading(status, detail, label, note, new) -> tuple:
+    """(label, note) for a source with its own collector."""
+    link = _LINK_STEP.search(detail)
+    records = _LINK_STEP.sub("", detail).removeprefix("; ")
+    links_failed = link and not _LINKS_COUNTED.match(link.group(1))
+    codes = {code for found in _CHECKS_HELD.findall(records) for code in found.split(", ")}
+    held = bool(codes - {"collection_all_filtered"})
+    off_topic = _OFF_TOPIC.search(records)
+    refused = _REFUSED_FOR.search(records)
+    if refused:
+        label, note = STATUS_PROSE[refused.group(1)]
+    else:
+        note = GOVERNED_PROSE.get(status, note)
+    if status == "ok_no_publications":
+        label = STATUS_PROSE["ok_all_duplicates"][0]
+    for pattern, cause_label, sentence in _RECORDED_CAUSES:
+        cause = pattern.search(records)
+        if cause:
+            label = cause_label
+            note = sentence.format(*(reader_date(d) for d in cause.groups()))
+            break
+    else:
+        target = _COLLECTED_FOR.search(records)
+        if target:
+            note += " Recorded for the collection of %s." % reader_date(target.group(1))
+        elif links_failed and all(map(_NOT_A_FAULT.match, filter(None, records.split("; ")))):
+            # Only the link step failed. Nothing is said against the rest.
+            label, note = "Links not updated", "This source has its own collector."
+            if _RECORDS_OFF.search(records):
+                note += " Machine explanations are switched off for it."
+    if (new and status in collection_status.FAILURE_STATUSES
+            and label not in (_NOT_CURRENT, _NOT_CONFIRMED, _NOT_NEWER, "Links not updated")
+            and not note.startswith((GOVERNED_PROSE["fetch_failure"],
+                                     GOVERNED_PROSE["analysis_failure"]))):
+        refusal = (" The publisher's site refused its collector." if
+                   {"auth_failure", "access_challenged"} &
+                   {status, refused and refused.group(1)} else "")
+        label = _PARTLY_DELIVERED
+        note = (_counted(new, "{} new item from this source was added by this run.",
+                         "{} new items from this source were added by this run.")
+                + " Another part of its results was not delivered or could not be "
+                  "accepted, so something may be missing here." + refusal)
+    notes = [note]
+    if off_topic:
+        notes.append("Its collector found nothing new that met the topic filter.")
+    if held:
+        notes.append("IPR's checks held some of what arrived.")
+    bridge = sum(map(int, _BRIDGE_HELD.findall(records)))
+    if bridge:
+        notes.append(_counted(bridge, "{} release it processed is held back.",
+                              "{} releases it processed are held back."))
+    withheld = _WITHHELD.search(records)
+    if withheld:
+        notes.append(_counted(
+            int(withheld.group(1)),
+            "{} finished machine explanation is withheld by IPR's own decision.",
+            "{} finished machine explanations are withheld by IPR's own decision."))
+    waiting = _NOT_PASSED_ON.search(records)
+    if waiting and not waiting.group(2):
+        notes.append(_counted(
+            int(waiting.group(1)),
+            "{} finished machine explanation was not passed on and waits for a later run.",
+            "{} finished machine explanations were not passed on and wait for a later run."))
+    elif waiting:
+        notes.append(_counted(
+            int(waiting.group(1)),
+            "{} finished machine explanation was not passed on: it is withheld or "
+            "waits for a later run.",
+            "{} finished machine explanations were not passed on: they are withheld "
+            "or wait for a later run."))
+    if links_failed:
+        notes.append("Its official links were not updated by this run, so newer "
+                     "links may be missing here.")
+    elif link:
+        links_held = sum(map(int, _LINKS_HELD.findall(link.group(1))))
+        withdrawn = sum(map(int, _LINKS_WITHDRAWN.findall(link.group(1))))
+        held = held or bool(links_held or withdrawn)
+        if links_held:
+            notes.append(_counted(
+                links_held, "{} official link did not pass this run's checks and was not added.",
+                "{} official links did not pass this run's checks and were not added."))
+        if withdrawn:
+            notes.append(_counted(
+                withdrawn, "{} official link is withdrawn because its release changed "
+                "after it was listed here.",
+                "{} official links are withdrawn because their releases changed "
+                "after they were listed here."))
+    missing = not_retrieved(records)
+    if missing:
+        notes.append(missing["text"])
+    if status == "ok_all_filtered":
+        label = ("Held by checks" if held else
+                 "Nothing relevant" if off_topic else label)
+    return label, " ".join(notes)
+
+
+#: A directly collected source that was read, but not all of it.
+PARTLY_READ = ("Partly read",
+               "The source was reached, but part of its listing, or an item on it, "
+               "could not be read by this run or for a time before it, so some items "
+               "may be missing here. The note beside the result says which.")
+
+
+def _partly_read_note(detail) -> str:
+    """The reader's note when a stored success left part of a listing, or an
+    item on it, unread, or "". Page addresses stay out of it."""
+    notes = []
+    unread = len(unread_pages.named(detail, unread_pages.LISTINGS))
+    if unread:
+        notes.append(_counted(
+            unread, "One of this source's listing pages could not be read by this run.",
+            "{} of this source's listing pages could not be read by this run.")
+            + " Items listed only there may be missing here.")
+    if unread_pages.SHORT in detail or unread_pages.CLOSED in detail:
+        notes.append("Part of its listing had gone unread for a time, and older items "
+                     "from then may be missing here.")
+    items = sum(len(unread_pages.named(detail, label))
+                for label in (unread_pages.ARTICLES, unread_pages.LOST))
+    if items:
+        notes.append(_counted(
+            items, "One item this source listed could not be read, so it may be "
+            "missing here.",
+            "{} items this source listed could not be read, so they may be missing "
+            "here."))
+    return " ".join(notes)
+
+
+def stored_new(result) -> int:
+    """How many items a run stored from a source.
+
+    The stored `new_documents` leaves out items that failed the topic filter,
+    but `pipeline.py` stores those too and each has a page. Only a rolled-back
+    batch stores none of them.
+    """
+    off_topic = 0 if result.status == "storage_failure" else result.relevance_rejected or 0
+    return (result.new_documents or 0) + off_topic
+
+
+def run_reading(status, error_detail, governed, new=0, off_topic=0) -> dict:
+    """What one source's stored result says, in a reader's words.
+
+    `new` is how many items the run added, so a failed run that still added some
+    is never said to have added nothing. `held` is how many releases the private
+    side reports as held or paused. A directly collected source keeps its status
+    prose, or the collector's own message when it failed, or says that part of
+    its listing, or an item on it, could not be read. `off_topic` is how many
+    items it stored that did not meet the topic filter.
+    """
+    detail = error_detail or ""
+    held = _SIGNED_HELD.search(detail)
+    label, prose = STATUS_PROSE.get(status, (status, status))
+    note = STATUS_RUN_NOTE.get(status, prose)
+    if not governed:
+        failed = status in collection_status.FAILURE_STATUSES
+        note = detail if failed and detail else note
+        partly = "" if failed else _partly_read_note(detail)
+        if off_topic and not failed:
+            label, note = STATUS_PROSE["ok"]
+            # Screening comes after collection, so this count is not the final one.
+            note += (_counted(off_topic, " One of them did not meet the topic filter, so "
+                              "IPR will not analyze it.", " {} of them did not meet the topic "
+                              "filter, so IPR will not analyze them.")
+                     + " Later screening can rule out more." if new else
+                     " None of them met the topic filter, so IPR will not analyze them.")
+        if partly:
+            label, note = PARTLY_READ[0], partly
+    else:
+        label, note = _governed_reading(status, detail, label, note, new)
+    return {"label": label, "note": note, "held": int(held.group(1)) if held else 0}
+
 
 #: Declared snapshot identity. Ruled 2026-08-16: this is *editorial metadata*,
 #: deliberately declared — NOT inferred from `MAX(published_date)`, which is how
@@ -377,7 +742,24 @@ DECLARED_SNAPSHOT = {
         "d5b897cd48029650df66f968e525d9fb4bc198fd84b11266e9360f87e444fe9c",
 }
 
-#: The four reader-facing processing states (DECISION_LOG 2026-08-16 §2).
+#: Procurement-agency releases among the admitted Korean links.
+KOREA_DAPA_PREFIX = "korea-dapa-policy:"
+#: The Korean ledger's reason for a release over the translation length limit.
+KOREA_TOO_LONG_REASON = "korea_source_too_large"
+#: The ledger's English states, plus the one it files as a hold.
+ENGLISH_STATUS_LABELS = {**LEDGER_ENGLISH_LABELS, "too_long": "Too long to translate"}
+ENGLISH_STATUS_DEFINITIONS = {
+    **LEDGER_ENGLISH_DEFINITIONS,
+    "too_long": "The Korean release is longer than IPR's translation step accepts, "
+                "so no translation has been attempted. No summary or analysis is "
+                "published for this record.",
+}
+
+#: The reader-facing processing states (DECISION_LOG 2026-08-16 §2): four
+#: derived from the stored columns, two for an unfinished record that will not
+#: be analyzed as it stands, then one per state of the Korean English
+#: ledger. A released Korean original whose English has not passed IPR's checks
+#: is in its ledger state and no other, so every page gives it one label.
 #: Mutually exclusive and exhaustive over `articles`, in reader-facing order.
 #: Codes are internal; labels are the only strings a reader sees.
 #:
@@ -402,6 +784,18 @@ PROCESSING_STATES = [
      "definition": "Passed relevance screening, but analysis did not "
                    "complete. The original record remains stored; no "
                    "completed analysis is claimed."},
+    # Listed only while a record is in them (`corpus_state_counts`).
+    {"code": "no_text", "label": "Text not captured", "model_flagged": False,
+     "definition": "Stored without readable source text, so it has not been "
+                   "analyzed. The title, date and link are kept."},
+    {"code": "stopped", "label": "Processing stopped", "model_flagged": False,
+     "definition": "Automatic processing has stopped for this record without "
+                   "a completed analysis. The original record remains stored; "
+                   "no completed analysis is claimed."},
+] + [
+    {"code": "english_" + code, "label": label, "model_flagged": False,
+     "definition": ENGLISH_STATUS_DEFINITIONS[code]}
+    for code, label in ENGLISH_STATUS_LABELS.items()
 ]
 
 STATE_LABELS = {s["code"]: s["label"] for s in PROCESSING_STATES}
@@ -415,6 +809,41 @@ STATE_CASE_SQL = (
     "     WHEN a.analyzed_at IS NOT NULL       THEN 'analyzed' "
     "     ELSE 'analysis_incomplete' END"
 )
+
+
+def unfinished_state(rec) -> str:
+    """The state of a corpus row once its source's text hold has applied.
+
+    A row with no captured text, or one that processing has given up on, is not
+    waiting for a machine. Nor was a row with no captured text screened on what
+    it said, so a stored "not selected" is not its label. Text IPR withholds is
+    None, not blank, and is not called uncaptured.
+    """
+    if rec["state"] not in ("awaiting_screening", "analysis_incomplete", "not_selected"):
+        return rec["state"]
+    if rec["text_original"] is not None and not rec["text_original"].strip():
+        return "no_text"
+    if rec["state"] == "not_selected":
+        return rec["state"]
+    if rec["processing_state"] in ("paused", "terminal"):
+        return "stopped"
+    return rec["state"]
+
+
+def korea_too_long(con, held) -> set:
+    """Held Korean records whose release was too long for a translation attempt.
+
+    The ledger files them under the same hold as a translation that failed a
+    check. Only a row with that exact reason and no attempt is told apart.
+    """
+    columns = {r["name"] for r in con.execute(
+        "PRAGMA table_info(korea_corpus_admissions)").fetchall()}
+    if not held or not {"processing_reason", "processing_attempts"} <= columns:
+        return set()
+    return {r["article_id"] for r in con.execute(
+        "SELECT article_id FROM korea_corpus_admissions "
+        " WHERE processing_state = 'qa_held' AND processing_attempts = 0 "
+        "   AND processing_reason = ?", (KOREA_TOO_LONG_REASON,)).fetchall()} & set(held)
 
 
 class SnapshotMismatch(SystemExit):
@@ -504,6 +933,65 @@ def vietnam_publication(con) -> dict:
     return out
 
 
+def record_removals(con) -> list:
+    """Records IPR took out of the corpus, by day and desk, newest day first.
+
+    Read from `retired_article_urls`, which also keeps each address from being
+    collected again. The table gives no reason, so none is stated.
+    """
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                       "AND name='retired_article_urls'").fetchone():
+        return []
+    removals = {}
+    for row in con.execute(
+            "SELECT substr(t.retired_at,1,10) AS date, s.desk_id AS desk_id, "
+            "       t.source_slug AS slug, "
+            "       COALESCE(s.display_name, t.source_slug) AS name, COUNT(*) AS n "
+            "  FROM retired_article_urls t LEFT JOIN sources s ON s.slug = t.source_slug "
+            " GROUP BY 1, 2, 3 ORDER BY date DESC, desk_id, n DESC, slug").fetchall():
+        removal = removals.setdefault((row["date"], row["desk_id"]), {
+            "date": row["date"], "desk_id": row["desk_id"], "total": 0, "sources": []})
+        removal["total"] += row["n"]
+        removal["sources"].append({"slug": row["slug"], "name": row["name"],
+                                   "count": row["n"]})
+    return list(removals.values())
+
+
+def removal_text(removal: dict) -> str:
+    """One removal in a reader's words: the day, the total and each source."""
+    parts = ["{:,} from {}".format(s["count"], s["name"]) for s in removal["sources"]]
+    listed = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+    one = removal["total"] == 1
+    return ("On {} IPR removed {} from its archive: {}. {}".format(
+        reader_date(removal["date"]), removal_subject(removal), listed,
+        "Its record page is gone, and its address is not collected again." if one else
+        "Their record pages are gone, and their addresses are not collected again."))
+
+
+def removal_subject(removal: dict) -> str:
+    """What was removed, as a counted noun: "4,400 China Desk records"."""
+    desk = load_registry().get(removal["desk_id"])
+    return "{:,} {}{}".format(removal["total"], desk.name + " " if desk else "",
+                              "record" if removal["total"] == 1 else "records")
+
+
+def source_result_history(con) -> dict:
+    """The first run day with per-source results, and with a target date in one.
+
+    A target is the day a collection was for, the last of the publication dates
+    it reads. The run's own start dates both: a result can lack a start time. A
+    stale collection names its last healthy target, which is not its own.
+    """
+    row = con.execute(
+        "SELECT MIN(substr(r.started_at,1,10)) AS since, "
+        "       MIN(CASE WHEN x.error_detail GLOB "
+        "           '*, target 20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]*' "
+        "           THEN substr(r.started_at,1,10) END) AS targets_since "
+        "  FROM source_run_results x JOIN scrape_runs r ON r.id = x.scrape_run_id"
+    ).fetchone()
+    return {"since": row["since"], "targets_since": row["targets_since"]}
+
+
 def load_corpus(db_path: Path) -> dict:
     """Everything the prototype renders. One pass, read-only, no mutation."""
     with _read_only(str(db_path)) as con:
@@ -512,6 +1000,9 @@ def load_corpus(db_path: Path) -> dict:
         # processing finished; every query below applies the same predicate.
         korea_publishable, korea_hidden, korea_english_held = (
             publication_gate_detail(con))
+        korea_english_held = {
+            **korea_english_held,
+            **dict.fromkeys(korea_too_long(con, korea_english_held), "too_long")}
         visible = hidden_predicate(korea_hidden)
         # A Korean row shown only for its released original has no
         # publishable machine output: it is never "analyzed" in any count.
@@ -625,7 +1116,7 @@ def load_corpus(db_path: Path) -> dict:
             "       a.published_date, a.summary_english, a.analyzed_at, "
             "       a.model_id, a.prompt_version, a.is_significant, "
             "       a.content_hash, a.scraped_at, a.scrape_run_id, "
-            "       a.text_original, a.passed_relevance, "
+            "       a.text_original, a.passed_relevance, a.processing_state, "
             "       s.slug AS source_slug, s.display_name AS source_name, "
             "       s.language_tag, s.institution_id, s.desk_id AS desk_id, "
             "       i.display_name AS institution, "
@@ -636,9 +1127,12 @@ def load_corpus(db_path: Path) -> dict:
             " WHERE " + visible + " "
             " ORDER BY a.published_date DESC, a.id DESC").fetchall()
 
+        removals = record_removals(con)
+        source_results = source_result_history(con)
         title_receipts = receipts(con, metadata=True)
         vietnam = vietnam_publication(con)
         desk_by_source = {s["slug"]: s.get("desk_id") for s in sources}
+        article_corrections = load_article_corrections()
         for rec in corpus + recent:
             rec["desk_id"] = desk_by_source.get(rec["source_slug"])
             rec.update(title_receipts.get(rec["id"], {}))
@@ -667,6 +1161,9 @@ def load_corpus(db_path: Path) -> dict:
                 # without attributing the changed value to the old model run.
                 for key in ("title_translation_model", "title_translation_prompt", "title_translated_at"):
                     rec.pop(key, None)
+            # An owner-approved correction replaces the printed summary only;
+            # the stored row is not altered (core/record_corrections.py).
+            apply_to_article(rec, article_corrections)
             # Read from the shaped record, after every source hold above has
             # applied, so a withheld summary can never reach a list row.
             rec["summary_lead"] = summary_lead(rec.get("summary_english"))
@@ -700,14 +1197,12 @@ def load_corpus(db_path: Path) -> dict:
                     rec[key] = None
                 rec["summary_lead"] = None
                 korea_english[rec["id"]] = None
-                if rec["state"] == "analyzed":
-                    rec["state"] = "analysis_incomplete"
+                rec["state"] = "english_" + korea_english_held[rec["id"]]
 
     for rec in corpus:
+        rec["state"] = unfinished_state(rec)
         rec["state_label"] = STATE_LABELS[rec["state"]]
         if rec["id"] in korea_english_held:
-            # The stored-state label stays as is (the Records list and the
-            # browser index share it); the Record states English separately.
             rec["korea_english_state"] = korea_english_held[rec["id"]]
             rec["korea_english_status"] = ENGLISH_STATUS_LABELS[
                 korea_english_held[rec["id"]]]
@@ -740,6 +1235,7 @@ def load_corpus(db_path: Path) -> dict:
         "sources": sources, "latest_run": latest_run,
         "run_results": run_results, "totals": totals,
         "recent": recent, "run_days": run_days,
+        "removals": removals, "source_results": source_results,
         "collecting_desks": collecting_desks,
         "unmapped_executed": unmapped_executed,
         "institutions": institutions,
@@ -753,15 +1249,17 @@ def load_corpus(db_path: Path) -> dict:
 
 
 def corpus_state_counts(corpus: list) -> list:
-    """The four processing states with counts, in reader-facing order.
+    """The processing states with counts, in reader-facing order.
 
-    Every state is reported even at zero, so a state never silently vanishes
-    from the vocabulary because this snapshot happens not to contain one.
+    The four general states are reported even at zero, so none silently
+    vanishes from the vocabulary because this snapshot happens not to contain
+    one. Every other state is listed only while a record is in it.
     """
     seen = Counter(r["state"] for r in corpus)
     return [{"code": s["code"], "label": s["label"],
              "definition": s["definition"], "count": seen.get(s["code"], 0)}
-            for s in PROCESSING_STATES]
+            for s in PROCESSING_STATES
+            if seen.get(s["code"]) or s in PROCESSING_STATES[:4]]
 
 
 def processing_state_bars(states: list, total: int) -> list:
@@ -806,6 +1304,38 @@ def corpus_facets(corpus: list) -> dict:
         "language": tally("language_tag", "language_tag"),
         "state": [s for s in corpus_state_counts(corpus) if s["count"]],
     }
+
+
+#: Published items that are not a desk component, for the Source filter.
+OTHER_PUBLICATION_KINDS = (
+    ("independent_link", "independent link", "independent links"),
+    ("ipr_link", "IPR publication", "IPR publications"),
+    ("reviewed_translation", "reviewed translation", "reviewed translations"),
+    ("reviewed_analysis", "reviewed analysis", "reviewed analyses"),
+    ("living_dossier", "dossier", "dossiers"),
+    ("human_analysis", "human-controlled analysis", "human-controlled analyses"),
+)
+
+
+def public_source_options(records) -> list:
+    """Source filter values outside the archive records, each with what it holds.
+
+    One publisher can have archive records, links and explanations under
+    different names, so the counts say which part a choice opens.
+    """
+    kinds = defaultdict(Counter)
+    for r in records:
+        if r["record_type"] != "archive_record" and r["source"]:
+            kinds[r["source"]][r["record_type"]] += 1
+    named = COMPONENTS + OTHER_PUBLICATION_KINDS
+    options = []
+    for source, found in sorted(kinds.items()):
+        parts = ["{:,} {}".format(found[kind], one if found[kind] == 1 else many)
+                 for kind, one, many in named if found[kind]]
+        if set(found) - {kind for kind, _one, _many in named}:
+            parts.append("other published material" if parts else "published material")
+        options.append({"source": source, "holds": ", ".join(parts)})
+    return options
 
 
 #: Reader-facing names for the stored BCP 47 tags. ONE controlled mapping: the
@@ -1102,6 +1632,37 @@ def _dict_row(cursor, row):
 #: so linking it through the predecessor's domain would send a reader out to a
 #: redirect and back for a page sitting in the same tree.
 LIVE_BASE = SITE_ORIGIN
+
+
+def catalogue_date_view(repo_root: Path, collection) -> dict:
+    """
+    The dates the All Briefs catalogue shows for each row, by slug.
+
+    `published_on` holds only verified publication dates: a Brief's from
+    `research/brief_publication_dates.json`, an earlier issue's from the
+    `published_date` its own sidecar records. Nothing falls back to an
+    approval date or a week ending. `reporting_start` is a Brief's
+    `week_start`; an earlier issue states only the week it ends.
+    """
+    record = load_publication_dates()
+    published_on, reporting_start = {}, {}
+    for row in collection.rows:
+        slug = row["entry"]["slug"]
+        if row["kind"] == "brief":
+            sidecar = collection.sidecars.get(slug) or {}
+            if sidecar.get("week_start"):
+                reporting_start[slug] = sidecar["week_start"]
+            if slug in record and not row["entry"].get("is_review"):
+                published_on[slug] = record[slug]
+            continue
+        path = repo_root / "output" / "the-pla-watch" / "posts" / (slug + ".json")
+        try:
+            stated = json.loads(path.read_text(encoding="utf-8")).get("published_date")
+        except (OSError, ValueError):
+            stated = None
+        if isinstance(stated, str) and re.fullmatch(r"\d{4}-\d\d-\d\d", stated):
+            published_on[slug] = stated
+    return {"published_on": published_on, "reporting_start": reporting_start}
 
 
 def load_editions(repo_root: Path):
@@ -1450,28 +2011,375 @@ def vietnam_published_rows(corpus):
                   key=lambda r: (r["published_date"], r["id"]), reverse=True)
 
 
-def desk_front_rows(desks, desk_newest, corpus):
-    """Each public-record desk's newest record, as its own desk page lists it
-    first, in registry order; and the desks that hold no public records.
+def desk_official_rows(slug, db_path, machine_records, corpus):
+    """Every admitted official row one desk publishes, and its Archive groups.
 
-    Deterministic: the first row of the desk page's newest list. Nothing is
-    chosen for interest or importance.
+    Gathered before any page is rendered, so the desk page, the Archive and
+    the pages that describe all desks together read one set of rows. Returns
+    (rows by name, the groups `archive_research.build_index` takes).
+    """
+    references = not_withdrawn(load_public_desk_references(slug))
+    # A separate first-party link index is NOT an independently reviewed
+    # reference, production record, publisher-content copy or source feed.
+    indonesia_official_links = not_withdrawn(load_indonesia_official_index()
+                                             if slug == "indonesia" else [])
+    indonesia_press_links = not_withdrawn(load_indonesia_press_index()
+                                          if slug == "indonesia" else [])
+    from core.us_pacom_official_links import load_us_pacom_official_links
+    us_pacom_links = not_withdrawn(load_us_pacom_official_links()
+                                   if slug == "us-indopacific" else [])
+    from core import tw_mofa_links as tw
+    taiwan_links = not_withdrawn(tw.load_public_links(db_path) if slug == "taiwan" else [])
+    # Only actually admitted congressional commission metadata are shown.
+    # PACOM's static index and blocked collector remain distinct.
+    from core.uscc_official_metadata import load_public_links as load_uscc_live_links
+    uscc_links = not_withdrawn(load_uscc_live_links(db_path)
+                               if slug == "us-indopacific" else [])
+    # Executive-branch Treasury links are a distinct admitted source family.
+    # No headline, article body, media or topic inference enters this view.
+    from core.us_treasury_official_metadata import load_public_links as load_treasury_live_links
+    treasury_links = not_withdrawn(load_treasury_live_links(db_path)
+                                   if slug == "us-indopacific" else [])
+    # BIS belongs to Commerce, not Treasury, USCC, PACOM or DVIDS.
+    # Only the separately authenticated scheduled-run metadata table can
+    # appear here; unauthenticated scratch receipts remain inaccessible.
+    from core.us_bis_authenticated_metadata import load_public_links as load_bis_live_links
+    bis_links = (load_bis_live_links(db_path)
+                 if slug == "us-indopacific" else [])
+    bis_links = not_withdrawn(bis_links)
+    # Only already-admitted database metadata, never archived bodies.
+    from core.regional_official_link_render import load_admitted_links
+    from core.daily_machine_records import load as load_daily_machine_records
+    daily_machine_records = ([r for r in load_daily_machine_records(db_path)
+                              if r["desk_id"] == slug]
+                             if slug in ("philippines", "indonesia", "singapore", "japan",
+                                              "us-indopacific") else [])
+    # D3: admitted link-only parents still awaiting an explanation.
+    daily_metadata_records = [r for r in machine_records
+                              if r.get("metadata_only") and r["desk_id"] == slug]
+    # Reuse the admitted corpus and its ordinary record rows. Private
+    # captures and bibliographic references cannot enter this list.
+    vietnam_records = (vietnam_published_rows(corpus)
+                       if slug == "vietnam" else [])
+    vietnam_explained = {r["vietnam"]["source_identity"]: r["record_path"]
+                         for r in vietnam_records}
+    regional_official_links = (
+        load_admitted_links(db_path, slug)
+        if slug in ("philippines", "indonesia", "vietnam", "japan") else [])
+    japan_references = [{"source_url": r["canonical_official_url"],
+        "source_identity": r["source_identity"],
+        "neutral_label": r["label"], "source_name": r["publisher_label"],
+        "published_date": r["publisher_posted_date"], "date_kind": r["date_kind"]}
+        for r in regional_official_links if slug == "japan"]
+    # Formal documents use the same public archive/search projection as
+    # other official links. The subject is metadata, never a document body.
+    document_references = [{"source_url": r["canonical_official_url"],
+        "source_identity": r["source_identity"],
+        "neutral_label": r["label"] + " · " + r["document"]["subject"]
+            + " · " + r["issuer_label"] + " · " + r["document"]["signatory"]
+            + " · " + " · ".join(r["topics"]),
+        "published_date": r["publisher_posted_date"], "source_name": r["publisher_label"],
+        "issuer_label": r["issuer_label"],
+        "date_kind": "document issue date",
+        "processing_note": "Bibliographic subject only; permitted machine explanations are separate published records."
+        } for r in regional_official_links if r.get("document")]
+    # A ministry link with neither a formal document nor a published Record is
+    # still a published link: the desk's month pages list it, so the Archive does.
+    vietnam_references = [{"source_url": r["canonical_official_url"],
+        "source_identity": r["source_identity"],
+        "neutral_label": r["label"], "source_name": r["publisher_label"],
+        "published_date": r["publisher_posted_date"]}
+        for r in regional_official_links if slug == "vietnam"
+        and not r.get("document") and r["source_identity"] not in vietnam_explained]
+    # Reuse the exact public results that render this build's desk pages.
+    groups = [
+        (taiwan_links, slug, None, tw.ISSUER),
+        (japan_references, slug, "Japan MOD news RSS", "Japan Ministry of Defense"),
+        (document_references, slug, None, None),
+        (vietnam_references, slug, "Vietnam Ministry of Public Security", "Vietnam Ministry of Public Security"),
+        (references, slug, None, None),
+        (indonesia_official_links, slug, "Kemhan Berita", "Kementerian Pertahanan Republik Indonesia"),
+        (indonesia_press_links, slug, "Kemhan Siaran Pers", "Kementerian Pertahanan Republik Indonesia"),
+        (us_pacom_links, slug, "U.S. Pacific Command official site", "U.S. Pacific Command"),
+        (uscc_links, slug, "USCC press releases", "U.S.-China Economic and Security Review Commission"),
+        (treasury_links, slug, "Treasury press releases", "U.S. Department of the Treasury"),
+        (bis_links, slug, "BIS press releases", "U.S. Department of Commerce · Bureau of Industry and Security"),
+    ]
+    # Where each admitted link has its own IPR Record, and whether that Record
+    # holds an explanation yet.
+    link_records = {r["source_identity"]: r for r in machine_records
+                    if r["desk_id"] == slug}
+    return {
+        "references": references,
+        "link_records": link_records,
+        "indonesia_official_links": indonesia_official_links,
+        "indonesia_press_links": indonesia_press_links,
+        "us_pacom_links": us_pacom_links,
+        "taiwan_links": taiwan_links,
+        "uscc_links": uscc_links,
+        "treasury_links": treasury_links,
+        "bis_links": bis_links,
+        "daily_machine_records": daily_machine_records,
+        "daily_metadata_records": daily_metadata_records,
+        "vietnam_records": vietnam_records,
+        "vietnam_explained": vietnam_explained,
+        "vietnam_references": vietnam_references,
+        "regional_official_links": regional_official_links,
+    }, groups
+
+
+#: How a desk's leading item is marked when it is not an archive record: on its
+#: row, and as a heading. Only these kinds may lead; no other has a mark.
+FRONT_KIND_LABELS = {
+    "machine_explanation": ("Machine explanation, not human-reviewed",
+                            "Newest machine explanation"),
+    "preserved_original": ("Licensed original text", "Newest licensed original text"),
+}
+
+
+def published_links(desk_rows, machine_records, ministry_links) -> dict:
+    """slug -> the official links published from one source, where it has any.
+
+    Counted from the rows its desk page and month pages list. `explained` is
+    how many have a machine explanation; `shared_with` names the source whose
+    links are the same releases, so a reader does not add the two together.
+    `undated` counts links with no stored date: they never set the range.
+    """
+    rows = defaultdict(list)
+    for desk, name, slug in (
+            ("taiwan", "taiwan_links", "tw_mofa_en"),
+            ("us-indopacific", "treasury_links", "us_treasury_press_official_metadata"),
+            ("us-indopacific", "uscc_links", "uscc_press_official_metadata")):
+        rows[slug] = [(r["published_date"], False) for r in desk_rows.get(desk, {}).get(name, [])]
+    rows["jp_mod_news_ja"] = [(r["publisher_posted_date"], False) for r in
+                              desk_rows.get("japan", {}).get("regional_official_links", [])]
+    rows["kr_policy_mnd_releases"] = [
+        (r["published_date"], False) for r in ministry_links]
+    vietnam = desk_rows.get("vietnam", {})
+    for r in vietnam.get("regional_official_links", []):
+        slug = ("vn_vpcp_official_documents_vi" if r.get("document")
+                else "vn_mps_foreign_affairs_vi")
+        rows[slug].append((r["publisher_posted_date"],
+                           r["source_identity"] in vietnam["vietnam_explained"]))
+    for r in machine_records:
+        rows[r["source_family"]].append((r["published_date"], not r.get("metadata_only")))
+    return {slug: {"count": len(found), "explained": sum(e for _, e in found),
+                   "first": min(d for d, _ in found if d),
+                   "last": max(d for d, _ in found if d),
+                   "undated": sum(not d for d, _ in found),
+                   "shared_with": ("uscc_press_official_metadata"
+                                   if slug == "us_uscc_press_en" else None)}
+            for slug, found in rows.items() if found}
+
+
+def stored_results(db_path) -> dict:
+    """source slug -> its recorded (status, run start) pairs, oldest first."""
+    history = defaultdict(list)
+    with _read_only(str(db_path)) as con:
+        for slug, status, started in con.execute(
+                "SELECT s.source_slug, s.status, r.started_at FROM source_run_results s "
+                "JOIN scrape_runs r ON r.id = s.scrape_run_id ORDER BY r.id"):
+            history[slug].append((status, started))
+    return dict(history)
+
+
+def publisher_refusals(history, source_views) -> dict:
+    """desk slug -> its sources whose recorded results end in a refusal."""
+    found = defaultdict(list)
+    for source in source_views:
+        refusal = current_refusal(history.get(source.slug, ()))
+        if refusal:
+            found[source.desk_slug].append(
+                dict(refusal, slug=source.slug, name=source.institution))
+    return dict(found)
+
+
+def unlisted_publishers(db_path, desk_rows, korea_links) -> list:
+    """Publishers whose links are published but that no declared source names."""
+    found = []
+    bis = desk_rows.get("us-indopacific", {}).get("bis_links", [])
+    if bis:
+        with _read_only(str(db_path)) as con:
+            seen = con.execute("SELECT MAX(observed_on_utc) FROM "
+                               "bis_authenticated_official_observations").fetchone()[0]
+        found.append({"desk": "us-indopacific", "key": "bis",
+                      "count": len(bis), "last": max(r["published_date"] for r in bis),
+                      "listing": seen[:10] if seen else None})
+    dapa = [r for r in korea_links if r["source_identity"].startswith(KOREA_DAPA_PREFIX)]
+    if dapa:
+        found.append({"desk": "korea", "key": "dapa", "count": len(dapa),
+                      "last": max(r["published_date"] for r in dapa)})
+    return found
+
+
+def korea_ministry_links(fixed, collected) -> list:
+    """Every ministry release the Korea desk links, once each.
+
+    `fixed` are the desk's two historical lists. One of their releases is held
+    out of the database, so the collected rows alone are one short.
+    """
+    listed = {r["source_identity"] for r in fixed}
+    return list(fixed) + [r for r in collected if r["source_identity"] not in listed
+                          and not r["source_identity"].startswith(KOREA_DAPA_PREFIX)]
+
+
+#: A shorter wait for the next Korean text is ordinary and is not remarked on.
+KOREA_TEXT_QUIET_DAYS = 3
+
+
+def korea_text_gap(ministry_links, originals, last_run, historical=(), linked_at=None) -> dict:
+    """Linked ministry releases, and how many have no Korean text published.
+
+    `held` are those whose own row on the desk already gives the reason, and
+    `uncaptured` those linked although IPR could not capture their text.
+    `historical` counts the rest that are in the desk's fixed historical lists
+    (`historical` identities), which the standing text writer excludes by
+    design (scripts/admit_korea_standing_original_texts.py `baseline`).
+    `waiting` counts the others linked (`linked_at`, identity to admission
+    time) after the newest text was released. Each standing run confirms the
+    official licence terms before it adds a text, so a text for these can come
+    only from a later run whose check succeeds. A release linked earlier was
+    passed over by a run that added texts, for a reason the page does not
+    hold, so it is in none of these counts. Link time only approximates entry
+    to private custody: a waiting release may already have been a candidate
+    and been deferred by the four-per-run cap. If a run ever passes the check
+    yet holds every candidate, this count would overstate; the run receipt
+    does not reach the renderer to tell.
+    `added` is the day the newest text was added, set only when texts are owed
+    and that day is several days before the latest daily run (`last_run`).
+    """
+    from datetime import date
+    if not ministry_links:
+        return None
+    shown = {r["source_identity"] for r in originals}
+    missing = [r for r in ministry_links if r["source_identity"] not in shown]
+    released = max((r["released_at_utc"] for r in originals), default=None)
+    added = released[:10] if released else None
+    if not (missing and added and last_run and
+            (date.fromisoformat(last_run) - date.fromisoformat(added)).days
+            > KOREA_TEXT_QUIET_DAYS):
+        added = None
+    fixed, linked_at = set(historical), linked_at or {}
+    held = [r for r in missing if r.get("editorial_hold")]
+    uncaptured = [r for r in missing
+                  if r.get("text_not_captured") and not r.get("editorial_hold")]
+    rest = [r for r in missing
+            if not r.get("editorial_hold") and not r.get("text_not_captured")]
+    old = [r for r in rest if r["source_identity"] in fixed]
+    waiting = [r for r in rest if r["source_identity"] not in fixed
+               and linked_at.get(r["source_identity"])
+               and (released is None or linked_at[r["source_identity"]] > released)]
+    return {"linked": len(ministry_links), "missing": len(missing),
+            "held": len(held), "uncaptured": len(uncaptured), "historical": len(old),
+            "waiting": len(waiting), "added": added,
+            "newest": max((r["publisher_posted_date"] for r in originals), default=None)}
+
+
+def us_link_counts(rows, archive_links) -> dict:
+    """The US desk's two link totals and what makes them differ."""
+    collected = rows["uscc_links"] + rows["treasury_links"] + rows["bis_links"]
+    if not collected:
+        return None
+    explained = {r["source_identity"] for r in rows["daily_machine_records"]}
+    return {"archive": archive_links, "collected": len(collected),
+            "fixed": len(rows["us_pacom_links"]),
+            "explained": sum(r["source_identity"] in explained for r in collected)}
+
+
+def desk_reading(desks, collection, cited_records):
+    """Related reading is navigation, never a source assignment or an approval.
+
+    Resolve editorial selections against the public collection before review
+    drafts are added. Only link to citation pages that this build actually
+    admits, with exact publisher hosts and a citation by a selected Brief.
+    """
+    reading = {}
+    for desk in desks:
+        research = desk.research or {}
+        selected = set(research.get("related_briefs", []))
+        if not selected:
+            continue
+        briefs = [b for b in collection.briefs if b["slug"] in selected
+                  and b.get("source_linked") and not b.get("synthetic")
+                  and not b.get("is_review")]
+        if not briefs:
+            continue
+        slugs = {b["slug"] for b in briefs}
+        hosts = set(research.get("citation_hosts", []))
+        citations = [r for r in cited_records
+                     if r["independence"] == "official"
+                     and urlsplit(r["url"]).hostname in hosts
+                     and any(c["slug"] in slugs for c in r["cited_in"])]
+        reading[desk.slug] = {"briefs": briefs, "citations": citations}
+    return reading
+
+
+def desk_front_rows(desks, desk_newest, corpus, machine_records=()):
+    """Each publishing desk's newest material, in registry order; and the
+    desks with nothing published.
+
+    A desk leads with the newest item that has words to read: an archive
+    record (the first row of its own desk page, unless that page lists a
+    selection and a newer record is held), a machine explanation or a
+    licensed original. When an official link is newer than that, the link is
+    given as well, so a desk is never shown as older than what it holds.
+
+    Deterministic: the newest date of each component in the Archive
+    projection. Nothing is chosen for interest or importance.
     """
     vietnam = vietnam_published_rows(corpus)
     latest = {r["desk_id"]: r for r in reversed(corpus) if r.get("desk_id")}
+    summaries = {r["record_path"]: r.get("summary") for r in machine_records}
+    selected = {r["record_path"] for r in machine_records
+                if r.get("source_family") in SELECTED_POINTS_FAMILIES}
     front, empty = [], []
     for desk in desks:
-        if not desk.record_count:
+        if not desk.published_total:
             empty.append(desk)
             continue
-        if desk.slug == "vietnam" and vietnam:
-            row = vietnam[0]
-        else:
-            rows = desk_newest.get(desk.slug) or []
-            row = rows[0] if rows else latest.get(desk.slug)
-        if row is not None:
-            front.append({"desk": desk, "record": row})
+        record = None
+        if desk.record_count:
+            if desk.slug == "vietnam" and vietnam:
+                record = vietnam[0]
+            else:
+                rows = desk_newest.get(desk.slug) or []
+                record = latest.get(desk.slug)
+                # China's rows are a selection. One leads only while nothing
+                # newer is held, so the desk is never shown as older than it is.
+                if rows and not (record and record["published_date"]
+                                 > rows[0]["published_date"]):
+                    record = rows[0]
+        newest = desk.availability.newest
+        lead = max((newest[kind] for kind in FRONT_KIND_LABELS
+                    if kind in newest), key=lambda r: (r["date"], r["id"]), default=None)
+        item = None
+        if lead and (record is None or lead["date"] > record["published_date"]):
+            record = None
+            route = front_route(lead)
+            item = {
+                "date": lead["date"], "route": route,
+                "kind_label": FRONT_KIND_LABELS[lead["record_type"]][0],
+                "kind_heading": FRONT_KIND_LABELS[lead["record_type"]][1],
+                "title": (lead["title"] or lead["original_title"]
+                          or "Original text of release " + lead["id"].rsplit(":", 1)[-1]),
+                "issuer": lead["issuer"] or lead["source"],
+                "summary_lead": summary_lead(summaries.get(route)),
+                "selected_points": route in selected}
+        shown = record["published_date"] if record else item["date"] if item else ""
+        link = newest.get("official_link")
+        front.append({
+            "desk": desk, "record": record, "item": item,
+            "link": {"date": link["date"], "route": front_route(link),
+                     "issuer": link["issuer"] or link["source"]}
+                    if link and link["date"] > shown else None})
     return {"rows": front, "empty": empty}
+
+
+def front_route(record):
+    """The projection record's page here, or the official page it links to."""
+    if record["ipr_url"]:
+        return record["ipr_url"].removeprefix(LIVE_BASE.rstrip("/") + "/")
+    return record["source_url"]
 
 
 #: The home opening's photograph (founder direction, 16 November): one stable
@@ -1807,6 +2715,86 @@ def collection_gaps(run_days, min_gap=2):
     return gaps
 
 
+def held_back_rows(readings, corpus, links_only=(), gaps=()) -> list:
+    """How many releases are held back or stuck, by source. Numbers only.
+
+    A signer's count covers releases with no machine explanation published; the
+    public data does not carry the reason. Korea's come from its own ledger,
+    where the Korean original is published and only the English is held; a release
+    too long to translate was never attempted, so it is a row of its own.
+    `links_only` is {slug: n} for a source whose collector reports no number:
+    its releases published as a link with no explanation. `gaps` is {slug:
+    not_retrieved()}: items a publisher's site blocks, so never collected.
+    """
+    rows = [{"slug": slug, "count": reading["held"], "kind": "release"}
+            for slug, reading in readings.items() if reading["held"]]
+    english, too_long = {}, Counter()
+    for rec in corpus:
+        if rec.get("korea_english_state") == "too_long":
+            too_long[rec["source_slug"]] += 1
+        elif rec.get("korea_english_state"):
+            english.setdefault(rec["source_slug"], Counter())[rec["korea_english_status"]] += 1
+    rows.extend({"slug": slug, "count": sum(states.values()), "kind": "english",
+                 "states": [(label, states[label]) for label in ENGLISH_STATUS_LABELS.values()
+                            if states[label]]}
+                for slug, states in english.items())
+    rows.extend({"slug": slug, "count": n, "kind": "too_long"}
+                for slug, n in too_long.items())
+    stuck = {}
+    for rec in corpus:
+        if rec["state"] in ("no_text", "stopped"):
+            stuck.setdefault(rec["source_slug"], Counter())[rec["state"]] += 1
+    rows.extend({"slug": slug, "count": sum(states.values()), "kind": "stuck",
+                 "no_text": states["no_text"], "stopped": states["stopped"]}
+                for slug, states in stuck.items())
+    rows.extend({"slug": slug, "count": n, "kind": "link"}
+                for slug, n in dict(links_only).items() if n)
+    rows.extend({"slug": slug, "count": gap["blocked"], "kind": "blocked", "text": gap["text"]}
+                for slug, gap in dict(gaps).items() if gap["blocked"])
+    return sorted(rows, key=lambda row: (-row["count"], row["slug"]))
+
+
+def missed_run_days(run_days) -> dict:
+    """Every day the daily run is missing: longer gaps, and single days apart."""
+    gaps = collection_gaps(run_days, min_gap=1)
+    return {"spans": [g for g in gaps if g["days"] > 1],
+            "singles": [g["from"] for g in gaps if g["days"] == 1]}
+
+
+def missed_days_text(run_days) -> str:
+    """The missed days in two sentences, from the list Coverage prints in full."""
+    gaps = collection_gaps(run_days, min_gap=1)
+    if not gaps:
+        return ""
+    days = sorted({d for d in run_days if d})
+    missed = sum(g["days"] for g in gaps)
+    longest = max(gaps, key=lambda g: g["days"])
+    text = _counted(missed, "{} UTC day between %s and %s has no recorded daily run."
+                    % (reader_date(days[0]), reader_date(days[-1])),
+                    "{} UTC days between %s and %s have no recorded daily run."
+                    % (reader_date(days[0]), reader_date(days[-1])))
+    if longest["days"] > 1:
+        text += " The longest gap is {} to {}, {} days.".format(
+            reader_date(longest["from"]), reader_date(longest["to"]), longest["days"])
+    return text
+
+
+def china_gap_limit(corpus, run_days) -> list:
+    """The China Desk's collection gaps as one limit, computed at every build."""
+    from markupsafe import Markup
+    text = missed_days_text(run_days)
+    if not text:
+        return []
+    longest = max(collection_gaps(run_days, min_gap=1), key=lambda g: g["days"])
+    if longest["days"] > 1 and not any(
+            r["desk_id"] == "china" and longest["from"] <= r["published_date"] <= longest["to"]
+            for r in corpus):
+        text += " No China Desk record carries a date inside it."
+    return [Markup('%s A later run may have recovered some of what was published then, '
+                   'but not reliably all of it. '
+                   '<a href="coverage.html#collection-gaps">See every missed day</a>.') % text]
+
+
 #: Corpus Guide data dictionary. Reader-facing labels are primary; `stored` is
 #: the database column, shown in monospace as a secondary aid. Every entry maps
 #: to a real column, and a test proves it.
@@ -1887,7 +2875,9 @@ DICTIONARY_FIELDS = [
         "label": "Stored source text", "stored": "text_original",
         "origin": "Stored", "check": "text_original",
         "meaning": "Body text captured from the source page.",
-        "absent": "Empty in {empty_text} records.",
+        "absent": "Empty in {empty_text} records. Withheld from these pages in "
+                  "{withheld_text} others, under a source-use decision or the "
+                  "publisher's notice.",
         "limitation": "Extraction can omit material or pull in unrelated page "
                       "furniture, so no capture is a facsimile. An empty "
                       "capture is a stored defect, not evidence that the page "
@@ -1914,9 +2904,9 @@ DICTIONARY_FIELDS = [
         "stored": "passed_relevance, analyzed_at", "origin": "Derived",
         "check": None,
         "meaning": "How far a record traveled through screening and analysis. "
-                   "Every record is in exactly one of the four states above.",
+                   "Every record is in exactly one of the states above.",
         "absent": "Never absent; it is computed for every record.",
-        "limitation": "Processing has four states, not two. Reading the corpus "
+        "limitation": "Processing has several states, not two. Reading the corpus "
                       "as analyzed-or-not merges records that were screened "
                       "and set aside with records never screened at all.",
     },
@@ -1966,14 +2956,13 @@ DICTIONARY_FIELDS = [
         "meaning": "The pipeline run that stored the record, for records "
                    "the daily pipeline collected.",
         "absent": "Absent for {without_run} records: {promoted_without_run} "
-                  "Singapore records arrived through a governed shadow promotion; "
+                  "Singapore records arrived through a governed promotion from trial collection; "
                   "{private_handoff_without_run} Vietnam records arrived through "
                   "an authenticated private handoff; {other_without_run} other "
                   "records have no run association.",
-        "limitation": "Run history preserves no target publication date and no "
-                      "historical source-level outcome, so a run identifier "
-                      "does not establish which sources were reached or which "
-                      "dates were sought. A record with no run association was "
+        "limitation": "{source_history} A run identifier alone does not "
+                      "establish which sources were reached or which dates "
+                      "were sought. A record with no run association was "
                       "not necessarily uncollected — its provenance may "
                       "instead be a promotion ledger entry, documented at the "
                       "record's own source, or authenticated private-handoff "
@@ -2033,14 +3022,20 @@ def english_output_sets(corpus: list) -> dict:
     }
 
 
-def corpus_guide_stats(corpus: list, run_days: list) -> dict:
+def corpus_guide_stats(corpus: list, run_days: list, removals=(),
+                       source_results=None) -> dict:
     """Every number the Corpus Guide and its changelog display.
 
     Derived here from the loaded corpus so that no figure is ever typed into
     prose. The changelog is editorial in its wording and arithmetical in its
     numbers: the sentences are written by hand, the counts are not.
     """
+    def shown(record):
+        return not _blank(record.get("text_original")) and not source_text_withheld(record)
+
     states = Counter(r["state"] for r in corpus)
+    english_unfinished = sum(n for code, n in states.items()
+                             if code.startswith("english_"))
     analyzed = [r for r in corpus if r["state"] == "analyzed"]
     institutions = Counter(r["institution"] for r in corpus
                            if r.get("institution"))
@@ -2067,12 +3062,17 @@ def corpus_guide_stats(corpus: list, run_days: list) -> dict:
         "max_id": max((r["id"] for r in corpus), default=0),
         "awaiting_screening": states.get("awaiting_screening", 0),
         "analysis_incomplete": states.get("analysis_incomplete", 0),
+        "no_text": states.get("no_text", 0),
+        "stopped": states.get("stopped", 0),
         "not_selected": states.get("not_selected", 0),
         "analyzed": len(analyzed),
         # Records that have not completed analysis and are not settled as
-        # out of scope — the backlog, stated as its two parts as well.
+        # out of scope — the backlog, stated as its parts as well.
         "backlog": (states.get("awaiting_screening", 0)
-                    + states.get("analysis_incomplete", 0)),
+                    + states.get("analysis_incomplete", 0)
+                    + states.get("no_text", 0) + states.get("stopped", 0)
+                    + english_unfinished),
+        "english_unfinished": english_unfinished,
         # Three machine-output fields, each measured on its own. They are not
         # collapsed into one figure unless `english_sets_identical` proves the
         # three sets hold the same record ids.
@@ -2091,13 +3091,14 @@ def corpus_guide_stats(corpus: list, run_days: list) -> dict:
         "other_without_run": sum(
             1 for r in corpus if r.get("scrape_run_id") is None
             and r.get("desk_id") != "singapore" and not r.get("vietnam")),
-        "withheld_original_titles": sum(
-            1 for r in corpus if _blank(r.get("title_original"))
-            and r.get("vietnam", {}).get("permissions", {}).get("public_title_display") is False),
-        # A body withheld from the public site is held, not an empty capture
-        # (only a non-blank stored body is ever withheld).
+        "withheld_original_titles": sum(map(original_title_withheld, corpus)),
+        "withheld_text": sum(map(source_text_withheld, corpus)),
+        # A Korean release links to its original, which has a page of its own.
+        "text_on_page": sum(1 for r in corpus if shown(r) and not r.get("korea_identity")),
+        "text_on_linked_page": sum(1 for r in corpus if shown(r) and r.get("korea_identity")),
+        # A body withheld from the public site is held, not an empty capture.
         "empty_text": sum(1 for r in corpus if _blank(r.get("text_original"))
-                          and not r.get("china_text_withheld")),
+                          and not source_text_withheld(r)),
         "prompt_version_missing": sum(1 for r in analyzed
                                       if _blank(r.get("prompt_version"))),
         "top_institution": top_institution,
@@ -2110,6 +3111,11 @@ def corpus_guide_stats(corpus: list, run_days: list) -> dict:
         # restated. `None` if it ever stops being derivable, so the changelog
         # cannot keep asserting an outage the data no longer shows.
         "outage": gaps[0] if gaps else None,
+        "missed_days_text": missed_days_text(run_days),
+        "missed_days": sum(g["days"] for g in collection_gaps(run_days, min_gap=1)),
+        "removals": list(removals),
+        "source_results_since": (source_results or {}).get("since"),
+        "target_dates_since": (source_results or {}).get("targets_since"),
         "first_date": min((r["published_date"] for r in corpus), default=None),
         "last_date": max((r["published_date"] for r in corpus), default=None),
     }
@@ -2132,9 +3138,24 @@ def _display_stats(stats: dict) -> dict:
     return out
 
 
+def source_history_text(stats: dict) -> str:
+    """What the stored runs say about each source, and since when."""
+    since, targets = stats["source_results_since"], stats["target_dates_since"]
+    if not since:
+        return ("Run history preserves no target publication date and no "
+                "per-source result.")
+    text = ("Per-source results are kept for runs since %s. Earlier runs kept none."
+            % reader_date(since))
+    if targets:
+        return text + (" Since %s some results also name the day the collection was for."
+                       % reader_date(targets))
+    return text + " No result names the day the collection was for."
+
+
 def dictionary_rows(stats: dict) -> list:
     """The dictionary with its counts filled in from the stats."""
     display = _display_stats(stats)
+    display["source_history"] = source_history_text(stats)
     rows = []
     for field in DICTIONARY_FIELDS:
         rows.append(dict(field,
@@ -2143,20 +3164,24 @@ def dictionary_rows(stats: dict) -> list:
     return rows
 
 
-#: The corpus changelog. MANUALLY EDITORIAL: written by hand, entry by entry.
-#: It is not generated from git history and it is not collection-health
-#: history — Coverage carries the operational result vocabulary and the current
-#: run evidence, and this does not duplicate or summarize it.
+#: What is missing from the current snapshot, stated at the head of the
+#: changelog section. MANUALLY EDITORIAL in its wording. It carries the current
+#: snapshot's date, so it is not a changelog entry: an entry keeps the day of
+#: the change it records (`changelog_entries`).
 #:
 #: Limitations lead. Growth is subordinate, because a first entry that opened
 #: with "3,250 records" would advertise size before disclosing what is missing
 #: from it. Counts are injected from `corpus_guide_stats`; the sentences are
 #: not generated.
-def changelog_entries(stats: dict) -> list:
+def snapshot_limits(stats: dict) -> list:
     identical = stats["english_sets_identical"]
     outage_records_china = stats["outage_records_china"]
+    since, missed_days = stats["source_results_since"], stats["missed_days"]
     stats = _display_stats(stats)
     outage = stats["outage"]
+    run_records = "Run records preserve"
+    if since and outage and outage["to"] < since:
+        run_records = "Runs before %s preserve" % reader_date(since)
     if not outage:
         interruption = ("No collection interruption is derivable from the "
                         "stored run record.")
@@ -2181,6 +3206,8 @@ def changelog_entries(stats: dict) -> list:
             "records with source-stated publication dates inside that "
             "window, collected outside it."
             .format(n="{:,}".format(outage_records_china), **window))
+        if missed_days > outage["days"]:
+            interruption += " Coverage lists the other missed days too."
 
     # One number covers three fields only when the three hold the same record
     # ids. Otherwise each is stated separately rather than averaged into a
@@ -2198,44 +3225,75 @@ def changelog_entries(stats: dict) -> list:
                    "summary, and {no_model} hold no analysis-model record. "
                    "These are not the same records, so no single figure "
                    "describes English coverage.".format(**stats))
-    return [{
+    return [
+        ("A recorded collection interruption", interruption),
+        ("The interruption cannot be quantified",
+         "What those dates would have held is not recoverable from stored "
+         "data. " + run_records + " no target publication date and no "
+         "source-level outcome, so the volume missed can be neither "
+         "reconstructed nor estimated. It is not counted, and its absence "
+         "is not evidence that nothing was published."),
+        ("A processing backlog",
+         "{backlog} records have no completed analysis and are not in the "
+         "state “Not selected for analysis”: {awaiting_screening} are awaiting "
+         "screening, {analysis_incomplete} passed screening without a "
+         "completed analysis, {no_text} have no captured text, processing "
+         "has stopped for {stopped}, and {english_unfinished} are Korean releases "
+         "with no English that has passed IPR's checks.".format(**stats)),
+        ("Most records carry no English rendering", english),
+        ("Some captures stored no source text",
+         "{empty_text} records hold an empty body capture. The original "
+         "URL remains recorded for each; the empty value is a stored "
+         "capture defect, not evidence that the page was "
+         "blank.".format(**stats)),
+        ("Repeats across outlets are held once",
+         "Matching copies from more than one outlet may be consolidated "
+         "into one stored record with a canonical source. Per-outlet "
+         "totals count records assigned to a source in this corpus, "
+         "not how often that outlet published."),
+        ("Snapshot and size",
+         "This snapshot is dated {last_date} and holds {total} records "
+         "from {outlets} outlets and {institutions} institutions, with "
+         "source-stated publication dates from {first_date} "
+         "onward.".format(**stats)),
+    ]
+
+
+#: The corpus changelog. MANUALLY EDITORIAL: written by hand, entry by entry.
+#: It is not generated from git history and it is not collection-health
+#: history — Coverage carries the operational result vocabulary and the current
+#: run evidence, and this does not duplicate or summarize it.
+#:
+#: Each entry keeps the day of its change. Removals are read from the record of
+#: them. The documented snapshot's day and scope are those of the guide as first
+#: published (bbf2699423, 27 August 2026), and the duplicates are those that
+#: 41ce58b71d removed, before removals had a record of their own.
+def changelog_entries(stats: dict) -> list:
+    """Dated changes to the corpus, newest first."""
+    entries = [{
+        "id": "entry-%s%s" % (r["date"], "-" + r["desk_id"] if r["desk_id"] else ""),
+        "title": "Records removed",
+        "date": r["date"],
+        "summary": removal_text(r),
+    } for r in stats["removals"]]
+    entries.append({
         "id": "entry-2026-08-19",
         "title": "Initial documented snapshot",
-        "date": stats["last_date"],
-        "summary": "The first snapshot of this corpus to be documented for "
-                   "readers. What follows begins with what is missing from it.",
-        # Not "items": Jinja resolves `entry.items` to the dict method first.
-        "points": [
-            ("A recorded collection interruption", interruption),
-            ("The interruption cannot be quantified",
-             "What those dates would have held is not recoverable from stored "
-             "data. Run records preserve no target publication date and no "
-             "source-level outcome, so the volume missed can be neither "
-             "reconstructed nor estimated. It is not counted, and its absence "
-             "is not evidence that nothing was published."),
-            ("A processing backlog",
-             "{backlog} records have not completed analysis and are not "
-             "settled as out of scope: {awaiting_screening} are awaiting "
-             "screening and {analysis_incomplete} passed screening without a "
-             "completed analysis.".format(**stats)),
-            ("Most records carry no English rendering", english),
-            ("Some captures stored no source text",
-             "{empty_text} records hold an empty body capture. The original "
-             "URL remains recorded for each; the empty value is a stored "
-             "capture defect, not evidence that the page was "
-             "blank.".format(**stats)),
-            ("Repeats across outlets are held once",
-             "Matching copies from more than one outlet may be consolidated "
-             "into one stored record with a canonical source. Per-outlet "
-             "totals count records assigned to a source in this corpus, "
-             "not how often that outlet published."),
-            ("Snapshot and size",
-             "This snapshot is dated {last_date} and holds {total} records "
-             "from {outlets} outlets and {institutions} institutions, with "
-             "source-stated publication dates from {first_date} "
-             "onward.".format(**stats)),
-        ],
-    }]
+        "date": "2026-08-26",
+        "summary": "The first snapshot of this corpus to be documented for readers, "
+                   "published on 27 August 2026. The entry described the July 2026 collection interruption, the "
+                   "records not yet analyzed, those with no English text, the empty "
+                   "captures and the repeats across outlets. It changed no record.",
+    })
+    entries.append({
+        "id": "entry-2026-05-10",
+        "title": "Duplicate copies removed",
+        "date": "2026-05-10",
+        "summary": "Six PLA Daily records were removed. Each had the same title as "
+                   "another PLA Daily record, which was kept at the time. Three of the "
+                   "six kept records were among those removed on 16 October 2026.",
+    })
+    return sorted(entries, key=lambda entry: entry["date"], reverse=True)
 
 
 # ── Citations ────────────────────────────────────────────────────────────────
@@ -2318,7 +3376,7 @@ def corpus_citation(title: str, snapshot: dict, maintainer=MAINTAINER) -> str:
 
 
 #: One note per processing state. A single blanket machine-output sentence
-#: applied to all four would assert machine output for records that have none,
+#: applied to all of them would assert machine output for records that have none,
 #: and would claim a screening judgment for records never screened.
 CITATION_PROCESSING_NOTES = {
     "analyzed":
@@ -2333,10 +3391,51 @@ CITATION_PROCESSING_NOTES = {
     "analysis_incomplete":
         "This record passed relevance screening, but analysis did not "
         "complete. No completed analysis is claimed for it.",
+    "no_text":
+        "No readable source text was captured for this record, so it has not "
+        "been analyzed.",
+    "stopped":
+        "Automatic processing has stopped for this record without a completed "
+        "result. No completed analysis is claimed for it.",
+    **{"english_" + code: "%s. %s" % (label, ENGLISH_WITHHELD_NOTE)
+       for code, label in LEDGER_ENGLISH_LABELS.items()},
+    "english_too_long": ENGLISH_STATUS_DEFINITIONS["too_long"],
 }
 
 
-def record_citation(record: dict, title: str, snapshot: dict) -> dict:
+def original_title_withheld(record: dict) -> bool:
+    """A source-use decision keeps this record's original title off the site.
+
+    The approved Vietnam lanes deliberately cannot reproduce it. That is NOT a
+    missing capture and NOT permission to substitute the independent
+    machine-written headline in a citation to the source.
+    """
+    if record.get("source_slug") == "sg_mindef_releases":
+        return True
+    vietnam = record.get("vietnam")
+    return bool(
+        _blank(record.get("title_original"))
+        and record.get("source_slug") in ("vn_mps_foreign_affairs_vi", "vn_vpcp_official_documents_vi")
+        and isinstance(vietnam, dict)
+        and vietnam.get("source_family") == record.get("source_slug")
+        and vietnam.get("canonical_official_url") == record.get("url")
+        and vietnam.get("source_identity")
+        and vietnam.get("rights_decision_sha256")
+        and isinstance(vietnam.get("permissions"), dict)
+        and vietnam["permissions"].get("public_title_display") is False)
+
+
+def source_text_withheld(record: dict) -> bool:
+    """The Record page says the text is not reproduced, not that none was captured.
+
+    The branches of `record.html`, in one place for the counts.
+    """
+    return bool((record.get("vietnam") or {}).get("original_withheld")
+                or record.get("china_text_withheld")
+                or record.get("source_slug") == "sg_mindef_releases")
+
+
+def record_citation(record: dict, title: str) -> dict:
     """Two separate claims, kept separate.
 
     "Source text" cites the item as its publisher issued it; "As held" cites
@@ -2350,27 +3449,13 @@ def record_citation(record: dict, title: str, snapshot: dict) -> dict:
     subject = "record %s" % record.get("id")
     original = record.get("title_original")
     vietnam = record.get("vietnam") or {}
-    # The approved MPS lane deliberately cannot reproduce its original title.
-    # This is NOT a missing capture and NOT permission to substitute the
-    # independent machine-written headline in a citation to the source.
-    withheld_vietnam_title = (
-        not (original or "").strip()
-        and record.get("source_slug") in ("vn_mps_foreign_affairs_vi", "vn_vpcp_official_documents_vi")
-        and isinstance(vietnam, dict)
-        and vietnam.get("source_family") == record.get("source_slug")
-        and vietnam.get("canonical_official_url") == record.get("url")
-        and bool(vietnam.get("source_identity"))
-        and bool(vietnam.get("rights_decision_sha256"))
-        and isinstance(vietnam.get("permissions"), dict)
-        and vietnam["permissions"].get("public_title_display") is False
-    )
     withheld_mindef_title = record.get("source_slug") == "sg_mindef_releases"
     if withheld_mindef_title:
         # The public row carries IPR's neutral label, which is not MINDEF's
         # headline and must never be quoted as the publisher's title.
         source_prefix = "Official source."
         source_title = "Original title withheld under the source-use decision."
-    elif withheld_vietnam_title:
+    elif original_title_withheld(record):
         # Explicitly disclose the omission; still require real issuer, outlet,
         # source-stated date and official URL below. Never insert a fake title.
         document = (vietnam.get("qa") or {}).get("details",{}).get("VPCP_DOCUMENT",{}).get("bibliographic",{})
@@ -2392,18 +3477,13 @@ def record_citation(record: dict, title: str, snapshot: dict) -> dict:
                 date=_require(record.get("published_date"),
                               "source-stated publication date", subject),
                 url=_require(record.get("url"), "original URL", subject)),
-        "as_held":
-            "As held. {work}, Record {id}, archive snapshot of {date} "
-            "({records:,} records).".format(
-                work=title,
-                id=_require(record.get("id"), "record id", subject),
-                date=snapshot["date"],
-                records=snapshot["expected_records"]),
-        "note": ("Historical processing status only. MINDEF titles, source text, translations, "
-                 "summaries and reasoning are not published on this site at present."
+        "as_held": as_held_citation(
+            title, _require(record.get("id"), "record id", subject),
+            record.get("scraped_at"),
+            record.get("analyzed_at") if record.get("state") == "analyzed" else None),
+        "note": ("Historical processing status only. This record's title, source text, "
+                 "translation, summary and reasoning are not published."
                  if withheld_mindef_title else
-                 "%s. %s" % (record["korea_english_status"], ENGLISH_WITHHELD_NOTE)
-                 if record.get("korea_english_state") else
                  processing_note(record, CITATION_PROCESSING_NOTES)),
     }
 
@@ -2702,14 +3782,16 @@ INDEX_SUPPORT_STYLESHEETS = {"indonesia": "indonesia-shell.css",
                              "philippines": "support.css",
                              "us-indopacific": "support.css",
                              "japan": "support.css",
-                             "vietnam": "support.css"}
+                             "vietnam": "support.css",
+                             "singapore": "support.css"}
 
 
 def render_official_link_index(env, desk, rows, **ctx):
     """{route: html} for a desk's official-link hub and month pages.
 
-    Every admitted row appears exactly once, on the page for the month of its
-    official date, in the caller's newest-first order. No rows, no pages.
+    Every admitted row appears exactly once, on a page for the month of its
+    official date, in the caller's newest-first order; a month with more rows
+    than one page lists continues on further pages. No rows, no pages.
     """
     oli = official_link_index_mod
     months = oli.partition(desk.slug, rows)
@@ -2718,7 +3800,8 @@ def render_official_link_index(env, desk, rows, **ctx):
     tmpl = env.get_template("official_link_index.html")
     hub = oli.hub_route(desk.slug)
     entries = [{"month": month, "label": oli.month_label(month),
-                "count": len(items), "route": oli.month_route(desk.slug, month)}
+                "count": len(items), "route": oli.month_route(desk.slug, month),
+                "month_total": sum(len(i) for m, i in months if m[:7] == month[:7])}
                for month, items in months]
     common = dict(ctx, desk=desk, index_desk=desk.slug, index_hub=hub,
                   index_total=len(rows),
@@ -2768,6 +3851,38 @@ def write_official_link_index(env, out_dir, desk, rows, **ctx):
     return list(pages)
 
 
+def withdrawal_pages(db_path, withdrawn, collection, extra_routes=()) -> dict:
+    """The addresses that show a withdrawal notice.
+
+    ``pages``: {site-relative route: withdrawal entry}. ``article_ids``: stored
+    articles that also had an /article/ address.
+    """
+    pages, article_ids = {}, []
+    if not withdrawn:
+        return {"pages": pages, "article_ids": article_ids}
+    from core.cited_source_records import cited_path, url_key
+    from core.daily_machine_records import load_all
+    with _read_only(str(db_path)) as con:
+        for article_id, url, analysed in con.execute(
+                "SELECT id, url, analyzed_at IS NOT NULL AND passed_relevance = 1 "
+                "FROM articles ORDER BY id"):
+            if url in withdrawn:
+                pages["record/%d.html" % article_id] = withdrawn[url]
+                if analysed:
+                    article_ids.append(article_id)
+    for record in load_all(db_path, withdrawn={}):
+        if record["url"] in withdrawn:
+            pages[record["record_path"]] = withdrawn[record["url"]]
+    keys = {url_key(url): entry for url, entry in withdrawn.items()}
+    for brief in collection.briefs:
+        for ref in collection.sidecars[brief["slug"]].get("publisher_references") or []:
+            if url_key(ref["url"]) in keys:
+                pages[cited_path(ref["url"])] = keys[url_key(ref["url"])]
+    for url, route in extra_routes:
+        pages[route] = withdrawn[url]
+    return {"pages": pages, "article_ids": article_ids}
+
+
 def build(out_dir: Path, title: str, db_path: Path,
           snapshot: dict = DECLARED_SNAPSHOT,
           legacy_routes: bool = False, mode: str = BUILD_MODE,
@@ -2812,10 +3927,13 @@ def build(out_dir: Path, title: str, db_path: Path,
     korea_public_rows = []
     korea_additional_rows = []
     korea_auto_official_rows = []
+    korea_admitted_official_rows = []
+    korea_link_times = {}
     korea_production_link_count = 0
     korea_dapa_production_link_count = 0
     korea_published_original_rows = []
     korea_english_publication_rows = []
+    korea_withdrawn_routes = []
     if korea_release_state is not None:
         # Two states only. The shadow declaration, or the owner-activated
         # shared-Daily desk: live, its own production manifest, and corpus
@@ -2847,19 +3965,44 @@ def build(out_dir: Path, title: str, db_path: Path,
             # admissions, suppressing the overlap only in the new-link rail.
             # An empty rail is not evidence that the live feed is empty.
             korea_admitted_official_rows = load_live_korea_official_links(db_path)
+            from core.korea_official_live_links import load_live_korea_link_times
+            korea_link_times = load_live_korea_link_times(db_path)
             korea_production_link_count = len(korea_admitted_official_rows)
             korea_dapa_production_link_count = sum(
-                row["source_identity"].startswith("korea-dapa-policy:")
+                row["source_identity"].startswith(KOREA_DAPA_PREFIX)
                 for row in korea_admitted_official_rows
             )
+            # The fixed list carries no dates. A link the collector has also
+            # admitted has one in the database.
+            posted = {r["source_identity"]: r["published_date"]
+                      for r in korea_admitted_official_rows}
+            korea_additional_rows = [
+                dict(r, published_date=posted.get(r["source_identity"]))
+                for r in korea_additional_rows]
             korea_auto_official_rows = [
                 item for item in korea_admitted_official_rows
                 if item["source_identity"] not in frozen_ids
             ]
+            korea_public_rows = not_withdrawn(korea_public_rows)
+            korea_additional_rows = not_withdrawn(korea_additional_rows)
             from core.korea_published_originals import read_release_index
-            korea_published_original_rows = read_release_index()
+            originals = read_release_index()
+            korea_published_original_rows = not_withdrawn(originals, "official_url")
             from core.korea_english_publication import public_registry
-            korea_english_publication_rows = public_registry()
+            english = public_registry()
+            withdrawn_urls = publishing_withdrawals()
+            korea_english_publication_rows = [
+                row for row in english if row[2]["official_url"] not in withdrawn_urls]
+            # The addresses that now hold a withdrawal notice instead.
+            for r in originals:
+                if r["official_url"] in withdrawn_urls:
+                    korea_withdrawn_routes.append((r["official_url"], r["route"]))
+            for _release, _editorial, source in english:
+                if source["official_url"] in withdrawn_urls:
+                    number = source["source_identity"].split(":")[1]
+                    korea_withdrawn_routes.extend(
+                        (source["official_url"], "%s/%s.html" % (folder, number))
+                        for folder in ("korea-translations", "korea-analysis"))
     if korea_review_packet is not None:
         if not review_korea:
             raise ValueError("Korean approval packet is allowed only in private review mode")
@@ -2935,6 +4078,9 @@ def build(out_dir: Path, title: str, db_path: Path,
     # record must have its released original exhibit to link to.
     korea_record_routes = {ident: "record/%d.html" % aid
                            for aid, ident in data["korea_publishable"].items()}
+    # Only these Records hold a full translation; the others say so.
+    korea_translated = {rec["korea_identity"] for rec in data["corpus"]
+                        if rec.get("text_english")}
     if korea_record_routes:
         from core.korea_corpus_bridge import excluded_identities
         if set(korea_record_routes) & set(excluded_identities()):
@@ -2976,8 +4122,9 @@ def build(out_dir: Path, title: str, db_path: Path,
     if "</style" in home_css.lower():
         raise ValueError("home.css cannot contain an HTML style end tag")
     env.globals["home_css"] = Markup(home_css)
+    env.globals["home_emblems"] = home_emblem_boxes()
 
-    gaps = collection_gaps(data["run_days"])
+    gaps = missed_run_days(data["run_days"])
     editions = load_editions(REPO_ROOT)
     briefs_dir = BRIEFS_SOURCE if briefs_dir is None else Path(briefs_dir)
     collection = load_collection(editions, load_registry(), briefs_dir=briefs_dir,
@@ -3001,9 +4148,10 @@ def build(out_dir: Path, title: str, db_path: Path,
     # An approved Brief's official publisher references become Records: an
     # existing corpus or machine page when the exact URL is already held, a
     # link-metadata page otherwise. See core/cited_source_records.py.
-    from core.daily_machine_records import load as load_daily_machine_records
+    from core.daily_machine_records import load_all as load_daily_record_pages
     from core.cited_source_records import resolve as resolve_cited
-    machine_records = load_daily_machine_records(db_path)
+    # Released explanations plus D3 metadata-only Records, one per page path.
+    machine_records = load_daily_record_pages(db_path)
     cited_records, cited_links, _cited_omitted, cited_moved = resolve_cited(
         public_archive_collection,
         corpus_by_url={rec["url"]: rec for rec in data["corpus"]},
@@ -3020,6 +4168,14 @@ def build(out_dir: Path, title: str, db_path: Path,
         snapshot_date=snapshot["date"], predecessor_name=PREDECESSOR_NAME)
     metrics = view.methodology_metrics()
     source_views = view.source_directory()
+    governed = {s.slug for s in source_views if s.access_method == "manual"}
+    run_readings = {r.source_slug: run_reading(r.status, r.error_detail,
+                                               r.source_slug in governed,
+                                               r.new_documents,
+                                               r.relevance_rejected or 0)
+                    for r in coverage_view.results}
+    gaps_by_source = {r.source_slug: gap for r in coverage_view.results
+                      if (gap := not_retrieved(r.error_detail))}
     desk_of_source = {s.slug: s.desk_slug for s in source_views}
     desk_weeks = desk_week_counts(data["corpus"], data["weeks"], desk_of_source)
     outage_held_note = outage_holdings_note(outage_holdings(
@@ -3104,11 +4260,13 @@ def build(out_dir: Path, title: str, db_path: Path,
         row["entry"]["slug"]: resolve_catalogue_media(
             row, catalogue_admissions, repo_root=REPO_ROOT)
         for row in collection.rows}
+    catalogue_dates = catalogue_date_view(REPO_ROOT, collection)
 
     # Corpus Guide figures. Derived once, from the same loaded corpus the pages
     # render, so the guide cannot describe a different snapshot than the one
     # `assert_snapshot` just approved.
-    guide_stats = corpus_guide_stats(data["corpus"], data["run_days"])
+    guide_stats = corpus_guide_stats(data["corpus"], data["run_days"],
+                                     data["removals"], data["source_results"])
 
     by_source = Counter(a["source_slug"] for a in data["recent"])
 
@@ -3137,15 +4295,59 @@ def build(out_dir: Path, title: str, db_path: Path,
                                        dossier_records as dossier_archive_records,
                                        digest as archive_digest, encoded as archive_encoded)
     index = corpus_index(data["corpus"], data["sources"], snapshot, desks, focus=focus)
+    reading = desk_reading(desks, public_archive_collection, cited_records)
+    brief_topics = {}
+    for slug, group in reading.items():
+        for brief in group["briefs"]:
+            brief_topics.setdefault(brief["slug"], []).append(slug)
     public_analyses = list(analysis_records(
         public_archive_collection, editorial_research,
         {row["entry"]["slug"]: json.loads((REPO_ROOT / "output/the-pla-watch/posts" /
             (row["entry"]["slug"] + ".json")).read_text(encoding="utf-8"))
          for row in public_archive_collection.rows if row["kind"] == "issue"},
+        brief_publication_dates=catalogue_dates["published_on"],
+        brief_topics=brief_topics,
         edition_citation=edition_citation, state_labels=STATE_LABELS,
         state_order=STATE_ORDER, language_label=language_label))
     public_analyses.extend(dossier_archive_records(dossiers))
-    archive_official_groups = []
+    from core.daily_machine_records import archive_rows as machine_archive_rows
+    from core.cited_source_records import archive_rows as cited_archive_rows
+    desk_rows, archive_official_groups = {}, []
+    for desk in desks:
+        desk_rows[desk.slug], groups = desk_official_rows(
+            desk.slug, db_path, machine_records, data["corpus"])
+        archive_official_groups.extend(groups)
+    # The fixed lists hold ministry releases only. A collected row names its own
+    # issuer, so the procurement agency's releases are not credited to the ministry.
+    archive_official_groups += [
+        (korea_public_rows + korea_additional_rows, "korea",
+         "Republic of Korea Policy Briefing", "Republic of Korea Ministry of National Defense"),
+        (korea_auto_official_rows, "korea", "Republic of Korea Policy Briefing", None)]
+    research_index = build_archive_index(
+        db_path, index, cite_record=record_citation, processing_notes=CITATION_PROCESSING_NOTES,
+        official_groups=archive_official_groups, originals=korea_published_original_rows,
+        machine_records=machine_archive_rows(machine_records),
+        english_publications=korea_english_publication_rows, analyses=public_analyses,
+        cited=cited_archive_rows(cited_records),
+        title_kinds={rec["id"]: rec["title_kind"] for rec in data["corpus"]},
+        addresses={rec["id"]: rec["url"] for rec in data["corpus"]
+                   if rec["source_slug"] != "sg_mindef_releases"
+                   or rec["mindef_link_allowed"]},
+        korea_records={ident: aid for aid, ident in data["korea_publishable"].items()},
+        english_withheld={aid: ENGLISH_STATUS_LABELS[state]
+                          for aid, state in data["korea_english_held"].items()})
+    # What each desk has actually published, counted from the projection the
+    # Archive lists. Attached here, before any page renders, so no surface can
+    # infer it from a desk's corpus status.
+    availability = desk_availability(research_index["records"], [d.slug for d in desks])
+    desks = desks.with_availability(availability)
+    ministry_links = korea_ministry_links(
+        korea_public_rows + korea_additional_rows, korea_admitted_official_rows)
+    links_by_source = published_links(desk_rows, machine_records, ministry_links)
+    run_history = stored_results(db_path)
+    # How many published records of a source show its original text.
+    text_shown = Counter(r["source_slug"] for r in data["corpus"] if r["has_text"])
+    text_shown.update(r["source_family"] for r in machine_records if r.get("original_text"))
     from core.staff_directory import load_staff, credited_works
     team_members = load_staff(REPO_ROOT / "site/preview/staff.json")
     team_by_name = {member["name"]: member for member in team_members}
@@ -3156,6 +4358,9 @@ def build(out_dir: Path, title: str, db_path: Path,
         "focus": focus,
         "review_mode": bool(review_brief or review_timeline or review_presentation or review_dossier),
         "catalogue_media": catalogue_media,
+        "catalogue": catalogue_rows(collection.rows),
+        "published_on": catalogue_dates["published_on"],
+        "reporting_start": catalogue_dates["reporting_start"],
         "has_dossiers": any(not d["is_review"] for d in dossiers),
         "dossiers": dossiers,
         "dossier_records": dossier_records,
@@ -3178,7 +4383,6 @@ def build(out_dir: Path, title: str, db_path: Path,
         "run_status": run_status_summary(
             data["latest_run"], data["run_results"],
             data["collecting_desks"], data["unmapped_executed"]),
-        "status_run_note": STATUS_RUN_NOTE,
         "lead_edition": editions[0] if editions else None,
         # The newest issue in the collection, brief or not. `lead_edition`
         # stays the newest issue published as The PLA Watch, for that series'
@@ -3192,8 +4396,7 @@ def build(out_dir: Path, title: str, db_path: Path,
         # Where each desk's publishing institutions are based, on the atlas.
         "atlas": atlas_view(desks),
         "editorial_published_desks": editorial_published_desks,
-        "live_desk_count": desks.collecting_count,
-        "developing_desk_count": desks.not_collecting_count,
+        "desk_reading": reading,
         "metrics": metrics,
         "source_views": source_views,
         "source_contributions": source_contribution_bars(
@@ -3214,6 +4417,32 @@ def build(out_dir: Path, title: str, db_path: Path,
         # silently rendered an empty cell instead of "not measured". Local
         # visual QA caught it; nothing in the template layer could have.
         "run_results": coverage_view.results,
+        "run_readings": run_readings,
+        "published_links": links_by_source,
+        # Their explanations say they cover selected points.
+        "selected_points_families": sorted(SELECTED_POINTS_FAMILIES),
+        "text_shown": text_shown,
+        "publisher_refusals": publisher_refusals(run_history, source_views),
+        "latest_run_read": {slug: is_success(results[-1][0])
+                            for slug, results in run_history.items()},
+        "unlisted_publishers": unlisted_publishers(
+            db_path, desk_rows, korea_admitted_official_rows),
+        "korea_text_gap": korea_text_gap(
+            ministry_links, korea_published_original_rows,
+            max(data["run_days"], default=None),
+            {r["source_identity"] for r in korea_public_rows + korea_additional_rows},
+            korea_link_times),
+        "us_link_counts": us_link_counts(
+            desk_rows["us-indopacific"],
+            availability["us-indopacific"].counts.get("official_link", 0))
+            if "us-indopacific" in desk_rows else None,
+        "held_back": held_back_rows(run_readings, data["corpus"], {
+            "vn_mps_foreign_affairs_vi": len(desk_rows["vietnam"]["vietnam_references"])}
+            if "vietnam" in desk_rows else {}, gaps_by_source),
+        "not_retrieved": gaps_by_source,
+        # Every published Archive item, for the line that says the first list
+        # is narrower.
+        "archive_total": len(research_index["records"]),
         # Extraction completeness per source, derived here rather than in the
         # template. Two reasons, and the second is the one that bit.
         #
@@ -3239,6 +4468,10 @@ def build(out_dir: Path, title: str, db_path: Path,
         "gaps": gaps,
         "source_facets": sorted(by_source.items()),
         "status_prose": STATUS_PROSE,
+        "governed_labels": GOVERNED_LABELS,
+        "partly_read": PARTLY_READ,
+        "source_scope": SOURCE_SCOPE,
+        "stored_new": {r.source_slug: stored_new(r) for r in coverage_view.results},
         "editions": editions,
         # Every published edition, cited from its own sidecar values. Built
         # here rather than in the template so an absent title, issue, date or
@@ -3267,7 +4500,10 @@ def build(out_dir: Path, title: str, db_path: Path,
         "outage_held_note": outage_held_note,
         "guide_stats": guide_stats,
         "dictionary": dictionary_rows(guide_stats),
+        "dictionary_source_history": source_history_text(guide_stats),
+        "snapshot_limits": snapshot_limits(guide_stats),
         "changelog": changelog_entries(guide_stats),
+        "removals": [dict(r, text=removal_text(r), subject=removal_subject(r)) for r in data["removals"]],
         # Bars are scaled to the largest week's RECORD COUNT.
         # Never a run-date normalisation: that would render a
         # rate the data cannot support.
@@ -3279,10 +4515,9 @@ def build(out_dir: Path, title: str, db_path: Path,
         # Each desk page opens on that desk's own newest records, taken from
         # the same ordered rows as the Records page so the two never disagree.
         "desk_newest": desk_newest_rows(focus["rows"]),
-        # The home page's one row per desk: the first row of each desk page's
-        # newest list, and the desks that hold no public records.
+        # One row per desk with published material, and the desks without any.
         "home_desks": desk_front_rows(desks, desk_newest_rows(focus["rows"]),
-                                      data["corpus"]),
+                                      data["corpus"], machine_records),
         # The large home photograph: the latest Brief's admitted photograph.
         "home_hero": home_hero(),
         "archive_page_size": ARCHIVE_FIRST_PAGE,
@@ -3313,19 +4548,7 @@ def build(out_dir: Path, title: str, db_path: Path,
     for target, template in pages.items():
         if target == "archive.html":
             continue  # Bind the complete current indexes before rendering the finder.
-        # A live, separately governed Korea metadata table is NOT an article
-        # corpus or a full-country source admission. Show its measured count
-        # only on the Desks directory, without reclassifying Korea as 'live'.
-        desk_index_lanes = ({"korea_mnd_live_link_count": (korea_production_link_count - korea_dapa_production_link_count)}
-                            if target == "desks.html" else {})
-        if target == "desks.html":
-            from core.regional_official_link_render import load_admitted_links as ph_links
-            ph_records = [r for r in machine_records if r["desk_id"] == "philippines"]
-            desk_index_lanes["ph_official_link_count"] = len(ph_links(db_path, "philippines"))
-            desk_index_lanes["ph_machine_explanation_count"] = len(ph_records)
-            desk_index_lanes["ph_original_count"] = sum(bool(r["original_text"]) for r in ph_records)
-        page_html = env.get_template(template).render(
-            page=target, **ctx, **desk_index_lanes)
+        page_html = env.get_template(template).render(page=target, **ctx)
         if target == "desks.html":
             # Trim only indentation at the start of lines whose next token
             # is a tag, to keep the long directory under its raw-size pin.
@@ -3423,7 +4646,7 @@ def build(out_dir: Path, title: str, db_path: Path,
                 page="gallery.html",
                 specimen_records=specimens,
                 specimen_cite=record_citation(
-                    specimens[0], title, snapshot)["source_text"]
+                    specimens[0], title)["source_text"]
                     if specimens else "",
                 states=data["state_counts"],
                 desk_statuses=[(code, DESK_STATUS_LABELS[code])
@@ -3436,7 +4659,8 @@ def build(out_dir: Path, title: str, db_path: Path,
                 if (not asset.is_file() or asset.name.endswith(".json")
                         or "assets/%s/%s" % (folder, asset.name) in ATLAS_ASSETS
                         or "assets/%s/%s" % (folder, asset.name) in DESKS_PUBLIC_FLAG_ASSETS
-                        or "assets/%s/%s" % (folder, asset.name) in CATALOGUE_STATIC_ASSETS):
+                        or "assets/%s/%s" % (folder, asset.name) in CATALOGUE_STATIC_ASSETS
+                        or "assets/%s/%s" % (folder, asset.name) in HOME_GEO_ASSETS):
                     continue
                 route = "assets/%s/%s" % (folder, asset.name)
                 target = out_dir / route
@@ -3555,78 +4779,20 @@ def build(out_dir: Path, title: str, db_path: Path,
     # Individually approved official-source references are distinct from the
     # production corpus and never change a desk's collection status or counts.
     for desk in desks:
-        references = load_public_desk_references(desk.slug)
         published_research = published_for_desk(desk.slug, editorial_research)
-        # A separate first-party link index is NOT an independently reviewed
-        # reference, production record, publisher-content copy or source feed.
-        indonesia_official_links = (load_indonesia_official_index()
-                                    if desk.slug == "indonesia" else [])
-        indonesia_press_links = (load_indonesia_press_index()
-                                 if desk.slug == "indonesia" else [])
-        from core.us_pacom_official_links import load_us_pacom_official_links
-        us_pacom_links = (load_us_pacom_official_links()
-                          if desk.slug == "us-indopacific" else [])
-        # Only actually admitted congressional commission metadata are shown.
-        # PACOM's static index and blocked collector remain distinct.
-        from core.uscc_official_metadata import load_public_links as load_uscc_live_links
-        uscc_links = (load_uscc_live_links(db_path)
-                      if desk.slug == "us-indopacific" else [])
-        # Executive-branch Treasury links are a distinct admitted source family.
-        # No headline, article body, media or topic inference enters this view.
-        from core.us_treasury_official_metadata import load_public_links as load_treasury_live_links
-        treasury_links = (load_treasury_live_links(db_path)
-                          if desk.slug == "us-indopacific" else [])
-        # BIS belongs to Commerce, not Treasury, USCC, PACOM or DVIDS.
-        # Only the separately authenticated scheduled-run metadata table can
-        # appear here; unauthenticated scratch receipts remain inaccessible.
-        from core.us_bis_authenticated_metadata import load_public_links as load_bis_live_links
-        bis_links = (load_bis_live_links(db_path)
-                     if desk.slug == "us-indopacific" else [])
-        # Only already-admitted database metadata, never archived bodies.
-        from core.regional_official_link_render import load_admitted_links
-        from core.daily_machine_records import load as load_daily_machine_records
-        daily_machine_records = ([r for r in load_daily_machine_records(db_path)
-                                  if r["desk_id"] == desk.slug]
-                                 if desk.slug in ("philippines", "indonesia", "singapore", "japan",
-                                                  "us-indopacific") else [])
-        # Reuse the admitted corpus and its ordinary record rows. Private
-        # captures and bibliographic references cannot enter this list.
-        vietnam_records = (vietnam_published_rows(data["corpus"])
-                           if desk.slug == "vietnam" else [])
-        vietnam_explained = {r["vietnam"]["source_identity"]: r["record_path"]
-                             for r in vietnam_records}
-        regional_official_links = (
-            load_admitted_links(db_path, desk.slug)
-            if desk.slug in ("philippines", "indonesia", "vietnam", "japan") else [])
-        japan_references = [{"source_url": r["canonical_official_url"],
-            "source_identity": r["source_identity"],
-            "neutral_label": r["label"], "source_name": r["publisher_label"],
-            "published_date": r["publisher_posted_date"], "date_kind": r["date_kind"]}
-            for r in regional_official_links if desk.slug == "japan"]
-        # Formal documents use the same public archive/search projection as
-        # other official links. The subject is metadata, never a document body.
-        document_references = [{"source_url": r["canonical_official_url"],
-            "source_identity": r["source_identity"],
-            "neutral_label": r["label"] + " · " + r["document"]["subject"]
-                + " · " + r["issuer_label"] + " · " + r["document"]["signatory"]
-                + " · " + " · ".join(r["topics"]),
-            "published_date": r["publisher_posted_date"], "source_name": r["publisher_label"],
-            "issuer_label": r["issuer_label"],
-            "date_kind": "document issue date",
-            "processing_note": "Bibliographic subject only; permitted machine explanations are separate published records."
-            } for r in regional_official_links if r.get("document")]
-        # Reuse the exact public results that render this build's desk pages.
-        archive_official_groups.extend([
-            (japan_references, desk.slug, "Japan MOD news RSS", "Japan Ministry of Defense"),
-            (document_references, desk.slug, None, None),
-            (references, desk.slug, None, None),
-            (indonesia_official_links, desk.slug, "Kemhan Berita", "Kementerian Pertahanan Republik Indonesia"),
-            (indonesia_press_links, desk.slug, "Kemhan Siaran Pers", "Kementerian Pertahanan Republik Indonesia"),
-            (us_pacom_links, desk.slug, "U.S. Indo-Pacific Command official site", "U.S. Indo-Pacific Command"),
-            (uscc_links, desk.slug, "USCC press releases", "U.S.-China Economic and Security Review Commission"),
-            (treasury_links, desk.slug, "Treasury press releases", "U.S. Department of the Treasury"),
-            (bis_links, desk.slug, "BIS press releases", "U.S. Department of Commerce · Bureau of Industry and Security"),
-        ])
+        rows = desk_rows[desk.slug]
+        references = rows["references"]
+        indonesia_official_links = rows["indonesia_official_links"]
+        indonesia_press_links = rows["indonesia_press_links"]
+        us_pacom_links = rows["us_pacom_links"]
+        uscc_links = rows["uscc_links"]
+        treasury_links = rows["treasury_links"]
+        bis_links = rows["bis_links"]
+        daily_machine_records = rows["daily_machine_records"]
+        daily_metadata_records = rows["daily_metadata_records"]
+        vietnam_records = rows["vietnam_records"]
+        vietnam_explained = rows["vietnam_explained"]
+        regional_official_links = rows["regional_official_links"]
         source_options = sorted({(r["source_slug"], r["source_name"]) for r in references})
         languages = sorted({r["language"] for r in references})
         # Indonesia, Korea, Japan and Vietnam desk pages list only the newest
@@ -3639,6 +4805,9 @@ def build(out_dir: Path, title: str, db_path: Path,
         index_rows = None
         if desk.slug in ("indonesia", "philippines", "japan", "vietnam"):
             index_rows = regional_official_links
+        elif desk.slug == "singapore":
+            # Each admitted release is one Daily Record, explained or not.
+            index_rows = [r for r in machine_records if r["desk_id"] == desk.slug]
         elif desk.slug == "korea" and not review_korea:
             index_rows = korea_auto_official_rows
         elif desk.slug == "us-indopacific":
@@ -3673,9 +4842,12 @@ def build(out_dir: Path, title: str, db_path: Path,
                              regional_official_links=desk_regional_links,
                              official_link_index=official_link_index,
                              daily_machine_records=daily_machine_records,
+                             daily_metadata_records=daily_metadata_records,
                              vietnam_records=vietnam_records,
                              vietnam_explained=vietnam_explained,
+                             link_records=rows["link_records"],
                              us_pacom_official_links=us_pacom_links,
+                             taiwan_links=rows["taiwan_links"],
                              uscc_official_links=uscc_links,
                              us_treasury_official_links=treasury_links,
                              us_bis_authenticated_links=bis_links,
@@ -3686,9 +4858,11 @@ def build(out_dir: Path, title: str, db_path: Path,
                              korea_dapa_production_link_count=(korea_dapa_production_link_count if desk.slug == "korea" else 0),
                              korea_published_originals=(korea_published_original_rows if desk.slug == "korea" else []),
                              korea_record_routes=(korea_record_routes if desk.slug == "korea" else {}),
+                             korea_translated=(korea_translated if desk.slug == "korea" else ()),
                              korea_english_publications=(korea_english_publication_rows if desk.slug == "korea" else []),
-                             display_limits=public_desk_limits(
-                                 desk, source_views), **ctx)
+                             display_limits=public_desk_limits(desk, source_views)
+                             + (china_gap_limit(data["corpus"], data["run_days"])
+                                if desk.slug == "china" else []), **ctx)
         if desk.slug == "indonesia" and desk_regional_links:
             desk_page = compact_indonesia_admitted(desk_page, len(desk_regional_links))
         elif desk.slug in ("philippines", "us-indopacific") and official_link_index:
@@ -3699,7 +4873,8 @@ def build(out_dir: Path, title: str, db_path: Path,
                 desk.slug == "korea" and review_korea):
             written.extend(write_official_link_index(
                 env, out_dir, desk, index_rows or [],
-                vietnam_explained=vietnam_explained, **ctx))
+                vietnam_explained=vietnam_explained,
+                link_records=rows["link_records"], **ctx))
 
     # Reproducible original Korean source pages are emitted ONLY when an
     # independently owner-released, exact-text-hash-pinned registry exists.
@@ -3790,18 +4965,14 @@ def build(out_dir: Path, title: str, db_path: Path,
     for rec in data["corpus"]:
         (out_dir / "record" / ("%d.html" % rec["id"])).write_text(
             record_tmpl.render(page="archive.html", record=rec,
-                               state_definition=(
-                                   ENGLISH_STATUS_DEFINITIONS[rec["korea_english_state"]]
-                                   if rec.get("korea_english_state")
-                                   else definitions[rec["state"]]),
+                               state_definition=definitions[rec["state"]],
                                record_desk=desk_by_source.get(rec["source_slug"]),
-                               cite=record_citation(rec, title, snapshot),
+                               cite=record_citation(rec, title),
                                **ctx),
             encoding="utf-8")
         written.append("record/%d.html" % rec["id"])
 
-    from core.daily_machine_records import archive_rows as machine_archive_rows
-    from core.cited_source_records import archive_rows as cited_archive_rows, citation as cited_citation
+    from core.cited_source_records import citation as cited_citation
     machine_paths = {r["record_path"] for r in machine_records}
     for stale in (out_dir / "record").glob("source-*.html"):
         if "record/" + stale.name not in machine_paths:
@@ -3821,6 +4992,19 @@ def build(out_dir: Path, title: str, db_path: Path,
     for route, target in sorted(cited_moved.items()):
         (out_dir / route).write_text(
             LEGACY_REDIRECT % {"target": Path(target).name}, encoding="utf-8")
+        written.append(route)
+
+    # ── Withdrawal notices ───────────────────────────────────────────────────
+    # Each address a withdrawn Record had keeps answering, with the date and
+    # the owner's notice only. The readers above have already left it out.
+    notices = withdrawal_pages(
+        db_path, publishing_withdrawals(), public_archive_collection,
+        korea_withdrawn_routes)
+    notice_tmpl = env.get_template("record_withdrawn.html")
+    for route, entry in sorted(notices["pages"].items()):
+        (out_dir / route).parent.mkdir(parents=True, exist_ok=True)
+        (out_dir / route).write_text(
+            notice_tmpl.render(page="archive.html", entry=entry, **ctx), encoding="utf-8")
         written.append(route)
 
     # ── Week shards ──────────────────────────────────────────────────────────
@@ -3847,24 +5031,12 @@ def build(out_dir: Path, title: str, db_path: Path,
                    separators=(",", ":")) + "\n",
         encoding="utf-8")
     written.append("corpus-index.json")
-    archive_official_groups.append((korea_public_rows + korea_additional_rows + korea_auto_official_rows,
-        "korea", "Republic of Korea Policy Briefing", "Republic of Korea Ministry of National Defense"))
-    research_index = build_archive_index(
-        db_path, index, cite_record=record_citation, processing_notes=CITATION_PROCESSING_NOTES,
-        official_groups=archive_official_groups, originals=korea_published_original_rows,
-        machine_records=machine_archive_rows(machine_records),
-        english_publications=korea_english_publication_rows, analyses=public_analyses,
-        cited=cited_archive_rows(cited_records),
-        title_kinds={rec["id"]: rec["title_kind"] for rec in data["corpus"]},
-        korea_records={ident: aid for aid, ident in data["korea_publishable"].items()},
-        english_withheld={aid: ENGLISH_STATUS_LABELS[state]
-                          for aid, state in data["korea_english_held"].items()})
     (out_dir / "archive-research-index.json").write_bytes(archive_encoded(research_index))
     written.append("archive-research-index.json")
     ctx["archive_research_digest"] = archive_digest(archive_encoded(research_index))
-    ctx["has_machine_explanations"] = bool(machine_records)
-    ctx["archive_public_sources"] = sorted({r["source"] for r in research_index["records"]
-        if r["record_type"] != "archive_record" and r["source"]})
+    ctx["has_machine_explanations"] = any(not r.get("metadata_only") for r in machine_records)
+    ctx["archive_public_sources"] = public_source_options(research_index["records"])
+    ctx["archive_desk_totals"] = Counter(d for r in research_index["records"] for d in r["desks"])
     ctx["archive_issuers"] = sorted({r["issuer"] for r in research_index["records"] if r["issuer"]})
     (out_dir / "archive.html").write_text(
         env.get_template("archive.html").render(page="archive.html", **ctx), encoding="utf-8")
@@ -3919,7 +5091,7 @@ def build(out_dir: Path, title: str, db_path: Path,
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes((REPO_ROOT / "site" / route).read_bytes())
             written.append(route)
-    for route in ATLAS_ASSETS:
+    for route in ATLAS_ASSETS + HOME_GEO_ASSETS:
         target = out_dir / route
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes((REPO_ROOT / "site" / route).read_bytes())
@@ -4071,6 +5243,11 @@ def build(out_dir: Path, title: str, db_path: Path,
             (legacy_dir / ("%d.html" % rec["id"])).write_text(
                 LEGACY_REDIRECT % {"target": target}, encoding="utf-8")
             redirects += 1
+        for article_id in notices["article_ids"]:
+            (legacy_dir / ("%d.html" % article_id)).write_text(
+                LEGACY_REDIRECT % {"target": "../record/%d.html" % article_id},
+                encoding="utf-8")
+            redirects += 1
         written.append("article/*.html")
 
     # ── Crawl directives and the sitemap ─────────────────────────────────
@@ -4125,7 +5302,7 @@ def build(out_dir: Path, title: str, db_path: Path,
     if origin:
         for path in sorted(out_dir.rglob("*.html")):
             rel = path.relative_to(out_dir).as_posix()
-            if rel.startswith("article/"):
+            if rel.startswith("article/") or rel in notices["pages"]:
                 continue
             page = path.read_text(encoding="utf-8")
             if NOINDEX_TAG not in page:
@@ -4182,7 +5359,8 @@ def build(out_dir: Path, title: str, db_path: Path,
         locs, seen = [], set()
         for path in sorted(out_dir.rglob("*.html")):
             rel = path.relative_to(out_dir).as_posix()
-            if rel.startswith("article/") or rel in cited_moved:
+            if (rel.startswith("article/") or rel in cited_moved
+                    or rel in notices["pages"]):
                 continue
             loc = "%s/%s" % (origin, canonical_route(rel))
             if loc not in seen:

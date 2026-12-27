@@ -5,6 +5,7 @@ No production DB, shadow checkout, website or live publisher is read or written.
 from __future__ import annotations
 
 import hashlib
+import re
 import sqlite3
 import sys
 import tempfile
@@ -152,6 +153,32 @@ class RegionalLiveSiteWiring(unittest.TestCase):
         self.assertFalse(Path(str(self.db) + "-wal").exists())
         self.assertFalse(Path(str(self.db) + "-shm").exists())
 
+    def test_each_record_said_to_show_original_text_is_linked(self):
+        def record(number, original):
+            return {"source_identity": "afp:%d" % number, "source_label": "AFP",
+                    "source_family": "ph_afp_articles", "publisher": "Fictional",
+                    "record_path": "record/source-%d.html" % number,
+                    "published_date": "2026-10-%02d" % number, "url": "#",
+                    "summary": "Fictional.", "categories": [], "model_flagged": False,
+                    "original_title": None, "original_text": original}
+
+        def not_covered(records):
+            page = html_for("philippines", [], daily_machine_records=records)
+            cell = re.search(r"<dt><strong>Not covered</strong></dt>\s*<dd>(.*?)</dd>",
+                             page, re.S).group(1)
+            return cell, re.findall(r'<a href="([^"]+)">([^<]+)</a>', cell)
+
+        cell, links = not_covered([record(1, None)])
+        self.assertIn("No Record shows an original title or text yet.", cell)
+        self.assertEqual(links, [])
+        cell, links = not_covered([record(2, None), record(1, "Text.")])
+        self.assertIn("1 AFP Record shows", cell)
+        self.assertEqual(links, [("record/source-1.html", "AFP Record of 2026-10-01")])
+        cell, links = not_covered([record(3, "Text."), record(2, None), record(1, "Text.")])
+        self.assertIn("2 AFP Records show", cell)
+        self.assertEqual(links, [("record/source-3.html", "AFP Record of 2026-10-03"),
+                                 ("record/source-1.html", "AFP Record of 2026-10-01")])
+
     def test_only_correct_desk_can_render_admitted_link(self):
         conn = self.migrate()
         insert(conn)
@@ -204,7 +231,7 @@ class RegionalLiveSiteWiring(unittest.TestCase):
     def test_public_generator_references_only_db_reader(self):
         source = (ROOT / "site/preview/generate_preview.py").read_text(
             encoding="utf-8")
-        self.assertIn("load_admitted_links(db_path, desk.slug)", source)
+        self.assertIn("load_admitted_links(db_path, slug)", source)
         # The desk receives the DB rows, bounded to the newest
         # DESK_LINK_LIMIT; the full index is rendered from the same rows.
         self.assertIn("desk_regional_links = regional_official_links", source)
@@ -237,13 +264,35 @@ class RegionalLiveSiteWiring(unittest.TestCase):
         self.assertEqual(linked, ["900", "901", "902", "903", "904"])
         for n in range(5, 8):
             self.assertNotIn("record/%d.html" % (900 + n), html)
-        self.assertIn('href="archive.html?desk=vietnam&amp;scope=published">'
+        self.assertIn('href="archive.html?desk=vietnam&amp;scope=published'
+                      '&amp;record_type=archive_record">'
                       "Browse all 8 published Vietnam records</a>", section)
         # Fewer than five: every record, and the same archive link.
         few = html_for("vietnam", [], vietnam_records=records[:3])
         self.assertEqual(re.findall(r'href="record/(\d+)\.html"', few),
                          ["900", "901", "902"])
         self.assertIn("Browse all 3 published Vietnam records", few)
+
+    def test_japan_desk_says_when_coast_guard_links_continue_in_the_archive(self):
+        """On 19 Dec 2026 three new Coast Guard links pushed three older ones
+        off a list of five that neither said so nor linked the rest."""
+        import re
+        rows = [{"source_identity": "jcg-en:%d" % (9800 - n), "published_date": "2026-12-01",
+                 "source_label": "JCG", "record_path": "record/source-%d.html" % n,
+                 "metadata_label": "Source metadata %d" % n,
+                 "url": "https://www.kaiho.mlit.go.jp/e/topics_archive/article%d.html" % (9800 - n)}
+                for n in range(23)]
+        for count, shown in ((8, 8), (10, 10), (23, 10)):
+            with self.subTest(count):
+                html = html_for("japan", [], daily_metadata_records=rows[:count])
+                self.assertEqual(re.findall(r'data-metadata-source="([^"]+)"', html),
+                                 [r["source_identity"] for r in rows[:shown]])
+                self.assertEqual(html.count(
+                    '<a href="archive.html?desk=japan&amp;scope=published'
+                    '&amp;record_type=official_link">Browse all %d Japan '
+                    'official links in the archive</a>' % count), 1)
+                self.assertEqual("Showing the latest 10 of 23." in html, count == 23)
+                self.assertNotIn('href="archive.html?desk=japan"', html)
 
 
 if __name__ == "__main__":

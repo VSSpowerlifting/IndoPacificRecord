@@ -706,6 +706,8 @@ class TestAFatalBlockKeepsUsage(unittest.TestCase):
         self.addCleanup(self.case.tearDown)
         self.record_path = self.case.tmp / "runner_temp" / "llm_usage_record.json"
         self.marker = self.case.tmp / "state" / "billing_marker.txt"
+        self.step_output = self.case.tmp / "step_output"
+        self.step_output.write_text("")
         self.tracked_history = REPO_ROOT / ".github" / "state" / "llm_usage.jsonl"
         self.real_marker = REPO_ROOT / ".github" / "state" / "last_billing_failure_date.txt"
         self.tracked_before = self._snapshot()
@@ -732,7 +734,8 @@ class TestAFatalBlockKeepsUsage(unittest.TestCase):
         real_run = pipeline.run
         with contextlib.ExitStack() as stack:
             stack.enter_context(mock.patch.dict(
-                os.environ, {RECORD_PATH_ENV: str(self.record_path)}))
+                os.environ, {RECORD_PATH_ENV: str(self.record_path),
+                             "GITHUB_OUTPUT": str(self.step_output)}))
             stack.enter_context(mock.patch(
                 "analysis.analyzer.anthropic.Anthropic", return_value=provider))
             stack.enter_context(mock.patch("analysis.analyzer.ANTHROPIC_API_KEY", "k"))
@@ -808,6 +811,7 @@ class TestAFatalBlockKeepsUsage(unittest.TestCase):
         self.drive(provider)                                    # no SystemExit
 
         self.assertTrue(self.marker.exists())
+        self.assertEqual(self.step_output.read_text(), "account_blocked=true\n")
         self.assertEqual(self.case.run_status(), "degraded")
         self.assertEqual(self.renders, 1)                       # partial work is published
 
@@ -831,6 +835,7 @@ class TestAFatalBlockKeepsUsage(unittest.TestCase):
         self.assertEqual((rec["run_status"], rec["articles_fully_analyzed"],
                           rec["failed_calls"], rec["calls"]), ("completed", 2, 0, 8))
         self.assertFalse(self.marker.exists())                  # no block, no marker
+        self.assertEqual(self.step_output.read_text(), "")
         self.assertEqual(self._snapshot(), self.tracked_before)
 
     def test_without_the_env_var_the_run_logs_and_writes_no_record(self):
@@ -907,11 +912,9 @@ class TestWorkflowStepScope(unittest.TestCase):
     def test_the_tracked_file_is_written_only_inside_the_step_after_the_rebase(self):
         body = self.body
         pull = body.index("git pull --rebase --autostash origin main")
-        verify = body.index("python scripts/verify_db_current.py")
         append = body.index('python scripts/append_llm_usage.py "$RECORD" "$FILE"')
         add = body.index('git add "$FILE"')
-        self.assertLess(pull, verify)
-        self.assertLess(verify, append)
+        self.assertLess(pull, append)
         self.assertLess(append, add)
         # Nothing touches the tracked file before the append: it is clean
         # through the rebase, and the step reads the runtime record instead.
@@ -920,12 +923,12 @@ class TestWorkflowStepScope(unittest.TestCase):
         self.assertNotRegex(body, r">>\s*\S*\$FILE|>>\s*\S*llm_usage")
         self.assertIn('RECORD="$LLM_USAGE_RECORD_PATH"', body)
 
-    def test_an_absent_record_is_quiet_unless_the_pipeline_failed(self):
+    def test_an_absent_record_is_quiet_only_after_a_finished_pipeline(self):
         body = self.body
         self.assertIn("PIPELINE_OUTCOME: ${{ steps.pipeline.outcome }}", body)
         empty = body[body.index('if [ ! -s "$RECORD" ]; then'):
                      body.index("git config user.name")]
-        self.assertIn('if [ "$PIPELINE_OUTCOME" = "failure" ]; then', empty)
+        self.assertIn('if [ "$PIPELINE_OUTCOME" != "success" ]; then', empty)
         self.assertIn("::warning title=LLM usage not recorded::", empty)
         self.assertIn("No LLM usage record this run.", empty)
         self.assertTrue(empty.rstrip().endswith("fi"), empty)
@@ -942,7 +945,7 @@ class TestWorkflowStepScope(unittest.TestCase):
 
     def test_the_markers_and_the_data_commit_keep_their_scope(self):
         d = dict(zip(self.names, self.steps))
-        self.assertIn("git add pla_watch.db output/",
+        self.assertIn("git add -- corpus/ output/",
                       d["Commit updated database and site output"])
         self.assertIn("git add .github/state/last_daily_run_date.txt",
                       d["Record successful run"])

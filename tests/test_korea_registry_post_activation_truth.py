@@ -14,6 +14,12 @@ class KoreaRegistryTruth(unittest.TestCase):
         legacy = (workflows / "indonesia_korea_shadow.yml").read_text()
         self.assertNotIn("  schedule:", legacy)
         self.assertNotIn("scripts/shadow_collect_desk.py", legacy)
+        # Retired public writer: manual-only, and it must not regain the
+        # ability to collect originals or push them to the public shadow branch.
+        self.assertIn("workflow_dispatch:", legacy)
+        self.assertNotIn("shadow/korea-policy-briefing", legacy)
+        self.assertNotIn("git push", legacy)
+        self.assertNotIn("git clone", legacy)
         for name in ("korea_verified_official_link_production.yml",
                      "korea_standing_original_text_production.yml"):
             flow = (workflows / name).read_text()
@@ -26,15 +32,14 @@ class KoreaRegistryTruth(unittest.TestCase):
             # config. Private source requests must run from neutral scratch so
             # only the vault-scoped read token can reach the archive remote.
             private_ops = flow.count('git -C "$RUNNER_TEMP" -c "http.https://github.com/.extraheader=')
-            self.assertEqual(private_ops, 2 if "verified_official" in name else 4)
+            self.assertEqual(private_ops, 2)
             self.assertNotIn('git -c "http.https://github.com/.extraheader=', flow)
 
     def test_mnd_content_and_dapa_limits_stated_without_full_desk_promotion(self):
         doc = json.loads((ROOT / "desks/registry.json").read_text(encoding="utf-8"))
         rows = doc["desks"] if type(doc) is dict else doc
         korea = next(x for x in rows if x["slug"] == "korea")
-        # Live is set only by scripts/korea_daily_activation.py, together with
-        # the production manifest; copy changes alone never promote the desk.
+        # Live is set only together with the production manifest; copy changes alone never promote the desk.
         self.assertEqual((korea["status"], korea["manifest"],
                           korea["has_production_records"]),
                          ("live", "desks/korea/manifest.json", True))
@@ -67,16 +72,30 @@ class KoreaRegistryTruth(unittest.TestCase):
         self.assertIn("photographs", public)
         self.assertIn("human", public.lower()) if "human" in public.lower() else self.assertIn("editor", public.lower())
 
-    def test_korea_page_rebuild_trigger_is_bounded_to_existing_writer(self):
+    def test_korea_link_writer_stays_scoped_and_leaves_pages_to_the_publisher(self):
         flow = (ROOT / ".github/workflows/korea_verified_official_link_production.yml"
                 ).read_text(encoding="utf-8")
-        self.assertIn("- desks/registry.json", flow)
-        self.assertIn("git add -- pla_watch.db output/korea.html", flow)
-        self.assertIn("cp ../output/korea.html korea.html", flow)
-        self.assertIn("cmp ../output/korea.html korea.html", flow)
+        # A renderer or registry change is published by publish_site.yml.
+        self.assertNotIn("\n  push:", flow)
+        self.assertNotIn("gh-pages", flow)
+        self.assertIn("git add -- corpus/ output/korea.html", flow)
         self.assertIn("group: korea-verified-official-link-production", flow)
         self.assertIn("cancel-in-progress: false", flow)
         self.assertNotIn("korea_dapa_single_article_canary.yml", flow)
+
+    def test_the_manual_source_is_healthy_and_judged_after_admission(self):
+        """The Korea source stays manual: the Daily never fetches the portal."""
+        from core import korea_corpus_bridge as bridge
+        from core.collection import status as st
+        from core.registry import get_registry
+        from scripts import check_source_liveness as liveness
+
+        self.assertEqual(get_registry().healthcheck(bridge.SOURCE_SLUG).status, st.OK)
+        self.assertEqual({r.source_slug: r.status for r in get_registry().healthcheck_all()}
+                         [bridge.SOURCE_SLUG], st.OK)
+        expected = liveness.expectations()[bridge.SOURCE_SLUG]
+        self.assertEqual((expected.manual, expected.inert, expected.broken),
+                         (True, False, False))
 
 
 if __name__ == "__main__":

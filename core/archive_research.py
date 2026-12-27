@@ -69,7 +69,7 @@ def projection(**values):
     result['desks'] = sorted(set(result['desks']))
     public_url(result['ipr_url'], ipr=True)
     public_url(result['source_url'])
-    if result['record_type'] in ('official_link', 'independent_link'):
+    if result['record_type'] in ('official_link', 'independent_link', 'ipr_link'):
         # Title may be copied ONLY by a loader that explicitly permits it. No body,
         # summary, model draft or private capture fields can cross this boundary.
         if result['summary'] is not None or result['text'] is not None:
@@ -77,6 +77,17 @@ def projection(**values):
                              if result['record_type'] == 'official_link'
                              else 'link_reference_text_prohibited')
     return result
+
+
+def as_held_citation(work, ident, collected_at, analyzed_at):
+    """How a reader cites the record as IPR holds it.
+
+    Only this record's own stored dates. A sitewide date or count here would
+    rewrite every Record page whenever any record changed.
+    """
+    dates = [label + str(value)[:10] for label, value in
+             (('collected ', collected_at), ('analyzed ', analyzed_at)) if value]
+    return ', '.join(['As held. %s, Record %d' % (work, ident), *dates]) + '.'
 
 
 def archive_projection(index, con, cite_record, processing_notes, excluded,
@@ -95,7 +106,8 @@ def archive_projection(index, con, cite_record, processing_notes, excluded,
     # Explicit metadata select; never SELECT *, source bodies or model summaries.
     current = {r[0]: r for r in con.execute(
         'SELECT a.id, a.url, a.published_date, a.title_english, a.title_original, '
-        's.slug FROM articles a JOIN sources s ON s.id=a.source_id')}
+        's.slug, a.scraped_at, a.analyzed_at '
+        'FROM articles a JOIN sources s ON s.id=a.source_id')}
     # A Record shown only for its released original publishes no English:
     # its stored machine title is withheld here exactly as on the Record, and
     # its honest English status ({article id: label}) replaces the note.
@@ -103,7 +115,7 @@ def archive_projection(index, con, cite_record, processing_notes, excluded,
     for ident in english_withheld:
         if ident in current:
             row = current[ident]
-            current[ident] = (row[0], row[1], row[2], None, row[4], row[5])
+            current[ident] = (*row[:3], None, *row[4:])
     title_receipts = receipts(con, metadata=True)
     source_columns = {r[1] for r in con.execute('PRAGMA table_info(sources)')}
     languages = ({r[0]: (r[1], r[2]) for r in con.execute(
@@ -145,8 +157,8 @@ def archive_projection(index, con, cite_record, processing_notes, excluded,
         ipr = ORIGIN + '/record/%d.html' % ident
         # Reuse only the helper's As-held block; its source-text block is NOT a
         # permitted bulk export. Sparse records retain a precise record locator.
-        citation = 'As held. Indo-Pacific Record, Record %d, archive snapshot of %s (%s records).' % (
-            ident, index['snapshot']['date'], format(index['snapshot']['records'], ','))
+        analyzed_at = stored[7] if state['code'] == 'analyzed' else None
+        citation = as_held_citation('Indo-Pacific Record', ident, stored[6], analyzed_at)
         title = english or original or None
         if mindef:
             # A label is not a publisher headline: no quoted original title, no
@@ -155,15 +167,15 @@ def archive_projection(index, con, cite_record, processing_notes, excluded,
         if original and day and issuer and source.get('label'):
             citation = cite_record({'id': ident, 'institution': issuer,
                 'title_original': original, 'source_name': source['label'],
-                'published_date': day, 'url': stored[1], 'state': state['code']},
-                'Indo-Pacific Record', {'date': index['snapshot']['date'],
-                                      'expected_records': index['snapshot']['records']})['as_held']
+                'published_date': day, 'url': stored[1], 'state': state['code'],
+                'scraped_at': stored[6], 'analyzed_at': analyzed_at},
+                'Indo-Pacific Record')['as_held']
         yield projection(id='record:%d' % ident, title=title,
             original_title=original or None, date=day or None, date_kind=('document issue date' if source['code']=='vn_vpcp_official_documents_vi' else 'source-stated publication'),
             desks=[desk['code']] if desk.get('code') else [], source=source['label'], issuer=issuer,
             record_type='archive_record', processing=(
-                'Historical processing status: ' + state['label'] + '. MINDEF titles, text, translations and machine '
-                'explanations are not published on this site at present.' if mindef else
+                'Historical processing status: ' + state['label'] + ". This record's title, text, translation and "
+                'summary are not published.' if mindef else
                 english_withheld[ident] + ' · ' + ENGLISH_WITHHELD_NOTE
                 if ident in english_withheld else
                 state['label'] + ' · ' + processing_note(title_record, processing_notes)),
@@ -225,7 +237,10 @@ def published_artifacts(originals, english_publications):
     """Only public-register results supplied by the renderer, never review packs."""
     for r in originals:
         ipr = ORIGIN + '/' + r['route']
-        yield projection(id='original:' + r['source_identity'], title=None,
+        # IPR's own description, the heading of the original's page; without
+        # a title the Archive would head the entry with its internal id.
+        yield projection(id='original:' + r['source_identity'],
+            title='Korean MND official release ' + r['news_id'],
             text=r['text_original'], date=r['publisher_posted_date'], date_kind='source-stated publication',
             desks=['korea'], source=r['publisher_label'], issuer=r['issuer_label'],
             record_type='preserved_original', processing='Published original source text; source statements are not independently verified',
@@ -252,8 +267,9 @@ def published_artifacts(originals, english_publications):
                     title, issued, original['publisher_posted_date'], ipr))
 
 
-def analysis_records(collection, catalog, historical, *, edition_citation,
-                     state_labels, state_order, language_label):
+def analysis_records(collection, catalog, historical, *, brief_publication_dates,
+                     edition_citation, state_labels, state_order, language_label,
+                     brief_topics=None):
     from core.brief_collection import brief_view, brief_citation
     from core.edition_identity import resolve_identity
     catalog = {ORIGIN + '/' + r['ipr_page']: r for r in catalog}
@@ -265,7 +281,9 @@ def analysis_records(collection, catalog, historical, *, edition_citation,
                 desk_names={}, state_labels=state_labels, state_order=state_order,
                 language_label=language_label)
             citation = brief_citation(view, origin=ORIGIN)
-            desks = e['desks']
+            # Topic navigation for the analysis only. The edition's evidence
+            # desks and its independently cited Records stay exactly as issued.
+            desks = e['desks'] + (brief_topics or {}).get(e['slug'], [])
         else:
             citation = edition_citation(e)
             desks = ['china']
@@ -273,9 +291,15 @@ def analysis_records(collection, catalog, historical, *, edition_citation,
         author = e.get('author_name') or (resolve_identity(stored)['author_name'] if stored else None)
         publication = catalog.pop(ipr, None)
         issued = publication['published_on'] if publication else stored.get('published_date')
+        if row['kind'] == 'brief':
+            issued = brief_publication_dates.get(e['slug'], issued)
+        # An issue with no recorded publication date keeps the week ending
+        # date its own edition data states, and says that is what it is.
+        week = None if issued else stored.get('week_ending')
         yield projection(id='analysis:' + e['slug'], title=e['title'] or None,
-            summary=e['dek'] or None, date=issued,
-            date_kind='IPR publication' if issued else 'Publication date unrecorded; week ending ' + e['date'],
+            summary=e['dek'] or None, date=issued or week,
+            date_kind='IPR publication' if issued else 'Week ending date; publication date unrecorded' if week
+            else 'Publication date unrecorded; week ending ' + e['date'],
             desks=desks, source=e.get('series_name'), issuer=author,
             record_type='human_analysis', processing='Human-controlled analytical collection',
             ipr_url=ipr, citation=citation)
@@ -321,17 +345,46 @@ def fold_into_records(records, korea_records):
     return [r for r in records if r['id'] not in folded]
 
 
+def with_daily_records(records, daily_records, holds):
+    """Link an existing register entry to the same publisher's Daily Record.
+
+    Register titles and citations remain scoped to the already published
+    Archive entry. They are never copied into the Daily Record or its DB.
+    """
+    pages = list(daily_records)
+    by_reference = {(tuple(r['desks']), r['source_url'], r['date']): r for r in pages}
+    labels = {'Kemhan': 'Kemhan', 'USCC press releases': 'USCC'}
+    matched = set()
+    for r in records:
+        # The ministry's Berita register and its Daily Records are one source.
+        if r['source'] == 'Kemhan Berita':
+            r = dict(r, source='Kemhan')
+        page = by_reference.get((tuple(r['desks']), r['source_url'], r['date']))
+        if (page is None or r['record_type'] != 'official_link' or r['ipr_url']
+                or r['id'] in holds or labels.get(r['source']) != page['source']):
+            yield r
+            continue
+        matched.add(page['id'])
+        if page['record_type'] == 'official_link':
+            yield dict(r, ipr_url=page['ipr_url'])
+        else:
+            yield dict(page, id=r['id'], title=r['title'] or page['title'],
+                       original_title=r['original_title'] or page['original_title'])
+    yield from (r for r in pages if r['id'] not in matched)
+
+
 def build_index(db_path, compact, *, cite_record, processing_notes,
                 official_groups=(), originals=(), english_publications=(), analyses=(),
                 machine_records=(), cited=(), title_kinds=None, korea_records=None,
-                english_withheld=None):
+                english_withheld=None, addresses=None):
     """One build's selected DB + current public projection/loaders, fail closed.
 
     `title_kinds` maps a corpus record id to generate_preview.title_kind(), so
     the Records page marks a row's English exactly as every other list does.
 
-    Source URLs are read solely for retirement checks on archive rows, never
-    serialized for them. Counts and digests describe public data only.
+    Source URLs are read for retirement checks on archive rows and never enter
+    their exported records. `addresses` adds the official address to the display
+    fields only. Counts and digests describe public data only.
     """
     excluded = Counter()
     with read_only(str(db_path)) as con:
@@ -355,8 +408,7 @@ def build_index(db_path, compact, *, cite_record, processing_notes,
         ident: aid for ident, aid in (korea_records or {}).items()
         if 'record:%d' % aid in present})
     records.extend(analyses)
-    records.extend(machine_records)
-    records = with_cited(records, cited)
+    records = with_cited(with_daily_records(records, machine_records, holds), cited)
     records = deduplicate(records, {r[0] for r in tombstones}, {r[1] for r in tombstones}, excluded)
     # Per-type rules also bind any future caller of the public projection API.
     for r in records:
@@ -364,18 +416,21 @@ def build_index(db_path, compact, *, cite_record, processing_notes,
             raise ValueError('archive_bulk_text_prohibited')
     return {'schema': SCHEMA, 'snapshot': compact['snapshot'],
             'archive_sha256': digest(encoded(compact)), 'digest': digest(encoded(records)),
-            'records': records, 'holds': {r['id']: holds[r['id']] for r in records if r['id'] in holds}, 'display': display_records(compact, records, title_kinds),
+            'records': records, 'holds': {r['id']: holds[r['id']] for r in records if r['id'] in holds}, 'display': display_records(compact, records, title_kinds, addresses),
             'days': {day: [int(day[8:10]), calendar.month_name[int(day[5:7])] + ' ' + day[:4],
                            calendar.day_name[date.fromisoformat(day).weekday()]]
                      for day in sorted({r['date'] for r in records if r['date']})}, 'retirement_ledger_entries': count,
             'excluded': dict(sorted(excluded.items()))}
 
 
-def display_records(compact, records, title_kinds=None):
+def display_records(compact, records, title_kinds=None, addresses=None):
     """Reader labels and closed facets from the same six-field public projection.
 
     Kept outside the export records. This avoids a second set of browser-side
     metadata joins and keeps stored state/language codes out of reading labels.
+    `addresses` maps a record id to the official address its page already shows,
+    so a reader holding a publisher's link can find the record. It stays out of
+    the exported record, which carries no address.
     """
     by_id = {r['id']: r for r in records}
     result = {}
@@ -401,6 +456,8 @@ def display_records(compact, records, title_kinds=None):
             state=state['label'] if state['code'] != 'analyzed' else None,
             state_class='state state--' + state['code'],
             trail_label='In an analysis source trail' if ident in compact['trail_ids'] else None)
+        if (addresses or {}).get(ident):
+            result[r['id']]['url'] = addresses[ident]
         # The Records page states once, above the list, that English titles
         # are machine translations; only rows whose English is something
         # else carry a mark. The kind comes from generate_preview.title_kind(),

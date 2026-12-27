@@ -1,4 +1,4 @@
-"""ipr-claims-v2: claim-grounded verification for MINDEF and USCC (synthetic only).
+"""ipr-claims-v3 (v2 plus founder decision D2, one verified fact suffices): claim-grounded verification for MINDEF and USCC (synthetic only).
 
 Every fixture below is invented text. No custody or publisher text is used.
 The real-substitution cases (October vs Nov, a wrong day, a different name,
@@ -13,6 +13,7 @@ from processing import daily_intake as d
 SG = "sg_mindef_releases"
 US = "us_uscc_press_en"
 SG_V8 = "sg-relevance-v2+sg-analysis-v8"
+SG_V10 = "sg-relevance-v2+sg-analysis-v10"  # what the processor emits now
 US_V3 = "us-uscc-relevance-v1+us-uscc-analysis-v3"
 
 LEDE = ("Minister for Defence Dr Fixture Host hosted the Defence Minister of "
@@ -107,7 +108,7 @@ def tide(p, date):
                  place=[span("Fixture Bay", p)])
 
 
-def reading(claims, family=SG, version=SG_V8, categories=("military_diplomacy",)):
+def reading(claims, family=SG, version=SG_V10, categories=("military_diplomacy",)):
     return {"passed_relevance": True, "requires_translation": False,
             "relevance_score": 0.9, "relevance_reasoning": "synthetic",
             "model_id": "synthetic-offline", "prompt_version": version,
@@ -125,6 +126,23 @@ def code(c, record=None):
     except d.IntakeHold as exc:
         return str(exc)
     return None
+
+
+def assert_refused(tc, rec, bad, other, expected):
+    """Founder decision D2 (10 Dec 2026): one verified fact is enough, so a
+    failing candidate no longer holds a reading that also has a passing one.
+    The factual check is unchanged: alone, the failing candidate holds with
+    its fixed code; beside a passing candidate it never reaches the facts or
+    the digest, and only the passing candidate is published."""
+    with tc.assertRaises(d.ClaimHold) as caught:
+        cg.select(rec, reading([bad]))
+    tc.assertEqual(str(caught.exception), "daily_insufficient_passing_claims")
+    tc.assertEqual(caught.exception.claim_holds, [{"claim_id": "C1", "code": expected}])
+    rd = cg.select(rec, reading([bad, other]))
+    tc.assertEqual([f["sentence"] for f in rd["facts"]], [other["sentence"]])
+    tc.assertNotIn(bad["sentence"], rd["summary_english"])
+    tc.assertEqual([c["sentence"] for c in rd["selected_claims"]], [other["sentence"]])
+    tc.assertRegex(cg.claims_quality(rec, rd), r"^[0-9a-f]{64}$")
 
 
 class EvidencePack(unittest.TestCase):
@@ -412,10 +430,7 @@ class RealSubstitutionsStillHold(unittest.TestCase):
         other = claim("According to MINDEF, the two ministers agreed to deepen cooperation "
                       "between their armed forces.", "completed", "The two ministers",
                       "agreed to deepen cooperation", pid_of("agreed to deepen", rec["body"]))
-        with self.assertRaises(d.ClaimHold) as caught:
-            cg.select(rec, reading([planned, other]))
-        self.assertEqual(caught.exception.claim_holds,
-                         [{"claim_id": "C1", "code": "daily_relative_date_unresolved"}])
+        assert_refused(self, rec, planned, other, "daily_relative_date_unresolved")
 
     def test_an_ordinal_or_abbreviated_day_must_equal_the_verified_date(self):
         # Second review of PR #1122: "November 4th, 2026" was read as the month
@@ -616,10 +631,7 @@ class FailClosedDates(unittest.TestCase):
                 other = claim("According to MINDEF, the two ministers agreed to deepen "
                               "cooperation between their armed forces.", "completed",
                               "The two ministers", "agreed to deepen cooperation", "P2")
-                with self.assertRaises(d.ClaimHold) as caught:
-                    cg.select(rec, reading([first, other]))
-                self.assertEqual(caught.exception.claim_holds,
-                                 [{"claim_id": "C1", "code": "daily_relative_date_unresolved"}])
+                assert_refused(self, rec, first, other, "daily_relative_date_unresolved")
 
     def test_a_single_clause_sentence_dated_by_its_own_relative_word_now_holds(self):
         # PR #1122 round-3 integration decision: relative-date resolution is
@@ -734,10 +746,7 @@ class RelativeDatesNeverResolve(unittest.TestCase):
                                (span("6 Nov 2026", "D"), "daily_cross_passage_relation")):
             first = claim(sentence, status, actor, action, "P1", date=date, **kw)
             with self.subTest(line=line, date=date["span"]):
-                with self.assertRaises(d.ClaimHold) as caught:
-                    cg.select(rec, reading([first, other_claim()]))
-                self.assertEqual(caught.exception.claim_holds,
-                                 [{"claim_id": "C1", "code": expected}])
+                assert_refused(self, rec, first, other_claim(), expected)
         undated = claim(sentence, status, actor, action, "P1", date=span(word, "P1"), **kw)
         with self.subTest(line=line, record="no dateline"):
             self.assertEqual(code(undated, sg_record(body=line + "\n" + OTHER + "\n")),
@@ -877,10 +886,7 @@ class MonthNamesAndNegation(unittest.TestCase):
                                          + wrong + " Lim, the Sample Defence Minister.",
                                          "hosted Ms May Lim", "5 Jun 2026")
                 self.assertEqual(held, "daily_name_or_office_unsupported")
-                with self.assertRaises(d.ClaimHold) as caught:
-                    cg.select(rec, reading([c, other_claim()]))
-                self.assertEqual(caught.exception.claim_holds,
-                                 [{"claim_id": "C1", "code": "daily_name_or_office_unsupported"}])
+                assert_refused(self, rec, c, other_claim(), "daily_name_or_office_unsupported")
         # F1/F1'/F2: "Mary" written as "June" while the passage abbreviates "Jun".
         mary = ("Minister for Defence Dr Fixture Host hosted Ms Mary Visitor at the Sample "
                 "Ministry on 5 Jun 2026.")
@@ -937,10 +943,7 @@ class MonthNamesAndNegation(unittest.TestCase):
                       "hosted the Defence Minister of", "P1", date=span("5 Nov 2026", "P1"))
             with self.subTest(negated=negated):
                 self.assertEqual(code(c, rec), "daily_claim_status_unsupported")
-                with self.assertRaises(d.ClaimHold) as caught:
-                    cg.select(rec, reading([c, other_claim()]))
-                self.assertEqual(caught.exception.claim_holds,
-                                 [{"claim_id": "C1", "code": "daily_claim_status_unsupported"}])
+                assert_refused(self, rec, c, other_claim(), "daily_claim_status_unsupported")
         c = claim("MINDEF said Dr Fixture Host hosted the Examplestan Defence Minister on "
                   "5 November 2026.", "completed", "Dr Fixture Host",
                   "hosted the Defence Minister of", "P1", date=span("5 Nov 2026", "P1"))
@@ -968,9 +971,7 @@ class BareMonthsAreNamesOnlyWhenThePassageSpellsThem(unittest.TestCase):
     def assertHeld(self, expected, *args, **kwargs):
         held, rec, c = self.run_claim(*args, **kwargs)
         self.assertEqual(held, expected)
-        with self.assertRaises(d.ClaimHold) as caught:
-            cg.select(rec, reading([c, other_claim()]))
-        self.assertEqual(caught.exception.claim_holds, [{"claim_id": "C1", "code": expected}])
+        assert_refused(self, rec, c, other_claim(), expected)
 
     def test_a_month_substituted_for_a_name_holds(self):
         host = "Minister for Defence Dr Fixture Host hosted "
@@ -1143,10 +1144,7 @@ class BareMonthsAreNamesOnlyWhenThePassageSpellsThem(unittest.TestCase):
                           date=span("from 10 to 14 October 2026", "P1"),
                           **{slot: [span("In June Fixture Navy ships", "P1")]})
                 self.assertEqual(code(c, rec), self.DATE)
-                with self.assertRaises(d.ClaimHold) as caught:
-                    cg.select(rec, reading([c, other_claim()]))
-                self.assertEqual(caught.exception.claim_holds,
-                                 [{"claim_id": "C1", "code": self.DATE}])
+                assert_refused(self, rec, c, other_claim(), self.DATE)
 
     def test_a_month_first_date_in_the_passage_is_not_a_name_even_if_claimed(self):
         # (b) alone: the claim does name "Fixture May", but the passage
@@ -1187,10 +1185,7 @@ class BareMonthsAreNamesOnlyWhenThePassageSpellsThem(unittest.TestCase):
         c = claim(affirmative, "completed", "Dr Fixture Host", negated, "P1",
                   date=span("5 Nov 2026", "P1"))
         self.assertEqual(code(c, rec), "daily_claim_status_unsupported")
-        with self.assertRaises(d.ClaimHold) as caught:
-            cg.select(rec, reading([c, other_claim()]))
-        self.assertEqual(caught.exception.claim_holds,
-                         [{"claim_id": "C1", "code": "daily_claim_status_unsupported"}])
+        assert_refused(self, rec, c, other_claim(), "daily_claim_status_unsupported")
         both = claim("MINDEF said Dr Fixture Host has not hosted the Examplestan Defence "
                      "Minister on 5 November 2026.", "completed", "Dr Fixture Host", negated,
                      "P1", date=span("5 Nov 2026", "P1"))
@@ -1230,6 +1225,101 @@ class ReusedSentenceChecksAreCalled(unittest.TestCase):
             cg.claims_quality(sg_record(), rd)
 
 
+class WordingAndRelationClosure(unittest.TestCase):
+    """13 December 2026 retained-reading audit: four unsupported variants
+    passed every span, number, date, name and status check because the
+    sentence's own words were never read against the passage. Each pattern
+    below is reproduced on invented text. The checks run last, so every
+    earlier hold keeps its code."""
+
+    def discussed(self, sentence="According to MINDEF, the two ministers discussed "
+                                 "regional security."):
+        p = pid_of("discussed regional security")
+        return claim(sentence, "completed", "The two ministers", "discussed regional security", p)
+
+    def test_an_outcome_the_passage_does_not_state_holds(self):
+        # audit: "held frank discussions" -> "secured binding commitments"
+        self.assertEqual(code(agreed("According to MINDEF, the two ministers agreed to "
+                                     "secure binding commitments between their armed "
+                                     "forces.")), cg.WORDING_UNSUPPORTED)
+
+    def test_a_topic_the_passage_does_not_name_holds(self):
+        # audit: "biotechnology" -> "agricultural subsidies"
+        self.assertIsNone(code(self.discussed()))
+        self.assertEqual(code(self.discussed("According to MINDEF, the two ministers "
+                                             "discussed agricultural subsidies.")),
+                         cg.WORDING_UNSUPPORTED)
+
+    def test_an_added_scope_or_quantity_word_holds(self):
+        # audit: "both armies" -> "the Singapore Army alone"
+        for word in ("alone", "only", "all", "both", "several", "sole", "jointly"):
+            with self.subTest(word=word):
+                c = deploy("MINDEF announced 2,000 personnel of the Fixture Navy %s will "
+                           "deploy for Exercise Sample Tide from 10 to 14 November 2026."
+                           % word)
+                self.assertEqual(code(c), cg.WORDING_UNSUPPORTED)
+
+    def test_a_counterparty_swapped_in_as_subject_holds(self):
+        # audit: "the USCC delegation is meeting with the U.S. Embassy" ->
+        # "the U.S. Embassy is meeting with the USCC delegation"
+        self.assertIsNone(code(hosted()))
+        self.assertEqual(code(hosted("MINDEF said Mr Sample Visitor, the Examplestan "
+                                     "Defence Minister, hosted Dr Fixture Host.")),
+                         cg.RELATION_UNSUPPORTED)
+
+    def test_only_plurals_fold(self):
+        # A plural of a passage word is the same word; another inflection is not.
+        self.assertIsNone(code(agreed("According to MINDEF, the two ministers agreed to "
+                                      "deepen cooperation between their armed force.")))
+        self.assertEqual(code(agreed("According to MINDEF, the two ministers agreed to "
+                                     "deepen cooperative ties between their armed forces.")),
+                         cg.WORDING_UNSUPPORTED)
+
+    def test_verb_inflections_fold_but_derivations_do_not(self):
+        self.assertIn("discuss", cg._stems("discussions") & cg._stems("discussed"))
+        self.assertTrue(cg._stems("reaffirming") & cg._stems("reaffirmed"))
+        self.assertFalse(cg._stems("secured") & cg._stems("security"))
+        self.assertFalse(cg._stems("agreed") & cg._stems("agreement"))
+        self.assertFalse(cg._stems("stated") & cg._stems("station"))
+        self.assertIsNone(code(self.discussed("According to MINDEF, the two ministers had "
+                                              "discussions on regional security.")))
+
+    def test_a_passive_with_the_actor_as_agent_passes(self):
+        self.assertIsNone(code(self.discussed("According to MINDEF, regional security was "
+                                              "discussed by the two ministers.")))
+
+    def test_a_label_inside_a_name_is_no_free_word(self):
+        # Only whole label or publisher strings are attribution; the
+        # publisher's words ("Defence", "Ministry") are not free elsewhere.
+        self.assertEqual(code(self.discussed("According to MINDEF, the two ministers "
+                                             "discussed defence ministry security.")),
+                         cg.WORDING_UNSUPPORTED)
+
+    def test_legitimate_restatements_still_pass(self):
+        for c in (hosted(), agreed(), deploy(), returned(), self.discussed(),
+                  # an appositive name the passage puts between actor and verb
+                  dict(returned(), actor=span("The Examplestan delegation’s chief",
+                                              pid_of("has returned")))):
+            with self.subTest(sentence=c["sentence"]):
+                self.assertIsNone(code(c))
+
+    def test_earlier_codes_are_unchanged(self):
+        # The closure runs last: a wrong number still holds on the number
+        # check, a wrong month on the date check, a negation on status.
+        self.assertEqual(code(deploy(quantity="2,000 personnel", sentence=(
+            "MINDEF announced 3,000 personnel of the Fixture Navy will deploy for "
+            "Exercise Sample Tide from 10 to 14 November 2026."))),
+            "daily_quantity_or_date_unsupported")
+        self.assertEqual(code(agreed("According to MINDEF, the two ministers never agreed "
+                                     "to deepen cooperation between their armed forces.")),
+                         "daily_claim_status_unsupported")
+
+    def test_the_new_codes_are_fixed_hold_codes(self):
+        self.assertIn(cg.WORDING_UNSUPPORTED, cg.CLAIM_HOLD_CODES)
+        self.assertIn(cg.RELATION_UNSUPPORTED, cg.CLAIM_HOLD_CODES)
+        self.assertEqual(cg.QUALITY_VERSION, "ipr-claims-v3")
+
+
 class Selection(unittest.TestCase):
     def test_lede_then_a_complementary_second_claim(self):
         bad = hosted(hosted()["sentence"].replace("Sample Visitor", "Other Visitor"))
@@ -1250,11 +1340,38 @@ class Selection(unittest.TestCase):
         self.assertEqual(caught.exception.claim_holds,
                          [{"claim_id": "C%d" % i, "code": "daily_attribution_missing"}
                           for i in range(1, 6)])
-        self.assertEqual(caught.exception.prompt_version, SG_V8)
+        self.assertEqual(caught.exception.prompt_version, SG_V10)
+
+    def test_one_verified_fact_is_enough(self):
+        # Founder decision D2 (10 Dec 2026): a single passing candidate is
+        # published as a one-fact Record and digests; a duplicate of the lede
+        # is never added as a second fact.
+        for claims in ([hosted()], [hosted(), hosted()]):
+            with self.subTest(n=len(claims)):
+                rd = cg.select(sg_record(), reading(claims))
+                self.assertEqual([f["sentence"] for f in rd["facts"]], [hosted()["sentence"]])
+                self.assertEqual(rd["summary_english"], hosted()["sentence"])
+                self.assertRegex(cg.claims_quality(sg_record(), rd), r"^[0-9a-f]{64}$")
+
+    def test_a_one_fact_reading_cannot_be_padded_or_swapped(self):
+        rd = cg.select(sg_record(), reading([hosted()]))
+        swapped = copy.deepcopy(rd)
+        swapped["facts"][0]["sentence"] = "According to MINDEF, the talks ended."
+        swapped["selected_claims"][0]["sentence"] = swapped["facts"][0]["sentence"]
+        swapped["summary_english"] = swapped["facts"][0]["sentence"]
+        padded = copy.deepcopy(rd)
+        padded["facts"] = padded["facts"] * 2
+        padded["selected_claims"] = padded["selected_claims"] * 2
+        padded["summary_english"] = " ".join([hosted()["sentence"]] * 2)
+        for bad in (swapped, padded):
+            with self.assertRaises(d.IntakeHold):
+                cg.claims_quality(sg_record(), bad)
 
     def test_hold_codes_carry_no_text(self):
         with self.assertRaises(d.ClaimHold) as caught:
-            cg.select(sg_record(), reading([hosted(), hosted()]))
+            bad = agreed("The two ministers agreed to deepen cooperation.")
+            cg.select(sg_record(), reading([bad, bad]))
+        self.assertTrue(caught.exception.claim_holds)
         for h in caught.exception.claim_holds:
             self.assertEqual(set(h), {"claim_id", "code"})
 
@@ -1277,7 +1394,10 @@ class ContractParsing(unittest.TestCase):
         good = {"categories": ["military_diplomacy"], "claims": [hosted(), agreed()]}
         claims, categories = cg.parse_claims(good, cats)
         self.assertEqual([c["claim_id"] for c in claims], ["C1", "C2"])
-        for bad in ({**good, "flag": False}, {**good, "claims": [hosted()]},
+        # D2 (10 Dec 2026): one candidate is a valid structure; none is not.
+        one, _ = cg.parse_claims({**good, "claims": [hosted()]}, cats)
+        self.assertEqual([c["claim_id"] for c in one], ["C1"])
+        for bad in ({**good, "flag": False}, {**good, "claims": []},
                     {**good, "claims": [hosted()] * 6}, {**good, "categories": ["nope"]},
                     {**good, "claims": [dict(hosted(), extra=1), agreed()]},
                     {**good, "claims": [dict(hosted(), actor="Dr Fixture Host"), agreed()]}):
@@ -1324,20 +1444,23 @@ class Uscc(unittest.TestCase):
         from processing.screening import profile_for_source
         profile = profile_for_source(US)
         self.assertTrue(profile.claims_contract)
-        self.assertEqual(profile.prompt_version + "+" + profile.analysis_prompt_version, US_V3)
+        # us-uscc-analysis-v6 (the checklist, same contract) superseded v3 to
+        # v5; see tests/test_jcg_uscc_claims_checklist.py.
+        self.assertEqual(profile.prompt_version + "+" + profile.analysis_prompt_version,
+                         "us-uscc-relevance-v1+us-uscc-analysis-v6")
 
 
 class AdmissionCompatibility(unittest.TestCase):
     def test_every_released_version_is_still_admitted(self):
-        sg = tuple("sg-relevance-v2+sg-analysis-v%d" % n for n in range(2, 9))
-        us = tuple("us-uscc-relevance-v1+us-uscc-analysis-v%d" % n for n in (3, 2, 1))
+        sg = tuple("sg-relevance-v2+sg-analysis-v%d" % n for n in range(2, 11))
+        us = tuple("us-uscc-relevance-v1+us-uscc-analysis-v%d" % n for n in (6, 5, 4, 3, 2, 1))
         self.assertEqual(d.allowed_prompt_versions(SG), sg)
         self.assertEqual(d.allowed_prompt_versions(US), us)
-        self.assertEqual(d.source_for(SG).quality_version, "ipr-claims-v2")
-        self.assertEqual(d.source_for(US).quality_version, "ipr-claims-v2")
-        jcg = tuple("jp-jcg-relevance-v1+jp-jcg-analysis-v%d" % n for n in (4, 3, 2, 1))
+        self.assertEqual(d.source_for(SG).quality_version, "ipr-claims-v3")
+        self.assertEqual(d.source_for(US).quality_version, "ipr-claims-v3")
+        jcg = tuple("jp-jcg-relevance-v1+jp-jcg-analysis-v%d" % n for n in (5, 4, 3, 2, 1))
         self.assertEqual(d.allowed_prompt_versions("jp_jcg_press_en"), jcg)
-        self.assertEqual(d.source_for("jp_jcg_press_en").quality_version, "ipr-claims-v2")
+        self.assertEqual(d.source_for("jp_jcg_press_en").quality_version, "ipr-claims-v3")
         for family in ("ph_afp_articles", "id_kemhan_news"):
             self.assertEqual(d.source_for(family).quality_version, "ph-quality-v1")
 

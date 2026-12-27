@@ -29,11 +29,11 @@
        count stays the record count; cited material is never added into it. #}
     <div class="home-finder-heading">
       <h2>Search the record</h2>
-      <p class="home-open-note" id="home-search-scope">{{ corpus_total | count }} records. Search reads titles only. It also covers Briefs and everything else the Archive lists, including links to official pages and the sources Briefs cite. <a href="archive.html?scope=all">Browse all records</a></p>
+      <p class="home-open-note" id="home-search-scope">{{ corpus_total | count }} records. Search also covers Briefs and their sources. <a href="archive.html?scope=all">Browse all records</a></p>
     </div>
     <form action="archive.html" method="get" class="home-search" role="search">
       <input type="hidden" name="scope" value="published">
-      <label for="home-q">Search titles of records and Briefs, in English or the original language</label>
+      <label for="home-q">Keywords or web address</label>
       <div class="home-search-row"><input id="home-q" type="search" name="q" autocomplete="off" aria-describedby="home-search-scope"><button class="btn btn--primary" type="submit">Search</button></div>
     </form>
   </div>
@@ -51,12 +51,12 @@
 {% block content %}{% endblock %}
 {% block after_content %}
 <section class="wrap home-section home-newest" aria-labelledby="latest-title">
-  <div class="home-head"><h2 id="latest-title">Newest from each desk</h2><a href="archive.html">All {{ corpus_total | count }} records</a></div>
-  {{ desk_front(home_desks.rows, lead=true) }}
+  <div class="home-head"><h2 id="latest-title">From the desks</h2><a href="archive.html?scope=all">All {{ corpus_total | count }} records</a></div>
+  {{ desk_front(home_desks.rows, lead=true, emblems=home_emblems) }}
   {% set china_front = home_desks.rows | selectattr('desk.slug', 'equalto', 'china') | first | default(none) %}
-  <p class="home-desks-note">{{ home_desks.rows | length }} desks hold public records so far{% if china_front and china_front.desk.record_count * 2 > corpus_total %}; most of the records come from Chinese sources{% endif %}. Coverage is selective: <a href="coverage.html">scope and coverage</a>.</p>
+  <p class="home-desks-note">{{ home_desks.rows | length }} of {{ desks | length }} desks have published official material{% if china_front and china_front.desk.record_count and china_front.desk.record_count * 2 > corpus_total %}; most of the archive records come from Chinese sources{% endif %}. Coverage is selective: <a href="coverage.html">scope and coverage</a>.</p>
   {% if home_desks.empty %}
-  <p class="home-desks-empty">No public records yet: {% for d in home_desks.empty %}<a href="{{ d.route }}">{{ d.name }}</a> <span>({{ d.status_label }})</span>{{ ', ' if not loop.last else '.' }}{% endfor %} <a href="desks.html">All desks</a></p>
+  <p class="home-desks-empty">Other desks: {% for d in home_desks.empty %}<a href="{{ d.route }}">{{ d.name }}</a> <span>({{ d.status_label }})</span>{{ ', ' if not loop.last else '.' }}{% endfor %} <a href="desks.html">All desks</a></p>
   {% endif %}
 </section>
 {% set lead = collection.lead if collection else none %}
@@ -65,7 +65,7 @@
 {% set thematic = dossiers | selectattr('kind', 'equalto', 'thematic') | list if dossiers else [] %}
 <section id="analysis" class="home-section home-briefs band" aria-labelledby="latest-analysis">
   <div class="wrap">
-  <div class="home-head"><div><p class="evidence evidence--analysis">Human-controlled analysis</p><h2 id="latest-analysis">Briefs</h2></div><a href="analysis.html">All Briefs</a></div>
+  <div class="home-head"><div><p class="evidence evidence--analysis">Analysis</p><h2 id="latest-analysis">Briefs</h2></div><a href="analysis.html">All Briefs</a></div>
   {% if feature %}
   <div class="home-briefs-grid">
     <article class="home-feature">
@@ -93,7 +93,6 @@
         <p>{{ item.dek }}</p>
       </article>
       {% endif %}
-      <p class="home-briefs-about">Briefs compare official accounts and explain what the sources support.</p>
     </div>
   </div>
   {% else %}
@@ -102,11 +101,13 @@
   </div>
 </section>
 <section class="wrap home-section home-method" aria-labelledby="home-method-title">
-  <div class="home-head"><h2 id="home-method-title">How to read this site</h2><a href="methodology.html">How this publication works</a></div>
+  <details><summary id="home-method-title">Sources and authorship</summary>
   <dl class="home-legend">
     <div><dt><span class="evidence evidence--record">Source record</span></dt><dd>The issuing institution’s title, publication date and a link to the original, with the text where we can show it.</dd></div>
     <div><dt><span class="evidence evidence--model">Machine output</span></dt><dd>Translations and summaries made by a model. They are published without human review and can be wrong.</dd></div>
     <div><dt><span class="evidence evidence--analysis">Human-controlled analysis</span></dt><dd>Briefs and dossiers. People make the judgments, and each one shows the sources it rests on.</dd></div>
   </dl>
+  <p><a href="methodology.html">Methodology</a></p>
+  </details>
 </section>
 {% endblock %}

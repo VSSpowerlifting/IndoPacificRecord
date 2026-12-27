@@ -131,13 +131,109 @@ def analysis_messages(title, body):
         ]}, ensure_ascii=False))}]
 
 
-# us-uscc-analysis-v3: the claim-grounded contract the processor now emits.
-# Candidate claims with exact spans and no flag field (the USCC lane publishes
-# factual explanations only); processing.claim_grounding verifies and selects.
-# VERSION and analysis_messages above stay the v2 builder, kept for rollback;
-# v1 and v2 outputs stay admissible.
-CLAIMS_VERSION = "us-uscc-relevance-v1+us-uscc-analysis-v3"
+# us-uscc-analysis-v3 introduced the claim-grounded contract: candidate claims
+# with exact spans and no flag field (the USCC lane publishes factual
+# explanations only); processing.claim_grounding verifies and selects.
+#
+# us-uscc-analysis-v4 (the version the processor now emits) keeps that
+# contract, the USCC rules and every deterministic check unchanged. The live
+# v3 reading returned only the minimum two candidates and both held: C1 on the
+# status verb (daily_claim_status_unsupported) and C2 on a run of 12 copied
+# source words (daily_original_excerpt_prohibited). Both queued Commission
+# releases are named by a bare present-tense verb (departs, returns in their
+# URLs), which supports no status, and the Commission's full name alone is 8
+# of the 12 words. As MINDEF sg-analysis-v9 does, v4 asks for three or four
+# candidates and restates the verifier's rules as a checklist. VERSION and
+# analysis_messages above stay the v2 builder, kept for rollback; v1-v3
+# outputs stay admissible.
+#
+# us-uscc-analysis-v5 (emitted before v6) keeps every v4
+# rule and check. The only v4 reading for the "returns" release gave two
+# claims (v4 asks for 3 or 4): C2 passed, C1 copied a 24-word run that was
+# mostly the delegation's member names and offices
+# (daily_original_excerpt_prohibited), so the record held with
+# daily_insufficient_passing_claims. v5 asks for exactly four candidates, one
+# at least per narrative passage on different action spans, forbids listing
+# participants (at most two people per sentence, otherwise "the USCC
+# delegation") and asks for short paraphrased sentences. The 12-word copy limit
+# and the verifier are unchanged; v1-v4 stay admissible.
+#
+# us-uscc-analysis-v6 (the version the processor now emits; founder approval,
+# 8 December 2026) keeps every v5 rule and check. The v5 reading for the
+# "returns" release again gave two claims, and both held: each listed
+# "USCC delegation" as a short_names span, words the passage never writes
+# (v5 itself told the model to call the group the USCC delegation), so the
+# span failed verification (daily_slot_span_unverified); C1 also copied 12
+# or more source words. v6 says the USCC delegation is sentence wording
+# only, never a span, and that every span, short_names included, is copied
+# exactly from the cited passage; it restates the verifier's existing rule
+# that the sentence repeats one action-span word in the same form (took the
+# opportunity to visit does not support visited), and asks the model to
+# rephrase what follows that word. Still exactly four candidates. The 12-word
+# copy limit and the verifier are unchanged; v1-v5 stay admissible.
+CLAIMS_VERSION = "us-uscc-relevance-v1+us-uscc-analysis-v6"
 CLAIMS_ANALYSIS_VERSION = CLAIMS_VERSION.split("+")[1]
+CLAIMS_COUNT = "exactly 4"
+
+
+def claims_checklist():
+    """The v4 USCC rules restated from processing.claim_grounding's checks."""
+    from processing import claim_grounding as cg
+    return cg.claims_checklist((
+        cg.CHECK_ONE_PASSAGE,
+        "Status follows the action span's own verb, and the sentence uses that "
+        "verb. A bare present-tense verb such as departs, returns, travels, "
+        "leaves, meets or visits supports no status, and a claim built on one is "
+        "discarded; choose an action span whose verb shows the status: will, "
+        "plans or scheduled is planned and the sentence then says will or plans; "
+        "under_way only when the action span has is, are, was or were followed "
+        "by an -ing verb (is traveling), or says under way, ongoing or "
+        "continuing; a past-tense verb such as met, held or another verb ending "
+        "in -ed is completed; said, stated, announced or announces is announced; "
+        "released, releases, issued or published is released; appointed, "
+        "appoints, named or elected is appointed; recommends or recommended is "
+        "recommended. Do not write completed, delivered, signed, acquired, "
+        "agreed or deployed in the sentence unless the action span contains "
+        "that word.",
+        "Action word: the sentence repeats at least one content word of three "
+        "or more letters from the action span exactly, in the same form and "
+        "spelling, never a synonym or another form of it. Will, would, has, "
+        "have, had, is, was, were, are, been, the, and, for, with, from, that, "
+        "this, its, also, into, onto and about never count, so a planned "
+        "sentence repeats the verb after will as well (an action span of took the "
+        "opportunity to visit does not support visited; write visit or "
+        "choose another span). Repeat that word, then rephrase and reorder "
+        "what follows it instead of copying the passage on.",
+        "No copied run: never 12 or more consecutive words of the title or the "
+        "passages, counting every word of a name, title or office; "
+        "U.S.-China Economic and Security Review Commission alone is 8 words. "
+        "Write USCC instead of that name, and never reproduce a whole passage "
+        "sentence. Paraphrase rather than copy runs of source wording, and keep "
+        "each sentence to 25 words or fewer.",
+        "Candidates: spread the four candidates across different narrative "
+        "passages where the release has more than one, each on a different "
+        "action span; never give more than four. Never reproduce a list of participants "
+        "or delegation members: name at most two people, with their titles, in "
+        "any sentence, and otherwise refer to the group as the USCC delegation "
+        "in the sentence only.",
+        "Spans: actor, action, object, date, place, participants, quantities "
+        "and short_names are each copied word for word from the one passage "
+        "the claim cites. Never invent a short name or abbreviation: a "
+        "short_names span must appear exactly in that passage, so the USCC "
+        "delegation or any other shortening of your own is never a "
+        "short_names span unless the passage writes it. If the passage writes no shorter form, leave "
+        "short_names empty.",
+        "Names: every capitalized word of the sentence other than USCC and the "
+        "opener appears with the same spelling in the primary passage. Begin "
+        "with the exact opener, never with During, On, In or a name. Do not "
+        "bring a name, title, country or place from the title or another "
+        "passage.",
+        cg.CHECK_ONE_DATE,
+        cg.CHECK_NUMBERS,
+        cg.check_length(),
+        cg.CHECK_NEGATION,
+        cg.CHECK_ACTOR,
+    ))
 
 
 def claims_analysis_messages(title, body):
@@ -145,11 +241,12 @@ def claims_analysis_messages(title, body):
     return [{"role": "user", "content": (
         claims_instructions(
             "Commission narrative", "exactly 'The USCC' or 'According to the USCC,'",
-            CATEGORIES)
+            CATEGORIES, count=CLAIMS_COUNT)
         + "Attribute with the exact abbreviation USCC; never the Commission's "
         "full name or 'the Commission' alone. Never write a possessive or any "
         "word with an apostrophe. A Commission recommendation is not adopted "
         "policy; the USCC is not the U.S. executive branch or Congress. Do not "
         "end a sentence with an abbreviation that has its own period (such as "
         "U.S.).\n"
+        + claims_checklist()
         + json.dumps(prompt_payload(title, body), ensure_ascii=False))}]

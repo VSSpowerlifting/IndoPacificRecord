@@ -3,30 +3,82 @@
 {% from "_weeks.html" import week_strip %}
 {% from "_records.html" import record_days %}
 {% from "_geo.html" import locator as atlas_locator %}
+{% from "_source_notes.html" import refusal_note, nsc_check_note, us_links_note, korea_text_note, vietnam_unlisted_note %}
 {% block title %}{{ desk.name }} — {{ title }}{% endblock %}
 {% block head_scripts %}<link rel="stylesheet" href="desk-references.css">{% if korea_preview | default(false) %}<link rel="stylesheet" href="korea-preview.css">{% endif %}{% endblock %}
 {% block content %}
 {{ breadcrumb([('Desks', 'desks.html'), (desk.name, none)]) }}
+{# Publishers whose site is refusing the collector, from the stored results. #}
+{% set refusals = (publisher_refusals | default({})).get(desk.slug, []) %}
 <header class="page-head{% if locator %} page-head--located{% endif %}">
   <h1 class="page-name">{{ desk.name }}</h1>
   {{ atlas_locator(locator, desk) }}
   <p class="lede">{{ desk.scope }}</p>
-  {% if desk.record_count %}<p class="desk-count">{{ desk.record_count|count }} record{{ '' if desk.record_count == 1 else 's' }}{% if desk.first_published and desk.last_published %}, published {{ desk.first_published | reader_date }} to {{ desk.last_published | reader_date }}{% endif %}.</p>{% endif %}
+  {% if desk.record_count %}<p class="desk-count">{{ desk.record_count|count }} archive record{{ '' if desk.record_count == 1 else 's' }}{% if desk.first_published and desk.last_published %}, published {{ desk.first_published | reader_date }} to {{ desk.last_published | reader_date }}{% endif %}.</p>{% endif %}
 </header>
 
 {# The status, designed as the page's first fact rather than a footnote. A
    desk that does not collect is a first-class state with its own reason, not
    an empty version of a desk that does. #}
-<div class="status-panel status-panel--{{ desk.status }}">
-  <span class="status-glyph desk-state desk-state--{{ desk.status }}" aria-hidden="true"></span>
+<div class="status-panel status-panel--{{ desk.state }}">
+  <span class="status-glyph desk-state desk-state--{{ desk.state }}" aria-hidden="true"></span>
   <div>
-    <h2>{% if desk.slug == 'philippines' %}Official links and machine explanations, published automatically{% elif desk.slug == 'vietnam' and vietnam_records | default([]) %}Verified official-source links admitted · English machine explanations published{% elif desk.slug == 'japan' and daily_machine_records | default([]) %}Japan Coast Guard official links and machine explanations, published automatically{% elif desk.slug == 'japan' and regional_official_links | default([]) %}Japan MOD news official links admitted automatically{% elif desk.slug in ('indonesia', 'vietnam') and regional_official_links | default([]) %}Verified official-source links admitted — original publisher references{% elif desk.slug == 'korea' and not korea_preview | default(false) and (korea_production_link_count | default(0) > 0 or korea_published_originals | default([])) %}{% if korea_dapa_production_link_count | default(0) > 0 %}MND and DAPA official-source archive{% else %}MND official-source production live — DAPA not yet qualified{% endif %}{% elif desk.slug == 'us-indopacific' and us_bis_authenticated_links | default([]) %}Official USCC, Treasury and BIS link metadata feeds live — PACOM collection blocked{% elif desk.slug == 'us-indopacific' and us_treasury_official_links | default([]) %}Official congressional and Treasury metadata feeds live — PACOM collection blocked{% elif desk.slug == 'us-indopacific' and uscc_official_links | default([]) %}Official congressional metadata feed live — PACOM collection blocked{% elif published_research | default([]) and desk.status == 'shadow' %}IPR research published — official originals linked{% else %}{{ "Shadow evaluation — no public corpus records" if desk.slug == "indonesia" else ('Official references available — collection remains in shadow' if desk.slug == 'korea' and not korea_preview | default(false) else desk.status_label) }}{% endif %}</h2>
-    <p>{% if desk.slug == 'singapore' and daily_machine_records | default([]) %}This desk lists independently written, source-grounded English readings of Ministry of Defence, Singapore releases, each bound to an admitted official link. MINDEF titles, article text and media are not republished; historical records keep their original identities and dates.{% elif desk.slug == 'singapore' %}This desk preserves historical source identities and dates. MINDEF titles, article text and media are not republished. Official MINDEF outbound hyperlinks follow IPR's standing official-host link rule; that linking authority does not extend to copying original text or model processing. Official links and independently written explanations appear here only after they pass authenticated admission; none has been admitted yet.{% elif desk.slug == 'philippines' or (desk.slug == 'vietnam' and vietnam_records | default([])) %}{% elif desk.slug == 'japan' and daily_machine_records | default([]) %}This desk lists independently written, source-grounded English readings of Japan Coast Guard English press releases, each bound to an admitted official link and made from the published page text only. Japan Coast Guard titles, article text, linked documents and media are not republished.{% if regional_official_links | default([]) %} Ministry of Defense news RSS links below are metadata only; the Ministry of Defense original-text corpus remains in shadow.{% endif %}{% elif desk.slug == 'japan' and regional_official_links | default([]) %}The Ministry of Defense news RSS supplies the official PDF links below through the shared Daily system. RSS dates and institutional attribution are metadata only. The original-text corpus remains in shadow, and other Japanese sources are outside this feed.{% elif desk.slug in ('indonesia', 'vietnam') and regional_official_links | default([]) %}These references have been individually admitted to IPR's official-source link index. They identify publisher URLs and dates, not independently verified defense outcomes, and do not include copied original articles or images.{% elif desk.slug == 'korea' and not korea_preview | default(false) and (korea_production_link_count | default(0) > 0 or korea_published_originals | default([])) %}The live Korea government-link database contains {{ korea_production_link_count | default(0) }} separately admitted official-link metadata records, and this desk links to {{ korea_published_originals | default([]) | length }} licensed Korean original-text releases and {{ korea_english_publications | default([]) | length }} editor-approved English translation and source-grounded analysis pairs. Historical references can overlap with production metadata and are counted only once as admitted records. Different content lanes have different permissions: original documents and media are not mirrored automatically, {% if desk.status == 'live' %}editor-approved English assessments require editorial approval, MND releases with published Korean text are machine-translated and summarized automatically under an unreviewed-machine-output label, {% else %}English assessments require editorial approval, {% endif %}and DAPA original documents and English assessments require separate review. Collection may be incomplete or interrupted.{% elif desk.slug == 'us-indopacific' and us_bis_authenticated_links | default([]) %}The U.S. Desk displays automatically admitted official URL, publisher date and issuer metadata from the U.S.-China Economic and Security Review Commission (congressional), U.S. Treasury (executive) and Commerce Bureau of Industry and Security (executive). BIS references come only from its bounded first-party homepage teasers, not the full BIS publication directory. Direct PACOM collection remains access-blocked and DVIDS paused; these neutral external links are neither comprehensive Indo-Pacific military-source coverage nor automatic republication of headlines, source bodies, translations, photographs or analysis.{% elif desk.slug == 'us-indopacific' and us_treasury_official_links | default([]) %}The U.S. Desk now automatically collects verified official URL, date and issuer metadata from two distinct sources: the U.S.-China Economic and Security Review Commission (congressional) and U.S. Department of the Treasury (executive). Direct PACOM collection remains access-blocked and DVIDS paused; this is not full military-source coverage and no publisher bodies, headlines, translations or analysis are automatically republished.{% elif desk.slug == 'us-indopacific' and uscc_official_links | default([]) %}The U.S. Desk now automatically collects verified official URL, date and issuer metadata from the U.S.-China Economic and Security Review Commission, a congressional commission. Direct U.S. Pacific Command collection remains access-blocked and DVIDS remains paused; original publisher headlines, article text, photographs and analysis are not automatically republished.{% elif published_research | default([]) and desk.status == 'shadow' %}IPR's approved original research is publicly available. Its cited government originals remain on the official publishers' sites; this is not a production source-text archive or a claim of comprehensive collecting coverage.{% else %}{% if desk.slug == "korea" and not korea_preview | default(false) %}Public official-source directory: five original headline/date entries, nine additional historical links, and separately admitted new official-link metadata when available. Original document bodies and substantive analysis remain outside the production archive.{% endif %}{% endif %}</p>
+    <h2>{% if desk.slug == 'taiwan' %}Foreign ministry releases and statements{% elif desk.slug == 'philippines' %}Official links and machine explanations, published automatically{% elif desk.slug == 'vietnam' and vietnam_records | default([]) %}Verified official-source links admitted · English machine explanations published{% elif desk.slug == 'japan' and daily_machine_records | default([]) %}Japan Coast Guard official links and machine explanations, published automatically{% elif desk.slug == 'japan' and regional_official_links | default([]) %}Japan MOD news official links admitted automatically{% elif desk.slug in ('indonesia', 'vietnam') and regional_official_links | default([]) %}Verified official-source links admitted — original publisher references{% elif desk.slug == 'korea' and not korea_preview | default(false) and (korea_production_link_count | default(0) > 0 or korea_published_originals | default([])) %}{% if korea_dapa_production_link_count | default(0) > 0 %}MND and DAPA official-source archive{% else %}MND official-source production live{% endif %}{% elif desk.slug == 'us-indopacific' and us_bis_authenticated_links | default([]) %}Official USCC, Treasury and BIS link metadata feeds live — PACOM collection blocked{% elif desk.slug == 'us-indopacific' and us_treasury_official_links | default([]) %}Official congressional and Treasury metadata feeds live — PACOM collection blocked{% elif desk.slug == 'us-indopacific' and uscc_official_links | default([]) %}Official congressional metadata feed live — PACOM collection blocked{% elif published_research | default([]) and desk.status == 'shadow' %}IPR research published — official originals linked{% else %}{{ "Trial collection — no public archive records" if desk.slug == "indonesia" else ('Official references available — collection is on trial' if desk.slug == 'korea' and not korea_preview | default(false) else desk.status_label) }}{% endif %}</h2>
+    {% if desk.slug == 'taiwan' or desk.state == 'research' %}
+    <p>{{ desk.status_explanation }}</p>
+    {% else %}
+    <p>{% if desk.slug == 'singapore' and daily_machine_records | default([]) %}This desk lists independently written, source-grounded English readings of Ministry of Defence, Singapore releases, each bound to an admitted official link. MINDEF titles, article text and media are not republished; historical records keep their original identities and dates.{% elif desk.slug == 'singapore' %}This desk preserves historical source identities and dates. MINDEF titles, article text and media are not republished. Official MINDEF outbound hyperlinks follow IPR's standing official-host link rule; that linking authority does not extend to copying original text or model processing. Official links and independently written explanations appear here only after they pass authenticated admission; none has been admitted yet.{% elif desk.slug == 'philippines' or (desk.slug == 'vietnam' and vietnam_records | default([])) %}{% elif desk.slug == 'japan' and daily_machine_records | default([]) %}This desk lists independently written, source-grounded English readings of Japan Coast Guard English press releases, each bound to an admitted official link and made from the published page text only. Japan Coast Guard titles, article text, linked documents and media are not republished.{% if regional_official_links | default([]) %} Ministry of Defense news RSS links below are metadata only; the Ministry of Defense original texts are not published on this site.{% endif %}{% elif desk.slug == 'japan' and regional_official_links | default([]) %}The Ministry of Defense news RSS supplies the official PDF links below through the shared Daily system. RSS dates and institutional attribution are metadata only. The original texts are not published on this site, and other Japanese sources are outside this feed.{% elif desk.slug in ('indonesia', 'vietnam') and regional_official_links | default([]) %}These references have been individually admitted to IPR's official-source link index. They identify publisher URLs and dates, not independently verified defense outcomes, and do not include copied original articles or images.{% elif desk.slug == 'korea' and not korea_preview | default(false) and (korea_production_link_count | default(0) > 0 or korea_published_originals | default([])) %}The live Korea government-link database contains {{ korea_production_link_count | default(0) }} separately admitted official-link metadata records, and this desk links to {{ korea_published_originals | default([]) | length }} licensed Korean original-text releases and {{ korea_english_publications | default([]) | length }} editor-approved English translation and source-grounded analysis pairs. Historical references can overlap with production metadata and are counted only once. Different content lanes have different permissions: original documents and media are not mirrored automatically, {% if desk.status == 'live' %}editor-approved English assessments require editorial approval, MND releases that enter the article record are screened for machine translation and summary, with any result shown only if it passes IPR's checks and labeled as unreviewed machine output, {% else %}English assessments require editorial approval, {% endif %}and DAPA original documents and English assessments require separate review. {% if desk.status == 'live' %}Not every MND release with published Korean text enters the article record; the reasons are given below. {% endif %}Collection may be incomplete or interrupted.{% elif desk.slug == 'us-indopacific' and us_bis_authenticated_links | default([]) %}The U.S. Desk displays automatically admitted official URL, publisher date and issuer metadata from the U.S.-China Economic and Security Review Commission (congressional), U.S. Treasury (executive) and Commerce Bureau of Industry and Security (executive). BIS references come only from its bounded first-party homepage teasers, not the full BIS publication directory. Direct PACOM collection remains access-blocked and DVIDS paused; these neutral external links are neither comprehensive Indo-Pacific military-source coverage nor automatic republication of headlines, source bodies, translations, photographs or analysis.{% elif desk.slug == 'us-indopacific' and us_treasury_official_links | default([]) %}The U.S. Desk now automatically collects verified official URL, date and issuer metadata from two distinct sources: the U.S.-China Economic and Security Review Commission (congressional) and U.S. Department of the Treasury (executive). Direct PACOM collection remains access-blocked and DVIDS paused; this is not full military-source coverage and no publisher bodies, headlines, translations or analysis are automatically republished.{% elif desk.slug == 'us-indopacific' and uscc_official_links | default([]) %}The U.S. Desk now automatically collects verified official URL, date and issuer metadata from the U.S.-China Economic and Security Review Commission, a congressional commission. Direct U.S. Pacific Command collection remains access-blocked and DVIDS remains paused; original publisher headlines, article text, photographs and analysis are not automatically republished.{% elif published_research | default([]) and desk.status == 'shadow' %}IPR's approved original research is publicly available. Its cited government originals remain on the official publishers' sites; this is not a production source-text archive or a claim of comprehensive collecting coverage.{% else %}{% if desk.slug == "korea" and not korea_preview | default(false) %}Public official-source directory: five original headline/date entries, nine additional historical links, and separately admitted new official-link metadata when available. Original document bodies and substantive analysis remain outside the production archive.{% endif %}{% endif %}</p>
     {# The registry's operating notes, verbatim and unedited, for a reader
        who wants how this desk collects; not the page's reader text. #}
-    <details class="collection-notes"><summary>Collection notes</summary><p>{{ desk.status_explanation }}</p></details>
+    <details class="collection-notes"><summary>Collection notes</summary><p>{{ desk.status_explanation }}</p>{% for r in desk.source_restrictions %}<p>{{ r.source }}: {{ r.label }}. {{ r.note }}</p>{% endfor %}{% for r in refusals %}<p>{{ refusal_note(r) }}</p>{% endfor %}</details>
+    {% endif %}
   </div>
 </div>
+
+{% if taiwan_links | default([]) %}
+<section class="desk-references" aria-labelledby="tw-releases">
+  <h2 id="tw-releases">Latest from Taipei</h2>
+  <p class="meta">Titles and publication dates from the <a href="https://en.mofa.gov.tw/cp.aspx?n=1390" rel="noopener noreferrer">Ministry of Foreign Affairs, Republic of China (Taiwan)</a> under <a href="https://data.gov.tw/license" rel="noopener noreferrer">OGDL-Taiwan 1.0</a>. Each link opens the ministry’s account.</p>
+  <ol class="desk-reference-list">
+  {% for item in taiwan_links[:5] %}
+    <li>
+      <h3><a href="{{ item.source_url }}" rel="noopener noreferrer">{{ item.title_original }}</a></h3>
+      <p class="meta"><time datetime="{{ item.published_date }}">{{ item.published_date }}</time> · {{ item.source_name.split(' · ')[-1] }}</p>
+    </li>
+  {% endfor %}
+  </ol>
+  <p><a href="archive.html?scope=published&amp;desk=taiwan&amp;record_type=official_link">View {{ taiwan_links | length | count }} official links in the Archive</a></p>
+</section>
+{% endif %}
+
+{% set reading = (desk_reading | default({})).get(desk.slug) %}
+{% if reading %}
+<section class="desk-references" aria-labelledby="related-briefs">
+  <h2 id="related-briefs">Related Briefs</h2>
+  <p class="meta"><a href="archive.html?scope=published&amp;desk={{ desk.slug }}&amp;record_type=human_analysis">View {{ reading.briefs | length }} Brief{% if reading.briefs | length != 1 %}s{% endif %} in the Archive</a>{% if desk.slug == 'taiwan' or desk.state == 'research' %} · <a href="#source-guide">Official source guide</a>{% endif %}</p>
+  <ol class="desk-reference-list">
+  {% for b in reading.briefs %}
+    <li>
+      <h3><a href="{{ b.url }}">{{ b.title }}</a></h3>
+      <p class="meta">Brief No. {{ b.issue }} · {{ b.author_name }} · <a href="{{ b.url }}#s-publishers">Publisher references</a></p>
+      <p>{{ b.dek }}</p>
+    </li>
+  {% endfor %}
+  </ol>
+  {% if reading.citations %}
+  <details class="desk-more" id="cited-publications">
+    <summary>Selected government sources from the Briefs ({{ reading.citations | length }})</summary>
+    <p>Each citation links to the publisher and the source list in the Brief that cites it.</p>
+    <ol class="desk-reference-list">
+    {% for r in reading.citations %}
+      <li><p class="meta">{{ r.issuer }}{% if r.date %} · <time datetime="{{ r.date }}">{{ r.date | reader_date }}</time>{% endif %}</p>
+        <a href="{{ r.record_path }}" lang="{{ r.lang }}">{{ r.original_title }}</a></li>
+    {% endfor %}
+    </ol>
+  </details>
+  {% endif %}
+</section>
+{% endif %}
 
 {% set newest = [] if desk.slug == 'vietnam' else (desk_newest | default({})).get(desk.slug, []) %}
 {% if not newest and desk.slug != 'vietnam' and desk.record_count and desk_latest is defined and desk_latest.get(desk.slug) %}{% set newest = [desk_latest[desk.slug]] %}{% endif %}
@@ -34,8 +86,10 @@
 <section class="desk-newest" aria-labelledby="desk-newest-title">
   <div class="desk-sec-head">
     <div>
-      <h2 id="desk-newest-title">{{ 'Newest record' if newest | length == 1 else 'Newest records' }}</h2></div>
-    <a href="archive.html?desk={{ desk.slug }}">All {{ desk.record_count|count }} records</a>
+      <h2 id="desk-newest-title">{{ 'Newest selected records' if desk.slug == 'china' else 'Newest archive record' if newest | length == 1 else 'Newest archive records' }}</h2>
+      {% if desk.slug == 'china' %}<p class="meta">Software selects these from the archive. Newer records may not be listed here.</p>{% endif %}
+      {%- if desk.availability and desk.availability.newest_date and desk.last_published and desk.availability.newest_date > desk.last_published %}<p class="meta" data-newer-items>Archive records only. The newest published item on this desk is not an archive record and is dated {{ desk.availability.newest_date | reader_date }}.</p>{% endif %}</div>
+    <a href="archive.html?desk={{ desk.slug }}&amp;scope=all">All {{ desk.record_count|count }} archive records</a>
   </div>
   {#- Five newest rows carry their stored-summary sentence. Not on the Korea
       page: its growing official-link lists leave too little of its
@@ -50,7 +104,8 @@
 {% set ph_afp = ph_links | selectattr('publisher_label', 'equalto', 'Armed Forces of the Philippines') | list %}
 {% set ph_nsc = ph_links | selectattr('publisher_label', 'equalto', 'National Security Council') | list %}
 {% set ph_machine = daily_machine_records | default([]) %}
-{% set ph_original_count = ph_machine | selectattr('original_text') | list | length %}
+{% set ph_originals = ph_machine | selectattr('original_text') | list %}
+{% set ph_original_count = ph_originals | length %}
 {% set ph_explained = ph_machine | map(attribute='source_identity') | list %}
 {# Only the newest five explanations are listed (each costs about 900 bytes
    of the 120,000-byte budget); counts stay totals and the published archive
@@ -83,12 +138,13 @@
       <h3><a href="{{ rec.record_path }}">{% if rec.original_title %}{{ rec.original_title }}{% else %}{{ rec.source_label }} · {{ rec.published_date }} · {{ rec.source_identity }}{% endif %}</a></h3>
       <p>{{ rec.summary }}</p>
       <p class="meta"><span class="evidence evidence--model">Machine explanation</span>{% if rec.original_text %} · Original text available ·{% endif %}
-        Publisher: {{ rec.publisher }} · Official date <time datetime="{{ rec.published_date }}">{{ rec.published_date }}</time> · {% if rec.model_flagged %}Model-flagged for closer reading: {{ rec.flag_reason }}{% else %}Not model-flagged{% endif %} · Topics (machine-assigned): {{ rec.categories | map('replace', '_', ' ') | map('title') | join(', ') }} · <a href="{{ rec.url }}" target="_blank" rel="noopener noreferrer">Official source</a></p>
+        Publisher: {{ rec.publisher }} · Official date <time datetime="{{ rec.published_date }}">{{ rec.published_date }}</time> · {% if rec.model_flagged %}Model-flagged for closer reading{% else %}Not model-flagged{% endif %} · Topics (machine-assigned): {{ rec.categories | map('replace', '_', ' ') | map('title') | join(', ') }} · <a href="{{ rec.url }}" target="_blank" rel="noopener noreferrer">Official source</a></p>
     </li>
     {% endfor %}
   </ol>
+  {% if ph_machine_shown | selectattr('source_family', 'in', selected_points_families | default([])) | list %}{% include "_selected_points.html" %}{% endif %}
   <p class="meta">Records include provenance and model details. Where available, the Record also includes the source title and original text.</p>
-  <p><a href="archive.html?desk=philippines&amp;scope=published">Browse all {{ ph_machine | length }} Philippines machine explanations</a></p>
+  <p><a href="archive.html?desk=philippines&amp;scope=published&amp;record_type=machine_explanation">Browse all {{ ph_machine | length }} Philippines machine explanations</a></p>
 </section>
 {% endif %}
 {% endif -%}
@@ -97,17 +153,19 @@
 <section class="desk-section" aria-labelledby="daily-machine-heading" data-indonesia-machine-explanations>
   <p class="eyebrow">Machine output · automatic · not human-reviewed</p>
   <h2 id="daily-machine-heading">Machine explanations of official publications</h2>
-  <p>Latest source-grounded English readings of Kemhan Berita. They describe the ministry's account, not independently verified outcomes. Original text and working translations remain private.</p>
+  <p>Latest source-grounded English readings of Kemhan Berita. They describe the ministry's account, not independently verified outcomes. The original text and working translations are not republished on this site.</p>
   <ol class="desk-reference-list" aria-label="Machine explanations">
     {% for rec in daily_machine_records[:5] %}
     <li data-machine-source="{{ rec.source_identity }}">
-      <p><time datetime="{{ rec.published_date }}">{{ rec.published_date }}</time> · Kemhan</p>
+      <p><time datetime="{{ rec.published_date }}">{{ rec.published_date }}</time> · {{ 'Corrected' if rec.correction | default(none) else 'Machine' }} summary of what Kemhan says</p>
       <p>{{ rec.summary }}</p>
+      {% if rec.correction | default(none) %}<p class="meta" data-record-correction>Corrected by IPR's editor on <time datetime="{{ rec.correction.date }}">{{ rec.correction.date | reader_date }}</time> (AI-assisted, human-approved).</p>{% endif %}
       <p class="meta"><a href="{{ rec.record_path }}">Record and model details</a> · <a href="{{ rec.url }}" target="_blank" rel="noopener noreferrer">Official source</a></p>
     </li>
     {% endfor %}
   </ol>
-  <p><a href="archive.html?desk=indonesia&amp;scope=published">Browse all {{ daily_machine_records | length }} Indonesia machine explanations</a></p>
+  {% if daily_machine_records[:5] | selectattr('source_family', 'in', selected_points_families | default([])) | list %}{% include "_selected_points.html" %}{% endif %}
+  <p><a href="archive.html?desk=indonesia&amp;scope=published&amp;record_type=machine_explanation">Browse all {{ daily_machine_records | length }} Indonesia machine explanations</a></p>
 </section>
 {% endif -%}
 
@@ -115,18 +173,19 @@
 <section class="desk-section" aria-labelledby="daily-machine-heading" data-japan-machine-explanations>
   <p class="eyebrow">Machine output · automatic · not human-reviewed</p>
   <h2 id="daily-machine-heading">Machine explanations of official releases</h2>
-  <p>Latest source-grounded English readings of Japan Coast Guard English press releases. They describe the coast guard's account, not independently verified outcomes. Original text stays private.</p>
+  <p>Latest source-grounded English readings of Japan Coast Guard English press releases. They describe the coast guard's account, not independently verified outcomes. Text is not republished here.</p>
   <ol class="desk-reference-list" aria-label="Machine explanations">
     {% for rec in daily_machine_records[:5] %}
     <li data-machine-source="{{ rec.source_identity }}">
-      <p><time datetime="{{ rec.published_date }}">{{ rec.published_date }}</time> · Japan Coast Guard</p>
+      <p><time datetime="{{ rec.published_date }}">{{ rec.published_date }}</time> · {{ 'Corrected' if rec.correction | default(none) else 'Machine' }} summary of what the Japan Coast Guard says</p>
       <p>{{ rec.summary }}</p>
       <p class="meta"><a href="{{ rec.record_path }}">Record and model details</a> · <a href="{{ rec.url }}" target="_blank" rel="noopener noreferrer">Official source</a></p>
     </li>
     {% endfor %}
   </ol>
+  {% if daily_machine_records[:5] | selectattr('source_family', 'in', selected_points_families | default([])) | list %}{% include "_selected_points.html" %}{% endif %}
   <p class="meta" data-pdl-attribution>Source: Japan Coast Guard website, at each linked page (Public Data License, Version 1.0). These summaries were created by Indo-Pacific Record by processing the published page text; they are edited content, not statements made by the Government of Japan.</p>
-  <p><a href="archive.html?desk=japan&amp;scope=published">Browse all {{ daily_machine_records | length }} Japan machine explanations</a></p>
+  <p><a href="archive.html?desk=japan&amp;scope=published&amp;record_type=machine_explanation">Browse all {{ daily_machine_records | length }} Japan machine explanations</a></p>
 </section>
 {% endif -%}
 
@@ -134,18 +193,55 @@
 <section class="desk-section" aria-labelledby="daily-machine-heading" data-singapore-machine-explanations>
   <p class="eyebrow">Machine output · automatic · not human-reviewed</p>
   <h2 id="daily-machine-heading">Machine explanations of official releases</h2>
-  <p>Latest source-grounded English readings of MINDEF releases. They describe the ministry's account, not independently verified outcomes. Original text stays private.</p>
+  <p>Latest source-grounded English readings of MINDEF releases. They describe the ministry's account, not independently verified outcomes. Text is not republished here.</p>
   <ol class="desk-reference-list" aria-label="Machine explanations">
     {% for rec in daily_machine_records[:5] %}
     <li data-machine-source="{{ rec.source_identity }}">
-      <p><time datetime="{{ rec.published_date }}">{{ rec.published_date }}</time> · MINDEF</p>
+      <p><time datetime="{{ rec.published_date }}">{{ rec.published_date }}</time> · {{ 'Corrected' if rec.correction | default(none) else 'Machine' }} summary of what MINDEF says</p>
       <p>{{ rec.summary }}</p>
       <p class="meta"><a href="{{ rec.record_path }}">Record and model details</a> · <a href="{{ rec.url }}" target="_blank" rel="noopener noreferrer">Official source</a></p>
     </li>
     {% endfor %}
   </ol>
-  <p><a href="archive.html?desk=singapore&amp;scope=published">Browse all {{ daily_machine_records | length }} Singapore machine explanations</a></p>
+  {% if daily_machine_records[:5] | selectattr('source_family', 'in', selected_points_families | default([])) | list %}{% include "_selected_points.html" %}{% endif %}
+  <p><a href="archive.html?desk=singapore&amp;scope=published&amp;record_type=machine_explanation">Browse all {{ daily_machine_records | length }} Singapore machine explanations</a></p>
 </section>
+{% endif -%}
+
+{# Founder decision D3: admitted link-only official sources awaiting a
+   machine explanation, newest first, each with its own Record page.
+   Singapore lists five, because its month index lists every one. Japan's
+   month index holds only Ministry of Defense links, so it lists ten: on
+   19 Dec 2026 ten rows and five explanations put japan.html at about 115 KB
+   of its 120,000 B cap, and twenty rows at 119.5 KB.
+   Both link the archive view that lists them all. On Japan,
+   scripts/guard_japan_official_reference_release.py reconciles each entry
+   against an admitted, unexplained JCG parent in pla_watch.db. #}
+{% if desk.slug in ('singapore', 'japan') and daily_metadata_records | default([]) %}
+{% set metadata_shown = 10 if desk.slug == 'japan' else 5 %}
+<section class="desk-section" aria-labelledby="daily-metadata-heading" data-official-metadata-records>
+  <p class="eyebrow">Official links · source metadata only</p>
+  <h2 id="daily-metadata-heading">Official releases without a machine explanation</h2>
+  <p>Admitted official links and the dates their publisher gives. Each Record page carries no source title, text or summary; an explanation, if one is published, appears on the same page.</p>
+  <ol class="desk-reference-list" aria-label="Official-link metadata Records">
+    {% for rec in daily_metadata_records[:metadata_shown] %}
+    <li data-metadata-source="{{ rec.source_identity }}">
+      <p><time datetime="{{ rec.published_date }}">{{ rec.published_date }}</time> · {{ rec.source_label }}</p>
+      <p class="meta"><a href="{{ rec.record_path }}">{{ rec.metadata_label }}</a> · <a href="{{ rec.url }}" target="_blank" rel="noopener noreferrer">Official source</a></p>
+    </li>
+    {% endfor %}
+  </ol>
+  {% if desk.slug != 'japan' %}
+  <p><a href="archive.html?desk={{ desk.slug }}&amp;scope=published&amp;record_type=official_link">Browse all {{ daily_metadata_records | length }} metadata Records in the archive</a></p>
+  {% else %}
+  {# That archive view also holds the Ministry of Defense links. #}
+  <p>{% if daily_metadata_records | length > metadata_shown %}Showing the latest {{ metadata_shown }} of {{ daily_metadata_records | length }}. {% endif %}<a href="archive.html?desk=japan&amp;scope=published&amp;record_type=official_link">Browse all {{ daily_metadata_records | length + (official_link_index.total if official_link_index | default(none) else 0) }} Japan official links in the archive</a></p>
+  {% endif %}
+</section>
+{% endif -%}
+
+{% if desk.slug == 'singapore' and official_link_index | default(none) %}
+<p><a href="{{ official_link_index.hub }}">All {{ official_link_index.total }} newer MINDEF releases, by month</a></p>
 {% endif -%}
 
 {% if desk.slug == 'vietnam' and vietnam_records | default([]) %}
@@ -160,7 +256,7 @@
      (and its week page and the sitemap); records explaining an admitted
      official link are also linked from that row here or on the full index. #}
   {{ record_days(vietnam_records[:5], lead=5) }}
-  <p><a href="archive.html?desk=vietnam&amp;scope=published">Browse all {{ vietnam_records | length }} published Vietnam records</a></p>
+  <p><a href="archive.html?desk=vietnam&amp;scope=published&amp;record_type=archive_record">Browse all {{ vietnam_records | length }} published Vietnam records</a></p>
 </section>
 {% endif -%}
 
@@ -179,8 +275,9 @@
   <p>Japan Ministry of Defense news RSS: successfully retrieved official PDF
   links only, admitted automatically under the standing metadata policy.
   Dates are RSS pubDate values, not independently verified document issue dates.
-  Challenged and unverified items are excluded. The original-text corpus remains
-  in shadow; Joint Staff, site-update RSS and other Japanese sources are outside
+  Challenged and unverified items are excluded.{% if (not_retrieved | default({})).jp_mod_news_ja %}
+  {{ not_retrieved.jp_mod_news_ja.text }}{% endif %} The original texts are not
+  published on this site; Joint Staff, site-update RSS and other Japanese sources are outside
   this production feed. PDF contents, headlines, translations, images and machine
   explanations are not reproduced.</p>
   {% endif %}
@@ -196,7 +293,8 @@
     <li data-regional-official-source-id="{{ ref.source_identity }}">
       <p><a href="{{ ref.canonical_official_url }}" target="_blank"
             rel="noopener noreferrer">{{ ref.label }}</a> · Official date <time datetime="{{ ref.publisher_posted_date }}">{{ ref.publisher_posted_date }}</time></p>
-      <p class="meta">Official-link metadata only{% if ref.source_identity in ph_explained_shown %} · <span class="evidence evidence--model">Machine explanation published above</span>{% elif ref.source_identity in ph_explained %} · <span class="evidence evidence--model">Machine explanation in the published archive</span>{% endif %}</p>
+      {% set rec = (link_records | default({})).get(ref.source_identity) %}
+      <p class="meta">{% if rec %}<a href="{{ rec.record_path }}">{{ 'IPR Record' if rec.metadata_only else 'IPR Record with machine explanation' }}</a>{% else %}Official-link metadata only{% endif %}{% if ref.source_identity in ph_explained_shown %} · <span class="evidence evidence--model">Machine explanation published above</span>{% endif %}</p>
     </li>
     {% endfor %}
   </ol>
@@ -207,10 +305,16 @@
   {% endfor %}
   <p class="meta">Original headlines, article bodies, photos, documents and
   translations are excluded from this list. Machine explanations are listed
-  separately above. Held records cannot appear in this index.</p>
+  separately above. A listed release may have
+  no machine explanation, because IPR's checks are holding it or because none was made.
+  A release whose link has not been cleared is not listed.</p>
   {% else %}
   {% if official_link_index | default(none) %}
   <p class="meta" data-official-link-index-note="{{ official_link_index.shown }}/{{ official_link_index.total }}">{% if official_link_index.shown < official_link_index.total %}Showing the latest {{ official_link_index.shown }} of {{ official_link_index.total }} admitted links by {{ 'RSS pubDate' if desk.slug == 'japan' else 'official date' }}.{% else %}Showing all {{ official_link_index.total }} admitted {{ 'link' if official_link_index.total == 1 else 'links' }}.{% endif %} <a href="{{ official_link_index.hub }}">Full index by month</a></p>
+  {% endif %}
+  {% if desk.slug == 'vietnam' %}
+  {# The groups of processing/government_document_intake.topics. #}
+  <p class="meta">A Government Office document is linked here only when its subject line contains one of IPR's fixed phrases for five groups: energy security, aviation security, defense and maritime security, strategic infrastructure, or strategic industry. Other documents are not linked, even if they concern one of these subjects in other words.</p>
   {% endif %}
   <ol class="desk-reference-list" aria-label="Admitted official publisher references">
     {% for ref in regional_official_links %}
@@ -225,7 +329,8 @@
       <p><a href="{{ vietnam_explained[ref.source_identity] }}">Read the published English machine explanation</a></p>
       {% endif %}
       {% endif %}
-      <p class="meta">Publisher: {{ ref.publisher_label }} · {{ ref.date_kind | default('Issue date' if ref.document | default(none) else 'Official date') }} <time datetime="{{ ref.publisher_posted_date }}">{{ ref.publisher_posted_date }}</time> · Official-link metadata only</p>
+      {% set rec = (link_records | default({})).get(ref.source_identity) if desk.slug == 'indonesia' else none %}
+      <p class="meta">Publisher: {{ ref.publisher_label }} · {{ ref.date_kind | default('Issue date' if ref.document | default(none) else 'Official date') }} <time datetime="{{ ref.publisher_posted_date }}">{{ ref.publisher_posted_date }}</time>{% if not rec or rec.metadata_only %} · Official-link metadata only{% endif %}{% if rec %} · <a href="{{ rec.record_path }}">{{ 'IPR Record' if rec.metadata_only else 'IPR Record with machine explanation' }}</a>{% endif %}</p>
       {% if ref.document | default(none) %}
       <p class="meta">First observed: {{ ref.first_observed_utc }}. Posting date is not established.
         {% if ref.document.effective_date %}Source-stated effective date: {{ ref.document.effective_date }}.{% else %}Effective date is not established.{% endif %}
@@ -235,8 +340,9 @@
     {% endfor %}
   </ol>
   <p class="meta">Article bodies, photos, document files,
-  translations and automatic analysis are excluded. Formal-document subjects are bibliographic metadata. Held records cannot
-  appear in this index.</p>
+  translations and automatic analysis are excluded from this list. Formal-document subjects are bibliographic metadata. A listed release may have
+  no machine explanation, because IPR's checks are holding it or because none was made.
+  A release whose link has not been cleared is not listed.{% if desk.slug == 'vietnam' %} {{ vietnam_unlisted_note() }}{% endif %}</p>
   {% endif %}
 </section>
 {% endif %}
@@ -251,18 +357,20 @@
     <dt><strong>Armed Forces of the Philippines</strong></dt>
       <dd>Public-affairs news releases in English. {% if ph_afp %}{{ ph_afp | length }} verified publisher links;
         newest official date <time datetime="{{ ph_afp[0].publisher_posted_date }}">{{ ph_afp[0].publisher_posted_date }}</time>.{% else %}No verified publisher links admitted yet.{% endif %}
-        Collected daily into private custody. Verified link metadata is admitted and published automatically once a day. Eligible English releases also receive a short machine explanation, attributed to AFP and published without per-record review. Records that fail a source, date, version or quality check are held individually.</dd>
+        Collected daily. Verified link metadata is admitted and published automatically once a day. Eligible English releases also receive a short machine explanation, attributed to AFP and published without per-record review. Records that fail a source, date, version or quality check are held individually.</dd>
     <dt><strong>National Security Council</strong></dt>
       <dd>Official statements in English. {% if ph_nsc %}{{ ph_nsc | length }} verified publisher {{ 'link' if ph_nsc | length == 1 else 'links' }};
-        newest official date <time datetime="{{ ph_nsc[0].publisher_posted_date }}">{{ ph_nsc[0].publisher_posted_date }}</time>.{% else %}No verified publisher links admitted yet.{% endif %}
-        Checked daily in private custody under NSC's own source checks. The source posts infrequently, so quiet days are expected. The NSC site hosts statements from several offices, so explanations are attributed to the NSC website or the issuing institution, not assumed to be NSC's own authorship.</dd>
+        newest official date <time datetime="{{ ph_nsc[0].publisher_posted_date }}">{{ ph_nsc[0].publisher_posted_date }}</time>.{% else %}No verified publisher links admitted yet.{% endif %} {{ nsc_check_note(refusals | selectattr('slug', 'equalto', 'ph_nsc_official_statements') | first, (latest_run_read | default({})).get('ph_nsc_official_statements')) }} The NSC site hosts statements from several offices, so explanations are attributed to the NSC website or the issuing institution, not assumed to be NSC's own authorship.</dd>
     <dt><strong>Official references vs. IPR analysis</strong></dt>
       <dd>Publisher references on this page are the institutions' own statements, dated by the publisher and not independently verified.
         Machine explanations are labeled as machine output, are not human-reviewed and do not verify the institution's claims. IPR analysis appears only in Briefs that an editor has reviewed and the owner has approved.</dd>
     <dt><strong>Briefs from this desk</strong></dt>
+      {# The Briefs sentence below describes https://www.afp.mil.ph/news/afp-pnp-pcg-strengthen-joint-peace-and-security-coordination #}
+      {# The Briefs sentence below describes https://www.afp.mil.ph/news/afp-pnp-pcg-sustain-joint-readiness-through-2026-inter-agency-exercise #}
+      {# The Briefs sentence below describes https://www.afp.mil.ph/news/afp-pnp-pcg-conclude-interagency-exercise-pagsasanay-sanlakas-2026 #}
       <dd>{% if published_research | default([]) %}{{ published_research | length }} published — listed under research from this desk.{% else %}None published yet. An AFP-sourced dossier separating the Pagsasanay Sanlakas inter-agency exercise from the September 29 JPSCC coordination meeting awaits independent human review; its venue and name-spelling questions remain open.{% endif %}</dd>
     <dt><strong>Not covered</strong></dt>
-      <dd>The Department of National Defense, the Philippine Navy, Army, Air Force and Coast Guard as publishers, and all other institutions. Original headlines, article text, photographs and translations are not republished.</dd>
+      <dd>The Department of National Defense, the Philippine Navy, Army, Air Force and Coast Guard as publishers, and all other institutions. Photographs and translations are not republished. {% if ph_original_count %}{{ ph_original_count }} AFP {{ 'Record shows' if ph_original_count == 1 else 'Records show' }} the original title and text under AFP's terms: {% for rec in ph_originals %}{% if not loop.first %}, {% endif %}<a href="{{ rec.record_path }}">{{ rec.source_label }} Record of {{ rec.published_date }}</a>{% endfor %}. The other Records do not.{% else %}No Record shows an original title or text yet.{% endif %}</dd>
   </dl>
 </section>
 {% endif %}
@@ -300,11 +408,10 @@
 <section class="desk-section" aria-labelledby="daily-machine-heading" data-us-uscc-machine-explanations>
   <p class="eyebrow">Machine output · automatic · not human-reviewed</p>
   <h2 id="daily-machine-heading">Machine explanations of USCC announcements</h2>
-  <p>Latest source-grounded English readings of U.S.-China Economic and Security
-    Review Commission institutional press releases. They describe the
-    Commission's own account, not U.S. government policy or independently
-    verified outcomes. Quotations, linked reports, testimony and attachments were
-    excluded before processing. Original text stays private.</p>
+  <p>Each item below is a machine summary of what the Commission says in a press
+    release. It is not U.S. government policy or an independently verified
+    outcome. Quotations, linked reports, testimony and attachments were
+    excluded before processing. Text is not republished here.</p>
   <ol class="desk-reference-list" aria-label="Machine explanations">
     {% for rec in daily_machine_records[:5] %}
     <li data-machine-source="{{ rec.source_identity }}">
@@ -314,7 +421,8 @@
     </li>
     {% endfor %}
   </ol>
-  <p><a href="archive.html?desk=us-indopacific&amp;scope=published">Browse all {{ daily_machine_records | length }} U.S. machine explanations</a></p>
+  {% if daily_machine_records[:5] | selectattr('source_family', 'in', selected_points_families | default([])) | list %}{% include "_selected_points.html" %}{% endif %}
+  <p><a href="archive.html?desk=us-indopacific&amp;scope=published&amp;record_type=machine_explanation">Browse all {{ daily_machine_records | length }} U.S. machine explanations</a></p>
 </section>
 {% endif %}
 {# Only the newest five explanations are listed above; a listed USCC link
@@ -347,7 +455,7 @@
     {% for ref in (uscc_group.rows if uscc_group else uscc_official_links) %}
     <li data-uscc-official-link="{{ ref.source_identity }}">
       <h3><a href="{{ ref.source_url }}" target="_blank" rel="noopener noreferrer">{{ ref.neutral_label }}</a></h3>
-      <p class="meta">Issuer: U.S.-China Economic and Security Review Commission · Official publication date <time datetime="{{ ref.published_date }}">{{ ref.published_date }}</time> · Official link metadata only{% if desk.slug == 'us-indopacific' and ref.source_identity in uscc_explained_shown %} · <span class="evidence evidence--model">Machine explanation published above</span>{% elif desk.slug == 'us-indopacific' and ref.source_identity in uscc_explained %} · <span class="evidence evidence--model">Machine explanation in the published archive</span>{% endif %}</p>
+      <p class="meta">Issuer: U.S.-China Economic and Security Review Commission · Official publication date <time datetime="{{ ref.published_date }}">{{ ref.published_date }}</time> · Official link only{% if desk.slug == 'us-indopacific' and ref.source_identity in uscc_explained_shown %} · <span class="evidence evidence--model">Machine explanation published above</span>{% elif desk.slug == 'us-indopacific' and ref.source_identity in uscc_explained %} · <span class="evidence evidence--model">Machine explanation in the published archive</span>{% endif %}</p>
     </li>
     {% endfor %}
   </ol>
@@ -356,9 +464,7 @@
   {% endif %}
   <p class="meta">The collecting feed covers its observed first-party listing,
     not an exhaustive historical archive. Official publisher content remains on
-    the source website; changes or access errors may interrupt new collection.
-    These metadata records are distinct from IPR's article corpus and do not
-    increase its reported article count.</p>
+    the source website; changes or access errors may interrupt new collection.</p>
 </section>
 {% endif %}
 
@@ -381,7 +487,7 @@
     {% for ref in (treasury_group.rows if treasury_group else us_treasury_official_links) %}
     <li data-us-treasury-official-link="{{ ref.source_identity }}">
       <h3><a href="{{ ref.source_url }}" target="_blank" rel="noopener noreferrer">{{ ref.neutral_label }}</a></h3>
-      <p class="meta">Issuer: U.S. Department of the Treasury · Publisher date <time datetime="{{ ref.published_date }}">{{ ref.published_date }}</time> · First-party link metadata only</p>
+      <p class="meta">Issuer: U.S. Department of the Treasury · Publisher date <time datetime="{{ ref.published_date }}">{{ ref.published_date }}</time> · First-party link only</p>
     </li>
     {% endfor %}
   </ol>
@@ -414,16 +520,15 @@
     {% for ref in (bis_group.rows if bis_group else us_bis_authenticated_links) %}
     <li data-us-bis-official-link="{{ ref.source_identity }}">
       <h3><a href="{{ ref.source_url }}" target="_blank" rel="noopener noreferrer">{{ ref.neutral_label }}</a></h3>
-      <p class="meta">Issuer: U.S. Department of Commerce · Bureau of Industry and Security · Publisher date <time datetime="{{ ref.published_date }}">{{ ref.published_date }}</time> · Outbound official link metadata only</p>
+      <p class="meta">Issuer: U.S. Department of Commerce · Bureau of Industry and Security · Publisher date <time datetime="{{ ref.published_date }}">{{ ref.published_date }}</time> · Outbound official link only</p>
     </li>
     {% endfor %}
   </ol>
   {% if bis_group %}
   <p class="meta" data-official-link-group="{{ bis_group.id }}" data-official-link-index-note="{{ bis_group.rows | length }}/{{ bis_group.total }}">{% if bis_group.older %}Showing the latest {{ bis_group.rows | length }} of {{ bis_group.total }} BIS links; older links continue in the full index, from <a href="{{ bis_group.older.route }}">{{ bis_group.older.label }}</a>. {% endif %}<a href="{{ official_link_index.hub }}">Browse all {{ official_link_index.total }} U.S. official links by month</a></p>
   {% endif %}
-  <p class="meta">These reference links are separate from IPR's original-document
-    corpus and do not add article records or analysis. BIS access may change.
-    PACOM remains access-blocked; the DVIDS media-service feed remains paused.</p>
+  <p class="meta">These links do not add article records or analysis. BIS access
+    may change. PACOM remains access-blocked.</p>
 </section>
 {% endif %}
 
@@ -521,7 +626,7 @@
         <h4><a href="{{ ref.source_url }}" rel="noopener noreferrer" target="_blank">{{ ref.neutral_label }}</a></h4>
         <p class="meta">Issuer: Republic of Korea Ministry of National Defense
           (국방부) · Republication: Republic of Korea Policy Briefing
-          (대한민국 정책브리핑) · External government link only</p>
+          (대한민국 정책브리핑) · Portal posted: {% if ref.published_date | default(none) %}<time datetime="{{ ref.published_date }}">{{ ref.published_date }}</time>{% else %}date not recorded{% endif %} · External government link only</p>
         {% if ref.editorial_hold %}
         <p class="meta"><strong>Editorial exception:</strong>
           {{ ref.editorial_hold }}</p>
@@ -540,6 +645,10 @@
     intentionally not repeated in the new-link list. These are URL, date and
     issuer records—not automatically reproduced documents or analysis.
   </p>
+  {% if korea_text_gap | default(none) %}
+  <p class="meta" data-korea-text-missing="{{ korea_text_gap.missing }}">{{ korea_text_note(korea_text_gap) }}</p>
+  {% endif %}
+  <p class="meta">A ministry release marked “Text not captured” is linked although IPR could not use its attachment as the original text. A release may still have no link, for example when the ministry publishes several versions of its original document.</p>
   {% endif %}
   {% if korea_auto_official_links | default([]) %}
   <section class="korea-automatically-admitted-official-links" aria-labelledby="korea-auto-official-title">
@@ -561,7 +670,7 @@
     {% for ref in korea_auto_official_links -%}
       <li data-korea-auto-official-link="{{ ref.source_identity }}">
         <h4><a href="{{ ref.source_url }}" rel="noopener noreferrer" target="_blank">{{ ref.neutral_label }}</a></h4>
-        <p class="meta">Issuer: {{ ref.issuer_label }} ({{ ref.issuer_original_label }}) · Republication: {{ ref.republisher_label }} (대한민국 정책브리핑) · Portal posted: <time datetime="{{ ref.published_date }}">{{ ref.published_date }}</time> · Official link only</p>
+        <p class="meta">Issuer: {{ ref.issuer_label }} ({{ ref.issuer_original_label }}) · Republication: {{ ref.republisher_label }} (대한민국 정책브리핑) · Portal posted: <time datetime="{{ ref.published_date }}">{{ ref.published_date }}</time> · Official link only{% if ref.text_not_captured %} · Text not captured{% endif %}</p>
       </li>
     {% endfor %}
     </ol>
@@ -594,13 +703,25 @@
     HWPX files, photographs and embedded media are not mirrored here.
     English translations are linked separately only after bilingual and editorial review.</p>
     <ol class="korea-public-source-list" aria-label="Published licensed Korean original text">
-    {% for item in korea_published_originals -%}
+    {% for item in korea_published_originals[:10] -%}
       <li data-korea-original-text="{{ item.source_identity }}">
         <h4><a href="{{ item.route }}">Read Korean original — release {{ item.news_id }}</a></h4>
-        <p class="meta">Source: <a href="{{ item.official_url }}" rel="noopener noreferrer" target="_blank">Official government article</a> · Portal posted: <time datetime="{{ item.publisher_posted_date }}">{{ item.publisher_posted_date }}</time> · KOGL Type 1 text with attribution{% if korea_record_routes and korea_record_routes.get(item.source_identity) %} · <a href="{{ korea_record_routes[item.source_identity] }}" data-korea-record-link="{{ item.source_identity }}">IPR record with machine translation (not human-reviewed)</a>{% endif %}</p>
+        <p class="meta">Source: <a href="{{ item.official_url }}" rel="noopener noreferrer" target="_blank">Official government article</a> · Portal posted: <time datetime="{{ item.publisher_posted_date }}">{{ item.publisher_posted_date }}</time> · KOGL Type 1 text with attribution{% if korea_record_routes and korea_record_routes.get(item.source_identity) %} · <a href="{{ korea_record_routes[item.source_identity] }}" data-korea-record-link="{{ item.source_identity }}">{{ 'IPR record with machine translation (not human-reviewed)' if item.source_identity in korea_translated | default(()) else 'IPR record (no full English translation)' }}</a>{% endif %}</p>
       </li>
     {% endfor %}
     </ol>
+    {# Every original stays listed here with its official source: the release
+       workflows check both. Older ones take one line, because each full entry
+       is about 590 bytes and a page over its size cap is refused. #}
+    {% if korea_published_originals | length > 10 %}
+    <h4 id="korea-older-originals">Earlier originals</h4>
+    <ol class="korea-older-originals" aria-labelledby="korea-older-originals">
+    {% for item in korea_published_originals[10:] -%}
+    <li data-korea-original-text="{{ item.source_identity }}"><a href="{{ item.route }}">{{ item.publisher_posted_date }} · release {{ item.news_id }}</a> · <a href="{{ item.official_url }}">source</a>{% if korea_record_routes and korea_record_routes.get(item.source_identity) %} · <a href="{{ korea_record_routes[item.source_identity] }}">IPR record</a>{% endif %}</li>
+    {% endfor %}
+    </ol>
+    <p class="meta">Korean text under KOGL Type 1, with attribution. Where an IPR record carries a translation, it is a machine translation that no human has reviewed.</p>
+    {% endif %}
   </section>
   {% endif %}
   <p class="meta">{% if korea_published_originals | default([]) %}The original-text list above is distinct
@@ -722,28 +843,28 @@
   Japan Coast Guard coverage.</p>
   <ol class="desk-reference-list" aria-label="Six official Japan Coast Guard publication links">
     <li><a href="https://www.kaiho.mlit.go.jp/e/topics_archive/article9399.html" rel="noopener noreferrer">PCG vessel towing and damage-control training</a>
-      <p class="meta">Japan Coast Guard · September 7, 2026 · Historical source candidate, not in the pinned Day 0 capture (October 8)</p></li>
+      <p class="meta">Japan Coast Guard · September 7, 2026 · Not in the October 8 trial capture</p></li>
     <li><a href="https://www.kaiho.mlit.go.jp/e/topics_archive/article9424.html" rel="noopener noreferrer">22nd Heads of Asian Coast Guard Agencies Meeting (HACGAM)</a>
       <p class="meta">Japan Coast Guard · September 18, 2026 · Linked PDF contains a distinct multilateral statement; rights not cleared</p></li>
     <li><a href="https://www.kaiho.mlit.go.jp/e/topics_archive/article9436.html" rel="noopener noreferrer">Indonesia BAKAMLA maritime law-enforcement training</a>
-      <p class="meta">Japan Coast Guard · September 29, 2026 · October 8 shadow capture is HTML text only</p></li>
+      <p class="meta">Japan Coast Guard · September 29, 2026 · October 8 trial capture is HTML text only</p></li>
     <li><a href="https://www.kaiho.mlit.go.jp/e/topics_archive/article9453.html" rel="noopener noreferrer">Philippine Coast Guard arrest-techniques instructor training</a>
-      <p class="meta">Japan Coast Guard · October 6, 2026 · October 8 shadow capture is HTML text only</p></li>
+      <p class="meta">Japan Coast Guard · October 6, 2026 · October 8 trial capture is HTML text only</p></li>
     <li><a href="https://www.kaiho.mlit.go.jp/e/topics_archive/article9455.html" rel="noopener noreferrer">Philippine Coast Guard environmental-investigation training</a>
       <p class="meta">Japan Coast Guard · October 6, 2026 · Separate official event from the arrest-techniques release</p></li>
     <li><a href="https://www.kaiho.mlit.go.jp/e/topics_archive/article9465.html" rel="noopener noreferrer">Malaysia third-country maritime law-enforcement training</a>
-      <p class="meta">Japan Coast Guard · October 9, 2026 · Post-Day-0 source candidate; not a qualifying collecting day</p></li>
+      <p class="meta">Japan Coast Guard · October 9, 2026 · Published after the October 8 trial capture</p></li>
   </ol>
   <p class="meta">Only independently linked official pages are shown. Every linked
+  {# The HACGAM remark below describes https://www.kaiho.mlit.go.jp/e/topics_archive/article9424.html #}
   PDF provides additional factual detail, photographs or, in the HACGAM case,
   a separate joint statement. These materials are <strong>not reproduced or
-  rights-approved by IPR</strong>. The Japanese JCG central PDL1.0 default and
-  the English publication pages' copyright footer require a source-version
-  review before archiving, translating or model-processing original bodies.
+  rights-approved by IPR</strong>.
+  {% set jcg_machine = daily_machine_records | default([]) | selectattr('publisher', 'equalto', 'Japan Coast Guard') | list %}
+  {{ "The English publication pages carry a copyright footer beside the Japanese JCG central PDL1.0 default, so IPR checks each release version against the publisher's reuse terms before a model processes its text. The check is automatic, and a release that does not pass is held." if jcg_machine else "The Japanese JCG central PDL1.0 default and the English publication pages' copyright footer require a source-version review before archiving, translating or model-processing original bodies." }}
   <a href="https://www.kaiho.mlit.go.jp/questions/post-1.html" rel="noopener noreferrer">JCG official reuse terms</a>.
   {# Derived from released JCG machine records and admitted MOD links; the
      release guard requires the matching hold sentence for each state. #}
-  {% set jcg_machine = daily_machine_records | default([]) | selectattr('publisher', 'equalto', 'Japan Coast Guard') | list %}
   {% set jcg_held = '' if jcg_machine | selectattr('original_text') | list else ' Japan Coast Guard original release text remains held.' %}
   {{ (jcg_machine | length ~ ' independently written English machine ' ~ ('explanation of a Japan Coast Guard release is' if jcg_machine | length == 1 else 'explanations of Japan Coast Guard releases are') ~ ' published on this desk, each bound to an admitted official link and made from the published page text only.' ~ jcg_held) if jcg_machine else ('Japan original-text production records remain held.' if regional_official_links | default([]) else 'All Japan production records remain held.') }}</p>
 </section>
@@ -751,7 +872,9 @@
   <p class="eyebrow">Official original-document navigation · seven reviewed Japanese PDFs</p>
   <h2 id="japan-mod-original-pdfs-title">Japan Ministry of Defense — reviewed original notices</h2>
   <p>Seven independently inspected original Ministry PDFs, totaling <strong>37
-  pages</strong>, are linked below. Five are text-bearing shadow source originals;
+  pages</strong>, are linked below. Five are source originals with text, not published on this site;
+  {# The September sentence below describes https://www.mod.go.jp/j/press/news/2026/09/17a.pdf #}
+  {# The September sentence below describes https://www.mod.go.jp/j/press/news/2026/09/29d.pdf #}
   the two September notices are <strong>visually reviewed but not captured as
   original machine text</strong> because their PDFs have no extractable text layer. These are <strong>external publisher documents,
   not production IPR records</strong>, and are a narrow historical selection:
@@ -762,6 +885,7 @@
     <li><a href="https://www.mod.go.jp/j/press/news/2026/08/28a.pdf" rel="noopener noreferrer">August 28 index — Kumamoto earthquake response (one-page Japanese PDF)</a>
       <p class="meta">Ministry of Defense · August 28, 2026 publisher index; original infographic dated August 2026 without a day · Six photographs and their rights are not retained or cleared by IPR.</p></li>
     <li><a href="https://www.mod.go.jp/j/press/news/2026/08/28b.pdf" rel="noopener noreferrer">August 28 — Hamamatsu and Tsuiki temporary-use agreements (three-page Japanese PDF)</a>
+      {# The October 5 remark below describes https://www.mod.go.jp/j/press/news/2026/10/05b.pdf #}
       <p class="meta">Ministry of Defense · August 28, 2026 · Agreements approved August 18. The FAC 5121 Tsuiki locality printed here is Kasuga City, conflicting with the later October 5 original; no official erratum verified.</p></li>
     <li><a href="https://www.mod.go.jp/j/press/news/2026/08/28f.pdf" rel="noopener noreferrer">August 28 — Okinawa Joint Committee matters (five-page Japanese PDF)</a>
       <p class="meta">Ministry of Defense · August 28, 2026 · One notice with three distinct matters and five FAC identifiers. Original maps and an internal numbering gap are not reconstructed by IPR.</p></li>
@@ -777,6 +901,8 @@
   <strong>not reproduced here</strong>. Visual inspection of all 37 pages does
   not prove archived-text extraction parity, current PDF byte identity,
   picture/diagram permissions, full Ministry coverage, or a healthy collecting-day
+  {# The September sentence below describes https://www.mod.go.jp/j/press/news/2026/09/17a.pdf #}
+  {# The September sentence below describes https://www.mod.go.jp/j/press/news/2026/09/29d.pdf #}
   sequence. The two September scan/outlined-text documents are only <strong>human-visually inspected external links</strong>, not machine-extracted records. The oversized October 2 original remains intentionally excluded. The MOD's general reuse policy does not clear each document's
   third-party material or model processing. <a href="https://www.mod.go.jp/j/info/contents.html"
   rel="noopener noreferrer">MOD official use rules</a>.
@@ -821,6 +947,7 @@
     entries in the public corpus.</p>
     <ul>
       <li><strong>Forest receipts, 7 October:</strong> The Rp13.24 trillion
+      {# This item describes https://www.kemhan.go.id/2026/10/07/disaksikan-presiden-menhan-hadiri-penyerahan-rp132-triliun-dan-259-ribu-hektare-kawasan-hutan-kepada-negara.html #}
       reported total is not exclusively administrative fines. Indonesia's
       Attorney General's Office breaks it into approximately Rp3.48 trillion
       forestry fines, Rp1.54 trillion non-tax revenue, and Rp8.23 trillion
@@ -838,6 +965,7 @@
          target="_blank" rel="noopener noreferrer" lang="id">Kemhan original,
       9 October 2026</a>.</li>
       <li><strong>Egypt bilateral defense cooperation, 12 October:</strong>
+      {# This item describes https://www.kemhan.go.id/2026/10/12/menhan-dampingi-presiden-dalam-pertemuan-bilateral-dengan-presiden-republik-arab-mesir.html #}
       Kemhan reports plans to strengthen defense-industry and training
       cooperation at the 11 October presidential meeting. Indonesia's State
       Secretariat separately lists four announced cooperation instruments,
@@ -848,6 +976,8 @@
          target="_blank" rel="noopener noreferrer" lang="id">State Secretariat,
       11 October 2026 (original Indonesian)</a>.</li>
       <li><strong>North Kalimantan border-battalion visits, 3 October:</strong>
+      {# This item describes https://www.kemhan.go.id/2026/10/03/kunker-ke-malinau-menhan-sjafrie-tinjau-yonif-tp-921-alang-impang-dan-tegaskan-peran-prajurit-di-perbatasan.html #}
+      {# This item describes https://www.kemhan.go.id/2026/10/03/menhan-beri-motivasi-prajurit-yonif-tp-922-ut-dalam-mengemban-tugas-di-perbatasan.html #}
       Kemhan reports the defense minister visited Yonif TP 921 in Malinau
       and Yonif TP 922 in Tana Tidung, reviewed marshalling areas and
       discussed accommodation or infrastructure needs. These are
@@ -869,8 +999,8 @@
   news channel, not an automatically updated Indonesian national defense archive.
   Source ID-05 remains withheld over inconsistent geography
   on its source page. No article body, image, translation or third-party media
-  is reproduced here. Human source review and the Day 7/14/30 collection
-  checkpoints remain separate from the ability to follow these official links.</p>
+  is reproduced here. Human source review remains separate from
+  the ability to follow these official links.</p>
 </section>
 {% endif %}
 {% if indonesia_press_links | default([]) %}
@@ -896,11 +1026,10 @@
     {% endfor %}
   </ol>
   <p class="meta">Unlike the daily institutional Berita stream, this category
-    has published infrequently: as of this snapshot its two latest visible
-    releases are from August and March 2026. The press parser is disabled,
+    has published infrequently. The press parser is disabled,
     with no active Siaran Pers collector, archive records, continuous coverage
     claim, license to republish content, or publisher images displayed.
-    The Berita shadow-collection checkpoints do not qualify this separate source.</p>
+    Results for the Berita stream say nothing about this separate source.</p>
 </section>
 {% endif %}
 {% endif %}
@@ -910,7 +1039,7 @@
 <section class="desk-references" aria-labelledby="desk-references-heading">
 <h2 id="desk-references-heading">Individually reviewed official-source references</h2>
 <p>Source links appear only after publication-specific review. They point to the
-institutions’ own pages, not to IPR archive records; shadow capture and desk
+institutions’ own pages, not to IPR archive records; trial capture and desk
 qualification are separate.</p>
 {% if public_source_links %}
 <div data-reference-browser>
@@ -938,7 +1067,7 @@ qualification are separate.</p>
   <p class="meta" data-reference-empty hidden>No approved source references match these filters.</p>
 </div>
 {% else %}
-<p class="meta">No individual source references have completed the public-link review. Private research readers and shadow records remain separate.</p>
+<p class="meta">No individual source references have completed the public-link review. Research readers and trial records remain separate.</p>
 {% endif %}
 </section>
 {% endif %}
@@ -954,13 +1083,15 @@ qualification are separate.</p>
   <div class="stat-row"><dt>Published Korean originals</dt><dd>{{ korea_published_originals | default([]) | length }}</dd></div>
   <div class="stat-row"><dt>Reviewed English translations and analyses</dt><dd>{{ korea_english_publications | default([]) | length }}</dd></div>
   <div class="stat-row"><dt>Article-corpus records</dt><dd>{% if desk.status != 'live' %}Not admitted{% elif desk.record_count %}{{ desk.record_count|count }}{% else %}None yet{% endif %}</dd></div>
-  <div class="stat-row"><dt>DAPA production source</dt><dd>{% if korea_dapa_production_link_count | default(0) > 0 %}Link metadata admitted; full desk qualification pending{% else %}Not qualified{% endif %}</dd></div>
+  <div class="stat-row"><dt>DAPA production source</dt><dd>{% if korea_dapa_production_link_count | default(0) > 0 %}Link metadata admitted{% else %}No admitted link metadata{% endif %}</dd></div>
 </dl>
 {% if desk.status == 'live' %}<p class="meta">The MND feed writes official URLs, publisher dates and issuer metadata
 to a separately governed production table. Separately, each MND release whose
-licensed Korean text is published enters the article record once, where it is
-machine-translated and summarized automatically; those records are labeled as
-unreviewed machine output. Editor-approved English translations and analyses
+licensed Korean text is published enters the article record once, unless its text was
+taken from a PDF file, it has an editor-reviewed English text, it is in the frozen October
+baseline or on research hold, or a check holds it. English is
+shown there only if a machine translation or summary passes IPR's checks, and it
+is labeled as unreviewed machine output. Each record says what English it has. Editor-approved English translations and analyses
 remain a separate, human-reviewed lane.</p>{% else %}<p class="meta">The MND feed writes official URLs, publisher dates and issuer metadata
 to a separately governed production table, not the article-body corpus.
 The existing article-source manifest is still inactive for this desk.
@@ -980,8 +1111,11 @@ individually approved publications.</p>{% endif %}
   <div class="stat-row"><dt>Source records</dt><dd>{{ desk.record_count|count }}</dd></div>
   <div class="stat-row"><dt>Analyzed records</dt><dd>{{ desk.analyzed_count|count }}</dd></div>
   <div class="stat-row"><dt>Not analyzed</dt><dd>{{ (desk.record_count - desk.analyzed_count)|count }}</dd></div>
-  <div class="stat-row"><dt>Earliest item</dt><dd>{{ desk.first_published or '—' }}</dd></div>
-  <div class="stat-row"><dt>Latest item</dt><dd>{{ desk.last_published or '—' }}</dd></div>
+  <div class="stat-row"><dt>Earliest archive record</dt><dd>{{ desk.first_published or '—' }}</dd></div>
+  <div class="stat-row"><dt>Newest archive record</dt><dd>{{ desk.last_published or '—' }}</dd></div>
+  {# The date Home and Desks give: links and explanations count as published
+     items but are not archive records. #}
+  {% if desk.availability and desk.availability.newest_date %}<div class="stat-row"><dt>Newest published item</dt><dd>{{ desk.availability.newest_date }}</dd></div>{% endif %}
   <div class="stat-row"><dt>Last successful collection</dt><dd>{{ desk.last_successful_run or 'None' }}</dd></div>
   <div class="stat-row"><dt>Sources configured</dt><dd>{{ desk.configured_source_count }}</dd></div>
   <div class="stat-row"><dt>Sources enabled</dt><dd>{{ desk.enabled_source_count }}</dd></div>
@@ -989,15 +1123,21 @@ individually approved publications.</p>{% endif %}
 <p class="meta">Counts reflect the stored corpus at this snapshot. "Analyzed" means a model
 completed a reading of the record — it says nothing about publication. "Not analyzed"
 includes records awaiting screening, screened out, and incomplete analysis;
-it is not an analysis queue. <a href="corpus-guide.html#states">Read the four processing states</a>.</p>
-<p><a class="btn btn--primary" href="archive.html?desk={{ desk.slug }}">Browse the {{ desk.name }}'s {{ desk.record_count|count }} records</a></p>
+it is not an analysis queue. {% if desk.slug == 'korea' %}It also includes releases whose English
+IPR's checks are holding. {% endif %}"Published item" also counts official links, machine explanations
+and licensed originals. <a href="corpus-guide.html#states">Read the processing states</a>.</p>
+<p><a class="btn btn--primary" href="archive.html?desk={{ desk.slug }}&amp;scope=all">Browse the {{ desk.name }}'s {{ desk.record_count|count }} archive records</a></p>
 {% if desk.slug == 'korea' and not korea_preview | default(false) %}{{ korea_production_lanes() }}{% endif %}
 
 {% set dweeks = desk_weeks.get(desk.slug) if desk_weeks else none %}
+{% set desk_removals = removals | default([]) | selectattr('desk_id', 'equalto', desk.slug) | list %}
 {% if dweeks %}
 {# This desk's own weeks, on this desk's own scale: the tallest bar is this
    desk's busiest week in the record, not the corpus's. #}
-{{ week_strip(dweeks, dweeks | map(attribute='count') | max, heading='h2', title=desk.name ~ ' by publication week', note="Records this desk holds per publication week, from the week of its first record. Collection volume, not activity or output; a short bar is a small week in this record, which can mean a quiet source or a collection gap. Each bar opens that week's page, which lists every desk's records.") }}
+{{ week_strip(dweeks, dweeks | map(attribute='count') | max, heading='h2', title=desk.name ~ ' by publication week', note="Records this desk holds per publication week, from the week of its first record. Collection volume, not activity or output; a short bar is a small week in this record, which can mean a quiet source" ~ (", a collection gap or records that IPR removed" if desk_removals else ", a collection gap or releases published only as official links and explanations" if not desk.adds_archive_records else " or a collection gap") ~ ". Each bar opens that week's page, which lists every desk's records.") }}
+{% for removal in desk_removals %}
+<p>{{ removal.text }} These bars do not include {{ 'it' if removal.total == 1 else 'them' }}.</p>
+{% endfor %}
 {% endif %}
 {% else %}
 {% if desk.slug == 'philippines' %}
@@ -1015,10 +1155,9 @@ it is not an analysis queue. <a href="corpus-guide.html#states">Read the four pr
   <div class="stat-row"><dt>DVIDS media collection</dt><dd>Paused</dd></div>
   <div class="stat-row"><dt>Admitted U.S. source-body articles</dt><dd>None</dd></div>
 </dl>
-<p class="meta">These automatically admitted official-link metadata rows are held in the
-production SQLite database separately from the source-body article corpus. They
-do not inflate the archive's article count. None of these feeds collects a PACOM
-or other U.S. military statement.</p>
+{% if us_link_counts | default(none) %}<p>{{ us_links_note(us_link_counts) }}</p>{% endif %}
+<p class="meta">These links are not counted in IPR's total of archive records.
+None of these feeds collects a PACOM or other U.S. military statement.</p>
 {% elif desk.slug == 'korea' and not korea_preview | default(false) %}
 {{ korea_production_lanes() }}
 {% elif desk.slug == 'japan' and (daily_machine_records | default([]) or official_link_index | default(none)) %}
@@ -1027,20 +1166,27 @@ or other U.S. military statement.</p>
 <dl class="stat-rows" data-japan-desk-counts>
   <div class="stat-row"><dt>Published machine explanations</dt><dd>{{ daily_machine_records | default([]) | length }}</dd></div>
   <div class="stat-row"><dt>Admitted Ministry of Defense news links</dt><dd>{{ official_link_index.total if official_link_index | default(none) else 0 }}</dd></div>
-  <div class="stat-row"><dt>Corpus records</dt><dd>Not admitted</dd></div>
+  <div class="stat-row"><dt>Archive records</dt><dd>None</dd></div>
   <div class="stat-row"><dt>Sources configured{{ ' in production' if not desk.sources else '' }}</dt><dd>{{ desk.configured_source_count }}</dd></div>
   <div class="stat-row"><dt>{{ 'Sources enabled in production' if not desk.sources else 'Sources enabled for governed admission' }}</dt><dd>{{ desk.enabled_source_count }}</dd></div>
 </dl>
-<p class="meta">Machine explanations and official-link metadata are held apart from the article corpus and are counted separately here. Independently collected shadow originals remain separate, and no number on this page counts them.</p>
-{% else %}
+<p class="meta">Machine explanations and official-link metadata are not archive records and are counted separately here. Originals that IPR collects and does not publish here are also separate, and no number on this page counts them.</p>
+{% elif desk.slug == 'taiwan' %}
 <dl class="stat-rows">
-  <div class="stat-row"><dt>{{ 'Corpus records' if desk.status == 'shadow' else 'Records' }}</dt><dd>{{ 'Not admitted' if desk.status == 'shadow' else 'None collected' }}</dd></div>
+  <div class="stat-row"><dt>Foreign ministry links</dt><dd>{{ taiwan_links | default([]) | length | count }}</dd></div>
+  <div class="stat-row"><dt>Sources configured</dt><dd>{{ desk.configured_source_count }}</dd></div>
+  <div class="stat-row"><dt>Sources enabled for governed admission</dt><dd>{{ desk.enabled_source_count }}</dd></div>
+</dl>
+<p class="meta">IPR counts these links separately from archive records that include article text.</p>
+{% elif desk.state != 'research' %}
+<dl class="stat-rows">
+  <div class="stat-row"><dt>Archive records</dt><dd>None</dd></div>
   <div class="stat-row"><dt>Sources configured{{ ' in production' if desk.status == 'shadow' and not desk.sources else '' }}</dt><dd>{{ desk.configured_source_count }}</dd></div>
   <div class="stat-row"><dt>{{ 'Sources enabled in production' if desk.status == 'shadow' and not desk.sources else 'Sources enabled for governed admission' if desk.status == 'shadow' else 'Sources enabled' }}</dt><dd>{{ desk.enabled_source_count }}</dd></div>
 </dl>
-<p class="meta">This desk has no admitted records in the public IPR corpus. Any independently collected shadow originals remain separate, and no number on this page counts them.</p>
+<p class="meta">This desk has no archive records.{% if regional_official_links | default([]) or daily_machine_records | default([]) %} The IPR Record pages for its official links and machine explanations are not archive records.{% endif %} Originals that IPR collects and does not publish here are also separate, and no number on this page counts them.</p>
 {% if desk.status == 'shadow' and not desk.sources %}
-<p class="meta">The zero source-configuration figures above describe production only. Active shadow families are documented in the institutional research inventory below.</p>
+<p class="meta">The zero source-configuration figures above describe production only. Source families under trial collection are documented in the institutional research inventory below.</p>
 {% endif %}
 {% endif %}
 {% endif %}
@@ -1051,7 +1197,7 @@ or other U.S. military statement.</p>
 <table class="stacking">
   <caption>Every source declared for this desk, whether it is enabled, and how
   much of the record it accounts for.</caption>
-  <thead><tr><th scope="col">Source</th><th scope="col">Institution</th><th scope="col">Authority</th><th scope="col">Enabled</th><th scope="col" class="num">Records</th></tr></thead>
+  <thead><tr><th scope="col">Source</th><th scope="col">Institution</th><th scope="col">Authority</th><th scope="col">Enabled</th><th scope="col" class="num">Records</th><th scope="col" class="num">Links</th></tr></thead>
   <tbody>
   {% for s in desk.sources %}
     <tr>
@@ -1059,17 +1205,19 @@ or other U.S. military statement.</p>
       <td data-label="Institution">{{ s.institution or '—' }}</td>
       <td data-label="Authority">{{ s.authority_tier or '—' }}</td>
       <td data-label="Enabled">{{ 'Yes' if s.enabled else 'No' }}</td>
-      <td data-label="Records" class="num">{% if s.record_count is not none %}<a href="archive.html?source={{ s.slug }}">{{ s.record_count|count }}</a>{% else %}<span class="meta">none</span>{% endif %}</td>
+      <td data-label="Records" class="num">{% if s.record_count %}<a href="archive.html?source={{ s.slug }}&amp;scope=all">{{ s.record_count|count }}</a>{% else %}none{% endif %}</td>
+      <td data-label="Links" class="num">{% set links = (published_links | default({})).get(s.slug) %}{% if links %}{{ links.count|count }}{% else %}<span class="meta">none</span>{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>
 </table>
 </div>
-{% if desk.status == 'shadow' %}
-<p class="meta">These are registered production source definitions that the public pipeline never fetches.
-Each is enabled only for its governed admission path, which registers verified link metadata or
-signed machine output under a standing owner decision. No original document enters the public record
-through it, and any isolated shadow collection remains separate from these rows.</p>
+{% if desk.slug == 'taiwan' %}
+<p class="meta">Daily checks the ministry’s two English feeds and their indexes. Only matching titles, dates, and links enter the Archive.</p>
+{% elif desk.status == 'shadow' %}
+<p class="meta">The public pipeline never fetches these sources. Each is enabled only for governed
+admission of verified link metadata or signed machine output.{% if not desk.sources | selectattr('slug', 'in', text_shown | default({})) | list %} No original document enters the public
+record through it.{% endif %}</p>
 {% else %}
 <p class="meta">An enabled source is one the pipeline is configured to visit. It is not a promise
 that a working collector exists for it — see <a href="coverage.html">Coverage</a>, where each
@@ -1078,14 +1226,14 @@ source's own outcome is recorded every run.</p>
 {% endif %}
 
 {% if desk.qualification %}
-<h2>What qualification requires</h2>
+<h2>{% if desk.is_collecting %}Record from before this desk went live{% else %}What qualification requires{% endif %}</h2>
 <p>{{ desk.qualification.explanation }}</p>
 <dl class="stat-rows">
   <div class="stat-row"><dt>Consecutive days required</dt><dd>{{ desk.qualification.required_consecutive_days }}</dd></div>
   <div class="stat-row"><dt>Governed checkpoint reviews</dt><dd>{{ desk.qualification.checkpoints }}</dd></div>
 </dl>
 {% if desk.is_collecting %}
-<p class="meta">This desk is live. The record above is retained as historical
+<p class="meta">{% if desk.adds_archive_records %}This desk is live. {% endif %}The record above is retained as historical
 qualification evidence, not a current gate.</p>
 {% else %}
 <p class="meta">No review has been completed and no verdict has been reached.</p>
@@ -1093,18 +1241,21 @@ qualification evidence, not a current gate.</p>
 {% endif %}
 
 {% if desk.research %}
-{% if desk.slug == 'philippines' %}
+{% if desk.slug == 'taiwan' or desk.state == 'research' %}
+<h2 id="source-guide">Where to look</h2>
+{% elif desk.slug == 'philippines' %}
 <h2>Source scope</h2>
-<p>Two institutions are in scope. This is not countrywide coverage, and private preservation of an original does not make it a public corpus record.</p>
+<p>Two institutions are in scope. This is not countrywide coverage, and preserving an original does not make it a public corpus record.</p>
 {% else %}
 <h2>Pre-registered source universe</h2>
-<p>The declared source universe distinguishes isolated active shadow families from merely researched or blocked institutions. It is not coverage. Shadow preservation does not enter the public corpus before independent source admission.</p>
+<p>The declared source universe distinguishes source families under trial collection from merely researched or blocked institutions. It is not coverage. Trial preservation does not enter the public corpus before independent source admission.</p>
 {% endif %}
 
-<h3>Sources identified</h3>
+{% if desk.slug != 'taiwan' and desk.state != 'research' %}<h3>Sources identified</h3>{% endif %}
 <div class="table-scroll">
 <table class="stacking">
-  <caption>Declared source families and, where verified, official publisher entrypoints. These are external institution pages, not IPR-reviewed individual publications or admitted archive records.</caption>
+  {% if desk.slug == 'taiwan' or desk.state == 'research' %}<caption>Official publications for individual research. The links open the publishers’ own indexes.</caption>
+  {% else %}<caption>Declared source families and, where verified, official publisher entrypoints. These are external institution pages, not IPR-reviewed individual publications or admitted archive records.</caption>{% endif %}
   <thead><tr><th scope="col">Source</th><th scope="col">Item format</th><th scope="col">Note</th></tr></thead>
   <tbody>
   {% for s in desk.research.source_families %}
@@ -1138,7 +1289,7 @@ qualification evidence, not a current gate.</p>
 <p class="meta">{{ desk.research.volume_caveat }}</p>
 {% endif %}
 
-<h3>{{ 'Conditions and limits that still apply' if desk.slug == 'philippines' else 'Remaining barriers to source admission' if desk.status == 'shadow' else 'What has to be solved before this desk can collect' }}</h3>
+<h3>{{ 'Collection limits' if desk.slug == 'taiwan' or desk.state == 'research' else 'Conditions and limits that still apply' if desk.slug == 'philippines' or desk.is_collecting else 'Remaining barriers to source admission' if desk.status == 'shadow' else 'What has to be solved before this desk can collect' }}</h3>
 <dl class="blockers">
 {% for head, body in desk.research.blockers %}
   <dt><strong>{{ head }}</strong></dt>
@@ -1166,10 +1317,10 @@ this page leaves a reader unable to tell whether it was solved or abandoned.</p>
 {# Name only the U.S. link families that actually have admitted rows in this
    render, so the coverage claim cannot outlive or undercount the data. #}
 {% set us_link_feeds = ['USCC'] + (['Treasury'] if us_treasury_official_links | default([]) else []) + (['Commerce BIS'] if us_bis_authenticated_links | default([]) else []) %}
-  <li>Official links come only from the {% if us_link_feeds | length > 1 %}{{ us_link_feeds[:-1] | join(', ') }} and {{ us_link_feeds[-1] }} press listings{% else %}{{ us_link_feeds[0] }} press listing{% endif %}; no U.S. military or command source is collected.</li>
-  <li>USCC English press-release text is collected by a separate private collector and is not republished.</li>
+  <li>Collected official links come only from the {% if us_link_feeds | length > 1 %}{{ us_link_feeds[:-1] | join(', ') }} and {{ us_link_feeds[-1] }} press listings{% else %}{{ us_link_feeds[0] }} press listing{% endif %}; no U.S. military or command source is collected.</li>
+  <li>USCC English press-release text is collected by a separate collector and is not republished.</li>
   {% if us_bis_authenticated_links | default([]) %}
-  <li>BIS links are a bounded sample of current homepage press cards.</li>
+  <li>BIS links are press items that were on the BIS homepage when IPR read it, not its full press list.</li>
   {% endif %}
   <li>Direct PACOM site access is blocked; Navy fleet sites also returned access restrictions.{% if us_pacom_official_links | default([]) %} The PACOM links here are a fixed reference list; no PACOM original is held.{% endif %} DVIDS is a distinct media service and its collector is paused.</li>
   <li>Admitted U.S. official-link entries preserve publisher URL, publication date and issuer metadata, not original documents, photographs{% if daily_machine_records | default([]) %} or IPR analysis. USCC machine explanations are independently written, not copies of the original text{% else %}, summaries or IPR analysis{% endif %}.</li>

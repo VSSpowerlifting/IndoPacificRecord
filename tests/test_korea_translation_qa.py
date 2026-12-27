@@ -64,7 +64,7 @@ class Benchmark(unittest.TestCase):
                          [("qa_number_added", 3), ("qa_number_added", 5)])
 
     def test_versions_and_pins(self):
-        self.assertEqual(qa.QA_VERSION, "kr-qa-v3")
+        self.assertEqual(qa.QA_VERSION, "kr-qa-v4")
         self.assertEqual(qa.glossary_version(), "kr-glossary-v2")
         self.assertEqual(hashlib.sha256(qa.GUIDE_PATH.read_bytes()).hexdigest(),
                          GUIDE_SHA256)
@@ -155,6 +155,45 @@ class Mutations(unittest.TestCase):
         self.assertEqual(codes(self.text, None), {"qa_alignment"})
         self.assertEqual(codes(self.text, [{"index": "1", "text_en": "End"}]),
                          {"qa_alignment"})
+
+
+class NegationDropped(unittest.TestCase):
+    """kr-qa-v4: a negating Korean line must keep an English negation cue."""
+
+    def test_dropped_not_on_reviewed_line_holds(self):
+        text, entries = load("156785286")
+        line = entries[22]["text_en"]
+        self.assertIn("have not yet been returned", line)
+        dropped = line.replace("have not yet been returned",
+                               "have already been returned")
+        self.assertNotIn("qa_negation_dropped", codes(text, entries))
+        self.assertIn("qa_negation_dropped",
+                      codes(text, edit(entries, 23, dropped)))
+
+    def test_dropped_inability_on_reviewed_line_holds(self):
+        text, entries = load("156785286")
+        line = entries[12]["text_en"]
+        flipped = line.replace("was unable to confirm", "confirmed")
+        self.assertNotEqual(flipped, line)
+        self.assertIn("qa_negation_dropped",
+                      codes(text, edit(entries, 13, flipped)))
+
+    def test_synthetic_lines(self):
+        # Synthetic fixtures only. Real negation without a cue holds.
+        self.assertTrue(qa.dropped_negation(
+            "양측은 합의하지 않았다.", "The two sides reached an agreement."))
+        self.assertTrue(qa.dropped_negation(
+            "배치 계획은 없다.", "There is a deployment plan."))
+        self.assertFalse(qa.dropped_negation(
+            "배치 계획은 없다.", "There is no deployment plan."))
+        # Lexicalised forms whose English is affirmative do not hold.
+        for ko, en in (("변함없는 지지를 보냈다.", "It sent steadfast support."),
+                       ("차질없이 준비하겠다.", "It will prepare smoothly."),
+                       ("대비해야 하지 않으면 안 된다.", "It must prepare."),
+                       ("훈련뿐만 아니라 교류도 확대한다.",
+                        "It will expand exchanges as well as training.")):
+            with self.subTest(ko=ko):
+                self.assertFalse(qa.dropped_negation(ko, en))
 
 
 class SyntheticLines(unittest.TestCase):
@@ -331,6 +370,19 @@ class RecordGate(unittest.TestCase):
 
     def test_title_must_be_the_heading_line(self):
         self.assertIn("qa_title_mismatch", self.check(title_english="MND statement"))
+
+    def test_title_over_two_lines_must_be_the_english_of_both(self):
+        english = [e["text_en"].strip() for e in self.entries]
+        whole = " ".join(english[6:8])
+        for check in (qa.check_record, qa.check_translation_stage):
+            for at, title, held in ((range(6, 8), whole, False),
+                                    (range(6, 8), english[6], True),
+                                    (6, whole, True), (None, english[6], True),
+                                    (range(6, 999), whole, True)):
+                with self.subTest(check=check.__name__, at=at, held=held):
+                    found = check(self.text, at,
+                                  {**self.result, "title_english": title})
+                    self.assertEqual("qa_title_mismatch" in found.reasons, held)
 
     def test_schema(self):
         self.assertIn("qa_schema", self.check(categories=["pla_navy"]))

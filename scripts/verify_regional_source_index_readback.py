@@ -40,6 +40,8 @@ class MetadataOnlySourceParser(HTMLParser):
         # A month page sits one folder down, so its explanation links carry
         # "../"; only that exact prefix is accepted, never a free pattern.
         self.explanation = re.compile(re.escape(root) + r"record/[1-9][0-9]*\.html")
+        # A Philippine or Indonesian row also links the release's own Record.
+        self.record = re.compile(re.escape(root) + r"record/source-[0-9a-f]{24}\.html")
         self.section_depth = 0
         self.sections = 0
         self.active = None
@@ -74,12 +76,16 @@ class MetadataOnlySourceParser(HTMLParser):
             self.active = {"source_identity": a[
                 "data-regional-official-source-id"], "url": None,
                            "day": None, "label": "", "links": 0, "times": 0,
-                           "explanation": None}
+                           "explanation": None, "record": None}
         elif self.active is not None and tag == "a":
             if self.explanation.fullmatch(a.get("href") or ""):
                 need(self.active["explanation"] is None,
                      "more_than_one_published_explanation")
                 self.active["explanation"] = a["href"]
+                return
+            if self.record.fullmatch(a.get("href") or ""):
+                need(self.active["record"] is None, "more_than_one_record_link")
+                self.active["record"] = a["href"]
                 return
             self.active["links"] += 1
             need(self.active["links"] == 1, "more_than_one_official_source_url")
@@ -118,8 +124,8 @@ class MetadataOnlySourceParser(HTMLParser):
              "unclosed_regional_source_html")
 
 
-def validate_page(actual_html, expected, *, explanations=None, ordered=False,
-                  root=""):
+def validate_page(actual_html, expected, *, explanations=None, records=None,
+                  ordered=False, root=""):
     parser = MetadataOnlySourceParser(root)
     parser.feed(actual_html)
     parser.close()
@@ -142,6 +148,10 @@ def validate_page(actual_html, expected, *, explanations=None, ordered=False,
             bound = (explanations or {}).get(sid)
             need(bound is not None and row["explanation"] == root + bound,
                  "explanation_does_not_match_admitted_source_version")
+        if row["record"] is not None:
+            bound = (records or {}).get(sid)
+            need(bound is not None and row["record"] == root + bound,
+                 "record_link_does_not_match_admitted_source")
         need(row["url"] == registered["canonical_official_url"] and
              row["day"] == registered["publisher_posted_date"] and
              row["label"].strip() == registered["label"],
@@ -475,8 +485,15 @@ def vietnam_explanations(db_path, expected):
     return result
 
 
+def record_pages(db_path, site_dir, desk):
+    """{source identity: its Record page} for a desk, where the page exists."""
+    from core.daily_machine_records import load_all
+    return {r["source_identity"]: r["record_path"] for r in load_all(db_path)
+            if r["desk_id"] == desk and (Path(site_dir) / r["record_path"]).is_file()}
+
+
 def verify(db_path, site_dir, *, pages_dir=None, require_records=False,
-           required_desks=()):
+           required_desks=(), only_desk=None):
     site_dir = Path(site_dir)
     need(site_dir.is_dir() and not site_dir.is_symlink(),
          "committed_site_directory_missing")
@@ -491,6 +508,8 @@ def verify(db_path, site_dir, *, pages_dir=None, require_records=False,
     need(all(desk in ROUTES for desk in required_desks),
          "unknown_required_regional_source_desk")
     required.update(required_desks)
+    desks = (only_desk,) if only_desk else defaults + tuple(required_desks)
+    need(all(desk in ROUTES for desk in desks), "unknown_required_regional_source_desk")
     result = {
         "schema": SCHEMA,
         "metadata_only": True,
@@ -500,7 +519,7 @@ def verify(db_path, site_dir, *, pages_dir=None, require_records=False,
         "site_bytes_match_deployed_checkout": pages_dir is not None,
         "source_families": {},
     }
-    for desk in dict.fromkeys(defaults + tuple(required_desks)):
+    for desk in dict.fromkeys(desks):
         route = ROUTES[desk]
         path = site_dir / route
         need(path.is_file() and not path.is_symlink(),
@@ -512,13 +531,15 @@ def verify(db_path, site_dir, *, pages_dir=None, require_records=False,
         except (OSError, UnicodeError):
             raise ReadbackHold("committed_page_unavailable_or_non_utf8") from None
         explanations = vietnam_explanations(db_path, expected) if desk == "vietnam" else {}
+        records = record_pages(db_path, site_dir, desk) if expected and desk != "vietnam" else {}
         index = None
         if desk in link_index.INDEX_DESKS:
             # The desk page lists exactly the newest DESK_LINK_LIMIT rows in
             # DB order (grouped by publisher where the desk declares groups);
             # the hub and month pages carry every admitted row in DB order.
             shown = latest_rows(desk, expected)
-            validate_page(html, shown, explanations=explanations, ordered=True)
+            validate_page(html, shown, explanations=explanations, records=records,
+                          ordered=True)
             if expected:
                 need(hub_link_count(html, desk) == 1,
                      "desk_page_full_index_link_missing_or_repeated")
@@ -527,8 +548,8 @@ def verify(db_path, site_dir, *, pages_dir=None, require_records=False,
             index = verify_index(
                 site_dir, desk, expected,
                 lambda page, items: validate_page(
-                    page, items, explanations=explanations, ordered=True,
-                    root="../"),
+                    page, items, explanations=explanations, records=records,
+                    ordered=True, root="../"),
                 pages_dir=pages_dir)
             count = index["admitted_official_link_count"]
         else:
@@ -639,6 +660,8 @@ def main(argv=None):
     p.add_argument("--require-desk", choices=sorted(ROUTES), action="append",
                    default=[],
                    help="Require admitted links for this desk; may be repeated")
+    p.add_argument("--only-desk", choices=sorted(ROUTES),
+                   help="Check this desk alone, so one desk cannot fail another")
     p.add_argument("--vietnam-https", action="store_true")
     indexed = sorted(set(link_index.INDEX_DESKS) & set(ROUTES))
     p.add_argument("--https-desk", choices=indexed, action="append", default=[],
@@ -654,7 +677,7 @@ def main(argv=None):
             return 0
         receipt = verify(args.db, args.site_dir, pages_dir=args.deployed_dir,
                          require_records=args.require_records,
-                         required_desks=args.require_desk)
+                         required_desks=args.require_desk, only_desk=args.only_desk)
         if args.vietnam_https:
             receipt["vietnam_https"] = verify_vietnam_https(args.db, args.site_dir)
         for desk in args.https_desk:

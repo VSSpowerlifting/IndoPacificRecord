@@ -37,6 +37,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from core.corpus_store import ensure                            # noqa: E402
 from scripts.reconcile_db import read_only                      # noqa: E402
 # Stdlib-only (re, datetime): no network, no config, no model. Imported so the
 # deploy gate validates against the same contract the generator and the
@@ -295,7 +296,7 @@ def _validate_timelines(output_dir, errors):
 def _validate_briefs(output_dir, errors):
     """Native publication must agree with its canonical approved sources."""
     from core.brief_collection import (load_briefs, brief_route, brief_entry,
-                                       order_rows, CollectionError)
+                                       order_rows, latest_row, CollectionError)
     from core.desk_registry import load_registry
     import xml.etree.ElementTree as ET
 
@@ -331,7 +332,7 @@ def _validate_briefs(output_dir, errors):
     ordered = order_rows([{"entry": brief_entry(slug, sc)} for slug, sc in published])
     if [value.rsplit("/", 1)[-1] for value in ids] != [row["entry"]["slug"] + ".html" for row in ordered]:
         errors.append("briefs/feed.xml must use the catalog's coverage-date order")
-    newest = ordered[0]["entry"]
+    newest = latest_row(ordered)["entry"]
     older_dates = [p.stem for p in (output_dir / "the-pla-watch/posts").glob("*.json")]
     if newest["date"] >= max(older_dates, default="") and ('href="%s"' % newest["url"]) not in texts["index.html"]:
         errors.append("homepage is missing the newest approved Brief")
@@ -839,6 +840,27 @@ def _validate_pla_watch(output_dir: Path, errors: list, warnings: list) -> None:
             warnings.append(f"cadence gap: {prev} → {cur} is {gap} days (expected 7)")
 
 
+def mindef_failure_detail(report: dict) -> str:
+    """Name the failing MINDEF audit counters and routes, never any text.
+
+    The audit already withholds source text from its report; this repeats only
+    its counts and output-relative paths so an operator can find the boundary
+    without re-running it locally.
+    """
+    parts = [f"{key}={report[key]}" for key in (
+        "blocked_family_machine_rows", "rendered_source_body_pages",
+        "unapproved_outbound_link_count", "potential_unapproved_json_url_occurrences")
+        if report[key]]
+    fields = {k: v for k, v in {**report["nonempty_db_fields"],
+                                **report["nonempty_additional_db_fields"]}.items() if v}
+    if fields:
+        parts.append("nonempty_db_fields=" + ",".join(f"{k}:{v}" for k, v in sorted(fields.items())))
+    routes = report["unapproved_link_routes"] + report["json_routes_with_potential_unapproved_urls"]
+    if routes:
+        parts.append("routes=" + ",".join(routes[:10]))
+    return "; ".join(parts) or "no counter named the failure"
+
+
 def _is_real_date(s: str) -> bool:
     try:
         date.fromisoformat(s)
@@ -849,22 +871,28 @@ def _is_real_date(s: str) -> bool:
 
 def main() -> int:
     output_dir = _resolve_output_dir(sys.argv)
+    ensure(required=False)
     errors, warnings = validate(output_dir)
     # A projected database carries its write guards. Every existing publishing
     # workflow already calls this deploy gate, including after a rebase.
     db_path = output_dir.parent / "pla_watch.db"
     if db_path.is_file():
         from core import daily_record_originals
+        from core.mindef_public_boundary import missing_guards
         from scripts.reconcile_db import read_only
         with read_only(db_path) as con:
             if daily_record_originals.withdrawn_components(con, daily_record_originals.load_pins()):
                 errors.append("Daily original components include a withdrawn or unbound version")
             projected = con.execute("SELECT 1 FROM sqlite_master WHERE type='trigger' "
                 "AND name='mindef_public_no_expression_insert'").fetchone()
+            for guard in missing_guards(con):
+                errors.append("MINDEF write guard missing from the database: " + guard)
         if projected:
             from scripts.audit_mindef_public_surfaces import audit
-            if not audit(db_path, output_dir)["release_eligible_from_this_scan"]:
-                errors.append("MINDEF public-distribution rights boundary failed")
+            report = audit(db_path, output_dir)
+            if not report["release_eligible_from_this_scan"]:
+                errors.append("MINDEF public-distribution rights boundary failed: "
+                              + mindef_failure_detail(report))
 
 
     for w in warnings:

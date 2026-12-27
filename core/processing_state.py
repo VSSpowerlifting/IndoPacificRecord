@@ -12,11 +12,14 @@ THREE STATES, AND THE LINE BETWEEN THEM
 limit, a billing stop, an infrastructure error, a translation that came back
 without a summary. These keep their place in the queue.
 
-**paused** — the retry budget is spent. This is a *spend control*, not a
-verdict about the document: it stops a record consuming a model call every day
-while nobody is looking at it. A paused record is out of the automatic queue
-and into manual review, and `resume()` puts it straight back. Nothing about the
-document has been decided.
+**paused** — the retry budget is spent, or the summary twice stated a disputed
+territorial claim as fact. This is a *spend control*, not a verdict about the
+document: it stops a record consuming a model call every day while nobody is
+looking at it. A paused record is out of the automatic queue
+and into manual review. History is never reset, and `resume()` refuses a
+record at its ceiling, so resuming cannot buy attempts; extra attempts beyond
+the ceiling are granted only through `config/daily_attempt_grants.json`.
+Nothing about the document has been decided.
 
 **terminal** — a deterministic condition in the content itself. Two content
 verdicts lead in, and both are statements about what the document *is*:
@@ -80,7 +83,10 @@ NOT_QUEUED = (PAUSED, TERMINAL)
 TRANSIENT = "transient"
 ANALYSIS_FAILED = "analysis_failed"
 ANALYSIS_INCOMPLETE = "analysis_incomplete"
-FAILURES = (TRANSIENT, ANALYSIS_FAILED, ANALYSIS_INCOMPLETE)
+#: The model twice stated a disputed territorial claim as fact. Asking again
+#: buys the same answer, so this pauses the record on its first occurrence.
+ATTRIBUTION_HELD = "attribution_held"
+FAILURES = (TRANSIENT, ANALYSIS_FAILED, ANALYSIS_INCOMPLETE, ATTRIBUTION_HELD)
 
 #: Deterministic content verdicts an adapter may report about a document.
 #: Only these can produce a terminal state.
@@ -98,7 +104,7 @@ CONTENT_VERDICTS = (MEDIA_ONLY, NO_USABLE_PROSE)
 #: was inserted; the stub row itself is kept (processing.deduplicator).
 TERMINAL_REASONS = ("unsupported_media_only", "no_usable_prose",
                     "superseded_by_fuller_copy")
-PAUSED_REASONS = ("retry_budget_exhausted",)
+PAUSED_REASONS = ("retry_budget_exhausted", "attribution_held")
 RETRIABLE_REASONS = ("transient_failure", "analysis_failed",
                      "analysis_incomplete", "empty_body_unconfirmed")
 REASONS = TERMINAL_REASONS + PAUSED_REASONS + RETRIABLE_REASONS
@@ -130,18 +136,22 @@ class Disposition(NamedTuple):
 
 
 def classify(*, attempts_before: Optional[int], has_body: bool,
-             failure: str, content_verdict: Optional[str] = None
-             ) -> Disposition:
+             failure: str, content_verdict: Optional[str] = None,
+             budget: int = RETRY_BUDGET) -> Disposition:
     """
     Decide what this failure means, given how many came before it.
 
     `attempts_before` is the count already stored, or None for a record never
     observed failing. `failure` is one of FAILURES. `content_verdict` is the
     adapter's deterministic statement about the document, or None — and it is
-    the **only** route to a terminal state.
+    the **only** route to a terminal state. `budget` is RETRY_BUDGET except for
+    a record a dated owner attempt grant raises (processing.daily_intake); it
+    can never be lower, and the stored count is never reset to make room.
     """
     if failure not in FAILURES:
         raise ValueError("unknown failure kind: %r" % (failure,))
+    if type(budget) is not int or budget < RETRY_BUDGET:
+        raise ValueError("invalid retry budget: %r" % (budget,))
     if content_verdict is not None and content_verdict not in CONTENT_VERDICTS:
         raise ValueError("unknown content verdict: %r" % (content_verdict,))
 
@@ -160,25 +170,41 @@ def classify(*, attempts_before: Optional[int], has_body: bool,
     if failure == TRANSIENT:
         return Disposition(RETRIABLE, "transient_failure", attempts)
 
-    if attempts >= RETRY_BUDGET:
-        # Spend control, not a verdict. Reversible via resume().
+    if failure == ATTRIBUTION_HELD:
+        return Disposition(PAUSED, "attribution_held", attempts)
+
+    if attempts >= budget:
+        # Spend control, not a verdict. Only a dated owner grant raises it.
         return Disposition(PAUSED, "retry_budget_exhausted", attempts)
 
     reason = "empty_body_unconfirmed" if not has_body else failure
     return Disposition(RETRIABLE, reason, attempts)
 
 
-def resume(attempts_before: Optional[int] = None) -> Disposition:
-    """
-    Return a paused record to the automatic queue.
+RESUME_REFUSED = "retry_budget_exhausted"
 
-    The attempt count is reset, because the budget is what paused it and
-    resuming without clearing it would pause the record again on its next
-    failure. The stored reason and timestamps are the history; the caller
-    preserves them (see `storage.db.resume_paused_article`).
+
+def resume(attempts_before: Optional[int] = None,
+           budget: int = RETRY_BUDGET) -> Disposition:
     """
-    del attempts_before
-    return Disposition(RETRIABLE, "analysis_incomplete", 0)
+    Return a paused record to the automatic queue, only below its ceiling.
+
+    Attempt, hold and cost history is never reset: the stored attempt count is
+    returned unchanged (0 only when no prior count exists). A record whose
+    count has already reached `budget` is refused with
+    ValueError(RESUME_REFUSED): resuming it would buy one more paid attempt,
+    and repeating the resume would buy one every time. `budget` is
+    RETRY_BUDGET unless a dated owner grant in
+    `config/daily_attempt_grants.json` raises it for that exact version; it
+    can never be lower. The stored reason and timestamps are likewise
+    preserved by the caller (see `storage.db.resume_paused_article`).
+    """
+    if type(budget) is not int or budget < RETRY_BUDGET:
+        raise ValueError("invalid retry budget: %r" % (budget,))
+    attempts = 0 if attempts_before is None else attempts_before
+    if attempts >= budget:
+        raise ValueError(RESUME_REFUSED)
+    return Disposition(RETRIABLE, "analysis_incomplete", attempts)
 
 
 def now_utc() -> str:

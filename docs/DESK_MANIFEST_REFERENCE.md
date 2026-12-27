@@ -9,8 +9,8 @@
 
 
 One JSON file per desk: `desks/<desk_id>/manifest.json`, validated by
-`core/manifests.py`. JSON rather than YAML because the CI runner is Python 3.9
-and JSON needs no third-party parser — a new dependency on the daily collection
+`core/manifests.py`. JSON rather than YAML because the CI runner has only the stdlib and
+`requirements.txt`, and JSON needs no third-party parser — a new dependency on the daily collection
 path is not worth comment syntax.
 
 Validation is strict. A manifest with an unknown enum, a missing identifier, a
@@ -123,8 +123,8 @@ extend it.
 1. Add the entry, including `adapter`.
 2. Run the tests — `tests/test_manifests.py` validates structure.
 3. `python -m migrations.cli --apply` syncs it into the database.
-4. It appears in `scripts/source_health_report.py` from that moment, including
-   `not_implemented` if the adapter is a stub.
+4. It appears in `scripts/check_source_liveness.py` from that moment, as
+   `INERT` if the adapter is a stub.
 
 Sync writes only the desk-metadata columns on an existing row; it can never
 rename a live source or re-point its `base_url`.

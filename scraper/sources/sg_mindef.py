@@ -5,10 +5,8 @@ Conforms to `core.collection.contract.SourceAdapter`. Registered in
 `desks/singapore/manifest.json`, which `load_all_desks()` discovers, so this
 adapter is reachable from `pla_watch.db` and `output/` through the ordinary
 scheduled pipeline (`pipeline.py`, invoked by `.github/workflows/daily_update.yml`)
-the same way every other source is. It is also still run, unchanged, by the
-separate shadow evaluation workflow (`scripts/shadow_collect.py`,
-`.github/workflows/singapore_shadow.yml`), which writes to isolated shadow
-state and never touches production.
+the same way every other source is. `scripts/shadow_collect.py` also uses it,
+unchanged, to write isolated custody state that never touches production.
 
 Scope, inclusions, exclusions and rules are in
 `shadow/singapore_mindef/README.md`. The rules that matter to this file:
@@ -38,7 +36,6 @@ import hashlib
 import logging
 import re
 import time
-import urllib.robotparser
 from datetime import date, datetime, timedelta, timezone
 from html import unescape
 from typing import List, Optional, Tuple
@@ -53,6 +50,7 @@ from core.collection.contract import (
     ExtractedDocument, ExtractionResult, SourceAdapter, SourceHealthResult,
     SourceRunResult,
 )
+from scraper.sources import robots_prefix
 
 
 def _now() -> str:
@@ -394,14 +392,14 @@ def parse_sitemap(xml: str):
     return out
 
 
-def select_window(entries, window: CollectionWindow, cap: int):
+def select_window(entries, window: CollectionWindow, cap: Optional[int]):
     """
     Deterministic bounded selection.
 
     Sorted by publication date descending then URL, so the same corpus and the
     same window always yield the same list in the same order regardless of the
     sitemap's ordering. The cap bounds a first run; it is not a filter on what
-    the desk covers.
+    the desk covers. With no cap the whole window is returned.
     """
     start = window.target_date - timedelta(days=window.lookback_days)
     chosen = []
@@ -431,12 +429,11 @@ class SGMindefAdapter(SourceAdapter):
     #: date (shadow run 36202893583, 2026-09-25). Across the 37 releases the
     #: shadow collector saw published after it started, that is the longest
     #: listing lag observed. Seven dates covers it and a short run of failed
-    #: days. It is not an outage remedy: a longer gap is recovered once, on
-    #: purpose, with `pipeline.py --date`. The shadow collector passes its
-    #: own window and is unaffected.
+    #: days. The private collector does not rely on it: that one compares the
+    #: ministry's listing with what it holds (`scripts/shadow_collect.py`).
     production_lookback_days = 6
 
-    def __init__(self, source, session=None, cap: int = 40,
+    def __init__(self, source, session=None, cap: Optional[int] = 40,
                  sleeper=time.sleep) -> None:
         super().__init__(source)
         self._session = session or requests.Session()
@@ -447,9 +444,8 @@ class SGMindefAdapter(SourceAdapter):
     # -- policy ---------------------------------------------------------------
 
     def assert_robots_allows(self, robots_text: str, url: str) -> None:
-        rp = urllib.robotparser.RobotFileParser()
-        rp.parse(robots_text.splitlines())
-        if not rp.can_fetch(USER_AGENT, url):
+        if not robots_prefix.can_fetch(
+                robots_text.splitlines(), USER_AGENT, url):
             raise RobotsDisallowed(
                 "robots.txt disallows %s for this collector" % url)
 

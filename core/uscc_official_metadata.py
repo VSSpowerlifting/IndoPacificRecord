@@ -116,20 +116,27 @@ def create_schema(con):
         verified_link_count INTEGER NOT NULL
     )""")
 
-def admit(con, packet, *, receipt_day, source_sha):
+def admit(con, packet, *, receipt_day, source_sha, observation=None, held=None):
+    """Insert the links one observation adds; nothing admitted is ever changed.
+
+    `observation` names a later capture of `receipt_day`. A link whose URL or
+    date differs from its admitted record is added to `held` and skipped alone;
+    a caller that does not collect `held` gets the refusal instead.
+    """
+    observation = observation or receipt_day
     rows = validate_observation(packet, receipt_day=receipt_day)
     require(type(source_sha) is str and SHA.fullmatch(source_sha),
             "source_commit_sha_invalid")
     create_schema(con)
     old = con.execute("""SELECT official_listing_sha256, verified_link_count
         FROM uscc_official_observations WHERE observed_on_utc=?""",
-        (receipt_day,)).fetchone()
+        (observation,)).fetchone()
     if old is not None:
         require(old == (packet["official_listing_sha256"], len(rows)),
                 "previous_daily_observation_changed")
     else:
         con.execute("""INSERT INTO uscc_official_observations VALUES (?,?,?,?)""",
-            (receipt_day, packet["official_listing_sha256"], source_sha, len(rows)))
+            (observation, packet["official_listing_sha256"], source_sha, len(rows)))
     inserted = 0
     for row in rows:
         ident = row["source_identity"]
@@ -141,7 +148,9 @@ def admit(con, packet, *, receipt_day, source_sha):
             ("canonical_official_url", "publisher_posted_date",
              "official_issuer", "official_publisher", "publisher_listing_url"))
         if old is not None:
-            require(old == expected, "admitted_source_identity_changed")
+            if old != expected:
+                require(held is not None, "admitted_source_identity_changed")
+                held.add(ident)
             continue
         con.execute("""INSERT INTO uscc_official_source_records
             (source_identity,canonical_official_url,publisher_posted_date,

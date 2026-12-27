@@ -181,54 +181,6 @@ class TestIsolation(StateCase):
         self.assertEqual(afp.access_method, "manual")
         self.assertIsNone(afp.adapter)
 
-    def assert_read_only_afp_observer(self, workflow_text):
-        """Exception is solely for metadata-only manual reviewer workflows.
-
-        This does not extend to collection, scheduled source jobs, publication,
-        or any write-scoped workflow outside the dedicated AFP shadow runner.
-        """
-        executable = "\n".join(
-            line for line in workflow_text.splitlines()
-            if not line.lstrip().startswith("#"))
-        self.assertIn("workflow_dispatch:", executable)
-        self.assertIn("permissions:\n  contents: read", executable)
-        self.assertIn("persist-credentials: false", executable)
-        self.assertIn("refs/heads/main", executable)
-        self.assertNotRegex(
-            executable, r"(?m)^\s*(?:schedule|push|pull_request_target):")
-        self.assertNotRegex(
-            executable, r"\bgit(?:\s+-C\s+\S+)?\s+push\b")
-        for forbidden in (
-            "shadow_collect_ph", "contents: write", "actions: write",
-            "workflows: write", "pages: write", "id-token: write",
-            "secrets.", "GITHUB_TOKEN", "curl ", "wget ",
-            "scripts.pipeline", "smtp"):
-            self.assertNotIn(forbidden, executable)
-        if "gh api " in executable:
-            self.assertIn("gh api --paginate --slurp -X GET", executable)
-            self.assertNotRegex(
-                executable,
-                r"gh api[^\n]*(?:-X|--method)\s+(?:POST|PATCH|PUT|DELETE)")
-
-    def test_read_only_afp_observer_exception_rejects_unsafe_workflows(self):
-        safe = ("on:\n  workflow_dispatch:\n"
-                "permissions:\n  contents: read\n"
-                "jobs:\n  inspect:\n"
-                "    if: github.ref == 'refs/heads/main'\n"
-                "    steps:\n"
-                "      - uses: actions/checkout@v4\n"
-                "        with:\n          persist-credentials: false\n")
-        self.assert_read_only_afp_observer(safe)
-        for mutation in (
-            "  schedule:\n", "  push:\n", "  pull_request_target:\n",
-            "  contents: write\n", "  actions: write\n",
-            "      - run: python -m scripts.shadow_collect_ph\n",
-            "      - run: git push origin main\n",
-            "      - run: curl https://example.org\n"):
-            with self.subTest(forbidden_mutation=mutation):
-                with self.assertRaises(AssertionError):
-                    self.assert_read_only_afp_observer(safe + mutation)
-
     def test_no_declared_desk_or_pipeline_or_workflow_reaches_the_pilot(self):
         for rel in ("pipeline.py", "desks/registry.json", "core/registry.py"):
             with self.subTest(file=rel):
@@ -241,45 +193,6 @@ class TestIsolation(StateCase):
             with self.subTest(file=path.name):
                 text = path.read_text(encoding="utf-8")
                 self.assertNotIn("scripts/shadow_collect_ph.py", text)
-                if path.name == "country_desk_checkpoint_intake_contracts.yml":
-                    # PR-only tests observe producer contracts without collecting.
-                    self.assertIn("on:\n  pull_request:", text)
-                    self.assertIn("permissions:\n  contents: read", text)
-                    self.assertNotRegex(
-                        text, r"(?m)^\s*(?:schedule|workflow_dispatch|push|pull_request_target):")
-                    for unsafe in ("contents: write", "actions: write",
-                                   "shadow_collect_ph", "git push",
-                                   "curl ", "wget ", "secrets.", "GITHUB_TOKEN"):
-                        with self.subTest(forbidden=unsafe):
-                            self.assertNotIn(unsafe, text)
-                    continue
-                if path.name in (
-                    "ph_afp_oct14_review_docket.yml",
-                    "ph_afp_all22_review_docket.yml",
-                ):
-                    # Two explicitly named read-only reviewer facilities.
-                    # All other AFP workflow entry points remain prohibited.
-                    self.assert_read_only_afp_observer(text)
-                    continue
-                if path.name in (
-                    "afp_kemhan_held_metadata_intake.yml",
-                    "ph_afp_first23_originals_review.yml",
-                    "afp_kemhan_regional_release_contracts.yml",
-                ):
-                    # Explicit bounded reviewer/intake exceptions; no direct
-                    # AFP shadow collection or public-release permissions.
-                    self.assertIn("permissions:\n  contents: read", text)
-                    self.assertIn("persist-credentials: false", text)
-                    self.assertNotRegex(
-                        text, r"(?m)^\s*(?:schedule|push|pull_request_target):")
-                    for forbidden in (
-                        "contents: write", "actions: write", "pages: write",
-                        "id-token: write", "scripts.shadow_collect_ph",
-                        "scripts/shadow_collect_ph", "git push", "curl ",
-                        "wget ", "GITHUB_TOKEN", "secrets.",
-                    ):
-                        self.assertNotIn(forbidden, text)
-                    continue
                 if path.name == "ph_afp_verified_official_link_production.yml":
                     # The one metadata-only release lane: it reads the
                     # preserved shadow/ph-afp history and admits validated
@@ -287,8 +200,8 @@ class TestIsolation(StateCase):
                     # beyond the SQLite rows and the Philippines page.
                     self.assertIn("permissions:\n  contents: read", text)
                     self.assertIn("python -m scripts.admit_ph_afp_official_links admit", text)
-                    self.assertIn("git add -- pla_watch.db output/philippines.html", text)
-                    self.assertIn("git add -- philippines.html", text)
+                    self.assertIn("git add -- corpus/ output/philippines.html", text)
+                    self.assertNotIn("gh-pages", text)
                     self.assertNotRegex(text, r"(?m)^\s*pull_request_target:")
                     for forbidden in (
                             "scripts.shadow_collect_ph", "scripts/shadow_collect_ph",

@@ -16,6 +16,8 @@ from typing import Generator, Optional
 from typing import Callable
 
 from config import DB_PATH
+from core.corpus_store import ensure
+from core.collection.unread_pages import CATCHUP_MAX_LOOKBACK_DAYS
 from core.retired_article_urls import is_retired, next_available_article_id
 
 logger = logging.getLogger(__name__)
@@ -56,6 +58,7 @@ def use_database_context(context):
 def _open_connection(*, writing=False):
     context = current_database_context()
     if context is None:
+        ensure(DB_PATH)
         return sqlite3.connect(DB_PATH)
     from core.evidence_snapshot import require
     context.validate()
@@ -243,6 +246,41 @@ def dequeue_superseded_stub(article_id: int) -> bool:
             (article_id,),
         )
         return cur.rowcount > 0
+
+
+def mark_blank_bodies(article_ids, verdicts=None) -> int:
+    """
+    Record why a queued row has no body; returns rows changed.
+
+    `verdicts` is {article id: adapter content verdict} for rows scraped this
+    run. A verdict such as `media_only` is recorded as the terminal state it
+    means. Without one the row becomes 'retriable' / 'empty_body_unconfirmed'.
+
+    Writes only `processing_state` and `processing_reason`, and only on an
+    unanalyzed row that has no state yet and whose stored body is blank. No
+    attempt was made, so the attempt count and failure timestamps stay as they
+    are. This does not recover the text: nothing in the pipeline stores a body
+    on an existing row, so an unconfirmed row waits, unsent, for a manual
+    re-extraction. A body withheld on purpose is not an extraction failure: it
+    is NULL, or a Global Times row.
+    """
+    from core import processing_state as ps
+    changes = []
+    for article_id in article_ids:
+        found = ps.classify(attempts_before=None, has_body=False,
+                            failure=ps.ANALYSIS_INCOMPLETE,
+                            content_verdict=(verdicts or {}).get(article_id))
+        changes.append((found.state, found.reason, article_id))
+    if not changes:
+        return 0
+    with get_conn() as conn:
+        return conn.executemany(
+            "UPDATE articles SET processing_state = ?, processing_reason = ? "
+            "WHERE id = ? AND processing_state IS NULL AND analyzed_at IS NULL "
+            "AND TRIM(text_original, ' ' || char(9, 10, 13, 160, 12288)) = '' "
+            "AND source_id NOT IN (SELECT id FROM sources WHERE slug = 'global_times_mil')",
+            changes,
+        ).rowcount
 
 
 def get_latest_retirement_date():
@@ -583,7 +621,7 @@ def get_articles_pending_analysis() -> list[sqlite3.Row]:
     are excluded. The two are not the same thing and must not be read as such:
     `terminal` is a statement about the document (its adapter found media and
     no prose), while `paused` only means the retry budget is spent and a human
-    should look — `resume_paused_article()` puts it straight back. Neither is
+    should look; only an owner grant buys a further attempt. Neither is
     deleted; the row keeps its reason, attempt count and both timestamps, so
     "why did this stop" always has an answer.
     """
@@ -739,36 +777,44 @@ def get_terminal_articles() -> list:
 
 
 def get_paused_articles() -> list:
-    """Records held for manual review because the retry budget ran out."""
+    """Records held for manual review: out of attempts, or a held summary."""
     return get_articles_in_state("paused")
 
 
 def resume_paused_article(article_id: int) -> bool:
     """
-    Return one paused record to the automatic analysis queue.
+    Return one paused record below its retry ceiling to the analysis queue.
 
-    The recovery path for a spend control. The attempt count is reset — the
-    budget is what paused it, so resuming without clearing it would pause the
-    record again on its next failure — while `processing_reason` and both
-    timestamps are **kept**, so the record still says it was paused once and
-    when.
+    Attempt history is never reset: `processing_attempts`,
+    `processing_reason` and both timestamps are **kept**, so the record still
+    says it was paused once and when.
 
-    Refuses a record that is not paused, and returns False rather than raising:
-    a terminal record is a statement about its content and is not un-made by
-    calling this, and a never-failed record has nothing to resume.
+    Refuses, returning False rather than raising: a record that is not paused
+    (a terminal record is a statement about its content and is not un-made by
+    calling this; a never-failed record has nothing to resume), and a record
+    whose count has reached RETRY_BUDGET. Resuming that one would buy a paid
+    attempt beyond the ceiling every time it was called. This queue has no
+    owner-grant path, so a further attempt needs an owner decision implemented
+    in code.
     """
+    from core.processing_state import resume
+
     with get_conn() as conn:
         row = conn.execute(
-            "SELECT processing_state FROM articles WHERE id = ?",
+            "SELECT processing_state, processing_attempts FROM articles"
+            " WHERE id = ?",
             (article_id,),
         ).fetchone()
         if row is None or row["processing_state"] != "paused":
             return False
+        try:
+            resume(row["processing_attempts"])
+        except ValueError:
+            return False
         conn.execute(
             """
             UPDATE articles
-               SET processing_state    = 'retriable',
-                   processing_attempts = 0
+               SET processing_state = 'retriable'
              WHERE id = ?
             """,
             (article_id,),
@@ -1117,7 +1163,26 @@ def get_source_run_results(run_id: int) -> list:
 CATCHUP_SUCCESS_STATUSES = ("ok", "ok_no_publications", "ok_all_duplicates")
 
 
-def get_last_successful_collection_date(source_slug: str):
+def get_unread_pages(source_slug: str, max_days: int = CATCHUP_MAX_LOOKBACK_DAYS) -> list:
+    """Pages this source's latest working run could not read and that are not
+    stored or retired (`core.collection.unread_pages`). `max_days` is the
+    source's catch-up bound. Read-only."""
+    from core.collection.unread_pages import unread_pages
+    with get_conn() as conn:
+        if not conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' "
+            "AND name='source_run_results'"
+        ).fetchone():
+            return []
+        pages = unread_pages(conn.execute(
+            "SELECT id, completed_at, error_detail FROM source_run_results "
+            "WHERE source_slug = ? AND status LIKE 'ok%' "
+            "AND completed_at IS NOT NULL ORDER BY id DESC", (source_slug,)), max_days)
+    return [page for page in pages if not url_exists(page.address)]
+
+
+def get_last_successful_collection_date(source_slug: str,
+                                        max_days: int = CATCHUP_MAX_LOOKBACK_DAYS):
     """
     The date this source was last collected through, or None when it has no
     successful collection (or no `source_run_results` table). Read-only;
@@ -1136,24 +1201,36 @@ def get_last_successful_collection_date(source_slug: str):
     target date actually collected: a backfill that collected an earlier
     date (or stored nothing) cannot move it, and a run finishing past
     midnight stored nothing dated the next day. Taking the earlier date can
-    only widen the next window (still capped at
-    `pipeline.CATCHUP_MAX_LOOKBACK_DAYS`), never narrow it. With no such
+    only widen the next window (still capped at `max_days`, the source's own
+    catch-up bound), never narrow it. With no such
     dated article the completion date is used as before.
+
+    While a page is still owed (`get_unread_pages`), only runs before the one
+    that first failed to read it count, so the next window reaches back to it.
+    A page is owed for at most `max_days` days; after that it
+    no longer holds the marker, whatever it was. If the first run of all failed
+    to read it, that run counts.
     """
     from datetime import date as _date
+    owed = [page.first_run_id for page in get_unread_pages(source_slug, max_days)
+            if page.owed]
     with get_conn() as conn:
         if not conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' "
             "AND name='source_run_results'"
         ).fetchone():
             return None
-        row = conn.execute(
-            "SELECT MAX(completed_at) FROM source_run_results "
-            "WHERE source_slug = ? AND completed_at IS NOT NULL "
-            "AND status IN (%s)" % ",".join("?" * len(CATCHUP_SUCCESS_STATUSES)),
-            (source_slug, *CATCHUP_SUCCESS_STATUSES),
-        ).fetchone()
-        stamp = row[0] if row else None
+        params = (source_slug, *CATCHUP_SUCCESS_STATUSES)
+        counted = ("source_slug = ? AND status IN (%s)"
+                   % ",".join("?" * len(CATCHUP_SUCCESS_STATUSES)))
+        latest_run = ("SELECT MAX(completed_at) FROM source_run_results "
+                      "WHERE %s AND completed_at IS NOT NULL")
+        if owed:
+            first = min(owed)
+            before = counted + " AND id < %d" % first
+            counted = (before if conn.execute(latest_run % before, params).fetchone()[0]
+                       else counted + " AND id <= %d" % first)
+        stamp = conn.execute(latest_run % counted, params).fetchone()[0]
         if not stamp:
             return None
         latest = conn.execute(
@@ -1162,9 +1239,8 @@ def get_last_successful_collection_date(source_slug: str):
             "AND a.published_date GLOB "
             "'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*' "
             "AND a.scrape_run_id IN (SELECT scrape_run_id FROM "
-            "source_run_results WHERE source_slug = ? AND status IN (%s))"
-            % ",".join("?" * len(CATCHUP_SUCCESS_STATUSES)),
-            (source_slug, source_slug, *CATCHUP_SUCCESS_STATUSES),
+            "source_run_results WHERE " + counted + ")",
+            (source_slug, *params),
         ).fetchone()[0]
     completed = _date.fromisoformat(str(stamp)[:10])
     try:

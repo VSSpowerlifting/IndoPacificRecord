@@ -16,6 +16,11 @@ SOURCE_FIELDS = {"id", "url", "publisher", "issuer", "date", "lang",
                  "original_title", "independence", "temporal_role", "verification"}
 CHECKS = {"original_language", "claim_support", "chronology", "limited_source_use",
           "authorship", "manuscript_fidelity", "rendered_review"}
+#: An approval recorded before approvals stored a fingerprint. No command can
+#: record a new one over it, so no message about it asks for an owner reply.
+PREDATES = ("was approved before the text was recorded with the approval: restore the "
+            "approved text, or ask an engineer to make the correction")
+CHANGED_PREDATES = "the Brief changed after it was approved. This Brief " + PREDATES
 
 
 def is_source_linked(value):
@@ -29,8 +34,12 @@ def safe_publisher_url(value):
         return False
     try:
         p = urlsplit(value)
+        # A PDF page locator selects a passage, not a different document.
+        # Permit only this narrow ASCII fragment syntax, never arbitrary anchors.
+        page_locator_ok = ("#" not in value or
+                           re.fullmatch(r"page=[1-9][0-9]*", p.fragment) is not None)
         return (p.scheme == "https" and bool(p.hostname) and p.port is None
-                and not p.username and not p.password and not p.fragment
+                and not p.username and not p.password and page_locator_ok
                 and re.fullmatch(r"[a-zA-Z0-9.-]+", p.hostname) is not None
                 and "." in p.hostname and bool(p.path))
     except ValueError:
@@ -132,14 +141,20 @@ def validate_source_linked(value, *, release=False):
     for field in ("title", "dek", "author_name"):
         if not _text(value.get(field)) or len(value[field]) > (120 if field == "author_name" else 1400):
             problems.append("source-linked article requires " + field)
+    # A source-linked Brief covers seven consecutive days that may end on any
+    # date (owner reform of 14 December 2026); earlier Briefs all ended on a
+    # Saturday and remain valid. Corpus-derived Briefs and the weekly
+    # automation keep their Sunday-through-Saturday rule. The release checks
+    # below still date human review and approval on or after the last day,
+    # so only a completed period can be published.
     start, end = _day(value.get("week_start")), _day(value.get("week_ending"))
-    if not start or not end or (end - start).days != 6 or end.weekday() != 5:
-        problems.append("source-linked reporting window must be Sunday through Saturday")
+    if not start or not end or (end - start).days != 6:
+        problems.append("source-linked reporting period must be seven consecutive days")
     if not re.fullmatch(r"[a-f0-9]{64}", str(value.get("manuscript_sha256", ""))):
         problems.append("source-linked article requires manuscript SHA-256")
     sources = value.get("publisher_references")
-    if not isinstance(sources, list) or not 1 <= len(sources) <= 20:
-        return problems + ["publisher_references must contain 1–20 sources"]
+    if not isinstance(sources, list) or not sources:
+        return problems + ["publisher_references must contain at least one source"]
     ids, urls = set(), set()
     for source in sources:
         if not isinstance(source, dict) or set(source) != SOURCE_FIELDS:
@@ -222,7 +237,26 @@ def validate_source_linked(value, *, release=False):
         ruling = value.get("policy_ruling")
         if not _attestation(ruling) or ruling.get("fingerprint") != fingerprint(value):
             problems.append("release requires explicit owner source-linked evidence policy ruling")
+        for attestation in (review, ruling):
+            recorded = attestation.get("fingerprint") if isinstance(attestation, dict) else None
+            if recorded and recorded != fingerprint(value):
+                message = ("the text changed after it was reviewed (recorded %.12s, current "
+                           "%.12s); restore the reviewed text, or prepare a new preview and "
+                           "obtain a new reply" % (recorded, fingerprint(value)))
+                if message not in problems:
+                    problems.append(message)
         approval = value.get("approval")
+        if (value.get("editorial_status") == "approved" and isinstance(approval, dict)
+                and "fingerprint" not in approval
+                and any(not isinstance(a, dict) or a.get("fingerprint") != fingerprint(value)
+                        for a in (review, ruling))):
+            # The review and ruling messages would each ask for something that
+            # approve cannot record for this Brief.
+            problems = [p for p in problems if not p.startswith(
+                ("release requires exact-version", "release requires explicit owner",
+                 "the text changed after it was reviewed"))]
+            problems += [CHANGED_PREDATES,
+                         "the text no longer matches its exact-version editorial review"]
         approved_on = _day(approval.get("approved_on")) if isinstance(approval, dict) else None
         for attestation in (review, ruling):
             if _attestation(attestation):

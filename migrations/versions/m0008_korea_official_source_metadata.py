@@ -77,6 +77,9 @@ EXPECTED_COLUMNS = frozenset((
     "source_language", "authority_tier", "originality", "public_scope",
     "admitted_at_utc", "released_at_utc",
 ))
+# Added by 0027. A database may carry them without its migration ledger.
+COLUMNS_0027 = frozenset(("original_document_format", "original_pdf_sha256"))
+KNOWN_COLUMN_SETS = (EXPECTED_COLUMNS, EXPECTED_COLUMNS | COLUMNS_0027)
 
 
 def _existing_columns(conn: sqlite3.Connection):
@@ -92,14 +95,14 @@ def is_already_applied(conn: sqlite3.Connection) -> bool:
     cols = _existing_columns(conn)
     if cols is None:
         return False
-    if cols != EXPECTED_COLUMNS:
+    if cols not in KNOWN_COLUMN_SETS:
         raise ValueError("Korea metadata schema drift requires explicit migration")
     return True
 
 
 def up(conn: sqlite3.Connection) -> None:
     cols = _existing_columns(conn)
-    if cols is not None and cols != EXPECTED_COLUMNS:
+    if cols is not None and cols not in KNOWN_COLUMN_SETS:
         raise ValueError("Korea metadata schema drift requires explicit migration")
     conn.execute(SCHEMA)
     conn.execute(INDEX)

@@ -3,18 +3,20 @@ name: Korea — Private English translation and analysis owner handoff
 # Privately draft newly published original Korean government texts, never
 # publish machine analysis and never send the drafts to editorial staff.
 on:
-  # Rehearse the first owner-only handoff immediately upon activation.
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/korea_english_owner_draft_handoff.yml
-      - scripts/send_korea_english_owner_drafts.py
-      - scripts/draft_korea_english_analysis.py
+  # Retired as an automatic lane (10 December decision D4): eligible Korea
+  # MND machine English now publishes unattended through the shared Daily
+  # lane (processing/korea_shared_queue.py, kr-qa-v4 and the stored-English
+  # publish gate). The schedule, push and workflow_run triggers that drafted
+  # the same releases a second time are removed; manual dispatch and the PR
+  # contracts remain, and the delivery receipts ledger is kept unchanged.
   pull_request:
     paths:
       - core/korea_release_footer.py
       - scripts/draft_korea_english_analysis.py
       - scripts/send_korea_english_owner_drafts.py
+      - scripts/korea_english_review_delegation.py
+      - config/korea_english_review_delegation.json
+      - tests/test_korea_english_review_delegation.py
       - tests/test_korea_release_footer.py
       - tests/test_korea_english_publication.py
       - tests/test_korea_english_owner_draft_handoff.py
@@ -22,17 +24,6 @@ on:
       - scripts/verify_korea_original_deployed_readback.py
       - research/korea_english_draft_handoff_receipts.json
       - .github/workflows/korea_english_owner_draft_handoff.yml
-  # An owner-approved source release can commit exact originals and Pages,
-  # then fail only its terminal HTTPS cache/readback step. GitHub marks that
-  # workflow red and previously skipped the owner draft handoff altogether.
-  # A failed upstream run is NOT publication proof: a new independent
-  # main -> gh-pages -> HTTPS readback below must pass before ANY model call.
-  workflow_run:
-    workflows:
-      - Korea — Standing-Licensed Original Text to Live Pages
-    types: [completed]
-  schedule:
-    - cron: '43 14 * * *'
   workflow_dispatch:
 
 permissions:
@@ -53,7 +44,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.9'
+          python-version: '3.13'
       - run: python -m pip install -r requirements.txt
       - name: Prove no-repeat private owner-email delivery and unreviewed-only drafts
         run: >-
@@ -63,14 +54,11 @@ jobs:
           tests.test_korea_original_deployed_readback
           tests.test_korea_owner_handoff_recovery_contract
           tests.test_korea_release_footer
+          tests.test_korea_english_review_delegation
 
   send-unreviewed-korea-drafts-to-owner:
-    if: >-
-      github.event_name != 'pull_request' &&
-      (github.event_name != 'workflow_run' ||
-       (github.event.workflow_run.head_branch == 'main' &&
-        (github.event.workflow_run.conclusion == 'success' ||
-         github.event.workflow_run.conclusion == 'failure')))
+    # Manual dispatch only (D4 retired the automatic triggers).
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     permissions:
@@ -81,9 +69,11 @@ jobs:
           ref: main
           fetch-depth: 0
           persist-credentials: true
+      - name: Open the database
+        run: python3 scripts/corpus_commit.py open
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.9'
+          python-version: '3.13'
       - name: Verify owner-only credentials configured without logging secrets
         id: credentials
         env:
@@ -122,6 +112,16 @@ jobs:
               out.write("held_count=" + str(len(held)) + "\n")
           print("Pending published originals eligible for private owner review:", len(selected))
           print("Korea source-budget holds (no model calls):", len(held))
+          from scripts.send_korea_english_owner_drafts import model_output_backoff
+          backoff = model_output_backoff()
+          print("Korea model-output failures in backoff (no model calls):",
+                len(backoff))
+          if backoff:
+              # Visible without failing every day: the failing run itself
+              # was red, and each bounded retry that fails is red again.
+              print("::warning::Korea owner drafts: %d source(s) wait in "
+                    "model-output backoff; the next retry is due after %s"
+                    % (len(backoff), min(b["retry_after_utc"] for b in backoff)))
           PY
       - name: Fail visibly when only source-budget holds remain
         if: steps.pending.outputs.has_pending == 'false' && steps.pending.outputs.held_count != '0'
@@ -144,14 +144,55 @@ jobs:
           set -euo pipefail
           python -m scripts.verify_korea_original_deployed_readback \
             --main-checkout . --pages-checkout "$RUNNER_TEMP/korea-owner-draft-pages" \
-            --require-https-readback --attempts 8
+            --require-https-readback --attempts 8 --pinned-main-history 30
           # A green upstream job is insufficient; original source bytes,
           # main/gh-pages parity and live HTTP must all be proved again.
-          git diff --exit-code -- pla_watch.db output/ \
+          # A merge that re-renders output/ on main is not on Pages until the
+          # next deploy; that lag is re-read at the newest earlier main commit
+          # with HEAD's exact Korea source registry (full checkout above).
+          python scripts/corpus_commit.py unchanged
+          git diff --exit-code -- corpus/ output/ \
             research/korea_published_original_texts.json \
             research/korea_published_original_texts
           test ! -e pla_watch.db-wal
           test ! -e pla_watch.db-shm
+      - name: Prepare optional private reviewer copy (founder-configured only)
+        # Disabled unless the founder sets BOTH the repository variable
+        # IPR_KOREA_DRAFT_REVIEW_REPO and the secret
+        # IPR_KOREA_DRAFT_REVIEW_WRITE_TOKEN. Disabled = owner email only,
+        # exactly as before. A misconfigured destination stops here, before
+        # any model call, rather than writing drafts anywhere public.
+        id: review_outbox
+        if: steps.pending.outputs.has_pending == 'true'
+        env:
+          REVIEW_REPO: ${{ vars.IPR_KOREA_DRAFT_REVIEW_REPO }}
+          REVIEW_TOKEN: ${{ secrets.IPR_KOREA_DRAFT_REVIEW_WRITE_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$REVIEW_REPO" ] || [ -z "$REVIEW_TOKEN" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Private reviewer copy not configured; owner email only"
+            exit 0
+          fi
+          [[ "$REVIEW_REPO" =~ ^VSSpowerlifting/[A-Za-z0-9._-]+$ ]] || {
+            echo "::error::IPR_KOREA_DRAFT_REVIEW_REPO must be VSSpowerlifting/<name>"
+            exit 1
+          }
+          case "$(printf '%s' "${REVIEW_REPO#*/}" | tr '[:upper:]' '[:lower:]')" in
+            indopacificrecord|china-mil-watch|ipr-source-evidence-private)
+              echo "::error::Reviewer copies may never go to the public site or source-evidence repositories"
+              exit 1 ;;
+          esac
+          visibility="$(GH_TOKEN="$REVIEW_TOKEN" gh api "repos/$REVIEW_REPO" --jq '.private')"
+          test "$visibility" = "true" || {
+            echo "::error::Reviewer repository is not private; refusing reviewer copies"
+            exit 1
+          }
+          outbox="$RUNNER_TEMP/korea-review-outbox"
+          mkdir -m 700 "$outbox"
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+          echo "path=$outbox" >> "$GITHUB_OUTPUT"
       - name: Generate bounded English and analytical drafts and send to owner only
         id: draft
         continue-on-error: true
@@ -165,11 +206,14 @@ jobs:
           IPR_EDITOR_TO: ${{ secrets.IPR_EDITOR_TO }}
           IPR_SMTP_USER: ${{ secrets.IPR_SMTP_USER }}
           IPR_SMTP_APP_PASSWORD: ${{ secrets.IPR_SMTP_APP_PASSWORD }}
+          # Empty unless the reviewer copy is configured (outside the workspace).
+          IPR_KOREA_DRAFT_REVIEW_OUTBOX: ${{ steps.review_outbox.outputs.path }}
         run: |
           set -euo pipefail
           python -m scripts.send_korea_english_owner_drafts \
             --send-owner-only-unreviewed
       - name: Commit only source SHA-delivery receipts, never model content
+        id: receipts
         # A second draft can HOLD after the first email was delivered. Persist
         # that first delivery receipt even when the draft step failed, or the
         # next scheduled retry would send a duplicate private email.
@@ -180,6 +224,7 @@ jobs:
           git add -- research/korea_english_draft_handoff_receipts.json
           staged="$(git diff --cached --name-only)"
           test -z "$staged" || test "$staged" = "research/korea_english_draft_handoff_receipts.json"
+          python scripts/corpus_commit.py unchanged
           if [ -n "$staged" ]; then
             # The owner email is already sent. If unrelated commits land on
             # main during the run, replay ONLY this receipt commit on top
@@ -233,7 +278,9 @@ jobs:
               exit 1
             }
           fi
-          git diff --exit-code -- pla_watch.db output/ research/korea_english_publications.json
+          # The replay may have moved to a newer main; its database comes with it.
+          python scripts/corpus_commit.py open
+          git diff --exit-code -- corpus/ output/ research/korea_english_publications.json
           test ! -e pla_watch.db-wal
           test ! -e pla_watch.db-shm
       - name: Preserve failed private-draft status after receipt persistence
@@ -241,3 +288,66 @@ jobs:
         run: |
           echo '::error::Korea private draft HOLD; any successful earlier delivery receipt was preserved'
           exit 1
+      - name: Deliver ledger-verified draft copies to the private reviewer repository
+        # Runs only after the receipt commit step succeeded, so a failure here
+        # can never lose a receipt or cause a re-draft, and no copy is
+        # deposited for a delivery whose receipt did not persist. always() is
+        # required only so a failed draft step (which fails the job below)
+        # still lets earlier-delivered, already-receipted copies through.
+        # Each copy is the exact emailed bytes, verified against the committed
+        # ledger draft_sha256 before writing.
+        if: >-
+          always() && steps.review_outbox.outputs.enabled == 'true' &&
+          steps.draft.outcome != 'skipped' &&
+          steps.receipts.outcome == 'success'
+        env:
+          REVIEW_REPO: ${{ vars.IPR_KOREA_DRAFT_REVIEW_REPO }}
+          REVIEW_TOKEN: ${{ secrets.IPR_KOREA_DRAFT_REVIEW_WRITE_TOKEN }}
+          OUTBOX: ${{ steps.review_outbox.outputs.path }}
+          # Read by the deposit command's fail-closed GitHub API privacy check.
+          GH_TOKEN: ${{ secrets.IPR_KOREA_DRAFT_REVIEW_WRITE_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! compgen -G "$OUTBOX/*.json" > /dev/null; then
+            echo "No new private reviewer copies in this run"
+            exit 0
+          fi
+          basic="$(printf 'x-access-token:%s' "$REVIEW_TOKEN" | base64 -w0)"
+          echo "::add-mask::$basic"
+          auth="http.https://github.com/.extraheader=AUTHORIZATION: basic $basic"
+          pushed=""
+          for attempt in 1 2 3; do
+            # A fresh clone per attempt, never a forced or replayed push; a concurrent
+            # writer only means re-verifying against the newer tip.
+            review="$RUNNER_TEMP/korea-review-repo-$attempt"
+            git -c "$auth" clone --quiet --depth 1 "https://github.com/$REVIEW_REPO.git" "$review"
+            python -m scripts.korea_english_review_delegation deposit \
+              --private-checkout "$review" --from-dir "$OUTBOX"
+            git -C "$review" add -- korea-english-drafts
+            staged="$(git -C "$review" diff --cached --name-only)"
+            if [ -z "$staged" ]; then
+              echo "Reviewer copies already present"
+              pushed=1
+              break
+            fi
+            if printf '%s\n' "$staged" | grep -qvE '^korea-english-drafts/[0-9]{9}\.json$'; then
+              echo "::error::Reviewer commit would touch more than draft copies"
+              exit 1
+            fi
+            branch="$(git -C "$review" symbolic-ref --short HEAD)"
+            git -C "$review" -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit --quiet -m "Korea: private machine-unreviewed English drafts for delegated review"
+            if git -C "$review" -c "$auth" push --quiet origin "HEAD:refs/heads/$branch"; then
+              pushed=1
+              echo "Delivered $(printf '%s\n' "$staged" | wc -l) private reviewer copies"
+              break
+            fi
+            echo "::warning::Reviewer copy push rejected (attempt $attempt of 3)"
+            sleep 5
+          done
+          test -n "$pushed" || {
+            echo "::error::Reviewer copy push failed; the emailed attachment is the recovery source"
+            exit 1
+          }

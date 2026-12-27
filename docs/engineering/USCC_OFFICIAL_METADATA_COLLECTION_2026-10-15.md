@@ -582,6 +582,23 @@ shared-file change.
   institutional boilerplate → social labels; anything else holds as
   `unrecognized_release_structure`, links or media in narrative hold) and
   non-narrative forms (testimony, speeches, remarks, op-eds hold).
+- **5 December 2026 rulings (founder directive D2, R2 and R3).** Check 3 also
+  recognizes (R2) an exact trailing `###` paragraph as excluded institutional
+  boilerplate and a release with no social-label paragraph; a `###` anywhere
+  else, a linked or quoted boilerplate position or too few paragraphs still
+  holds. In the component projection (R3) an https anchor to a uscc.gov
+  `/research/` or `/annual-report/` page inside a narrative paragraph is
+  removed and its visible text kept; the linked work is never fetched, quoted
+  or summarized, and the manifest records it only as
+  `linked_works_excluded` (paragraph index, href SHA-256,
+  `linked_work_not_fetched`). Any other link, and any link in a quotation or
+  boilerplate position, still holds as `linked_work_present`. Policy
+  `uscc-standing-family/1` and schema `/3` are unchanged on purpose: the two
+  July versions keep byte-identical inputs, manifests and queue versions
+  (`tests/fixtures/uscc_d2_regression_hashes.json`), and a manifest where a
+  ruling applied names it under `structure_rulings`. No other custody
+  release qualifies under the rulings; all five stay
+  `uscc_unrecognized_release_structure`.
 - **Output.** Private `potential_input` (title, canonical URL, date, narrative
   paragraphs only) plus a hash-only manifest (`ipr-uscc-family-potential-input/3`,
   which adds the title hash)

@@ -19,16 +19,19 @@ to another desk's profile.
 from __future__ import annotations
 
 import importlib
+import json
 import os
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
 _PH_PROMPTS = ("ph-relevance-v1+ph-analysis-v10",
                "ph-relevance-v1+ph-analysis-v11",
                "ph-relevance-v1+ph-analysis-v12",
                "ph-relevance-v1+ph-analysis-v13",
-               "ph-relevance-v1+ph-analysis-v14")
+               "ph-relevance-v1+ph-analysis-v14",
+               "ph-relevance-v1+ph-analysis-v15")
 _THIRD_PARTY_CREDIT = re.compile(r"(?im)^\s*(?:sumber|source|credit)\s*:")
 
 
@@ -445,14 +448,42 @@ JCG_RESUMABLE_HOLDS = (
 )
 
 
+def link_receipt_path(envelope_path) -> Path:
+    """<family>.links.receipt.json beside the family's link envelope."""
+    return Path(envelope_path).with_suffix(".receipt.json")
+
+
+def save_link_receipt(envelope_path, receipt: dict) -> None:
+    """What the link-parent step did, for the family's Daily row to count.
+
+    The step runs before the pipeline and outside it, so without this the row
+    calls a day that admitted new links quiet. Counts, public identities and
+    fixed codes only.
+    """
+    path = link_receipt_path(envelope_path)
+    if path.parent.is_dir():
+        path.write_text(json.dumps(receipt, sort_keys=True))
+
+
+def link_receipt(intake_dir, family: str) -> Optional[dict]:
+    """The family's link receipt from this run; None when no link step ran."""
+    path = link_receipt_path(Path(intake_dir) / (family + ".links.json"))
+    try:
+        receipt = json.loads(path.read_text())
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        receipt = None
+    return receipt if isinstance(receipt, dict) else {"status": "held",
+                                                      "reason": "link_receipt_unreadable"}
+
+
 def _jcg_evidence_report(intake_dir) -> Optional[Tuple[str, str]]:
     """The latest JCG run's failed terms evidence, from the signed link envelope.
 
     Only an authenticated envelope counts; a missing or refused one is
     reported by the link-admission step itself. Codes only, never content.
     """
-    import json
-    from pathlib import Path
     from core import japan_jcg_links
     from core.collection import status as st
     path = Path(intake_dir) / (japan_jcg_links.FAMILY + ".links.json")
@@ -485,6 +516,12 @@ def _jcg_parent(conn, identity) -> Optional[dict]:
     """The admitted JCG official link (link-only scope) in shared field names."""
     from core import japan_jcg_links
     return japan_jcg_links.read_parent(conn, identity)
+
+
+def _jcg_approved_input(private, row) -> str:
+    # Release prose without photo captions. Never the stored body: without
+    # the prose the input is empty and the item holds (original_text_absent).
+    return private.get("_article_prose") or ""
 
 
 
@@ -606,16 +643,22 @@ SOURCES: Dict[str, DailySource] = {s.family: s for s in (
                          "sg-relevance-v2+sg-analysis-v6",
                          # v7: short-form fallback for long names and offices.
                          "sg-relevance-v2+sg-analysis-v7",
-                         # v8 is what the processor now emits: candidate
-                         # claims verified by processing.claim_grounding.
-                         # v2-v7 stay admissible for outputs signed before.
-                         "sg-relevance-v2+sg-analysis-v8"),
+                         # v8: candidate claims verified by
+                         # processing.claim_grounding.
+                         "sg-relevance-v2+sg-analysis-v8",
+                         # v9: the same claim contract with 3-4 candidates
+                         # and a rule checklist.
+                         "sg-relevance-v2+sg-analysis-v9",
+                         # v10 is what the processor now emits: v9 plus the
+                         # date-range, number/ordinal and copy-count rules.
+                         # v2-v9 stay admissible for outputs signed before.
+                         "sg-relevance-v2+sg-analysis-v10"),
         identity_max_length=64,
         links="core.daily_sources:_sg_links",
-        # Claim-grounded readings get ipr-claims-v2; a legacy-shaped reading
+        # Claim-grounded readings get ipr-claims-v3; a legacy-shaped reading
         # (earlier prompt versions) gets the unchanged english_official_quality.
         quality="processing.claim_grounding:claims_quality",
-        quality_version="ipr-claims-v2",
+        quality_version="ipr-claims-v3",
         first_attempts_first=True,  # order only (see the field)
         known_hold="core.daily_sources:_sg_known_hold",
         output_check="core.daily_sources:_sg_output_check",
@@ -635,10 +678,12 @@ SOURCES: Dict[str, DailySource] = {s.family: s for s in (
         family="jp_jcg_press_en", desk_id="japan", custody_ref="archive/japan-jcg",
         language="en", label="JCG", publisher="Japan Coast Guard",
         public_issuer="Japan Coast Guard",
-        # v4 is what the processor now emits: candidate claims verified by
-        # processing.claim_grounding, no flag field. v3, v2 and v1 stay
-        # admissible for any output signed before each switch.
-        prompt_versions=("jp-jcg-relevance-v1+jp-jcg-analysis-v4",
+        # v5 is what the processor now emits: the v4 claim contract
+        # (candidate claims verified by processing.claim_grounding, no flag
+        # field) with 3-4 candidates and a rule checklist. v4, v3, v2 and v1
+        # stay admissible for any output signed before each switch.
+        prompt_versions=("jp-jcg-relevance-v1+jp-jcg-analysis-v5",
+                         "jp-jcg-relevance-v1+jp-jcg-analysis-v4",
                          "jp-jcg-relevance-v1+jp-jcg-analysis-v3",
                          "jp-jcg-relevance-v1+jp-jcg-analysis-v2",
                          "jp-jcg-relevance-v1+jp-jcg-analysis-v1"),
@@ -646,10 +691,11 @@ SOURCES: Dict[str, DailySource] = {s.family: s for s in (
         # private japan_jcg_private_first_collector.yml: cron '13 19 * * *'
         collection_cron_utc="19:13",
         links="core.daily_sources:_jcg_links",
-        # Claim-grounded readings get ipr-claims-v2; a legacy-shaped reading
+        approved_input="core.daily_sources:_jcg_approved_input",
+        # Claim-grounded readings get ipr-claims-v3; a legacy-shaped reading
         # (v1-v3) gets the unchanged english_official_quality.
         quality="processing.claim_grounding:claims_quality",
-        quality_version="ipr-claims-v2",
+        quality_version="ipr-claims-v3",
         # The public attribution check, applied before signing as for USCC.
         output_check_before_signing=True,
         known_hold="core.daily_sources:_jcg_known_hold",
@@ -675,18 +721,25 @@ SOURCES: Dict[str, DailySource] = {s.family: s for s in (
         language="en", label="USCC",
         publisher="U.S.-China Economic and Security Review Commission",
         public_issuer="U.S.-China Economic and Security Review Commission",
-        # v3 is what the processor now emits: candidate claims verified by
-        # processing.claim_grounding, no flag field. v2 (sentence openers, no
-        # possessives) and v1 stay admissible for any output signed before
-        # each switch (none passed factual QA).
-        prompt_versions=("us-uscc-relevance-v1+us-uscc-analysis-v3",
+        # v6 is what the processor now emits (v5 plus exact-span short
+        # names and a repeated action word; same verifier). v5 (v4 plus a
+        # four-candidate, no-participant-list, paraphrase prompt) and v4
+        # were emitted before it; v4 was the v3 claim contract
+        # (candidate claims verified by processing.claim_grounding, no flag
+        # field) with 3-4 candidates and a rule checklist. v3, v2 (sentence
+        # openers, no possessives) and v1 stay admissible for any output
+        # signed before each switch (none passed factual QA).
+        prompt_versions=("us-uscc-relevance-v1+us-uscc-analysis-v6",
+                         "us-uscc-relevance-v1+us-uscc-analysis-v5",
+                         "us-uscc-relevance-v1+us-uscc-analysis-v4",
+                         "us-uscc-relevance-v1+us-uscc-analysis-v3",
                          "us-uscc-relevance-v1+us-uscc-analysis-v2",
                          "us-uscc-relevance-v1+us-uscc-analysis-v1"),
         identity_max_length=140,
         links="core.daily_sources:_uscc_links",
         approved_input="core.daily_sources:_uscc_approved_input",
         quality="processing.claim_grounding:claims_quality",
-        quality_version="ipr-claims-v2",
+        quality_version="ipr-claims-v3",
         # The public attribution check, applied before signing as for MINDEF.
         output_check_before_signing=True,
         known_hold="core.daily_sources:_uscc_known_hold",

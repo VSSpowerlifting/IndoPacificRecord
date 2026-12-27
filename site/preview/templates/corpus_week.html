@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_atlas.html" import breadcrumb %}
 {% from "_records.html" import record_days %}
-{% from "_weeks.html" import week_strip %}
+{% from "_weeks.html" import week_strip, removed_note %}
 {% block title %}{{ week.start }} to {{ week.end }} — Records by week — {{ title }}{% endblock %}
 {% block content %}
 {{ breadcrumb([('Records', 'archive.html'), ('Records by week', 'corpus.html'), ('Publication week ' ~ week.start, none)]) }}
@@ -24,8 +24,9 @@
 {% endif %}
 
 <p class="meta">{{ week.run_dates }} recorded run date{{ '' if week.run_dates == 1 else 's' }} (UTC)
-overlap this week. The run log does not record which publication dates a run looked for or the
-result at each source, so this is operational context, not a measure of coverage.</p>
+overlap this week. A run date does not show which sources were reached or which
+publication dates were sought, so this is operational context, not a measure of coverage.
+<a href="coverage.html#collection-gaps">Coverage lists the days with no run</a>.{{ removed_note(removals, week.start) }}</p>
 
 {% if paginated %}
 <nav class="pager" aria-label="Pages within this week">

@@ -18,7 +18,8 @@ from pathlib import Path
 from core.korea_archived_kogl_replay import KoreaArchivedMarkAdapter, MarkHold
 from core.korea_current_policy_replay import CurrentKoreaPolicyReplay, PolicyHold
 from core.korea_published_originals import (
-    INDEX, ORIGINAL_DIR, SCHEMA, PublishedKoreaHold, read_release_index,
+    DOCUMENT_FORMAT, INDEX, ORIGINAL_DIR, PDF_FORMAT, PublishedKoreaHold,
+    index_fits, index_payload, index_row, is_pdf_derived, read_release_index,
 )
 from core.korea_text_only_exception_replay import (
     ExceptionHold, KoreaTextOnlyExceptionReplay,
@@ -115,9 +116,13 @@ def admit(source_checkout, identity, exact_sha, *, owner_event,
 
     # A retry may repair Pages without changing the previously approved public
     # source/version or manufacturing a second release decision.
+    pdf_original = getattr(adapter, "original_document_format", "hwpx") == PDF_FORMAT
     existing = [row for row in prior if row["source_identity"] == identity]
     if existing:
         old = existing[0]
+        # A retry must not flip an original between the HWPX and PDF lanes.
+        need(len(existing) == 1 and is_pdf_derived(old) == pdf_original,
+             "candidate_original_format_mismatch")
         need(len(existing) == 1
              and old["original_text_sha256"] == exact_sha
              and old["source_git_commit"] == source["source_git_commit"]
@@ -130,7 +135,9 @@ def admit(source_checkout, identity, exact_sha, *, owner_event,
                 "publisher_assets_included": False,
                 "production_sqlite_changed": False}
 
-    need(len(prior) < 50, "korea_public_original_roster_full")
+    # No cumulative roster ceiling (founder's 7 December 2026 decision); the
+    # only total bound is the shared registry file format, checked below
+    # before any file is written.
     index = Path(index)
     originals_dir = Path(originals_dir)
     need(index.is_file() and not index.is_symlink()
@@ -157,9 +164,14 @@ def admit(source_checkout, identity, exact_sha, *, owner_event,
         "release_decision_sha256": decision,
         "released_at_utc": now,
     }
-    next_rows = [{k: row[k] for k in record} for row in prior] + [record]
-    proposed = canonical({"schema": SCHEMA, "records": next_rows}) + b"\n"
-    need(len(proposed) <= 250000, "public_original_registry_budget_exceeded")
+    if pdf_original:
+        # Founder decision 2: keep a PDF-derived original out of the English
+        # draft lane and all model processing.
+        record[DOCUMENT_FORMAT] = PDF_FORMAT
+    # Prior rows keep their own optional PDF marker on every rewrite.
+    next_rows = [index_row(row) for row in prior] + [record]
+    need(index_fits(next_rows), "public_original_registry_budget_exceeded")
+    proposed = index_payload(next_rows)
 
     originals_dir.mkdir(parents=True, exist_ok=True)
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL

@@ -1,21 +1,70 @@
 """Editorial narrative pathway; fixtures never constitute human approval."""
 import copy
+import io
+import contextlib
+from datetime import date, timedelta
 import hashlib
+from html.parser import HTMLParser
 import json
 from pathlib import Path
+from urllib.parse import urlsplit
 import tempfile
+from types import SimpleNamespace
 import unittest
+from collections import Counter
 from unittest import mock
 
 from jinja2 import ChoiceLoader, DictLoader, Environment, FileSystemLoader, select_autoescape
 from core import brief_collection, brief_contract
-from core.brief_source_linked import (CHECKS, fingerprint, manuscript_html_errors,
+from core.brief_source_linked import (CHANGED_PREDATES, CHECKS, PREDATES, fingerprint, manuscript_html_errors,
                                       safe_publisher_url, validate_source_linked)
+from core.brief_presentation import CHECKS as PRESENTATION_CHECKS, presentation_fingerprint
 from core.desk_registry import load_registry
-from scripts import author_brief
+from scripts import author_brief, brief_presentation
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "briefs/what-is-being-built-in-laos.json"
+
+
+class ReferenceList(HTMLParser):
+    """The reference note, each entry's byline line, and its links as (class, href, text)."""
+
+    def __init__(self, page):
+        super().__init__()
+        self.entries, self.metas, self.note = {}, {}, ""
+        self.entry = self.link = self.meta = None
+        self.in_note = False
+        self.feed(page)
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "li" and (attrs.get("id") or "").startswith("publisher-"):
+            self.current = attrs["id"][len("publisher-"):]
+            self.entry = self.entries[self.current] = []
+        elif attrs.get("class") == "brief-record-meta" and self.entry is not None:
+            self.meta = self.current
+            self.metas[self.meta] = ""
+        elif tag == "a" and self.entry is not None:
+            self.link = [attrs.get("class"), attrs.get("href"), ""]
+            self.entry.append(self.link)
+        elif tag == "p" and attrs.get("class") == "section-note":
+            self.in_note = True
+
+    def handle_endtag(self, tag):
+        if tag == "li":
+            self.entry = self.meta = None
+        elif tag == "a":
+            self.link = None
+        elif tag == "p":
+            self.in_note = False
+
+    def handle_data(self, data):
+        if self.link is not None:
+            self.link[2] += data
+        if self.in_note:
+            self.note += data
+        if self.meta is not None:
+            self.metas[self.meta] += data
 
 
 class SourceLinkedTests(unittest.TestCase):
@@ -33,11 +82,13 @@ class SourceLinkedTests(unittest.TestCase):
         value["editorial_review"] = dict(attestation, checks={k: True for k in CHECKS})
         return value
 
-    def render(self, value=None):
+    def render(self, value=None, reference_records=None):
         value = value or self.value
         view = brief_collection.brief_view("fixture", value, desk_names={},
                     state_labels={}, state_order=[], language_label=str)
         view["citation"] = brief_collection.brief_citation(view)
+        if reference_records is not None:
+            view["reference_records"] = reference_records
         env = Environment(loader=ChoiceLoader([
             DictLoader({"base.html": "{% block hero %}{% endblock %}{% block content %}{% endblock %}",
                         "_atlas.html": "{% macro breadcrumb(items) %}{% endmacro %}"}),
@@ -46,6 +97,78 @@ class SourceLinkedTests(unittest.TestCase):
         env.filters["reader_date"] = str
         env.filters["brief_prose"] = brief_collection.linked_prose
         return env.get_template("brief.html").render(brief=view)
+
+    def test_reference_note_is_true_of_every_entry_it_stands_over(self):
+        value = copy.deepcopy(self.value)
+        refs = value["publisher_references"]
+        # A page fragment is part of the citation: it names the cited page.
+        refs[1]["url"] += "#page=141"
+        routes = {refs[0]["id"]: "record/cited-fixture.html"}
+        page = self.render(value, reference_records=routes)
+        self.assertIn('<p class="brief-trail-key"><span>Title</span>'
+                      '<span>Who issued and published it</span></p>', page)
+        listed = ReferenceList(page)
+        self.assertEqual(
+            listed.note,
+            "Each title links to the cited page. Where a reference also has an IPR "
+            "Record link, that link opens IPR's page for the publication. A reference "
+            "without one links only to the cited page. Citing a publisher here does "
+            "not mean a desk covers it. Where the details for a title begin with "
+            "Issuer, the work is that issuer's own account, not independent "
+            "confirmation of it.")
+        self.assertEqual(list(listed.entries), [ref["id"] for ref in refs])
+        for ref in refs:
+            expected = [("brief-record-title", ref["url"])]
+            if ref["id"] in routes:
+                expected.append((None, "../" + routes[ref["id"]]))
+            links = listed.entries[ref["id"]]
+            self.assertEqual([(kind, href) for kind, href, _ in links], expected, ref["id"])
+            self.assertEqual(links[0][2], ref["original_title"] or ref["publisher"], ref["id"])
+            self.assertEqual([text for _, _, text in links[1:]],
+                             ["IPR Record"] * (len(expected) - 1), ref["id"])
+        # A held publisher can have a collected Record that the Brief does not
+        # link, so the page never says that none exists.
+        for claim in ("without a separate Record", "holds the citation only",
+                      "part of IPR's collected records"):
+            self.assertNotIn(claim, page)
+
+    def test_every_published_reference_names_issuer_and_publisher_truthfully(self):
+        seen = Counter()
+        published = 0
+        for path in sorted((ROOT / "briefs").glob("*.json")):
+            value = json.loads(path.read_text(encoding="utf-8"))
+            refs = value.get("publisher_references")
+            if value.get("editorial_status") != "approved" or not refs:
+                continue
+            published += 1
+            listed = ReferenceList(self.render(value))
+            self.assertEqual(list(listed.metas), [ref["id"] for ref in refs], path.stem)
+            for ref in refs:
+                line = " ".join(listed.metas[ref["id"]].split())
+                issuer, publisher = (" ".join(ref[k].split()) for k in ("issuer", "publisher"))
+                parties = (["Issuer and publisher: %s" % issuer] if issuer == publisher
+                           else ["Issuer: %s" % issuer, "Publisher: %s" % publisher])
+                if urlsplit(ref["url"]).hostname == "indopacificrecord.org":
+                    kind, start = "ipr", ["IPR publication " + parties[0]] + parties[1:]
+                elif ref["independence"] == "official":
+                    kind, start = "issuer", parties
+                else:
+                    kind, start = "independent", (["Independent publication " + parties[0]]
+                                                  + parties[1:])
+                if kind == "issuer":  # the tag is followed by a space, not a dot
+                    start = " ".join([start[0], *[p + " ·" for p in start[1:]]]) + " "
+                else:
+                    start = " · ".join(start) + " · "
+                with self.subTest(brief=path.stem, reference=ref["id"]):
+                    self.assertTrue(line.startswith(start), line)
+                    self.assertEqual(line.count(publisher),
+                                     start.count(publisher), line)
+                    for claim in ("Official source", "Official account",
+                                  "Official issuer", "Independent reporting"):
+                        self.assertNotIn(claim, line)
+                seen[kind] += 1
+        self.assertGreaterEqual(published, 14)
+        self.assertEqual(set(seen), {"ipr", "issuer", "independent"})
 
     def test_role_specific_credits_keep_a_single_author(self):
         draft = copy.deepcopy(self.value)
@@ -152,6 +275,17 @@ class SourceLinkedTests(unittest.TestCase):
         revised = copy.deepcopy(self.value)
         revised["body_paragraphs"][0][0]["text"] += " Unreviewed change."
         self.assertTrue(brief_contract.validate_readiness(revised, self.registry))
+        problems = brief_contract.validate_brief(revised, self.registry)
+        # No. 18 predates the fingerprint, so no new reply can be recorded for it.
+        self.assertEqual([p for p in problems if "changed after it was" in p], [CHANGED_PREDATES])
+        # A Brief still awaiting approval can take a new one.
+        revised.update(editorial_status="draft", issue_number=None, approval=None)
+        told = [p for p in brief_contract.validate_readiness(revised, self.registry)
+                if "the text changed after it was reviewed" in p]
+        self.assertEqual(told, [
+            "the text changed after it was reviewed (recorded %s, current %s); restore the "
+            "reviewed text, or prepare a new preview and obtain a new reply"
+            % (fingerprint(self.value)[:12], fingerprint(revised)[:12])])
 
     def test_reviewed_fixture_uses_existing_numbering_not_desk_quotas(self):
         value = self.reviewed_fixture()
@@ -163,6 +297,197 @@ class SourceLinkedTests(unittest.TestCase):
         self.assertEqual(approved["source_trail"], [])
         with mock.patch.object(author_brief, "read_only", side_effect=AssertionError("no corpus read")):
             self.assertEqual(author_brief.readiness_problems(value, [], ROOT / "pla_watch.db"), [])
+
+    def test_a_new_approval_binds_who_approved_when_and_the_number(self):
+        value = brief_contract.approve(self.reviewed_fixture(), collection=[{"issue_number": 15}],
+                                       registry=self.registry, approved_by="Owner",
+                                       approved_on="2026-10-12")
+        self.assertEqual(brief_contract.approval_binding_problems(value), [])
+        for changed in (dict(value, issue_number=40),
+                        dict(value, approval=dict(value["approval"], approved_by="Other")),
+                        dict(value, approval=dict(value["approval"], approved_on="2026-10-13"))):
+            self.assertIn("changed after it was approved",
+                          " ".join(brief_contract.validate_brief(changed, self.registry)))
+
+    def correction_workspace(self):
+        """A fictional approved source-linked Brief with its approved presentation."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        tmp = tmp.name
+        briefs = Path(tmp).resolve() / "briefs"
+        path, manifest = briefs / "fixture.json", briefs / "presentation" / "fixture.json"
+        manifest.parent.mkdir(parents=True)
+        posts = Path(tmp) / "posts"
+        posts.mkdir()
+        (posts / "historical.json").write_text('{"issue_number": 15}', encoding="utf-8")
+
+        def write(target, value):
+            target.write_text(json.dumps(value), encoding="utf-8")
+
+        def read(target):
+            return json.loads(target.read_text(encoding="utf-8"))
+
+        def run(module, *argv):
+            said = io.StringIO()
+            with mock.patch.object(author_brief, "BRIEFS_DIR", briefs), \
+                 mock.patch.object(author_brief, "POSTS_DIR", posts), \
+                 mock.patch.object(author_brief, "number_conflicts", return_value=[]), \
+                 mock.patch.object(brief_presentation, "ROOT", briefs.parent), \
+                 contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+                return module.main(list(argv)), said.getvalue()
+
+        def presentation(command, *options):
+            return run(brief_presentation, command, str(manifest), *options)
+
+        def approve(reference, day):
+            return run(author_brief, "approve", str(path), "--approved-by", "Owner (fictional)",
+                       "--approved-on", day, "--approval-reference", reference)
+
+        def sign_off(day):
+            brief, layout = read(path), read(manifest)
+            for field in ("editorial_review", "policy_ruling"):
+                brief[field].update(fingerprint=fingerprint(brief), reviewed_on=day)
+            layout.update(status="approved", approval={
+                "reviewed_by": "Owner (fictional)", "reviewed_on": day,
+                "reference": "test only", "checks": {k: True for k in PRESENTATION_CHECKS},
+                "fingerprint": presentation_fingerprint(layout)})
+            write(path, brief)
+            write(manifest, layout)
+
+        first = self.reviewed_fixture()
+        write(path, first)
+        write(manifest, brief_presentation.scaffold(first, "fixture", [
+            {"id": "reading-all", "heading": "All of it", "start": 1,
+             "end": len(first["body_paragraphs"])}]))
+        sign_off("2026-10-12")
+        self.assertEqual(approve("first reply", "2026-10-12")[0], 0)
+        return SimpleNamespace(briefs=briefs, path=path, manifest=manifest, write=write, read=read,
+                               run=run, presentation=presentation, approve=approve, sign_off=sign_off)
+
+    def test_check_gives_a_source_linked_correction_every_refusal_approve_would(self):
+        w = self.correction_workspace()
+        approved, layout = w.read(w.path), w.read(w.manifest)
+        revised = copy.deepcopy(approved)
+        revised["body_paragraphs"][0][0]["text"] += " Corrected."
+        revised["publisher_references"][0]["verification"]["method"] = "unresolved"
+        w.write(w.path, revised)
+        self.assertEqual(w.presentation("rebind")[0], 0)
+        for command in ("check", "ready"):
+            code, said = w.run(author_brief, command, str(w.path))
+            self.assertNotEqual(code, 0, said)
+            self.assertIn("release requires verified original reference metadata: s1", said)
+        # A review recorded for this text is judged as recorded, not stood in for.
+        revised["publisher_references"][0]["verification"]["method"] = "publisher"
+        revised["editorial_review"].update(fingerprint=fingerprint(revised))
+        revised["editorial_review"]["checks"]["rendered_review"] = False
+        w.write(w.path, revised)
+        w.write(w.manifest, dict(w.read(w.manifest), manuscript_fingerprint=fingerprint(revised)))
+        code, said = w.run(author_brief, "check", str(w.path))
+        self.assertEqual(code, 1, said)
+        self.assertIn("exact-version human editorial/source/rights review", said)
+        # A layout that was not moved to the new text.
+        w.write(w.manifest, layout)
+        del revised["editorial_review"]
+        w.write(w.path, revised)
+        code, said = w.run(author_brief, "check", str(w.path))
+        self.assertEqual(code, 1, said)
+        self.assertIn("brief_presentation.py rebind", said)
+
+    def test_an_earlier_source_linked_approval_is_never_sent_for_a_new_reply(self):
+        w = self.correction_workspace()
+        earlier = w.read(w.path)
+        del earlier["approval"]["fingerprint"], earlier["approval"]["cover"]
+        w.write(w.path, earlier)
+        code, said = w.run(author_brief, "check", str(w.path))
+        self.assertEqual(code, 0, said)
+        self.assertIn(PREDATES, said)
+        code, said = w.approve("cover reply", "2026-10-13")
+        self.assertEqual(code, 2, said)
+        self.assertIn(PREDATES, said)
+
+        revised = copy.deepcopy(earlier)
+        revised["body_paragraphs"][0][0]["text"] += " Corrected."
+        w.write(w.path, revised)
+        saved = w.path.read_bytes(), w.manifest.read_bytes()
+        with self.assertRaises(brief_collection.CollectionError) as caught:
+            brief_collection.load_briefs(w.briefs, self.registry)
+        messages = [str(caught.exception)]
+        for code, said in (w.run(author_brief, "check", str(w.path)),
+                           w.run(author_brief, "ready", str(w.path)),
+                           w.approve("second reply", "2026-10-13"),
+                           w.presentation("rebind"), w.presentation("check"),
+                           w.presentation("check", "--release"), w.presentation("digest")):
+            self.assertNotEqual(code, 0, said)
+            messages.append(said)
+        for said in messages:
+            self.assertIn(PREDATES, said)
+            self.assertNotIn("new reply", said)
+            self.assertNotIn("new preview", said)
+        self.assertEqual((w.path.read_bytes(), w.manifest.read_bytes()), saved)
+
+    def test_a_correction_starts_from_the_old_presentation_and_needs_a_new_approval(self):
+        w = self.correction_workspace()
+        briefs, path, manifest = w.briefs, w.path, w.manifest
+        write, read, run = w.write, w.read, w.run
+        presentation, approve, sign_off = w.presentation, w.approve, w.sign_off
+        old, old_layout = read(path), read(manifest)
+        code, said = presentation("rebind")
+        self.assertEqual(code, 2, said)
+        self.assertIn("text has not changed", said)
+
+        # A layout that no longer fits the new text is refused and left alone.
+        longer = copy.deepcopy(old)
+        longer["body_paragraphs"].append(copy.deepcopy(longer["body_paragraphs"][-1]))
+        longer["paragraph_support"].append(copy.deepcopy(longer["paragraph_support"][-1]))
+        write(path, longer)
+        code, said = presentation("rebind")
+        self.assertEqual(code, 2, said)
+        self.assertIn("sections omit manuscript paragraphs", said)
+        self.assertEqual(read(manifest), old_layout)
+
+        revised = copy.deepcopy(old)
+        revised["body_paragraphs"][0][0]["text"] += " Corrected."
+        write(path, revised)
+        code, said = presentation("check")
+        self.assertEqual(code, 2, said)
+        self.assertIn("brief_presentation.py rebind briefs/presentation/fixture.json", said)
+
+        def refused():
+            with self.assertRaises(brief_collection.CollectionError):
+                brief_collection.load_briefs(briefs, self.registry)
+            self.assertEqual(presentation("check", "--release")[0], 2)
+            saved = path.read_bytes()
+            self.assertNotEqual(approve("second reply", "2026-10-13")[0], 0)
+            self.assertEqual(path.read_bytes(), saved)
+
+        refused()
+        code, said = presentation("rebind")
+        self.assertEqual(code, 0, said)
+        layout = read(manifest)
+        self.assertEqual(layout, dict(old_layout, status="draft", approval=None,
+                                      manuscript_fingerprint=fingerprint(revised)))
+        self.assertEqual(presentation("check")[0], 0)
+        self.assertEqual(presentation("digest")[0], 0)
+        self.assertEqual(run(author_brief, "check", str(path))[0], 0)
+        refused()
+        sign_off("2026-10-13")
+        self.assertEqual(presentation("check")[0], 0)
+        with self.assertRaises(brief_collection.CollectionError):
+            brief_collection.load_briefs(briefs, self.registry)
+        code, said = approve("second reply", "2026-10-13")
+        self.assertEqual(code, 0, said)
+        again = read(path)
+        self.assertEqual(again["issue_number"], old["issue_number"])
+        self.assertEqual(again["approval"]["replaces"], old["approval"])
+        self.assertEqual(len(brief_collection.load_briefs(briefs, self.registry)[0]), 1)
+        self.assertEqual(presentation("check", "--release")[0], 0)
+
+        # An approved, unchanged Brief keeps its approved presentation.
+        write(manifest, dict(old_layout))
+        code, said = presentation("rebind")
+        self.assertEqual(code, 2, said)
+        self.assertIn("restore this presentation file", said)
+        self.assertEqual(read(manifest), old_layout)
 
     def test_exact_version_review_and_chronology(self):
         for mutate in (
@@ -178,6 +503,41 @@ class SourceLinkedTests(unittest.TestCase):
             value = self.reviewed_fixture()
             mutate(value)
             self.assertTrue(brief_contract.validate_readiness(value, self.registry))
+
+    def test_reporting_period_may_end_on_any_date_but_stays_seven_days(self):
+        def shifted(days):
+            value = self.reviewed_fixture()
+            for key in ("week_start", "week_ending"):
+                value[key] = (date.fromisoformat(value[key]) + timedelta(days=days)).isoformat()
+            for source in value["publisher_references"]:
+                if source["temporal_role"] == "in-window" and source["date"]:
+                    source["date"] = (date.fromisoformat(source["date"]) + timedelta(days=days)).isoformat()
+            return value
+
+        for days in range(7):  # every weekday as the final day
+            value = shifted(days)
+            self.assertEqual(validate_source_linked(value), [], days)
+        # A period ending Wednesday, reviewed and ruled that same day, is releasable.
+        value = shifted(4)
+        for key in ("policy_ruling", "editorial_review"):
+            value[key].update(reviewed_on=value["week_ending"], fingerprint=fingerprint(value))
+        self.assertEqual(validate_source_linked(value, release=True), [])
+        # Review before the period has ended is still refused.
+        value["editorial_review"]["reviewed_on"] = value["week_start"]
+        self.assertIn("human review/ruling dates conflict with reporting or approval",
+                      validate_source_linked(value, release=True))
+        for start, end in (("2026-10-04", "2026-10-09"), ("2026-10-04", "2026-10-11"),
+                           ("2026-10-10", "2026-10-04"), ("2026-10-04", None)):
+            value = copy.deepcopy(self.value)
+            value.update(week_start=start, week_ending=end)
+            self.assertIn("source-linked reporting period must be seven consecutive days",
+                          validate_source_linked(value))
+
+    def test_corpus_briefs_keep_the_saturday_reporting_week(self):
+        problems = brief_contract.validate_readiness(
+            {"week_start": "2026-10-05", "week_ending": "2026-10-11"}, self.registry)
+        self.assertIn("release readiness: use an ordered ISO reporting window ending Saturday",
+                      problems)
 
     def test_missing_malformed_and_synthetic_evidence(self):
         for field, wrong in (("publisher_references", []), ("desks", ["vietnam"]),
@@ -211,6 +571,25 @@ class SourceLinkedTests(unittest.TestCase):
         for invalid in ("", "unknown", "2026-02-30", False):
             source["date"] = invalid
             self.assertIn("publisher reference has incorrect chronology", validate_source_linked(value))
+
+    def test_many_publisher_references_and_page_locators_survive_production_template(self):
+        draft = copy.deepcopy(self.value)
+        draft.update(editorial_status="draft", issue_number=None, approval=None)
+        refs = draft["publisher_references"]
+        while len(refs) < 32:
+            ident = "s%d" % (len(refs) + 1)
+            source = copy.deepcopy(refs[0])
+            source.update(id=ident,
+                          url="https://example.org/download?id=%s#page=4" % ident,
+                          original_title="Synthetic fixture " + ident)
+            refs.append(source)
+            draft["body_paragraphs"][0].append({"text": " Fixture reference.", "source": ident})
+            draft["paragraph_support"][0]["sources"].append(ident)
+        self.assertEqual(validate_source_linked(draft), [])
+        self.assertEqual(brief_contract.validate_brief(draft, self.registry), [])
+        rendered = self.render(draft)
+        self.assertEqual(manuscript_html_errors(draft, rendered), [])
+        self.assertIn("https://example.org/download?id=s32#page=4", rendered)
 
     def test_safe_urls_and_escaped_prose(self):
         for url in ("javascript:alert(1)", "data:text/html,x", "https://user:pw@example.org/x",
@@ -326,25 +705,24 @@ class SourceLinkedTests(unittest.TestCase):
                     catalogue_media={}, review_mode=True, collection_name="Indo-Pacific Record Briefs")
         row["is_review"] = True
         html = render()
-        # With a source-linked Brief in the collection the catalogue says, in
-        # plain words, that a Brief's sources are of two kinds: records IPR
-        # keeps, and links to a publisher's own page. It never says every
-        # Brief rests on kept records.
-        both = ("shows its sources: records kept by Indo-Pacific Record, and "
-                "links to pages on a publisher's own site.")
+        # With a source-linked Brief in the collection the catalogue claims
+        # only what holds for every Brief: a named author and links to the
+        # cited pages. It never says every Brief rests on kept records, names
+        # an editor, or cites only a publisher's own site.
+        linked = "Each Brief names its author and links to the pages it cites."
         records_only = "Each Brief cites the records it rests on and names its editor."
         boundary = ("A link to a publisher's page belongs to the Brief that cites it. "
                     "It adds no record to a desk and does not change what a desk collects.")
-        self.assertIn('<p class="evidence evidence--analysis">Human-controlled analysis</p>', html)
-        self.assertIn(both, html)
+        self.assertIn('<p class="evidence evidence--analysis">Analysis</p>', html)
+        self.assertIn('<p class="lede">%s</p>' % linked, html)
         self.assertIn(boundary, html)
         self.assertIn("0 published · 1 unapproved review candidate", html)
         self.assertNotIn(records_only, html)
         row["source_linked"] = False
         plain = render()
-        self.assertIn('<p class="evidence evidence--analysis">Human-controlled analysis</p>', plain)
-        self.assertIn(records_only, plain)
-        self.assertNotIn(both, plain)
+        self.assertIn('<p class="evidence evidence--analysis">Analysis</p>', plain)
+        self.assertIn('<p class="lede">%s</p>' % records_only, plain)
+        self.assertNotIn(linked, plain)
         self.assertNotIn(boundary, plain)
 
 

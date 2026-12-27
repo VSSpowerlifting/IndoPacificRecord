@@ -17,10 +17,10 @@ import unittest
 from pathlib import Path
 
 from core.daily_machine_records import load as load_machine_records
-from core.desk_registry import RegistryError, load_registry
+from core.desk_registry import load_registry
 from core.official_link_index import desk_listing
 from core.regional_official_link_render import load_admitted_links
-from scripts.verify_regional_source_index_readback import validate_page
+from scripts.verify_regional_source_index_readback import record_pages, validate_page
 from tests.rendered_text import assert_rendered
 from tests.test_desk_rollout_contract import REPO_ROOT, TRACKED_DB, DeskCase
 
@@ -36,6 +36,7 @@ OBSOLETE_PAGE_PHRASES = (
     "machine screening is never published as analysis",
     "translations and automatic analysis are excluded",
     "Shadow evaluation",
+    "Trial collection",
 )
 
 
@@ -47,31 +48,11 @@ def scratch_copy(tmp):
 
 
 class PhilippinesRegistry(unittest.TestCase):
-    def test_label_is_reader_wording_not_a_status_promotion(self):
+    def test_publishing_is_not_a_status_promotion(self):
         desk = load_registry().get("philippines")
         self.assertEqual(desk.status, "shadow")
         self.assertFalse(desk.is_collecting)
         self.assertFalse(desk.has_production_records)
-        self.assertIn("machine explanations", desk.status_label)
-        self.assertIn("not in corpus", desk.status_label)
-        self.assertNotIn("Shadow evaluation", desk.status_label)
-        self.assertNotIn("Live", desk.status_label)
-
-    def test_other_desks_keep_their_standard_labels(self):
-        japan = load_registry().get("japan")
-        self.assertEqual(japan.status_label, "Shadow evaluation — not in corpus")
-        self.assertIsNone(japan.public_status_label)
-
-    def test_custom_label_is_refused_on_a_collecting_desk(self):
-        raw = json.loads((REPO_ROOT / "desks" / "registry.json").read_text("utf-8"))
-        desk = next(d for d in raw["desks"] if d["slug"] == "china")
-        self.assertEqual(desk["status"], "live")
-        desk["public_status_label"] = "Quietly improved"
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "registry.json"
-            path.write_text(json.dumps(raw), encoding="utf-8")
-            with self.assertRaises(RegistryError):
-                load_registry(path)
 
     def test_registry_prose_has_no_obsolete_shadow_stage_claims(self):
         desk = load_registry().get("philippines")
@@ -110,7 +91,9 @@ class PhilippinesPublicPages(DeskCase):
                                             "link" if total == 1 else "links")
         self.assertIn(heading("ph-afp-links", "Armed Forces of the Philippines", len(afp)), page)
         self.assertIn(heading("ph-nsc-links", "National Security Council", len(nsc)), page)
-        self.assertEqual(validate_page(page, listed, ordered=True), len(listed))
+        self.assertEqual(validate_page(
+            page, listed, ordered=True,
+            records=record_pages(TRACKED_DB, self.out, "philippines")), len(listed))
 
     def test_summary_counts_come_from_their_own_tables_and_never_enter_corpus(self):
         page = self.page("philippines.html")
@@ -142,7 +125,8 @@ class PhilippinesPublicPages(DeskCase):
         self.assertIn('href="#daily-machine-heading">Machine explanations (%d)</a>'
                       % len(machine), page)
         self.assertEqual(page.count(
-            '<a href="archive.html?desk=philippines&amp;scope=published">'
+            '<a href="archive.html?desk=philippines&amp;scope=published'
+            '&amp;record_type=machine_explanation">'
             'Browse all %d Philippines machine explanations</a>' % len(machine)), 1)
         # Every released record, listed or not, is in the published archive
         # search that link opens (desk and record type both match). Read from
@@ -208,21 +192,15 @@ class PhilippinesPublicPages(DeskCase):
         machine = self.machine()
         plate = re.search(r'<section class="desk[^"]*" id="desk-philippines".*?</section>',
                           desks, re.S).group(0)
-        originals = sum(bool(r["original_text"]) for r in machine)
-        self.assertIn("Official links and machine explanations — not in corpus", plate)
-        if originals:
-            self.assertIn("<dt>AFP Records with original text</dt><dd>%d</dd>" % originals, plate)
+        self.assertIn("Publishing official links and machine explanations", plate)
         self.assertNotIn("Shadow evaluation", plate)
-        self.assertIn("<dt>Verified official links</dt><dd>%d</dd>" % len(links), plate)
+        self.assertNotIn("Trial collection", plate)
+        # A link whose explanation is published is one Record, counted once.
+        explained = {r["source_identity"] for r in machine}
+        plain = [r for r in links if r["source_identity"] not in explained]
+        self.assertIn("<dt>Official links</dt><dd>%d</dd>" % len(plain), plate)
         self.assertIn("<dt>Machine explanations</dt><dd>%d</dd>" % len(machine), plate)
-        self.assertIn("<dt>Records</dt><dd>None in the public record</dd>", plate)
-        scope = desks.split('id="desk-scopes"', 1)[1]
-        self.assertIn('data-philippines-directory-scope-count="%d"' % len(links), scope)
-        for other in ("china", "singapore", "japan", "korea", "vietnam", "us-indopacific"):
-            other_plate = re.search(r'<section class="desk[^"]*" (?:id="desk-%s"|data-desk="%s")' % (other, other), desks)
-            if other_plate:
-                tail = desks[other_plate.start():].split("</section>", 1)[0]
-                self.assertNotIn("data-philippines-directory", tail)
+        self.assertNotIn("<dt>Archive record", plate)
 
 
 class MachineExplanationEligibility(unittest.TestCase):
@@ -269,7 +247,7 @@ class MachineExplanationEligibility(unittest.TestCase):
 
 
 class PhilippinesWorkflowRunners(unittest.TestCase):
-    """Python 3.9 jobs must not run on ubuntu-latest (Ubuntu 26.04 has none)."""
+    """Philippines jobs stay on the pinned ubuntu-24.04 runner image."""
 
     WORKFLOWS = (
         "ph_afp_verified_official_link_production.yml",
@@ -278,11 +256,11 @@ class PhilippinesWorkflowRunners(unittest.TestCase):
         "ph_nsc_shadow.yml",
     )
 
-    def test_philippines_python39_jobs_use_ubuntu_2404(self):
+    def test_philippines_jobs_use_pinned_ubuntu_2404(self):
         for name in self.WORKFLOWS:
             with self.subTest(workflow=name):
                 text = (REPO_ROOT / ".github" / "workflows" / name).read_text("utf-8")
-                self.assertIn("python-version: '3.9'", text)
+                self.assertIn("python-version: '3.13'", text)
                 runners = re.findall(r"^\s*runs-on:\s*(\S+)", text, re.M)
                 self.assertTrue(runners)
                 self.assertEqual(set(runners), {"ubuntu-24.04"})

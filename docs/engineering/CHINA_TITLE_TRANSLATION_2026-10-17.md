@@ -242,7 +242,8 @@ English edits are protected; an existing title has no new human-review claim.
 .venv/bin/python -m unittest discover -s tests -t . -v
 .venv/bin/python scripts/build_archive_js.py --check
 .venv/bin/python scripts/validate_output.py
-git diff --exit-code -- pla_watch.db output/
+.venv/bin/python scripts/corpus_commit.py unchanged
+git diff --exit-code -- corpus/ output/
 ```
 
 The new tests exercise the real Daily dispatch with a fake provider, both

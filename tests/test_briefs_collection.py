@@ -60,7 +60,7 @@ def real_brief(sidecar: dict) -> dict:
     s = copy.deepcopy(sidecar)
     s.pop("synthetic", None)
     s.pop("fixture_note", None)
-    return s
+    return brief_fixtures.seal(s)
 
 
 def build(out: Path, **kw) -> dict:
@@ -287,9 +287,10 @@ class TestUnifiedCollection(unittest.TestCase):
         self.assertEqual([r["entry"]["slug"] for r in again.rows],
                          [r["entry"]["slug"] for r in c.rows])
 
-    # Chronology, not numbering, decides the lead (owner ruling 2026-09-30):
-    # a brief may be unnumbered, and no number can be assigned while an issue
-    # is unreconciled, so a number says nothing safe about recency.
+    # Reporting-period chronology decides the collection order (owner ruling
+    # 2026-09-30). The Latest Brief designation follows publication sequence
+    # (founder decision 2026-12-14): numbers are assigned on approval, in
+    # publication order.
 
     @staticmethod
     def row(slug, date, issue=None, kind="brief"):
@@ -318,6 +319,32 @@ class TestUnifiedCollection(unittest.TestCase):
         for arrangement in (rows, rows[::-1], rows[1:] + rows[:1]):
             self.assertEqual(
                 [r["entry"]["slug"] for r in bc.order_rows(arrangement)], want)
+
+    def test_the_latest_publication_leads_while_the_list_keeps_chronology(self):
+        # Founder decision 2026-12-14: No. 29 covers 6-12 December and is
+        # published after No. 28, which covers 7-13 December. No. 29 is the
+        # Latest Brief; the list stays in reporting-period order.
+        rows = bc.order_rows([self.row("no-28", "2026-12-13", 28),
+                              self.row("no-29", "2026-12-12", 29),
+                              self.row("no-27", "2026-12-05", 27)])
+        self.assertEqual([r["entry"]["slug"] for r in rows],
+                         ["no-28", "no-29", "no-27"])
+        self.assertEqual(bc.latest_row(rows)["entry"]["slug"], "no-29")
+        c = bc.Collection(rows=tuple(rows), briefs=(), withheld=(), sidecars={})
+        self.assertEqual(c.lead["slug"], "no-29")
+        self.assertEqual(c.lead_row["entry"]["slug"], "no-29")
+
+    def test_a_review_candidate_leads_its_private_preview(self):
+        candidate = self.row("candidate", "2026-12-12")
+        candidate["entry"]["is_review"] = True
+        rows = bc.order_rows([self.row("no-28", "2026-12-13", 28), candidate])
+        self.assertEqual(bc.latest_row(rows)["entry"]["slug"], "candidate")
+
+    def test_without_numbers_the_lead_is_the_newest_period(self):
+        rows = bc.order_rows([self.row("older", "2026-08-01"),
+                              self.row("newer", "2026-08-08")])
+        self.assertEqual(bc.latest_row(rows)["entry"]["slug"], "newer")
+        self.assertIsNone(bc.latest_row([]))
 
     def test_an_unreadable_date_sorts_last_not_first(self):
         rows = [self.row("undated", "not-a-date"),
@@ -691,7 +718,7 @@ class TestSiteBuild(unittest.TestCase):
         # With no native brief the newest item of the one collection is the
         # newest earlier issue, and it leads: No. 14 is the latest Brief.
         html = self.page("plain", "analysis.html")
-        head = html[html.index('class="catalog-head"'):
+        head = html[html.index('class="catalog-head'):
                     html.index('id="briefs-published"')]
         lead = gp.load_editions(REPO_ROOT)[0]
         self.assertIn('id="briefs-lead-title"', head)
@@ -712,7 +739,7 @@ class TestSiteBuild(unittest.TestCase):
         # What it showed is said in one sentence instead, from the issue's own
         # sidecar, with the machine flag kept apart from the editor's judgment.
         html = self.page("plain", "analysis.html")
-        head = html[html.index('class="catalog-head"'):
+        head = html[html.index('class="catalog-head'):
                     html.index('id="briefs-published"')]
         for marker in ("<svg", "<figure", "<img", "<picture", 'class="plate',
                        "catalog-lead-plate", "plate-analysis-lead"):
@@ -758,7 +785,7 @@ class TestSiteBuild(unittest.TestCase):
         self.assertEqual(catalog.count("<ol "), 1)
         self.assertEqual(catalog.count('class="brief-card"'),
                          len(editions))
-        self.assertIn("Newest reporting window first.",
+        self.assertIn("Highest issue number first.",
                       self.flat(catalog))
 
     def test_the_catalog_is_newest_first_and_keeps_original_editions(self):
@@ -834,7 +861,7 @@ class TestSiteBuild(unittest.TestCase):
             self.assertEqual(catalog.count('href="%s"' % e["url"]), 1)
         self.assertEqual(catalog.count('class="brief-card"'),
                          len(editions) + 1)
-        head = html[html.index('class="catalog-head"'):
+        head = html[html.index('class="catalog-head'):
                     html.index('id="briefs-published"')]
         self.assertNotIn("the-pla-watch/posts/", head)
 

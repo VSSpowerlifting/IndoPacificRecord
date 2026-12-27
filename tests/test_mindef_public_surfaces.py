@@ -104,6 +104,37 @@ class PublicMINDEFExposureTests(unittest.TestCase):
                          ["archive-research-index.json"])
         self.assertFalse(result["release_eligible_from_this_scan"])
 
+    def test_released_machine_explanation_projects_its_url_only_as_a_link_value(self):
+        # 2026-12-06 Daily: the first released MINDEF machine explanation was
+        # blocked because its archive citation embedded the approved URL in
+        # prose. The projection, not the audit, must change.
+        from core.daily_machine_records import archive_rows
+        url = "https://www.mindef.gov.sg/news-and-events/latest-releases/20nov26-nr2/"
+        base = dict(source_identity="20nov26-nr2", url=url, published_date="2026-11-20",
+                    record_path="record/source-synthetic.html", summary="MINDEF said SYNTHETIC.",
+                    source_label="MINDEF", publisher="Ministry of Defence, Singapore",
+                    desk_id="singapore")
+        mindef, = archive_rows([dict(base, source_family="sg_mindef_releases")])
+        other, = archive_rows([dict(base, source_family="ph_afp_articles")])
+        self.assertEqual(mindef["source_url"], url)
+        self.assertNotIn("mindef.gov.sg", mindef["citation"])
+        self.assertIn("indopacificrecord.org/record/source-synthetic.html", mindef["citation"])
+        self.assertIn(url, other["citation"])  # other families keep their format
+        (self.output / "archive-research-index.json").write_text(
+            json.dumps({"records": [mindef]}), encoding="utf-8")
+        result = audit(self.db, self.output)
+        self.assertEqual(result["potential_unapproved_json_url_occurrences"], 0)
+
+    def test_validator_failure_names_counters_and_routes_without_text(self):
+        from scripts.validate_output import mindef_failure_detail
+        detail = mindef_failure_detail(audit(self.db, self.output))
+        self.assertIn("rendered_source_body_pages=1", detail)
+        self.assertIn("unapproved_outbound_link_count=1", detail)
+        self.assertIn("text_original:1", detail)
+        self.assertIn("record/102.html", detail)
+        for private in ("SYNTHETIC SOURCE BODY", "SYNTHETIC TITLE", "SYNTHETIC SUMMARY"):
+            self.assertNotIn(private, detail)
+
     def test_standing_valid_links_and_invalid_lookalikes(self):
         (self.output / "record/102.html").write_text(
             '<a href="https://www.mindef.gov.sg/other/">Valid official page</a>'

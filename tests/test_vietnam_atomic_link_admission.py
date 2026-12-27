@@ -1,5 +1,6 @@
 """Fictional review seals on disposable databases; no real source approval."""
 import gc
+import os
 import shutil
 import sqlite3
 import unittest
@@ -51,6 +52,14 @@ class AtomicAdmission(unittest.TestCase):
         after = self.db.read_bytes()
         self.run_admit()
         self.assertEqual(self.db.read_bytes(), after)
+
+    def test_an_opened_checkouts_own_database_is_admitted(self):
+        """core/corpus_store.py keeps a second link to it in Git's folder."""
+        os.link(str(self.db), str(self.db.parent / 'second-link'))
+        self.run_admit()
+        with closing(sqlite3.connect(str(self.db))) as conn:
+            self.assertEqual(conn.execute("select count(*) from regional_official_source_links "
+                                          "where source_family=?", (fixtures.MPS,)).fetchone()[0], 2)
 
     def test_wal_failure_cleanup_and_replay_do_not_depend_on_garbage_collection(self):
         with closing(sqlite3.connect(str(self.db))) as conn:
@@ -120,8 +129,11 @@ class AtomicAdmission(unittest.TestCase):
         explained = vietnam_explanations(self.db, rows)
         from tests.preview_filters import with_filters
         # The desk lists the newest rows and links once to its full index.
-        data = with_filters(Environment(autoescape=select_autoescape(default_for_string=True))).from_string(
-            source[start:end]).render(desk=SimpleNamespace(slug='vietnam'),
+        env = with_filters(Environment(autoescape=select_autoescape(default_for_string=True)))
+        notes = env.from_string(Path('site/preview/templates/_source_notes.html').read_text()).module
+        data = env.from_string(source[start:end]).render(
+                                     desk=SimpleNamespace(slug='vietnam'),
+                                     vietnam_unlisted_note=notes.vietnam_unlisted_note,
                                      regional_official_links=link_index.latest('vietnam', rows),
                                      official_link_index=link_index.desk_context('vietnam', rows),
                                      vietnam_explained=explained).encode()

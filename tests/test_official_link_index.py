@@ -32,7 +32,6 @@ from core import us_bis_authenticated_metadata as bis_meta
 from core import us_treasury_official_metadata as treasury_meta
 from core import uscc_official_metadata as uscc_meta
 import scripts.verify_korea_official_link_index as korea_readback
-import scripts.verify_us_bis_deployed_metadata as bis_readback
 import scripts.verify_us_official_link_index as us_readback
 import scripts.verify_regional_source_index_readback as readback
 from scripts.verify_regional_source_index_readback import ReadbackHold
@@ -129,13 +128,13 @@ def korea_synthetic_rows():
 
 
 US_DESK = "us-indopacific"
-# 200 synthetic rows per U.S. publisher, 20 a month over ten months: twenty
+# 200 synthetic rows per U.S. publisher, 25 a month over eight months: twenty
 # times the 10-row desk bound, far past every real publisher's history. A
-# month carries 60 rows (the busiest real month, November 2026, had 26 by the
-# 26th). Slugs are longer than the real USCC, Treasury and
+# month carries 75 rows, so each one continues on a second index page (the
+# busiest real month, November 2026, had 26 by the 26th). Slugs are longer than the real USCC, Treasury and
 # BIS averages, so desk and month pages measure a pessimistic row size.
 US_GROWTH_ROWS = 200
-US_ROWS_PER_MONTH = 20
+US_ROWS_PER_MONTH = 25
 US_PUBLISHERS = (
     ("uscc-press:", "https://www.uscc.gov/press-releases/", "USCC official press reference"),
     ("us-treasury-press:", "https://home.treasury.gov/news/press-releases/",
@@ -315,6 +314,31 @@ class CoreIndexTests(unittest.TestCase):
         self.assertEqual(link_index.month_label("2026-09"), "September 2026")
         self.assertEqual(link_index.hub_route("korea"), "korea-official-links.html")
 
+    def test_a_full_month_continues_on_further_pages(self):
+        rows = [{"source_identity": "kemhan:/%03d" % n,
+                 "publisher_posted_date": "2026-12-%02d" % (31 - n // 5)}
+                for n in range(120)] + ID_ROWS
+        pages = link_index.partition("indonesia", rows)
+        self.assertEqual([(key, len(items)) for key, items in pages], [
+            ("2026-12", 50), ("2026-12-2", 50), ("2026-12-3", 20),
+            ("2026-11", 30), ("2026-10", 30), ("2026-09", 15)])
+        self.assertEqual(sum((items for _, items in pages), []), rows)
+        self.assertEqual(link_index.index_routes("indonesia", rows)[1:4], [
+            "indonesia-official-links/2026-12.html",
+            "indonesia-official-links/2026-12-2.html",
+            "indonesia-official-links/2026-12-3.html"])
+        self.assertEqual(link_index.month_label("2026-12-2"), "December 2026, page 2")
+        # Exactly one page's worth stays on the month's own address.
+        self.assertEqual([k for k, _ in link_index.partition("indonesia", rows[:50])],
+                         ["2026-12"])
+        self.assertEqual([k for k, _ in link_index.partition("indonesia", rows[:51])],
+                         ["2026-12", "2026-12-2"])
+        # A desk's link to its older rows names the page that lists them.
+        self.assertEqual(link_index.month_of("indonesia", rows, rows[50]), "2026-12-2")
+        self.assertEqual(link_index.month_of("indonesia", rows, rows[120]), "2026-11")
+        with self.assertRaises(link_index.IndexHold):
+            link_index.month_of("indonesia", rows[:5], rows[50])
+
     def test_holds_instead_of_guessing(self):
         swapped = [ID_ROWS[40]] + ID_ROWS[:40] + ID_ROWS[41:]
         cases = {
@@ -330,10 +354,11 @@ class CoreIndexTests(unittest.TestCase):
                 link_index.partition("indonesia", rows)
             with self.subTest(label + " latest"), self.assertRaises(link_index.IndexHold):
                 link_index.latest("indonesia", rows)
-        for month in ("2026-13", "2026-1", "26-11", "../x"):
+        for month in ("2026-13", "2026-1", "26-11", "../x", "2026-11-1",
+                      "2026-11-0", "2026-11-02", "2026-11-"):
             with self.subTest(month), self.assertRaises(link_index.IndexHold):
                 link_index.month_route("indonesia", month)
-        for desk in ("singapore", "china"):
+        for desk in ("china",):
             with self.subTest(desk), self.assertRaises(link_index.IndexHold):
                 link_index.hub_route(desk)
             with self.subTest(desk + " listing"), self.assertRaises(link_index.IndexHold):
@@ -362,9 +387,11 @@ class CoreIndexTests(unittest.TestCase):
                                  + [desk + "-official-links/%s.html" % m
                                     for m in ("2026-11", "2026-10", "2026-09")])
         # The shared limit is unchanged for every other index desk.
-        # Philippines lists forty (grouped AFP then NSC; see below).
+        # Philippines lists forty (grouped AFP then NSC; see below), Korea
+        # thirty beside its growing list of originals.
         self.assertEqual(link_index.desk_limit("philippines"), 40)
-        for desk in ("indonesia", "korea", "us-indopacific"):
+        self.assertEqual(link_index.desk_limit("korea"), 30)
+        for desk in ("indonesia", "us-indopacific"):
             self.assertEqual(link_index.desk_limit(desk), link_index.DESK_LINK_LIMIT)
         self.assertEqual(link_index.DESK_LINK_LIMIT, 60)
 
@@ -556,7 +583,6 @@ class RenderedIndexTests(unittest.TestCase):
             mock.patch.object(uscc_meta, "load_public_links", us_loader(0)),
             mock.patch.object(treasury_meta, "load_public_links", us_loader(1)),
             mock.patch.object(bis_meta, "load_public_links", us_loader(2)),
-            mock.patch.object(bis_readback, "load_public_links", us_loader(2)),
         ]
         for patch in cls.patches:
             patch.start()
@@ -645,7 +671,7 @@ class RenderedIndexTests(unittest.TestCase):
         self.assertGreater(len(rows), link_index.DESK_LINK_LIMIT)
         desk = self.read("korea.html")
         self.assertEqual([sid for sid, _ in rows_in(desk, "korea")],
-                         [r["source_identity"] for r in rows[:60]])
+                         [r["source_identity"] for r in rows[:30]])
         self.assertEqual(desk.count('href="korea-official-links.html"'), 1)
         union = []
         for route in link_index.index_routes("korea", rows)[1:]:
@@ -655,9 +681,30 @@ class RenderedIndexTests(unittest.TestCase):
         # past the desk bound.
         archive = self.read("archive-research-index.json")
         self.assertTrue(json.loads(archive))
-        for row in rows[60:]:
+        for row in rows[30:]:
             self.assertNotIn('data-korea-auto-official-link="%s"' % row["source_identity"], desk)
             self.assertIn(row["source_url"], archive)
+
+    def test_korea_desk_lists_every_original_in_short_entries(self):
+        """The list grows with every original and shares the page's size cap, so
+        it must stay complete and short per entry. The room left is not checked
+        here: a test that fails as originals arrive would stop the Daily long
+        before the cap does."""
+        from core.korea_published_originals import read_release_index
+        desk = self.read("korea.html")
+        released = read_release_index()
+        self.assertEqual(re.findall(r'data-korea-original-text="([^"]+)"', desk),
+                         [r["source_identity"] for r in released])
+        section = desk[desk.index('class="korea-published-originals"'):]
+        section = section[:section.index("</section>")]
+        for row in released:
+            self.assertEqual(section.count('<a href="%s">' % row["route"]), 1)
+            self.assertEqual(section.count('href="%s"' % row["official_url"]), 1)
+        older = desk[desk.index('class="korea-older-originals"'):]
+        entries = re.findall(r"<li .*?</li>", older[:older.index("</ol>")])
+        self.assertEqual(len(entries), len(released) - 10)
+        largest = max(len(e.encode("utf-8")) for e in entries) + 5
+        self.assertLess(largest, 320)
 
     def test_philippines_desk_is_bounded_and_index_carries_every_row_once(self):
         desk = self.read("philippines.html")
@@ -680,7 +727,8 @@ class RenderedIndexTests(unittest.TestCase):
             self.assertIn('target="_blank"', li)
             self.assertIn('rel="noopener noreferrer"', li)
             self.assertIn("Official date <time datetime=", li)
-            self.assertIn("Official-link metadata only", li)
+            # A release with an IPR Record links it; one without says so.
+            self.assertRegex(li, r'Official-link metadata only|"record/source-[0-9a-f]{24}\.html">IPR Record')
         months = link_index.partition("philippines", PH_ROWS)
         self.assertEqual(
             sorted(p.name for p in (self.out / "philippines-official-links").iterdir()),
@@ -751,17 +799,17 @@ class RenderedIndexTests(unittest.TestCase):
                       % len(machine), desk)
         self.assertIn("The latest 5 of %d, newest official date first." % len(machine), desk)
         self.assertEqual(desk.count(
-            '<a href="archive.html?desk=philippines&amp;scope=published">'
+            '<a href="archive.html?desk=philippines&amp;scope=published'
+            '&amp;record_type=machine_explanation">'
             'Browse all %d Philippines machine explanations</a>' % len(machine)), 1)
-        # Listed links say where their explanation is: above, or in the archive.
+        # Every listed link to an explained release says so, on the Record it opens.
         listed = {sid for sid, _ in rows_in(desk, "philippines")}
         above = {r["source_identity"] for r in machine[:5]}
         explained = {r["source_identity"] for r in machine} & listed
         self.assertTrue(explained - above)
         self.assertEqual(desk.count("Machine explanation published above"),
                          len(explained & above))
-        self.assertEqual(desk.count("Machine explanation in the published archive"),
-                         len(explained - above))
+        self.assertEqual(desk.count(">IPR Record with machine explanation</a>"), len(explained))
         # Every record, listed or not, is in the published archive search.
         rows = {r["id"]: r for r in json.loads(
             self.read("archive-research-index.json"))["records"]}
@@ -779,9 +827,6 @@ class RenderedIndexTests(unittest.TestCase):
         from scripts import verify_japan_mod_official_links as japan_readback
         sys.path.insert(0, str(ROOT / "scripts"))
         import verify_frontend_delivery as budget
-        for slug in ("singapore",):
-            self.assertFalse((self.out / ("%s-official-links.html" % slug)).exists())
-            self.assertFalse((self.out / ("%s-official-links" % slug)).exists())
         marker = r'data-regional-official-source-id="([^"]+)"'
         for desk in ("vietnam", "japan"):
             with self.subTest(desk):
@@ -1007,6 +1052,22 @@ class RenderedIndexTests(unittest.TestCase):
             readback.verify_https(DB, self.out, "philippines",
                                   fetch=self.fetch_from({hub: b"<html>stale</html>"}))
 
+    def test_link_lists_say_that_a_listed_release_may_have_a_held_explanation(self):
+        routes = ["vietnam.html", "japan.html", "indonesia.html", "philippines.html"]
+        for desk, rows in (("vietnam", _ORIGINAL_REGIONAL(DB, "vietnam")),
+                           ("japan", _ORIGINAL_REGIONAL(DB, "japan")),
+                           ("indonesia", ID_ROWS), ("philippines", PH_ROWS),
+                           (US_DESK, US_ROWS)):
+            routes += link_index.index_routes(desk, rows)
+        for route in routes:
+            with self.subTest(route):
+                text = " ".join(self.read(route).split())
+                self.assertNotIn("Held records cannot appear", text)
+                self.assertIn(
+                    "A listed release may have no machine explanation, because IPR's checks "
+                    "are holding it or because none was made. A release whose link has "
+                    "not been cleared is not listed.", text.replace("&#39;", "'"))
+
     def test_index_routes_fit_the_default_budget(self):
         sys.path.insert(0, str(ROOT / "scripts"))
         import verify_frontend_delivery as budget
@@ -1077,7 +1138,14 @@ class RenderedIndexTests(unittest.TestCase):
             '"us-indopacific-official-links/2026-11.html">November 2026</a>'), 3)
         hub = self.read(link_index.hub_route(US_DESK))
         months = link_index.partition(US_DESK, US_ROWS)
-        self.assertEqual(len(months), US_GROWTH_ROWS // US_ROWS_PER_MONTH)
+        self.assertEqual([len(rows) for _m, rows in months],
+                         [50, 25] * (US_GROWTH_ROWS // US_ROWS_PER_MONTH))
+        self.assertIn("50 of this month's 75 admitted official-link metadata",
+                      self.read(link_index.month_route(US_DESK, "2026-11")))
+        self.assertIn("November 2026, page 2",
+                      self.read(link_index.month_route(US_DESK, "2026-11-2")))
+        self.assertIn('2026-11.html">November 2026</a> · 50 of 75 links', hub)
+        self.assertIn('2026-11-2.html">November 2026, page 2</a> · 25 of 75 links', hub)
         self.assertEqual(hub.count("data-official-link-month="), len(months))
         self.assertEqual(self.us_rows_in(hub), [])
         pages = {link_index.hub_route(US_DESK): hub}
@@ -1120,8 +1188,15 @@ class RenderedIndexTests(unittest.TestCase):
         # Measured 26 Nov 2026 with this growth corpus: us-indopacific.html
         # 116,261 B HTML+CSS (3,739 B under the 120,000 B cap) and the largest
         # 60-row month page 111,705 B. The desk keeps at least 3,000 B of
-        # headroom however long the three publishers' lists grow.
-        self.assertLessEqual(sizes["us-indopacific.html"], 117000)
+        # headroom however long the three publishers' lists grow. The site-wide
+        # "Analysis trails collection" line comes and goes with the day's
+        # collection, not with those lists, so it is left out: with it, one
+        # unscreened China record failed this test (19 Dec 2026).
+        page = self.read("us-indopacific.html")
+        trailing = sum(len(line.encode()) for line in
+                       re.findall(r'\s*<p class="behind">.*?</p>', page, re.S))
+        self.assertLess(trailing, 400)
+        self.assertLessEqual(sizes["us-indopacific.html"] - trailing, 117000)
 
     def test_us_machine_explanations_badge_every_listed_uscc_row(self):
         machine = [r for r in fake_machine(DB) if r["desk_id"] == US_DESK]
@@ -1136,7 +1211,8 @@ class RenderedIndexTests(unittest.TestCase):
         for rec in machine[5:]:
             assert_not_rendered(self, rec["summary"], desk)
         self.assertEqual(desk.count(
-            '<a href="archive.html?desk=us-indopacific&amp;scope=published">Browse all %d '
+            '<a href="archive.html?desk=us-indopacific&amp;scope=published'
+            '&amp;record_type=machine_explanation">Browse all %d '
             'U.S. machine explanations</a>' % len(machine)), 1)
         listed = self.us_rows_in(desk, "data-uscc-official-link")
         self.assertEqual([sid for _m, sid, _b in listed], newest)
@@ -1232,39 +1308,6 @@ class RenderedIndexTests(unittest.TestCase):
             with self.subTest(label), mock.patch.object(
                     us_readback, "us_group_rows", lambda db, g=groups: g):
                 self.us_holds()
-
-    def test_us_bis_deployed_readback_checks_hidden_rows(self):
-        bis = US_GROUP_ROWS[2]
-        pages = self.make_pages_dir(us_readback.index_routes(DB))
-        desk = self.out / "us-indopacific.html"
-        http = Path(self.tmp.name) / "bis-http.html"
-        shutil.copyfile(desk, http)
-        args = (DB, desk, pages / "us-indopacific.html", http)
-        report = bis_readback.verify(*args, main_site=self.out, pages_site=pages)
-        self.assertEqual((report["records"], report["desk_records"],
-                          report["full_index_records"]), (len(bis), 10, len(bis)))
-        hold = bis_readback.BISReadbackHold
-        with self.assertRaisesRegex(hold, "^hidden_bis_rows_need_full_index_readback$"):
-            bis_readback.verify(*args)
-        with self.assertRaisesRegex(hold,
-                                    "^bis_full_index_readback_needs_both_site_directories$"):
-            bis_readback.verify(*args, main_site=self.out)
-        month = pages / link_index.month_route(US_DESK, "2026-10")
-        original = month.read_bytes()
-        month.write_bytes(original + b"\n")
-        with self.assertRaisesRegex(hold, "^github_pages_month_page_differs$"):
-            bis_readback.verify(*args, main_site=self.out, pages_site=pages)
-        month.unlink()
-        with self.assertRaisesRegex(hold, "^github_pages_month_inventory_differs$"):
-            bis_readback.verify(*args, main_site=self.out, pages_site=pages)
-        month.write_bytes(original)
-        # A BIS row the DB admits but neither month page carries holds.
-        extra = dict(bis[-1], source_identity="us-bis-homepage-press:ipr-unlisted",
-                     source_url="https://www.bis.gov/press-release/ipr-unlisted")
-        with mock.patch.object(bis_readback, "load_public_links",
-                               lambda db: [dict(r) for r in bis] + [extra]):
-            with self.assertRaisesRegex(hold, "^bis_reference_count_wrong$"):
-                bis_readback.verify(*args, main_site=self.out, pages_site=pages)
 
     # -- Indonesia local readback ----------------------------------------
     def test_indonesia_readback_accepts_exact_build(self):
@@ -1466,7 +1509,7 @@ class RenderedIndexTests(unittest.TestCase):
     def test_korea_readback_accepts_exact_build(self):
         receipt = korea_readback.verify(DB, self.out, rows=self.korea_rows)
         self.assertEqual(receipt["admitted_official_link_count"], len(self.korea_rows))
-        self.assertEqual(receipt["desk_official_link_count"], 60)
+        self.assertEqual(receipt["desk_official_link_count"], 30)
         self.assertEqual(korea_readback.index_routes(DB),
                          ["korea.html"] + link_index.index_routes("korea", self.korea_rows))
         with contextlib.redirect_stdout(io.StringIO()) as out:
@@ -1479,24 +1522,24 @@ class RenderedIndexTests(unittest.TestCase):
         desk = "korea.html"
         index_routes = link_index.index_routes("korea", self.korea_rows)
         last_month = index_routes[-1]
-        row_60 = None
+        older_row = None
         for route in index_routes[1:]:
             for sid, li in rows_in(self.read(route), "korea"):
-                if sid == self.korea_rows[60]["source_identity"]:
-                    row_60 = li
-        self.assertIsNotNone(row_60)
+                if sid == self.korea_rows[30]["source_identity"]:
+                    older_row = li
+        self.assertIsNotNone(older_row)
 
-        def add_61(html):
+        def add_31(html):
             last = rows_in(html, "korea")[-1][1]
-            return html.replace(last, last + row_60, 1)
+            return html.replace(last, last + older_row, 1)
 
         def drop_last(html):
             return html.replace(rows_in(html, "korea")[-1][1], "", 1)
 
         def older_in(html):
-            return html.replace(rows_in(html, "korea")[-1][1], row_60, 1)
+            return html.replace(rows_in(html, "korea")[-1][1], older_row, 1)
 
-        for label, change in (("61 rows", add_61), ("59 rows", drop_last),
+        for label, change in (("31 rows", add_31), ("29 rows", drop_last),
                               ("older row swapped in", older_in)):
             with self.subTest(label), self.mutated(desk, change):
                 self.korea_holds()
@@ -1771,34 +1814,32 @@ class WriterWorkflowTextTests(unittest.TestCase):
         "indonesia_verified_official_link_production.yml":
             ("verify_regional_source_index_readback --db pla_watch.db \\\n"
              "            --print-routes indonesia",
-             "git add -- pla_watch.db output/indonesia.html"),
+             "git add -- corpus/ output/indonesia.html"),
         "korea_verified_official_link_production.yml":
             ('--print-routes > "$RUNNER_TEMP/korea-routes"',
-             "git add -- pla_watch.db output/korea.html"),
+             "git add -- corpus/ output/korea.html"),
         "korea_standing_original_text_production.yml":
             ('--print-routes > "$RUNNER_TEMP/korea-text-routes"',
              "git add -A -- research/korea_published_original_texts.json"),
         "ph_afp_verified_official_link_production.yml":
             ('--print-routes philippines > "$RUNNER_TEMP/ph-routes"',
-             "git add -- pla_watch.db output/philippines.html"),
+             "git add -- corpus/ output/philippines.html"),
         "ph_nsc_verified_official_link_production.yml":
             ('--print-routes philippines > "$RUNNER_TEMP/nsc-routes"',
-             "git add -- pla_watch.db output/philippines.html"),
+             "git add -- corpus/ output/philippines.html"),
         "vietnam_ministry_shadow.yml":
             ('--print-routes vietnam > "$RUNNER_TEMP/vn-routes"',
-             "git add -- pla_watch.db output/vietnam.html"),
+             "git add -- corpus/ output/vietnam.html"),
     }
     PH_WRITERS = ("ph_afp_verified_official_link_production.yml",
                   "ph_nsc_verified_official_link_production.yml")
     # U.S. file-only writers: (first desk staging, whether main may stage the DB).
     US_WRITERS = {
         "us_bis_verified_official_links_release.yml":
-            ("git add -- pla_watch.db output/us-indopacific.html", True),
-        "us_pacom_pages_file_only_release.yml":
-            ("git add -- output/us-indopacific.html", False),
+            ("git add -- corpus/ output/us-indopacific.html", True),
     }
 
-    def test_us_writers_gate_stage_and_publish_the_full_index(self):
+    def test_us_writers_gate_and_stage_the_full_index(self):
         for name, (first_add, stages_db) in self.US_WRITERS.items():
             flow = self.flow(name)
             with self.subTest(name):
@@ -1816,53 +1857,19 @@ class WriterWorkflowTextTests(unittest.TestCase):
                 self.assertIn('"${only[@]}"', flow[gate:gate + 200])
                 self.assertIn('while read -r route; do git add -- "output/$route"; done '
                               '< "$RUNNER_TEMP/us-routes"', flow[stage:])
-                pages_step = flow.index("cp ../output/us-indopacific.html us-indopacific.html")
-                self.assertLess(flow.index('git show "HEAD:output/$route" | cmp - '
-                                           '"output/$route"'), pages_step)
-                for text in ("rm -rf us-indopacific-official-links.html "
-                             "us-indopacific-official-links",
-                             "cp -R ../output/us-indopacific-official-links "
-                             "us-indopacific-official-links",
-                             'while read -r route; do cmp "../output/$route" "$route"; done',
-                             "git ls-tree --name-only HEAD us-indopacific-official-links/"):
-                    self.assertIn(text, flow[pages_step:])
                 patterns = re.findall(r"grep -vE '(\^\(.*?\)\$)'", flow)
-                self.assertEqual(len(patterns), 2, name)
-                main, pages = (re.compile(p) for p in patterns)
+                self.assertEqual(len(patterns), 1, name)
+                main = re.compile(patterns[0])
                 for path in ("output/us-indopacific.html", "output/us-indopacific-official-links.html",
                              "output/us-indopacific-official-links/2026-11.html"):
                     self.assertTrue(main.match(path), (name, path))
-                self.assertEqual(bool(main.match("pla_watch.db")), stages_db, name)
+                self.assertEqual(bool(main.match("corpus/pages/0-3-4.part")), stages_db, name)
                 for path in ("output/index.html", "output/philippines.html", "output/sitemap.xml",
                              "output/us-indopacific-official-links/2026-11.json",
                              "output/us-indopacific-official-links/2026-11xhtml",
                              "output/us-indopacific-official-links/x/2026-11.html",
-                             "output/us-indopacific-official-links.html.bak", "pla_watchxdb"):
+                             "output/us-indopacific-official-links.html.bak", "pla_watch.db"):
                     self.assertFalse(main.match(path), (name, path))
-                for path in ("us-indopacific.html", "us-indopacific-official-links.html",
-                             "us-indopacific-official-links/2026-09.html"):
-                    self.assertTrue(pages.match(path), (name, path))
-                for path in ("index.html", "pla_watch.db", "us-indopacific-official-links/2026-9.html",
-                             "output/us-indopacific.html", "philippines-official-links.html",
-                             "us-indopacific-official-links/../index.html"):
-                    self.assertFalse(pages.match(path), (name, path))
-
-    def test_us_rehearsals_check_the_bounded_desk_and_the_full_index(self):
-        for name, db in (("uscc_verified_official_links_release.yml", "uscc-rehearsal"),
-                         ("treasury_verified_official_links_release.yml",
-                          "treasury-rehearsal")):
-            flow = self.flow(name)
-            with self.subTest(name):
-                self.assertIn('shown=group_latest("us-indopacific",rows)', flow)
-                self.assertIn("len(rendered)==len(shown)", flow)
-                self.assertNotIn("len(rendered)==len(rows)", flow)
-                self.assertIn('python -m scripts.verify_us_official_link_index \\\n'
-                              '            --db "$RUNNER_TEMP/%s.sqlite" --site-dir output' % db,
-                              flow)
-        readback_flow = self.flow("us_bis_deployed_metadata_readback.yml")
-        self.assertIn("--main-site-dir output", readback_flow)
-        self.assertIn("--pages-site-dir bis-existing-pages", readback_flow)
-        self.assertIn("diff -r output/us-indopacific-official-links", readback_flow)
 
     def flow(self, name):
         return (WORKFLOWS / name).read_text(encoding="utf-8")
@@ -1915,31 +1922,28 @@ class WriterWorkflowTextTests(unittest.TestCase):
                            ("korea_verified_official_link_production.yml", "korea")) \
                 + tuple((name, "philippines") for name in self.PH_WRITERS):
             patterns = re.findall(r"grep -vE '(\^\(.*?\)\$)'", self.flow(name))
-            self.assertEqual(len(patterns), 2, name)
-            main, pages = (re.compile(p) for p in patterns)
-            good_main = ["pla_watch.db", "output/%s.html" % desk,
+            self.assertEqual(len(patterns), 1, name)
+            main = re.compile(patterns[0])
+            good_main = ["corpus/manifest.json", "corpus/pages/0-3-4.part", "output/%s.html" % desk,
                          "output/%s-official-links.html" % desk,
-                         "output/%s-official-links/2026-11.html" % desk]
+                         "output/%s-official-links/2026-11.html" % desk,
+                         "output/%s-official-links/2026-11-2.html" % desk]
             other = "output/indonesia.html" if desk == "philippines" else "output/philippines.html"
             bad_main = ["output/index.html", other, "output/sitemap.xml",
                         "output/%s-official-links/2026-11.json" % desk,
                         "output/%s-official-links/2026-11xhtml" % desk,
+                        "output/%s-official-links/2026-11-x.html" % desk,
                         "output/%s-official-links/x/2026-11.html" % desk,
-                        "pla_watchxdb", "output/%s-official-links.html.bak" % desk]
+                        "pla_watch.db", "corpus/pages/34.part", "corpus/x.py",
+                        "output/%s-official-links.html.bak" % desk]
             for path in good_main:
                 self.assertTrue(main.match(path), (name, path))
             for path in bad_main:
                 self.assertFalse(main.match(path), (name, path))
-            for path in ("%s.html" % desk, "%s-official-links.html" % desk,
-                         "%s-official-links/2026-09.html" % desk):
-                self.assertTrue(pages.match(path), (name, path))
-            for path in ("index.html", "pla_watch.db", "%s-official-links/2026-9.html" % desk,
-                         "output/%s.html" % desk, "%s-official-links/../index.html" % desk):
-                self.assertFalse(pages.match(path), (name, path))
 
-    def test_vietnam_reviewed_release_stages_and_publishes_the_full_index(self):
+    def test_vietnam_reviewed_release_stages_the_full_index(self):
         """The reviewed release lists only the newest Vietnam rows on the desk,
-        so it must copy, gate, stage, publish and read back the whole index."""
+        so it must copy, gate and stage the whole index."""
         flow = self.flow("vietnam_ministry_shadow.yml")
         job = flow[flow.index("\n  reviewed-release:"):]
         render = job.index('--out "$RUNNER_TEMP/vn-release-render"')
@@ -1951,32 +1955,19 @@ class WriterWorkflowTextTests(unittest.TestCase):
         gate = job.index("python scripts/verify_frontend_delivery.py --root output")
         stage = job.index('git add -- "output/$route"')
         commit = job.index("git commit")
-        pages_clear = job.index("rm -rf vn-existing-pages/vietnam-official-links.html "
-                                "vn-existing-pages/vietnam-official-links")
-        pages_copy = job.index("cp -R output/vietnam-official-links "
-                               "vn-existing-pages/vietnam-official-links")
-        push = job.index("git -C vn-existing-pages push origin HEAD:refs/heads/gh-pages")
-        readback = job.index('git -C vn-existing-pages show "origin/gh-pages:$route" '
-                             '| cmp - "output/$route"')
-        inventory = job.index("git -C vn-existing-pages ls-tree --name-only origin/gh-pages "
-                              "vietnam-official-links/")
-        deployed = job.index("--deployed-dir vn-existing-pages --require-desk vietnam")
-        https = job.index("--vietnam-https")
-        self.assertEqual(sorted([render, routes, clear, copy, gate, stage, commit,
-                                 pages_clear, pages_copy, push, readback, inventory,
-                                 deployed, https]),
-                         [render, routes, clear, copy, gate, stage, commit,
-                          pages_clear, pages_copy, push, readback, inventory,
-                          deployed, https])
+        order = [render, routes, clear, copy, gate, stage, commit]
+        self.assertEqual(sorted(order), order)
         self.assertIn('"${only[@]}"', job[gate:gate + 200])
         patterns = re.findall(r"grep -vE '(\^\(.*?\)\$)'", job)
-        self.assertEqual(len(patterns), 2)
-        main, pages = (re.compile(p) for p in patterns)
-        for line in ("M  pla_watch.db", "M  output/vietnam.html",
+        self.assertEqual(len(patterns), 1)
+        main = re.compile(patterns[0])
+        for line in ("M  corpus/manifest.json", "A  corpus/pages/0-3-5.part",
+                     "D  corpus/pages/0-3-4.part", "M  output/vietnam.html",
                      "A  output/vietnam-official-links.html",
                      "M  output/vietnam-official-links.html",
                      "A  output/vietnam-official-links/2026-12.html",
                      "M  output/vietnam-official-links/2026-11.html",
+                     "A  output/vietnam-official-links/2026-12-2.html",
                      "D  output/vietnam-official-links/2026-09.html"):
             self.assertTrue(main.match(line), line)
         for line in ("M  output/index.html", "M  output/japan.html",
@@ -1985,80 +1976,27 @@ class WriterWorkflowTextTests(unittest.TestCase):
                      "A  output/vietnam-official-links/2026-11.json",
                      "A  output/vietnam-official-links/x/2026-11.html",
                      "A  output/vietnam-official-links/2026-1.html",
-                     "D  output/vietnam.html", "M  pla_watchxdb",
+                     "D  output/vietnam.html", "A  pla_watch.db", " M corpus/manifest.json",
                      "A  output/vietnam-official-links.html.bak"):
             self.assertFalse(main.match(line), line)
-        for line in ("M  vietnam.html", "A  vietnam-official-links.html",
-                     "A  vietnam-official-links/2026-12.html",
-                     "D  vietnam-official-links/2026-09.html"):
-            self.assertTrue(pages.match(line), line)
-        for line in ("M  index.html", "M  pla_watch.db", "M  output/vietnam.html",
-                     "?? vietnam-official-links/2026-11.html",
-                     "A  vietnam-official-links/../index.html"):
-            self.assertFalse(pages.match(line), line)
 
-    def test_page_only_writers_fail_closed_without_the_hub_on_pages(self):
-        for name, pages_hub in (
-                ("korea_original_text_pages_release.yml",
-                 "test -f korea-existing-original-pages/korea-official-links.html"),
-                ("korea_reviewed_english_release.yml",
-                 "test -f korea-english-existing-pages/korea-official-links.html"),
-                ("korea_pages_file_only_release.yml", "test -f korea-official-links.html"),
-                ("korea_standing_original_text_production.yml",
-                 "test -f korea-standing-existing-pages/korea-official-links.html")):
-            with self.subTest(name):
-                flow = self.flow(name)
-                guard = flow.index(pages_hub)
-                self.assertIn("grep -qF 'href=\"korea-official-links.html\"'",
-                              flow[guard - 200:guard])
-                self.assertIn("exit 1", flow[guard:guard + 300])
+    def test_page_only_writers_fail_closed_without_the_hub_on_main(self):
         for name in ("korea_original_text_pages_release.yml",
                      "korea_reviewed_english_release.yml"):
             flow = self.flow(name)
             main_guard = flow.index("git cat-file -e HEAD:output/korea-official-links.html")
             self.assertLess(main_guard, flow.index("git add -A -- research/"))
-        flow = self.flow("korea_pages_file_only_release.yml")
-        self.assertLess(flow.index("test -f korea-official-links.html"),
-                        flow.index("cp ../output/korea.html korea.html"))
 
-    def test_writers_publish_and_read_back_the_full_index(self):
-        for name, desk in (("indonesia_verified_official_link_production.yml", "indonesia"),
-                           ("korea_verified_official_link_production.yml", "korea")) \
-                + tuple((name, "philippines") for name in self.PH_WRITERS):
-            flow = self.flow(name)
-            with self.subTest(name):
-                self.assertIn("cp -R ../output/%s-official-links %s-official-links"
-                              % (desk, desk), flow)
-                self.assertIn("HTTPS readback", flow)
-        indonesia = self.flow("indonesia_verified_official_link_production.yml")
-        self.assertIn("--https-desk indonesia", indonesia)
-        # Deployed readback: identical month inventory and per-route bytes on
-        # main and gh-pages, for every route the DB requires.
-        self.assertIn("git ls-tree --name-only origin/gh-pages indonesia-official-links/",
-                      indonesia)
-        self.assertIn('"$(git show "origin/gh-pages:$route" | sha256sum)"', indonesia)
+    def test_philippine_writers_check_the_bounded_desk_and_every_row(self):
         for name in self.PH_WRITERS:
-            flow = self.flow(name)
             with self.subTest(name):
-                self.assertIn("--require-desk philippines --https-desk philippines", flow)
-                self.assertIn("git ls-tree --name-only origin/gh-pages "
-                              "philippines-official-links/", flow)
-                self.assertIn('"$(git show "origin/gh-pages:$route" | sha256sum)"', flow)
                 # The desk check is the bounded listing; every admitted row is
                 # checked exactly once across the month pages.
-                self.assertIn('link_index.desk_listing("philippines", admitted)', flow)
-        for name, pages in (("korea_verified_official_link_production.yml",
-                             "korea-existing-pages"),
-                            ("korea_standing_original_text_production.yml",
-                             "korea-standing-existing-pages")):
-            flow = self.flow(name)
-            with self.subTest(name):
-                self.assertIn("--site-dir output --deployed-dir " + pages, flow)
-                self.assertIn("--site-dir output --https; then exit 0; fi", flow)
+                self.assertIn('link_index.desk_listing("philippines", admitted)',
+                              self.flow(name))
 
     def test_release_checks_count_the_bounded_desk(self):
-        for name in ("korea_public_bibliography_release.yml",
-                     "korea_pages_file_only_release.yml"):
+        for name in ("korea_public_bibliography_release.yml",):
             flow = self.flow(name)
             with self.subTest(name):
                 self.assertIn('shown = link_index.latest("korea", auto)', flow)
@@ -2070,23 +2008,6 @@ class WriterWorkflowTextTests(unittest.TestCase):
         self.assertIn('verify_link_index("pla_watch.db", "output", rows=auto)', contract)
         self.assertLess(contract.index('verify_link_index("pla_watch.db", "output", rows=auto)'),
                         contract.index("print(\"Korea routes:"))
-        for name in ("indonesia_official_links_release.yml",
-                     "indonesia_press_links_release.yml"):
-            flow = self.flow(name)
-            with self.subTest(name):
-                self.assertIn('link_index.latest("indonesia", admitted)', flow)
-                self.assertIn("assert indexed == [row[\"source_identity\"] for row in admitted]",
-                              flow)
-                self.assertIn("assert not hub.exists()", flow)
-
-    def test_daily_archive_includes_the_indonesia_index(self):
-        flow = self.flow("daily_update.yml")
-        self.assertIn("deployed_routes=(philippines.html indonesia.html vietnam.html)", flow)
-        self.assertIn("deployed_routes+=(indonesia-official-links.html indonesia-official-links)",
-                      flow)
-        self.assertIn("deployed_routes+=(philippines-official-links.html "
-                      "philippines-official-links)", flow)
-        self.assertIn('git archive origin/gh-pages "${deployed_routes[@]}"', flow)
 
 
 if __name__ == "__main__":

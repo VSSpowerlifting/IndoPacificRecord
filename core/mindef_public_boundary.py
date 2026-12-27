@@ -181,6 +181,20 @@ def project(con, *, evidence=None):
     con.commit()
 
 
+def missing_guards(con):
+    """The write guards project() makes that a database holding this source lacks."""
+    names = {r[0] for r in con.execute("SELECT name FROM sqlite_master")}
+    if "articles" not in names or not con.execute(
+            "SELECT 1 FROM articles WHERE source_id IN (SELECT id FROM sources WHERE slug=?) "
+            "LIMIT 1", (MINDEF_SOURCE_SLUG,)).fetchone():
+        return []
+    guards = ["mindef_public_no_expression_insert", "mindef_public_no_expression_update",
+              "mindef_source_identity_no_update", "mindef_source_identity_no_delete"]
+    if "daily_machine_records" in names:
+        guards += ["mindef_public_no_machine_insert", "mindef_public_no_machine_update"]
+    return [g for g in guards if g not in names]
+
+
 def permitted_machine_sql(con, row="NEW"):
     """SQL predicate: a released Singapore machine row consists only of permitted components.
 

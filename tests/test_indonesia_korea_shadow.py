@@ -26,6 +26,7 @@ from scraper.sources.id_kemhan import KemhanAdapter, LISTING as ID_LISTING, arti
 from scraper.sources.kr_policy_briefing import KoreaPolicyAdapter, LISTING as KR_LISTING, article_url as kr_url, hwpx_text
 from scraper.sources.kr_policy_briefing import MULTIPLE_HWPX_ATTACHMENTS, MultipleHwpxAttachments
 from scraper.sources.kr_policy_briefing import NO_HWPX_ATTACHMENT, NoHwpxAttachment
+from scraper.sources.kr_policy_briefing import PDF_ORIGINAL_TEXT_HELD
 from scripts import shadow_collect_desk as runner
 from scripts import review_desk_shadow as reviewer
 from scripts import watch_korea_shadow_slots as watch
@@ -119,10 +120,30 @@ def korea_pair():
     return pair
 
 
-def oversized(url, ctype="application/x-download", status=200):
-    """One byte past this client's own cap, with an honest declared length."""
-    size = http.MAX_BYTES + 1
+# The MND adapter's own attachment cap; HTML and every other desk keep MAX_BYTES.
+KR_ATTACHMENT_CAP = KoreaPolicyAdapter.ATTACHMENT_MAX_BYTES
+
+
+def oversized(url, ctype="application/x-download", status=200, size=None):
+    """One byte past the MND attachment cap (or size), with an honest length."""
+    size = KR_ATTACHMENT_CAP + 1 if size is None else size
     return Response(url, b"x" * size, status, ctype, {"Content-Length": str(size)})
+
+
+def padded_hwpx(payload, total):
+    """A valid HWPX grown to exactly `total` bytes by one stored BinData member."""
+    def build(pad):
+        out = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(payload)) as src, zipfile.ZipFile(out, "w") as dst:
+            for info in src.infolist():
+                dst.writestr(info, src.read(info))
+            dst.writestr(zipfile.ZipInfo("BinData/padding.bin"), b"\0" * pad)
+        return out.getvalue()
+    pad = total - len(payload)
+    body = build(pad)
+    body = build(pad - (len(body) - total))
+    assert len(body) == total
+    return body
 
 
 def two_hwpx(page, file_id="198599999", title=None, labels=True):
@@ -488,6 +509,15 @@ class Korea(Case):
         with self.assertRaises(ValueError):
             hwpx_text(stream.getvalue())
 
+    def test_an_archive_that_expands_past_its_limit_is_refused_before_it_is_read(self):
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("Contents/section0.xml", "<x/>")
+            archive.writestr("BinData/padding.bin", b"\0" * 15_000_001)
+        self.assertLess(len(stream.getvalue()), KR_ATTACHMENT_CAP)
+        with self.assertRaisesRegex(ValueError, "expanded HWPX archive exceeds limit"):
+            hwpx_text(stream.getvalue())
+
 
 class Access(Case):
     def test_mnd_article_connection_failure_recovers_exact_original_once(self):
@@ -567,7 +597,7 @@ class Access(Case):
         self.assertEqual(korean.attachment_refusals, {ref.url: {
             "status": st.OVERSIZED_RESPONSE, "http_status": 200,
             "content_type": "application/x-download",
-            "declared_content_length": http.MAX_BYTES + 1}})
+            "declared_content_length": KR_ATTACHMENT_CAP + 1}})
         # Any other attachment refusal is recorded by status alone.
         session.mutations[document] = Response(document, b"<html>unavailable</html>")
         self.assertEqual(korean.fetch(ref).status, st.UNEXPECTED_CONTENT_TYPE)
@@ -773,7 +803,7 @@ class Runner(Case):
             "article_capture_sha256": hashlib.sha256(held_page).hexdigest(),
             "refused_response_recorded": False, "refused_http_status": 200,
             "refused_content_type": "application/x-download",
-            "refused_declared_content_length": http.MAX_BYTES + 1})
+            "refused_declared_content_length": KR_ATTACHMENT_CAP + 1})
         # Custody holds only the complete release; the refused response left no
         # request row and no capture, and was requested exactly once.
         self.assertEqual(self.stored_urls(), [kept])
@@ -853,7 +883,8 @@ class Runner(Case):
     def test_mnd_only_an_ordinary_oversized_document_response_is_held(self):
         (_, _, _), (held, held_document, _) = korea_pair()
         for label, mutations in (
-            ("oversized release page", {held: oversized(held, "text/html; charset=UTF-8")}),
+            ("oversized release page", {held: oversized(held, "text/html; charset=UTF-8",
+                                                         size=http.MAX_BYTES + 1)}),
             ("oversized non-document body", {held_document: oversized(held_document, "text/html")}),
             ("oversized refusal body", {held_document: oversized(held_document, status=403)}),
             ("oversized error body", {held_document: oversized(held_document, status=503)}),
@@ -878,10 +909,11 @@ class Runner(Case):
                          (st.OK, 2, 0))
         before = (self.state / "shadow.db").read_bytes()
         entry, _ = self.korea("hold-2", {held_document: oversized(held_document)})
-        # Failing to re-verify a stored record stays a batch failure, as before.
-        self.assertEqual((entry["result"], entry["health"]), (st.OVERSIZED_RESPONSE, "fail"))
-        self.assertEqual(entry["error_detail"], "incomplete batch; no corpus write")
-        self.assertEqual((entry["attachment_holds"], entry["fetch_failures"]), (0, 1))
+        # Failing to re-verify a stored record is named and costs only itself.
+        self.assertEqual((entry["result"], entry["health"]), (st.OK_ALL_DUPLICATES, "ok"))
+        self.assertEqual([item["status"] for item in entry["nonblocking_failures"]],
+                         [st.OVERSIZED_RESPONSE])
+        self.assertEqual((entry["attachment_holds"], entry["fetch_failures"]), (0, 0))
         self.assertEqual((self.state / "shadow.db").read_bytes(), before)
 
     def test_mnd_held_release_is_stored_normally_once_it_can_be_retrieved(self):
@@ -895,10 +927,63 @@ class Runner(Case):
         self.assertEqual(entry["attachment_hold_items"], [])
         self.assertEqual(self.stored_urls(), sorted([kept, held]))
 
+    def document_fixture(self, document):
+        row = next(r for r in ROWS if r["url"] == document and "capture" in r)
+        return fixture(row["capture"])
+
+    def test_mnd_hwpx_at_the_largest_observed_size_is_stored_without_a_hold(self):
+        # 8,619,677 bytes: the largest MND HWPX refused so far (newsId
+        # 156793054). Valid, stored padding.
+        (kept, _, _), (held, held_document, _) = korea_pair()
+        body = padded_hwpx(self.document_fixture(held_document), 8_619_677)
+        self.assertGreater(len(body), http.MAX_BYTES)
+        self.assertLessEqual(len(body), KR_ATTACHMENT_CAP)
+        entry, session = self.korea("large-1", {held_document: Response(
+            held_document, body, 200, "application/x-download",
+            {"Content-Length": str(len(body))})})
+        self.assertEqual((entry["result"], entry["health"]), (st.OK, "ok"))
+        self.assertEqual([entry[k] for k in ("retrieved", "extracted", "inserted",
+                                             "attachment_holds", "stored_total")],
+                         [2, 2, 2, 0, 2])
+        self.assertEqual((entry["attachment_hold_items"], entry["failures"]), ([], []))
+        self.assertEqual(self.stored_urls(), sorted([kept, held]))
+        self.assertEqual([url for _, url, _ in session.calls].count(held_document), 1)
+        self.assertIn(hashlib.sha256(body).hexdigest(),
+                      [p.stem for p in (self.state / "captures").glob("*.bin")])
+
+    def test_mnd_attachment_one_byte_past_its_own_cap_is_still_a_per_item_hold(self):
+        (kept, _, _), (held, held_document, _) = korea_pair()
+        entry, _ = self.korea("over-1", {held_document: oversized(
+            held_document, size=KR_ATTACHMENT_CAP + 1)})
+        self.assertEqual((entry["result"], entry["health"]), (st.OK, "ok"))
+        item, = entry["attachment_hold_items"]
+        self.assertEqual((item["url"], item["status"], item["refused_http_status"],
+                          item["refused_declared_content_length"]),
+                         (held, st.OVERSIZED_RESPONSE, 200, 10_000_001))
+        self.assertEqual(self.stored_urls(), [kept])
+
+    def test_mnd_release_page_html_keeps_the_shared_cap(self):
+        (_, _, _), (held, _, _) = korea_pair()
+        entry, _ = self.korea("page-1", {held: oversized(
+            held, "text/html; charset=UTF-8", size=http.MAX_BYTES + 1)})
+        self.assertEqual((entry["result"], entry["health"]), (st.OVERSIZED_RESPONSE, "fail"))
+        self.assertEqual((entry["attachment_holds"], entry["fetch_failures"]), (0, 1))
+        self.assertFalse((self.state / "shadow.db").exists())
+
+    def test_attachment_cap_is_raised_for_mnd_alone(self):
+        from scraper.sources.jp_jcg_en import JCGEnglishAdapter
+        from scraper.sources.kr_dapa_policy_briefing import KoreaDapaPolicyAdapter
+        self.assertEqual(http.MAX_BYTES, 2_000_000)
+        self.assertEqual(KoreaPolicyAdapter.ATTACHMENT_MAX_BYTES, 10_000_000)
+        for cls in (http.ListingShadowAdapter, KemhanAdapter, JCGEnglishAdapter,
+                    KoreaDapaPolicyAdapter):
+            with self.subTest(cls.__name__):
+                self.assertEqual(cls.ATTACHMENT_MAX_BYTES, http.MAX_BYTES)
+
     def test_attachment_hold_is_scoped_to_the_mnd_desk_by_exact_name(self):
         class Stub:
             """The same held-release adapter state, presented to every desk."""
-            robots_status, listing_report, evidence = "read", {}, []
+            robots_status, listing_report, evidence, listed = "read", {}, [], {}
             url = "https://www.korea.kr/briefing/pressReleaseView.do?newsId=1"
             attachment_refusals = {url: {
                 "status": st.OVERSIZED_RESPONSE, "http_status": 200,
@@ -942,7 +1027,7 @@ class Runner(Case):
 
         def stub(refusals, page_sha256):
             class Stub:
-                robots_status, listing_report, evidence = "read", {}, []
+                robots_status, listing_report, evidence, listed = "read", {}, [], {}
                 attachment_refusals = refusals
 
                 def discover(self, window):
@@ -974,12 +1059,13 @@ class Runner(Case):
                 self.assertFalse((state / "shadow.db").exists())
 
     def test_reviewer_reports_releases_a_healthy_attempt_left_out_of_custody(self):
-        (_, _, _), (_, held_document, _) = korea_pair()
+        (_, _, _), (held, held_document, _) = korea_pair()
         self.korea("hold-1", {held_document: oversized(held_document)})
         report = reviewer.review(self.state, "korea", Path(self.tmp.name) / "packet", TARGET)
         self.assertEqual(report["records"], 1)
         self.assertEqual(report["findings"],
-                         ["Size-held releases not in custody in attempt: hold-1"])
+                         ["Size-held releases not in custody in attempt: hold-1",
+                          "Listed release not in custody: " + held])
 
     def test_reviewer_reports_holds_on_a_failed_attempt_too(self):
         # The accepted "held, nothing new" day is a failed attempt; it must
@@ -1076,7 +1162,7 @@ class Runner(Case):
         url = "https://www.korea.kr/briefing/pressReleaseView.do?newsId=1"
 
         class Stub:
-            robots_status, listing_report, evidence = "read", {}, []
+            robots_status, listing_report, evidence, listed = "read", {}, [], {}
             attachment_refusals = {url: {"status": st.EXTRACTION_FAILURE, "http_status": 200,
                                          "content_type": "application/zip",
                                          "declared_content_length": 10}}
@@ -1217,9 +1303,10 @@ class Runner(Case):
         self.assertEqual((first["result"], first["inserted"]), (st.OK, 2))
         before = (self.state / "shadow.db").read_bytes()
         entry, _ = self.korea("multi-2", {held: Response(held, two_hwpx(held_page))})
-        self.assertEqual((entry["result"], entry["health"]), (st.EXTRACTION_FAILURE, "fail"))
-        self.assertEqual(entry["error_detail"], "incomplete batch; no corpus write")
-        self.assertEqual((entry["attachment_holds"], entry["extraction_failures"]), (0, 1))
+        self.assertEqual((entry["result"], entry["health"]), (st.OK_ALL_DUPLICATES, "ok"))
+        self.assertEqual([item["status"] for item in entry["nonblocking_failures"]],
+                         [st.EXTRACTION_FAILURE])
+        self.assertEqual((entry["attachment_holds"], entry["extraction_failures"]), (0, 0))
         self.assertEqual((self.state / "shadow.db").read_bytes(), before)
 
     def test_mnd_multi_hwpx_hold_exit_code_matches_recorded_health(self):
@@ -1239,7 +1326,7 @@ class Runner(Case):
 
         def stub(records, page_sha256="0" * 64, status=st.EXTRACTION_FAILURE):
             class Stub:
-                robots_status, listing_report, evidence = "read", {}, []
+                robots_status, listing_report, evidence, listed = "read", {}, [], {}
                 attachment_ambiguities = records
 
                 def discover(self, window):
@@ -1286,7 +1373,8 @@ class Runner(Case):
         self.assertEqual(entry["attachment_hold_items"][0]["source_identity"], "korea-policy:1")
         self.assertEqual(entry["error_detail"], "only held releases remained; no corpus write")
         self.assertEqual(runner.ATTACHMENT_HOLD_REASONS,
-                         frozenset((MULTIPLE_HWPX_ATTACHMENTS, NO_HWPX_ATTACHMENT)))
+                         frozenset((MULTIPLE_HWPX_ATTACHMENTS, NO_HWPX_ATTACHMENT,
+                                    PDF_ORIGINAL_TEXT_HELD)))
 
     # --- No published HWPX attachment (observed: newsId=156791056, 156791221) ---
 
@@ -1386,9 +1474,10 @@ class Runner(Case):
         self.assertEqual((first["result"], first["inserted"]), (st.OK, 2))
         before = (self.state / "shadow.db").read_bytes()
         entry, _ = self.korea("nohwpx-2", {held: Response(held, pdf_zip_only(held_page))})
-        self.assertEqual((entry["result"], entry["health"]), (st.EXTRACTION_FAILURE, "fail"))
-        self.assertEqual(entry["error_detail"], "incomplete batch; no corpus write")
-        self.assertEqual((entry["attachment_holds"], entry["extraction_failures"]), (0, 1))
+        self.assertEqual((entry["result"], entry["health"]), (st.OK_ALL_DUPLICATES, "ok"))
+        self.assertEqual([item["status"] for item in entry["nonblocking_failures"]],
+                         [st.EXTRACTION_FAILURE])
+        self.assertEqual((entry["attachment_holds"], entry["extraction_failures"]), (0, 0))
         self.assertEqual((self.state / "shadow.db").read_bytes(), before)
 
     def test_mnd_multi_and_no_hwpx_holds_are_unchanged_together(self):
@@ -1428,7 +1517,7 @@ class Runner(Case):
 
         def stub(records, page_sha256="0" * 64, status=st.EXTRACTION_FAILURE):
             class Stub:
-                robots_status, listing_report, evidence = "read", {}, []
+                robots_status, listing_report, evidence, listed = "read", {}, [], {}
                 attachment_ambiguities = records
 
                 def discover(self, window):
@@ -1528,11 +1617,13 @@ class Runner(Case):
         self.assertEqual(hwpx_text(path.read_bytes()), hwpx_text(fixture("korea-document-1.bin")))
 
     def test_window_over_cap_fails_before_body_fetch(self):
-        a, session = adapter("indonesia")
-        entry = runner.run("indonesia", self.state, TARGET, 6, 1, adapter=a)
+        # Korea only: Indonesia and JCG carry the excess forward by name.
+        a, session = adapter("korea", {KR_LISTING: two_release_listing()})
+        entry = runner.run("korea", self.state, TARGET, 4, 1, adapter=a)
         self.assertEqual(entry["result"], st.LISTING_FAILURE)
+        self.assertEqual(entry["error_detail"], "window exceeds cap; no bodies fetched")
         self.assertEqual(entry["selected"], 0)
-        self.assertEqual(len(session.calls), 3)
+        self.assertFalse([c for c in session.calls if "pressReleaseView.do" in c[1]])
         self.assertFalse((self.state / "clock.json").exists())
 
     def test_reviewer_exports_originals_read_only_without_human_sign_off(self):

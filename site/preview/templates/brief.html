@@ -32,7 +32,7 @@
 
 {% block hero %}
 {% set has_figure = (brief.photo and (brief.article_media is not defined or brief.article_media.kind == 'preserved')) or (brief.article_media and brief.article_media.kind == 'photograph') %}
-<section class="brief-hero{% if has_figure %} brief-hero--photo{% endif %}" aria-labelledby="brief-title">
+<section class="brief-hero band{% if has_figure %} brief-hero--photo{% endif %}" aria-labelledby="brief-title">
   <div class="wrap brief-hero-inner">
     <div class="brief-heading">
     {% if brief.is_review %}<p class="brief-fixture" role="note">Editorial review candidate · unapproved, unnumbered and unpublished.</p>{% endif %}
@@ -42,7 +42,7 @@
       published brief: its number, title, records and image are invented to test
       rendering, and it never appears on the public site.</p>
     {% endif %}
-    <p class="evidence evidence--analysis">Human-controlled analysis</p>
+    <p class="evidence evidence--analysis">Analysis</p>
     <p class="brief-eyebrow"><a href="../analysis.html">{{ brief.series_name }}</a></p>
     <p class="brief-edition">{% if brief.number %}<span class="ed-no">No. {{ brief.number }}</span> · {% endif %}<span>Week ending <time datetime="{{ brief.week_ending }}">{{ brief.week_ending|reader_date }}</time></span>{% if brief.edition_type or brief.is_retrospective %} <span class="brief-status">{% if brief.edition_type %}<span class="brief-badge">{{ brief.edition_type }}</span>{% endif %}{% if brief.is_retrospective %} <span class="brief-badge">{{ brief.timing_label }}</span>{% endif %}</span>{% endif %}</p>
     <h1 id="brief-title" class="brief-title">{{ brief.title }}</h1>
@@ -105,13 +105,13 @@
     {% endif %}
     <section class="brief-section brief-trail" id="s-publishers"{% if brief.presentation %} tabindex="-1"{% endif %} aria-labelledby="h-publishers">
       <h2 id="h-publishers">Publisher references</h2>
-      <p class="section-note">Each link goes to the publisher's own page, and titles are shown as published. Eligible official and independent publications also have an IPR Record that holds the citation only. Rights-held references are linked here without a separate Record. None of these references is part of IPR's collected records, and citing a publisher here does not mean a desk covers it.</p>
-      <p class="brief-trail-key"><span>Title as published</span><span>Who published it</span></p>
+      <p class="section-note">Each title links to the cited page. Where a reference also has an IPR Record link, that link opens IPR's page for the publication. A reference without one links only to the cited page. Citing a publisher here does not mean a desk covers it. Where the details for a title begin with Issuer, the work is that issuer's own account, not independent confirmation of it.</p>
+      <p class="brief-trail-key"><span>Title</span><span>Who issued and published it</span></p>
       <ol class="brief-trail-list">
       {% for source in brief.publisher_references %}
         <li class="brief-record" id="publisher-{{ source.id }}">
           <a class="brief-record-title" href="{{ source.url }}" rel="noopener noreferrer"{% if source.original_title %} lang="{{ source.lang }}"{% endif %}>{{ source.original_title or source.publisher }}</a>
-          <span class="brief-record-meta"><span class="brief-record-kind">{{ 'Official account' if source.independence == 'official' else 'Independent reporting' }}</span> {{ source.publisher }}{% if source.issuer != source.publisher %} · {{ source.issuer }}{% endif %} · {% if source.date %}<time datetime="{{ source.date }}">{{ source.date|reader_date }}</time>{% else %}Undated{% endif %} · {{ ('Historical background' if source.date else 'Background reference') if source.temporal_role == 'background' else 'Published in the week this Brief covers' }}{% if brief.reference_records is defined and brief.reference_records[source.id] %} <a href="../{{ brief.reference_records[source.id] }}">IPR Record</a>{% endif %}</span>
+          <span class="brief-record-meta"><span class="brief-record-kind">{{ source.reference_tag }}</span> {% for part in source.reference_detail %}{{ part }} · {% endfor %}{% if source.date %}<time datetime="{{ source.date }}">{{ source.date|reader_date }}</time>{% else %}Undated{% endif %} · {{ ('Historical background' if source.date else 'Background reference') if source.temporal_role == 'background' else 'Published in the week this Brief covers' }}{% if brief.reference_records is defined and brief.reference_records[source.id] %} <a href="../{{ brief.reference_records[source.id] }}">IPR Record</a>{% endif %}</span>
           {% if brief.is_review %}<p class="meta">Verification: {{ source.verification.method }}. Human source and release review pending.</p>{% endif %}
         </li>
       {% endfor %}
@@ -261,8 +261,11 @@
     <section class="brief-author" aria-label="{{ 'Co-author' if brief.research_contributor and brief.research_contributor.credit_role == 'co-author' else 'Author' }}">
       <p class="brief-author-label">{{ 'Co-author' if brief.research_contributor and brief.research_contributor.credit_role == 'co-author' else 'Author' }}</p>
       <p class="brief-author-name">{% set author_member = (team_by_name|default({})).get(brief.author_card_name|default(brief.author_name)) %}{% if author_member %}<a href="../{{ author_member.route }}">{{ brief.author_card_name|default(brief.author_name) }}</a>{% else %}{{ brief.author_card_name|default(brief.author_name) }}{% endif %}</p>
+      {% set earlier_profile = author_member and author_member.slug == 'benjamin-yang' and brief.author_bio and brief.author_bio != author_member.bio %}
+      {% if earlier_profile %}<details><summary>Biography at publication</summary>{% endif %}
       {% if brief.author_title %}<p class="brief-author-title">{{ brief.author_title }}</p>{% endif %}
       {% if brief.author_bio %}<p class="brief-author-bio">{{ brief.author_bio }}</p>{% endif %}
+      {% if earlier_profile %}</details>{% endif %}
       {% set author_contact_links = author_member.links if author_member else brief.author_links %}
       {% if author_contact_links %}
       <ul class="brief-author-links">

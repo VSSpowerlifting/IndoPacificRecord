@@ -37,7 +37,7 @@ its own evidence:
 | 4 | **Storage** | Is the result stored identifiably and once? | corpus counts, duplicate rate, state hash chain |
 | 5 | **Analysis** | Does the record survive the processing pipeline? | analysis completion, terminal-state counts |
 | 6 | **Public rendering** | Does a reader see it, described honestly? | renderer output, validator |
-| 7 | **Promotion readiness** | Should any of this become public coverage? | checkpoint reviews + owner sign-off |
+| 7 | **Public coverage** | Is it described honestly as coverage? | the six stages above; no certification or sign-off (D1, C13) |
 
 **A verdict at one stage never implies the next.** The rule this encodes:
 
@@ -53,7 +53,7 @@ phrases are fixed:
   share; a 6 % yield is not "collecting";
 * *collecting* — stages 1–4 pass on the desk's declared scope;
 * *functional* — stages 1–5 pass;
-* *public* — stage 6, and only after stage 7.
+* *public* — stage 6 passes and the source-version evidence of C12 holds.
 
 ---
 
@@ -168,7 +168,7 @@ never rewritten to make a later count look tidy.
 *Stages 2–5.* Every run publishes a health verdict, and the desk's freshness is
 readable without opening the database.
 
-**Measured by:** `health` in the ledger; `scripts/source_health_report.py` for
+**Measured by:** `health` in the ledger; `scripts/check_source_liveness.py` for
 production.
 **Fails when:** a source that has never produced a record is left silently
 enabled. A source with no working collector is reported as
@@ -188,41 +188,34 @@ failed or incomplete evidence never qualifies through a generic checker.
 **Fails when:** review substitutes another source's rules, ignores a hold,
 omits meaningful original content or mistakes a metadata lead for its body.
 
-### C13 — Minimum source-to-reader acceptance without launch clocks
-The **11 November 2026 founder milestone** is one genuinely operational
-source family per desk, with the sixteen-family original roster retained
-as full-coverage completion. There is **no mandatory seven-day or thirty-day
-prelaunch wait** or obligatory Day 7/14/30 human-review ceremony. Existing
-successful review receipts remain valid evidence, but not independent
-permission to activate a publisher or publish an item.
+### C13 — Accurate delivery reporting without certification or launch clocks
+Founder decisions D1 and D5 (10 December 2026) abolish desk certification,
+the six gates and the one-family and sixteen-family milestones that the
+11 November 2026 milestone defined; the sixteen-family roster is a nonbinding
+coverage roadmap. There is **no mandatory seven-day or thirty-day prelaunch
+wait**, readiness matrix or obligatory human-review ceremony. Existing review
+receipts remain valid evidence, but not independent permission to activate a
+publisher or publish an item.
 
-A minimum-operational family must demonstrate authentic permitted original
-retrieval, versioned recoverable authorized custody, source-appropriate
-factual and language QA, accurate machine-labeling and public-component
-rights, a signed/authenticated shared processing/admission path, real
-production DB and rendered Record/desk/Archive/search, controlled deployment
-and independent HTTPS readback of the exact version. A subsequently observed
-genuine unattended cycle must honestly report new, duplicate, quiet, error
-or hold behavior, and prove representative recovery without resetting paid
-attempts. This can happen as quickly as evidence allows; no invented streak
-or thirty-day elapsed clock stands in for actual recurrence.
+A desk is described by its actual coverage, public components, source health,
+freshness and disclosed limitations. What is claimed about a family must be
+true of it: authentic permitted original retrieval, authorized custody,
+source-appropriate factual and language QA, accurate machine labeling, the
+shared processing/admission path, the rendered Record/desk/Archive/search and
+independent HTTPS readback of the exact version. Unattended recurrence is
+claimed only after a genuine unattended cycle has honestly reported new,
+duplicate, quiet, error or hold behavior without resetting paid attempts. A
+verified metadata or official-link Record is a valid limited Record, labeled
+as such and never described as original-backed. Human-authored publications
+still require actual human editorial approval.
 
-**Initial milestone:** at least one qualifying family independently passes
-every applicable stage, with public labels naming that source and remaining
-coverage gaps. **Full-scope milestone:** every family from the retained
-2 November roster independently passes those same gates. Neither
-metadata-only links nor synthetic tests certify a substantive family.
-A separate editorial research desk may publish approved original IPR work
-and verified references without pretending collection is live; human-authored
-publications still require actual human editorial approval.
-
-**Fails when:** the original is unavailable or held, source use is unresolved,
-QA fails, versions/signatures mismatch, public use exceeds approved scope,
-unattended recurrence is only scheduled rather than witnessed, recovery is
-unproven, or live HTTPS readback has not occurred. A source rights finding,
-PR merge, release switch, deployment and desk certification remain separate
-events. No rule here activates a source, spends money, removes publisher
-restrictions, changes a public desk status or certifies past runs.
+**Fails when:** a report claims more than the evidence shows: an original that
+is unavailable or held, unresolved source use, failed QA, mismatched
+versions or signatures, public use beyond approved scope, recurrence that is
+only scheduled, or delivery without live HTTPS readback. A source rights
+finding, PR merge, release switch and deployment remain separate events. No
+rule here activates a source, spends money, removes publisher restrictions or
+changes a public desk status.
 
 ---
 

@@ -101,7 +101,7 @@ class KoreaAdditionalPublicLinkReleaseTests(unittest.TestCase):
             # fixed bibliography and released original exhibits stay intact.
             corpus = set(gp.load_corpus(ROOT / "pla_watch.db")["korea_publishable"].values())
             auto = load_live_korea_official_links(ROOT / "pla_watch.db", exclude=fixed | corpus)
-            # The desk lists the newest DESK_LINK_LIMIT auto rows; the full
+            # The desk lists the newest desk_limit auto rows; the full
             # official-link index lists every one of them.
             from core import official_link_index as link_index
             shown = link_index.latest("korea", auto)
@@ -119,6 +119,9 @@ class KoreaAdditionalPublicLinkReleaseTests(unittest.TestCase):
             self.assertIn("unresolved excavation-year discrepancy", page)
             self.assertIn("not IPR archived records", page)
             self.assertIn("KOGL Type 1", page)
+            # No desk qualification is pending; none exists (10 December D1).
+            self.assertIn("<dd>Link metadata admitted</dd>", page)
+            self.assertNotIn("qualification pending", page)
             self.assertIn("Official-source directory", page)
             self.assertNotIn("noindex, nofollow", page)
             for forbidden in ("body_original", "text_original",
@@ -134,12 +137,13 @@ class KoreaAdditionalPublicLinkReleaseTests(unittest.TestCase):
     def test_owner_release_is_narrow_and_pages_is_guarded(self):
         workflow = (ROOT / ".github/workflows/korea_public_bibliography_release.yml").read_text()
         self.assertIn('"research/korea_additional_public_official_links_2026-10-15.json"', workflow)
-        self.assertIn("assert len(additional) == 9", workflow)
+        self.assertIn("assert len(rows) == 5 and len(additional) == 9", workflow)
         self.assertIn("html.count('data-korea-additional-link=') == 9", workflow)
-        self.assertIn("scripts.guard_korea_public_output_scope", workflow)
-        self.assertIn("git add -A -- output/korea.html output/desk-references.css", workflow)
-        self.assertIn("publish_required == 'true'", workflow)
         self.assertIn("sha256sum -c", workflow)
+        # The contract renders and checks; Daily alone deploys the site.
+        for publisher in ("  push:", "contents: write", "git push",
+                          "actions-gh-pages", "secrets."):
+            self.assertNotIn(publisher, workflow)
         registry = json.loads((ROOT / "desks/registry.json").read_text())
         korea = next(x for x in registry["desks"] if x["slug"] == "korea")
         self.assertEqual(korea["status"], "live")

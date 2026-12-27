@@ -99,13 +99,16 @@ class SharedDaily(unittest.TestCase):
         a = Analyzer.__new__(Analyzer)
         r = reading()
         reply = dict(summary=r["summary_english"], flag=False, flag_reason=None,
-                     categories=r["categories"], facts=r["facts"], flag_evidence=None)
+                     categories=r["categories"], flag_evidence_id=None,
+                     facts=[{"sentence": f["sentence"], "evidence_id": "P1"}
+                            for f in r["facts"]])
         with patch.object(a, "_call", side_effect=[json.dumps(dict(score=.9, reasoning="Synthetic relevance.")), json.dumps(reply)]) as call, \
              patch.object(a, "translate", side_effect=AssertionError("translation prohibited")), \
              patch.object(a, "categorize", side_effect=AssertionError("China categories prohibited")):
             result = a.analyze_record(record()["title"], record()["body"], PHILIPPINES_PROFILE)
         self.assertEqual(result["categories"], ["exercises"])
-        self.assertEqual(result["facts"], r["facts"])
+        self.assertEqual(result["facts"], [
+            {"sentence": f["sentence"], "evidence": record()["body"]} for f in r["facts"]])
         self.assertFalse(result["requires_translation"])
         self.assertIn("Philippines", call.call_args_list[0].kwargs["system"][0]["text"])
         self.assertIsNone(result["text_english"])
@@ -152,6 +155,101 @@ class SharedDaily(unittest.TestCase):
         self.assertNotIn("summary_english", result)
         a.usage.mark_failed.assert_called_once()
 
+    def reply_to(self, payload, item, profile=None):
+        from analysis.analyzer import Analyzer
+        a = Analyzer.__new__(Analyzer)
+        a._usage = Mock()
+        with patch.object(a, "_call", side_effect=[
+                json.dumps(dict(score=.9, reasoning="Synthetic relevance.")),
+                json.dumps(payload)]):
+            result = a.analyze_record(item["title"], item["body"],
+                                      profile or PHILIPPINES_PROFILE)
+        return result, a.usage.mark_failed
+
+    @staticmethod
+    def passage_reply(**changes):
+        r = reading()
+        reply = dict(summary=r["summary_english"], flag=False, flag_reason=None,
+                     flag_evidence_id=None, categories=r["categories"],
+                     facts=[{"sentence": f["sentence"], "evidence_id": "P1"}
+                            for f in r["facts"]])
+        reply.update(changes)
+        return reply
+
+    def test_only_a_passage_reference_supports_a_fact_or_a_flag(self):
+        item = record()
+        written = [{"sentence": f["sentence"], "evidence": f["evidence"]}
+                   for f in reading()["facts"]]
+        cited = self.passage_reply()["facts"]
+        flag = dict(flag=True, flag_reason="AFP reports a planned exercise.")
+        cases = {
+            "no_reference": dict(facts=written),
+            "mixed": dict(facts=[cited[0], written[1]]),
+            "reference_and_own_text": dict(facts=[
+                cited[0], dict(cited[1], evidence=written[1]["evidence"])]),
+            "bare_sentence": dict(facts=[cited[0], "AFP describes plans."]),
+            "own_flag_text": dict(flag, flag_evidence=written[0]["evidence"]),
+            "own_flag_text_beside_reference": dict(
+                flag, flag_evidence_id="P1", flag_evidence=written[0]["evidence"]),
+            "unknown_flag_reference": dict(flag, flag_evidence_id="P999"),
+        }
+        for name, changes in cases.items():
+            with self.subTest(name):
+                result, failed = self.reply_to(self.passage_reply(**changes), item)
+                self.assertTrue(result["passed_relevance"])
+                self.assertNotIn("summary_english", result)
+                failed.assert_called_once()
+        for name, changes, evidence in (
+                ("unflagged", {}, None),
+                ("flagged", dict(flag, flag_evidence_id="P1"), item["body"]),
+                # The prompt asks for a null ID when the passages contradict
+                # each other. The explanation is then held by the quality check.
+                ("flag_to_hold", flag, None)):
+            with self.subTest(name):
+                result, failed = self.reply_to(self.passage_reply(**changes), item)
+                self.assertEqual(result["flag_evidence"], evidence)
+                self.assertEqual([f["evidence"] for f in result["facts"]], [item["body"]] * 2)
+                failed.assert_not_called()
+
+    def test_model_window_cannot_turn_a_plan_into_a_completed_action(self):
+        item = record()
+        item["body"] = ("Personnel of the command will be deployed to coastal "
+                        "communities for the relief operation.")
+        sentences = ["AFP reports that personnel were deployed to coastal communities.",
+                     "According to AFP, the deployment supports a relief operation."]
+        window = "deployed to coastal communities for the relief operation."
+        self.assertIn(window, item["body"])
+        payload = self.passage_reply(
+            summary=" ".join(sentences),
+            facts=[{"sentence": s, "evidence": window} for s in sentences])
+        result, failed = self.reply_to(payload, item)
+        self.assertNotIn("facts", result)
+        failed.assert_called_once()
+        # With a passage reference the whole sentence is the evidence.
+        payload["facts"] = [{"sentence": s, "evidence_id": "P1"} for s in sentences]
+        result, _ = self.reply_to(payload, item)
+        with self.assertRaisesRegex(d.IntakeHold, "daily_modality_or_contradiction_hold"):
+            d.quality_check(item, result)
+
+    def test_unreferenced_fact_keeps_its_billed_attempt(self):
+        from analysis.analyzer import Analyzer
+        a = Analyzer.__new__(Analyzer)
+        a._usage = Mock()
+        a._usage.rows.return_value = []
+        a._client = Mock()
+        payload = self.passage_reply(facts=[
+            {"sentence": f["sentence"], "evidence": f["evidence"]}
+            for f in reading()["facts"]])
+        with patch.object(a, "_call", side_effect=[
+                json.dumps(dict(score=.9, reasoning="Synthetic relevance.")),
+                json.dumps(payload)]):
+            state, _ = d.process([record()], {}, family="ph_afp_articles",
+                                 policy=policy(), analyzer_factory=lambda: a)
+        entry = state["ph_afp_articles:afp:1"]
+        self.assertEqual((entry["status"], entry["attempts"]), ("retriable", 1))
+        self.assertNotIn("output", entry)
+        a.usage.mark_failed.assert_called_once()
+
     def test_long_paragraph_windows_are_exact_bounded_original_spans(self):
         from analysis.philippines_prompts import evidence_passages
         body = ("A source describes planned maritime security cooperation and "
@@ -189,7 +287,7 @@ class SharedDaily(unittest.TestCase):
         from analysis.philippines_prompts import analysis_messages
         from processing.screening import PHILIPPINES_PROFILE
         prompt = analysis_messages(record()["title"], record()["body"])[0]["content"]
-        self.assertEqual(PHILIPPINES_PROFILE.analysis_prompt_version, "ph-analysis-v14")
+        self.assertEqual(PHILIPPINES_PROFILE.analysis_prompt_version, "ph-analysis-v15")
         self.assertIn("no fixed per-sentence length", prompt)
         self.assertIn("at most 90 words", prompt)
         self.assertIn("NSC hosting does not establish authorship", prompt)
@@ -198,12 +296,53 @@ class SharedDaily(unittest.TestCase):
         self.assertIn("sequences of 12 source words", prompt)
         self.assertIn("rephrase facts", prompt)
 
+    def test_reading_call_gets_the_publication_date_and_keeps_ids_out_of_prose(self):
+        for family in ("ph_afp_articles", "ph_nsc_official_statements"):
+            item = dict(record(), source_family=family)
+            content = d.profile_for_record(item).build_analysis_messages(
+                item["title"], item["body"])[0]["content"]
+            prompt, payload = content.rsplit("\n", 1)
+            self.assertEqual(json.loads(payload)["publication_date"],
+                             item["publisher_posted_date"])
+            self.assertIn("do not state it unless the cited passage does", prompt)
+            self.assertNotIn("attribution and its passage ID", prompt)
+            self.assertIn("never in summary, sentence or flag_reason", prompt)
+            self.assertIn("no reason to flag or doubt the text", prompt)
+            self.assertIn("set flag_evidence_id null", prompt)
+        # The queue sends that profile; other desks keep the registered object.
+        a = fake_analyzer()
+        d.process([record()], {}, family="ph_afp_articles", policy=policy(),
+                  analyzer_factory=lambda: a)
+        sent = a.analyze_record.call_args.args[2]
+        self.assertIn('"publication_date": "%s"' % record()["publisher_posted_date"],
+                      sent.build_analysis_messages("Synthetic", record()["body"])[0]["content"])
+        for family in d.SOURCES:
+            if not family.startswith("ph_"):
+                self.assertIs(d.profile_for_record({"source_family": family}),
+                              profile_for_source(family))
+
+    def test_new_prompt_version_reopens_no_exhausted_record(self):
+        old = dict(reading(), summary_english="AFP said so.",
+                   prompt_version="ph-relevance-v1+ph-analysis-v14")
+        state = {}
+        for _ in range(12):
+            state, _usage = d.process([record()], state, family="ph_afp_articles",
+                                      policy=policy(), analyzer_factory=lambda: fake_analyzer(old))
+        before = dict(state["ph_afp_articles:afp:1"])
+        self.assertNotEqual(before["status"], "retriable")
+        a = fake_analyzer()
+        state, _usage = d.process([record()], state, family="ph_afp_articles",
+                                  policy=policy(), analyzer_factory=lambda: a)
+        a.analyze_record.assert_not_called()
+        self.assertEqual(state["ph_afp_articles:afp:1"], before)
+
     def test_version_thirteen_preserves_legacy_public_outputs(self):
         for version in ("ph-relevance-v1+ph-analysis-v10",
                         "ph-relevance-v1+ph-analysis-v11",
                         "ph-relevance-v1+ph-analysis-v12",
                         "ph-relevance-v1+ph-analysis-v13",
-                        "ph-relevance-v1+ph-analysis-v14"):
+                        "ph-relevance-v1+ph-analysis-v14",
+                        "ph-relevance-v1+ph-analysis-v15"):
             good = reading()
             good["prompt_version"] = version
             state, _ = d.process([record()], {}, family="ph_afp_articles",
@@ -227,13 +366,14 @@ class SharedDaily(unittest.TestCase):
                             "ph-relevance-v1+ph-analysis-v11",
                             "ph-relevance-v1+ph-analysis-v12",
                             "ph-relevance-v1+ph-analysis-v13",
-                            "ph-relevance-v1+ph-analysis-v14"):
+                            "ph-relevance-v1+ph-analysis-v14",
+                            "ph-relevance-v1+ph-analysis-v15"):
                 with self.subTest(family=family, version=version):
                     d.validate_output(dict(approved, prompt_version=version), family, p)
             with self.subTest(family=family, version="unapproved"):
                 with self.assertRaisesRegex(d.IntakeHold, "daily_output_incomplete"):
                     d.validate_output(dict(approved,
-                        prompt_version="ph-relevance-v1+ph-analysis-v15"), family, p)
+                        prompt_version="ph-relevance-v1+ph-analysis-v16"), family, p)
 
     def test_unsupported_profile_never_dispatches(self):
         from analysis.analyzer import Analyzer, AnalysisError
@@ -337,6 +477,32 @@ class SharedDaily(unittest.TestCase):
         state, _ = d.process([r], state, family="ph_afp_articles", policy=policy(), analyzer_factory=factory)
         self.assertEqual(state["ph_afp_articles:afp:1"]["reason"], "source_version_changed")
 
+    def test_absent_and_oversize_original_text_hold_under_distinct_reasons(self):
+        p = policy()
+        empty = dict(record(), body="  \n ", content_sha256=hashlib.sha256(b"").hexdigest())
+        big = dict(record(), source_identity="afp:2",
+                   body="x" * (p["sources"]["ph_afp_articles"]["max_input_characters"] + 1))
+        factory = Mock(side_effect=AssertionError("paid call"))
+        state, usage = d.process([empty, big], {}, family="ph_afp_articles", policy=p,
+                                 analyzer_factory=factory)
+        self.assertEqual((usage, factory.call_count), ([], 0))
+        self.assertEqual({k: (v["status"], v["reason"], v["attempts"]) for k, v in state.items()},
+                         {"ph_afp_articles:afp:1": ("held", "original_text_absent", 0),
+                          "ph_afp_articles:afp:2": ("held", "original_input_bound", 0)})
+        # Both stay held and signed as held: neither resumes nor publishes.
+        replay, _ = d.process([empty, big], state, family="ph_afp_articles", policy=p,
+                              analyzer_factory=factory)
+        self.assertEqual(replay, state)
+        envelope = d.sign_outputs(state, family="ph_afp_articles", policy=p, key="synthetic-key-"*4)
+        self.assertEqual((envelope["packet"]["records"], envelope["packet"]["held"]),
+                         ([], ["afp:1", "afp:2"]))
+        # An entry recorded under the earlier shared reason is left exactly as it is.
+        legacy = {"ph_afp_articles:afp:1": dict(state["ph_afp_articles:afp:1"],
+                                                reason="original_input_bound")}
+        again, _ = d.process([empty], legacy, family="ph_afp_articles", policy=p,
+                             analyzer_factory=factory)
+        self.assertEqual(again, legacy)
+
     def test_missing_source_withdraws_only_affected_output(self):
         p = policy()
         state, _ = d.process([record()], {}, family="ph_afp_articles", policy=p, analyzer_factory=fake_analyzer)
@@ -353,8 +519,22 @@ class SharedDaily(unittest.TestCase):
             state, _ = d.process([record()], state, family="ph_afp_articles", policy=policy(), analyzer_factory=lambda: a)
         self.assertEqual(a.analyze_record.call_count, 5)
         self.assertEqual(state["ph_afp_articles:afp:1"]["status"], "paused")
-        d.resume(state, "ph_afp_articles:afp:1")
-        self.assertEqual(state["ph_afp_articles:afp:1"]["attempts"], 0)
+        paused_attempts = state["ph_afp_articles:afp:1"]["attempts"]
+        self.assertEqual(paused_attempts, 5)
+        # At its ceiling a resume would buy a paid attempt on every call:
+        # it is refused, however often it is tried, and nothing changes.
+        before = json.loads(json.dumps(state))
+        for _ in range(3):
+            with self.assertRaisesRegex(d.IntakeHold, "daily_resume_budget_exhausted"):
+                d.resume(state, "ph_afp_articles:afp:1", attempt_grants={})
+        self.assertEqual(state, before)
+        for _ in range(3):
+            state, _ = d.process([record()], state, family="ph_afp_articles", policy=policy(), analyzer_factory=lambda: a)
+        self.assertEqual(a.analyze_record.call_count, 5)
+        # Below the ceiling (e.g. a deterministic pause) resume keeps the count.
+        state["ph_afp_articles:afp:1"].update(attempts=2)
+        d.resume(state, "ph_afp_articles:afp:1", attempt_grants={})
+        self.assertEqual(state["ph_afp_articles:afp:1"]["attempts"], 2)
         self.assertEqual(state["ph_afp_articles:afp:1"]["status"], "pending")
 
     def test_item_failure_does_not_block_next_record_and_cap_is_bounded(self):
@@ -649,12 +829,19 @@ class SharedDaily(unittest.TestCase):
             mac = hmac.new(self.KEY.encode(), d.DOMAIN_V3 + d.canonical(packet),
                            hashlib.sha256).hexdigest()
             bad_version = admit({"packet": packet, "mac": mac})
-            self.assertEqual(bad_version["originals_admitted"], 0)
+            self.assertEqual((bad_version["originals_admitted"], bad_version["originals_unchanged"]),
+                             (0, 0))
             self.assertIn("daily_original_version_or_policy_held", bad_version["holds"])
-            self.assertEqual(admit(good)["originals_admitted"], 1)
-            self.assertEqual(admit(good)["originals_admitted"], 0)
+            first = admit(good)
+            self.assertEqual((first["originals_admitted"], first["originals_unchanged"]), (1, 0))
+            # The signer re-sends the pinned component each run: unchanged, not held.
+            replay = admit(good)
+            self.assertEqual((replay["originals_admitted"], replay["originals_unchanged"]), (0, 1))
+            self.assertNotIn("daily_original_version_or_policy_held", replay["holds"])
         with patch.object(original, "load_pins", return_value={}):
-            self.assertEqual(admit(good)["originals_admitted"], 0)
+            unpinned = admit(good)
+            self.assertEqual((unpinned["originals_admitted"], unpinned["originals_unchanged"]), (0, 0))
+            self.assertIn("daily_original_version_or_policy_held", unpinned["holds"])
             self.assertIsNone(original.stored_component(conn, original.AFP, item["source_identity"]))
             self.assertIsNotNone(original.released_parent(conn, original.AFP, item["source_identity"]))
 
@@ -676,6 +863,18 @@ class SharedDaily(unittest.TestCase):
         self.assertEqual(d.collection_facts(self._v2(envelope, good)["packet"]), good)
         other = dict(good, family="ph_nsc_official_statements")
         self.assertFalse(d.collection_facts(self._v2(envelope, other)["packet"])["attested"])
+
+    def test_pipeline_reports_a_replayed_original_as_unchanged(self):
+        import os
+        import pipeline
+        receipt = {"records": 11, "admitted": 1, "holds": [], "collection": None,
+                   "originals_admitted": 0, "originals_unchanged": 1}
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.dict(os.environ, {"IPR_DAILY_INTAKE_DIR": tmp}), \
+                self.assertLogs("pipeline", "INFO") as logs:
+            pipeline._daily_admission("ph_afp_articles", intake=lambda *a: receipt).admit("1-1")
+        self.assertIn("INFO:pipeline:ph_afp_articles: 0 original components admitted, 1 unchanged",
+                      logs.output)
 
     def test_intake_family_adds_collection_to_its_receipt(self):
         from processing.daily_runner import intake_family
@@ -730,6 +929,33 @@ class SharedDaily(unittest.TestCase):
         self.assertNotIn(record()['title'], html)
         self.assertIn('No translation was needed', html)
 
+    def test_flagged_record_states_the_flag_without_the_models_own_words(self):
+        # The flag's sentence is the model talking to the pipeline: it can cite
+        # an internal passage number or doubt a date it could not check. The
+        # reader is told that the flag exists, never shown that sentence.
+        from jinja2 import Environment, FileSystemLoader, select_autoescape
+        templates = d.ROOT / "site/preview/templates"
+        env = Environment(loader=FileSystemLoader(templates),
+                          autoescape=select_autoescape(['html']))
+        env.filters["reader_date"] = str
+        fix = dict(date="2026-12-14", notice="Synthetic notice.", superseded_summary_sha256="d" * 64)
+        for reason in ("AFP reports a planned exercise (P7).",
+                       "AFP gives 23 October 2026, a future date that needs verification."):
+            for correction in (None, fix):
+                with self.subTest(reason=reason, corrected=correction is not None):
+                    html = env.get_template('_machine_explanation.html').render(record=dict(
+                        source_label='AFP', source_identity='afp:1',
+                        summary=reading()['summary_english'], model_flagged=True,
+                        flag_reason=reason, publisher='ph_afp', correction=correction,
+                        published_date='2026-10-19', url=record()['canonical_official_url']))
+                    self.assertIn('odel-flagged for closer reading. A software triage cue',
+                                  " ".join(html.split()))
+                    self.assertNotIn("Not model-flagged", html)
+                    self.assertNotIn(reason, html)
+                    self.assertNotIn("P7", html)
+        for path in sorted(templates.rglob("*.html")):
+            self.assertNotIn("flag_reason", path.read_text(encoding="utf-8"), path.name)
+
 
 from tests.test_reconcile import ReconcileCase, migrate
 
@@ -766,13 +992,18 @@ class MachineRecordReconciliation(ReconcileCase):
             self.assertEqual(d.admit(conn, self.envelope, family="ph_afp_articles", policy=self.p,
                                      key=self.key)["admitted"], 0)
 
-    def test_conflicting_already_released_version_stops_reconciliation(self):
+    def test_a_conflicting_released_version_is_named_and_mains_stays(self):
         with sqlite3.connect(str(self.origin)) as conn:
             d.admit(conn, self.envelope, family="ph_afp_articles", policy=self.p, key=self.key)
             conn.execute("UPDATE daily_machine_records SET summary='Conflicting synthetic machine record'")
         conn.close()  # checkpoint the immutable merge input, including its WAL
-        with self.assertRaisesRegex(ValueError, "daily_machine_record_version_conflict"):
-            self.run_reconcile()
+        out, report, problems = self.run_reconcile()
+        self.assertEqual(problems, [])
+        self.assertEqual(len(report["both_changed"]), 1)
+        self.assertIn("summary", report["both_changed"][0])
+        with sqlite3.connect(str(out)) as conn:
+            self.assertEqual(conn.execute("SELECT summary FROM daily_machine_records").fetchone()[0],
+                             "Conflicting synthetic machine record")
 
 
 if __name__ == "__main__":

@@ -19,8 +19,10 @@ spaces requests at least two seconds apart, and uses no retries, cookies,
 redirect following, browser identity, proxy or challenge solving.
 
 Discovery follows only the listing's published next-page link, at most ten pages.
-A seven-date window uses six lookback days. The complete selected window must fit
-the 40-record cap; otherwise nothing is fetched. Listing drift, missing pagination,
+A seven-date window uses six lookback days. A run opens at most forty release
+pages: releases not yet stored first, oldest first, then stored ones again to look
+for edits. What does not fit, or cannot be fetched, is named in the ledger
+(`outstanding_releases`) and collected by a later run. Listing drift, missing pagination,
 loops, repeated identities or ordering defects are failures, never empty success.
 Stopping below the window start establishes traversal of the dated listing, not
 proof that the ministry published nothing outside it or never lists an item late.

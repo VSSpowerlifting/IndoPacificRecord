@@ -1,5 +1,7 @@
 # Japan MOD October 5 — historical vs current shadow-record drift
 
+> **Tooling retired (6 December 2026, #1185).** `scripts/japan_shadow_source_row_drift.py` and its tests were removed in the engineering simplification: no workflow or runtime module called it. Commands below are historical; recover the tool from Git history (present at `5a317554d1`) if it is needed again.
+
 This read-only tool compares the **same October 5, 2026 Japanese Ministry
 of Defense PDF source** across two *Git-versioned shadow SQLite archives*.
 It answers a narrower question than publisher originality: **did our

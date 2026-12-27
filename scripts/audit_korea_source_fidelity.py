@@ -18,7 +18,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from scraper.sources.kr_policy_briefing import hwpx_text
+from processing.pdf_text import KOREAN_PDF_TEXT_RULE, MAGIC as PDF_MAGIC, extract_korean_pdf_text
+from scraper.sources.kr_policy_briefing import PDF_BODY_SCOPE, hwpx_text
 from scripts import review_desk_shadow as formal
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -68,7 +69,12 @@ def document_url_ok(url):
 
 
 def source_compare(record, state):
-    """Reparse ACTUAL preserved HWPX; stored SHA agreement alone is insufficient."""
+    """Reparse ACTUAL preserved HWPX; stored SHA agreement alone is insufficient.
+
+    An MND PDF-only release (body_scope published_pdf_text, founder decision
+    2) is replayed the same way from its SHA-pinned archived PDF, with the
+    same whole-document Korean extraction rule, which must match exactly.
+    """
     rid = record.get("source_identity", "")
     match = IDENTITY.fullmatch(rid) if isinstance(rid, str) else None
     problems = []
@@ -90,10 +96,12 @@ def source_compare(record, state):
         problems.append("wrong source family")
     if record.get("language_tag") != "ko":
         problems.append("missing Korean original-language label")
+    pdf = metadata.get("body_scope") == PDF_BODY_SCOPE
+    kind_name = "pdf" if pdf else "hwpx"
     if not (metadata.get("issuer") == "국방부"
             and metadata.get("publisher") == "대한민국 정책브리핑"
             and metadata.get("publication_kind") == "syndicated_press_release"
-            and metadata.get("body_scope") == "published_hwpx_text"
+            and metadata.get("body_scope") in ("published_hwpx_text", PDF_BODY_SCOPE)
             and metadata.get("attachments_collected") is True):
         problems.append("record metadata does not substantiate MND-labeled republication")
     if not document_url_ok(metadata.get("document_url")):
@@ -112,7 +120,9 @@ def source_compare(record, state):
     html_sha = record.get("capture_sha256")
     doc_sha = metadata.get("document_capture_sha256")
     captured = {}
-    for kind, sha in (("html", html_sha), ("hwpx", doc_sha)):
+    if pdf and metadata.get("pdf_text_rule") != KOREAN_PDF_TEXT_RULE:
+        problems.append("PDF text was not extracted under the current Korean PDF rule")
+    for kind, sha in (("html", html_sha), (kind_name, doc_sha)):
         if not isinstance(sha, str) or not HEX.fullmatch(sha):
             problems.append(kind + " capture digest is invalid")
             continue
@@ -140,8 +150,24 @@ def source_compare(record, state):
                 problems.append("HWPX re-extracted text differs from stored Korean text")
             if text_sha != digest(recovered.encode("utf-8")):
                 problems.append("HWPX original does not match recorded text digest")
+    if "pdf" in captured:
+        title = record.get("title_original")
+        if not captured["pdf"].startswith(PDF_MAGIC):
+            problems.append("archived PDF lacks the %PDF- signature")
+        elif not isinstance(title, str) or not title.strip():
+            problems.append("PDF replay requires the captured release title")
+        else:
+            result = extract_korean_pdf_text(captured["pdf"], title=title)
+            if not result.ok:
+                problems.append("original PDF re-extraction held: " + result.status)
+            else:
+                recovered = result.text
+                if recovered != texts:
+                    problems.append("PDF re-extracted text differs from stored Korean text")
+                if text_sha != digest(recovered.encode("utf-8")):
+                    problems.append("PDF original does not match recorded text digest")
 
-    return {
+    result = {
         "source_identity": rid if isinstance(rid, str) else "<invalid>",
         "source_url": record.get("url"),
         "original_title": record.get("title_original"),
@@ -157,6 +183,10 @@ def source_compare(record, state):
         "machine_fidelity": "PASS" if not problems else "FAIL",
         "findings": sorted(problems),
     }
+    if pdf:
+        # Never presented as an HWPX: PDF-derived rows carry their own key.
+        result.update(hwpx_sha256=None, pdf_sha256=doc_sha, document_format="pdf")
+    return result
 
 
 def chain_findings(ledgers, state, *, as_of):
@@ -205,7 +235,7 @@ def make_packet(state, review, records, ledgers, as_of, commit, tree):
                   else "FAIL")
     checks = []
     for row in checked:
-        checks.append({
+        check = {
             "source_identity": row["source_identity"],
             "original_text_sha256": row["original_text_sha256"],
             "hwpx_sha256": row["hwpx_sha256"],
@@ -221,7 +251,14 @@ def make_packet(state, review, records, ledgers, as_of, commit, tree):
             "editorial_summary": None,
             "review_notes": None,
             "source_specific_approved": False,
-        })
+        }
+        if row.get("document_format") == "pdf":
+            # An MND PDF-only release: the reviewer compares the archived PDF,
+            # never an HWPX, so the assignment names the PDF and its digest.
+            del check["original_hwpx_visually_compared"]
+            check.update(document_format="pdf", pdf_sha256=row["pdf_sha256"],
+                         original_pdf_visually_compared=None)
+        checks.append(check)
     report = {
         "schema": "ipr-korea-source-fidelity/1",
         "desk": "korea",

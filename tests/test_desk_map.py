@@ -22,8 +22,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from bs4 import BeautifulSoup
+
 from core.desk_registry import load_registry
 from scripts import build_atlas as atlas
+from tests.test_desk_rollout_contract import DeskCase
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -177,28 +180,32 @@ class RegionalAtlasTest(unittest.TestCase):
         self.assertTrue(_contains([square(0, 10), square(20, 30)], 25, 25))
 
 
-class AtlasOnThePages(unittest.TestCase):
-    """The committed output carries the atlas as rendered."""
+class AtlasOnThePages(DeskCase):
+    """Every build carries the atlas as rendered. Built here, not read from the
+    committed output: a desk's state changes with what it has published, and the
+    committed pages only catch up at the next release."""
 
     def test_desks_page_opens_on_the_atlas_with_a_link_per_desk(self):
-        html = (ROOT / "output" / "desks.html").read_text(encoding="utf-8")
+        html = self.page("desks.html")
         start = html.index('<header class="page-head desks-head">')
         head = html[start:html.index("</header>", start)]
         self.assertIn('<figure class="atlas" id="atlas"', head)
-        public = list(load_registry().public_entries)
-        for d in public:
+        ledger = BeautifulSoup(self.page("coverage.html"), "html.parser")
+        states = {a["href"]: a.find_parent("div").select_one(".desk-state").get_text(strip=True)
+                  for a in ledger.select(".desk-ledger dt a")}
+        for d in load_registry().public_entries:
             self.assertIn('href="#desk-%s"' % d.slug, head)
-            self.assertIn("%s. %s" % (d.name, d.status_label), head)
+            self.assertIn("%s. %s" % (d.name, states[d.route]), head)
         self.assertIn("They show no coverage area", head)
         self.assertIn("IPR makes no boundary claim", head)
         self.assertIn("United States, </span>outside this map", head)
         self.assertNotIn("Hawaii", head)
-        self.assertTrue((ROOT / "output" / "assets" / "geo" / "atlas.svg").is_file())
+        self.assertTrue((self.out / "assets" / "geo" / "atlas.svg").is_file())
 
     def test_desk_pages_carry_a_locator_except_the_outside_desk(self):
         places = json.loads(atlas.GEOGRAPHY.read_text(encoding="utf-8"))["desks"]
         for d in load_registry().public_entries:
-            html = (ROOT / "output" / d.route).read_text(encoding="utf-8")
+            html = self.page(d.route)
             with self.subTest(desk=d.slug):
                 if "outside" in places[d.slug]:
                     self.assertNotIn('class="locator"', html)
@@ -210,7 +217,7 @@ class AtlasOnThePages(unittest.TestCase):
         """The atlas uses the supported institutional location, with no fallback seat."""
         places = json.loads(atlas.GEOGRAPHY.read_text(encoding="utf-8"))["desks"]
         for d in load_registry().public_entries:
-            html = (ROOT / "output" / d.route).read_text(encoding="utf-8")
+            html = self.page(d.route)
             with self.subTest(desk=d.slug):
                 self.assertIn('data-surface="desk"', html)
                 if "outside" in places[d.slug]:

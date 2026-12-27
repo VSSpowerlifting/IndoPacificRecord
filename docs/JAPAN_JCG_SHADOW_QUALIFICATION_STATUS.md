@@ -1,5 +1,7 @@
 # Japan Coast Guard — shadow qualification evidence status
 
+> **Tooling retired (6 December 2026, #1185).** `scripts/jcg_shadow_qualification_status.py` and its tests were removed in the engineering simplification: no workflow or runtime module called it. Commands below are historical; recover the tool from Git history (present at `5a317554d1`) if it is needed again.
+
 **Purpose:** a repeatable, read-only progress report showing which UTC days were actually collected, which collection attempts failed, and whether Day +7 / +14 / +30 checkpoints are **due**. It never decides whether Japan can become a production or weekly AI-writer desk.
 
 ## Evidence, not elapsed-time promotion
@@ -14,9 +16,16 @@ The contemplated two-release September historical backfill in [PR #230](https://
 
 ## Outputs and use
 
-The tool is `scripts/jcg_shadow_qualification_status.py`. The [read-only Actions workflow](../.github/workflows/jcg_shadow_qualification_report.yml) uses the verified Day 0 snapshot for its PR acceptance test. After merge, an owner may also run it manually from Actions with **exact** `shadow/japan-jcg` commit SHA and a desired as-of UTC date.
+The tool is `scripts/jcg_shadow_qualification_status.py`; its acceptance test is `tests/test_jcg_shadow_qualification_status.py` (Day 0 snapshot), run by the shared PR offline checks. The separate Actions report workflow was retired on 2026-12-06 (#1178). To report on demand, check out an **exact** `shadow/japan-jcg` commit and run locally:
 
-The workflow clones only the branch that stores shadow state, proves the SHA is a branch ancestor, checks out that exact commit, and runs unit tests plus the reporter. Only **metadata JSON** is uploaded (never original HTML/PDFs, extracted article text, SQLite database or captures).
+```bash
+git clone --single-branch --branch shadow/japan-jcg <repo> /tmp/jcg-state
+git -C /tmp/jcg-state merge-base --is-ancestor <SHA> shadow/japan-jcg && git -C /tmp/jcg-state checkout --detach <SHA>
+python -m scripts.jcg_shadow_qualification_status --state-dir /tmp/jcg-state/state \
+  --state-commit <SHA> --as-of YYYY-MM-DD --output jcg-qualification-metadata.json
+```
+
+The output is **metadata JSON** only (never original HTML/PDFs, extracted article text, SQLite database or captures).
 
 The report includes:
 

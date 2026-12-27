@@ -532,6 +532,31 @@ class TestTheWorkflowHandsTheGuardsDateToTheRender(WorkflowCase):
             "PLA_WATCH_DAILY_RUN_DATE: ${{ steps.timecheck.outputs.today_ny }}",
             pipeline)
 
+    def test_the_post_rebase_rerender_receives_the_guards_date(self):
+        """
+        The commit step re-renders after rebasing onto main. Without the run
+        date that render reads the marker, which still names the previous run,
+        and the deployed site publishes yesterday as "Last full update".
+        """
+        commit = self.step("Commit updated database and site output")
+        self.assertIn("python site/render.py", commit)
+        self.assertIn(
+            "PLA_WATCH_DAILY_RUN_DATE: ${{ steps.timecheck.outputs.today_ny }}",
+            commit)
+
+    def test_a_metadata_only_run_never_claims_a_full_update(self):
+        """
+        A vpcp_metadata_only dispatch renders without the run date, so the
+        page keeps the persisted marker. The commit step's re-render must do
+        the same, or the deployed site claims a full update that never ran.
+        """
+        for name in ("Run pipeline", "Commit updated database and site output"):
+            with self.subTest(step=name):
+                body = self.step(name)
+                self.assertIn("VPCP_METADATA_ONLY: ${{ inputs.vpcp_metadata_only }}", body)
+                unset = body.index("unset PLA_WATCH_DAILY_RUN_DATE")
+                self.assertLess(unset, body.index("python site/render.py"))
+
     def test_the_environment_name_matches_the_one_the_code_reads(self):
         self.assertEqual(DAILY_RUN_DATE_ENV, "PLA_WATCH_DAILY_RUN_DATE")
         self.assertIn(DAILY_RUN_DATE_ENV, self.step("Run pipeline"))
@@ -579,14 +604,9 @@ class TestTheWorkflowHandsTheGuardsDateToTheRender(WorkflowCase):
         # direction on #979, docs/desks/MIGRATION.md), never add one.
         self.assertIn(
             "IPR_CHINA_SOURCE_USE_HOLD: ${{ vars.IPR_CHINA_SOURCE_USE_HOLD }}", pipeline)
-        # IPR_SG_MINDEF_ATTENDED_PILOT_IDENTITY is the Singapore-only attended
-        # pilot gate. It is empty except on a deliberate workflow_dispatch that
-        # names one identity; scheduled runs always receive "" and skip the
-        # family (docs/engineering/SINGAPORE_MINDEF_DAILY_COMPLETION_2026-11-09.md).
-        self.assertIn(
-            "IPR_SG_MINDEF_ATTENDED_PILOT_IDENTITY: ${{ github.event_name == "
-            "'workflow_dispatch' && inputs.singapore_attended_pilot_identity || '' }}",
-            pipeline)
+        # The attended-pilot dispatch input was retired (no family is
+        # attended-only: core/daily_sources.ATTENDED_PILOT_ENV is empty).
+        self.assertNotIn("singapore_attended_pilot_identity", pipeline)
         # The two existing Vietnam activation switches and a run-local
         # receipt are passed to the governed dispatcher for reporting only.
         # This does not activate a collector, model, or publication path.
@@ -614,7 +634,7 @@ class TestTheWorkflowHandsTheGuardsDateToTheRender(WorkflowCase):
                           "DAILY_SG_MINDEF_RELEASES_KEY", "DAILY_US_USCC_PRESS_EN_KEY",
                           "FALLBACK_MODEL", "GH_TOKEN", "IPR_CHINA_SOURCE_USE_HOLD",
                           "IPR_DAILY_INTAKE_DIR", "IPR_PRIVATE_DAILY_ENABLED",
-                          "IPR_SG_MINDEF_ATTENDED_PILOT_IDENTITY", "IPR_USCC_SOURCE_CHECKOUT",
+                          "IPR_USCC_SOURCE_CHECKOUT",
                           "IPR_US_TREASURY_SOURCE_CHECKOUT", "IPR_VIETNAM_HANDOFF_RECEIPT",
                            "JAPAN_MOD_OFFICIAL_LINKS_ENABLED", "JP_JCG_LINKS_ENABLED",
                           "KOREA_DAILY_AUTOMATION_ENABLED",
@@ -708,8 +728,7 @@ class TestTheSuccessBoundaryDidNotMove(WorkflowCase):
     def test_the_marker_step_still_guards_its_staging_scope(self):
         success = self.step("Record successful run")
         self.assertIn("Scope violation", success)
-        self.assertIn("verify_db_current.py", success)
-        self.assertNotIn("--repair", success)
+        self.assertNotIn("corpus/", success)
 
 
 class TestSurroundingSemanticsAreIntact(WorkflowCase):
@@ -753,7 +772,7 @@ class TestSurroundingSemanticsAreIntact(WorkflowCase):
         self.assertIn("failure()", persist)
         self.assertIn("steps.pipeline.outcome == 'success'", persist)
         self.assertIn("steps.pipeline.outcome == 'failure'", persist)
-        self.assertIn("git add pla_watch.db", persist)
+        self.assertIn("python scripts/corpus_commit.py persist", persist)
         self.assertNotIn("output/", persist.split("run: |", 1)[-1])
 
     def test_the_billing_marker_step_still_runs_always(self):
@@ -765,10 +784,11 @@ class TestSurroundingSemanticsAreIntact(WorkflowCase):
     def test_every_rebase_is_still_an_autostash_rebase_onto_main(self):
         rebases = [line.strip() for line in self.text.splitlines()
                    if line.strip().startswith("git pull")]
-        # Five: persist, billing marker, data commit, success marker, and the
-        # LLM usage telemetry step (DECISION_LOG 2026-10-01). The count exists
+        # Three: billing marker, success marker, and the LLM usage telemetry
+        # step (DECISION_LOG 2026-10-01). The database never rebases: `land` and
+        # `persist` start from main's tip (DECISION_LOG 2026-12-24). The count exists
         # to make a new rebase a deliberate act, so it moves with a ruling.
-        self.assertEqual(len(rebases), 5, "a rebase step appeared or vanished")
+        self.assertEqual(len(rebases), 3, "a rebase step appeared or vanished")
         for line in rebases:
             with self.subTest(line=line):
                 self.assertEqual(line,
@@ -788,7 +808,12 @@ class TestSurroundingSemanticsAreIntact(WorkflowCase):
                       self.step("Validate rendered output"))
 
     def test_the_health_gate_is_still_last(self):
-        self.assertEqual(self.order[-1], "Health gate")
+        # Last in the publishing job; only the separate source-health alert
+        # job (which never touches the site) follows it in the file.
+        update = self.text.split("\n  source-health:\n", 1)[0]
+        self.assertEqual([name for name, _ in steps_of(update)][-1], "Health gate")
+        self.assertEqual(self.order[self.order.index("Health gate") + 1:],
+                         ["Source health alert"])
 
 
 if __name__ == "__main__":

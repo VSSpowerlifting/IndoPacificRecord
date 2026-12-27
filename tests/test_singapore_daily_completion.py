@@ -128,7 +128,9 @@ class SingaporeDefinition(unittest.TestCase):
                                              "sg-relevance-v2+sg-analysis-v5",
                                              "sg-relevance-v2+sg-analysis-v6",
                                              "sg-relevance-v2+sg-analysis-v7",
-                                             "sg-relevance-v2+sg-analysis-v8"))
+                                             "sg-relevance-v2+sg-analysis-v8",
+                                             "sg-relevance-v2+sg-analysis-v9",
+                                             "sg-relevance-v2+sg-analysis-v10"))
         p = d.load_policy()["sources"][FAMILY]
         # Founder approval of 22 November: recurring release. The switches are on
         # and the attended-pilot gate is empty, so scheduled runs handle the
@@ -171,7 +173,9 @@ class SingaporeDefinition(unittest.TestCase):
                                                             "sg-relevance-v2+sg-analysis-v5",
                                                             "sg-relevance-v2+sg-analysis-v6",
                                                             "sg-relevance-v2+sg-analysis-v7",
-                                                            "sg-relevance-v2+sg-analysis-v8"))
+                                                            "sg-relevance-v2+sg-analysis-v8",
+                                             "sg-relevance-v2+sg-analysis-v9",
+                                             "sg-relevance-v2+sg-analysis-v10"))
 
     def test_output_check_requires_mindef_attribution_and_no_flag(self):
         self.assertIsNone(_sg_output_check({"model_flagged": False, "summary": "MINDEF says x."}))
@@ -448,15 +452,13 @@ class SingaporeAttendedPilotGate(unittest.TestCase):
         self.assertEqual(errors, [])
         intake.assert_called_once()
 
-    def test_workflow_threads_the_gate_only_from_the_dispatch_input(self):
+    def test_workflow_no_longer_offers_a_pilot_identity(self):
+        # Retired with the dispatch input: no family is attended-only, so the
+        # gate is closed to every run and no workflow may open it (production
+        # emptiness of ATTENDED_PILOT_ENV is asserted in test_fetch_daily_machine_outputs).
         wf = (ROOT / ".github/workflows/daily_update.yml").read_text()
-        self.assertIn("singapore_attended_pilot_identity:", wf)
-        block = wf.split("singapore_attended_pilot_identity:", 1)[1].split("\n\n", 1)[0]
-        self.assertIn('default: ""', block)
-        line = ("IPR_SG_MINDEF_ATTENDED_PILOT_IDENTITY: ${{ github.event_name == "
-                "'workflow_dispatch' && inputs.singapore_attended_pilot_identity || '' }}")
-        self.assertEqual(wf.count(line), 2)  # shared-Daily fetch step and pipeline step
-
+        self.assertNotIn("singapore_attended_pilot_identity", wf)
+        self.assertNotIn("IPR_SG_MINDEF_ATTENDED_PILOT_IDENTITY", wf)
 
 class SingaporeRecurringDispatch(unittest.TestCase):
     """With no attended-only family, scheduled and ordinary runs reach intake."""
@@ -786,19 +788,79 @@ class SingaporeAdmission(unittest.TestCase):
         held["sources"][FAMILY]["excluded_source_identities"] = [IDENT]
         self.assertEqual(self.reader(held), [])
 
-    def test_drifted_original_withdraws_the_record_from_readers(self):
+    def changed(self):
+        """The same release as the ministry left it after an edit."""
+        return [{**r, "content_sha256": sha("a changed original"),
+                 "metadata_version_sha256": links.version_hash(
+                     {**r, "content_sha256": sha("a changed original")})} for r in self.records]
+
+    def pages(self):
+        from core import daily_machine_records as reader
+        with patch.object(reader, "load_policy", return_value=self.p):
+            return reader.load_all(self.db)
+
+    def machine_state(self, conn):
+        return conn.execute("SELECT publication_state FROM daily_machine_records").fetchall()
+
+    def blocked_machine_rows(self, conn):
+        """What the public-surface audit counts, and refuses a deployment for."""
+        return conn.execute(
+            "SELECT count(*) FROM daily_machine_records AS NEW WHERE publication_state='released'"
+            " AND NOT (" + boundary.permitted_machine_sql(conn, "NEW") + ")").fetchone()[0]
+
+    def test_a_changed_release_keeps_its_link_page_and_loses_only_the_explanation(self):
         conn = self.connect()
         self.admit(conn)
-        self.assertEqual(len(self.reader()), 1)
-        drift = [{**r, "content_sha256": sha("a changed original"),
-                  "metadata_version_sha256": links.version_hash(
-                      {**r, "content_sha256": sha("a changed original")})} for r in self.records]
+        (before,) = self.pages()
+        self.assertTrue(before["machine_only"])
+        changed = self.changed()
         with conn:
-            summary = links.admit_links(conn, drift)
-        self.assertEqual(summary["held"], [IDENT])
+            summary = links.admit_links(conn, changed)
+        self.assertEqual((summary["held"], summary["admitted"]), ([IDENT], []))
         self.assertEqual(self.reader(), [])
-        self.assertEqual(conn.execute(
-            "SELECT public_scope FROM singapore_mindef_source_records").fetchone()[0], "held")
+        (after,) = self.pages()
+        self.assertTrue(after["metadata_only"])
+        self.assertEqual((after["record_path"], after["url"]), (before["record_path"], URL))
+        self.assertEqual(after["metadata_version_sha256"], changed[0]["metadata_version_sha256"])
+        self.assertEqual(self.machine_state(conn), [("held",)])
+        self.assertEqual(self.blocked_machine_rows(conn), 0)
+        # The next run sends the same version again: nothing is left to do.
+        with conn:
+            self.assertEqual(links.admit_links(conn, changed)["unchanged"], [IDENT])
+
+    def test_an_explanation_of_the_earlier_version_never_comes_back(self):
+        conn = self.connect()
+        self.admit(conn)
+        with conn:
+            links.admit_links(conn, self.changed())
+        # Private signing sends its accepted outputs again on every run.
+        self.assertEqual(self.admit(conn)["holds"], ["daily_admitted_source_version_mismatch"])
+        self.assertEqual(self.reader(), [])
+        # Nor when the ministry puts the first text back.
+        with conn:
+            self.assertEqual(links.admit_links(conn, self.records)["held"], [IDENT])
+        self.admit(conn)
+        self.assertEqual(self.reader(), [])
+        self.assertEqual(self.machine_state(conn), [("held",)])
+
+    def test_an_outdated_explanation_not_yet_admitted_is_refused(self):
+        conn = self.connect()
+        with conn:
+            links.admit_links(conn, self.changed())
+        self.assertEqual(self.admit(conn),
+                         {"admitted": 0, "holds": ["daily_admitted_source_version_mismatch"]})
+        self.assertEqual(self.machine_state(conn), [])
+        self.assertTrue(self.pages()[0]["metadata_only"])
+
+    def test_a_link_held_on_purpose_is_not_reopened_by_a_new_version(self):
+        conn = self.connect()
+        with conn:
+            conn.execute("UPDATE singapore_mindef_source_records SET public_scope='held'")
+        row = conn.execute("SELECT * FROM singapore_mindef_source_records").fetchall()
+        with conn:
+            self.assertEqual(links.admit_links(conn, self.changed())["held"], [IDENT])
+        self.assertEqual(conn.execute("SELECT * FROM singapore_mindef_source_records").fetchall(), row)
+        self.assertEqual(self.pages(), [])
 
     def test_held_speech_identities_cannot_enter_the_parent_table(self):
         conn = self.connect()
@@ -926,11 +988,11 @@ class SingaporeAdmission(unittest.TestCase):
         self.assertEqual(state[FAMILY + ":" + IDENT]["reason"], "model_rights_held")
         factory.assert_not_called()
 
-    def test_committed_singapore_policy_is_one_record_and_capped_at_035(self):
+    def test_committed_singapore_policy_is_three_records_and_capped_at_035(self):
         import json
         committed = json.loads(Path("config/philippines_daily_policy.json").read_text())
         sg = committed["sources"][FAMILY]
-        self.assertEqual((sg["max_records_per_run"], sg["max_estimated_cost_usd_per_run"]), (1, 0.35))
+        self.assertEqual((sg["max_records_per_run"], sg["max_estimated_cost_usd_per_run"]), (3, 0.35))
         self.assertEqual(sorted(sg["excluded_source_identities"]), sorted(links.HELD_IDENTITIES))
         self.assertEqual((sg["private_model_processing"], sg["public_machine_explanation"],
                           sg["unattended_release"]), (True, True, True))
@@ -1044,6 +1106,42 @@ class SingaporeRenderedDelivery(unittest.TestCase):
         self.assertIn("independently written, source-grounded English readings", desk)
         self.assertNotIn("none has been admitted yet", desk)
         self.assertIn("MINDEF titles, article text and media are not republished", desk)
+
+    def test_record_page_and_desk_list_say_it_covers_selected_points_once(self):
+        note = ("Explanations from this source cover selected points of a release, not all of it. "
+                "The main news may not be among them, so read the official publication.")
+        self.assertEqual(self.page(self.record_path).count(note), 1)
+        self.assertEqual(self.page("singapore.html").count(note), 1)
+        # Two facts chosen from a release are a selection too.
+        for name in ("philippines.html", "indonesia.html"):
+            self.assertEqual(self.page(name).count(note), 1)
+
+    def test_other_families_explanations_do_not_say_it(self):
+        from core.daily_machine_records import SELECTED_POINTS_FAMILIES
+        from core.daily_sources import SOURCES
+        other = {SOURCES[family].publisher for family in SELECTED_POINTS_FAMILIES}
+        for name in ("korea.html", "vietnam.html"):
+            self.assertNotIn("data-selected-points", self.page(name))
+        for path in (self.out / "record").glob("source-*.html"):
+            page = path.read_text(encoding="utf-8")
+            if not any("<dt>Publisher</dt><dd>%s</dd>" % name in page for name in other):
+                self.assertNotIn("data-selected-points", page)
+
+    def test_link_only_releases_are_not_promised_an_explanation(self):
+        from jinja2 import Environment, FileSystemLoader
+        source = (ROOT / "site/preview/templates/desk.html").read_text(encoding="utf-8")
+        start = source.index("{% if desk.slug in ('singapore', 'japan') and daily_metadata_records")
+        block = source[start:source.index("{% endif -%}", source.index("</section>", start))]
+        section = Environment(autoescape=True).from_string(block + "{% endif %}")
+        rec = {"source_identity": "synthetic-release", "published_date": "2026-11-02",
+               "source_label": "Synthetic", "record_path": "record/source-x.html",
+               "metadata_label": "Synthetic link", "url": "https://example.invalid/x"}
+        singapore, japan = (section.render(desk={"slug": slug}, daily_metadata_records=[rec])
+                            for slug in ("singapore", "japan"))
+        self.assertNotIn(" yet", singapore)
+        for page in (singapore, japan):
+            self.assertNotIn(" yet", page)
+            self.assertIn("an explanation, if one is published, appears on the same page", page)
 
     def test_archive_and_search_index_carry_the_record(self):
         self.assertIn('value="machine_explanation"', self.page("archive.html"))

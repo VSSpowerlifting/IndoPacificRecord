@@ -88,6 +88,8 @@ from __future__ import annotations
 import re
 from datetime import date
 
+from core.staff_directory import founder_profile
+
 #: The last edition published under the predecessor name. Editions at or below
 #: this number are historical; 14 and above are Indo-Pacific Record. See the
 #: module docstring for why this is a number and not a date.
@@ -169,30 +171,17 @@ _HISTORICAL = {
     ),
 }
 
-#: Current author identity, derived from the About page rather than invented:
-#: "Benjamin Yang — Creator and Editor", "studies International Affairs at
-#: George Washington University's Elliott School, with interests in U.S.–China
-#: relations, public diplomacy, and security affairs." Note "studies", not
-#: "incoming" — that wording is retired and survives only in historical editions.
-#: What he writes is Indo-Pacific Record Briefs (DECISION_LOG 2026-09-23); the
-#: About page's bio (`MAINTAINER` in site/preview/generate_preview.py) no longer
-#: says he writes The PLA Watch and claims no brief. No. 14 stores its own bio
-#: and keeps it.
+# Published sidecars override these defaults. Never rewrite a stored credit.
+_FOUNDER = founder_profile()
 _CURRENT = {
     "era": ERA_CURRENT,
     "publication": "Indo-Pacific Record",
     "publication_home_label": "Indo-Pacific Record",
-    "author_title": "Creator and Editor, Indo-Pacific Record",
-    "author_bio": (
-        "Benjamin Yang is the creator and editor of Indo-Pacific Record. He "
-        "studies International Affairs at George Washington University’s "
-        "Elliott School, with interests in U.S.–China relations, public "
-        "diplomacy, and security affairs. He writes Indo-Pacific Record "
-        "Briefs and maintains the project’s collection pipeline."
-    ),
+    "author_title": _FOUNDER["role"] + ", Indo-Pacific Record",
+    "author_bio": _FOUNDER["bio"],
 }
 
-AUTHOR_NAME = "Benjamin Yang"
+AUTHOR_NAME = _FOUNDER["name"]
 
 #: Contact links are identity-stable; only the parent-publication link differs.
 _BASE_LINKS = (

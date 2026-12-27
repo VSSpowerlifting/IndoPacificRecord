@@ -291,8 +291,7 @@ class TestWorkflowsAgreeWithTheirCollectors(unittest.TestCase):
     copies of one fact. A test is what keeps them equal.
     """
 
-    CASES = (("singapore_shadow.yml", "shadow_collect.py"),
-             ("japan_shadow.yml", "shadow_collect_japan.py"))
+    CASES = (("japan_shadow.yml", "shadow_collect_japan.py"),)
 
     def workflow(self, name):
         return (REPO_ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
@@ -315,7 +314,7 @@ class TestWorkflowsAgreeWithTheirCollectors(unittest.TestCase):
             with self.subTest(workflow=wf):
                 self.assertIn('--event-name "${GITHUB_EVENT_NAME}"', self.workflow(wf))
 
-    def test_neither_workflow_pins_a_literal_target_date(self):
+    def test_no_workflow_pins_a_literal_target_date(self):
         """
         A hard-coded date would defeat the resolver entirely. `--target-date`
         may appear only as the guarded dispatch variable, never as a literal.

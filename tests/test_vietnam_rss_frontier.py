@@ -1,11 +1,9 @@
-"""Finite-feed continuity and provider recovery; only measured source fixtures."""
+"""Finite-feed continuity and preserved snapshots; only measured source fixtures."""
 import copy
 import hashlib
-import io
 import json
 import tempfile
 import unittest
-import zipfile
 from pathlib import Path
 
 from core.collection.vietnam_rss_frontier import stitch
@@ -66,60 +64,22 @@ class RSSFrontier(unittest.TestCase):
                        '2026-10-01', '2026-10-05')
         self.assertEqual(a, b)
 
-    def zip_case(self):
+    def test_preserved_recovery_snapshots_still_continue_the_feed(self):
+        # State written by the October 2026 recovery holds its snapshots under
+        # their own capture role; every later run must still read them.
         payload = (FIX / 'mps-rss-34.bin').read_bytes()
-        cap = {'role': 'listing', 'url': self.a.profile.listing, 'http_status': 200,
-               'payload_bytes': len(payload), 'payload_sha256': hashlib.sha256(payload).hexdigest(),
+        sha = hashlib.sha256(payload).hexdigest()
+        cap = {'role': 'recovery_listing', 'url': self.a.profile.listing, 'http_status': 200,
+               'payload_bytes': len(payload), 'payload_sha256': sha,
                'content_type': 'application/xml', 'retrieved_at': '2026-10-06T00:00:00+00:00'}
-        row = {'run_id': '1234567-1', 'source_slug': MPS, 'health': 'fail',
-               'collector_commit': 'a' * 40, 'target_date_source': 'schedule-slot', 'captures': [cap]}
-        buf = io.BytesIO()
-        with zipfile.ZipFile(buf, 'w') as z:
-            z.writestr(history.MEMBER + 'ledger/20261006T000001+0000-1234567-1.json', json.dumps(row))
-            z.writestr(history.MEMBER + 'captures/' + cap['payload_sha256'] + '.bin', payload)
-        payload = buf.getvalue()
-        artifact = {'id': 123, 'name': 'vietnam-ministry-shadow-1234567-1', 'expired': False,
-                    'digest': 'sha256:' + hashlib.sha256(payload).hexdigest(), 'size_in_bytes': len(payload)}
-        run = {'id': 1234567, 'run_attempt': 1, 'event': 'schedule', 'path': history.WORKFLOW,
-               'status': 'completed', 'conclusion': 'failure', 'head_sha': 'a' * 40,
-               'run_started_at': '2026-10-05T23:59:00Z', 'updated_at': '2026-10-06T00:01:00Z'}
-        class API:
-            def get(self, path):
-                return {'total_count': 1, 'artifacts': [artifact]} if '/artifacts?' in path else run
-        return payload, artifact, run, API()
-
-    def test_provider_digest_and_attempt_are_required_before_recovery(self):
-        payload, artifact, run, api = self.zip_case()
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / '1234567-1.zip'
-            path.write_bytes(payload)
-            feeds, proof = history.recovery(self.a, tmp, api)
-            self.assertEqual(len(feeds), 1)
-            self.assertEqual(proof[0]['historical_health'], 'fail')
-            self.assertEqual(self.a.evidence[0]['role'], 'recovery_listing')
-            for field, bad in [('digest', 'sha256:' + '0' * 64), ('expired', True)]:
-                old = artifact[field]; artifact[field] = bad
-                with self.assertRaises(ValueError): history.recovery(self.a, tmp, api)
-                artifact[field] = old
-            run['head_sha'] = 'b' * 40
-            with self.assertRaisesRegex(ValueError, 'provenance'):
-                history.recovery(self.a, tmp, api)
-
-    def test_wrong_workflow_and_changed_zip_are_refused(self):
-        payload, _, run, api = self.zip_case()
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / '1234567-1.zip'; path.write_bytes(payload)
-            run['path'] = 'unrelated.yml'
-            with self.assertRaises(ValueError): history.recovery(self.a, tmp, api)
-            run['path'] = history.WORKFLOW
-            path.write_bytes(payload + b'tamper')
-            with self.assertRaises(ValueError): history.recovery(self.a, tmp, api)
-
-    def test_provider_digested_malformed_zip_is_a_bounded_source_failure(self):
-        _, artifact, _, api = self.zip_case()
-        payload = b'not a ZIP'
-        artifact.update(digest='sha256:'+hashlib.sha256(payload).hexdigest(),size_in_bytes=len(payload))
-        with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp)/'1234567-1.zip').write_bytes(payload)
-            with self.assertRaisesRegex(ValueError,'malformed authenticated'):
-                history.recovery(self.a,tmp,api)
+            state = Path(tmp)
+            (state / 'ledger').mkdir()
+            (state / 'captures').mkdir()
+            (state / 'captures' / (sha + '.bin')).write_bytes(payload)
+            (state / 'ledger' / 'a.json').write_text(
+                json.dumps({'source_slug': MPS, 'captures': [cap]}))
+            self.assertEqual([s['sha256'] for s in history.stored(self.a, state)], [sha])
+            (state / 'captures' / (sha + '.bin')).write_bytes(payload + b'tamper')
+            with self.assertRaisesRegex(ValueError, 'hash or scope'):
+                history.stored(self.a, state)

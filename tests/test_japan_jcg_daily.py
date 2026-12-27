@@ -79,9 +79,12 @@ def analyzer(reply=None):
     return a
 
 
-def article_html(title, body, day):
-    """A synthetic JCG release page in the publisher's structure (no JCG text)."""
-    paragraphs = "".join("<p>" + html.escape(p) + "</p>" for p in body.split("\n\n"))
+def article_html(title, body, day, inner=None):
+    """A synthetic JCG release page in the publisher's structure (no JCG text).
+
+    ``inner`` is the release body's own HTML, in place of one <p> per paragraph.
+    """
+    paragraphs = inner or "".join("<p>" + html.escape(p) + "</p>" for p in body.split("\n\n"))
     return ('<html><head><title>x</title></head><body><main><article class="main-article">'
             '<section class="topics topics-article"><h1 class="entry-title">' + html.escape(title)
             + '</h1><time>' + day + '</time><div class="topics-article__main tich-text">'
@@ -112,7 +115,8 @@ def build_custody(root, rows=None, *, remote=REMOTE, branch="archive/japan-jcg",
     """A synthetic private custody checkout; returns (repo path, pinned commit).
 
     ``rows`` are (identity, title, body, day, metadata) tuples; the URL is the
-    family's canonical article URL unless metadata carries ``_url``. Each row
+    family's canonical article URL unless metadata carries ``_url``, and the
+    page body is one <p> per paragraph unless it carries ``_inner``. Each row
     gets a synthetic raw HTML capture and a collector ledger request in its
     first-seen run, and the run captures the synthetic terms page, as the
     collector does. Overrides: ``omit_capture`` leaves a row's bytes out,
@@ -142,7 +146,7 @@ def build_custody(root, rows=None, *, remote=REMOTE, branch="archive/japan-jcg",
         for ident, title, body, day, meta in rows:
             meta = dict(meta)
             url = meta.pop("_url", links.canonical_url(ident))
-            raw = article_html(title, body, day)
+            raw = article_html(title, body, day, meta.pop("_inner", None))
             capture = hashlib.sha256(raw).hexdigest()
             if ident not in omit_capture:
                 keep(raw, corrupt=ident in corrupt_capture)
@@ -217,7 +221,7 @@ class JcgDefinition(unittest.TestCase):
         pair = (JAPAN_JCG_DAILY_PROFILE.prompt_version + "+"
                 + JAPAN_JCG_DAILY_PROFILE.analysis_prompt_version)
         self.assertEqual(pair, SOURCES[FAMILY].prompt_versions[0])
-        self.assertEqual(pair, "jp-jcg-relevance-v1+jp-jcg-analysis-v4")
+        self.assertEqual(pair, "jp-jcg-relevance-v1+jp-jcg-analysis-v5")
 
     def test_prompts_name_only_the_coast_guard_and_exclude_attachments(self):
         from analysis import japan_jcg_prompts as prompts
@@ -1433,6 +1437,18 @@ class JcgRenderedDelivery(unittest.TestCase):
                   if p.name != Path(self.record_path).name]
         for path in others:
             self.assertNotIn("data-pdl-attribution", path.read_text(encoding="utf-8"))
+
+    def test_the_desk_does_not_say_published_releases_await_review(self):
+        desk = " ".join(html.unescape(self.page("japan.html")).split())
+        self.assertNotIn("require a source-version review before archiving", desk)
+        self.assertIn("IPR checks each release version against the publisher's reuse terms "
+                      "before a model processes its text", desk)
+
+    def test_record_page_and_desk_list_say_it_covers_selected_points_once(self):
+        note = ("Explanations from this source cover selected points of a release, not all of it. "
+                "The main news may not be among them, so read the official publication.")
+        self.assertEqual(self.page(self.record_path).count(note), 1)
+        self.assertEqual(self.page("japan.html").count(note), 1)
 
     def test_japan_desk_lists_the_record_with_attribution(self):
         desk = self.page("japan.html")

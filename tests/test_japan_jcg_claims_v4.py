@@ -1,4 +1,4 @@
-"""JCG jp-jcg-analysis-v4: claim-grounded verification (ipr-claims-v2).
+"""JCG jp-jcg-analysis-v4: claim-grounded verification (ipr-claims-v3; v2 before D2).
 
 Synthetic offline contracts; no JCG custody text or private reading is used.
 The fixture mirrors the shapes of genuine JCG English releases: an unexpanded
@@ -23,6 +23,7 @@ from tests.test_english_processing_order import model, record as queue_record, r
 from tests import test_english_quality_golden as golden
 
 FAMILY = "jp_jcg_press_en"
+V5 = "jp-jcg-relevance-v1+jp-jcg-analysis-v5"
 V4 = "jp-jcg-relevance-v1+jp-jcg-analysis-v4"
 V3 = "jp-jcg-relevance-v1+jp-jcg-analysis-v3"
 V2 = "jp-jcg-relevance-v1+jp-jcg-analysis-v2"
@@ -69,7 +70,10 @@ def dispatched(sentence="The JCG said two JCG officers were dispatched to Fixtur
 
 
 def drills(sentence="According to the JCG, SCG instructors observed 3 boarding drills "
-                    "alongside U.S. coast guard officers."):
+                    "involving U.S. coast guard officers."):
+    # Was "alongside" (the passage says "with"), which asserted a joint
+    # observation the passage does not state; the 13 Dec 2026 wording
+    # closure holds it. A linker keeps the passage's relation.
     p = P_DRILLS
     return claim(sentence, "completed", "SCG instructors", "SCG instructors observed", p,
                  participants=[span("U.S. coast guard officers", p)],
@@ -91,25 +95,26 @@ def code(c, rec=None):
 
 
 class Registration(unittest.TestCase):
-    def test_v4_is_emitted_and_v1_to_v3_stay_admissible(self):
+    def test_the_claims_contract_is_emitted_and_v1_to_v4_stay_admissible(self):
         from processing.screening import profile_for_source
-        self.assertEqual(prompts.CLAIMS_VERSION, V4)
-        self.assertEqual(prompts.CLAIMS_ANALYSIS_VERSION, "jp-jcg-analysis-v4")
+        # jp-jcg-analysis-v5 (the checklist, same contract) superseded v4.
+        self.assertEqual(prompts.CLAIMS_VERSION, V5)
+        self.assertEqual(prompts.CLAIMS_ANALYSIS_VERSION, "jp-jcg-analysis-v5")
         # The v3 builder stays importable for rollback; relevance is unchanged.
         self.assertEqual(prompts.VERSION, V3)
         self.assertEqual(prompts.RELEVANCE_VERSION, "jp-jcg-relevance-v1")
-        self.assertEqual(d.allowed_prompt_versions(FAMILY), (V4, V3, V2, V1))
+        self.assertEqual(d.allowed_prompt_versions(FAMILY), (V5, V4, V3, V2, V1))
         profile = profile_for_source(FAMILY)
         self.assertTrue(profile.claims_contract)
         self.assertIs(profile.build_analysis_messages, prompts.claims_analysis_messages)
         # The emitted pair is exactly an admitted version (provenance check).
-        self.assertEqual(d.emitted_prompt_version(FAMILY), V4)
+        self.assertEqual(d.emitted_prompt_version(FAMILY), V5)
         self.assertIn(d.emitted_prompt_version(FAMILY), d.source_for(FAMILY).prompt_versions)
 
-    def test_the_family_opts_in_to_ipr_claims_v2(self):
+    def test_the_family_opts_in_to_ipr_claims_v3(self):
         source = d.source_for(FAMILY)
         self.assertEqual(source.quality, "processing.claim_grounding:claims_quality")
-        self.assertEqual(source.quality_version, "ipr-claims-v2")
+        self.assertEqual(source.quality_version, "ipr-claims-v3")
         self.assertTrue(source.output_check_before_signing)
         self.assertTrue(source.first_attempts_first)
 
@@ -151,7 +156,11 @@ class EveryLegacyCheckIsCalled(unittest.TestCase):
     CHECKS = ("check_summary_and_facts", "check_explanation_word_limit",
               "check_evidence_span", "check_attribution", "check_numbers", "check_names",
               "check_completion_and_modality", "check_no_excerpt",
-              "check_no_original_sentence", "check_categories_and_provenance")
+              "check_no_original_sentence", "check_categories_and_provenance",
+              "check_cut_sentence")
+    # The claims path does not call these: it refuses every flag, and a passage
+    # ID or a doubt is wording no cited span supports. The last test holds all.
+    HELD_BY_CLAIM_RULES = ("check_no_passage_label", "check_no_document_doubt")
 
     def test_claims_quality_calls_every_check(self):
         rec = jcg_record()
@@ -175,7 +184,20 @@ class EveryLegacyCheckIsCalled(unittest.TestCase):
         import inspect
         import re
         called = set(re.findall(r"\b(check_\w+)\(", inspect.getsource(d.english_official_quality)))
-        self.assertEqual(called, set(self.CHECKS))
+        self.assertEqual(called, set(self.CHECKS + self.HELD_BY_CLAIM_RULES))
+
+    def test_claim_rules_hold_a_passage_label_a_doubt_and_any_flag(self):
+        for ending in (" (P1).", " (P2).", ", as described in P2.", ", in a release of doubtful authenticity.",
+                       ", on a questionable date.", ", which appears erroneous."):
+            with self.subTest(ending=ending):
+                self.assertEqual(code(drills(drills()["sentence"][:-1] + ending)),
+                                 "daily_claim_wording_unsupported")
+        rec = jcg_record()
+        flagged = dict(cg.select(rec, v4_reading()), is_significant=True,
+                       significance_reasoning="The JCG gives a future date.",
+                       flag_evidence=rec["body"])
+        with self.assertRaisesRegex(d.IntakeHold, "daily_analysis_incomplete"):
+            cg.claims_quality(rec, flagged)
 
 
 class LegacyReadingsAreUnchanged(unittest.TestCase):
@@ -233,10 +255,16 @@ class RealSubstitutionsStillHold(unittest.TestCase):
         rec = jcg_record()
         bad = drills(drills()["sentence"].replace("3 boarding", "4 boarding"))
         with self.assertRaises(d.ClaimHold) as caught:
-            cg.select(rec, v4_reading([dispatched(), bad]))
+            cg.select(rec, v4_reading([bad]))
         self.assertEqual(str(caught.exception), "daily_insufficient_passing_claims")
         self.assertEqual(caught.exception.claim_holds,
-                         [{"claim_id": "C2", "code": "daily_quantity_or_date_unsupported"}])
+                         [{"claim_id": "C1", "code": "daily_quantity_or_date_unsupported"}])
+        # D2 (10 Dec 2026): beside a passing claim the substitution is dropped,
+        # never published; only the verified fact reaches the digest.
+        rd = cg.select(rec, v4_reading([dispatched(), bad]))
+        self.assertEqual([f["sentence"] for f in rd["facts"]], [dispatched()["sentence"]])
+        self.assertNotIn("4 boarding", rd["summary_english"])
+        self.assertRegex(cg.claims_quality(rec, rd), r"^[0-9a-f]{64}$")
 
 
 class KnownFailClosedShapes(unittest.TestCase):
@@ -273,7 +301,7 @@ class Processing(unittest.TestCase):
                                                    "During the MJCG training")
         p = pid("observed 3 boarding drills", body)
         c1 = claim("According to the MJCG, SCG instructors observed 3 boarding drills "
-                   "alongside U.S. coast guard officers.", "completed", "SCG instructors",
+                   "involving U.S. coast guard officers.", "completed", "SCG instructors",
                    "SCG instructors observed", p,
                    participants=[span("U.S. coast guard officers", p)],
                    quantities=[span("3 boarding drills", p)])
@@ -284,12 +312,16 @@ class Processing(unittest.TestCase):
                    date=span("Monday, September 14, 2026", q),
                    place=[span("Fixture Port", q)], quantities=[span("two MJCG officers", q)])
         rec = queue_record(FAMILY, body=body)
-        self.assertIsNone(code(c1, rec))
-        self.assertIsNone(code(c2, rec))
+        # Since the 13 December 2026 wording closure, a non-word label is no
+        # attribution opener, so "According" and "said" are words the passage
+        # lacks: each claim already holds in verification, before the output
+        # check (which stays as a second barrier).
+        self.assertEqual(code(c1, rec), cg.WORDING_UNSUPPORTED)
+        self.assertEqual(code(c2, rec), cg.WORDING_UNSUPPORTED)
         state = run({}, model(v4_reading([c1, c2])), family=FAMILY, records=[rec])
         entry = state[FAMILY + ":synthetic-1"]
         self.assertEqual(entry["status"], "retriable")
-        self.assertEqual(entry["quality_hold"], "daily_japan_jcg_flag_or_attribution_held")
+        self.assertEqual(entry["quality_hold"], "daily_insufficient_passing_claims")
         self.assertNotIn("output", entry)
 
     def test_attempts_are_never_reset_by_the_version_switch(self):
@@ -325,15 +357,81 @@ class AnalyzerCallBound(unittest.TestCase):
         c = FakeClient(creates=[text_response(RELEVANCE_JSON), text_response(reply)])
         a = analyzer_for(c)
         a._client.with_options = lambda **kwargs: a._client
-        d.bound_private_calls(a, policy(FAMILY)["sources"][FAMILY])
+        d.bound_private_calls(a, policy(FAMILY)["sources"][FAMILY], d.summary_tokens(FAMILY))
         result = a.analyze_record(TITLE, BODY, profile_for_source(FAMILY))
-        self.assertEqual([k["max_tokens"] for k in c.create_kwargs], [500, 2200])
-        self.assertEqual(result["prompt_version"], V4)
+        self.assertEqual([k["max_tokens"] for k in c.create_kwargs], [500, 3500])
+        # The analyzer stamps the emitted version (v5 since the checklist).
+        self.assertEqual(result["prompt_version"], V5)
         self.assertIsNone(result["summary_english"])
         self.assertIs(result["is_significant"], False)
         self.assertEqual([x["claim_id"] for x in result["claims"]], ["C1", "C2"])
         self.assertIn("There is no flag in this contract",
                       c.create_kwargs[1]["messages"][0]["content"])
+
+
+class ClaimsAnalysisFailure(unittest.TestCase):
+    """A failed claims call is named, still held and still counted.
+
+    analyze_desk returns only its relevance partial when the claims call fails;
+    the legacy verifier used to report that as daily_summary_invalid.
+    """
+
+    def partial(self, family=FAMILY, title=TITLE, body=BODY):
+        # A real analyzer run: a passing relevance reply, then an invalid
+        # contract (three keys). Synthetic text only; no paid call.
+        from processing.screening import profile_for_source
+        from tests.test_llm_usage_telemetry import (
+            FakeClient, RELEVANCE_JSON, analyzer_for, text_response)
+        bad = json.dumps({"categories": list(CATEGORIES), "claims": [], "summary": "x"})
+        c = FakeClient(creates=[text_response(RELEVANCE_JSON), text_response(bad)])
+        a = analyzer_for(c)
+        a._client.with_options = lambda **kwargs: a._client
+        with self.assertLogs("analysis.analyzer", level="ERROR") as logs:
+            result = a.analyze_record(title, body, profile_for_source(family))
+        self.assertIn("Invalid claim-grounded contract", "\n".join(logs.output))
+        self.assertIs(result["passed_relevance"], True)
+        self.assertNotIn("claims", result)
+        self.assertNotIn("summary_english", result)
+        return result
+
+    def test_jcg_partial_holds_with_the_named_code_and_counts_the_attempt(self):
+        rec = queue_record(FAMILY, body=BODY)
+        key = FAMILY + ":synthetic-1"
+        partial = self.partial()
+        state = run({}, model(partial), family=FAMILY, records=[rec])
+        entry = state[key]
+        self.assertEqual((entry["status"], entry["attempts"]), ("retriable", 1))
+        self.assertEqual(entry["reason"], "analysis_or_quality_failed")
+        self.assertEqual(entry["quality_hold"], "daily_claims_analysis_failed")
+        for absent in ("output", "claim_holds", "failure_signature", "pause"):
+            self.assertNotIn(absent, entry)
+        # Not a deterministic claim hold: a repeat stays retriable and counts.
+        state = run(state, model(partial), family=FAMILY, records=[rec])
+        self.assertEqual((state[key]["status"], state[key]["attempts"]), ("retriable", 2))
+        self.assertEqual(state[key]["quality_hold"], "daily_claims_analysis_failed")
+
+    def test_every_claims_family_gets_the_named_code(self):
+        from tests.test_claim_grounding import SG, US
+        for family in (SG, US):
+            with self.subTest(family=family):
+                state = run({}, model(self.partial(family)), family=family,
+                            records=[queue_record(family)])
+                self.assertEqual(state[family + ":synthetic-1"]["quality_hold"],
+                                 "daily_claims_analysis_failed")
+
+    def test_legacy_family_and_legacy_shaped_readings_are_unchanged(self):
+        # A non-claims family's partial keeps the legacy verifier's code.
+        ph = "ph_nsc_official_statements"
+        partial = self.partial()
+        state = run({}, model(partial), family=ph, records=[queue_record(ph)])
+        self.assertEqual(state[ph + ":synthetic-1"]["quality_hold"], "daily_summary_invalid")
+        # A legacy-shaped (summary-bearing) reading of a claims family is
+        # still routed to the legacy verifier, not to the new code.
+        legacy = dict(partial, prompt_version=V3, summary_english="Invalid.",
+                      categories=list(CATEGORIES), is_significant=False,
+                      significance_reasoning=None)
+        state = run({}, model(legacy), family=FAMILY, records=[queue_record(FAMILY, body=BODY)])
+        self.assertEqual(state[FAMILY + ":synthetic-1"]["quality_hold"], "daily_summary_invalid")
 
 
 if __name__ == "__main__":

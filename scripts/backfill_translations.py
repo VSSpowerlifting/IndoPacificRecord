@@ -31,6 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from analysis.analyzer import AnalysisError, Analyzer, FatalAPIError  # noqa: E402
 from analysis.prompts import PROMPT_VERSION  # noqa: E402
 from config import ANALYSIS_MODEL, DB_PATH  # noqa: E402
+from core.corpus_store import ensure  # noqa: E402
 from scripts.spend_guard import preflight  # noqa: E402
 from storage import db  # noqa: E402
 
@@ -62,6 +63,7 @@ def fetch_stuck(limit=None):
     """
     from processing.screening import profile_for_desk
     from core.china_source_use_hold import is_held_source
+    ensure(DB_PATH)
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     try:

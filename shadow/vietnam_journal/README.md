@@ -10,10 +10,9 @@ Those results do **not** prove complete history or validated publication
 dates for all links. Historical coverage and use/retention rights remain
 open in #154/#155.
 
-`readiness.v1.json` records the exact evidence and unapproved-use posture.
-`scripts/validate_vietnam_journal_readiness.py` rejects accidental rights
-or activation claims against the disabled manifest. This is an offline
-preflight only, **not** enforcement inside any future source collector.
+`readiness.v1.json` records the exact evidence and unapproved-use posture
+as history. Its offline readiness validator was retired on 10 December 2026
+(founder decision D6); the manifest stays disabled.
 
 
 Source slug: `vn_national_defence_journal_en`, publisher: National
@@ -106,9 +105,3 @@ checks integrated, not simply documented) -> separate owner activation ->
 journal-specific remote Day 0 -> Day 7/14/30 human reviews -> explicit
 production promotion. No MPS/MOIT collection evidence is inherited.
 
-Validate the current research hold offline:
-
-```sh
-python -m scripts.validate_vietnam_journal_readiness
-python -m unittest tests.test_vietnam_journal_readiness -v
-```

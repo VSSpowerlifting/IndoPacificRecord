@@ -19,7 +19,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -402,14 +402,12 @@ class TestHealthGateUnweakened(unittest.TestCase):
     """
 
     def test_overdue_active_source_still_reported(self):
-        from core.collection.health import silence_verdict
-
-        class Src:
-            silence_threshold_days = 21
-
-        self.assertEqual(silence_verdict(38, Src()), "overdue")
-        self.assertEqual(silence_verdict(22, Src()), "overdue")
-        self.assertEqual(silence_verdict(21, Src()), "within_cadence")
+        from scripts.check_source_liveness import classify, expectations
+        today = date(2026, 12, 24)
+        for silent, expected in ((21, "HEALTHY"), (22, "UNHEALTHY"), (38, "UNHEALTHY")):
+            last = (today - timedelta(days=silent)).isoformat()
+            state = classify("mod_china", 11, last, today, 7, expectations()["mod_china"])[0]
+            self.assertEqual(expected, state, silent)
 
     def test_mod_china_threshold_is_still_21_days(self):
         import json

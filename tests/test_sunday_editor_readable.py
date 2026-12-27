@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts.sunday_editor_readable import (
+    FLAGS_IN_REPLY, INTRO, INTRO_ARTICLE,
     ReadableEditorError, editable_sections, prose_only_html, prose_only_text,
 )
 from scripts.sunday_editorial_handoff import render_packet, send_packet
@@ -39,6 +40,11 @@ class ReadableSundayEditorTests(unittest.TestCase):
         self.assertIn("Hi Dylan", plain)
         self.assertIn("language, flow, clarity", plain)
         self.assertIn("language, flow, clarity", html)
+        ask = "Put flags and questions in your reply email, not in Word comments"
+        self.assertIn(ask, plain)
+        self.assertIn(ask, html)
+        for intro in (INTRO, INTRO_ARTICLE):
+            self.assertIn(FLAGS_IN_REPLY, intro)
         for marker in (
             "=== EDITABLE MANUSCRIPT ===",
             "=== SOURCE APPENDIX",

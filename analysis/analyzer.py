@@ -27,6 +27,7 @@ from typing import Optional
 
 import anthropic
 
+from analysis.attribution import unattributed_sentences
 from analysis.prompts import (
     PROMPT_VERSION,
     RELEVANCE_SCHEMA,
@@ -34,6 +35,7 @@ from analysis.prompts import (
     VALID_CATEGORIES,
     build_category_messages,
     build_relevance_messages,
+    build_summary_attribution_retry_messages,
     build_summary_messages,
     build_translation_messages,
 )
@@ -60,6 +62,11 @@ from config import (
 
 logger = logging.getLogger(__name__)
 
+
+
+# Output ceiling for the claim-grounded reading (processing.claim_grounding).
+# processing.daily_intake reserves cost with the same value.
+CLAIMS_MAX_TOKENS = 3500
 
 class AnalysisError(Exception):
     """Raised when an API call fails or returns unparseable output."""
@@ -92,6 +99,13 @@ class InvalidModelResponse(AnalysisError):
     article-level bad response as a billing/API outage (run 43103361840,
     2026-11-11: one HTTP 200 with malformed relevance JSON wrote the billing
     marker and stopped render and deploy).
+    """
+
+
+class AttributionHold(InvalidModelResponse):
+    """A summary still states a territorial claim as fact after its one retry.
+
+    Not sent to the fallback model: that would pay for two more summaries.
     """
 
 
@@ -218,7 +232,7 @@ def task_route(task):
                 token = _ACTIVE_TASK_MODEL.set((task, model))
                 try:
                     return operation(self, *args, **kwargs)
-                except FatalAPIError:
+                except (FatalAPIError, AttributionHold):
                     raise
                 except AnalysisError:
                     if index == len(models) - 1:
@@ -786,6 +800,33 @@ class Analyzer:
         if MODEL_FIDELITY_CANDIDATE_ENABLED:
             from analysis.fidelity import build_summary_messages as builder
         messages = builder(title_en, body_en)
+        source = title_en + "\n" + body_en
+        summary = self._summary_once(messages, source)
+        failed = unattributed_sentences(summary)
+        if failed:
+            # One more summary request before holding: a hold discards the
+            # paid translation and the article is analyzed again from the start.
+            self.usage.mark_failed(TASK_SUMMARY, self.task_model(TASK_SUMMARY))
+            logger.warning("Summary states a territorial claim without attribution "
+                           "(%d sentence(s)); asking once more", len(failed))
+            try:
+                summary = self._summary_once(build_summary_attribution_retry_messages(
+                    messages, summary, failed), source, retry=True)
+            except InvalidModelResponse as exc:
+                # An outage is not a verdict and keeps its ordinary route.
+                raise AttributionHold("Summary states a territorial claim without "
+                                      "attribution, and the retry was unusable") from exc
+            if unattributed_sentences(summary):
+                self.usage.mark_failed(TASK_SUMMARY, self.task_model(TASK_SUMMARY))
+                raise AttributionHold(
+                    "Summary states a territorial claim without attribution")
+        return summary
+
+    def _summary_once(self, messages: list[dict], source: str, retry: bool = False) -> str:
+        """One summary request, with its JSON repair and source checks.
+
+        On the attribution retry a reply that is not an object is unusable text.
+        """
         raw = self._call(messages, max_tokens=1000, temperature=0.3,
                          task=TASK_SUMMARY, model=self.task_model(TASK_SUMMARY))
         try:
@@ -803,12 +844,13 @@ class Analyzer:
             data = self._call_tool(
                 messages, self._SUMMARY_TOOL, max_tokens=1000,
                 temperature=0.0, task=TASK_SUMMARY, model=self.task_model(TASK_SUMMARY))
-        summary = (None if MODEL_FIDELITY_CANDIDATE_ENABLED and not isinstance(data, dict)
+        strict = retry or MODEL_FIDELITY_CANDIDATE_ENABLED
+        summary = (None if strict and not isinstance(data, dict)
                    else data.get("summary"))
         if not isinstance(summary, str) or not summary.strip():
             self.usage.mark_failed(TASK_SUMMARY, self.task_model(TASK_SUMMARY))
-            raise AnalysisError("Summary response contains no usable text")
-        self._check_fidelity(TASK_SUMMARY, title_en + "\n" + body_en, summary)
+            raise InvalidModelResponse("Summary response contains no usable text")
+        self._check_fidelity(TASK_SUMMARY, source, summary)
         return summary
 
     @task_route(TASK_CATEGORIZATION)
@@ -912,6 +954,7 @@ class Analyzer:
 
         # ── Steps 3 + 4: Summary and categories (parallel) ───────────────────
         summary             = ""
+        attribution_held    = False
         categories: list[str]   = []
         is_significant          = False
         significance_reason: Optional[str] = None
@@ -926,6 +969,9 @@ class Analyzer:
                 summary = f_summary.result()
             except FatalAPIError as exc:
                 fatal = exc
+            except AttributionHold as exc:
+                attribution_held = True
+                logger.error("Summary held: %s", exc)
             except AnalysisError as exc:
                 logger.error("Summary generation failed: %s", exc)
 
@@ -959,6 +1005,7 @@ class Analyzer:
             "categories":             categories,
             "is_significant":         is_significant,
             "significance_reasoning": significance_reason,
+            "attribution_held":       attribution_held,
             "model_id":               ANALYSIS_MODEL,
             "prompt_version":         self._china_prompt_version,
         }
@@ -1117,35 +1164,34 @@ class Analyzer:
                     self.usage.mark_failed(TASK_SUMMARY, self.task_model(TASK_SUMMARY))
                     raise AnalysisError("Invalid fact-only contract")
             source_passages = dict(evidence_passages(body))
+            fact_keys = ({"sentence", "evidence_id", "evidence_translation"}
+                         if fact_only else {"sentence", "evidence_id"})
+
+            def passage(ref):
+                if type(ref) is not str or ref not in source_passages:
+                    self.usage.mark_failed(TASK_SUMMARY, self.task_model(TASK_SUMMARY))
+                    raise AnalysisError("Invalid private-source evidence reference")
+                return source_passages[ref]
+
             facts = data.get("facts")
             if isinstance(facts, list):
                 resolved = []
                 for fact in facts:
-                    if isinstance(fact, dict) and "evidence_id" in fact:
-                        ref = fact["evidence_id"]
-                        if (set(fact) != ({"sentence", "evidence_id", "evidence_translation"}
-                                          if fact_only else {"sentence", "evidence_id"})
-                                or type(ref) is not str or ref not in source_passages):
-                            self.usage.mark_failed(TASK_SUMMARY, self.task_model(TASK_SUMMARY))
-                            raise AnalysisError("Invalid private-source evidence reference")
-                        resolved.append({"sentence": fact["sentence"],
-                                         "evidence": source_passages[ref],
-                                         **({"evidence_translation": fact["evidence_translation"]}
-                                            if fact_only else {})})
-                    else:
-                        if fact_only:
-                            self.usage.mark_failed(TASK_SUMMARY, self.task_model(TASK_SUMMARY))
-                            raise AnalysisError("Invalid private-source evidence reference")
-                        resolved.append(fact)  # legacy Philippines test fixtures
+                    # Only a numbered passage is evidence. A fact without one,
+                    # or with text the model wrote, fails like a bad reference.
+                    well_formed = isinstance(fact, dict) and set(fact) == fact_keys
+                    evidence = passage(fact["evidence_id"] if well_formed else None)
+                    resolved.append({"sentence": fact["sentence"], "evidence": evidence,
+                                     **({"evidence_translation": fact["evidence_translation"]}
+                                        if fact_only else {})})
                 data["facts"] = resolved
-            if "flag_evidence_id" in data:
-                ref = data["flag_evidence_id"]
-                if ref is not None:
-                    if type(ref) is not str or ref not in source_passages:
-                        self.usage.mark_failed(TASK_SUMMARY, self.task_model(TASK_SUMMARY))
-                        raise AnalysisError("Invalid private-source flag evidence reference")
-                    data["flag_evidence"] = source_passages[ref]
-                del data["flag_evidence_id"]
+            # The same rule for the flag. A null reference stays: the prompt
+            # asks for it when an explanation is to be held, and it has no text.
+            if data.get("flag_evidence") is not None:
+                passage(None)
+            ref = data.pop("flag_evidence_id", None)
+            if ref is not None:
+                data["flag_evidence"] = passage(ref)
         if fact_only:
             facts = data.get("facts") if isinstance(data, dict) else None
             if (not isinstance(facts, list) or len(facts) != 2
@@ -1183,7 +1229,9 @@ class Analyzer:
     def _desk_claims(self, title: str, body: str, profile) -> tuple:
         """Candidate claims (processing.claim_grounding) in the one summary call.
 
-        Same model, token cap and temperature as _desk_summary_and_flag. Only
+        Same model and temperature as _desk_summary_and_flag; the token cap is
+        CLAIMS_MAX_TOKENS because three or four candidates with exact spans
+        were truncated at 2200 (MINDEF, 6 Dec). Only
         the reply's structure is checked here; every span and sentence is
         verified deterministically before any output exists.
         """
@@ -1191,7 +1239,7 @@ class Analyzer:
         system = [{"type": "text", "text": profile.analysis_system_prompt,
                    "cache_control": {"type": "ephemeral"}}]
         raw = self._call(profile.build_analysis_messages(title, body),
-                         max_tokens=2200, temperature=0.3, system=system,
+                         max_tokens=CLAIMS_MAX_TOKENS, temperature=0.3, system=system,
                          task=TASK_SUMMARY, model=self.task_model(TASK_SUMMARY))
         data = self._parse_task_json(raw, TASK_SUMMARY, self.task_model(TASK_SUMMARY))
         try:

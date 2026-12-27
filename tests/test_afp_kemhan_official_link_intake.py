@@ -4,7 +4,7 @@ import json
 import unittest
 
 from core.crossdesk_official_metadata_candidates import (
-    FAMILIES, IntakeHold, KEMHAN_HELD, build,
+    FAMILIES, IntakeHold, KEMHAN_HELD, MAX_FAMILY_RECORDS, build,
 )
 
 
@@ -58,6 +58,21 @@ class CandidateTests(unittest.TestCase):
         self.assertFalse(x["production_import_enabled"])
         self.assertNotIn("ORIGINAL HEADLINE", json.dumps(x))
         self.assertEqual(x["records"][0]["review_state"], "held")
+
+    def test_a_source_may_grow_for_years_but_not_without_a_limit(self):
+        def report(count):
+            r = copy.deepcopy(BASE)
+            r["results"] = [{**r["results"][0], "identity": "afp:%d" % i,
+                             "url": "https://www.afp.mil.ph/news/notice-%d" % i}
+                            for i in range(1, count + 1)]
+            r["matched_total"] = count
+            r["sources"][0].update(stored_records=count, query_matches=count)
+            return r
+        self.assertGreaterEqual(MAX_FAMILY_RECORDS, 2000)
+        packet = build(report(MAX_FAMILY_RECORDS), "ph_afp_articles")
+        self.assertEqual(packet["candidate_count"], MAX_FAMILY_RECORDS)
+        with self.assertRaisesRegex(IntakeHold, "incomplete_source_family_snapshot"):
+            build(report(MAX_FAMILY_RECORDS + 1), "ph_afp_articles")
 
     def test_indonesia_candidate_keeps_issuer_distinction(self):
         x = build(indonesia(), "id_kemhan_news")

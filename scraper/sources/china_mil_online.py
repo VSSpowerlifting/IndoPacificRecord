@@ -17,7 +17,9 @@ Date filtering: Listing page items include the publication datetime in the
 link text via a <div class="title"> element:
   "China Coast Guard patrols around Diaoyu Dao2026-05-07 18:25"
 A scheduled run accepts every date in [target - lookback, target] (see
-`pipeline.production_window`); lookback is zero unless a day was missed.
+`pipeline.production_window`); lookback is zero unless a day was missed. It also
+accepts older dates down to `late_from`, because Training & Exercise and Exchange
+& Cooperation post most items days or weeks after the date they print.
 
 Article structure (verified May 2026):
   Title:  <div class="article-header"> → <div class="title"> → <h1>
@@ -39,6 +41,17 @@ _BASE = "http://eng.chinamil.com.cn"
 #: Hard ceiling on the listing-date window, whatever the caller asks for.
 MAX_LOOKBACK_DAYS = 7
 
+#: How old the date on a late-posted item may be. In December 2026 items were
+#: posted up to about four weeks after the date printed on them.
+LATE_DAYS = 65
+
+#: Listing pages read per section while they still reach `late_from`.
+MAX_LISTING_PAGES = 3
+
+#: The page count in a listing's own call, which is not the function definition:
+#: `createManuscriptPageHTML(\n '5',\n '1', ...`.
+_PAGE_COUNT = re.compile(r"createManuscriptPageHTML\(\s*['\"](\d+)['\"]")
+
 # Section paths → display labels (verified May 2026)
 _SECTIONS: dict[str, str] = {
     "2025xb/H_251454/L_251456": "Latest News",
@@ -56,14 +69,20 @@ class ChinaMilOnlineScraper(BaseScraper):
     #: collection (capped), instead of exactly one listing date.
     PRODUCTION_CATCHUP = True
     ACCEPTS_LOOKBACK = True
+    #: Read by the same adapter, which then passes `late_from`.
+    PRODUCTION_LATE_DAYS = LATE_DAYS
 
     def __init__(self, target_date: Optional[date] = None,
-                 lookback_days: int = 0) -> None:
+                 lookback_days: int = 0,
+                 late_from: Optional[date] = None) -> None:
         super().__init__("china_mil_online", target_date=target_date)
         self.lookback_days = min(MAX_LOOKBACK_DAYS, max(0, int(lookback_days)))
         # url -> the listing date it was discovered under; the last-resort
         # publication-date fallback only.
         self._listing_dates: dict[str, date] = {}
+        self.late_from = late_from
+        #: url -> the texts its listing shows, for recognizing a stored copy.
+        self.listing_texts: dict[str, set[str]] = {}
 
     def window_dates(self) -> list[date]:
         """[target, target-1, ..., target-lookback], newest first."""
@@ -73,51 +92,65 @@ class ChinaMilOnlineScraper(BaseScraper):
     # ── Listing pages ─────────────────────────────────────────────────────────
 
     def get_article_urls(self) -> list[str]:
-        window = [(d, d.strftime("%Y-%m-%d")) for d in self.window_dates()]
-        seen: set[str] = set()
+        first, last = self.window_dates()[-1], self.target_date
+        if self.late_from is not None:
+            first = min(first, self.late_from)
         ordered_urls: list[str] = []
 
         for section_path, label in _SECTIONS.items():
-            listing_url = f"{_BASE}/{section_path}/index.html"
-            html = self.fetch(listing_url)
-            if not html:
-                self.logger.warning("Could not fetch section: %s", label)
-                continue
-
-            soup = self.parse(html)
-            count = 0
-
-            # Structure: <a href="..."><div class="title"><h3>title</h3>
-            #                           <small class="time">YYYY-MM-DD HH:MM</small>
-            #            </div></a>
-            # Walk div.title elements; the date is in a sibling <small class="time">;
-            # the href is on the parent <a>.
-            for title_div in soup.find_all("div", class_="title"):
-                time_el = title_div.find("small", class_=lambda c: c and "time" in c)
-                if time_el is None:
-                    continue
-                date_text = time_el.get_text(strip=True)
-                listed = next(
-                    (d for d, d_str in window if date_text.startswith(d_str)),
-                    None)
-                if listed is None:
-                    continue
-
-                parent_a = title_div.parent
-                if parent_a is None or parent_a.name != "a":
-                    continue
-                href = parent_a.get("href", "")
-                full_url = urljoin(listing_url, href)
-                if _is_article_url(full_url) and full_url not in seen:
-                    seen.add(full_url)
-                    ordered_urls.append(full_url)
-                    self._listing_dates[full_url] = listed
-                    count += 1
+            page, pages, count, read = 1, 1, 0, set()
+            while page <= pages:
+                listing_url = listing_page_url(section_path, page)
+                html = self.fetch(listing_url)
+                if not html:
+                    self.logger.warning("Could not fetch page %d of section: %s",
+                                        page, label)
+                    break
+                items = list(self._listed_items(listing_url, html))
+                for full_url, listed, texts in items:
+                    if first <= listed <= last and full_url not in self._listing_dates:
+                        self._listing_dates[full_url] = listed
+                        self.listing_texts[full_url] = texts
+                        ordered_urls.append(full_url)
+                        count += 1
+                # Only a run that accepts late items reads further pages, up to
+                # the count the section declares, while a page adds items and
+                # lists any date it accepts. Late items stand out of date order,
+                # so one old date does not end the reading.
+                urls = {url for url, _, _ in items}
+                if (self.late_from is None or not urls - read
+                        or all(listed < first for _, listed, _ in items)):
+                    break
+                read |= urls
+                if page == 1:
+                    declared = _PAGE_COUNT.search(html)
+                    pages = min(MAX_LISTING_PAGES,
+                                int(declared.group(1)) if declared else 1)
+                page += 1
 
             self.logger.debug("Section %s: %d articles in window", label, count)
 
-        # Preserve authored section/DOM order while the set handles membership.
+        # Authored section and page order; the mapping handles membership.
         return ordered_urls
+
+    def _listed_items(self, listing_url: str, html: str):
+        """(url, listing date, texts) of each dated article on a listing page.
+
+        Structure: <a href="..."><div class="title"><h3>title</h3>
+                     <small class="time">YYYY-MM-DD HH:MM</small></div></a>
+        """
+        for title_div in self.parse(html).find_all("div", class_="title"):
+            time_el = title_div.find("small", class_=lambda c: c and "time" in c)
+            parent_a = title_div.parent
+            if time_el is None or parent_a is None or parent_a.name != "a":
+                continue
+            try:
+                listed = date.fromisoformat(time_el.get_text(strip=True)[:10])
+            except ValueError:
+                continue
+            full_url = urljoin(listing_url, parent_a.get("href", ""))
+            if _is_article_url(full_url):
+                yield full_url, listed, set(title_div.stripped_strings)
 
     # ── Article parsing ───────────────────────────────────────────────────────
 
@@ -204,6 +237,12 @@ class ChinaMilOnlineScraper(BaseScraper):
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
+
+def listing_page_url(section_path: str, page: int) -> str:
+    """Listing page `page` (1-based) of a section: index.html, index_2.html, ..."""
+    return "%s/%s/index%s.html" % (_BASE, section_path,
+                                   "" if page <= 1 else "_%d" % page)
+
 
 def _is_article_url(url: str) -> bool:
     """

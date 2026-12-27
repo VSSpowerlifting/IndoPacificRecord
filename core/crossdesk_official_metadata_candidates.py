@@ -15,6 +15,10 @@ from urllib.parse import urlsplit
 
 SCHEMA = "ipr-afp-kemhan-held-metadata-candidates/1"
 READER_SCHEMA = "ipr-private-shadow-desk-reader/1"
+# One source family must fit whole in one reader report and one packet, because
+# a partial one is refused. This is the same bound the public index reader uses.
+# At four new records a day it lasts more than three years.
+MAX_FAMILY_RECORDS = 5000
 SHA40 = re.compile(r"[a-f0-9]{40}\Z")
 RUN = re.compile(r"[1-9][0-9]*-[1-9][0-9]*\Z")
 AFP = re.compile(r"afp:([1-9][0-9]*)\Z")
@@ -103,6 +107,23 @@ def exact_source_url(identity, url, day, family):
     return parts.path
 
 
+def record_order(row):
+    return row["source_identity"], row["canonical_official_url"]
+
+
+def held_candidate(source, exception):
+    """One HELD packet row from its stable metadata and source Git commit."""
+    return {
+        **source,
+        "metadata_version_sha256": hashlib.sha256(canonical(source)).hexdigest(),
+        "review_state": "held",
+        "semantic_exception_hold": exception,
+        "production_admission_authorized": False,
+        "automatic_public_link_authorized": False,
+        "publisher_body_reuse_authorized": False,
+    }
+
+
 def build(report, family):
     """Transform one complete authenticated private-reader report into HELD rows.
 
@@ -137,7 +158,7 @@ def build(report, family):
          and type(records) is list
          and type(report["matched_total"]) is int
          and type(sources[0]["stored_records"]) is int
-         and 1 <= len(records) <= 300
+         and 1 <= len(records) <= MAX_FAMILY_RECORDS
          and report["matched_total"] == len(records)
          and sources[0]["stored_records"] == len(records)
          and sources[0]["query_matches"] == len(records),
@@ -180,16 +201,8 @@ def build(report, family):
             "source_git_commit": sha,
             "first_seen_run": raw["first_seen_run"],
         }
-        proposed.append({
-            **source,
-            "metadata_version_sha256": hashlib.sha256(canonical(source)).hexdigest(),
-            "review_state": "held",
-            "semantic_exception_hold": exception,
-            "production_admission_authorized": False,
-            "automatic_public_link_authorized": False,
-            "publisher_body_reuse_authorized": False,
-        })
-    proposed.sort(key=lambda r: (r["source_identity"], r["canonical_official_url"]))
+        proposed.append(held_candidate(source, exception))
+    proposed.sort(key=record_order)
     result = {
         "schema": SCHEMA,
         "source_family": family,

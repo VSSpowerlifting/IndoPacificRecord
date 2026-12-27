@@ -7,12 +7,13 @@ is checked out or executed. API/identity/availability failures require the old
 offline suite, and cannot authorize collection or publication themselves.
 
 Execution inputs are every tracked path except:
-  * data: regular non-executable blobs at pla_watch.db, output/** and
+  * data: regular non-executable blobs at corpus/, output/** and
     .github/state/**. Daily, desk writers and bot commits change these every
     day; the post-render validator and page-budget check gate them instead.
   * non-execution documentation: regular non-executable Markdown at the top
     level or under docs/ (docs/evidence/** excepted) and files under .claude/,
-    when no executed code or test reads them (DOCS_READ below). Only their
+    when no executed code or test reads them (DOCS_READ, kept in
+    scripts/pr_ci_scope.py so PR lanes and qualification share one list). Only their
     content is free; adding, deleting or renaming one still changes the map.
 Symlinks, executables, submodules and every other path stay inputs.
 """
@@ -30,7 +31,7 @@ import subprocess
 import sys
 import urllib.request
 
-from scripts.pr_ci_scope import parse_raw
+from scripts.pr_ci_scope import DOCS_READ, parse_raw
 
 REPOSITORY = "VSSpowerlifting/IndoPacificRecord"
 WORKFLOW = ".github/workflows/pr_offline_checks.yml"
@@ -39,33 +40,9 @@ RECEIPT = re.compile(r"Qualification environment ([0-9a-f]{64})")
 ENVIRONMENT_VERSION = 2
 
 DATA_PREFIXES = ("output/", ".github/state/")
-DATA_FILES = {"pla_watch.db"}
+DATA_FILES = {"corpus/manifest.json"}
+DATA_PART = re.compile(r"corpus/pages/[0-9]-[0-9]-[0-9]\.part")
 
-# Documentation whose bytes or wording executed code or tests read. These stay
-# full execution inputs. tests/test_code_qualification.py re-derives the
-# quoted-literal references from tracked Python/shell/JavaScript, so a new
-# reader fails CI until its document is listed here (or reviewed as a mention).
-DOCS_READ = frozenset({
-    "README.md",
-    "CONTENT_AND_DATA_RIGHTS.md",
-    # scripts/weekly_briefs_saturday_audit.policy_snapshot hashes its bytes.
-    "DECISION_LOG.md",
-    "docs/DEFAULT_RELEVANCE_VALUE_VALIDATION.md",
-    "docs/DESK_STRENGTH_CRITERIA.md",
-    "docs/INDO_PACIFIC_RECORD_EVOLUTION.md",
-    "docs/MODEL_PARSE_ERROR_REDACTION.md",
-    "docs/PERMANENT_DESK_ACCELERATED_ACTIVATION_2026-10-15.md",
-    "docs/REGIONAL_TOPIC_PILOT.md",
-    "docs/RELEVANCE_TOOL_OPTIN.md",
-    "docs/SHADOW_COLLECTION.md",
-    "docs/SITE_MODES.md",
-    "docs/TRANSLATION_TOOL_VALUE_VALIDATION.md",
-    "docs/engineering/KOREA_MND_14_PAGE_KOGL_TYPE1_TEXT_MARK_AUDIT_2026-10-15.md",
-    "docs/engineering/USCC_OFFICIAL_METADATA_COLLECTION_2026-10-15.md",
-    "docs/engineering/VIETNAM_GOVERNMENT_DOCUMENTS_2026-10-23.md",
-    "docs/engineering/VIETNAM_GOVERNMENT_DOCUMENT_TEXT_2026-10-23.md",
-    "docs/engineering/VIETNAM_SOURCE_USE_OWNER_REVIEW_2026-10-21.md",
-})
 DOCUMENT = "document"  # Map value for a non-execution document: presence only.
 
 
@@ -79,7 +56,8 @@ def require(condition, reason):
 
 
 def data(path, mode="100644"):
-    return mode == "100644" and (path in DATA_FILES or path.startswith(DATA_PREFIXES))
+    return mode == "100644" and (path in DATA_FILES or path.startswith(DATA_PREFIXES)
+                                 or bool(DATA_PART.fullmatch(path)))
 
 
 def documentation(path):
@@ -231,8 +209,9 @@ class GitHub:
 
 
 REQUIRED_STEPS = (
-    "Check out the pull request", "Set up Python 3.9",
-    "Record tracked database baseline", "Classify changed paths against PR base",
+    "Check out the pull request", "Set up Python 3.13",
+    "Open the database and record its baseline", "Classify changed paths against PR base",
+    "Check the stored corpus",
     "Verify GPG and restore frozen historical replay objects", "Install dependencies",
     "Install Chromium for the browser-backed tests", "Verify Chromium launches",
     "Measure qualification environment", "Run offline test suite",

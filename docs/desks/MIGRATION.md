@@ -1,10 +1,247 @@
 # Desk system migration map
 
-The [mandatory standard](README.md) applies to all eight desks now as an owner
-instruction. This map records **code boundaries, not live-service certification**.
+The [mandatory standard](README.md) applies to every desk as an owner
+instruction. This map records **code boundaries and source-family state**; desks are
+described by coverage, public components, source health, freshness and
+limitations, never certified (founder decision D1, 10 December 2026).
 Baseline inspected: public `e0c0920cc4628a594df3954556739b6f73915691`,
 30 October 2026; runtime migrations 1–4 are recorded in the phase receipts below. Recheck
 current main, PRs and actual source decisions before implementation.
+
+## 10 December 2026 founder decisions (D1–D7)
+
+`DECISION_LOG.md` (2026-12-10) records them. Desk certification, the six
+gates and the minimum-family milestones are abolished (D1, D5); the sixteen
+families are a nonbinding roadmap. Runtime follow-through, each by reviewed
+PR:
+
+- D2, one verified fact suffices: MINDEF, USCC and JCG verify under
+  `ipr-claims-v3` (#1203). Observed false holds: MINDEF `18nov26-nr` and
+  `6dec26-nr` and USCC `departs` attempt 6, each held only by
+  `daily_insufficient_passing_claims` with one fully passing claim; none is
+  released yet (USCC `departs` has no attempt left; no grant is inferred).
+  Still requiring two facts or claims, each needing a new prompt or verifier
+  version that keeps every per-claim check: AFP and NSC
+  (`processing/daily_intake.py` `min_facts=2`), Kemhan
+  (`processing/indonesia_quality.py`), DAPA (`processing/korea_dapa_quality.py`),
+  `fact_only` (`analysis/analyzer.py`), VPCP (`processing/vpcp_document.py`)
+  and Korea English analysis (`core/korea_english_publication.py`).
+- D3, metadata first: MINDEF and JCG metadata Records publish (#1207);
+  `singapore.html` lists MINDEF's and `japan.html` lists JCG parents (#1209),
+  each reconciled against admitted DB parents. Korea translation and summary
+  are separate stages (#1214, migration 0026): a QA-passed translation whose
+  summary fails publishes alone. Rows held before 0026, such as
+  `korea-policy:156786296` (`qa_summary_agreement_unsupported`, 2 attempts),
+  are not reselected by the new stage and stay held. Daily-hosted metadata is
+  still held whenever the Daily test or commit step fails; #1208 recovers
+  generated-output rebase conflicts.
+- D4, Korea MND machine English unattended after source-grounded QA (#1206):
+  the owner email handoff is manual dispatch only (#1212); PDF-derived
+  originals, DAPA and attachments stay out of English. Per-run spend is capped
+  at $4.17, the 4 December four-record worst case (`config/korea_daily_spend.json`).
+- D6: retired by reviewed change, history kept: readiness and launch
+  machinery (#1205), dead Korea contract workflows and the bibliography job
+  (#1210), the Singapore pilot input (#1211), dead owner-draft guards (#1212).
+- Daily health: source-liveness problems found after publishing are reported
+  by the separate `Source health alert (site published)` job (#1213); the
+  `update` job stays green when it published. First observed in run
+  48655536029 (10 December, metadata-only): `update` succeeded and deployed
+  `44c7811069`; the alert named NSC `access_challenged` and the VPCP governed
+  handoff (last healthy 1 December).
+- Campaign close, 10 December: main `3eee96a512`, Pages `44c7811069`, DB at
+  migration 0026 (committed by `ef7142edef`; `verify_db_current` clean; Korea
+  attempts unchanged at 76). Run 48655536029 collected nothing and recorded no
+  run date, so the first full Daily on this code is the scheduled New York
+  11 December run: it alone can demonstrate collection, the Korea stage
+  split, `ipr-claims-v3` releases and conflict recovery.
+- Spend, 5–10 December (dispatched Dailies through 14 December):
+  - Private ledger: $0.05 monthly (DAPA lane), $0 one-time.
+  - Baseline: 23 runs, $0.72.
+  - VPCP: $0.35 of $10.
+  - Dispatched public Dailies cost $7.85, none ledger-enforced:
+
+    | Run | Cost | Classification (2026-12-10 close-out decision 2) |
+    |---|---|---|
+    | 47551096529 | $1.40 | Baseline: replaced 5 December, which had no scheduled spend in `llm_usage.jsonl` |
+    | 47966321813 | $2.34 | Baseline: replaced 7 December, which had no scheduled spend in `llm_usage.jsonl` |
+    | 48504423751 | $2.04 | Baseline: the 10 December run that recorded the date; the scheduled slots failed before any model call |
+    | 47707428613 | $0.01 | Incremental: 6 December's scheduled runs had already spent |
+    | 48493844343 | $2.06 | Incremental: the failed first 10 December attempt; no usage record, cost from the run log |
+    | 49191738620 | $1.93 | Incremental: dispatched 14 December 01:26 UTC to admit the reviewed MINDEF and USCC recoveries; 13 December already had scheduled spend (ledger row recorded 2026-12-14T01:59) |
+
+  - Incremental total: $4.00 of the $7.00 `extra_unscheduled_runs`, inside the
+    $25 monthly aggregate. Nothing was reallocated.
+
+## 13 December 2026 — metadata Records and retained readings
+
+The shared Record renderer projects the admitted AFP, NSC and Kemhan link
+registers through their source-specific readers, and USCC through the custody
+parent joined to the admitted listing. The metadata page uses the same route
+as a later explanation. Desk and month link indexes continue to work in the
+page-only publisher jobs, which do not deliver new Record pages.
+
+At public `b6b2986d00`, offline rendering adds 250 metadata pages: 87 AFP,
+161 Kemhan and two USCC. The existing NSC parent has an explanation. Fifteen
+Kemhan references and both USCC links already had Archive entries; those
+entries keep their separately permitted labels and citations. The remaining
+233 links become searchable. AFP 1418 remains link-only under the 20 October
+machine-publication exclusion. No model result is admitted by this projection.
+
+At private queue `4735dd7fb5`, none of the 65 current AFP, Kemhan and DAPA
+analysis/quality failures had a fact-count diagnostic. These are first failure
+codes. In a replay of six private artifacts per family, reducing a held AFP
+or Kemhan reading to a single sentence let unsupported causal wording pass
+the existing lexical checks. Automatic salvage on that basis was rejected.
+The Korea Daily held rows had no retained English to publish from the
+public ledger. The Korea two-claim contract also covers a separate reviewed
+editorial product. A count change there does not recover a Daily translation.
+
+In the expanded prepublication audit, 93 matching recent artifacts contained
+162 fact-bearing readings. All 77 AFP, 78 Kemhan and seven DAPA readings had
+two facts. All ten retained VPCP document drafts had three facts. None of the
+12 held VPCP rows had an affirmative review of the complete draft.
+
+Of 35 stored English claim readings replayed under `ipr-claims-v3`, eight
+passed. Three of those eight were absent from production at baseline. Four
+of ten deliberately unsupported variants also passed. A passing verifier
+result alone therefore cannot authorize recovery. Recovery requires an
+independent check bound to the exact output.
+
+The four passing variants exposed one gap: no check read the sentence's own
+words against its primary passage. `verify_claim` now ends with two
+deterministic checks under fixed hold codes. With
+`daily_claim_wording_unsupported`, every word outside the attribution must
+occur in the primary passage. The only exemptions are plural and
+verb-inflection folding (-ed, -ing, -ion; never derivations such as
+"secured" for "security"), numbers, months and ordinals (which the date
+checks compare), closed-class words, and three phrase linkers. With
+`daily_claim_relation_unsupported`, a subject word must precede the
+action's first predicate word, or follow it as a passive agent ("reviewed
+by ..."). This is a word-order rule, not a parse. Both checks run last, so
+every earlier hold keeps its code. `ipr-claims-v3` and every prompt text are
+unchanged, so no quality digest moves and no paused item resumes without a
+new failure signature.
+
+All four variants now hold, and the six that already held keep their codes.
+Of the ten distinct stored claims that previously passed, nine still pass.
+The 18 November MINDEF claim now holds, because its "both" appears only
+outside its primary passage; the claim is true to the full release. Its
+recovered output was signed before this change, and admission does not
+re-verify claims.
+
+A later fix covers cited passages that hold only part of a sentence: a
+sentence over 480 characters, a claim-grounded sentence wrapped onto the next
+line, or one broken at a full stop that does not end it (as in "Brgy."). The
+older checks saw only the cited piece, so a word such as "will", "set to", or
+"not" elsewhere in the sentence could be lost. A last check now reads the whole
+sentence. Each listed word for a plan, a possibility, an ability, a condition,
+a negation, a cancellation, or a claim must also appear in the output sentence.
+So must the source named after "according to". Otherwise the output holds as
+`daily_modality_or_contradiction_hold`. The check runs after the other
+word checks, so an output they already hold keeps its code; an output that only
+the later category or provenance check held may now carry this code instead.
+Cited evidence, passage IDs, prompts, and quality digests are unchanged. A
+replay of the 405 retained readings (274 with a relevant reading to check)
+changed no verdict, but only 3 of their 390 retained facts cite a cut passage,
+so the replay says little about how often this check will hold. The rule is a
+word list.
+It does not read meaning, it does not see who "said" something, and it adds
+nothing to a passage of complete sentences. It matches exact word forms, and a
+blank line usually ends a sentence, so a sentence wrapped across one can still
+lose a word.
+
+Measurement (13–14 December, blind generators given only the ten stored
+claims and their source text). A first round of 40 unsupported and 30
+faithful variants shaped the inflection and passive rules, so only the
+second, untouched round counts. Of its 40 unsupported variants, the old
+checks passed 20 and the new ones pass 7: all out-of-passage additions and
+status, scope and frequency shifts now hold, 4 of 7 role swaps hold, and 1
+of 5 in-passage recombinations holds. Of its 30 faithful restatements, the
+old checks passed 25 and the new ones pass 15. The ten new holds are words a
+careful editor adds but the passage does not use ("held", "comprising",
+"covering", "located", "the two"). A paused item is not retried at the
+same versions, so the cost is withheld explanations, not added model spend.
+
+Not covered: in-passage recombination. A sentence built only from
+primary-passage words can still drop a co-actor, swap two counts, narrow a
+list or reattach a phrase. For example, "from both armies" shortened to
+"from the Singapore Army" passes. The rule above still stands: a passing
+result alone cannot authorize recovery.
+
+Live check, 14 December: independent reviewers read each official page
+against the 23 live machine explanations from MINDEF, JCG, NSC, AFP and
+Kemhan. 16 are fully supported. The NSC page refused the fetch (HTTP 403),
+so its summary is unchecked. 6 show wording drift. Two of those were
+contested and went to three-lens panels. The 5 December MINDEF speech was
+judged not material, 3 to 0. Its summary credits "MINDEF" for President
+Tharman's words and writes "the parade square of the SAF" for "this parade
+square". The 24 November Kemhan Kendari meeting is unresolved. The panel
+voted 2 to 1 against materiality, but the dissent came from the status
+lens. The summary says Kemhan and TNI "are working to formulate" a land-use
+plan; the page only hopes ("diharapkan") that coordination will produce one.
+That is a status overstatement: a hope stated as ongoing work. The founder
+approved a correction the same day (DECISION_LOG, 14 December). The Record
+now shows the corrected explanation and a dated notice. The correction is
+pinned in `config/record_corrections.json`. Two drifts recur: crediting the publisher rather
+than the speaker of a published speech, and hardening an Indonesian hope
+into ongoing action. Each is a candidate for a reviewed prompt revision,
+not for this verifier.
+
+### Verified delivery and saved Archive selections
+
+Daily run [49191738620](https://github.com/VSSpowerlifting/IndoPacificRecord/actions/runs/49191738620)
+published `93aa484c7b` to Pages `bcfa2200f0` after #1218. The manual run
+admitted the three independently checked, previously paid readings from
+the private recovery. The two USCC versions retained seven attempts each
+and the MINDEF version retained one. The separate NSC liveness alert fired
+after publication. This run does not establish unattended recurrence.
+
+The HTTPS Archive contained 3,678 rows, including every Record URL from
+the 3,624-row candidate. All 250 additional pages matched the deployed
+revision. Of these, 247 carried only link metadata and three had already
+gained explanations (AFP 1473 and both USCC releases). The 18 November
+MINDEF release gained its explanation at its existing URL. All three
+recovered explanations matched the independently checked output digests,
+public DB rows, Archive entries and HTTPS pages.
+
+The Archive research list previously stored only component IDs. Replaying
+the published MINDEF transition dropped the saved selection when the
+metadata ID became a machine ID. The list now stores the unique canonical
+IPR URL where available and reads earlier IDs against the current index.
+Exports use the current component and citation. A selection already lost
+from browser storage cannot be reconstructed.
+
+## Source-family state — 8 December 2026
+
+Evidence: tracked `pla_watch.db` at `03caa62a2f` (the 7 December Daily),
+the private queue `state/shared-daily` at `ec5ce03`, the run receipts named
+in "7–8 December" below, and HTTPS readback by `curl`. "Released" counts
+admitted machine explanations. Authority for the next actions was then the
+5 December directive and the 7 December founder decisions; the 10 December
+decisions above supersede its milestone framing (`DECISION_LOG.md`).
+
+| Family | Stage reached | Blocker | Next action |
+|---|---|---|---|
+| Kemhan Berita | Activated; 5 released; link metadata admitted 8 Dec | 7 signed holds | Diagnose holds; +2 attempts only after a material repair |
+| AFP | Activated; 11 released | 19 signed holds | #1155 (replayed original, image-only holds) |
+| NSC | Activated; 1 released | Publisher `access_challenged`, last healthy 17 Nov; the only failing check in the 7 Dec Health gate; not bypassed | None in engineering |
+| MPS (Vietnam) | Activated; 9 articles; second-pass processing repaired (#1168, #1171) | 2 records held after both repair attempts (`E_SECOND_PASS`) | Founder reconciliation of passing candidates |
+| VPCP (Vietnam) | Activated; metadata refreshes daily | Handoff run 47731777626 admitted 0 | Read back the next scheduled handoff |
+| MND (Korea) | **54 Korean originals live** (beyond the removed 50 ceiling, #1195); PDF-only releases recovered (#1196) | (8 Dec) English Records needed human review: 43 drafts delivered privately, 40 unreviewed; 44 and 41 by 10 Dec. D4 removes routine review | Standing writer admits 4 a run. Inferred, not shown: 156791981 and 156792298 come next (the 8 Dec run held one candidate it does not name). First unattended PDF collection is the next scheduled MND run. Pagination trigger below |
+| DAPA (Korea) | Stage 1 private processing on schedule | Stage-1 private review | #1167 after that review |
+| PLA Daily | Live legacy pipeline; 1,943 articles on 20 December | Items posted late are accepted up to 65 days back on the pages read (20 December). Catch-up reaches back up to seven days and 5 listing pages a section, but never further than the publisher still lists (on 19 December top news went back about five days). The 23-30 Nov gap is partly recoverable by dispatch (`recover_source`/`recover_date`/`recover_lookback_days`/`recover_max_listing_pages`: collect only, then the ordinary run drains): about 13 items, mostly from low-volume sections. Top news from those days is no longer listed and is lost; model-input rights open | D7 |
+| MOD China | Live; 306 articles | Catch-up reaches back up to 30 days, for one section or the whole site. Model-input rights open | D7 |
+| Xinhua Military | Live; 383 articles | Catch-up reaches back up to 12 days. Model-input rights open | D7 |
+| China Military Online | Live; 336 articles on 20 December | Items posted late are accepted up to 65 days back, on three pages a section (20 December). Treatment of its rights notice is a founder decision | Unknown until decided |
+| Global Times | Collecting again: 126 articles (7 new on 7 Dec), 125 analysed | GT 1375209 stays withheld | None; watch the next runs |
+| Japan MOD | Links only | Terms page 403s automation; no MSIP allowlist | D5 deferred |
+| JCG | Activated 13 Nov; 2 released | 1 signed hold (9703); 9681 paused as deterministic | Material repair before any extra attempt |
+| MINDEF | Recurring; 1 released (20nov26-nr2, `sg-analysis-v10`) | 3 records claim-held in run 47950096270 (model output; the one strict-check case is also a genuine excerpt) | Scheduled retries under existing ceilings; no verifier or prompt change (8 Dec assessment) |
+| USCC | Activated 22 Nov; 0 released; grants carried v4→v5 (#1193) and, with founder approval on 8 Dec, v5→v6 (#1199) | `returns` paused at 7/7 (model invented a short name); `departs` pending at 5/7 is the only remaining path | `departs` attempts 6–7 run at `us-uscc-analysis-v6` on schedule |
+
+PACOM is a frozen 9-link reference list with no originals. U.S. desk coverage
+is Treasury and BIS official-link metadata, USCC listing metadata and PACOM
+links; it has no machine explanation until USCC releases one.
 
 ## Research-first governance reconciliation — 4 November 2026
 
@@ -38,8 +275,44 @@ and source-specific decisions, not the retired 4 November amendment draft.
 | Philippines | `processing/daily_intake.py`, `processing/daily_runner.py`, AFP/NSC validators, `daily_machine_records`; source-definition pilot merged in PR #928; manual production manifest `desks/philippines/manifest.json` and governed dispatch (runtime migration 3, review candidate) | AFP and NSC registry, lifecycle dispatch, screening and machine-record projection share `core/daily_sources.py` following merged PR #928; admission runs through `pipeline.run_governed_manual_sources` with every other manual source; broader cross-desk convergence remains | AFP first-party title and prose use a separate version-pinned component on the existing Daily Record; first delivery and recurrence require production receipts. NSC originals stay private and the source identities, attribution and holds remain distinct |
 | Indonesia | Same private intake/runner as Philippines, Kemhan validator and Indonesian quality checks; source-definition pilot merged in PR #928; manual production manifest `desks/indonesia/manifest.json` (runtime migration 3, review candidate) | Kemhan uses the same shared registry, caller paths and governed dispatch as AFP/NSC; source-specific evidence/policy stays authoritative | Preserve accepted output, version bindings, Yonif TP 880 hold, source-use decisions and bounded spend; no new paid attempts are authorized |
 | Vietnam | `core/vietnam_corpus_bridge.py`, `core/vietnam_daily_handoff.py`, MPS/VPCP source decisions and factual QA; run-result reporting through the governed dispatcher in review candidate #953 | Common transport, checkpoints, admission and allowed-component interface; preserve source-specific document checks | Private originals, issuer versus decision-maker distinction, formal-document evidence, sealed source-use decisions and prior held/settled versions |
-| Japan | Isolated shadow RSS/PDF collection under `shadow/jp_mod/`, `core/japan_mod_official_links.py` and public link admission; manual production manifest `desks/japan/manifest.json` registering only `jp_mod_news_ja` (runtime migration 3, review candidate) | Same metadata/component projection and delivery contracts; link admission runs through the governed dispatcher rather than a separate Daily step; no separate Japan publisher | Retrieved/verified news-PDF metadata only under current grant; challenged HTML and all excluded original/model/media uses remain excluded; JCG English HTML releases (`jp_jcg_press_en`) are one disabled-by-default `DailySource` on the existing private custody ref `archive/japan-jcg` with a link-only parent table (m0023): published HTML article text only under the PR #1015 standing basis, PDL 1.0 source attribution and edited-content notice on every Record, PDFs/media never collected or admitted. Before model input and signing, `core/japan_jcg_rights.py` binds each stored text to its authenticated raw HTML capture at the pinned custody revision, verifies the captured publisher terms (`/questions/post-1.html`, captured every collector run, at most 7 days old) through the standing contract, and holds item-specific rights notations, third-party prose and privacy/secrecy markers. A failed terms capture does not abort the collector run: it is recorded as `listing_report.site_terms`, the run re-signs, and every row is held on the newer failed attempt. Such a source-wide evidence lapse (`JCG_RESUMABLE_HOLDS`) keeps each queue entry's attempts and output, neither releases nor withdraws it, and resumes it once a later run captures valid terms; changed or conflicting terms and item-specific holds are withdrawn and never resume without review. When the terms page and the listing both fail on transport (503/404, timeout, 401/403, access challenge, or robots.txt unreachable, recorded as `site_terms: not_reached`), the run stays a failure in its ledger (no shadow day) but is marked `jcg_source_outage_hold` and exits 0, so the existing link bridge and shared processing re-sign from it and hold the previously queued output; a listing failure with valid terms still fails the collector. The signed link envelope carries the latest run's `source_evidence` codes, and a failed or refused terms page sets the `jp_jcg_press_en` run-result row (the source-health report) to `fetch_failure`, `timeout`, `auth_failure` or `access_challenged` with `jcg_site_terms_unavailable` / `jcg_site_terms_access_refused`, instead of a quiet day. Not covered: a run that fails before writing its ledger, or a broken private workflow, still leaves the last envelope admissible; the public side has no envelope age bound. PR #1045 (founder activation, merged 13 November as 8cfb75aab1) registers it and turns on its policy; `JP_JCG_LINKS_ENABLED` is the single public rollback switch for both parent links and machine outputs. Since 1 December (#1139) its English output is checked by claim grounding (`jp-jcg-analysis-v4`, `ipr-claims-v2`). The JCG shadow qualification workflows are redundant once the shared lane is read back live and are retired then (index cross-section rows remain disclosed exclusions, not identities, per `shadow/jp_jcg/README.md`) |
+| Japan | Isolated shadow RSS/PDF collection under `shadow/jp_mod/`, `core/japan_mod_official_links.py` and public link admission; manual production manifest `desks/japan/manifest.json` registering only `jp_mod_news_ja` (runtime migration 3, review candidate) | Same metadata/component projection and delivery contracts; link admission runs through the governed dispatcher rather than a separate Daily step; no separate Japan publisher | Retrieved/verified news-PDF metadata only under current grant; challenged HTML and all excluded original/model/media uses remain excluded; JCG English HTML releases (`jp_jcg_press_en`) are one disabled-by-default `DailySource` on the existing private custody ref `archive/japan-jcg` with a link-only parent table (m0023): published HTML article text only under the PR #1015 standing basis, PDL 1.0 source attribution and edited-content notice on every Record, PDFs/media never collected or admitted. Before model input and signing, `core/japan_jcg_rights.py` binds each stored text to its authenticated raw HTML capture at the pinned custody revision, verifies the captured publisher terms (`/questions/post-1.html`, captured every collector run, at most 7 days old) through the standing contract, and holds item-specific rights notations, third-party prose and privacy/secrecy markers. A failed terms capture does not abort the collector run: it is recorded as `listing_report.site_terms`, the run re-signs, and every row is held on the newer failed attempt. Such a source-wide evidence lapse (`JCG_RESUMABLE_HOLDS`) keeps each queue entry's attempts and output, neither releases nor withdraws it, and resumes it once a later run captures valid terms; changed or conflicting terms and item-specific holds are withdrawn and never resume without review. When the terms page and the listing both fail on transport (503/404, timeout, 401/403, access challenge, or robots.txt unreachable, recorded as `site_terms: not_reached`), the run stays a failure in its ledger (no shadow day) but is marked `jcg_source_outage_hold` and exits 0, so the existing link bridge and shared processing re-sign from it and hold the previously queued output; a listing failure with valid terms still fails the collector. The signed link envelope carries the latest run's `source_evidence` codes, and a failed or refused terms page sets the `jp_jcg_press_en` run-result row (the source-health report) to `fetch_failure`, `timeout`, `auth_failure` or `access_challenged` with `jcg_site_terms_unavailable` / `jcg_site_terms_access_refused`, instead of a quiet day. Not covered: a run that fails before writing its ledger, or a broken private workflow, still leaves the last envelope admissible; the public side has no envelope age bound. PR #1045 (founder activation, merged 13 November as 8cfb75aab1) registers it and turns on its policy; `JP_JCG_LINKS_ENABLED` is the single public rollback switch for both parent links and machine outputs. Since 1 December (#1139) its English output is checked by claim grounding (`ipr-claims-v2`; prompt `jp-jcg-analysis-v5` since 5 December, a 3-4 candidate rule checklist). A failed claims call (the analyzer's relevance-only partial) holds and counts the attempt as `daily_claims_analysis_failed`, not the legacy verifier's misleading `daily_summary_invalid`; the same applies to the MINDEF and USCC claims families. The JCG shadow qualification workflows are redundant once the shared lane is read back live and are retired then (index cross-section rows remain disclosed exclusions, not identities, per `shadow/jp_jcg/README.md`) |
+| Taiwan | [MOFA](../../desks/taiwan/manifest.json) in shared Daily. The desk also links two published Briefs and their selected official citations. | Admit corroborated English metadata through the shared document tables. Check maritime access from the editor job. | No body retrieval, automatic writing, defense ministry or Legislative Yuan collection. |
 | US reference | Existing `core/us_*` metadata adapters and source-specific release paths | Common source-link identity, projection, admission and delivery | Keep publisher access restrictions and narrow source scopes; this does not authorize a broad US collection program |
+
+Taiwan's `research.related_briefs` selects already published, source-linked
+Briefs by slug. The Archive filter applies the topic to the analysis alone.
+The desk links only to existing official citation pages for exact
+`research.citation_hosts` cited by those Briefs. The selections leave source assignments and
+editions intact. The automatic writer receives no evidence from them.
+The daily editor page shows the last comparison and recent references on other desks.
+The weekly writer receives no new eligible text.
+
+**Owner decision, 26 December 2026.** Benjamin Yang approved Taiwan activation
+and separately answered “Approve daily collection and verified metadata publication”
+for first-party MOFA feeds, the Bureau’s [open dataset 179037](https://data.gov.tw/dataset/179037)
+and Coast Guard news where access checks pass. The [ministry notice](https://en.mofa.gov.tw/cp.aspx?n=1390)
+and [Coast Guard notice](https://www.cga.gov.tw/GipOpen/wSite/ct?ctNode=3233&mp=999&xItem=28755)
+and the dataset’s terms specify [OGDL-Taiwan 1.0](https://data.gov.tw/license).
+Attribute the agency, year, official link and license. Keep the title, date,
+URL and verification hashes. Exclude bodies, media, other people’s work,
+separately credited or restricted material, and AI use. This decision applies
+only to those uses under [§7](../../CONTENT_AND_DATA_RIGHTS.md#7-research-first-source-use-standard).
+
+Only MOFA passes the initial access check. The [feed directory](https://en.mofa.gov.tw/Rss.aspx?n=1447)
+identifies Press Releases and Statements and Responses. Daily checks robots,
+the grant and the two first-page indexes and feeds, six requests maximum,
+spaced by at least two seconds. No item page is requested. Both the index
+and its feed must agree on all three fields. Source windows can diverge.
+The run receipt counts unmatched index rows and binds the capture hashes.
+The first dated admission is separate from scheduled runs and cannot establish
+a last successful Daily. A changed grant, bad response, or no overlap stops
+admission. The maintainer can set `DAILY_ENABLED` in `core/tw_mofa_links.py`
+to false to pause checks while preserving verified history.
+
+The maritime hosts timed out during access checks. The private editor job
+checks only their robots rules. Verify access and the publisher’s fields before
+adding either family. MND excludes the automated reader. Legislative Yuan
+remains a research reference. Neither is probed.
 
 These are required destinations for all desks, not optional per-country plans.
 Existing adapters and negative tests are retained where they encode real source
@@ -147,7 +420,7 @@ fit waits without a counted attempt. Every committed source value stays 1 until
 a source-specific founder decision raises it. The released-Record policy binding
 hashes that count at its original value, so a capacity decision does not
 withdraw released Records while any other policy drift still does. English
-evidence passages are whole neighbouring sentences (`ph-analysis-v14`,
+evidence passages are whole neighbouring sentences (from `ph-analysis-v14`,
 `sg-analysis-v3`); factual QA is unchanged and no model call was made.
 
 **Runtime migration 2 (official-link read-path candidate):** the actual
@@ -208,10 +481,7 @@ Daily still fetches nothing from these publishers; only verified link metadata
 or signed machine output enters through these rows, and no original document
 reaches the public record. `core.viewmodel.SourceView` carries `access_method`
 so desk and source pages label these rows "enabled for governed admission".
-`scripts/operations_center.assemble` now expects source health rows for every
-source with a production registration, so the manual rows are observed
-(`source_health_observed`) without the desk being counted as collecting; the
-four manual slugs also carry authority tier A in `processing/dedup.py` beside
+The four manual slugs also carry authority tier A in `processing/dedup.py` beside
 the other registered sources.
 Verification: new `tests/test_manual_source_definitions.py` (registration,
 dispatch dispositions, liveness) plus the updated roster/contract tests, the
@@ -260,11 +530,17 @@ writer jobs, their `push`/`workflow_run`/`schedule` (22:17 and 22:31 UTC)/
 `workflow_dispatch` triggers and the `daily-update` concurrency claim; each
 keeps only its `isolated-render-contract` pull-request rehearsal, which writes
 nothing to main, the database or Pages. `us_metadata_migration_preflight.yml`
-now also runs for Daily edits. Two operational consequences are deliberate:
+now also runs for Daily edits. (6 December 2026: both rehearsals and
+`us_metadata_migration_preflight.yml` were retired as duplicates of
+`offline-checks`, whose full suite runs their test modules on every code
+change; Daily's admission path is unchanged.) Two operational consequences are deliberate:
 admission follows Daily's schedule (nominal 12:23–14:23 UTC crons; GitHub
 scheduling delays actual starts by hours) instead of the evening
 crons, so an observation committed after Daily is admitted on the next run
-(the importers are append-only and idempotent); and the retired jobs'
+(the importers are append-only and idempotent; since 19 December 2026 a day
+may hold several captures, read in capture order, and a link listed with a
+different date is held alone as `admitted_source_identity_changed` in the run
+detail while the rest are admitted); and the retired jobs'
 refusal of a moving source branch is replaced by the importer pinning each
 run to the clone's HEAD (`source_commit_sha` in its receipt). BIS is excluded
 on purpose: its release is bound by its owner document and
@@ -290,8 +566,8 @@ the registered state (Japan's manifest lists `jp_mod_news_ja` only and no
 Coast Guard source, Indonesia's lists `id_kemhan_news` only, the US desk's
 two sources are manual and none is Pacific Command, and the
 country-research loop records Vietnam as live with records), while Korea's
-deliberately refusing guard in `korea_pages_file_only_release.yml` is
-untouched. The push-only `release` job of
+deliberately refusing guard in `korea_pages_file_only_release.yml` was
+untouched (that workflow retired on 6 December 2026). The push-only `release` job of
 `country_research_render_only_release.yml` last ran on `main` on 23 October
 2026 and failed at the editorial-research gate; commit `13e658653b`, merged
 later that day, repaired the Vietnam page for that gate, and the job has not
@@ -302,11 +578,17 @@ summary wording); those pins now name each desk's current status-panel lane,
 the research section by its heading id, Japan's admitted-links lane, and the
 desks summary markup (8 declared, 4 collecting), all checked against a fresh
 `site/render.py` build of this branch. The Japan Coast Guard live adapter probe
-(`japan_jcg_adapter_proof.yml`) fails on every branch since 1 November 2026
-for a publisher-side reason unrelated to this branch. Generated
+(`japan_jcg_adapter_proof.yml`, retired 2026-12-06 in #1178) failed on every
+branch from 1 November 2026 for a publisher-side reason unrelated to this branch. Generated
 `output/` and the tracked `pla_watch.db` are deliberately not committed:
 Daily's migration step inserts the desk/institution/source rows and its render
 republishes.
+
+(19 December 2026: the desk-only Pages writers, including
+`country_research_render_only_release.yml` and
+`us_pacom_pages_file_only_release.yml`, were retired. Every row writer named in
+this file now commits to main and stops; `publish_site.yml` renders and
+publishes the whole site. See `DECISION_LOG.md`, 19 December 2026.)
 
 **USCC narrative path (review candidate, 14 November 2026; built disabled, not
 activated):** the 7 November qualifier now runs inside the shared Daily lifecycle
@@ -522,7 +804,8 @@ row, after admission, keeping its counts and `held:` detail.
   for non-published codes without changing status or counts. The 26 November
   scheduled Daily exercised the compatible reader before the signer flip.
   Older verifiers refuse the key, so disable `SIGN_DISPOSITIONS` and restore
-  a compatible handoff before reverting the reader.)
+  a compatible handoff before reverting the reader. 24 December: published
+  items the owner withholds have their own code, `owner_withheld`.)
 - Order: reader (this change; every live envelope is still `/1`, so every
   disposition is unchanged) -> shared and Vietnam producers, only after one
   public Daily has run reader code -> strict flip -> liveness. Cron values are
@@ -874,14 +1157,18 @@ with the standing engineering authority in `AGENTS.md`. Under it:
   - 1,688 records have been added since October.
 - Four PR-path workflows for completed October China operations were retired:
   batch 01 editorial packet, curation review ledger, full retirement
-  preflight and active retirement planner. Their scripts and unit tests
-  remain. `china_retirement_release.yml` remains, and its 4,300–4,500 gate
-  correctly refuses to re-plan the executed selection.
+  preflight and active retirement planner. (6 December 2026:
+  `china_retirement_release.yml`, its Pages retry and the one-time cutover
+  scripts — planner, atomic stager, release preparer, render, backup-lineage
+  and cross-desk verifiers — were retired with their tests. The tombstone
+  invariant stays enforced by `core.retired_article_urls` in Daily's
+  `verify_db_current`/`reconcile_db` and by
+  `china_retirement_postdaily_audit.yml`.)
 - Record 2180, cited by the batch 01 packet, was retired with a tombstone on
   16 October. It is not missing, so nothing was regenerated.
 - `vietnam_sunday_roster_attestation.yml` was also retired. It re-checked the
-  completed 10 October packet against live MPS state. The synthetic tests
-  still run in the regional workflows.
+  completed 10 October packet against live MPS state. Its script and
+  synthetic tests were later removed as unused (6 December 2026, #1185).
 - The stored LLM capacity audit now accepts several run receipts on one date.
 - The unaltered No. 17 photograph is no longer carried into `output/`, per the
   12 October owner decision.
@@ -892,27 +1179,95 @@ The founder's 1 December message approved #909, Korea owner drafts within
 existing caps, validated footer extraction and stage-specific health
 reporting. It delegated internal engineering constraints. Decisions and
 merge SHAs are in `DECISION_LOG.md` (2026-12-01, "founder direction of
-1 December executed"). The current state by desk:
+1 December executed"). Current per-family state is in the sixteen-family
+table above; the notes below record what changed from 1 to 5 December.
 
 - **Korea.** Owner drafts run again.
   - Three live runs (46713789037, 46743082673 and 46746723186) delivered
     6 private drafts with 0 public writes.
   - Footer extraction (#1140) took 5 of the 8 items off the budget
-    hold. 3 remain held: 156790541, 156791187 and 156791430.
-  - DAPA engineering is merged but inert. Activation is a founder decision.
+    hold. 156790541, 156791187 and 156791430 still exceeded 50 lines.
+  - Chunked translation (#1148) admits those 3 for 2, 3 and 3 consecutive
+    translation calls of at most 50 lines. Numeric-only lines are copied
+    verbatim and identical repeats reuse the first translation; the owner
+    email discloses both. Each run is filled against the unchanged
+    worst-case envelope (12 calls, 58,000 output tokens), so a chunked item
+    runs alone. A source needing more than 3 calls, or whose pre-spend
+    analysis input exceeds that of two admissible maximal within-bound
+    sources, stays held with the same code.
+  - Owner-draft queue (5 December). Unsorted or exactly repeated citations
+    are sorted and deduplicated, since each excerpt stays bound to its own
+    line. One line cited with two different excerpts gets the single fresh
+    analysis retry, then holds. A source whose model output fails is
+    appended to `failed_attempts` in the receipt ledger and skipped for 24h,
+    then 48h, doubling to at most 16 days, so it neither repays every run
+    nor blocks the queue. Rows are never reset. Above 148 rows the run holds
+    before spending (`korea_english_owner_failure_ledger_full`). The
+    owner-draft pre-spend readback alone re-reads a Pages lag at the newest
+    earlier main commit with HEAD's exact registry; publication readbacks
+    keep exact HEAD parity.
+  - DAPA: the founder approved staged activation on 5 December, subject to
+    verified provider terms, established rights and a clean private review.
 - **China.** From 2 December, stored bodies of `mod_china`, `pla_daily` and
   `xinhua_mil` rows are withheld from public pages (#1135). Cross-run stub
   duplicates are dequeued without deleting rows (#1137).
 - **Japan.** JCG English uses claim grounding (#1139). MOD stays
   links-only. A human-attested terms capture, an MSIP label allowlist and
-  first activation are founder decisions.
+  first activation are founder decisions (D5, deferred 5 December; #1158).
+  - The inert policy-evidence slot (`core/japan_mod_policy_attestation.py`)
+    and the hold-only MSIP check (`core/japan_mod_msip_screen.py`) are built
+    and unwired.
+  - What the founder would attest is listed in
+    `docs/engineering/JAPAN_MOD_ATTESTATION_REQUEST_2026-12.md`.
 - **Vietnam.** VPCP's pending-phrasing allow-list (#1133) follows the
-  held-content clause. The MPS gap is a processing gap; see the correction
-  above. Three recovery projections await founder release (#1130, private
-  #58). mps-vi:1792026540 is never released, under the owner decision of
+  held-content clause. *Corrected 5 December:* from 2 to 5 December both
+  MPS and VPCP were stopped at collection, not processing. Public #1122 added
+  `processing/claim_grounding.py` to the private collector's import closure,
+  so the private pin-guard test failed, offline-contracts failed, and every
+  private-first collection was skipped. Private #61 extends the guard. Of the three recovery projections in #1130, only mps-vi:1791960707
+  passed the 5 December source-to-claim reconciliation and is released;
+  1791803388 and 1791881212 stay held. mps-vi:1792026540 is never released, under the owner decision of
   3 November.
+  - *5 December:* the private collector's static import closure is 44
+    files, down from 121. `processing/vpcp_policy` now takes `BridgeError`
+    from the import-free `core/vietnam_bridge_errors`, not from the bridge,
+    which pulled in the Analyzer and every desk's processing. A public PR
+    that changes the closure now fails
+    `tests/test_vietnam_collector_closure.py` against
+    `tests/fixtures/vietnam_collector_import_closure.txt`. Any path it adds
+    needs private `COLLECTOR_PATHS` coverage merged first. The private test
+    also requires more than 40 files, so shrinking the closure further needs
+    that floor lowered privately first; the public test checks it too.
+  - *5 December, repair of the two held recoveries:* both failures came
+    from QA gaps, not only model error. The second pass reviewed only
+    flagged records and advanced stages, so 1791803388 (an unflagged
+    meeting) had no claim-level review. Neither QA layer read the stored
+    relevance reasoning, where 1791881212's unsupported claim sits. Rubric
+    `vn-qa-2026-12-05.1` checks every public field in both layers and sends
+    every relevant record to the second pass. That pass now names inferred
+    links, unstated contents and weakened hedges. MPS prompts move to
+    `vn-mps-relevance-v2+vn-mps-analysis-v4`. `processing/mps_recovery.REPAIR`
+    allows each of the two versions at most two manual reprocessing
+    attempts. Each attempt is appended to the private ledger's
+    `repair_attempts`. The withheld projection and its recovery history are
+    never rewritten, and nothing is inserted or signed. Releasing a passing
+    repair stays a founder decision.
 - **Singapore and the U.S. Indo-Pacific Reference.** MINDEF and USCC run
   under `ipr-claims-v2`, which has no live outcome yet.
+  - *5 December:* private MINDEF readings under `sg-analysis-v8` returned
+    only two candidates, each breaking a stated span, passage, name or
+    status rule, so every item was held as `insufficient`. The prompt is now
+    `sg-relevance-v2+sg-analysis-v9` (3 or 4 candidates plus a rule
+    checklist). The verifier, record count, ceiling and attempts are
+    unchanged; v2-v8 stay admissible, and JCG/USCC prompts are byte-identical.
+  - *5 December, later:* JCG `jp-jcg-analysis-v5` and USCC
+    `us-uscc-analysis-v4` adopt the same 3-4 candidate checklist, restated
+    from the unchanged `ipr-claims-v2` checks. JCG 9681 (deterministically
+    paused on v4 at 3 of 5 attempts) resumes on v5 with its attempts kept;
+    JCG 9519 and both USCC items are paused at the 5-attempt ceiling and stay
+    paused, so USCC v4 applies only to new releases. The shared name check
+    now exempts a hyphen-joined publisher word (`U.S.-China`) only where it
+    occurs whole; `China` alone still needs evidence.
   - *Corrected later on 1 December:* PACOM is a frozen reference list of 9
     links. It has no originals, no schedule and
     `has_production_records: false`, so it does not qualify under the
@@ -931,3 +1286,135 @@ merge SHAs are in `DECISION_LOG.md` (2026-12-01, "founder direction of
 Open founder decisions are consolidated in #673. Engineering's next
 reliability task is the attested Pages writer and parity witness (#1068,
 #725 and #740, for #346).
+
+### Python 3.13 runtime and 5 December Daily
+
+- **Runtime.** #943 moved CI and the Daily to Python 3.13 (merge
+  `5cb275d11b`). It also fixed the `UNHEALTHY[stage]` test regex that had
+  failed every Daily on 3 and 4 December. Daily 47551096529 (dispatched
+  manually) published 2026-12-05, deployed Pages and reconciled Japan and
+  Vietnam on 3.13. The live index reads "Last full update 2026-12-05". The
+  Health gate failed only on the stale Vietnam MPS handoff; it notifies and
+  does not block publishing. The private repo's workflows still pin 3.9.
+- **Merged on 5 December.**
+  - #1149: Singapore `sg-analysis-v9`.
+  - #1148: Korea chunked translation.
+  - #1147: a failed claims call is now recorded as
+    `daily_claims_analysis_failed`.
+  - Private #61: the Vietnam pin-guard closure.
+- **Open defects found on 5 December.**
+  - The USCC and Treasury official-metadata admissions fail inside the Daily
+    with `OperationalError` (`SQLITE_BUSY`, "database is locked"). Cause: a
+    `with sqlite3.connect()` block never closes its connection. On 3.9
+    reference counting closed it at once; from 3.11 it sits in a reference
+    cycle until cyclic GC. The Daily intake and Japan connections were still
+    open when the U.S. importers forced `journal_mode=DELETE` on the WAL
+    database. The fix closes those connections, keeps WAL with a busy
+    timeout, and logs the SQLite result-code name.
+  - Global Times is stale. Its private cutover gate holds on an
+    unauthenticated API read that it never retries.
+  - The weekend Brief trigger refuses any scheduled Daily whose conclusion is
+    not `success`. A Health-gate notification therefore blocks weekly Brief
+    work.
+  - Wave-2 PRs address each of these.
+
+
+### 6 December: aggregate spend, a regression, and the Vietnam repair
+
+- **Spend enforcement.**
+  - #1169 and private #63 enforce the 5 December aggregates before any model call in the shared Daily.
+  - Private #63's allocation check piped an empty `printf` into `grep`. That refused every scheduled run, whose allocation is empty. The first failure was the JCG run 47590732537.
+  - Private #64 (`e9ea7c24e7`) replaces the check with a bash regex test and executes the check in a test.
+  - No ledger entry was written before #64. The first entries came from the scheduled DAPA shared Daily 47602629234 (6 December 03:19Z): a $0.35 reservation on the `dapa_lane` monthly allocation, settled at $0.001448 for one relevance call.
+- **DAPA stage 1** (private processing only) ran on schedule: 22 records verified, one queued, none fully analysed yet. Stage 2 (#1167) waits on review of that private output.
+- **Vietnam MPS repair** (directive: up to 2 attempts per version after a material repair). #1168 added the repair path.
+  - Attempt 1 (private run 47590586391) cost about $0.037 of the $3.00 Vietnam one-time allocation.
+    - `mps-vi:1791803388`: screened out by the repaired relevance check. It stays withheld; the repair is ended.
+    - `mps-vi:1791881212`: the second-pass check returned an invalid response.
+  - All four MPS second-pass calls in that run failed at a 300-token ceiling. Three new MPS records are held for retry.
+  - #1171 raises the MPS second-pass ceiling to 800 tokens and keeps VPCP at 300, which its cost policy requires. It also records the log-safe failure message and ends a repair on any verdict.
+  - Attempt 2 (private run 47605084674, after #1171 merged as `22f6c41408`) cost $0.039. The second-pass reviewer now returned a valid verdict and held `mps-vi:1791881212` for review (`E_SECOND_PASS`). Both repair attempts are used; it stays withheld and the repair is ended. Repair spend is $0.076 of the $3.00 allocation.
+  - The same run retried the three MPS records held by the 300-token defect. `mps-vi:1796107206` and `mps-vi:1796185596` passed and joined `mps-vi:1791960707` in the signed handoff, which the next public `daily_update` admits. `mps-vi:1796113947` is held for review (`E_SECOND_PASS`).
+  - A candidate that passes reconciliation goes to the founder; engineering does not release it.
+- **Attempt history on resume (#1170).**
+  - #1170 made `resume_paused_article()` keep the attempt count, which the directive requires.
+  - It was merged while its `offline-checks` run was still in progress, and that run then failed. One October contract test still asserted the reset to 0, so main's offline suite has failed that test since the merge.
+  - Keeping the count was not enough. A record resumed at its ceiling got one more paid attempt, and each further resume bought another.
+  - #1172 makes resume refuse any record at its ceiling: the base budget, or a current dated grant's ceiling. A pause below the ceiling still resumes with its count kept. Tests interleave repeated resumes with runs and show no call past 5, or past 7 under a grant.
+  - `scripts/merge_when_green.py` is now the autonomous merge path. It refuses until every check on the exact head has completed green, then merges pinned to that head. `main` has no branch protection, because the daily publishers push to it directly with the workflow token.
+- **Korea MND.** The 5 December 23:28Z collection failed with exit status 1. Its private attempt record carries no reason code. The four runs before it succeeded.
+- **Global Times.** The last scheduled collection (5 December 09:03Z) stopped at its private cutover gate with `input_unavailable_or_unsafe`; nothing was collected or published. JCG, MINDEF and USCC collected on their latest schedules.
+
+### 7–8 December: Korea PDFs recovered, 50 ceiling passed, claim holds diagnosed
+
+Labels follow the mandate: *inspected* (read directly from a receipt, file or
+page), *reproduced* (re-run independently), *inferred*, *missing*.
+
+- **Founder decisions of 7 December** (`DECISION_LOG.md`):
+  - #1195 removes the 50-original ceiling.
+  - #1196 collects MND PDF-only releases into private custody, with PDF text serving as the original where no HWPX exists. There is no public PDF redistribution and no model or English expansion. Unreliable extraction is held.
+  - #1193 carries the USCC v4 attempt grants to `us-uscc-analysis-v5`. The ceiling stays at 7 and the history is kept.
+- **MND recovery** (*inspected*).
+  - Private run 47965690339 (`target_date=2026-12-07`, window 1–7 Dec): 9 retrieved and extracted, 4 inserted, 0 attachment holds, 0 failures, 74 stored. Archive `777a174`.
+  - 156792298, 156791981 and 156791788 are stored as `published_pdf_text` (rule `ipr-korean-pdf-text/1`, pypdf 6.21.4). 156791795 is stored as `published_hwpx_text`; it was an ordinary size on this capture.
+  - Extracted text is 60–70% Hangul, with no control or private-use characters.
+  - This run was dispatched. The first unattended PDF collection is the next scheduled MND run.
+- **Standing writer** (*inspected*; pages *reproduced* by `curl`).
+  - Scheduled run 48007864841 (8 Dec 07:07Z, commit `9e0c5b1744`) admitted 156791506, 156791787, 156791788 and 156791795, and held one candidate that the receipt does not name.
+  - Main now carries 54 Korean originals, which shows admission past the old 50 ceiling.
+  - All four new pages return 200. 156791981 and 156792298 return 404. That they are next under the 4-per-run cap is *inferred*.
+  - Readback runs 48014153783 and 48114340497 passed: 100 Korea HTML paths, 45 record pages, and main-to-Pages parity.
+- **Korea page size** (*reproduced*). `korea.html` (91,828 B) plus its CSS (49,240 B) totals 141,068 B, which is 88.2% of the 160,000 B budget. Each original adds about 1.04 KB, so the 90% advisory arrives after about 3 more originals and the hard cap after about 18. This is not yet obstructive. **Paginate the Korea originals list when the 90% advisory first fires.**
+- **Korea English.** The handoff receipts show 43 drafts delivered privately (*inspected*). Only the three owner releases of 16–17 October are reviewed, so 40 are unreviewed. Delivery is not approval; nothing is inferred about review.
+- **7 December Daily.**
+  - No 7 December slot had fired by 01:53Z on 8 December. Dropped-slot recovery 47966321813 published `03caa62a2f` and wrote the marker `2026-12-07` (`d1cef7bfdf`).
+  - The late scheduled slots (47975710265, 47977063927, 47980587695; 03:03–03:40Z) correctly declined with "already ran successfully today". This was platform delay of about 15 hours, not a dropped schedule (*inspected*).
+  - The Health gate failed on one item only: NSC `access_challenged`, last healthy 17 November. That is the known publisher block and is not bypassed. Every other source is healthy.
+  - Article deltas from 6 to 7 December: PLA Daily +34, MOD +8, Xinhua +2, Global Times +7 (126, 125 analysed), CMO +9, Korea and MPS unchanged.
+- **"Last full update" date.** The 6 December dispatch 47707428613 ran metadata-only. Before #1189 it rendered the run date while the marker stayed at 5 December. #1189 unsets the date on metadata-only runs, and the 7 December Daily moved the marker forward. Nothing more is needed (*inspected*).
+- **Claim holds** (MINDEF run 47950096270 at `sg-analysis-v10`; USCC run 47956640174 at `us-uscc-analysis-v5`).
+  - The private run artifacts carry the raw readings. Re-running `verify_claim` on those exact claims reproduces all seven recorded hold codes (*reproduced*).
+  - **Every reading returned exactly 2 claims**, although the prompts ask for 3–4 (MINDEF) or exactly 4 (USCC). Release therefore needed both claims to pass, so a single failure sank each record.
+  - **USCC `returns` C1 and C2:** both list an invented short name, "USCC delegation", which is not in the source. That correctly raises `daily_slot_span_unverified`. Without it, C2 passes and C1 still copies a 12-word run (excerpt hold). The apostrophe was not the cause: the ASCII apostrophe in "People's" normalizes and its span verified. Classification: model output.
+  - **MINDEF 5dec26-nr and 5dec26-speech:** the excerpt holds are genuine runs of 12 or more source words. The 5dec26-nr C2 status hold, on "marked the completion of 38 weeks…" with status `completed`, reproduces. Its exact sub-check was not traced. Classification: model output, with the sub-check *missing*.
+  - **MINDEF 6dec26-nr C2:** a faithful claim whose action span is "took the opportunity to visit", written in the sentence as "visited". The status check at `processing/claim_grounding.py:639-641` needs an exact action word, so it holds the claim. This is a strict-check case, not a rights or excerpt safeguard.
+  - **No verifier change was made.** Options, all without weakening the 12-word or source-copy rules:
+    1. A prompt version telling the model to repeat an action-span word exactly and not to invent short names.
+    2. Enforcing each family's requested candidate count.
+  - For USCC, any new prompt version needs the founder to re-point the grants again, as #1193 did. Without that, `departs` falls back to the base ceiling 5 and stops.
+  - Until a decision is made, `departs` (pending, 5/7) runs attempt 6 at v5 on its next schedule. The evidenced risks for it are the same model-output ones: invented short names and readings of only two claims.
+  - **8 December, later: USCC v6 merged** (#1199, `14a7129a4d`). The founder approved option 1 for USCC together with the grant re-point.
+    - `us-uscc-analysis-v6` keeps exactly four candidates.
+    - It adds three rules: every span, short_names included, is copied verbatim from the cited passage; the USCC delegation is sentence wording only, never a span; the sentence repeats one action-span content word in the same form, and the prompt lists the verifier's non-counting function words.
+    - Both grants require v6. Ceiling 7, `repointed` history kept (7 and 8 December), no attempt reset; `departs` stays at 5/7 (*inspected* `state/shared-daily` `7f1690d`).
+    - Verifier and 12-word rule unchanged.
+    - Replay on the stored `returns` reading: hand-written v6-shaped claims pass and the invented short name still holds (*reproduced*). Whether the model follows v6 is *missing* until `departs` attempt 6 runs.
+    - Candidate-count enforcement and the MINDEF strict-status case remain undecided.
+- **Spend.**
+  - Ledger-enforced aggregates (`state/shared-daily` `ec5ce03`, *inspected*):
+    - One-time: $0.00 ledgered, plus $0.076 of Vietnam MPS repair, which is reported rather than ledgered.
+    - Monthly: $0.026350 (DAPA lane).
+  - Scheduled baseline family processing, 6–8 December: $0.422140.
+  - The dispatched 7 December Daily cost $2.339226 in legacy China processing (`llm_usage.jsonl`). It replaced the scheduled run, whose slots then declined, so it is reported here as baseline rather than as an extra run. Dispatched public Daily runs are not ledger-enforced.
+- **Resume here:**
+  1. Read back the next standing-writer run (156791981, 156792298).
+  2. Read back the next scheduled MND collection (unattended PDF path).
+  3. Read the receipt of `departs` attempt 6 (first v6 reading; expected after the 9 December 11:35Z USCC collection).
+  4. Candidate counts: decided 8 December, not enforced (see the claim-grounding assessment below and DECISION_LOG).
+  5. Paginate Korea when the 90% page-size advisory fires.
+
+### 8 December, evening: claim-grounding assessment and operations check
+
+- **Verifier change rejected; baseline kept** (*independently reproduced* by lead replay).
+  - Removing the action-word rule flips one of the 10 stored claims (MINDEF `6dec26-nr` C2).
+  - That claim then fails on a genuine 13-word excerpt, so no Record would be released.
+  - Full reasoning, the falsifying evidence and the reopen condition are in DECISION_LOG (8 December).
+- **MINDEF reliability** (*inspected*, `state/shared-daily` 7f1690d).
+  - Queue: 1 complete, 13 retriable (attempts 1–4), 3 pending at 0 attempts (15, 18 and 19 November), 1 held `original_input_bound`, 2 not selected.
+  - The leading hold is copied excerpts, then unsupported quantities or dates, names, slot spans and cross-passage relations. These are model-output failures, not verifier false rejections.
+  - `sg-analysis-v10` already forbids copied runs of 12 or more words. Another revision is not justified on current evidence; scheduled retries continue under the existing ceilings.
+- **Operations** (*inspected*, 20:25Z).
+  - Scheduled Daily runs on 8 December succeeded. Pages deployments and Korea deployed readbacks succeeded. No failed run appeared among the last 40 public runs.
+  - Korea `korea.html` is 91,828 B, so the 88.2% budget figure stands and the pagination trigger has not fired; no change was made.
+  - The first unattended MND PDF collection is still awaiting the next scheduled run.
+- **USCC.** `departs` is pending at 5/7 and `returns` is paused at 7/7. Attempt 6 runs at v6 after the 9 December 11:35Z collection, with the verifier unchanged. v6 compliance is *missing* until that reading is read.

@@ -44,10 +44,14 @@ concurrency:
 
 jobs:
   # Reconfirm that the triggering Daily run was the original scheduled main
-  # collection and that its success marker is still the newest. The reporting
-  # day is that run's own New York guard date, not this job's clock, and the
-  # corpus commit read here is pinned for the draft job. Weekdays and
-  # guard-skipped green runs end here with mode=none. Metadata only.
+  # collection and that its success marker is still the newest. A red Daily
+  # counts only when attempt-1 job evidence shows the notification-only
+  # source-health alert as its sole failure (the "Source health alert (site
+  # published)" job, or historically the Health gate step) and no billing block
+  # that day. The reporting day is that run's own New York guard date, not
+  # this job's clock, and the corpus commit read here is pinned for the draft
+  # job. Weekdays and guard-skipped green runs end here with mode=none.
+  # Metadata only.
   weekend-collection:
     if: vars.IPR_WEEKEND_EDITORIAL_ENABLED == 'true' && github.event_name == 'workflow_run'
     runs-on: ubuntu-24.04
@@ -61,6 +65,7 @@ jobs:
       collection_day: ${{ steps.verify.outputs.collection_day }}
       corpus_sha: ${{ steps.verify.outputs.corpus_sha }}
       reservation: ${{ steps.verify.outputs.reservation }}
+      daily_outcome: ${{ steps.verify.outputs.daily_outcome }}
     steps:
       - name: Checkout production corpus on main (read-only)
         uses: actions/checkout@v4
@@ -82,6 +87,7 @@ jobs:
           python -m scripts.weekend_collection_trigger \
             --event "$GITHUB_EVENT_PATH" \
             --marker .github/state/last_daily_run_date.txt \
+            --billing-marker .github/state/last_billing_failure_date.txt \
             --github-output "$GITHUB_OUTPUT"
           # The marker just verified belongs to this exact commit.
           echo "corpus_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -98,13 +104,21 @@ jobs:
       - name: Record Sunday collection and the owner-local recheck requirement
         env:
           WEEK_ENDING: ${{ needs.weekend-collection.outputs.week_ending }}
+          DAILY_OUTCOME: ${{ needs.weekend-collection.outputs.daily_outcome }}
         shell: bash
         run: |
           set -euo pipefail
           [[ "$WEEK_ENDING" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || exit 2
+          case "$DAILY_OUTCOME" in
+            green) outcome="green";;
+            health_gate_only) outcome="source-health alert only (site published): a source-health problem was found; the recheck must account for it";;
+            *) outcome="unknown";;
+          esac
           {
             echo "Sunday collection verified for the week ending $WEEK_ENDING."
-            echo "The Saturday provisional draft is NOT publication-ready until the"
+            echo "Triggering Sunday Daily: $outcome."
+            echo "A week can end with no Saturday draft; the Saturday handoff run says why."
+            echo "A Saturday provisional draft is NOT publication-ready until the"
             echo "owner-local Sunday recheck passes for the exact revised manuscript:"
             echo "python -m scripts.weekly_briefs_saturday_audit --saturday $WEEK_ENDING --saturday-packet <private> --revised-docx <private> --receipt-out <private>"
             echo "No draft, email, manuscript or artifact was produced by this job."
@@ -139,10 +153,10 @@ jobs:
         with:
           ref: ${{ needs.weekend-collection.outputs.corpus_sha || 'main' }}
 
-      - name: Set up Python 3.9
+      - name: Set up Python 3.13
         uses: actions/setup-python@v5
         with:
-          python-version: '3.9'
+          python-version: '3.13'
 
       - name: Install project dependencies
         run: python -m pip install -r requirements.txt
@@ -443,7 +457,11 @@ jobs:
       # Evaluate the sanitized CURRENT-week research packet after refresh and
       # editor-scope restrictions. Typed sources can support an unapproved
       # editorial draft, but cannot represent live production desk coverage.
+      # A Saturday with usable text on only one desk ends here quietly: the
+      # summary says why, draft=false skips the draft steps, and source
+      # liveness below is still reported. Every other refusal fails.
       - name: Require Sunday source readiness with verified editorial research
+        id: readiness
         shell: bash
         env:
           PRIVATE_WEEK_PACKET: ${{ steps.editor_scope.outputs.packet }}
@@ -456,9 +474,16 @@ jobs:
             # The verified collection day, not the runner clock after midnight.
             args+=(--saturday-provisional --review-local-day "$IPR_COLLECTION_DAY")
           fi
+          args+=(--github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY")
           python -m scripts.sunday_before_model_gate "${args[@]}"
+          # Later steps run only on draft == 'true', so a missing answer would look
+          # like a quiet week. It is a fault.
+          grep -Eqx 'draft=(true|false)' "$GITHUB_OUTPUT" || {
+            echo "::error::HELD readiness gave no draft answer"; exit 2;
+          }
 
       - name: Create read-only full Saturday-ending week source scaffold
+        if: steps.readiness.outputs.draft == 'true'
         env:
           PACKET_SIDECAR: ${{ runner.temp }}/ipr-sunday-scaffold.json
         run: |
@@ -489,13 +514,48 @@ jobs:
           print("Unapproved full-week scaffold prepared from stored records through Saturday.")
           PY
 
+      # Source liveness at this exact corpus commit, as of the collection day:
+      # the Health gate's own rules (scripts.check_source_liveness), offline,
+      # no model. Every deficient source (non-HEALTHY, or a failed latest run
+      # such as an undelivered shared-output envelope) becomes a writer
+      # coverage gap and is disclosed in the packet with the triggering Daily's
+      # outcome. A checker error, or a source-health alert this check cannot
+      # explain, is recorded and disclosed as "liveness UNKNOWN" for every
+      # desk, never as a complete week. Only a failure to write the record, or
+      # an inconsistent day/outcome, holds here, before the reservation.
+      - name: Compute source liveness for the draft (offline, no model)
+        env:
+          IPR_DAILY_OUTCOME: ${{ needs.weekend-collection.outputs.daily_outcome || 'none' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          day="${IPR_COLLECTION_DAY:-$IPR_SUNDAY_AS_OF}"
+          [[ "$day" == "$IPR_SUNDAY_AS_OF" ]] || {
+            echo "::error::HELD source_liveness_unavailable: collection day differs from the cut-off"; exit 2;
+          }
+          if [[ "$IPR_SATURDAY_PROVISIONAL" == "true" ]]; then
+            [[ "$IPR_DAILY_OUTCOME" == "green" || "$IPR_DAILY_OUTCOME" == "health_gate_only" ]] || {
+              echo "::error::HELD source_liveness_unavailable: triggering Daily outcome unknown"; exit 2;
+            }
+          else
+            IPR_DAILY_OUTCOME=none
+          fi
+          python -m scripts.weekend_source_liveness \
+            --today "$day" --daily-outcome "$IPR_DAILY_OUTCOME" \
+            --out "$RUNNER_TEMP/ipr-source-liveness.json" > "$RUNNER_TEMP/ipr-source-liveness.txt" || {
+            echo "::error::HELD source_liveness_unavailable"; exit 2;
+          }
+          { echo "### Source liveness at this collection"; echo; echo '```';
+            cat "$RUNNER_TEMP/ipr-source-liveness.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "IPR_DAILY_OUTCOME=$IPR_DAILY_OUTCOME" >> "$GITHUB_ENV"
+
       # Once-only per reporting week, ported from #957. This step's evaluated
       # name is the reservation: the trigger refuses any later run for the same
       # week once it has started here, so it sits after every free gate and
       # immediately before the paid model call. A failed attempt is never
       # retried automatically. Metadata only; no artifact or repository write.
       - name: Model attempt ${{ needs.weekend-collection.outputs.reservation }}
-        if: env.IPR_SATURDAY_PROVISIONAL == 'true'
+        if: env.IPR_SATURDAY_PROVISIONAL == 'true' && steps.readiness.outputs.draft == 'true'
         env:
           IPR_RESERVATION: ${{ needs.weekend-collection.outputs.reservation }}
         shell: bash
@@ -509,6 +569,7 @@ jobs:
             >> "$GITHUB_STEP_SUMMARY"
 
       - name: Generate source-cited Sunday manuscript and optionally email Dylan
+        if: steps.readiness.outputs.draft == 'true'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           IPR_CHINA_SOURCE_USE_HOLD: ${{ vars.IPR_CHINA_SOURCE_USE_HOLD }}
@@ -529,7 +590,9 @@ jobs:
                 --out "$RUNNER_TEMP/IPR-Briefs-Editorial-$IPR_SUNDAY_WEEK_END.txt"
                 --write-automatic --full-week --include-research
                 --research-packet "$PRIVATE_WEEK_PACKET"
-                --as-of "$IPR_SUNDAY_AS_OF")
+                --as-of "$IPR_SUNDAY_AS_OF"
+                --source-liveness "$RUNNER_TEMP/ipr-source-liveness.json"
+                --daily-outcome "$IPR_DAILY_OUTCOME")
           if [[ "$IPR_SATURDAY_PROVISIONAL" == "true" ]]; then
             # Provisional header, DOCX label and receipt; never complete-week.
             args+=(--saturday-provisional)

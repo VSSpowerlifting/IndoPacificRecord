@@ -1,12 +1,12 @@
 # Shared desk system — mandatory architecture
 
-**Founder scope: initial one-family operational milestone (11 November 2026), full sixteen-family coverage retained from 2 November:**
-Read [`EIGHT_DESK_OPERATIONAL_COMPLETION_PLAN.md`](EIGHT_DESK_OPERATIONAL_COMPLETION_PLAN.md)
-for the two milestone scopes and their unchanged genuine original-to-reader
-certification standard before consequential desk planning or coding. The present file remains
-the binding *engineering architecture*; the scope plan does not grant source
-rights, activate lanes, merge code or prove live service. Current source/CI/
-release evidence remains in its existing authoritative locations.
+**Founder decisions D1–D5 of 10 December 2026** (`DECISION_LOG.md`): there is
+no desk certification, gate sequence, minimum-family milestone or launch
+clock. A desk is described by its actual coverage, public components, source
+health, freshness and disclosed limitations. The sixteen designated families
+are a nonbinding roadmap. One verified substantive claim suffices for an
+original-backed Record, and permitted metadata publishes ahead of AI
+processing. `EIGHT_DESK_OPERATIONAL_COMPLETION_PLAN.md` is historical.
 
 **Owner decision: 30 October 2026. Applies to every current and future desk:**
 China, Singapore, Korea, Philippines, Indonesia, Vietnam, Japan and the US
@@ -23,13 +23,10 @@ restrictions and human editorial approvals remain authoritative in their scope.
 recognizes use-specific legal bases, including applicable exceptions, without
 a universal publisher-letter prerequisite. It does not itself activate any
 source or waive legitimate third-party, access, model-spending or public
-component controls. For MINDEF, the founder's 9 November standing-source-use
-decision now accepts eligible official-release custody, bounded external-model
-processing and independent factual explanation as implementation scope,
-**separate from** the 7 November standing-link rule. The old blanket MINDEF
-runtime collection/model/public-data stops are still installed and require
-their own qualified shared-desk replacement; historical raw-original/media
-exclusions and human-controlled publication authority remain.
+component controls. MINDEF's 9 November standing source-use decision runs
+through the shared Daily (`sg_mindef_releases`); its machine explanations
+recur unattended since 22 November. Raw-original, media and third-party
+exclusions and the two excluded speech releases remain.
 
 **Adoption is not migration.** This documentation change does not consolidate
 the running code, qualify a revision, grant source rights, activate a collector,
@@ -78,6 +75,8 @@ A record may have an official link, original title/text, translation, machine
 explanation or reviewed analysis. Each component is optional and independently
 governed. An English explanation does not require a public original. A link-only
 record is a valid limited product and must not masquerade as a full-text record.
+Permitted metadata publishes first; a later verified component enriches the
+same logical record and URL, and a failed component holds only itself.
 Private evidence stays in its authorized custody. A public record contains only
 permitted fields and safe provenance, never a convenience copy of restricted
 input. Public DB/download/export/search/feed/HTML surfaces share that boundary.
@@ -163,7 +162,7 @@ untrusted PR code with production secrets to manufacture a receipt.
 **Implementation:** Daily's `scripts/code_qualification.py` verifies trusted full
 main-push run/job evidence, equivalent execution inputs and the declared
 environment pins (runner image major, Python, requirements, Playwright and its
-Chromium revision) before omitting the development suite. `pla_watch.db`,
+Chromium revision) before omitting the development suite. `corpus/`,
 `output/**` and `.github/state/**` are data, gated by the fresh-render validator
 and full-route page-budget check before Daily commits. Any unavailable or
 mismatched evidence retains the full-suite fallback. All actual-snapshot runtime

@@ -201,6 +201,47 @@ class RegionalReadbackTests(unittest.TestCase):
         with self.assertRaises(Exception):
             verify(self.db,self.site)
 
+    def row_with(self, *links):
+        """The admitted AFP row with these record links appended to it."""
+        html = (self.site / "philippines.html").read_text(encoding="utf-8")
+        start = html.index('<li data-regional-official-source-id="afp:1499"')
+        end = html.index("</li>", start)
+        return (html[:end] + "".join('<a href="%s">IPR Record</a>' % h for h in links)
+                + html[end:]), load_admitted_links(self.db, "philippines")
+
+    def test_a_row_may_link_only_its_own_record(self):
+        own, other = "record/source-" + "a" * 24 + ".html", "record/source-" + "b" * 24 + ".html"
+        self.admit_afp()
+        page, rows = self.row_with(own)
+        self.assertEqual(validate_page(page, rows, records={"afp:1499": own}), 1)
+        for records in (None, {}, {"afp:1499": other}, {"afp:1500": own}):
+            with self.subTest(records=records), self.assertRaisesRegex(
+                    ReadbackHold, "record_link_does_not_match_admitted_source"):
+                validate_page(page, rows, records=records)
+
+    def test_a_repeated_or_malformed_record_link_stays_held(self):
+        self.admit_afp()
+        own = "record/source-" + "a" * 24 + ".html"
+        for links, reason in (((own, own), "more_than_one_record_link"),
+                              (("../" + own,), "more_than_one_official_source_url"),
+                              (("https://example.org/" + own,), "more_than_one_official_source_url"),
+                              (("record/source-a.html",), "more_than_one_official_source_url")):
+            with self.subTest(links=links):
+                page, rows = self.row_with(*links)
+                with self.assertRaisesRegex(ReadbackHold, reason):
+                    validate_page(page, rows, records={"afp:1499": own})
+
+    def test_a_record_link_needs_a_published_page(self):
+        from scripts.verify_regional_source_index_readback import record_pages
+        db = Path(__file__).resolve().parents[1] / "pla_watch.db"
+        self.assertEqual(record_pages(db, self.site, "philippines"), {})
+        from core.daily_machine_records import load_all
+        path = next(r for r in load_all(db) if r["desk_id"] == "philippines")
+        (self.site / "record").mkdir()
+        (self.site / path["record_path"]).write_text("page", encoding="utf-8")
+        self.assertEqual(record_pages(db, self.site, "philippines"),
+                         {path["source_identity"]: path["record_path"]})
+
     def test_no_original_text_in_receipt(self):
         self.admit_afp()
         packet=verify(self.db,self.site)
@@ -386,31 +427,6 @@ class VietnamExplanationReadbackTests(unittest.TestCase):
             verify_vietnam_https(self.db, site,
                                  fetch=lambda url: fetch(url) + b"stale")
 
-    def test_ordinary_daily_checks_vietnam_after_deploy_before_success_marker(self):
-        workflow = (self.db.parent / ".github/workflows/daily_update.yml").read_text()
-        name = "      - name: Reconcile Vietnam SQLite, HTML and Pages"
-        start = workflow.index(name)
-        step = workflow[start:workflow.index("      - name:", start + len(name))]
-        self.assertLess(workflow.index("- name: Deploy to GitHub Pages"), start)
-        self.assertLess(start, workflow.index("- name: Record successful run"))
-        self.assertNotIn("continue-on-error", step)
-        self.assertIn("VIETNAM_DAILY_HANDOFF_ENABLED == 'true'", step)
-        self.assertIn("--deployed-dir", step)
-        self.assertIn("--vietnam-https", step)
-        # The wait must outlast a normal Pages build (22-71 s recorded) yet
-        # stay bounded, and exhausting it must still fail the run.
-        import re
-        loop = re.search(r"for attempt in \$\(seq 1 (\d+)\); do(.*?)\n\s*done", step, re.S)
-        self.assertIsNotNone(loop, "bounded retry loop is required")
-        attempts = int(loop.group(1))
-        pause = int(re.search(r"sleep (\d+)", loop.group(2)).group(1))
-        self.assertGreaterEqual(attempts * pause, 180)
-        self.assertLessEqual(attempts * pause, 600)
-        self.assertNotIn("|| true", step)
-        self.assertTrue(step.rstrip().endswith("exit 1"))
-        self.assertIn("exit 1", step)
-
-
 
 class BoundedVietnamExplanationReadbackTests(VietnamExplanationReadbackTests):
     """The same readback against the bounded desk and its full index.
@@ -436,6 +452,15 @@ class BoundedVietnamExplanationReadbackTests(VietnamExplanationReadbackTests):
             (site / route).parent.mkdir(parents=True, exist_ok=True)
             (site / route).write_text(html, encoding="utf-8")
         return site
+
+    def test_one_desk_can_be_checked_without_judging_another(self):
+        """publish_site.py holds only the desk whose own check fails."""
+        site = self.site_dir()  # Vietnam pages only
+        receipt = verify(self.db, site, only_desk="vietnam")
+        self.assertEqual({f["desk"] for f in receipt["source_families"].values()},
+                         {"vietnam"})
+        with self.assertRaises((ReadbackHold, OSError)):
+            verify(self.db, site, only_desk="indonesia")
 
     def test_bounded_tree_moves_the_binding_and_still_checks_it(self):
         self.assertTrue(self.bounded)

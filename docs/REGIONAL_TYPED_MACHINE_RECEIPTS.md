@@ -1,5 +1,7 @@
 # Regional research: machine-attestation reconciliation (Issue #271)
 
+> **Tooling retired (6 December 2026, #1185).** `scripts/regional_typed_machine_receipts.py` and its tests were removed in the engineering simplification: no workflow or runtime module called it. Commands below are historical; recover the tool from Git history (present at `5a317554d1`) if it is needed again.
+
 This optional **metadata-only HOLD join** takes the separately generated
 Japan historical MOD source attestation and up to four independently generated
 Vietnam MPS historical review queues, then compares each to the existing

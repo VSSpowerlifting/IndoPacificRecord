@@ -14,6 +14,7 @@ from pathlib import Path
 from config import DB_PATH
 from core.brief_contract import SCREENING_NOT_SELECTED, eligible_desks, screening_state
 from core.desk_registry import load_registry
+from core.record_corrections import load_withdrawals
 from scripts.reconcile_db import read_only
 from storage.db import get_articles_for_desks
 
@@ -37,7 +38,7 @@ def iso_day(value):
     return result
 
 
-def evaluate(*, rows, desks, week_ending, as_of, review_day, marker,
+def evaluate(*, rows, desks, week_ending, as_of, review_day, marker, withdrawn=(),
              provisional=False):
     """``provisional`` is the Saturday draft check: the same corpus rules,
     but bound to Saturday's own Daily collection marker. It never emits or
@@ -86,6 +87,8 @@ def evaluate(*, rows, desks, week_ending, as_of, review_day, marker,
         stats["stored"] += 1
         stats["latest_published"] = max(
             stats["latest_published"] or published.isoformat(), published.isoformat())
+        if withdrawn and row["url"] in withdrawn:
+            continue  # stored, but drafting is never offered it
         if screening_state(row) == SCREENING_NOT_SELECTED:
             nonselected += 1
             continue
@@ -158,7 +161,7 @@ def inspect(*, week_ending, as_of, review_day, database=DB_PATH,
             desks, conn=conn)
     return evaluate(rows=rows, desks=desks, week_ending=week_ending,
                     as_of=as_of, review_day=review_day, marker=marker,
-                    provisional=provisional)
+                    withdrawn=load_withdrawals(), provisional=provisional)
 
 
 def main(argv=None):

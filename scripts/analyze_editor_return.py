@@ -428,11 +428,13 @@ def main(argv=None):
         if not (args.original and (args.edited or args.edited_word) and (args.out or args.json_out)):
             parser.error("--original, an edited file and --out/--json-out are required")
         original = _load(args.original)
+        not_carried = []
         if args.edited_word:
             from scripts.import_sunday_editor_docx import reconstruct_return
             if args.edited_word.is_symlink() or not args.edited_word.is_file():
                 raise ReturnValidationError("Word return must be a regular file")
-            edited, _ = reconstruct_return(original, args.edited_word.read_bytes())
+            edited, receipt = reconstruct_return(original, args.edited_word.read_bytes())
+            not_carried = receipt["not_carried"]
         else:
             edited = _load(args.edited)
         report = analyze(original, edited)
@@ -445,6 +447,8 @@ def main(argv=None):
     except (ReturnValidationError, OSError, ValueError) as exc:
         parser.exit(2, "REFUSED: " + str(exc) + "\n")
     print("Analysis written for owner review. Nothing was imported, sent, approved or published.")
+    for line in not_carried:
+        print(line)
     return 0
 
 

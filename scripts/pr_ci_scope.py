@@ -23,10 +23,35 @@ import sys
 
 # Only source-neutral Markdown is docs-only. A new data file, schema, policy
 # implementation, workflow or executable at any path is always full CI.
+# Markdown under .claude/ is included, as in scripts/code_qualification.py;
+# settings, hooks and scripts there are not. The drift guard in
+# tests/test_code_qualification.py fails if executed code starts naming one.
 ROOT_DOCS = {
     "AGENTS.md", "CLAUDE.md", "PROJECT_STATE.md", "DECISION_LOG.md",
     "EDITORIAL_QA_CHECKLIST.md", "README.md", "CONTRIBUTING.md",
 }
+# Documentation whose bytes or wording executed code or tests read. These stay
+# full execution inputs. tests/test_code_qualification.py re-derives the
+# quoted-literal references from tracked Python/shell/JavaScript, so a new
+# reader fails CI until its document is listed here (or reviewed as a mention).
+# They are never docs-only in a PR either: changing one runs the full suite.
+DOCS_READ = frozenset({
+    "README.md",
+    "CONTENT_AND_DATA_RIGHTS.md",
+    # scripts/weekly_briefs_saturday_audit.policy_snapshot hashes its bytes.
+    "DECISION_LOG.md",
+    "docs/DESK_STRENGTH_CRITERIA.md",
+    "docs/INDO_PACIFIC_RECORD_EVOLUTION.md",
+    "docs/PERMANENT_DESK_ACCELERATED_ACTIVATION_2026-10-15.md",
+    "docs/REGIONAL_TOPIC_PILOT.md",
+    "docs/SHADOW_COLLECTION.md",
+    "docs/SITE_MODES.md",
+    "docs/engineering/KOREA_MND_14_PAGE_KOGL_TYPE1_TEXT_MARK_AUDIT_2026-10-15.md",
+    "docs/engineering/USCC_OFFICIAL_METADATA_COLLECTION_2026-10-15.md",
+    "docs/engineering/VIETNAM_GOVERNMENT_DOCUMENTS_2026-10-23.md",
+    "docs/engineering/VIETNAM_GOVERNMENT_DOCUMENT_TEXT_2026-10-23.md",
+    "docs/engineering/VIETNAM_SOURCE_USE_OWNER_REVIEW_2026-10-21.md",
+})
 TIMELINE_PRESENTATION = {
     "site/preview/timelines.css",
     "site/preview/templates/timeline.html",
@@ -65,10 +90,9 @@ EDITORIAL_TEST_PATTERNS = (
     "tests.test_archive_integration",
     "tests.test_article_media",
     "tests.test_catalogue_media",
-    "tests.test_china_active_retirement",
     "tests.test_cited_source_records",
     "tests.test_coastal_palette",
-    "tests.test_desks_p4a_release_contract",
+    "tests.test_desk_rollout_contract",
     "tests.test_dossier_mindef_restoration",
     "tests.test_dossier_rendering",
     "tests.test_dossiers",
@@ -82,7 +106,6 @@ EDITORIAL_TEST_PATTERNS = (
     "tests.test_homepage_veil_contract",
     "tests.test_indo_pacific_identity",
     "tests.test_japan_jcg_daily",
-    "tests.test_korea_output_release_scope",
     "tests.test_pla_watch_authoring_identity",
     "tests.test_pla_watch_reading_ergonomics",
     "tests.test_pla_watch_veil_contrast",
@@ -90,10 +113,10 @@ EDITORIAL_TEST_PATTERNS = (
     "tests.test_public_chrome_is_truthful",
     "tests.test_public_editorial_render_gate",
     "tests.test_public_editorial_research",
+    "tests.test_record_withdrawals",
     "tests.test_relief_primitives",
     "tests.test_singapore_daily_completion",
     "tests.test_site_mode_contract",
-    "tests.test_sitewide_render_preview",
     "tests.test_timeline_rendering",
     "tests.test_timelines",
 )
@@ -107,7 +130,10 @@ class Scope:
 
 
 def is_doc(path: str) -> bool:
-    return path in ROOT_DOCS or (path.startswith("docs/") and path.endswith(".md"))
+    if path in DOCS_READ:
+        return False
+    return path in ROOT_DOCS or (
+        path.startswith(("docs/", ".claude/")) and path.endswith(".md"))
 
 
 def is_timeline_presentation(path: str) -> bool:

@@ -14,6 +14,7 @@ from datetime import timedelta
 
 ROOT = Path(__file__).resolve().parents[1]
 
+from core.record_corrections import load_withdrawals
 from scripts import prepare_vietnam_mps_review_queue as queue_builder
 from scripts.prepare_vietnam_briefs_evidence import (
     VietnamFeederError, canonical_json, load, make_packet, require, window,
@@ -66,9 +67,11 @@ def build(*, state_repo, state_commit, week_ending, notes, output,
         # publisher silence. Expose the actual number of eligible records
         # that were skipped due to a missing private synopsis catalog.
         start = saturday - timedelta(days=6)
+        withdrawn = load_withdrawals()
         eligible_in_week = sum(
             bool(r.get("machine_review_candidate")) and
             not r.get("machine_blockers") and
+            r.get("canonical_url") not in withdrawn and
             start.isoformat() <= r.get("published_date", "") <= week_ending
             for r in verified_queue(queue)
         )

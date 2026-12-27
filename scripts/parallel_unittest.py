@@ -49,7 +49,6 @@ import unittest
 MEASURED_SECONDS = {
     "tests.test_corpus_growth_canary": 330,
     "tests.test_preview_prototype": 291,
-    "tests.test_homepage_intro": 144,
     "tests.test_pla_watch_veil_contrast": 141,
     "tests.test_vietnam_daily_pipeline": 136,
     "tests.test_shadow_review_evidence_chain": 53,
@@ -61,7 +60,6 @@ MEASURED_SECONDS = {
     "tests.test_ph_afp_release_validator": 44,
     "tests.test_vietnam_official_link_admission": 41,
     "tests.test_vietnam_ministry_remote_review": 41,
-    "tests.test_source_occurrences_browser": 39,
     "tests.test_indonesia_kemhan_release_validator": 38,
     "tests.test_briefs_collection": 35,
     "tests.test_desk_rollout_contract": 32,
@@ -69,7 +67,6 @@ MEASURED_SECONDS = {
     "tests.test_dossier_rendering": 32,
     "tests.test_host_gate": 27,
     "tests.test_vietnam_atomic_link_admission": 27,
-    "tests.test_source_occurrences_scale": 25,
     "tests.test_pla_watch_reading_ergonomics": 24,
     "tests.test_archive_integration_browser": 23,
     "tests.test_public_chrome_is_truthful": 23,

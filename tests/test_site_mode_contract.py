@@ -24,6 +24,7 @@ No network. No writes to the tracked database or `output/`.
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
 import shutil
 import sys
@@ -329,25 +330,32 @@ class TestCandidateBuild(unittest.TestCase):
             self.assertIn('href="../record/%s.html"' % rec_id,
                           stub.read_text(encoding="utf-8"))
 
-    def test_the_directory_states_collecting_and_blocked_desks(self):
+    def test_the_directory_states_collecting_and_publishing_desks(self):
+        # A publisher's refusal is stated beside that publisher; the page's
+        # key still explains the state for a desk with nothing published.
         html = (self.out / "desks.html").read_text(encoding="utf-8")
         self.assertIn("Live — collecting", html)
-        self.assertIn("Access blocked — not collecting", html)
+        self.assertIn("Publishing official links", html)
+        self.assertIn("access refused by the publisher", html)
 
-    def test_the_registry_collecting_desks_are_linked_from_home(self):
+    def test_every_desk_with_published_material_is_linked_from_home(self):
         from bs4 import BeautifulSoup
         home = BeautifulSoup((self.out / "index.html").read_text(encoding="utf-8"), "html.parser")
         from core.desk_registry import load_registry
-        # "Newest from each desk" (2026-11-16) gives each desk with public
-        # records one row; every collecting desk holds records today.
+        # "Newest from each desk" gives each desk with published material one
+        # row: archive records, licensed originals, explanations or links.
+        rows = json.loads((self.out / "archive-research-index.json").read_text("utf-8"))["records"]
+        held = {slug for r in rows if r["record_type"] in (
+            "archive_record", "preserved_original", "machine_explanation", "official_link")
+            for slug in r["desks"]}
         linked = home.select(".home-newest .desk-cell > a")
         self.assertTrue(linked, "the home page lists no desk")
         self.assertEqual({a.get("href") for a in linked},
-                         {d.route for d in load_registry().entries if d.is_collecting})
+                         {d.route for d in load_registry().public_entries if d.slug in held})
 
     def test_japan_renders_with_no_admitted_corpus_records(self):
         html = (self.out / "japan.html").read_text(encoding="utf-8")
-        self.assertIn("Corpus records</dt><dd>Not admitted", html)
+        self.assertIn("Archive records</dt><dd>None", html)
         self.assertIn("No source is fetched in production.", html)
 
     def test_us_official_metadata_is_live_while_pacom_remains_blocked(self):
@@ -378,7 +386,13 @@ class TestCandidateBuild(unittest.TestCase):
                 self.assertEqual({s.access_method for s in entry.sources}, {"manual"})
                 self.assertFalse(entry.has_production_records)
                 self.assertTrue((self.out / entry.route).is_file())
-        for absent in ("Australia Desk", "Taiwan Desk", "India Desk",
+        taiwan = declared["Taiwan Desk"]
+        self.assertEqual(taiwan.status, "shadow")
+        self.assertFalse(taiwan.is_collecting)
+        self.assertFalse(taiwan.has_production_records)
+        self.assertIn(taiwan.name, html)
+        self.assertTrue((self.out / taiwan.route).is_file())
+        for absent in ("Australia Desk", "Thailand Desk", "India Desk",
                        "Cross-Regional Desk"):
             with self.subTest(undeclared=absent):
                 self.assertNotIn(absent, declared)

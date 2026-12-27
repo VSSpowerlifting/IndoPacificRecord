@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from scripts import admit_korea_original_text as admit
 from scripts import verify_korea_original_publication as verify
+from core import korea_published_originals as registry
 from core.korea_published_originals import read_release_index, render_original_page
 
 ID = "korea-policy:156784297"
@@ -135,6 +136,74 @@ class Tests(unittest.TestCase):
             self._admit("f" * 64)
         self.assertFalse(self.originals.exists())
         self.assertEqual([], read_release_index(self.index, self.originals))
+
+    def _seed_prior(self, count):
+        """Register `count` other already-published originals."""
+        self.originals.mkdir(parents=True, exist_ok=True)
+        rows = []
+        for i in range(count):
+            rid = str(156800000 + i)
+            (self.originals / (rid + ".txt")).write_bytes(TEXT)
+            rows.append({
+                "source_identity": "korea-policy:" + rid,
+                "official_url": URL.replace("156784297", rid),
+                "publisher_posted_date": "2026-10-14",
+                "source_git_commit": "a" * 40,
+                "original_text_sha256": SHA,
+                "policy_sha256": "b" * 64,
+                "source_html_sha256": "d" * 64,
+                "release_decision_sha256": "e" * 64,
+                "released_at_utc": "2026-10-15T00:00:00Z",
+            })
+        self.index.write_bytes(registry.index_payload(rows))
+        self.assertEqual(len(read_release_index(self.index, self.originals)),
+                         count)
+
+    def test_no_cumulative_ceiling_owner_release_admits_past_fifty(self):
+        # Founder's 7 December 2026 decision: the historical 50-original
+        # roster limit is gone from the owner-dispatched path as well.
+        self.assertFalse(hasattr(verify, "MAX_LIVE_ORIGINALS"))
+        self._seed_prior(50)
+        result = self._admit()
+        self.assertEqual(result["added_public_source_records"], 1)
+        rows = read_release_index(self.index, self.originals)
+        self.assertEqual(len(rows), 51)
+        selected = verify.validate_intent(rows, ID, SHA)
+        self.assertEqual(selected["source_identity"], ID)
+        # An exact retry with more than 50 registered originals still passes.
+        later = self._admit()
+        self.assertEqual(later["status"], "EXISTING_EXACT_ORIGINAL_VERIFIED")
+
+    def test_owner_release_registry_format_bound_holds_before_writing(self):
+        self._seed_prior(51)
+        before = self.index.read_bytes()
+        with patch.object(registry, "INDEX_MAX_RECORDS", 51):
+            with self.assertRaisesRegex(admit.OriginalAdmissionHold,
+                                        "public_original_registry_budget_exceeded"):
+                self._admit()
+        self.assertEqual(self.index.read_bytes(), before)
+        self.assertFalse((self.originals / "156784297.txt").exists())
+        size = len(before)
+        with patch.object(registry, "INDEX_MAX_BYTES", size + 10):
+            with self.assertRaisesRegex(admit.OriginalAdmissionHold,
+                                        "public_original_registry_budget_exceeded"):
+                self._admit()
+        self.assertEqual(self.index.read_bytes(), before)
+        self.assertFalse((self.originals / "156784297.txt").exists())
+
+    def test_verifier_count_bound_is_the_registry_format_bound(self):
+        many = [{"source_identity": "korea-policy:%d" % (156800000 + i),
+                 "original_text_sha256": "0" * 64} for i in range(120)]
+        many.append({"source_identity": ID, "original_text_sha256": SHA})
+        self.assertEqual(verify.validate_intent(many, ID, SHA)["source_identity"],
+                         ID)
+        with self.assertRaisesRegex(verify.ReleaseHold,
+                                    "registered_original_count_out_of_bounds"):
+            verify.validate_intent([], ID, SHA)
+        with patch.object(registry, "INDEX_MAX_RECORDS", len(many) - 1):
+            with self.assertRaisesRegex(verify.ReleaseHold,
+                                        "registered_original_count_out_of_bounds"):
+                verify.validate_intent(many, ID, SHA)
 
 
 if __name__ == "__main__":

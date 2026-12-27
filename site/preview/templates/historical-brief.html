@@ -16,7 +16,7 @@
 {% endblock %}
 {% block main_class %} class="leads-with-hero brief-page"{% endblock %}
 {% block hero %}
-<section class="brief-hero{% if article_media.kind in ('photograph', 'signal-veil') or (article_media.kind == 'preserved' and (edition.pw_veil or (edition.cover_media_item and edition.cover_media_item.src))) %} brief-hero--photo{% endif %}" aria-labelledby="brief-title">
+<section class="brief-hero band{% if article_media.kind in ('photograph', 'signal-veil') or (article_media.kind == 'preserved' and (edition.pw_veil or (edition.cover_media_item and edition.cover_media_item.src))) %} brief-hero--photo{% endif %}" aria-labelledby="brief-title">
   <div class="wrap brief-hero-inner">
     <div class="brief-heading">
       <p class="evidence evidence--analysis">Human-controlled analysis</p>
@@ -79,7 +79,7 @@
       <p>{{ edition.articles|length }} selected record{{ 's' if edition.articles|length != 1 }} used in this analysis. Original sources remain authoritative.</p>
       <p class="brief-trail-key"><span>In English</span><span>As published</span></p>
       <ol class="historical-source-list">
-        {% for item in edition.articles %}<li>
+        {% for item in edition.articles %}<li id="source-{{ loop.index }}">
           <a class="source-card-title brief-record-title" href="{{ item.url }}" rel="noopener">{{ item.title }}</a>
           {% if item.title_zh %}<span class="source-card-original original"{% if item.title_zh|has_cjk %} lang="zh-Hans"{% endif %}>{{ item.title_zh }}</span>{% endif %}
           <p class="historical-source-meta">{{ item.source }}{% if item.date %} · <time datetime="{{ item.date }}">{{ item.date }}</time>{% endif %}{% if item.is_significant %} · <span class="evidence evidence--model">Model-flagged</span>{% endif %}</p>

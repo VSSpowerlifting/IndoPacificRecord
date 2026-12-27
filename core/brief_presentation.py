@@ -46,7 +46,8 @@ def validate_presentation(manifest, article, *, slug):
     if not SLUG.fullmatch(slug) or manifest["article"] != slug:
         errors.append("presentation article identity differs")
     if manifest["manuscript_fingerprint"] != fingerprint(article):
-        errors.append("presentation manuscript binding is stale")
+        errors.append("presentation manuscript binding is stale; after changing the text, run "
+                      "scripts/brief_presentation.py rebind %s/%s.json" % (DIRECTORY.as_posix(), slug))
     if manifest["status"] not in ("draft", "approved"):
         errors.append("presentation status must be draft or approved")
     paragraphs = article.get("body_paragraphs") or []

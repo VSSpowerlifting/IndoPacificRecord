@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from scripts import code_qualification as q
 from scripts import pr_ci_scope
 from scripts.validate_output import validate
+from tests.test_pr_ci_scope import add, mod, raw
 from tests.test_pr_workflow_contract import _parse
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -53,7 +54,9 @@ class QualificationSnapshots(unittest.TestCase):
             "pipeline.py": "# original code\n",
             q.WORKFLOW: (ROOT / q.WORKFLOW).read_text(),
             ".github/workflows/daily_update.yml": (ROOT / ".github/workflows/daily_update.yml").read_text(),
-            "pla_watch.db": "original snapshot",
+            ".gitignore": "/pla_watch.db*\n",
+            "corpus/manifest.json": "original manifest",
+            "corpus/pages/0-0-0.part": "original part",
             "output/index.html": "original render",
             "output/data/articles.json": "[]",
             "docs/NOTE.md": "Synthetic operating note.\n",
@@ -100,6 +103,12 @@ class QualificationSnapshots(unittest.TestCase):
     def decision(self, environment=ENVIRONMENT, workflow=None):
         return q.decide(self.api, self.git, environment, workflow or self.current)
 
+    def test_every_required_step_is_a_step_of_the_workflow(self):
+        """A renamed step would send every Daily to the full suite."""
+        workflow = (Path(q.__file__).resolve().parents[1] / q.WORKFLOW).read_text()
+        for name in q.REQUIRED_STEPS:
+            self.assertEqual(workflow.count("      - name: " + name + "\n"), 1, name)
+
     def test_trusted_full_main_push_with_exact_equivalent_inputs(self):
         result = self.decision()
         self.assertTrue(result["reused"], result)
@@ -110,7 +119,8 @@ class QualificationSnapshots(unittest.TestCase):
 
     def test_data_growth_and_operational_state_do_not_requalify_code(self):
         before = self.git.inputs(self.current)
-        for path in ("pla_watch.db", "output/index.html", "output/data/articles.json",
+        for path in ("corpus/manifest.json", "corpus/pages/0-0-0.part", "corpus/pages/0-0-1.part",
+                     "output/index.html", "output/data/articles.json",
                      "output/record/new-98765.html", "output/week-2026-11-02.html",
                      ".github/state/last_daily_run_date.txt", ".github/state/llm_usage.jsonl"):
             self.write(path, "legitimate later snapshot")
@@ -125,7 +135,7 @@ class QualificationSnapshots(unittest.TestCase):
                  "docs/source-rights.md", "state/unknown.json", "scripts/new_tool.py",
                  ".github/workflows/new.yml", "requirements-dev.txt", "docs/tool.py",
                  "docs/evidence/receipt/README.md", "README.md", "docs/SITE_MODES.md",
-                 "briefs/NOTE.md", "site/NOTE.md")
+                 "briefs/NOTE.md", "site/NOTE.md", "corpus/loader.py", "corpus/pages/x.part")
         for path in paths:
             with self.subTest(path=path):
                 prior = self.git.revision()
@@ -318,7 +328,6 @@ class QualificationSnapshots(unittest.TestCase):
         from tests.test_migrations import build_legacy_db
         from tests.test_reconcile import migrate, add_run, add_article
         db = self.root / "pla_watch.db"
-        db.unlink()
         build_legacy_db(db)
         migrate(db)
         add_run(db, 98765)
@@ -328,6 +337,7 @@ class QualificationSnapshots(unittest.TestCase):
             conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         for sidecar in self.root.glob("pla_watch.db-*"):
             sidecar.unlink()
+        self.write("corpus/pages/0-0-0.part", "grown")
         self.commit("valid production snapshot growth")
         self.assertTrue(self.decision()["reused"])
         checked = subprocess.run([sys.executable, str(ROOT / "scripts/verify_db_current.py"),
@@ -377,9 +387,9 @@ class QualificationSnapshots(unittest.TestCase):
         self.assertTrue(any("does not parse" in e for e in errors))
 
     def test_qualified_code_does_not_validate_broken_current_database(self):
-        (self.root / "pla_watch.db").unlink()
         with sqlite3.connect(self.root / "pla_watch.db") as db:
             db.execute("CREATE TABLE incorrect (id INTEGER)")
+        self.write("corpus/pages/0-0-0.part", "wrong")
         self.commit("invalid production schema")
         self.assertTrue(self.decision()["reused"])
         result = subprocess.run([sys.executable, str(ROOT / "scripts/verify_db_current.py"),
@@ -446,7 +456,9 @@ class ResolvedEnvironment(unittest.TestCase):
             self.assertNotEqual(original, self.identity())
         with patch.dict(os.environ, {"ImageOS": "ubuntu22"}):
             self.assertNotEqual(original, self.identity())
-        with patch.object(q.sys, "version_info", (3, 13, 0, "final", 0)):
+        # Any other Python minor version, whichever interpreter runs the test.
+        other = (sys.version_info[0], sys.version_info[1] + 1, 0, "final", 0)
+        with patch.object(q.sys, "version_info", other):
             self.assertNotEqual(original, self.identity())
         self.playwright = "1.60.0"
         self.assertNotEqual(original, self.identity())
@@ -502,8 +514,7 @@ class DailyCaller(unittest.TestCase):
         for name in ("Apply database migrations", "Verify database schema and invariants",
                      "Reconciliation contract check", "Run pipeline", "Validate rendered output",
                      "Assert offline tests left the tracked database unchanged",
-                     "Deploy to GitHub Pages", "Reconcile Vietnam SQLite, HTML and Pages",
-                     "Reconcile Japan SQLite, HTML and Pages"):
+                     "Deploy to GitHub Pages"):
             self.assertNotIn("qualification", self.named[name].get("if", ""))
             self.assertNotIn("continue-on-error", self.named[name])
         self.assertEqual(self.doc["permissions"]["actions"], "read")
@@ -535,8 +546,13 @@ class DailyCaller(unittest.TestCase):
         self.assertIn("failure()", recovery["if"])
         self.assertIn("steps.pipeline.outcome == 'success'", recovery["if"])
         self.assertIn("steps.pipeline.outcome == 'failure'", recovery["if"])
-        self.assertIn("git add pla_watch.db\n", recovery["run"])
-        self.assertNotIn("git add pla_watch.db output/", recovery["run"])
+        self.assertIn("python scripts/corpus_commit.py persist", recovery["run"])
+        self.assertNotIn("output/", recovery["run"])
+        names = [s["name"] for s in self.steps]
+        self.assertEqual(names.index("Persist scraped articles (if pipeline failed)"),
+                         names.index("Commit updated database and site output") + 1)
+        self.assertLess(names.index("Keep this run's database"),
+                        names.index("Commit billing-failure marker (if the account was blocked)"))
 
     def test_page_budget_checks_the_fresh_render_before_commit(self):
         names = [s["name"] for s in self.steps]
@@ -582,6 +598,53 @@ class DailyCaller(unittest.TestCase):
         self.assertNotIn("continue-on-error", self.named["Verify Chromium launches"])
 
 
+class ClaudeMarkdownLane(unittest.TestCase):
+    """PR lanes treat plain Markdown under .claude/ as documentation. These
+    cases live here because the drift guard below does not scan this module."""
+
+    AGENT = ".claude/agents/reviewer.md"
+
+    def scope(self, *records):
+        return pr_ci_scope.classify_entries(pr_ci_scope.parse_raw(raw(*records)))
+
+    def test_plain_added_or_modified_markdown_is_documentation(self):
+        for path in (self.AGENT, ".claude/commands/release.md",
+                     ".claude/skills/review/references/notes.md", ".claude/NOTES.md"):
+            for record in (add(path), mod(path)):
+                with self.subTest(record=record):
+                    self.assertTrue(q.documentation(path))
+                    self.assertEqual(self.scope(record),
+                                     pr_ci_scope.Scope("docs", False, False))
+                    self.assertEqual(self.scope(record, mod("CLAUDE.md")).mode, "docs")
+
+    def test_settings_hooks_scripts_and_other_files_stay_full(self):
+        for path in (".claude/settings.json", ".claude/settings.local.json",
+                     ".claude/hooks/guard.sh", ".claude/hooks/guard.py",
+                     ".claude/scripts/build.py", ".claude/skills/review/run.sh",
+                     ".claude/skills/review", ".claudex/agents/reviewer.md",
+                     "site/.claude/agents/reviewer.md"):
+            for records in ((add(path),), (mod(path),), (add(self.AGENT), mod(path))):
+                with self.subTest(records=records):
+                    self.assertEqual(self.scope(*records).mode, "full")
+
+    def test_unsafe_markdown_shapes_stay_full(self):
+        deleted = ("100644", "000000", "D", self.AGENT)
+        cases = {
+            "deletion": (deleted,),
+            # --no-renames reports a rename as a deletion plus an addition.
+            "rename": (deleted, add(".claude/agents/renamed.md")),
+            "added symlink": (add(self.AGENT, mode="120000"),),
+            "became a symlink": (("100644", "120000", "T", self.AGENT),),
+            "added executable": (add(self.AGENT, mode="100755"),),
+            "made executable": (mod(self.AGENT, new="100755"),),
+            "lost executable bit": (mod(self.AGENT, old="100755"),),
+        }
+        for name, records in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.scope(*records).mode, "full")
+                self.assertEqual(self.scope(mod("docs/ROADMAP.md"), *records).mode, "full")
+
+
 class DocumentReaders(unittest.TestCase):
     """Re-derive which tracked documents executed code names in a string
     literal. Each must be in DOCS_READ (a full execution input) or be a
@@ -613,7 +676,8 @@ class DocumentReaders(unittest.TestCase):
         for f in files:
             if (not f.endswith((".py", ".sh", ".js")) or f.startswith(("output/", "docs/"))
                     # The rule's own list and its synthetic fixtures.
-                    or f in ("scripts/code_qualification.py", "tests/test_code_qualification.py")):
+                    or f in ("scripts/code_qualification.py", "scripts/pr_ci_scope.py",
+                             "tests/test_code_qualification.py")):
                 continue
             lines = (ROOT / f).read_text(encoding="utf-8", errors="replace").splitlines()
             for i, line in enumerate(lines):
@@ -639,6 +703,10 @@ class DocumentReaders(unittest.TestCase):
         unreviewed = {d: sorted(r) for d, r in found.items()
                       if d not in q.DOCS_READ and d not in self.MENTIONS}
         self.assertEqual(unreviewed, {}, "add each to DOCS_READ or review it as a mention")
+        # And no listed document has lost its last reader: a stale entry
+        # would force needless full runs whenever it is edited.
+        self.assertEqual(sorted(q.DOCS_READ - set(found)), [],
+                         "remove each from DOCS_READ in scripts/pr_ci_scope.py")
         # The scan still sees the readers it must: guards against a silent no-op.
         self.assertIn("DECISION_LOG.md", found)
         self.assertIn("docs/SITE_MODES.md", found)

@@ -2,9 +2,9 @@
 A read-only tool must be read-only on the file system too.
 
 The defect (measured 2026-09-21). `scripts/verify_db_current.py` is documented
-"Read-only by default" and `scripts/source_health_report.py` says "Read-only.
-Performs no network I/O and no model calls, so it is safe to run anywhere and
-cheap to run often." Both opened the tracked database with a plain
+"Read-only by default" and `scripts/source_health_report.py`, since removed, said
+"Read-only. Performs no network I/O and no model calls, so it is safe to run
+anywhere and cheap to run often." Both opened the tracked database with a plain
 `sqlite3.connect()`. On a WAL database that creates `-wal` and `-shm` beside
 the file, and — measured, not assumed — `close()` does **not** remove them.
 They outlive the process.
@@ -44,7 +44,6 @@ SIDECARS = ("-wal", "-shm")
 #: residue in somebody's checkout.
 READ_ONLY_COMMANDS = (
     ("verify_db_current", ["scripts/verify_db_current.py", "--quiet"]),
-    ("source_health_report", ["scripts/source_health_report.py"]),
     ("check_source_liveness", ["scripts/check_source_liveness.py"]),
     ("author_brief", ["scripts/author_brief.py", "scaffold",
                       "--desks", "china,singapore",
@@ -115,7 +114,8 @@ class ReadOnlyToolsLeaveNothingBehind(unittest.TestCase):
                     # Japan MOD news link-index capability 0020 and the DAPA
                     # daily-machine parent capability 0021 and the Singapore MINDEF
                     # official-link parent capability 0022, JCG and USCC parent
-                    # capabilities 0023–0024, and optional Daily originals 0025
+                    # capabilities 0023–0024, optional Daily originals 0025, Korea stage accounting 0026
+                    # and the Korea official-link original format 0027–0028
                     # may await separate production application, depending on
                     # this tracked snapshot. Accept exactly those known gaps,
                     # never an arbitrary pending migration or verifier failure.
@@ -126,7 +126,7 @@ class ReadOnlyToolsLeaveNothingBehind(unittest.TestCase):
                         pending = ({m.version for m in discover()}
                                    - applied)
                     self.assertTrue(pending)
-                    self.assertEqual({"0012", "0013", "0014", "0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022", "0023", "0024", "0025"} - applied, pending,
+                    self.assertEqual({"0012", "0013", "0014", "0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022", "0023", "0024", "0025", "0026", "0027", "0028"} - applied, pending,
                                      "an unrecognized migration is pending")
                     self.assertIn("database is 'partially_applied'",
                                   proc.stderr)
@@ -140,7 +140,8 @@ class ReadOnlyToolsLeaveNothingBehind(unittest.TestCase):
                     # with affirmative evidence of that documented verdict;
                     # crashes, imports, and unexplained exit codes still fail.
                     self.assertIn("Source liveness — threshold ", proc.stdout)
-                    self.assertRegex(proc.stdout, r"(?m)^UNHEALTHY\s+")
+                    self.assertRegex(proc.stdout,
+                                     r"(?m)^UNHEALTHY(?:\[[a-z_]+\])?\s+")
                     self.assertRegex(
                         proc.stdout,
                         r"(?m)^[1-9][0-9]* source\(s\) need attention\.$")

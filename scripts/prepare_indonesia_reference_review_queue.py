@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from core.indonesia_official_index import load as load_public_links
-from scripts.private_country_desk_reader import build
+from scripts.private_country_desk_reader import MAX_RESULTS, build
 
 ROOT = Path(__file__).resolve().parents[1]
 HELD_PATH = (
@@ -172,7 +172,7 @@ def main(argv=None):
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     spec = "id_kemhan_news,%s,%s" % (args.state_repo, args.state_commit)
-    report = build([spec], country="indonesia", max_results=300)
+    report = build([spec], country="indonesia", max_results=MAX_RESULTS)
     packet = prepare(report, load_public_links())
     receipt = write(packet, args.out)
     print(json.dumps(receipt, indent=2, sort_keys=True))

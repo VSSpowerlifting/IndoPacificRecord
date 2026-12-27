@@ -16,6 +16,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core.corpus_store import ensure  # noqa: E402
+
 SITE_ORIGIN = "https://indopacificrecord.org"
 HISTORICAL_DATES = (
     "2026-05-09", "2026-05-16", "2026-05-23", "2026-05-30",
@@ -172,7 +177,7 @@ def _check_db_and_worktree(db_hash: str) -> None:
         if (ROOT / ("pla_watch.db" + suffix)).exists():
             raise RuntimeError("database sidecar appeared: pla_watch.db" + suffix)
     subprocess.run(
-        ["git", "diff", "--exit-code", "--", "pla_watch.db"],
+        [sys.executable, "scripts/corpus_commit.py", "unchanged"],
         cwd=ROOT, check=True,
     )
     status = subprocess.run(
@@ -189,10 +194,16 @@ def _check_db_and_worktree(db_hash: str) -> None:
             + "; ".join(outside_output[:20]))
 
 
+#: These two pages also carry desk counts and record routes, so they differ from
+#: the last commit whenever a desk publishes between Dailies. Publish site
+#: renders them fresh; a pull request is not at fault for that difference.
+CORPUS_PAGES = frozenset({"output/index.html", "output/sitemap.xml"})
+
+
 def _check_replay_delta(changed, *, verify_current=False):
     """Review replays must match HEAD; publication still requires a delta."""
     if verify_current:
-        if changed:
+        if set(changed) - CORPUS_PAGES:
             raise SystemExit("BLOCKED: committed Brief output differs from its render")
     elif not changed:
         raise SystemExit("BLOCKED: no changes to release")
@@ -212,8 +223,7 @@ def main(argv=None) -> int:
     if args.verify_current and args.scope != "strict":
         parser.error("--verify-current requires --scope strict")
     db = ROOT / "pla_watch.db"
-    if not db.is_file():
-        raise SystemExit("BLOCKED: tracked pla_watch.db is missing")
+    ensure(db)
     if any((ROOT / ("pla_watch.db" + suffix)).exists() for suffix in ("-wal", "-shm")):
         raise SystemExit("BLOCKED: pre-existing database sidecar; stop before rendering")
     initial_status = subprocess.run(
@@ -267,7 +277,7 @@ def main(argv=None) -> int:
             raise SystemExit("BLOCKED: strict release scope failed; do not commit or deploy")
     elif args.verify_current:
         _check_replay_delta(changed, verify_current=True)
-        print("Committed Brief output matches the governed render; verification only.")
+        print("Committed Brief pages match the governed render; verification only.")
     elif not changed:
         print("No generated output changes.")
         if args.scope == "strict":

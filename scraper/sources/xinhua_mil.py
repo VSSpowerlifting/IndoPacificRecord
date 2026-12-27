@@ -90,12 +90,19 @@ PERMITTED_HOSTS = ("www.news.cn", "news.cn")
 #: Article path: /milpro/YYYYMMDD/<32 hex>/c.html
 _ARTICLE_PATH_RE = re.compile(r"^/milpro/(\d{8})/([0-9a-f]{32})/c\.html$")
 
-#: Discovery window: the three calendar dates ending on target_date. Xinhua
-#: stamps the path in China Standard Time while this pipeline runs on a UTC
-#: date, so a strict same-day filter drops the tail of the agency's publishing
-#: day on every run. Three days also lets one missed run recover without a
-#: backfill. Re-seeing an item costs nothing: identity is the canonical URL.
+#: Ordinary discovery window: the three calendar dates ending on target_date.
+#: Xinhua stamps the path in China Standard Time while this pipeline runs on a
+#: UTC date, so a strict same-day filter drops the tail of the agency's
+#: publishing day on every run. Three days also lets one missed run recover
+#: without a backfill. Re-seeing an item costs nothing: identity is the
+#: canonical URL.
 _LOOKBACK_DATES = 3
+
+#: A longer gap widens the window to the last successful collection, up to
+#: this many days (`pipeline.production_window`). The single listing page
+#: reached back 12 days when captured on 2026-09-16 and 14 on 2026-12-18, and
+#: the source lists about five items a day.
+MAX_LOOKBACK_DAYS = 12
 
 #: Body paragraphs shorter than this are page furniture — share prompts,
 #: breadcrumb fragments, the "责任编辑" line. Chinese prose carries far more
@@ -144,8 +151,19 @@ def url_date(url: str) -> Optional[date]:
 class XinhuaMilScraper(BaseScraper):
     """Scrapes the Xinhua military desk from its server-rendered listing."""
 
-    def __init__(self, target_date: Optional[date] = None) -> None:
+    PRODUCTION_LOOKBACK_DAYS = _LOOKBACK_DATES - 1
+    PRODUCTION_CATCHUP = True
+    PRODUCTION_CATCHUP_MAX_DAYS = MAX_LOOKBACK_DAYS
+    ACCEPTS_LOOKBACK = True
+
+    def __init__(self, target_date: Optional[date] = None,
+                 lookback_days: int = _LOOKBACK_DATES - 1) -> None:
         super().__init__("xinhua_mil", target_date=target_date)
+        self.lookback_days = min(MAX_LOOKBACK_DAYS, max(0, int(lookback_days)))
+        # Read by `adapters.legacy`: url -> listing date, and the listing page
+        # when it ends inside the window.
+        self._listing_dates: dict[str, date] = {}
+        self.short_listings: list[str] = []
 
     # ── Listing page ─────────────────────────────────────────────────────────
 
@@ -155,11 +173,12 @@ class XinhuaMilScraper(BaseScraper):
             self.logger.warning("Could not fetch the Xinhua military listing")
             return []
 
-        window_start = self.target_date - timedelta(days=_LOOKBACK_DATES - 1)
+        window_start = self.target_date - timedelta(days=self.lookback_days)
         soup = self.parse(html)
 
         seen: list[str] = []
         known: set[str] = set()
+        oldest: Optional[date] = None
         for anchor in soup.find_all("a", href=True):
             url = canonical_url(anchor["href"])
             if url is None or url in known:
@@ -167,14 +186,21 @@ class XinhuaMilScraper(BaseScraper):
             published = url_date(url)
             if published is None:
                 continue
+            # The dated lists only: standing features elsewhere on the page are
+            # years old and say nothing about how far back it reaches.
+            if anchor.find_parent(class_="army_list") is not None:
+                oldest = published if oldest is None else min(oldest, published)
             if not (window_start <= published <= self.target_date):
                 continue
             known.add(url)
             seen.append(url)
+            self._listing_dates[url] = published
+        if oldest is not None and oldest > window_start:
+            self.short_listings.append(_LISTING_URL)
 
         self.logger.info(
             "xinhua_mil: %s, %d-day window, %d article(s)",
-            self.target_date.isoformat(), _LOOKBACK_DATES, len(seen),
+            self.target_date.isoformat(), self.lookback_days + 1, len(seen),
         )
         return seen
 

@@ -499,7 +499,9 @@ class Custody(unittest.TestCase):
         self.assertRegex(record["potential_input_sha256"], r"^[0-9a-f]{64}$")
 
     def test_held_releases_carry_a_code_and_no_prose(self):
-        linked = ("<p>" + N1 + ' See the <a href="https://www.uscc.gov/research/x">report</a>.</p>'
+        # A link to anything but a uscc.gov report page still holds the release
+        # (the 2026-12-05 ruling R3 strips only report-page anchors; see below).
+        linked = ("<p>" + N1 + ' See the <a href="https://example.test/research/x">report</a>.</p>'
                   "<p>" + BOILER + "</p>" + SOCIAL)
         quote_only = "<p>" + QUOTE + "</p><p>" + BOILER + "</p>" + SOCIAL
         dalai = "press-release-dalai-lamas-succession-geopolitical-implications-and-policy"
@@ -531,6 +533,22 @@ class Custody(unittest.TestCase):
         blob = json.dumps(envelope)
         for prose in (TITLE, N1, N2, QUOTE, BOILER):
             self.assertNotIn(prose, blob)
+
+    def test_report_anchor_is_stripped_and_never_fetched(self):
+        """2026-12-05 ruling R3: a narrative link to a uscc.gov report page is
+        dropped, its visible words kept, and the linked work is never read."""
+        report = "https://www.uscc.gov/research/invented-report"
+        body = ("<p>" + N1 + ' See the <a href="' + report + '">invented report</a>.</p>'
+                "<p>" + N2 + "</p><p>" + QUOTE + "</p><p>" + BOILER + "</p>" + SOCIAL)
+        head = commit_custody(self.repo, [(SLUG_A, DAY_A, release_page(SLUG_A, DAY_A,
+                                                                         body_html=body))])
+        with patch("urllib.request.urlopen", side_effect=AssertionError("fetched")), \
+                patch("socket.create_connection", side_effect=AssertionError("fetched")):
+            (record,) = d.verified_source(self.repo, head, FAMILY)
+        self.assertIsNone(record["uscc_hold"])
+        self.assertEqual(record["body"], N1 + " See the invented report.\n\n" + N2)
+        for gone in (report, "uscc.gov/research", "href", QUOTE, BOILER):
+            self.assertNotIn(gone, record["body"])
 
     def test_changed_or_unreproduced_evidence_holds_at_the_pin(self):
         raw = release_page(SLUG_A, DAY_A)
@@ -682,14 +700,20 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(self.lane.rows(), [ident(SLUG_A)])  # kept, withdrawn, not deleted
 
     def test_a_bad_mac_is_refused_and_accepted_state_is_intact(self):
+        from core.collection import status
         self.deliver()
         before = self.lane.reader()
         path = self.lane.public_in / (FAMILY + ".json")
         envelope = json.loads(path.read_text())
         envelope["mac"] = "0" * len(envelope["mac"])
         path.write_text(json.dumps(envelope))
-        with self.assertRaises(d.IntakeHold):
-            self.lane.public_admission()
+        # The links of the run are already admitted, so the refusal is recorded
+        # as this run's failure, with its code, instead of ending the step.
+        outcome = self.lane.public_admission()
+        self.assertEqual((outcome.status, outcome.error_detail),
+                         (status.ADAPTER_ERROR, "daily_intake: daily_envelope_mac_invalid; "
+                          "official_links: 2 new, 1 explained"))
+        self.assertEqual(self.lane.reader(), before)
         links_path = self.lane.public_in / links.LINKS_NAME
         signed = json.loads(links_path.read_text())
         signed["packet"]["links"][0]["publisher_posted_date"] = "2026-07-21"
@@ -802,13 +826,21 @@ class RenderedDelivery(unittest.TestCase):
         else:
             self.assertNotIn(marker, desk)
             from core import official_link_index as oli
-            month = self.page(oli.month_route("us-indopacific", DAY_A[:7]))
+            # A busy month continues on further pages.
+            month = "".join(p.read_text(encoding="utf-8") for p in sorted(
+                (self.out / oli.month_dir("us-indopacific")).glob(DAY_A[:7] + "*.html")))
             self.assertEqual(month.count(marker), 1)
 
     def test_other_record_pages_do_not_gain_the_uscc_note(self):
         for path in (self.out / "record").glob("source-*.html"):
             if path.name != Path(self.path).name:
                 self.assertNotIn("data-uscc-source-note", path.read_text(encoding="utf-8"))
+
+    def test_record_page_and_desk_list_say_it_covers_selected_points_once(self):
+        note = ("Explanations from this source cover selected points of a release, not all of it. "
+                "The main news may not be among them, so read the official publication.")
+        self.assertEqual(self.page(self.path).count(note), 1)
+        self.assertEqual(self.page("us-indopacific.html").count(note), 1)
 
     def test_archive_and_search_projection_carry_the_record(self):
         self.assertIn('value="machine_explanation"', self.page("archive.html"))
@@ -955,8 +987,9 @@ class AuthenticReplay(unittest.TestCase):
                 self.assertEqual(desk.count(marker), 1)
             else:
                 self.assertNotIn(marker, desk)
-                month = (self.out / oli.month_route("us-indopacific", days[identity][:7]))
-                self.assertEqual(month.read_text(encoding="utf-8").count(marker), 1)
+                month = "".join(p.read_text(encoding="utf-8") for p in sorted(
+                    (self.out / oli.month_dir("us-indopacific")).glob(days[identity][:7] + "*.html")))
+                self.assertEqual(month.count(marker), 1)
         for r in self.rows:
             page = (self.out / r["record_path"]).read_text(encoding="utf-8")
             self.assertIn("data-uscc-source-note", page)

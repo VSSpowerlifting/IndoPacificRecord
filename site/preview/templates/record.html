@@ -4,12 +4,14 @@
 {# Display title: the machine translation when one exists, otherwise the
    original. Never a placeholder — a record with no English title shows its
    original title as the heading rather than inventing a substitute. #}
-{% set display_title = (record.original_title or record.source_label ~ ' official source — machine explanation') if record.machine_only | default(false) else record.original_title if record.cited_only | default(false) else (record.title_english or record.title_original) %}
+{% set display_title = record.metadata_label if record.metadata_only | default(false) else (record.original_title or record.source_label ~ (' official source — corrected explanation' if record.correction | default(none) else ' official source — machine explanation')) if record.machine_only | default(false) else record.original_title if record.cited_only | default(false) else (record.title_english or record.title_original) %}
 {% block title %}{{ display_title }} — {{ title }}{% endblock %}
 {% block head_scripts %}<link rel="stylesheet" href="../record.css">{% endblock %}
 {% block main_class %} class="record-reading"{% endblock %}
 {% block content %}
-{% if record.machine_only | default(false) %}
+{% if record.metadata_only | default(false) %}
+{% include '_official_metadata_record.html' %}
+{% elif record.machine_only | default(false) %}
 {% include '_machine_explanation.html' %}
 {% elif record.cited_only | default(false) %}
 {% include '_cited_source.html' %}
@@ -90,18 +92,25 @@
 
   {% if record.summary_english %}
   <section class="record-section record-section--machine" id="record-summary" aria-labelledby="summary-heading">
-    <div class="layer-head"><span class="evidence evidence--model">Machine summary</span>
+    <div class="layer-head">{% if record.correction | default(none) %}<span class="evidence evidence--analysis">Corrected summary</span>{% else %}<span class="evidence evidence--model">Machine summary</span>{% endif %}
       <h2 id="summary-heading">Summary</h2></div>
     <div class="interpretation">
       <p>{{ record.summary_english }}</p>
     </div>
-    <p class="meta">Machine-generated from the original text{% if record.title_english %}, and distinct from the
-    machine {{ 'headline' if vn_headline else 'translation of the title' }}{% endif %}. Not reviewed by a human. It is a reading of
+    <p class="meta">{% if record.korea_identity %}Machine-generated from IPR's machine translation of the Korean original{% else %}Machine-generated from the original text{% endif %}{% if record.title_english %}, and distinct from the
+    machine {{ 'headline' if vn_headline else 'translation of the title' }}{% endif %}. {% if record.correction | default(none) %}Corrected by IPR's editor (AI-assisted, human-approved).{% else %}Not reviewed by a human.{% endif %} It is a reading of
     what was published, not a verification of it.</p>
+    {% if record.correction | default(none) %}<aside class="record-correction" role="note" aria-labelledby="record-correction-heading" data-record-correction>
+      <p><strong id="record-correction-heading">Correction, <time datetime="{{ record.correction.date }}">{{ record.correction.date | reader_date }}</time>.</strong> {{ record.correction.notice }}</p>
+    </aside>{% endif %}
   </section>
+  {% elif record.korea_identity and record.text_english %}
+  {# D3: the Korean translation passed and publishes; its summary failed or
+     was held, so none exists to show. Claims no summary. #}
+  <p class="record-absent" data-korea-translation-only>No machine summary is published for this release. Only the machine translation below is shown.</p>
   {% elif not is_mindef %}
   {# No machine-output mark here: a record with no machine output carries none. #}
-  <p class="record-absent">No summary is shown for this record.</p>
+  <p class="record-absent">No summary is shown for this record.{% if record.correction_withheld | default(false) %} A correction to its machine summary could not be applied.{% endif %}</p>
   {% endif %}
 
   {% if record.vietnam and record.vietnam.translation_published and record.vietnam.text_english %}
@@ -157,18 +166,25 @@
   <section class="record-section" id="record-english-status" data-korea-english-status="{{ record.korea_english_status }}" aria-labelledby="record-english-status-heading">
     <div class="layer-head"><span class="evidence evidence--record">English status</span>
       <h2 id="record-english-status-heading">{{ record.korea_english_status }}</h2></div>
+    {% if record.korea_english_state == 'too_long' %}
+    <p class="meta">The official Korean release is preserved below. It is longer than IPR's translation step
+    accepts, so no translation has been attempted. It is not waiting for one.</p>
+    {% else %}
     <p class="meta">The official Korean release is preserved below. No machine translation, summary or
     analysis of it is shown: English for this release has not passed IPR's checks.</p>
+    {% endif %}
   </section>
   {% endif %}
   {% if record.text_english %}
   <section class="record-section record-section--machine" id="record-translation-section" aria-labelledby="record-translation">
     <div class="layer-head"><span class="evidence evidence--model">Machine translation</span>
       <h2 id="record-translation">Full text in English</h2></div>
-    <p class="meta">A machine translation of the Korean original, line by line. Not reviewed by a
-    human. The statements are the Ministry of National Defense's official claims, translated;
-    they are not IPR findings and are not independently verified. Where wording matters,
-    the <a href="../korea-originals/{{ record.korea_news_id }}.html">Korean original</a> governs.</p>
+    <p class="meta" data-korea-change-notice>A machine translation of the Korean original, line by line. This is an
+    unofficial translation made by IPR, not an official translation by the Ministry of National
+    Defense, and changes the original's language. Not reviewed by a human. The statements are the Ministry of National Defense's official claims, translated;
+    they are not IPR findings and are not independently verified. This machine English may contain
+    errors; where wording matters or the two differ, the
+    <a href="../korea-originals/{{ record.korea_news_id }}.html">Korean original</a> governs.</p>
     <div class="machine-translation" lang="en">
     {% for line in record.text_english.split('\n') %}
     {% if line.strip() %}<p>{{ line.strip() }}</p>
@@ -197,8 +213,8 @@
       <h2 id="record-text">Source text</h2></div>
     {# Not a capture failure: the original is preserved privately. The
        source-use decision on record does not let IPR republish it. #}
-    <p class="record-lead">IPR keeps a private copy of the Vietnamese original, but it
-    is not reproduced here: the source-use decision for this source does
+    <p class="record-lead">The Vietnamese original is
+    not reproduced here: the source-use decision for this source does
     not cover public display of the full text. Read it on the
     <a href="{{ record.url }}" rel="noopener nofollow">official page</a>.</p>
     <p class="meta">{{ record.vietnam.attribution_text }}{% if record.vietnam.license_terms %} — {{ record.vietnam.license_terms }}{% endif %}</p>
@@ -226,9 +242,8 @@
        and metadata separately from restricted original material. The reason
        is not restated here: the 9 November source-use direction changed the
        policy basis while the deployed runtime hold remains in force. #}
-    <p class="record-lead">MINDEF's original article text and media are not reproduced here and
-    are not published on this site at present. A link to MINDEF's page does
-    not grant permission to reproduce its text.</p>
+    <p class="record-lead">MINDEF's original article text and media are not reproduced here. A link
+    to MINDEF's page does not grant permission to reproduce its text.</p>
     {% if record.mindef_link_allowed %}
     <p class="record-lead"><a href="{{ record.url }}" rel="noopener nofollow">Read the release on MINDEF's site</a>.</p>
     {% else %}
@@ -285,7 +300,7 @@
     </div>
     <p class="meta"><b>Note.</b> {{ cite.note }}</p>
     <p class="meta">The record number and this record path are locators inside
-    the {{ snapshot.date }} snapshot, not a DOI, accession number, permanent
+    IPR's records archive, not a DOI, accession number, permanent
     identifier, public permalink, or published route.
     <a href="../corpus-guide.html#citation">Citation guide</a></p>
   </section>
@@ -302,17 +317,20 @@
       <ol class="custody" aria-label="How this record reached this page">
         <li><b>{{ 'Issued' if record.source_slug == 'vn_vpcp_official_documents_vi' else 'Published' }}</b>{{ record.published_date | reader_date }}, by {{ record.institution or record.source_name }}</li>
         <li><b>Collected</b>{{ record.scraped_at }}{% if record.scraped_at | length == 19 %} UTC{% endif %}{% if record.scrape_run_id is not none %}, run {{ record.scrape_run_id }}{% endif %}</li>
-        <li class="{{ 'is-machine' if record.state in ['analyzed', 'not_selected', 'analysis_incomplete'] else 'is-absent' }}"><b>Machine reading</b>{{ record.korea_english_status or record.state_label }}</li>
+        <li class="{{ 'is-machine' if record.state in ['analyzed', 'not_selected', 'analysis_incomplete'] else 'is-absent' }}"><b>Machine reading</b>{{ record.korea_english_status or record.state_label }}{% if is_mindef and record.state == 'analyzed' %}, analysis not published{% endif %}</li>
         <li class="{{ 'is-analysis' if record.in_trails else 'is-absent' }}"><b>Analysis</b>{% if record.in_trails %}{% for ref in record.in_trails %}{{ ('Cited in ' if ref.kind | default('issue') == 'brief_reference' else 'In the source trail of ') if loop.first or ref.kind | default('issue') != loop.previtem.kind | default('issue') }}{{ ref.series_name }} No. {{ ref.issue }}{{ ', ' if not loop.last }}{% endfor %}{% else %}Not in a published issue's source trail{% endif %}</li>
       </ol>
 
       <h3 id="record-status">Processing status</h3>
-      <p class="record-state">{{ record.korea_english_status or record.state_label }}</p>
+      <p class="record-state">{{ record.korea_english_status or record.state_label }}{% if is_mindef and record.state == 'analyzed' %}, analysis not published{% endif %}</p>
       {% if is_mindef %}
-      <p>This is the historical processing status. MINDEF's original titles and
-      text, and IPR's translations, summaries and model reasoning for them, are
-      not published on this site at present. IPR is not currently collecting
-      or processing new MINDEF releases.</p>
+      {% set newer = record_desk.availability.newest if record_desk and record_desk.availability else {} %}
+      {% set newer_dates = [newer.official_link.date if newer.official_link, newer.machine_explanation.date if newer.machine_explanation] | select | list %}
+      <p>This is the historical processing status of an older record. The release's original
+      title and text, and IPR's translation, summary and model reasoning for this record, are not published.</p>
+      {% if newer_dates %}<p>Newer releases are published as official links, some with a
+      machine explanation, most recently one dated {{ newer_dates | max | reader_date }}.
+      The <a href="../{{ record_desk.route }}">{{ record_desk.name }}</a> lists them.</p>{% endif %}
       {% else %}<p>{{ state_definition }}</p>{% endif %}
       {# "Model-flagged" appears only when the flag is actually true. Both
          outcomes are machine output, so both carry the machine label. #}
@@ -335,7 +353,7 @@
           <tr><th scope="row">Source-stated publication date</th><td class="prov-value">{{ record.published_date }}</td></tr>
           <tr><th scope="row">Original URL</th><td class="prov-value">{% if source_link_ok %}<a href="{{ record.url }}" rel="noopener nofollow">{{ record.url }}</a>{% else %}{{ record.url }} <span class="meta">— link failed safety validation</span>{% endif %}</td></tr>
           <tr><th scope="row">Collected at</th><td class="prov-value">{{ record.scraped_at }} <span class="meta">— collection metadata, not a publication time</span></td></tr>
-          <tr><th scope="row">Content fingerprint</th><td class="prov-value"><span class="token">{{ record.content_hash }}</span> <span class="meta">— taken when the record was captured, over the stored original title and text{% if is_mindef %}, which are held privately and not published{% endif %}</span></td></tr>
+          <tr><th scope="row">Content fingerprint</th><td class="prov-value"><span class="token">{{ record.content_hash }}</span> <span class="meta">— taken when the record was captured, over the stored original title and text{% if is_mindef %}, which are not published on this site{% endif %}</span></td></tr>
           {% if record.scrape_run_id is not none %}
           <tr><th scope="row">Collection run</th><td class="prov-value">{{ record.scrape_run_id }}</td></tr>
           {% endif %}
@@ -368,7 +386,7 @@
           <tr><th scope="row">Event type</th><td class="prov-value">{{ vn.event_type }} <span class="meta">— machine classification</span></td></tr>
           <tr><th scope="row">Source family</th><td class="prov-value">{{ vn.source_family }}</td></tr>
           <tr><th scope="row">Preserved version</th><td class="prov-value"><span class="token">{{ vn.content_sha256 }}</span></td></tr>
-          <tr><th scope="row">Capture</th><td class="prov-value"><span class="token">{{ vn.capture_sha256 }}</span> <span class="meta">— private evidence commit {{ vn.source_git_commit[:12] }}</span></td></tr>
+          <tr><th scope="row">Capture</th><td class="prov-value"><span class="token">{{ vn.capture_sha256 }}</span> <span class="meta">— evidence commit {{ vn.source_git_commit[:12] }}</span></td></tr>
           <tr><th scope="row">Source-use policy</th><td class="prov-value">{{ vn.rights_policy_version }} <span class="meta">— decision <span class="token">{{ vn.rights_decision_sha256[:16] }}</span></span></td></tr>
           <tr><th scope="row">Original text</th><td class="prov-value">{% if vn.original_withheld %}Withheld under the source-use decision{% else %}Stored{% endif %}</td></tr>
           <tr><th scope="row">QA rubric</th><td class="prov-value">{{ vn.qa_rubric_version }}</td></tr>

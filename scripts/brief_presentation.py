@@ -2,6 +2,7 @@
 """Prepare, check and privately preview explicitly selected Brief sections.
 
 Never generates headings, edits a manuscript or records human approval.
+`rebind` follows a text change: it returns the presentation to draft.
 """
 import argparse
 import importlib.util
@@ -13,10 +14,10 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.brief_contract import validate_brief, validate_readiness
+from core.brief_contract import unapproved_correction, validate_brief, validate_readiness
 from core.brief_presentation import (DIRECTORY, VERSION, load_presentation,
                                      presentation_fingerprint, presentation_view, validate_presentation)
-from core.brief_source_linked import fingerprint, is_source_linked
+from core.brief_source_linked import PREDATES, fingerprint, is_source_linked
 from core.desk_registry import load_registry
 
 
@@ -24,6 +25,34 @@ def scaffold(article, slug, sections):
     """An explicit outline only: no paragraph-count heuristic or sign-off."""
     return {"version": VERSION, "article": slug, "manuscript_fingerprint": fingerprint(article),
             "status": "draft", "sections": sections, "approval": None}
+
+
+def rebind(path, article, slug, *, changed_after_approval):
+    """Bind the same layout and pictures to the changed text, back in draft.
+
+    Returns the earlier approval, or None. Writes nothing when it refuses, and
+    never writes an approval.
+    """
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict):
+        raise ValueError("presentation has invalid fields")
+    current = fingerprint(article)
+    if manifest.get("manuscript_fingerprint") == current:
+        raise ValueError("the text has not changed: the presentation already matches it. "
+                         "Nothing was changed")
+    if article.get("editorial_status") == "approved" and not changed_after_approval:
+        if "fingerprint" not in (article.get("approval") or {}):
+            raise ValueError("this Brief %s. Nothing was changed" % PREDATES)
+        raise ValueError("the Brief still has its approved text, so restore this presentation "
+                         "file from Git. Nothing was changed")
+    draft = dict(manifest, manuscript_fingerprint=current, status="draft", approval=None)
+    errors = validate_presentation(draft, article, slug=slug)
+    if errors:
+        raise ValueError("presentation: %s. Nothing was changed. Correct the sections, quotes or "
+                         "figures in the file, then run rebind again" % "; ".join(errors))
+    check_media(draft, article, slug, root=ROOT)
+    path.write_text(json.dumps(draft, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return manifest.get("approval")
 
 
 def section_arg(value):
@@ -54,7 +83,7 @@ def main(argv=None):
     create = commands.add_parser("scaffold")
     create.add_argument("article", type=Path)
     create.add_argument("--section", action="append", type=section_arg, required=True)
-    for name in ("check", "digest", "preview"):
+    for name in ("check", "digest", "preview", "rebind"):
         command = commands.add_parser(name)
         command.add_argument("manifest", type=Path)
         if name == "check":
@@ -78,7 +107,14 @@ def main(argv=None):
         article = json.loads(source.read_text(encoding="utf-8"))
         if not is_source_linked(article):
             raise ValueError("native Briefs already use the standing article anatomy")
-        errors = validate_brief(article, load_registry())
+        # rebind, digest and a plain check may look at a changed approved Brief;
+        # a release check and the rendered preview may not.
+        correction = None
+        if args.command in ("rebind", "digest") or (args.command == "check" and not args.release):
+            correction = unapproved_correction(article)
+        if correction:
+            print(correction[1], file=sys.stderr)
+        errors = validate_brief(correction[0] if correction else article, load_registry())
         if errors:
             raise ValueError("manuscript contract: " + "; ".join(errors))
         if args.command == "scaffold":
@@ -91,6 +127,18 @@ def main(argv=None):
                 json.dump(manifest, stream, ensure_ascii=False, indent=2)
                 stream.write("\n")
             print(manifest_path)
+            return 0
+        if args.command == "rebind":
+            earlier = rebind(manifest_path, article, slug,
+                             changed_after_approval=correction is not None)
+            name = "%s/%s.json" % (DIRECTORY.as_posix(), slug)
+            print("%s now matches the changed text and is a draft again." % name)
+            print("Its headings, sections, quotes and pictures are the same.")
+            if isinstance(earlier, dict):
+                print("The presentation approval by %s on %s no longer applies. Git history keeps it."
+                      % (earlier.get("reviewed_by"), earlier.get("reviewed_on")))
+            print("The owner must approve the presentation again.")
+            print("To drop the text change, restore the Brief and this file from Git together.")
             return 0
         manifest = load_presentation(manifest_path, article, slug=slug, review=True)
         check_media(manifest, article, slug)

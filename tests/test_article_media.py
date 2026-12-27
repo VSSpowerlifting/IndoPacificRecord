@@ -8,6 +8,7 @@ Briefs from a disposable build. Nothing here writes to `output/`.
 """
 import ast
 import contextlib
+import datetime
 import io
 import json
 import re
@@ -38,8 +39,9 @@ MEDIA = ROOT / "output/the-pla-watch/media"
 TEMPLATES = ROOT / "site/preview/templates"
 MANIFEST = ROOT / "site/assets/editorial/manifest.json"
 
-#: Every published item and the treatment its hero takes (Phase 3C audit).
-EXPECTED = {
+#: The treatment each early item's hero takes (Phase 3C audit). No. 17 was the
+#: first Brief with its own cover; every later one opens on a photograph.
+RECORDED = {
     1: am.PRESERVED,     # legacy edition cover, held by 3B
     2: am.SIGNAL_VEIL, 3: am.SIGNAL_VEIL,
     4: am.PLATE,         # no image: the China Desk's editorial plate
@@ -54,16 +56,23 @@ EXPECTED = {
     15: am.PRESERVED,    # a native brief's own photograph (Phase 0 §1.2)
     16: am.PLATE,
     17: am.PHOTOGRAPH,   # trident-resolve-basarnas-drone, a brief cover (PoC)
-    18: am.PHOTOGRAPH,   # source-linked editorial analysis, museum aircraft context (not Ban Keun)
-    19: am.PHOTOGRAPH,   # owner-approved 2023 JASDF F-15DJ context photograph
-    20: am.PHOTOGRAPH,   # owner-approved 2022 HMS Tamar context photograph
-    21: am.PHOTOGRAPH,   # owner-approved 2025 AMRAAM handling context photograph
-    22: am.PHOTOGRAPH,   # owner-approved JS Jintsu Abukuma-class context photograph
-    23: am.PHOTOGRAPH,   # owner-approved 2022 Liaoning archival context
-    24: am.PHOTOGRAPH,   # owner-approved 2025 Indonesian F-16 refuelling context
-    25: am.PHOTOGRAPH,   # Balikatan 25 exercise coordination center
-    26: am.PHOTOGRAPH,   # conventional ROKS Ahn Jung-Geun
 }
+
+
+def expected_media(number):
+    return RECORDED.get(number, am.PHOTOGRAPH)
+
+
+def approved_briefs():
+    """{issue number: slug} straight from the canonical sidecars, so a Brief the
+    collection or the renderer loses is missed here rather than agreed with."""
+    found = {}
+    for path in sorted((ROOT / "briefs").glob("*.json")):
+        side = json.loads(path.read_text(encoding="utf-8"))
+        if side.get("editorial_status") == "approved":
+            found[side["issue_number"]] = path.stem
+    return found
+
 
 #: Han, kana and CJK punctuation: script that needs a declared language.
 CJK = re.compile(r"[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef]")
@@ -151,12 +160,15 @@ class ArticleMediaPagesTests(unittest.TestCase):
 
     def test_all_published_items_are_covered(self):
         # The published set is the full set minus the three whole-work holds.
+        issued = sorted(self.historical) + sorted(approved_briefs())
+        # No number is skipped, and none issued by 21 December 2026 goes missing.
+        self.assertEqual(issued, list(range(1, len(issued) + 1)))
+        self.assertGreaterEqual(len(issued), 31)
         self.assertEqual(sorted(self.historical) + sorted(self.native),
-                         sorted(n for n in EXPECTED if n not in self.HELD_ISSUES))
+                         [n for n in issued if n not in self.HELD_ISSUES])
         # Under synthetic authority every item exists, so the held works stay
         # accounted for rather than silently disappearing from coverage.
-        self.assertEqual(sorted(self.historical) + sorted(self.native_auth),
-                         sorted(EXPECTED))
+        self.assertEqual(sorted(self.historical) + sorted(self.native_auth), issued)
 
     def test_held_briefs_are_absent_from_the_real_build(self):
         slugs = [self.native_auth[n][0]["slug"] for n in self.HELD_ISSUES]
@@ -177,7 +189,7 @@ class ArticleMediaPagesTests(unittest.TestCase):
                             .get((veil or {}).get("id"), {}))
                 kind = am.historical_article_media(
                     veil, ctx.get("cover_media_item"), manifest, root="../../")["kind"]
-                self.assertEqual(kind, EXPECTED[number])
+                self.assertEqual(kind, expected_media(number))
                 # Without a page root the adapter never invents a plate.
                 if kind == am.PLATE:
                     self.assertEqual(am.historical_article_media(
@@ -203,6 +215,7 @@ class ArticleMediaPagesTests(unittest.TestCase):
                                  bool(figures))
 
     def test_native_briefs_keep_their_recorded_media_treatment(self):
+        manifest = json.loads(MANIFEST.read_text())
         for number, (entry, page, soup) in self.native_auth.items():
             with self.subTest(brief=number):
                 desks = self.auth_collection.sidecars[entry["slug"]]["desks"]
@@ -210,18 +223,22 @@ class ArticleMediaPagesTests(unittest.TestCase):
                 media = am.native_article_media(entry.get("photo"), desks,
                                                 root="../" if cover or not entry["source_linked"] else None,
                                                 cover=cover)
-                self.assertEqual(media["kind"], EXPECTED[number])
+                self.assertEqual(media["kind"], expected_media(number))
                 photo = hero(soup).select("figure.brief-opening-photo")
                 plate = hero(soup).select("figure[data-article-media=plate]")
                 covers = hero(soup).select("figure.brief-cover[data-article-media=photograph]")
-                self.assertEqual(len(photo), 1 if EXPECTED[number] == am.PRESERVED else 0)
+                self.assertEqual(len(photo), 1 if expected_media(number) == am.PRESERVED else 0)
                 # The Editorial plate is no longer drawn: a Brief with no
                 # admitted photograph has no picture at all.
                 self.assertEqual(plate, [])
-                self.assertEqual(len(covers), 1 if EXPECTED[number] == am.PHOTOGRAPH else 0)
+                self.assertEqual(len(covers), 1 if expected_media(number) == am.PHOTOGRAPH else 0)
                 self.assertEqual(len(soup.select("figure[data-article-media]")),
                                  len(covers))
-                if EXPECTED[number] in (am.NONE, am.PLATE):
+                # The photograph shown is the one entry that names this Brief.
+                self.assertEqual([figure["data-editorial-id"] for figure in covers],
+                                 [e["id"] for e in manifest
+                                  if entry["slug"] in ((e.get("match") or {}).get("briefs") or ())])
+                if expected_media(number) in (am.NONE, am.PLATE):
                     self.assertEqual(hero(soup).select("figure, img, svg, picture"), [])
                     self.assertNotIn("brief-hero--photo", hero(soup)["class"])
                 else:
@@ -260,7 +277,7 @@ class ArticleMediaPagesTests(unittest.TestCase):
                 self.assertNotIn("Editorial plate", page)
                 self.assertNotIn(am.PLATE_NOTE, page)
         # The three items whose treatment is still recorded as `plate`.
-        self.assertEqual(sorted(n for n, k in EXPECTED.items() if k == am.PLATE),
+        self.assertEqual(sorted(n for n, k in RECORDED.items() if k == am.PLATE),
                          [4, 14, 16])
 
     def test_plate_art_is_the_receipted_regional_relief(self):
@@ -281,7 +298,7 @@ class ArticleMediaPagesTests(unittest.TestCase):
 
     def test_signal_veil_image_is_the_cited_articles_own(self):
         for number, (side, ctx, page, soup) in self.historical.items():
-            if EXPECTED[number] != am.SIGNAL_VEIL:
+            if expected_media(number) != am.SIGNAL_VEIL:
                 continue
             with self.subTest(issue=number):
                 record = json.loads((MEDIA / ("%s-source-image.json" % side["date"])).read_text())
@@ -487,41 +504,18 @@ class ArticleMediaPagesTests(unittest.TestCase):
         prev18 = self.native_auth[18][2].select_one("nav.brief-issue-nav a[rel=prev]")
         self.assertEqual(prev18["href"], "trident-resolve-regional-scale-specific-chinese-tasks.html")
         self.assertIn("No. 17", prev18.get_text())
-        next18 = self.native_auth[18][2].select_one("nav.brief-issue-nav a[rel=next]")
-        self.assertEqual(next18["href"], self.native_auth[19][0]["slug"] + ".html")
-        self.assertIn("No. 19", next18.get_text())
-        prev19 = self.native_auth[19][2].select_one("nav.brief-issue-nav a[rel=prev]")
-        self.assertEqual(prev19["href"], "what-is-being-built-in-laos.html")
-        self.assertIn("No. 18", prev19.get_text())
-        next19 = self.native_auth[19][2].select_one("nav.brief-issue-nav a[rel=next]")
-        self.assertEqual(next19["href"], self.native_auth[20][0]["slug"] + ".html")
-        self.assertIn("No. 20", next19.get_text())
-        prev20 = self.native_auth[20][2].select_one("nav.brief-issue-nav a[rel=prev]")
-        self.assertEqual(prev20["href"], self.native_auth[19][0]["slug"] + ".html")
-        self.assertIn("No. 19", prev20.get_text())
-        next20 = self.native_auth[20][2].select_one("nav.brief-issue-nav a[rel=next]")
-        self.assertEqual(next20["href"], self.native_auth[21][0]["slug"] + ".html")
-        self.assertIn("No. 21", next20.get_text())
-        prev21 = self.native_auth[21][2].select_one("nav.brief-issue-nav a[rel=prev]")
-        self.assertEqual(prev21["href"], self.native_auth[20][0]["slug"] + ".html")
-        self.assertIn("No. 20", prev21.get_text())
-        next21 = self.native_auth[21][2].select_one("nav.brief-issue-nav a[rel=next]")
-        self.assertEqual(next21["href"], self.native_auth[22][0]["slug"] + ".html")
-        self.assertIn("No. 22", next21.get_text())
-        prev22 = self.native_auth[22][2].select_one("nav.brief-issue-nav a[rel=prev]")
-        self.assertEqual(prev22["href"], self.native_auth[21][0]["slug"] + ".html")
-        self.assertIn("No. 21", prev22.get_text())
-        next22 = self.native_auth[22][2].select_one("nav.brief-issue-nav a[rel=next]")
-        self.assertEqual(next22["href"], self.native_auth[23][0]["slug"] + ".html")
-        next23 = self.native_auth[23][2].select_one("nav.brief-issue-nav a[rel=next]")
-        self.assertEqual(next23["href"], self.native_auth[24][0]["slug"] + ".html")
-        for previous, current in ((24, 25), (25, 26)):
-            next_link = self.native_auth[previous][2].select_one("nav.brief-issue-nav a[rel=next]")
-            self.assertEqual(next_link["href"], self.native_auth[current][0]["slug"] + ".html")
-            prev_link = self.native_auth[current][2].select_one("nav.brief-issue-nav a[rel=prev]")
-            self.assertEqual(prev_link["href"], self.native_auth[previous][0]["slug"] + ".html")
-        self.assertIsNone(self.native_auth[26][2].select_one("nav.brief-issue-nav a[rel=next]"))
-
+        # Issue navigation follows issue numbering (founder decision,
+        # 14 December 2026), although No. 29 covers an earlier week than No. 28.
+        numbers = sorted(self.native_auth)
+        for previous, current in zip(numbers, numbers[1:]):
+            with self.subTest(previous=previous, current=current):
+                for shown, rel, other in ((previous, "next", current), (current, "prev", previous)):
+                    link = self.native_auth[shown][2].select_one(
+                        "nav.brief-issue-nav a[rel=%s]" % rel)
+                    self.assertEqual(link["href"], self.native_auth[other][0]["slug"] + ".html")
+                    self.assertIn("No. %d" % other, link.get_text())
+        self.assertIsNone(self.native_auth[numbers[-1]][2].select_one(
+            "nav.brief-issue-nav a[rel=next]"))
 
     def test_historical_pages_load_the_shared_nav_and_media_rules(self):
         # The coordinated journal release ships every historical page together
@@ -660,16 +654,41 @@ class CollectionNeighbourTests(unittest.TestCase):
         cls.collection = bc.load_collection(gp.load_editions(ROOT), load_registry(),
                                             briefs_dir=gp.BRIEFS_SOURCE)
 
-    def test_neighbours_follow_publication_order(self):
+    def test_neighbours_follow_issue_numbering(self):
         rows = self.collection.rows
+        numbers = sorted(r["entry"]["issue"] for r in rows)
         for brief in self.collection.briefs:
-            at = next(i for i, r in enumerate(rows)
-                      if r["kind"] == "brief" and r["entry"]["slug"] == brief["slug"])
+            n = brief["issue"]
             adj = bc.adjacent_items(self.collection, brief["slug"])
-            older = rows[at + 1]["entry"] if at + 1 < len(rows) else None
-            newer = rows[at - 1]["entry"] if at > 0 else None
-            self.assertEqual((adj["previous"] or {}).get("date"), (older or {}).get("date"))
-            self.assertEqual((adj["next"] or {}).get("date"), (newer or {}).get("date"))
+            lower = [x for x in numbers if x < n]
+            higher = [x for x in numbers if x > n]
+            self.assertEqual((adj["previous"] or {}).get("number"), lower[-1] if lower else None)
+            self.assertEqual((adj["next"] or {}).get("number"), higher[0] if higher else None)
+
+    def test_catalogue_runs_by_issue_number_and_collection_keeps_chronology(self):
+        # The All Briefs catalogue runs by issue number (founder decision,
+        # 14 December 2026). `collection.rows`, which the feed and the Archive
+        # read, keep their reporting-period order: No. 28 covers a later week
+        # than No. 29, so it still comes first there.
+        slugs = [r["entry"]["slug"] for r in self.collection.rows]
+        self.assertLess(slugs.index("viettel-vietnam-defense-industrial-ambitions"),
+                        slugs.index("philippines-vietnam-military-logistics-memorandum"))
+        numbers = [r["entry"]["issue"] for r in bc.catalogue_rows(self.collection.rows)]
+        self.assertEqual(numbers, sorted(numbers, reverse=True))
+        self.assertEqual(numbers[0], max(approved_briefs()))
+        self.assertEqual(numbers[numbers.index(18) + 1], 14)
+        self.assertEqual(len(numbers), len(self.collection.rows))
+        nav = bc.adjacent_items(self.collection, "philippines-vietnam-military-logistics-memorandum")
+        self.assertEqual(nav["previous"]["number"], 28)
+        self.assertEqual(nav["next"]["number"], 30)
+
+    def test_catalogue_puts_a_review_candidate_first_and_unnumbered_last(self):
+        def row(slug, issue, review=False):
+            return {"entry": {"slug": slug, "issue": issue, "is_review": review},
+                    "kind": "brief"}
+        rows = [row("a", 3), row("u", None), row("b", 5), row("r", None, True)]
+        self.assertEqual([r["entry"]["slug"] for r in bc.catalogue_rows(rows)],
+                         ["r", "b", "a", "u"])
 
     def test_an_unknown_slug_has_no_neighbours(self):
         self.assertEqual(bc.adjacent_items(self.collection, "not-a-brief"),
@@ -681,6 +700,122 @@ class CollectionNeighbourTests(unittest.TestCase):
         self.assertEqual(bc.display_title("Readout: The PLA Watch: x"),
                          "Readout: The PLA Watch: x")
         self.assertEqual(bc.display_title(None), "")
+
+
+class PublicationDateRecordTests(unittest.TestCase):
+    """research/brief_publication_dates.json: the America/New_York date each
+    published Brief first went live, from its first gh-pages deployment."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.raw = json.loads(bc.PUBLICATION_DATES.read_text(encoding="utf-8"))
+        cls.dates = bc.load_publication_dates()
+        cls.collection = bc.load_collection(gp.load_editions(ROOT), load_registry(),
+                                            briefs_dir=gp.BRIEFS_SOURCE)
+
+    def test_no_published_brief_is_left_undated_behind_a_later_one(self):
+        # A release dates itself after deployment (record_brief_publication.py),
+        # so only Briefs newer than the last recorded one may wait for a date.
+        numbers = {b["slug"]: b["issue"] for b in self.collection.briefs}
+        newest = max(numbers[slug] for slug in self.dates)
+        for slug, number in numbers.items():
+            if number <= newest:
+                self.assertIn(slug, self.dates, "No. %s has no publication date" % number)
+        self.assertLessEqual(set(self.dates), set(numbers))
+
+    def test_a_date_is_the_eastern_day_of_the_first_deployment(self):
+        for row in self.raw["published"]:
+            with self.subTest(issue=row["issue"]):
+                self.assertEqual(row["published_on"],
+                                 bc.publication_day(row["first_deploy_utc"]))
+
+    def test_known_dates(self):
+        self.assertEqual(self.dates["philippines-vietnam-military-logistics-memorandum"],
+                         "2026-12-14")
+        # First deployed on the evening of 7 November, Eastern time (8 November UTC).
+        self.assertEqual(self.dates["china-western-pacific-deployment-coordination-2026"],
+                         "2026-11-07")
+        self.assertEqual(self.dates["singapore-indonesia-first-joint-fighter-patrol"],
+                         "2026-11-07")
+        # First deployed after midnight, a day after approval.
+        self.assertEqual(self.dates["three-days-chinese-flights-six-months-japanese-scrambles"],
+                         "2026-10-19")
+
+    def test_a_date_that_is_not_the_deployment_day_is_refused(self):
+        bad = dict(self.raw, published=[dict(self.raw["published"][0],
+                                             published_on="2026-10-12")])
+        path = Path(tempfile.mkdtemp(prefix="pubdates-")) / "dates.json"
+        path.write_text(json.dumps(bad), encoding="utf-8")
+        with self.assertRaises(bc.CollectionError):
+            bc.load_publication_dates(path)
+
+
+class CatalogueDatePageTests(unittest.TestCase):
+    """The rendered All Briefs catalogue on Analysis."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix="catalogue-dates-"))
+        with contextlib.redirect_stdout(io.StringIO()):
+            gp.build(cls.tmp, gp.PUBLIC_TITLE, gp.TRACKED_DB,
+                     snapshot=gp.snapshot_from_corpus(gp.TRACKED_DB))
+        cls.soup = BeautifulSoup((cls.tmp / "analysis.html").read_text(), "html.parser")
+        cls.cards = {}
+        for card in cls.soup.select("section.briefs-index article.brief-card"):
+            number = card.select_one(".issue-no").get_text(strip=True)
+            cls.cards[number] = card
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def text(self, number):
+        return " ".join(self.cards["No. %d" % number].select_one(
+            ".issue-ledger-meta").get_text(" ", strip=True).split())
+
+    def test_cards_run_from_the_highest_issue_number(self):
+        numbers = [int(c.select_one(".issue-no").get_text(strip=True)[4:])
+                   for c in self.soup.select("section.briefs-index article.brief-card")]
+        self.assertEqual(numbers, sorted(numbers, reverse=True))
+        # Every approved Brief has a card except the three withheld whole.
+        self.assertEqual([n for n in numbers if n > 14],
+                         sorted(set(approved_briefs()) - {15, 16, 17}, reverse=True))
+
+    def test_publication_date_leads_and_the_period_is_kept(self):
+        self.assertEqual(self.text(29), "No. 29 Published 14 December 2026 "
+                         "Covers 6 December 2026 – 12 December 2026")
+        self.assertEqual(self.text(28), "No. 28 Published 14 December 2026 "
+                         "Covers 7 December 2026 – 13 December 2026")
+        published = self.cards["No. 29"].select_one(".issue-published time")
+        self.assertEqual(published["datetime"], "2026-12-14")
+
+    def test_no_date_is_called_a_publication_date_without_a_record(self):
+        self.assertEqual(self.text(23), "No. 23 Published 7 November 2026 "
+                         "Covers 1 November 2026 – 7 November 2026")
+        self.assertNotIn("Published", self.text(5))
+        self.assertIn("Week ending", self.text(5))
+        # An earlier issue's own recorded publication date.
+        self.assertIn("Published 10 May 2026", self.text(1))
+
+    def test_the_lead_states_its_publication_date(self):
+        label = " ".join(self.soup.select_one(".briefs-lead .catalog-label")
+                         .get_text(" ", strip=True).split())
+        newest = max(approved_briefs())
+        slug = approved_briefs()[newest]
+        side = json.loads((ROOT / "briefs" / (slug + ".json")).read_text(encoding="utf-8"))
+
+        def day(value):
+            moment = datetime.date.fromisoformat(value)
+            return "%d %s" % (moment.day, moment.strftime("%B %Y"))
+        self.assertIn("No. %d" % newest, label)
+        self.assertIn("Covers %s – %s" % (day(side["week_start"]), day(side["week_ending"])), label)
+        date = bc.load_publication_dates().get(slug)
+        if date:
+            self.assertIn("Published", label)
+            self.assertIsNotNone(self.soup.select_one(
+                f'.briefs-lead .catalog-label time[datetime="{date}"]'))
+        else:
+            self.assertNotIn("Published", label)
 
 
 if __name__ == "__main__":

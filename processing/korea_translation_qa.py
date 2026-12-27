@@ -28,7 +28,7 @@ from typing import Iterable, List, Optional, Sequence, Tuple
 
 from core.korea_corpus_bridge import source_lines
 
-QA_VERSION = "kr-qa-v3"
+QA_VERSION = "kr-qa-v4"
 GUIDE_PATH = Path(__file__).resolve().parent.parent / "config" / "korea_translation_guide.json"
 
 # Dispatch holds (decided before any paid call).
@@ -206,6 +206,30 @@ _EN_SINGLE_SPAN = re.compile(
 def _quote_spans_en(line: str) -> int:
     doubles = min(line.count("“"), line.count("”")) + line.count('"') // 2
     return doubles + len(_EN_SINGLE_SPAN.findall(line))
+
+
+# Negation (kr-qa-v4). Removing human review must not make the gate less
+# strict on a dropped "not": a Korean line that negates must keep at least one
+# English negation cue. Lexicalised forms whose English is usually affirmative
+# ("unwavering", "smoothly", "must", "not only ... but also") are removed
+# first; the check is lexical and cannot certify the meaning of the line.
+_NEG_LEXICAL_KO = re.compile(
+    r"끊임\s?없|변함\s?없|틀림\s?없|어김\s?없|빈틈\s?없|아낌\s?없|거침\s?없|"
+    r"흔들림\s?없|차질\s?없|주저\s?없|쉴\s?새\s?없|한\s?없|다름\s?없|상관\s?없|"
+    r"관계\s?없|빠짐\s?없|예외\s?없|뿐만?\s?아니라|잘못|못지않|"
+    r"(?:않|없|아니)(?:을|ㄹ)?\s?수\s?(?:없|밖에)|(?:않|없)으면\s?안")
+_NEG_KO = re.compile(r"않|없|아니|못\s?하|못했|못한|못할|금지|불가")
+_NEG_EN = re.compile(
+    r"\b(?:not|no|never|none|nor|neither|without|cannot|unable|lack\w*|"
+    r"absen\w*|fail\w*|prohibit\w*|ban(?:s|ned|ning)?|forbid\w*|refrain\w*|"
+    r"refus\w*|den(?:y|ies|ied|ial)|reject\w*|impossible|unless|only)\b"
+    r"|n't\b|\bun[a-z]{3,}|\bnon-?[a-z]+|\b[a-z]{3,}less\b", re.I)
+
+
+def dropped_negation(ko: str, en: str) -> bool:
+    """True when the Korean line negates and the English line has no cue."""
+    return bool(_NEG_KO.search(_NEG_LEXICAL_KO.sub("", ko))
+                and not _NEG_EN.search(en))
 
 
 def _compile_forbidden(patterns: Sequence[str]):
@@ -398,6 +422,8 @@ def check_translation(source_text: str, entries,
             add(Finding("qa_quote_added", i))
         if unsupported_agreement(ko, en_n, guide):
             add(Finding("qa_agreement_unsupported", i))
+        if dropped_negation(ko, en_n):
+            add(Finding("qa_negation_dropped", i))
         if any(p.search(en_n) for p in injection):
             add(Finding("qa_injection_trace", i))
         if len(en) > b["line_expansion_factor"] * len(ko) + b["line_expansion_slack"]:
@@ -417,11 +443,22 @@ def check_translation(source_text: str, entries,
     return result
 
 
-def check_record(source_text: str, heading_index: int, result: dict,
+def english_heading(lines: List[str], at) -> Optional[str]:
+    """The English of the heading's lines, joined by a space, or None.
+
+    `at` is one 0-based line index or the range from heading_lines().
+    """
+    at = range(at, at + 1) if isinstance(at, int) else at
+    if not at or at[0] < 0 or at[-1] >= len(lines):
+        return None
+    return " ".join(lines[i].strip() for i in at)
+
+
+def check_record(source_text: str, heading_index, result: dict,
                  guide: Optional[dict] = None) -> QAResult:
     """The full gate on one analyze() result for a Korean record.
 
-    `heading_index` is the 0-based line index from document_heading().
+    `heading_index` is where the heading stands; see english_heading().
     """
     guide = guide or load_guide()
     qa = check_translation(source_text, result.get("translation_entries"), guide)
@@ -430,8 +467,8 @@ def check_record(source_text: str, heading_index: int, result: dict,
                   len(source_lines(source_text) or []))
 
     if lines is not None:
-        if (not 0 <= heading_index < len(lines)
-                or result.get("title_english") != lines[heading_index].strip()):
+        heading = english_heading(lines, heading_index)
+        if heading is None or result.get("title_english") != heading:
             add(Finding("qa_title_mismatch"))
         if result.get("text_english") != "\n".join(lines):
             add(Finding("qa_schema"))
@@ -454,6 +491,71 @@ def check_record(source_text: str, heading_index: int, result: dict,
         supported = set(english_numbers("\n".join(lines), guide))
         if set(english_numbers(summary, guide)) - supported:
             add(Finding("qa_summary_number_unsupported"))
+    if unsupported_agreement(source_text, s_norm, guide):
+        add(Finding("qa_summary_agreement_unsupported"))
+    if (not any(m in source_text for m in guide["china_markers"])
+            and any(p.search(s_norm) for p in
+                    _compile_forbidden(guide["forbidden_without_china_marker"]))):
+        add(Finding("qa_summary_pla_terminology"))
+    if any(re.search(p, s_norm, re.I) for p in guide["injection_patterns_en"]):
+        add(Finding("qa_injection_trace"))
+    return qa
+
+
+def check_translation_stage(source_text: str, heading_index, result: dict,
+                            guide: Optional[dict] = None) -> QAResult:
+    """The translation half of check_record (D3: it decides the English alone).
+
+    Every translation finding of check_record, plus the relevance-score schema
+    check, so a translation published without a summary is held for exactly
+    what would have held it inside a full record.
+    """
+    guide = guide or load_guide()
+    qa = check_translation(source_text, result.get("translation_entries"), guide)
+    add = qa.findings.append
+    lines = align(result.get("translation_entries"),
+                  len(source_lines(source_text) or []))
+    if lines is not None:
+        heading = english_heading(lines, heading_index)
+        if heading is None or result.get("title_english") != heading:
+            add(Finding("qa_title_mismatch"))
+        if result.get("text_english") != "\n".join(lines):
+            add(Finding("qa_schema"))
+    else:
+        add(Finding("qa_schema"))
+    score = result.get("relevance_score")
+    if (isinstance(score, bool) or not isinstance(score, (int, float))
+            or not 0.0 <= float(score) <= 1.0):
+        add(Finding("qa_schema"))
+    return qa
+
+
+def check_summary_stage(source_text: str, text_english: str, result: dict,
+                        guide: Optional[dict] = None) -> QAResult:
+    """The summary half of check_record, against the English it summarises.
+
+    Same checks and codes as check_record's summary block; a finding here
+    withholds only the summary.
+    """
+    guide = guide or load_guide()
+    qa = QAResult()
+    add = qa.findings.append
+    summary = result.get("summary_english")
+    if (not isinstance(summary, str) or not summary.strip()
+            or len(summary) > guide["bounds"]["summary_max_chars"]
+            or not isinstance(result.get("is_significant"), bool)
+            or result.get("categories") != []):
+        add(Finding("qa_schema"))
+        return qa
+    s_norm = _norm(summary)
+    if not any(c.lower() in s_norm.lower() for c in guide["attribution_cues_en"]):
+        add(Finding("qa_summary_unattributed"))
+    if not isinstance(text_english, str) or not text_english.strip():
+        add(Finding("qa_schema"))
+        return qa
+    supported = set(english_numbers(text_english, guide))
+    if set(english_numbers(summary, guide)) - supported:
+        add(Finding("qa_summary_number_unsupported"))
     if unsupported_agreement(source_text, s_norm, guide):
         add(Finding("qa_summary_agreement_unsupported"))
     if (not any(m in source_text for m in guide["china_markers"])

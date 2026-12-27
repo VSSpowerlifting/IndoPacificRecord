@@ -85,8 +85,16 @@ class CountryPublisherNavigationTests(DeskCase):
         jcg = next(s for s in desk.research["source_families"]
                    if s["name"] == "Japan Coast Guard — English press releases")
         self.assertIn("manual October 8 Day 0", jcg["note"])
-        self.assertIn("repository gate was observed unset or unavailable on October 12", jcg["note"])
-        self.assertIn("No JCG daily qualification", jcg["note"])
+        # The row denied AI use and admission while the desk published both.
+        for denial in ("AI use", "public-record admission"):
+            self.assertNotIn(denial, jcg["note"])
+        self.assertIn("Signed official links are admitted and published here", jcg["note"])
+        self.assertIn("An AI model writes", jcg["note"])
+        self.assertIn("unset or unavailable on October 12, before any link was admitted", jcg["note"])
+        self.assertIn("No daily qualification or human source signoff is recorded", jcg["note"])
+        self.assertNotIn("remains in shadow status", desk.status_explanation)
+        self.assertIn("No Japanese source text "
+                      "enters the archive as a record", desk.status_explanation)
         self.assertIn("per-version rights review", jcg["note"])
         # The JCG Day 0 history lives in the research note above; the desk
         # limit no longer frames JCG as unadmitted now that it publishes.
@@ -162,10 +170,20 @@ class CountryPublisherNavigationTests(DeskCase):
             [url for url, _, where in parser.targets if where == machine_list],
             admitted,
         )
+        # D3: admitted link-only parents still awaiting an explanation, newest
+        # ten, also derived (never pinned) and reconciled by the Japan guard.
+        from core.daily_machine_records import load_all as load_record_pages
+        metadata_list = "Official-link metadata Records"
+        awaiting = [r["url"] for r in load_record_pages(TRACKED_DB)
+                    if r["desk_id"] == "japan" and r.get("metadata_only")][:10]
+        self.assertEqual(
+            [url for url, _, where in parser.targets if where == metadata_list],
+            awaiting,
+        )
         # No JCG article link appears anywhere else on the page.
         self.assertEqual(
             [url for url, _, where in parser.targets
-             if where not in (fixed_list, machine_list)],
+             if where not in (fixed_list, machine_list, metadata_list)],
             [],
         )
         self.assertTrue(all("noopener" in rel and "noreferrer" in rel
@@ -177,8 +195,8 @@ class CountryPublisherNavigationTests(DeskCase):
             held_phrases(bool(load_admitted_links(TRACKED_DB, "japan")), bool(admitted)).get(
                 "All Japan production records remain held", "All Japan production records remain held"),
             "repository gate was observed unset or unavailable",
-            "October 8 shadow capture is HTML text only",
-            "Post-Day-0 source candidate; not a qualifying collecting day",
+            "October 8 trial capture is HTML text only",
+            "Published after the October 8 trial capture",
         ):
             self.assertIn(phrase, html)
         self.assertIn("https://www.kaiho.mlit.go.jp/questions/post-1.html", html)

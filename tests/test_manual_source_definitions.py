@@ -52,6 +52,7 @@ from processing.daily_intake import IntakeHold                   # noqa: E402
 from tests.test_migrations import build_legacy_db                # noqa: E402
 
 MANUAL_FAMILIES = {
+    "tw_mofa_en": "taiwan",
     "ph_afp_articles": "philippines",
     "ph_nsc_official_statements": "philippines",
     "id_kemhan_news": "indonesia",
@@ -61,9 +62,9 @@ MANUAL_FAMILIES = {
     "uscc_press_official_metadata": "us-indopacific",
     "us_treasury_press_official_metadata": "us-indopacific",
 }
-#: The U.S. reference desk keeps its `access_blocked` registry status (PACOM
-#: is still refused at the edge); every other manual registration is `shadow`.
-MANUAL_DESK_STATUS = {"us-indopacific": "access_blocked"}
+#: Every manual registration sits on a `shadow` desk. Pacific Command's refusal
+#: is a restriction on that publisher, not the U.S. desk's status.
+MANUAL_DESK_STATUS = {}
 
 
 class FakeRegistry:
@@ -88,7 +89,7 @@ class TestRegistration(unittest.TestCase):
         self.assertEqual(set(SOURCES) - registered, unregistered)
         for family in unregistered:
             self.assertNotIn(family, pipeline._governed_admissions())
-        self.assertEqual(registered | {jp.FAMILY} | set(pipeline._US_METADATA_FAMILIES),
+        self.assertEqual(registered | {jp.FAMILY, "tw_mofa_en"} | set(pipeline._US_METADATA_FAMILIES),
                          set(MANUAL_FAMILIES) | {"sg_mindef_releases"})
         registry = load_registry()
         for slug, desk in MANUAL_FAMILIES.items():
@@ -106,7 +107,7 @@ class TestRegistration(unittest.TestCase):
 
     def test_manual_manifests_declare_no_adapter_and_no_active_desk(self):
         desks = load_all_desks()
-        for desk in ("philippines", "indonesia", "japan", "us-indopacific"):
+        for desk in ("philippines", "indonesia", "japan", "taiwan", "us-indopacific"):
             with self.subTest(desk=desk):
                 cfg = desks[desk]
                 self.assertEqual(cfg.desk.public_status, "shadow")
@@ -447,7 +448,8 @@ class TestGovernedDispatch(unittest.TestCase):
             r, errors = self.dispatch("jp_mod_news_ja", self.japan(
                 admit_links=lambda *a: self.fail("ran"), resolve_commit=lambda: None))
         self.assertEqual(r.status, st.LISTING_FAILURE)
-        self.assertEqual(r.error_detail, "japan_mod_source_ref_unavailable")
+        self.assertEqual(r.error_detail,
+                         "japan_mod_source_ref_unavailable; not_retrieved: unknown")
         self.assertEqual(len(errors), 1)
 
     def test_japan_receipt_statuses_and_pinned_commit(self):
@@ -479,7 +481,8 @@ class TestGovernedDispatch(unittest.TestCase):
                 admit_links=admit_links, resolve_commit=lambda: "c" * 40))
         self.assertEqual(r.status, st.ADAPTER_ERROR)
         self.assertEqual(r.error_detail,
-                         "japan_mod_official_links: japan_production_sqlite_invalid")
+                         "japan_mod_official_links: japan_production_sqlite_invalid; "
+                         "not_retrieved: unknown")
         self.assertEqual(len(errors), 1)
 
     # -- Korea gating is unchanged ---------------------------------------
@@ -535,7 +538,7 @@ class TestUSMetadataGovernedDispatch(unittest.TestCase):
     @staticmethod
     def receipt(new, observations=12):
         return {"source_commit_sha": "a" * 40, "observations": observations,
-                "new_official_metadata_records": new,
+                "new_official_metadata_records": new, "held_identities": [],
                 "source_bodies_copied": False, "publisher_titles_copied": False}
 
     def test_both_families_reuse_their_existing_importer_and_hold(self):
@@ -603,6 +606,25 @@ class TestUSMetadataGovernedDispatch(unittest.TestCase):
         self.assertEqual((r.status, r.new_documents, r.duplicates),
                          (st.OK_ALL_DUPLICATES, 0, 0))
         self.assertEqual(errors, [])
+
+    def test_a_replayed_history_names_its_newest_capture(self):
+        """A stopped collector's history still replays as "all duplicates"; the
+        row says how old the newest capture is and the health check reads it."""
+        from scripts import check_source_liveness as liveness
+        observations = self.checkout / "observations"
+        observations.mkdir()
+        for name in ("2026-10-18.json", "2026-10-20.json",
+                     "2026-10-20T110203Z-0123456789abcdef.json", "README.md"):
+            (observations / name).write_text("{}", encoding="utf-8")
+        for slug in (self.USCC, self.TREASURY):
+            for new, status in ((0, st.OK_ALL_DUPLICATES), (2, st.OK)):
+                with self.subTest(source=slug, new=new), self.delivered(slug):
+                    r, _errors = self.dispatch(slug, self.us(
+                        slug, admit_metadata=lambda *a: self.receipt(new)))
+                    self.assertEqual((r.status, r.error_detail),
+                                     (status, "capture as of 2026-10-20"))
+                    self.assertEqual(liveness._captured(r.error_detail, "2026-10-21"),
+                                     ("2026-10-20", False))
 
     def test_hold_is_a_fixed_code_and_isolated(self):
         from core.uscc_official_metadata import USCCAdmissionHold

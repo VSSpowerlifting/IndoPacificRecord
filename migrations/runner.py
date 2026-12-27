@@ -27,7 +27,7 @@ rows written locally between a reconcile and the next push. That limitation is
 real, is documented in docs/SCHEMA_AND_MIGRATIONS.md, and is a Phase 3 decision
 (CI ordering), deliberately not papered over here.
 
-Python 3.9 / stdlib only. This runs on the CI runner and inside the collection
+Stdlib only. This runs on the CI runner and inside the collection
 path, so it must not pull in a dependency.
 """
 
@@ -40,6 +40,8 @@ import pkgutil
 import sqlite3
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
+
+from core.corpus_store import ensure
 
 logger = logging.getLogger("migrations")
 
@@ -337,6 +339,10 @@ def verify(conn: sqlite3.Connection) -> Dict[str, object]:
         for key, missing, parent, family_sql in checks:
             # An absent parent table leaves every row of that kind orphaned.
             where = missing("m") if table_exists(parent) else family_sql
+            if parent in (m22.TABLE, m23.TABLE, m24.TABLE) and table_exists(parent):
+                # A revised publication holds its parent, which takes the row from readers.
+                where += (" AND NOT EXISTS (SELECT 1 FROM %s h WHERE h.source_identity="
+                          "m.source_identity AND h.public_scope='held')" % parent)
             orphans[key] = scalar(
                 "SELECT COUNT(*) FROM %s m WHERE %s" % (m21.TABLE, where))
     out["orphans"] = orphans
@@ -363,6 +369,7 @@ def connect(db_path) -> sqlite3.Connection:
     otherwise sqlite3 opens one for us and the DDL commit boundaries stop being
     the ones written here.
     """
+    ensure(db_path)
     conn = sqlite3.connect(str(db_path), isolation_level=None)
     conn.execute("PRAGMA foreign_keys = ON")
     return conn

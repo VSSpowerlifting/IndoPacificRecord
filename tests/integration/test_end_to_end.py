@@ -18,10 +18,12 @@ Three properties make this suitable for CI:
 from __future__ import annotations
 
 import shutil
+import hashlib
 import sqlite3
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from datetime import date
 from pathlib import Path
 
@@ -218,8 +220,8 @@ class TestEndToEndOffline(unittest.TestCase):
         self.assertNotEqual(row[2], row[3],
                             "translation must never overwrite the original")
 
-    def test_static_publication(self):
-        """Renders the site from the temp DB into a temp output directory."""
+    def _publish(self, corrections=lambda aid: {}):
+        """Store one analyzed article and render it into a temp directory."""
         adapter = self._adapter()
         _, documents = adapter.collect(self.window)
         normalized = [normalize_article(d.as_article_dict()) for d in documents]
@@ -250,12 +252,38 @@ class TestEndToEndOffline(unittest.TestCase):
             sys.path.insert(0, str(REPO_ROOT / "site"))
             import importlib
             generator = importlib.import_module("generator")
-            generator.generate_site(output_dir=out_dir)
+            with mock.patch.object(generator, "load_article_corrections",
+                                   return_value=corrections(aid)):
+                generator.generate_site(output_dir=out_dir)
         finally:
             config.DB_PATH, dbmod.DB_PATH = original_db, original_db
             config.OUTPUT_DIR = original_out
             if str(REPO_ROOT / "site") in sys.path:
                 sys.path.remove(str(REPO_ROOT / "site"))
+        return out_dir, aid
+
+    def test_static_publication_prints_an_article_correction(self):
+        def corrections(aid):
+            conn = sqlite3.connect(str(self.db_path))
+            digest = conn.execute("SELECT content_hash FROM articles WHERE id=?",
+                                  (aid,)).fetchone()[0]
+            conn.close()
+            return {aid: {
+                "article_id": aid, "corrected_on": "2026-01-02",
+                "decision": "DECISION_LOG.md: synthetic test entry",
+                "pins": {"content_hash": digest},
+                "superseded_summary_sha256":
+                    hashlib.sha256(b"Stub summary.").hexdigest(),
+                "summary": "Synthetic corrected summary.", "notice": "Synthetic."}}
+
+        out_dir, _ = self._publish(corrections)
+        published = (out_dir / "data" / "articles.json").read_text(encoding="utf-8")
+        self.assertIn("Synthetic corrected summary.", published)
+        self.assertNotIn("Stub summary.", published)
+
+    def test_static_publication(self):
+        """Renders the site from the temp DB into a temp output directory."""
+        out_dir, aid = self._publish()
 
         index = out_dir / "index.html"
         self.assertTrue(index.exists(), "static publication produced no index")

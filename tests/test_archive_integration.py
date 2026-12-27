@@ -38,9 +38,9 @@ class CorpusBoundaryTests(unittest.TestCase):
         self.addCleanup(self.con.close)
         self.con.executescript('''CREATE TABLE sources(id INTEGER,slug TEXT);
           INSERT INTO sources VALUES(1,'fixture');
-          CREATE TABLE articles(id INTEGER,url TEXT,published_date TEXT,title_english TEXT,title_original TEXT,source_id INTEGER);
-          INSERT INTO articles VALUES(1,'https://example.org/a','2026-01-01','Public title','Original fixture',1);
-          INSERT INTO articles VALUES(2,'https://example.org/private','2026-01-01','Private needle','Private fixture',1);
+          CREATE TABLE articles(id INTEGER,url TEXT,published_date TEXT,title_english TEXT,title_original TEXT,source_id INTEGER,scraped_at TEXT,analyzed_at TEXT);
+          INSERT INTO articles VALUES(1,'https://example.org/a','2026-01-01','Public title','Original fixture',1,'2026-01-02 03:04:05','2026-01-03T00:00:00');
+          INSERT INTO articles VALUES(2,'https://example.org/private','2026-01-01','Private needle','Private fixture',1,NULL,NULL);
           CREATE TABLE retired_article_urls(original_article_id INTEGER,url_sha256 TEXT);''')
         self.index = {'fields':['id','date','source','state','title_en','title_orig'],
             'snapshot':{'date':'2026-01-01','records':1},
@@ -64,7 +64,7 @@ class CorpusBoundaryTests(unittest.TestCase):
         self.assertIsNone(result[0]['summary'])
         self.assertIsNone(result[0]['source_url'])
         self.assertEqual(self.excluded['active_not_in_public_projection'], 1)
-        self.assertIn('As held.', result[0]['citation'])
+        self.assertIn('Record 1, collected 2026-01-02, analyzed 2026-01-03.', result[0]['citation'])
         self.assertIn('Record 1', result[0]['citation'])
 
     def test_retired_id_cannot_resurrect_at_alternate_url(self):
@@ -120,7 +120,8 @@ class CorpusBoundaryTests(unittest.TestCase):
 
     def test_link_references_reject_text_and_summary(self):
         for record_type, error in (("official_link", "official_link_text_prohibited"),
-                                   ("independent_link", "link_reference_text_prohibited")):
+                                   ("independent_link", "link_reference_text_prohibited"),
+                                   ("ipr_link", "link_reference_text_prohibited")):
             row = c.projection(id="fixture:link", record_type=record_type, desks=[],
                                source_url="https://example.org/x")
             for field in ("text", "summary"):
@@ -264,9 +265,65 @@ class SnapshotRefreshTests(unittest.TestCase):
             self.assertEqual(after['archive_sha256'], c.digest(c.encoded(after_compact)))
             self.assertNotEqual(compact['snapshot']['records'],after_compact['snapshot']['records'])
 
+    def test_preserved_original_is_headed_like_its_page_not_by_internal_id(self):
+        from core.archive_research import published_artifacts
+        from core.korea_published_originals import read_release_index, render_original_page
+        originals = read_release_index()
+        rows = list(published_artifacts(originals, []))
+        self.assertTrue(rows)
+        for original, row in zip(originals, rows):
+            self.assertIn('<h1 lang="en">%s</h1>' % row['title'], render_original_page(original))
+            self.assertEqual(row['id'], 'original:' + original['source_identity'])
+            self.assertNotIn(row['title'], row['citation'])
+            # An IPR description is never offered as the publisher's title.
+            self.assertIsNone(row['original_title'])
+        self.assertEqual(list(published_artifacts(originals, [])), rows)
+        other = dict(originals[0], source_identity='korea-policy:1', news_id='1')
+        self.assertEqual(next(published_artifacts([other], []))['title'],
+                         'Korean MND official release 1')
+
     def test_renderer_has_no_generated_search_input_or_dynamic_import(self):
         source = (ROOT / 'core/archive_research.py').read_text()
         self.assertNotIn('importlib', source)
         self.assertNotIn('output/', source)
         self.assertNotIn('read_release_index(', source)
         self.assertNotIn('public_registry(', source)
+
+    def test_issues_without_a_publication_date_keep_their_own_week_ending_date(self):
+        with tempfile.TemporaryDirectory(prefix='ipr-archive-issue-dates-') as temp:
+            output = Path(temp) / 'site'
+            gp.build(output, gp.PUBLIC_TITLE, gp.TRACKED_DB,
+                     snapshot=gp.snapshot_from_corpus(gp.TRACKED_DB))
+            index = json.loads((output / 'archive-research-index.json').read_text())
+        issues = [r for r in index['records'] if r['source'] == 'The PLA Watch']
+        self.assertGreaterEqual(len(issues), 14)
+        for row in issues:
+            slug = row['id'].split(':', 1)[1]
+            sidecar = json.loads((ROOT / 'output/the-pla-watch/posts' / (slug + '.json'))
+                                 .read_text(encoding='utf-8'))
+            with self.subTest(issue=slug):
+                if sidecar.get('published_date'):
+                    self.assertEqual((row['date'], row['date_kind']),
+                                     (sidecar['published_date'], 'IPR publication'))
+                else:
+                    self.assertEqual((row['date'], row['date_kind']), (
+                        sidecar['week_ending'], 'Week ending date; publication date unrecorded'))
+                self.assertIn(row['date'], index['days'])
+
+    def test_rendered_archive_uses_verified_brief_publication_dates(self):
+        from core.brief_collection import load_publication_dates
+
+        with tempfile.TemporaryDirectory(prefix='ipr-archive-brief-dates-') as temp:
+            output = Path(temp) / 'site'
+            gp.build(output, gp.PUBLIC_TITLE, gp.TRACKED_DB,
+                     snapshot=gp.snapshot_from_corpus(gp.TRACKED_DB))
+            records = json.loads((output / 'archive-research-index.json').read_text())['records']
+        analyses = {row['id']: row for row in records if row['record_type'] == 'human_analysis'}
+        verified = load_publication_dates()
+        for slug in ('philippines-vietnam-military-logistics-memorandum',
+                     'taiwan-f16-deliveries-costs-of-delay'):
+            with self.subTest(slug=slug):
+                row = analyses['analysis:' + slug]
+                self.assertEqual(row['date'], verified[slug])
+                self.assertEqual(row['date_kind'], 'IPR publication')
+                self.assertEqual(row['ipr_url'], c.ORIGIN + '/briefs/' + slug + '.html')

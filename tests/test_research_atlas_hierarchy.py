@@ -68,7 +68,11 @@ class ResearchAtlasHierarchy(unittest.TestCase):
         # The desk line is rendered where desk coverage is the subject —
         # Records, Coverage, Desks — rather than repeated above every page.
         # Home names the desks contributing public records and links to full scope.
+        from bs4 import BeautifulSoup
         snapshot = gp.snapshot_from_corpus(gp.TRACKED_DB)
+        ledger = BeautifulSoup(self.html("coverage.html"), "html.parser")
+        states = [s.get_text(strip=True) for s in ledger.select(".desk-ledger .desk-state")]
+        self.assertEqual(len(states), len(load_registry().public_entries))
         for route in ("archive.html", "coverage.html", "desks.html"):
             page = self.html(route)
             with self.subTest(route=route):
@@ -77,12 +81,12 @@ class ResearchAtlasHierarchy(unittest.TestCase):
                 if route != "desks.html":
                     self.assertIn('aria-label="Desk collection status"', page)
                 self.assertIn(snapshot["date"], page)
-                for desk in load_registry().public_entries:
-                    self.assertIn(desk.status_label, page)
-        from bs4 import BeautifulSoup
+                # One state per desk, the same on every page that states it.
+                for state in states:
+                    self.assertIn(state, page)
         soup = BeautifulSoup(self.html("index.html"), "html.parser")
-        # Home shows the region one row per desk: each desk holding public
-        # records names itself with its count beside its newest record, and
+        # Home shows the region one row per desk: each desk the Archive holds
+        # official material for names itself with its counts, kind by kind, and
         # a note says where the records are concentrated and links to scope.
         home = soup.select_one(".home-newest")
         # The selectivity caveat is the colophon's standing sentence on every
@@ -97,17 +101,25 @@ class ResearchAtlasHierarchy(unittest.TestCase):
         china = next(d for d in public_desks if d.route == "china.html")
         majority = china.record_count * 2 > len(gp.load_corpus(gp.TRACKED_DB)["corpus"])
         if majority:
-            self.assertIn("most of the records come from Chinese sources", note)
+            self.assertIn("most of the archive records come from Chinese sources", note)
         else:
-            self.assertNotIn("most of the records come from Chinese sources", note)
+            self.assertNotIn("come from Chinese sources", note)
+        index = json.loads(self.html("archive-research-index.json"))["records"]
+        kinds = ("archive_record", "preserved_original", "machine_explanation", "official_link")
+        held = [d for d in load_registry().public_entries
+                if any(r["record_type"] in kinds and d.slug in r["desks"] for r in index)]
         self.assertEqual([li.select_one(".desk-cell > a").get("href") for li in shown],
-                         [d.route for d in public_desks])
-        self.assertIn("%d desks hold public records so far" % len(public_desks), note)
-        for li, desk in zip(shown, public_desks):
-            self.assertEqual(
-                " ".join(li.select_one(".desk-cell").get_text(" ").split()),
-                "{} {:,} {}".format(desk.name, desk.record_count,
-                                    "record" if desk.record_count == 1 else "records"))
+                         [d.route for d in held])
+        self.assertIn("%d of %d desks have published official material"
+                      % (len(held), len(load_registry().public_entries)), note)
+        counts = {d.route: d.record_count for d in public_desks}
+        for li, desk in zip(shown, held):
+            cell = " ".join(li.select_one(".desk-cell").get_text(" ").split())
+            self.assertTrue(cell.startswith(desk.name + " "), cell)
+            if desk.route in counts:
+                self.assertIn("{:,} archive record".format(counts[desk.route]), cell)
+            else:
+                self.assertNotIn("archive record", cell)
         self.assertTrue(home.select('.home-desks-note a[href="coverage.html"]'))
         self.assertIn("Paused — collection stopped", self.html("desks.html"))
         self.assertIn("Planned — nothing collected", self.html("desks.html"))

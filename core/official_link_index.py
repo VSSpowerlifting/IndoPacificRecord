@@ -1,10 +1,11 @@
 """Bounded desk lists and full month indexes for admitted official links.
 
-Indonesia and Korea desk pages show only the newest DESK_LINK_LIMIT
-admitted official-link rows, Japan, Vietnam and Philippines the newest
+The Indonesia desk page shows only the newest DESK_LINK_LIMIT admitted
+official-link rows, Japan, Vietnam, Philippines and Korea the newest
 DESK_LINK_LIMITS rows; the U.S. desk shows only the
 newest GROUP_LINK_LIMITS rows of each publisher. The full admitted set moves
-to a hub route listing months and one page per publisher-posted month. This
+to a hub route listing months and one page per publisher-posted month. The
+Singapore desk page keeps its own two short lists and links the hub. This
 module is pure: it never reads the database, fetches publishers or changes
 which rows are admitted. It only slices and partitions rows that callers
 already loaded in their canonical newest-first order (merge_groups only
@@ -18,13 +19,19 @@ import re
 from datetime import date
 
 DESK_LINK_LIMIT = 60
-# Month pages are not split. At about 430 B per row, one month page reaches
-# the 120,000 B HTML+CSS delivery cap at roughly 100-110 rows. A denser month
-# (a backfill or a faster publisher pace) makes the budget gate hold the
-# writer, which fails closed; it never truncates a month. Splitting months is
-# a separate design change.
+# One index page lists at most this many rows. A fuller month continues on
+# further pages: 2026-12.html holds its newest rows, then 2026-12-2.html and so
+# on, so a busy month cannot reach the 120,000 B HTML+CSS cap and hold its
+# writer. Measured on the published site of 19 Dec 2026: Indonesia's December
+# page (68 rows in 19 days, 94,926 B) would have reached the cap at about 112
+# rows. An empty page is 48-56 KB on the Korea and Indonesia desks and about
+# 76 KB on the others. Pages of 60 rows as large as each desk's largest real
+# one reached 112,389 B (U.S.), and 30 Vietnam rows 115,021 B, because a
+# formal document's row costs up to 1,286 B; these limits leave more room.
+INDEX_PAGE_LIMIT = 50
+INDEX_PAGE_LIMITS = {"vietnam": 25}
 INDEX_DESKS = ("indonesia", "korea", "philippines", "us-indopacific",
-               "japan", "vietnam")
+               "japan", "vietnam", "singapore")
 # Desks whose page cannot hold DESK_LINK_LIMIT rows list fewer. Measured on
 # the committed pages of 30 Nov 2026 (scripts/verify_frontend_delivery.py):
 # japan.html is 104,187 B HTML+CSS with 11 Ministry of Defense rows (about
@@ -44,7 +51,10 @@ INDEX_DESKS = ("indonesia", "korea", "philippines", "us-indopacific",
 # its four month pages still list all 80 rows, in the same order.
 # Every admitted row stays on the desk's hub and month pages, and no page cap
 # changes.
-DESK_LINK_LIMITS = {"japan": 10, "vietnam": 5, "philippines": 40}
+# Korea lists thirty: on 19 Dec 2026 a render with every waiting link admitted
+# put korea.html at 157,546 B of its 160,000 B cap, and the same page also
+# lists every published Korean original (about 32 a month).
+DESK_LINK_LIMITS = {"japan": 10, "vietnam": 5, "philippines": 40, "korea": 30}
 # The official date each desk's rows are ordered and partitioned by. Japan's
 # is the Ministry of Defense news RSS pubDate and Vietnam's the publisher or
 # document issue date; each is the date its desk row displays.
@@ -52,7 +62,9 @@ DAY_KEYS = {"indonesia": "publisher_posted_date", "korea": "published_date",
             "philippines": "publisher_posted_date",
             "us-indopacific": "published_date",
             "japan": "publisher_posted_date",
-            "vietnam": "publisher_posted_date"}
+            "vietnam": "publisher_posted_date",
+            # One row per admitted MINDEF release, explained or not.
+            "singapore": "published_date"}
 # The attribute that identifies each row in rendered markup. The U.S. desk
 # keeps one attribute per publisher (USCC, Treasury, BIS, in DESK_GROUPS
 # order), on its desk sections and on its month pages alike.
@@ -63,11 +75,12 @@ ROW_MARKERS = {"indonesia": "data-regional-official-source-id",
                                   "data-us-treasury-official-link",
                                   "data-us-bis-official-link"),
                "japan": "data-regional-official-source-id",
-               "vietnam": "data-regional-official-source-id"}
+               "vietnam": "data-regional-official-source-id",
+               "singapore": "data-singapore-release"}
 DESK_NAMES = {"indonesia": "Indonesia", "korea": "South Korea",
               "philippines": "Philippines",
               "us-indopacific": "US Indo-Pacific Reference Desk",
-              "japan": "Japan", "vietnam": "Vietnam"}
+              "japan": "Japan", "vietnam": "Vietnam", "singapore": "Singapore"}
 # Desks whose bounded desk list is shown in fixed publisher groups, as
 # (anchor id, publisher_label) pairs in display order; each group keeps the
 # canonical newest-first order. The Philippines desk lists AFP, then NSC; its
@@ -100,7 +113,8 @@ DESK_GROUPS = {"philippines": (("ph-afp-links", "Armed Forces of the Philippines
 # on the desk page, so this is the floor.
 GROUP_LINK_LIMITS = {"us-indopacific": 10}
 _DAY = re.compile(r"\A(\d{4})-(\d{2})-(\d{2})\Z")
-_MONTH = re.compile(r"\A\d{4}-(0[1-9]|1[0-2])\Z")
+# A month, or a later page of one: 2026-12, 2026-12-2, 2026-12-3 ...
+_MONTH = re.compile(r"\A\d{4}-(0[1-9]|1[0-2])(?:-([2-9]|[1-9]\d+))?\Z")
 
 
 class IndexHold(ValueError):
@@ -128,9 +142,11 @@ def month_route(desk: str, month: str) -> str:
 
 
 def month_label(month: str) -> str:
-    if not _MONTH.match(str(month)):
+    match = _MONTH.match(str(month))
+    if not match:
         raise IndexHold("malformed index month %r" % (month,))
-    return date(int(month[:4]), int(month[5:]), 1).strftime("%B %Y")
+    label = date(int(month[:4]), int(month[5:7]), 1).strftime("%B %Y")
+    return label + (", page %s" % match.group(2) if match.group(2) else "")
 
 
 def day_of(desk: str, row: dict) -> str:
@@ -250,7 +266,7 @@ def desk_groups(desk: str, rows, shown) -> list:
         hidden = [r for r in every if r["source_identity"] not in listed]
         older = None
         if hidden:
-            month = day_of(desk, hidden[0])[:7]
+            month = month_of(desk, rows, hidden[0])
             older = {"label": month_label(month),
                      "route": month_route(desk, month)}
         groups.append({"id": anchor, "name": label, "total": len(every),
@@ -276,14 +292,30 @@ def desk_context(desk: str, rows):
 
 
 def partition(desk: str, rows) -> list:
-    """[(YYYY-MM, rows)] newest month first; every row exactly once."""
-    months = []
+    """[(page key, rows)] newest first; every row exactly once.
+
+    A key is YYYY-MM, then YYYY-MM-2 and so on for a month with more rows than
+    one page lists (INDEX_PAGE_LIMIT). month_route and month_label take it.
+    """
+    limit = INDEX_PAGE_LIMITS.get(_desk(desk), INDEX_PAGE_LIMIT)
+    pages, month, number = [], None, 1
     for row in _checked(desk, rows):
-        month = day_of(desk, row)[:7]
-        if not months or months[-1][0] != month:
-            months.append((month, []))
-        months[-1][1].append(row)
-    return months
+        if day_of(desk, row)[:7] != month:
+            month, number = day_of(desk, row)[:7], 1
+            pages.append((month, []))
+        elif len(pages[-1][1]) == limit:
+            number += 1
+            pages.append(("%s-%d" % (month, number), []))
+        pages[-1][1].append(row)
+    return pages
+
+
+def month_of(desk: str, rows, row: dict) -> str:
+    """The key of the index page that lists `row`."""
+    for key, items in partition(desk, rows):
+        if any(r["source_identity"] == row["source_identity"] for r in items):
+            return key
+    raise IndexHold("row %r is not in the index" % (row.get("source_identity"),))
 
 
 def index_routes(desk: str, rows) -> list:

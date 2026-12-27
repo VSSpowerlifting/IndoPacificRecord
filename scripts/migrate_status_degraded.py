@@ -62,6 +62,9 @@ def current_schema(conn: sqlite3.Connection) -> str:
 
 
 def migrate(db_path: Path, dry_run: bool) -> int:
+    sys.path.insert(0, str(REPO_ROOT))
+    from core.corpus_store import ensure
+    ensure(db_path)
     if not db_path.exists():
         sys.exit(f"ERROR: database not found: {db_path}")
 

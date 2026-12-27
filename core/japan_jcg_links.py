@@ -141,7 +141,12 @@ def link_from_row(identity, url, day, run, capture_sha, content_sha, title,
 
 
 def links_from_custody(repo, commit, family=FAMILY) -> List[dict]:
-    """Link dicts for every JCG row in the pinned private custody database."""
+    """Link dicts for every JCG row in the pinned private custody database.
+
+    A qualifying row carries its caption-free prose under ``_article_prose``,
+    which ``processing.daily_intake.verified_source`` pops before anything is
+    persisted. It is model input only: hashes and versions bind the stored text.
+    """
     blob = subprocess.run(["git", "-C", str(repo), "show", commit + ":state/shadow.db"],
                           check=True, capture_output=True).stdout
     with tempfile.TemporaryDirectory(prefix="ipr-private-jcg-") as tmp:
@@ -167,10 +172,13 @@ def links_from_custody(repo, commit, family=FAMILY) -> List[dict]:
         keys = ("source_identity", "url", "published_date", "first_seen_run",
                 "capture_sha256", "content_sha256", "title_original", "metadata_json",
                 "text_original")
+        prose = {}
         holds = japan_jcg_rights.qualify_rows(
-            repo, commit, [dict(zip(keys, row)) for _, row in pending])
+            repo, commit, [dict(zip(keys, row)) for _, row in pending], prose=prose)
         for (link, _), hold in zip(pending, holds):
             link["jcg_scope_hold"] = hold
+            if hold is None:
+                link["_article_prose"] = prose.get(link["source_identity"], "")
     return links
 
 

@@ -13,6 +13,7 @@ from core import korea_dapa_private_to_production as b
 from migrations.versions import (
     m0008_korea_official_source_metadata as old,
     m0011_korea_dapa_metadata_source_separation as newer,
+    m0027_korea_official_link_original_format as fmt,
 )
 
 KEY = "fictional-test-key-only-" + "x" * 40
@@ -162,19 +163,23 @@ class DAPABridgeContracts(unittest.TestCase):
             pkt["records"].append(item)
         return pkt
 
-    def test_bounded_sorted_one_day_batch_and_invalid_sizes(self):
+    def test_bounded_sorted_batch_may_span_days_but_not_invalid_sizes(self):
         for n in (1, 2, 5):
             pkt = self.batch(n)
             self.assertEqual(len(b.verify_signed_packet(pkt, b.sign(pkt, KEY), KEY)), n)
         for n in (0, 6):
             with self.assertRaisesRegex(b.DAPABridgeHold, "bounded"):
                 b.sign(self.batch(n), KEY)
+        carried = self.batch(2)
+        carried["records"][1]["publisher_posted_date"] = "2026-10-19"
+        carried["records"][1]["candidate_version_sha256"] = b.version_hash(carried["records"][1])
+        self.assertEqual(len(b.verify_signed_packet(carried, b.sign(carried, KEY), KEY)), 2)
         for broken in ("reverse", "date", "duplicate", "foreign"):
             pkt = self.batch(2)
             if broken == "reverse":
                 pkt["records"].reverse()
             elif broken == "date":
-                pkt["records"][1]["publisher_posted_date"] = "2026-10-19"
+                pkt["records"][1]["publisher_posted_date"] = "2026-10-15"
                 pkt["records"][1]["candidate_version_sha256"] = b.version_hash(pkt["records"][1])
             elif broken == "duplicate":
                 pkt["records"][1] = copy.deepcopy(pkt["records"][0])
@@ -229,6 +234,7 @@ class DAPABridgeContracts(unittest.TestCase):
             conn.execute("INSERT INTO korea_official_source_records VALUES (" +
                          ",".join("?" for _ in mnd) + ")", mnd)
             newer.up(conn)
+            fmt.up(conn)
             first = b.admit(conn, self.packet, self.mac, KEY,
                             as_of_utc="2026-10-18T12:00:00Z")
             second = b.admit(conn, self.packet, self.mac, KEY,
@@ -237,7 +243,8 @@ class DAPABridgeContracts(unittest.TestCase):
             self.assertEqual(second["new_official_links_admitted"], 0)
             self.assertEqual(
                 conn.execute("SELECT * FROM korea_official_source_records "
-                             "WHERE official_issuer='kr_mnd'").fetchone(), mnd)
+                             "WHERE official_issuer='kr_mnd'").fetchone(),
+                (*mnd, "hwpx", None))
             row = conn.execute(
                 "SELECT source_identity,official_issuer,public_scope "
                 "FROM korea_official_source_records WHERE official_issuer='kr_dapa'"
@@ -344,16 +351,16 @@ class DAPASyntheticVaultRoundTrip(unittest.TestCase):
             self.assertEqual(korea_index_markers(published),
                              korea_index_markers(baseline) + 2)
             self.assertEqual(second.count("data-korea-auto-official-link="),
-                             min(korea_index_markers(published), link_index.DESK_LINK_LIMIT))
+                             min(korea_index_markers(published), link_index.desk_limit("korea")))
             self.assertEqual(first.count("data-korea-auto-official-link="),
-                             min(korea_index_markers(baseline), link_index.DESK_LINK_LIMIT))
-            # The desk lists exactly the newest DESK_LINK_LIMIT indexed rows,
+                             min(korea_index_markers(baseline), link_index.desk_limit("korea")))
+            # The desk lists exactly the newest desk_limit indexed rows,
             # in index order. Whether the synthetic rows dated 2026-10-18 are
             # among them depends on how many real links are newer, so their
             # rendering is checked where it must always appear: the month page.
             indexed = korea_index_identities(published)
             listed = re.findall(r'data-korea-auto-official-link="([^"]+)"', second)
-            self.assertEqual(listed, indexed[:link_index.DESK_LINK_LIMIT])
+            self.assertEqual(listed, indexed[:link_index.desk_limit("korea")])
             month = (published / link_index.month_route("korea", "2026-10")).read_text(
                 encoding="utf-8")
             for article_id in ("156785998", "156785999"):
@@ -563,6 +570,40 @@ class DAPASyntheticVaultRoundTrip(unittest.TestCase):
             (state / "captures" / (second_doc_sha + ".bin")).write_bytes(b"CORRUPTED")
             with self.assertRaises(b.DAPABridgeHold):
                 b.export_from_private_checkout(root, run)
+
+
+PRODUCTION_WORKFLOW = (Path(__file__).resolve().parents[1] /
+                       ".github/workflows/korea_verified_official_link_production.yml")
+# Every DAPA admission in the production publisher needs the operator-set
+# activation variable, the private signing key and a signed dispatch packet.
+# Moved here from the retired korea_dapa_metadata_bridge_contracts.yml so the
+# full offline suite enforces it on every change to the publisher.
+DAPA_DISPATCH_BOUNDARY = (
+    "DAPA_METADATA_BRIDGE_ENABLED",
+    "secrets.DAPA_BRIDGE_KEY",
+    "dapa_packet_b64",
+    "dapa_mac",
+    "scripts.korea_dapa_signed_metadata_bridge admit-public",
+    "DAPA_PACKET_B64:",
+    "DAPA_PACKET_MAC:",
+)
+
+
+def missing_dapa_dispatch_boundary(text):
+    return [token for token in DAPA_DISPATCH_BOUNDARY if token not in text]
+
+
+class DAPAProductionDispatchBoundary(unittest.TestCase):
+    def test_publisher_admits_dapa_only_by_signed_dispatch_and_activation(self):
+        text = PRODUCTION_WORKFLOW.read_text(encoding="utf-8")
+        self.assertEqual(missing_dapa_dispatch_boundary(text), [])
+
+    def test_removing_any_boundary_token_is_detected(self):
+        text = PRODUCTION_WORKFLOW.read_text(encoding="utf-8")
+        for token in DAPA_DISPATCH_BOUNDARY:
+            with self.subTest(token=token):
+                self.assertIn(token, missing_dapa_dispatch_boundary(
+                    text.replace(token, "REMOVED")))
 
 
 if __name__ == "__main__":

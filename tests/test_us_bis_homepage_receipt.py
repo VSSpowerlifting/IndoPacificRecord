@@ -111,6 +111,19 @@ class BISReceiptContracts(unittest.TestCase):
                 with self.assertRaises(bis.BISHold):
                     proof.verify(candidate, expected_day="2026-10-15")
 
+    def test_reported_unusable_card_is_address_and_date_only(self):
+        good = {"listed_address": "/press-release/Example_Case",
+                "publisher_posted_date": "2026-08-03"}
+        for cards in ([good], [{**good, "publisher_posted_date": None}]):
+            self.assertEqual(proof.verify({**packet(), bis.UNUSABLE: cards},
+                                          expected_day="2026-10-15"), 2)
+        for cards in ([], [good] * 21, None, [{**good, "headline": "Unapproved"}],
+                      [{**good, "listed_address": "Publisher headline text"}],
+                      [{**good, "listed_address": "/press-release/" + "x" * 300}],
+                      [{**good, "publisher_posted_date": "2026-02-30"}]):
+            with self.subTest(cards=cards), self.assertRaises(bis.BISHold):
+                proof.verify({**packet(), bis.UNUSABLE: cards}, expected_day="2026-10-15")
+
     def test_bool_is_not_acceptable_as_count(self):
         test = packet()
         test["visible_dated_rows"] = True

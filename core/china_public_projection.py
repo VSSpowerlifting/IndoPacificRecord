@@ -5,11 +5,15 @@ Determination and evidence:
 
 Three China source families carry an explicit publisher notice against
 reprinting, excerpting, mirroring or downloading their content without the
-publisher's authorization. For a record of one of those families that was
-first stored at or after ``BODY_WITHHELD_FROM_UTC``, the rendered public site
-does not reproduce the stored body. The Record keeps its official link,
-issuer, publication date, IPR record ID, citation, machine headline and the
-labelled machine summary.
+publisher's authorization. For every record of one of those families, the
+rendered public site does not reproduce the stored body. The Record keeps its
+official link, issuer, publication date, IPR record ID, citation, machine
+headline and the labelled machine summary.
+
+History: from 2 December 2026 (#1135) the projection applied only to rows
+first stored at or after ``NEW_ROWS_WITHHELD_FROM_UTC``. The founder's
+5 December 2026 directive (D7) extended it to the rows stored before that
+instant, so the first-stored time no longer decides anything here.
 
 Scope and limits, stated plainly:
 
@@ -17,9 +21,6 @@ Scope and limits, stated plainly:
   every other database value are unchanged. The tracked public
   ``pla_watch.db`` still receives the body at collection, so this does not
   stop distribution through that file or Git history.
-* One constant decides the population. Moving ``BODY_WITHHELD_FROM_UTC`` to
-  an earlier instant extends the projection to existing rows (a founder
-  decision); moving it back reverses it. Nothing is deleted either way.
 * ``global_times_mil`` is not listed: the founder recorded standing publisher
   permission for Global Times on 11 November 2026. ``china_mil_online`` is
   not listed: its site shows only a general rights reservation, and whether
@@ -31,15 +32,11 @@ Scope and limits, stated plainly:
 """
 from __future__ import annotations
 
-import re
-from datetime import datetime, timezone
-
-#: ``articles.scraped_at`` is the SQLite default ``datetime('now')``: UTC, set
-#: once when the row is first inserted and never updated. Records first stored
-#: at or after this instant are in scope. It is strictly later than every
-#: stored row on the day this projection was written, so a render of the
-#: existing corpus is unchanged.
-BODY_WITHHELD_FROM_UTC = "2026-12-02 00:00:00"
+#: The instant from which #1135 first withheld new rows (``articles.scraped_at``
+#: is UTC, set once at insert). Kept as a historical marker only: since the
+#: 5 December 2026 extension every row of a restricted family is withheld,
+#: whenever it was stored.
+NEW_ROWS_WITHHELD_FROM_UTC = "2026-12-02 00:00:00"
 
 #: Source slug -> the publisher notice that grounds the restriction, as an
 #: English description for the Record page. Exact source-language wording,
@@ -57,35 +54,12 @@ RESTRICTED_FAMILIES = {
         "and Xinhuanet news without an agreement."),
 }
 
-_STORED_AT = re.compile(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}")
 
-
-def _first_stored(value):
-    """UTC datetime of ``scraped_at``, or None when it cannot be read."""
-    if not isinstance(value, str) or not _STORED_AT.match(value):
-        return None
-    try:
-        return datetime.strptime(value[:19].replace("T", " "),
-                                 "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
-    except ValueError:
-        return None
-
-
-def _cutover():
-    return datetime.strptime(BODY_WITHHELD_FROM_UTC, "%Y-%m-%d %H:%M:%S").replace(
-        tzinfo=timezone.utc)
-
-
-def body_withheld_notice(source_slug, scraped_at):
+def body_withheld_notice(source_slug, scraped_at=None):
     """The publisher notice when this record's body must not be rendered, else None.
 
-    Fails closed: a restricted-family row whose first-stored time is missing
-    or unreadable is treated as in scope.
+    Every row of a restricted family is in scope, whatever its first-stored
+    time. ``scraped_at`` is accepted for the caller's convenience and ignored.
     """
-    notice = RESTRICTED_FAMILIES.get(source_slug)
-    if notice is None:
-        return None
-    stored = _first_stored(scraped_at)
-    if stored is None or stored >= _cutover():
-        return notice
-    return None
+    del scraped_at
+    return RESTRICTED_FAMILIES.get(source_slug)
