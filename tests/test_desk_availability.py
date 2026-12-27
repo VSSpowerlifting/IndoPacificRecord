@@ -212,6 +212,11 @@ class LastCollected(unittest.TestCase):
             con = sqlite3.connect(str(db))
             try:
                 con.execute("UPDATE source_run_results SET started_at=NULL")
+                taiwan = con.execute(
+                    "SELECT MAX(substr(started_at,1,10)) FROM scrape_runs WHERE id IN "
+                    "(SELECT scrape_run_id FROM source_run_results WHERE source_slug='tw_mofa_en' "
+                    "AND is_failure=0 AND status NOT IN ('not_implemented','skipped_disabled'))"
+                ).fetchone()[0]
                 con.commit()
                 last = con.execute("SELECT MAX(substr(started_at,1,10)) FROM scrape_runs "
                                    "WHERE id IN (SELECT scrape_run_id FROM source_run_results)"
@@ -219,10 +224,11 @@ class LastCollected(unittest.TestCase):
             finally:
                 con.close()
             dates = {d.slug: d.last_successful_run for d in PublicView(db).desk_directory()}
-        # A research directory has no run. A missing date on any of the
-        # eight desks with configured sources is still a regression.
-        self.assertIsNone(dates.pop("taiwan"))
+        # A release alone is not evidence of an unattended run.
         self.assertEqual(set(dates), {d.slug for d in load_registry() if d.sources})
+        self.assertEqual(dates["taiwan"], taiwan)
+        if taiwan is None:
+            dates.pop("taiwan")
         self.assertTrue(all(dates.values()), dates)
         self.assertLessEqual(max(dates.values()), last)
 

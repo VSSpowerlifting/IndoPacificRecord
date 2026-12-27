@@ -111,27 +111,28 @@ class TestRosterMatchesConfiguration(DeskCase):
         live = [e for e in load_registry() if e.is_collecting]
         self.assertEqual(sorted(e.slug for e in live), ["china", "korea", "singapore", "vietnam"])
 
-    def test_taiwan_research_is_navigable_without_enabling_a_collector(self):
+    def test_taiwan_shares_daily_for_mofa_metadata_only(self):
         from bs4 import BeautifulSoup
         from core.manifests import load_all_desks
         desk = load_registry().get("taiwan")
-        self.assertEqual(desk.status, "research")
-        self.assertIsNone(desk.manifest_path)
-        self.assertEqual(desk.sources, [])
-        self.assertNotIn(desk.slug, load_all_desks())
+        self.assertEqual(desk.status, "shadow")
+        self.assertEqual(desk.manifest_path, "desks/taiwan/manifest.json")
+        self.assertEqual([(s.slug, s.enabled, s.access_method) for s in desk.sources],
+                         [("tw_mofa_en", True, "manual")])
+        self.assertFalse(load_all_desks()[desk.slug].desk.active)
         self.assertFalse(desk.may_show_record_count)
         for route in ("index.html", "desks.html", "coverage.html"):
             self.assertIn('href="taiwan.html"', self.page(route))
         page = BeautifulSoup(self.page(desk.route), "html.parser")
         self.assertIn("Taipei", page.select_one(".locator").get_text())
-        self.assertIn(desk.status_label, page.select_one(".status-panel").get_text())
-        self.assertEqual([td.contents[0].strip() for td in page.select('td[data-label="Source"]')],
+        self.assertIn("Foreign ministry releases and statements", page.select_one(".status-panel").get_text())
+        self.assertEqual([td.contents[0].strip() for td in page.select('td[data-label="Source"]') if td.find_parent('tr').select_one('td[data-label="Note"]')],
                          ["Coast Guard Administration", "Maritime and Port Bureau",
                           "Ministry of National Defense", "Ministry of Foreign Affairs",
                           "Legislative Yuan"])
         self.assertFalse(page.select('a[href*="mnd.gov.tw"]'))
         self.assertTrue(page.select_one("#source-guide"))
-        self.assertNotIn("Last collected", page.get_text())
+        self.assertIn('source/tw_mofa_en.html', {a["href"] for a in page.select("main a[href]")})
 
     def test_taiwan_reading_links_only_to_existing_public_material(self):
         from bs4 import BeautifulSoup
@@ -140,7 +141,13 @@ class TestRosterMatchesConfiguration(DeskCase):
                  "china-western-pacific-deployment-coordination-2026"}
         rows = json.loads(self.page("archive-research-index.json"))["records"]
         associated = [r for r in rows if "taiwan" in r["desks"]]
-        self.assertEqual({r["record_type"] for r in associated}, {"human_analysis"})
+        self.assertLessEqual({r["record_type"] for r in associated}, {"human_analysis", "official_link"})
+        releases = [r for r in associated if r["record_type"] == "official_link"]
+        for item in releases:
+            self.assertRegex(item["source_url"], r"^https://en\.mofa\.gov\.tw/News_Content\.aspx\?n=13(?:29|30)&s=\d+$")
+            self.assertIn("OGDL-Taiwan", item["processing"])
+            self.assertFalse(item["text"] or item["summary"])
+        self.assertEqual(len(soup.select('[aria-labelledby="tw-releases"] li')), min(len(releases), 5))
         self.assertLessEqual({"analysis:" + s for s in slugs}, {r["id"] for r in associated})
         paths = {a["href"] for a in soup.select("main h3 a")}
         for slug in slugs:
@@ -250,9 +257,9 @@ class TestRosterMatchesConfiguration(DeskCase):
         manual sources, which nothing fetches."""
         discovered = {p.parent.name for p in MANIFESTS.glob("*/manifest.json")}
         self.assertEqual(discovered, {"china", "indonesia", "japan", "korea",
-                                      "philippines", "singapore", "us-indopacific", "vietnam"})
+                                      "philippines", "singapore", "taiwan", "us-indopacific", "vietnam"})
         from core.manifests import load_all_desks
-        for desk in ("indonesia", "japan", "philippines", "us-indopacific"):
+        for desk in ("indonesia", "japan", "philippines", "taiwan", "us-indopacific"):
             cfg = load_all_desks()[desk]
             self.assertEqual(cfg.desk.public_status, "shadow")
             self.assertFalse(cfg.desk.active)
@@ -321,7 +328,7 @@ class TestRosterMatchesConfiguration(DeskCase):
         self.assertTrue((MANIFESTS / "singapore" / "manifest.json").exists())
         discovered = {p.parent.name for p in MANIFESTS.glob("*/manifest.json")}
         self.assertEqual(discovered, {"china", "indonesia", "japan", "korea",
-                                      "philippines", "singapore", "us-indopacific", "vietnam"})
+                                      "philippines", "singapore", "taiwan", "us-indopacific", "vietnam"})
 
     def test_singapore_shows_no_stale_shadow_language(self):
         """
@@ -478,8 +485,13 @@ class IndonesiaPublicStatusWithoutCorpus(DeskCase):
         # explanations, so it is not counted as adding records.
         adding = sorted(x.slug for x in load_registry() if x.adds_archive_records)
         self.assertEqual(adding, ["china", "korea", "vietnam"])
+        rows = json.loads(self.page("archive-research-index.json"))["records"]
+        kinds = {"archive_record", "preserved_original", "machine_explanation", "official_link"}
+        publishing = {d.slug for d in load_registry().public_entries
+                      if any(r["record_type"] in kinds and d.slug in r["desks"] for r in rows)}
+        self.assertEqual(publishing, {d.slug for d in load_registry().public_entries})
         self.assertEqual(tally, {"Desks": "9",
-                                 "With published material": "8",
+                                 "With published material": str(len(publishing)),
                                  "Adding archive records": str(len(adding))})
         self.assertEqual(
             sorted(x.slug for x in load_registry() if x.is_collecting),

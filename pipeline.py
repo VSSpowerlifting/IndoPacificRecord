@@ -1149,6 +1149,29 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _taiwan_admission() -> GovernedAdmission:
+    from core import tw_mofa_links as tw
+    from scraper.sources.desk_shadow_http import Refused
+    from scraper.sources.tw_mofa import Ministry
+
+    def admit(run_id):
+        run, sha = tw.daily_identity()
+        try:
+            batch = Ministry().collect()
+        except Refused as exc:
+            return GovernedOutcome(exc.status, error_detail="tw_mofa_en: publisher request refused")
+        with db.get_conn() as conn:
+            new, unchanged, held = tw.admit(conn, batch, run, sha)
+        outcome = _receipt_outcome(new, unchanged)
+        if held:
+            detail = f"tw_mofa_en: {held} index entries awaiting feed agreement"
+            logger.warning(detail)
+            return outcome._replace(error_detail=detail)
+        return outcome
+
+    return GovernedAdmission(tw.FAMILY, tw.inactive_reason, admit, (tw.Hold,))
+
+
 def _governed_admissions() -> dict:
     """slug → GovernedAdmission for every manual source with a production path."""
     from core import korea_corpus_bridge
@@ -1159,6 +1182,7 @@ def _governed_admissions() -> dict:
         if source.desk_registered:
             out[family] = _daily_admission(family)
     out[japan_mod_official_links.FAMILY] = _japan_admission()
+    out["tw_mofa_en"] = _taiwan_admission()
     for slug in _US_METADATA_FAMILIES:
         out[slug] = _us_metadata_admission(slug)
     # Only the registered Vietnam families; the MOIT families remain

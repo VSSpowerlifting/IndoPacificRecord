@@ -471,6 +471,49 @@ def newly_listed(before, after):
     return [row for row in after if key_of(row) not in known]
 
 
+TAIWAN_MENTION = re.compile(
+    r"\b(?:Taiwan(?:ese)?|Taipei|Kinmen|Matsu|cross[- ]strait)\b|[台臺][湾灣海北]|金[门門]|馬祖|马祖",
+    re.IGNORECASE)
+
+
+def taiwan_leads(facts):
+    """A rolling, deduplicated reading list. Keep each account on its source desk."""
+    if "taiwan" not in {d[0] for d in facts["desks"]}:
+        return []
+    lines = ["", "## Taiwan leads for the weekly discussion", "",
+             "[Check the other side’s account](%staiwan.html#source-guide). "
+             "These are title matches from other desks, not statements by Taiwan." % SITE, ""]
+    if facts.get("taiwan_receipt"):
+        observed, checked, held = facts["taiwan_receipt"]
+        lines.append("Last completed ministry check on %s UTC. %d index entries agreed with the "
+                     "feeds and %d were held. These counts include previously listed items." %
+                     (observed, checked, held))
+    if not facts["index"] or not confirmed(facts):
+        return lines + ["The public index could not be confirmed. No reading list today."]
+    today = facts["now"].astimezone(NEW_YORK).date()
+    since = (today - timedelta(days=6)).isoformat()
+    desks = {slug: name for slug, name, _ in facts["desks"] if slug != "taiwan"}
+    matches = {}
+    for row in facts["index"]:
+        stamp = (row.get("date") or "")[:10]
+        if not since <= stamp <= today.isoformat() or row["record_type"] == "human_analysis":
+            continue
+        names = [desks[s] for s in row["desks"] if s in desks]
+        if not names or "taiwan" in row["desks"]:
+            continue
+        if not any(TAIWAN_MENTION.search(row.get(k) or "") for k in ("title", "original_title")):
+            continue
+        url = link_to(row.get("ipr_url") or row.get("source_url"))
+        if url:
+            matches.setdefault(key_of(row), (stamp, ", ".join(names), title_of(row), url))
+    ordered = sorted(matches.values(), reverse=True)
+    lines.append("Dated %s through %s. %d matching items, showing up to five." %
+                 (since, today, len(ordered)))
+    for stamp, names, title, url in ordered[:5]:
+        lines.append("- %s · %s · [%s](%s)" % (stamp, names, title, url))
+    return lines
+
+
 def title_of(row):
     """A publisher title as inert text: cut first, then escaped, so no cut can
     remove an escape. Bare web addresses and mentions cannot become links.
@@ -653,6 +696,11 @@ def render(facts):
     out += table
     if links:
         out += ["", "Examples of what is new:", ""] + links
+    out += taiwan_leads(facts)
+    if facts.get("taiwan_access"):
+        out += ["", "### Publisher access checks", "",
+                "These check crawler rules only. They do not collect publications.", ""]
+        out += facts["taiwan_access"]
     out += ["", "## What this page cannot tell you", ""]
     if facts["gaps"] is not None:  # no warning means nothing if health was not read
         out.append("- Scheduled sources are checked for new material. Manual research is "
@@ -791,6 +839,17 @@ def gather(db_path, now, pages="origin/gh-pages"):
         return (latest["conclusion"] == "success", at.astimezone(NEW_YORK).date(),
                 link_to(latest.get("html_url")))
 
+    def taiwan_receipt():
+        from core.tw_mofa_links import FAMILY, checked_report
+        from scripts.reconcile_db import read_only
+        with read_only(str(db_path)) as conn:
+            row = conn.execute("SELECT observed_utc,report_json FROM official_document_collection_runs "
+                               "WHERE source_family=? ORDER BY observed_utc DESC LIMIT 1", (FAMILY,)).fetchone()
+            if row:
+                report = checked_report(json.loads(row[1]))
+                return (moment(row[0]).date(), sum(v["matched"] for v in report.values()),
+                        sum(v["held"] for v in report.values()))
+
     gaps = attempt(liveness)
     run = attempt(last_run)
     desks = get_desk_registry().public_entries
@@ -805,6 +864,7 @@ def gather(db_path, now, pages="origin/gh-pages"):
         "live_matches": attempt(live_matches),
         "published_cleanly": attempt(published_cleanly),
         "index": attempt(lambda: index(pages)), "index_before": attempt(before),
+        "taiwan_receipt": attempt(taiwan_receipt),
         "desks": [(desk.slug, desk.name, desk.route) for desk in desks],
         "research_desks": [d.slug for d in desks if d.status == "research"],
     }
@@ -815,7 +875,13 @@ def main(argv=None):
     parser.add_argument("--db", default=str(ROOT / "pla_watch.db"))
     parser.add_argument("--out", type=Path, help="write here instead of to the screen")
     args = parser.parse_args(argv)
-    page = render(gather(args.db, datetime.now(timezone.utc)))
+    facts = gather(args.db, datetime.now(timezone.utc))
+    if "taiwan" in {d[0] for d in facts["desks"]}:
+        from scraper.sources.tw_access import editor_checks
+        facts["taiwan_access"] = attempt(editor_checks)
+        if facts["taiwan_access"] is None:
+            facts["taiwan_access"] = ["- Access checks unavailable. No coverage can be inferred."]
+    page = render(facts)
     if args.out:
         args.out.write_text(page, encoding="utf-8")
     else:

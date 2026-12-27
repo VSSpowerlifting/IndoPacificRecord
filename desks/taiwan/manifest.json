@@ -1,0 +1,40 @@
+{
+  "manifest_version": 1,
+  "desk": {
+    "desk_id": "taiwan",
+    "display_name": "Taiwan Desk",
+    "jurisdiction_code": "TW",
+    "default_timezone": "Asia/Taipei",
+    "default_calendar": "gregorian",
+    "supported_language_tags": ["en", "zh-Hant"],
+    "public_status": "shadow",
+    "active": false
+  },
+  "institutions": [
+    {
+      "institution_id": "tw_mofa",
+      "display_name": "Ministry of Foreign Affairs, Republic of China (Taiwan)",
+      "name_original": "外交部",
+      "institution_type": "other"
+    }
+  ],
+  "sources": [
+    {
+      "slug": "tw_mofa_en",
+      "institution_id": "tw_mofa",
+      "display_name": "Taiwan Ministry of Foreign Affairs · releases and statements",
+      "base_url": "https://en.mofa.gov.tw",
+      "language_tag": "en",
+      "access_method": "manual",
+      "authority_tier": "A",
+      "source_type": "official_news",
+      "originality": "original",
+      "enabled": true,
+      "listing_endpoints": [
+        "https://en.mofa.gov.tw/OpenData.aspx?SN=3273AA376FB01416",
+        "https://en.mofa.gov.tw/OpenData.aspx?SN=E57623EED610E7DF"
+      ],
+      "notes": "Daily governed metadata admission only (scraper.sources.tw_mofa). OGDL-Taiwan 1.0, owner decision 2026-12-26 in docs/desks/MIGRATION.md. No general article adapter, bodies, media or models."
+    }
+  ]
+}

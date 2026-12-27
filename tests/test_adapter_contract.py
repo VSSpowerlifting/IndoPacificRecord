@@ -261,8 +261,9 @@ class TestHealthchecksAreOffline(unittest.TestCase):
     def test_every_configured_adapter_healthchecks_without_network(self):
         registry = SourceRegistry()
         results = registry.healthcheck_all()
-        # Nine fetched sources plus the eight manual production registrations.
-        self.assertEqual(len(results), 17)
+        # Every registered source, including Taiwan metadata, has exactly one status.
+        self.assertEqual(len(results), 18)
+        self.assertCountEqual([r.source_slug for r in results], registry.slugs)
         for r in results:
             self.assertIn(r.status, (st.OK, st.NOT_IMPLEMENTED, st.SKIPPED_DISABLED))
 

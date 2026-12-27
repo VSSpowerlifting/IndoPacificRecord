@@ -195,6 +195,10 @@ def build_inventory(*, registry, rows, week_ending, as_of, review_day,
                 state = "awaiting_validation"
                 reason = ("No qualifying stored records observed; reporting window or "
                           "Sunday production-success receipt not confirmed")
+        elif desk.slug == "taiwan" and not counts["pending_research"]:
+            state = "collector_unavailable"
+            reason = ("Daily checks foreign ministry link metadata only. The weekly writer "
+                      "has no eligible Taiwan source text. Editors can review the linked originals.")
         elif desk.status == "research" and not counts["pending_research"]:
             state = "collector_unavailable"
             reason = ("Manual research only. No collection is scheduled and no research "

@@ -275,7 +275,8 @@ class TestApply(MigrationTestCase):
         self.assertEqual(sorted(desks), [("china", "legacy"), ("indonesia", "shadow"),
                                          ("japan", "shadow"), ("korea", "public"),
                                          ("philippines", "shadow"),
-                                         ("singapore", "public"), ("us-indopacific", "shadow"),
+                                         ("singapore", "public"), ("taiwan", "shadow"),
+                                         ("us-indopacific", "shadow"),
                                          ("vietnam", "public")])
         self.assertGreaterEqual(insts, 5)
 
@@ -359,10 +360,10 @@ class TestReconcileReversion(MigrationTestCase):
         self.assertEqual(restored["article_ids"], migrated["article_ids"])
         self.assertEqual(restored["article_urls"], migrated["article_urls"])
         self.assertTrue(v["ok"])
-        # China, Korea, Singapore, Vietnam and the four manual-only desks.
-        self.assertEqual(desks, 8)
-        # Nine fetched/bridged sources plus the eight manual registrations.
-        self.assertEqual(sources_with_desk, 17)
+        # China, Korea, Singapore, Vietnam and the five manual-only desks.
+        self.assertEqual(desks, 9)
+        # Nine fetched/bridged sources plus the nine manual registrations.
+        self.assertEqual(sources_with_desk, 18)
 
 
 class TestRollback(MigrationTestCase):

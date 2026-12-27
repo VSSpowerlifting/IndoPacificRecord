@@ -128,7 +128,7 @@ def _withdrawn(con):
         return set()
     newest = {f"{family}/{ident}": metadata for family, ident, metadata in con.execute(
         "SELECT source_family, source_identity, metadata_json FROM main.official_document_versions "
-        "ORDER BY first_observed_utc")}
+        "WHERE source_family='vn_vpcp_official_documents_vi' ORDER BY first_observed_utc")}
     return {document for document, metadata in newest.items() if not topics(json.loads(metadata))}
 
 

@@ -126,7 +126,7 @@ class TestTheManifestClaimsOnlyWhatTheFeedCarries(unittest.TestCase):
         discovered = {p.parent.name
                       for p in (REPO_ROOT / "desks").glob("*/manifest.json")}
         self.assertEqual(discovered, {"china", "indonesia", "japan", "korea",
-                                      "philippines", "singapore", "us-indopacific", "vietnam"})
+                                      "philippines", "singapore", "taiwan", "us-indopacific", "vietnam"})
 
 
 class TestTheReadmeStatesTheDominantLimitation(unittest.TestCase):

@@ -86,7 +86,7 @@ class RegionalInventoryTests(unittest.TestCase):
         desks = registry() + [load_registry().get("taiwan")]
         empty = make(registry=desks)
         self.assertEqual(empty["coverage"][-1]["state"], "collector_unavailable")
-        self.assertIn("Manual research only", empty["coverage"][-1]["reason"])
+        self.assertIn("foreign ministry link metadata only", empty["coverage"][-1]["reason"])
         candidate = pending("TW-01", "taiwan")
         candidate["source_url"] = "https://official.example/notice"
         waiting = make(registry=desks, research_rows=[candidate])

@@ -2028,6 +2028,8 @@ def desk_official_rows(slug, db_path, machine_records, corpus):
     from core.us_pacom_official_links import load_us_pacom_official_links
     us_pacom_links = not_withdrawn(load_us_pacom_official_links()
                                    if slug == "us-indopacific" else [])
+    from core import tw_mofa_links as tw
+    taiwan_links = not_withdrawn(tw.load_public_links(db_path) if slug == "taiwan" else [])
     # Only actually admitted congressional commission metadata are shown.
     # PACOM's static index and blocked collector remain distinct.
     from core.uscc_official_metadata import load_public_links as load_uscc_live_links
@@ -2091,6 +2093,7 @@ def desk_official_rows(slug, db_path, machine_records, corpus):
         and not r.get("document") and r["source_identity"] not in vietnam_explained]
     # Reuse the exact public results that render this build's desk pages.
     groups = [
+        (taiwan_links, slug, None, tw.ISSUER),
         (japan_references, slug, "Japan MOD news RSS", "Japan Ministry of Defense"),
         (document_references, slug, None, None),
         (vietnam_references, slug, "Vietnam Ministry of Public Security", "Vietnam Ministry of Public Security"),
@@ -2112,6 +2115,7 @@ def desk_official_rows(slug, db_path, machine_records, corpus):
         "indonesia_official_links": indonesia_official_links,
         "indonesia_press_links": indonesia_press_links,
         "us_pacom_links": us_pacom_links,
+        "taiwan_links": taiwan_links,
         "uscc_links": uscc_links,
         "treasury_links": treasury_links,
         "bis_links": bis_links,
@@ -2143,6 +2147,7 @@ def published_links(desk_rows, machine_records, ministry_links) -> dict:
     """
     rows = defaultdict(list)
     for desk, name, slug in (
+            ("taiwan", "taiwan_links", "tw_mofa_en"),
             ("us-indopacific", "treasury_links", "us_treasury_press_official_metadata"),
             ("us-indopacific", "uscc_links", "uscc_press_official_metadata")):
         rows[slug] = [(r["published_date"], False) for r in desk_rows.get(desk, {}).get(name, [])]
@@ -4842,6 +4847,7 @@ def build(out_dir: Path, title: str, db_path: Path,
                              vietnam_explained=vietnam_explained,
                              link_records=rows["link_records"],
                              us_pacom_official_links=us_pacom_links,
+                             taiwan_links=rows["taiwan_links"],
                              uscc_official_links=uscc_links,
                              us_treasury_official_links=treasury_links,
                              us_bis_authenticated_links=bis_links,

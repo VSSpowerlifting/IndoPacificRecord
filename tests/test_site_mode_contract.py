@@ -387,7 +387,7 @@ class TestCandidateBuild(unittest.TestCase):
                 self.assertFalse(entry.has_production_records)
                 self.assertTrue((self.out / entry.route).is_file())
         taiwan = declared["Taiwan Desk"]
-        self.assertEqual(taiwan.status, "research")
+        self.assertEqual(taiwan.status, "shadow")
         self.assertFalse(taiwan.is_collecting)
         self.assertFalse(taiwan.has_production_records)
         self.assertIn(taiwan.name, html)
