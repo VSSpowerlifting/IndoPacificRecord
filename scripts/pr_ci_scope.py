@@ -92,6 +92,7 @@ EDITORIAL_TEST_PATTERNS = (
     "tests.test_catalogue_media",
     "tests.test_cited_source_records",
     "tests.test_coastal_palette",
+    "tests.test_desk_rollout_contract",
     "tests.test_dossier_mindef_restoration",
     "tests.test_dossier_rendering",
     "tests.test_dossiers",

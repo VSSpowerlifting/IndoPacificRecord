@@ -324,6 +324,8 @@ class RenderedPages(unittest.TestCase):
         self.assertIn("explanation. Items that a publisher's site blocks were never collected",
                       self.words(row.find_parent("section")))
         self.assertIn(text, self.words(self.soup("source/%s.html" % FAMILY)))
+        self.assertIn(text, self.words(self.soup("desks.html").select_one(
+            "#desk-japan [data-not-retrieved]")))
         self.assertEqual(self.words(self.soup("japan.html")).count(text), 1)
 
     def test_the_pages_keep_their_budget_and_their_release_guard(self):

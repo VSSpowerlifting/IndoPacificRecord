@@ -39,7 +39,7 @@
 {% if reading %}
 <section class="desk-references" aria-labelledby="related-briefs">
   <h2 id="related-briefs">Related Briefs</h2>
-  <p class="meta"><a href="archive.html?scope=published&amp;desk={{ desk.slug }}&amp;record_type=human_analysis">Find these Briefs in the Archive</a>{% if desk.state == 'research' %} · <a href="#source-guide">Official source guide</a>{% endif %}</p>
+  <p class="meta"><a href="archive.html?scope=published&amp;desk={{ desk.slug }}&amp;record_type=human_analysis">View {{ reading.briefs | length }} Brief{% if reading.briefs | length != 1 %}s{% endif %} in the Archive</a>{% if desk.state == 'research' %} · <a href="#source-guide">Official source guide</a>{% endif %}</p>
   <ol class="desk-reference-list">
   {% for b in reading.briefs %}
     <li>

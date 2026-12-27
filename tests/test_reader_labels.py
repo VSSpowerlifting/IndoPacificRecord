@@ -19,7 +19,7 @@ from jinja2 import Environment, StrictUndefined
 
 from core.reader_format import reader_date
 from scripts.reconcile_db import _read_only
-from tests.test_desk_rollout_contract import TRACKED_DB, DeskCase
+from tests.test_desk_rollout_contract import TRACKED_DB, DeskCase, gp
 from tests.test_reader_truth import text_of
 
 
@@ -193,11 +193,25 @@ class ReaderLabels(DeskCase):
                     self.assertNotRegex(page, word)
 
     def test_the_desks_page_states_the_gap_coverage_states(self):
-        sentence = re.search(
-            r"As of the collection for [^.]+, [\d,]+ listed items[^.]+\.",
-            self.text("coverage.html"))
-        self.assertTrue(sentence, "no blocked-item count in the tracked corpus")
-        self.assertIn(sentence.group(0), self.text("desks.html"))
+        # The latest Japan result can explicitly report an unknown count.
+        # Check both pages against that run. A fixed, measured count is also
+        # exercised in test_japan_not_retrieved.RenderedPages.
+        from bs4 import BeautifulSoup
+        with _read_only(TRACKED_DB) as con:
+            row = con.execute(
+                "SELECT error_detail FROM source_run_results WHERE source_slug=? "
+                "AND scrape_run_id=(SELECT MAX(id) FROM scrape_runs)",
+                ("jp_mod_news_ja",)).fetchone()
+        gap = gp.not_retrieved(row[0] if row else None)
+        desks = BeautifulSoup(self.raw("desks.html"), "html.parser")
+        notes = desks.select("#desk-japan [data-not-retrieved]")
+        self.assertEqual(len(notes), 1 if gap else 0)
+        if gap:
+            coverage = BeautifulSoup(self.raw("coverage.html"), "html.parser")
+            source = coverage.select_one("#run-source-jp_mod_news_ja")
+            self.assertIn(gap["text"], source.get_text(" ", strip=True))
+            self.assertEqual(notes[0].get_text(" ", strip=True),
+                             "Japan Ministry of Defense news feed: " + gap["text"])
 
 
 if __name__ == "__main__":
