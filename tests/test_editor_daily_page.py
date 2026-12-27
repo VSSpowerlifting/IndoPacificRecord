@@ -50,6 +50,19 @@ def facts(**changes):
 
 
 class Reassurance(unittest.TestCase):
+    def test_initial_delivery_before_daily_does_not_claim_an_empty_source_or_success(self):
+        initial = gap(state="INERT", desk="taiwan", name="Foreign ministry",
+                      last_seen="2026-12-23", last_good_run=None, latest_failed_run=None)
+        output = page.render(facts(gaps=[initial]))
+        self.assertIn("IPR added material on 23 December 2026", output)
+        self.assertIn("Its first Daily check is pending.", output)
+        self.assertNotIn("has not started publishing", output)
+        for change in ({"last_seen": None}, {"last_good_run": "2026-12-22"},
+                       {"latest_failed_run": "2026-12-24"}):
+            other = page.render(facts(gaps=[{**initial, **change}]))
+            self.assertNotIn("first Daily check is pending", other)
+            self.assertIn("Daily has no current collection result", other)
+
     def test_taiwan_leads_keep_dates_and_other_desks_separate(self):
         item = row("12", title="Cross-Strait meeting")
         day = facts(desks=[("taiwan", "Taiwan Desk", "taiwan.html"), ("china", "China Desk", "china.html")],

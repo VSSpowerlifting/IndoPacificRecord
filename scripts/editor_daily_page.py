@@ -179,7 +179,7 @@ KNOWN_TEXT = {
                            "owner has accepted this gap. Do not work around the block.",
     "PAUSED": "The site has stopped checking this source on purpose.",
     "QUIET_VERIFIED": "The publisher's own listing shows nothing new.",
-    "INERT": "This source has not started publishing here yet.",
+    "INERT": "Daily has no current collection result for this source.",
     "LATEST_RUN_FAILED": "The latest check of this source failed. The next update tries again.",
 }
 
@@ -682,8 +682,15 @@ def render(facts):
     if known:
         out += ["", "Already known, with nothing to do today:", ""]
         desks = {slug: name for slug, name, _ in facts["desks"]}
-        out += ["- %s. %s" % (source_names([entry], desks), KNOWN_TEXT[entry["state"]])
-                for entry in known]
+        for entry in known:
+            # A verified initial release can precede the first Daily collection.
+            # A stored item proves neither a successful run nor live delivery.
+            message = KNOWN_TEXT[entry["state"]]
+            if (entry["state"] == "INERT" and entry.get("last_seen")
+                    and not entry.get("last_good_run") and not entry.get("latest_failed_run")):
+                message = ("IPR added material on %s. Its first Daily check is pending."
+                           % day(date.fromisoformat(entry["last_seen"])))
+            out.append("- %s. %s" % (source_names([entry], desks), message))
     out += ["", "## Did it run, and can readers see it?", "",
             "- Daily update: %s" % update_status(facts["marker"], now, facts["run_days"])[0],
             "- Public site: %s" % site_status(facts)[0],
