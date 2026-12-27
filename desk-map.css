@@ -131,6 +131,9 @@
 .desks-head:has(.desk-jump-list li:nth-child(8) a:is(:hover,:focus-visible)) .atlas-seats li:nth-child(8) b{text-decoration:underline;text-decoration-thickness:2px}
 .desks-head:has(.desk-jump-list li:nth-child(8) a:is(:hover,:focus-visible)) .atlas-seats li:nth-child(8) .seat-mark::after{opacity:.9;transform:none}
 .desks-head:has(.atlas-seats li:nth-child(8) a:is(:hover,:focus-visible)) .desk-jump-list li:nth-child(8) a{background:var(--accent-tint)}
+.desks-head:has(.desk-jump-list li:nth-child(9) a:is(:hover,:focus-visible)) .atlas-seats li:nth-child(9) b{text-decoration:underline;text-decoration-thickness:2px}
+.desks-head:has(.desk-jump-list li:nth-child(9) a:is(:hover,:focus-visible)) .atlas-seats li:nth-child(9) .seat-mark::after{opacity:.9;transform:none}
+.desks-head:has(.atlas-seats li:nth-child(9) a:is(:hover,:focus-visible)) .desk-jump-list li:nth-child(9) a{background:var(--accent-tint)}
 /* In rem, so enlarged text also takes the compact labels. */
 @container (max-width:34rem){
   .seat{font-size:.75rem}.seat-text b{font-size:.8125rem}
