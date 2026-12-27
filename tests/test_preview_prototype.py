@@ -4109,7 +4109,7 @@ class TestCorpusBrowserMarkup(PreviewCase):
     def test_search_declares_titles_and_official_addresses_only(self):
         html = re.sub(r"\s+", " ", self.page("archive.html"))
         self.assertIn("Title, source or summary", html)
-        self.assertIn("also matches the official web address.", html)
+        self.assertIn("also matches an official web address if you include a dot or a slash", html)
         self.assertIn("It does not search stored source text or the summaries "
                       "on source record pages.", html)
 

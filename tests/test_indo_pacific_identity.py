@@ -165,7 +165,7 @@ class TestTheMastheadIsTheNewIdentity(IdentityCase):
             elif name.startswith("authors/"):
                 from core.staff_directory import load_staff
                 member = next(p for p in load_staff(REPO_ROOT / "site/preview/staff.json") if p["route"] == name)
-                description = "%s, %s at Indo-Pacific Record. Biography and explicitly credited published work." % (member["name"], member["role"])
+                description = "%s, %s at Indo-Pacific Record." % (member["name"], member["role"])
             with self.subTest(page=name):
                 from bs4 import BeautifulSoup
                 tags = BeautifulSoup(html, "html.parser").select('meta[name="description"]')
