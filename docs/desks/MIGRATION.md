@@ -276,7 +276,7 @@ and source-specific decisions, not the retired 4 November amendment draft.
 | Indonesia | Same private intake/runner as Philippines, Kemhan validator and Indonesian quality checks; source-definition pilot merged in PR #928; manual production manifest `desks/indonesia/manifest.json` (runtime migration 3, review candidate) | Kemhan uses the same shared registry, caller paths and governed dispatch as AFP/NSC; source-specific evidence/policy stays authoritative | Preserve accepted output, version bindings, Yonif TP 880 hold, source-use decisions and bounded spend; no new paid attempts are authorized |
 | Vietnam | `core/vietnam_corpus_bridge.py`, `core/vietnam_daily_handoff.py`, MPS/VPCP source decisions and factual QA; run-result reporting through the governed dispatcher in review candidate #953 | Common transport, checkpoints, admission and allowed-component interface; preserve source-specific document checks | Private originals, issuer versus decision-maker distinction, formal-document evidence, sealed source-use decisions and prior held/settled versions |
 | Japan | Isolated shadow RSS/PDF collection under `shadow/jp_mod/`, `core/japan_mod_official_links.py` and public link admission; manual production manifest `desks/japan/manifest.json` registering only `jp_mod_news_ja` (runtime migration 3, review candidate) | Same metadata/component projection and delivery contracts; link admission runs through the governed dispatcher rather than a separate Daily step; no separate Japan publisher | Retrieved/verified news-PDF metadata only under current grant; challenged HTML and all excluded original/model/media uses remain excluded; JCG English HTML releases (`jp_jcg_press_en`) are one disabled-by-default `DailySource` on the existing private custody ref `archive/japan-jcg` with a link-only parent table (m0023): published HTML article text only under the PR #1015 standing basis, PDL 1.0 source attribution and edited-content notice on every Record, PDFs/media never collected or admitted. Before model input and signing, `core/japan_jcg_rights.py` binds each stored text to its authenticated raw HTML capture at the pinned custody revision, verifies the captured publisher terms (`/questions/post-1.html`, captured every collector run, at most 7 days old) through the standing contract, and holds item-specific rights notations, third-party prose and privacy/secrecy markers. A failed terms capture does not abort the collector run: it is recorded as `listing_report.site_terms`, the run re-signs, and every row is held on the newer failed attempt. Such a source-wide evidence lapse (`JCG_RESUMABLE_HOLDS`) keeps each queue entry's attempts and output, neither releases nor withdraws it, and resumes it once a later run captures valid terms; changed or conflicting terms and item-specific holds are withdrawn and never resume without review. When the terms page and the listing both fail on transport (503/404, timeout, 401/403, access challenge, or robots.txt unreachable, recorded as `site_terms: not_reached`), the run stays a failure in its ledger (no shadow day) but is marked `jcg_source_outage_hold` and exits 0, so the existing link bridge and shared processing re-sign from it and hold the previously queued output; a listing failure with valid terms still fails the collector. The signed link envelope carries the latest run's `source_evidence` codes, and a failed or refused terms page sets the `jp_jcg_press_en` run-result row (the source-health report) to `fetch_failure`, `timeout`, `auth_failure` or `access_challenged` with `jcg_site_terms_unavailable` / `jcg_site_terms_access_refused`, instead of a quiet day. Not covered: a run that fails before writing its ledger, or a broken private workflow, still leaves the last envelope admissible; the public side has no envelope age bound. PR #1045 (founder activation, merged 13 November as 8cfb75aab1) registers it and turns on its policy; `JP_JCG_LINKS_ENABLED` is the single public rollback switch for both parent links and machine outputs. Since 1 December (#1139) its English output is checked by claim grounding (`ipr-claims-v2`; prompt `jp-jcg-analysis-v5` since 5 December, a 3-4 candidate rule checklist). A failed claims call (the analyzer's relevance-only partial) holds and counts the attempt as `daily_claims_analysis_failed`, not the legacy verifier's misleading `daily_summary_invalid`; the same applies to the MINDEF and USCC claims families. The JCG shadow qualification workflows are redundant once the shared lane is read back live and are retired then (index cross-section rows remain disclosed exclusions, not identities, per `shadow/jp_jcg/README.md`) |
-| Taiwan | Research desk in [the registry](../../desks/registry.json), with a Taipei locator, published Briefs, and links to existing citation pages. No production manifest. | Start with Coast Guard news and Maritime and Port Bureau notices if access, source use, and activation are resolved. Use the shared source definitions and Daily. | No scheduled retrieval, copied documents, model input, or new official Records. The [September review](../DESK_RELIABILITY_REVIEW_2026-09-16.md) found an MND crawler restriction. No change confirmed. |
+| Taiwan | [MOFA](../../desks/taiwan/manifest.json) in shared Daily. The desk also links two published Briefs and their selected official citations. | Admit corroborated English metadata through the shared document tables. Check maritime access from the editor job. | No body retrieval, automatic writing, defense ministry or Legislative Yuan collection. |
 | US reference | Existing `core/us_*` metadata adapters and source-specific release paths | Common source-link identity, projection, admission and delivery | Keep publisher access restrictions and narrow source scopes; this does not authorize a broad US collection program |
 
 Taiwan's `research.related_briefs` selects already published, source-linked
@@ -284,19 +284,35 @@ Briefs by slug. The Archive filter applies the topic to the analysis alone.
 The desk links only to existing official citation pages for exact
 `research.citation_hosts` cited by those Briefs. The selections leave source assignments and
 editions intact. The automatic writer receives no evidence from them.
-The daily editor page links to the manual guide. The weekly inventory reports
-no collector unless a research candidate needs review.
+The daily editor page shows the last comparison and recent references on other desks.
+The weekly writer receives no new eligible text.
 
-Source review, 26 December 2026. The [Coast Guard](https://www.cga.gov.tw/GipOpen/wSite/ct?ctNode=3233&mp=999&xItem=28755)
-and [Maritime and Port Bureau](https://www.motcmpb.gov.tw/Article?nodeId=563&siteId=1)
-refer to Taiwan’s Open Government Data License v1, with attribution, exclusions
-for other rights and specially marked works, and privacy conditions. Neither
-robots file could be verified in this environment (HTTP 503). That establishes
-neither a publisher refusal nor access permission. Before automating, check the
-specific routes and terms, distinguish the issuing office from the host,
-exclude third-party attachments, and obtain the owner’s use and activation
-decisions under [§7](../../CONTENT_AND_DATA_RIGHTS.md#7-research-first-source-use-standard).
-These families are outside the sixteen in the December delegation.
+**Owner decision, 26 December 2026.** Benjamin Yang approved Taiwan activation
+and separately answered “Approve daily collection and verified metadata publication”
+for first-party MOFA feeds, the Bureau’s [open dataset 179037](https://data.gov.tw/dataset/179037)
+and Coast Guard news where access checks pass. The [ministry notice](https://en.mofa.gov.tw/cp.aspx?n=1390)
+and [Coast Guard notice](https://www.cga.gov.tw/GipOpen/wSite/ct?ctNode=3233&mp=999&xItem=28755)
+and the dataset’s terms specify [OGDL-Taiwan 1.0](https://data.gov.tw/license).
+Attribute the agency, year, official link and license. Keep the title, date,
+URL and verification hashes. Exclude bodies, media, other people’s work,
+separately credited or restricted material, and AI use. This decision applies
+only to those uses under [§7](../../CONTENT_AND_DATA_RIGHTS.md#7-research-first-source-use-standard).
+
+Only MOFA passes the initial access check. The [feed directory](https://en.mofa.gov.tw/Rss.aspx?n=1447)
+identifies Press Releases and Statements and Responses. Daily checks robots,
+the grant and the two first-page indexes and feeds, six requests maximum,
+spaced by at least two seconds. No item page is requested. Both the index
+and its feed must agree on all three fields. Source windows can diverge.
+The run receipt counts unmatched index rows and binds the capture hashes.
+The first dated admission is separate from scheduled runs and cannot establish
+a last successful Daily. A changed grant, bad response, or no overlap stops
+admission. The maintainer can set `DAILY_ENABLED` in `core/tw_mofa_links.py`
+to false to pause checks while preserving verified history.
+
+The maritime hosts timed out during access checks. The private editor job
+checks only their robots rules. Verify access and the publisher’s fields before
+adding either family. MND excludes the automated reader. Legislative Yuan
+remains a research reference. Neither is probed.
 
 These are required destinations for all desks, not optional per-country plans.
 Existing adapters and negative tests are retained where they encode real source

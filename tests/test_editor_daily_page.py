@@ -50,6 +50,19 @@ def facts(**changes):
 
 
 class Reassurance(unittest.TestCase):
+    def test_taiwan_leads_keep_dates_and_other_desks_separate(self):
+        item = row("12", title="Cross-Strait meeting")
+        day = facts(desks=[("taiwan", "Taiwan Desk", "taiwan.html"), ("china", "China Desk", "china.html")],
+                    index=[item, item, row("4", "taiwan", "official_link", title="Taipei release"),
+                           row("3", title="Taiwan last week", date="2025-12-01")],
+                    taiwan_receipt=("2026-12-24", 33, 7))
+        leads = "\n".join(page.taiwan_leads(day))
+        self.assertEqual(1, leads.count("Cross-Strait meeting"))
+        self.assertNotIn("last week", leads)
+        self.assertNotIn("Taipei release", leads)
+        self.assertIn("7 were held", leads)
+        self.assertIn("1 official link", page.desk_lines(day)[0][2])
+
     def test_manual_research_does_not_report_a_quiet_or_failed_collection(self):
         day = facts(desks=[("taiwan", "Taiwan Desk", "taiwan.html")],
                     research_desks=["taiwan"], index=[row("2", "taiwan", "human_analysis")])
@@ -929,8 +942,8 @@ class Gathering(unittest.TestCase):
             self.assertIsNone(found[name], name)
         self.assertEqual(9, len(found["desks"]))
         self.assertIn(("taiwan", "Taiwan Desk", "taiwan.html"), found["desks"])
-        self.assertEqual(["taiwan"], found["research_desks"])
-        self.assertIn("taiwan.html#source-guide) | Manual research | No scheduled collection |",
+        self.assertEqual([], found["research_desks"])
+        self.assertIn("taiwan.html) | Unknown | Unknown |",
                       page.render(found))
         self.assertNotIn(ACT + "**No.**", page.render(found))
 

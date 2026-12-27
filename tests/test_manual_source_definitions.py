@@ -52,6 +52,7 @@ from processing.daily_intake import IntakeHold                   # noqa: E402
 from tests.test_migrations import build_legacy_db                # noqa: E402
 
 MANUAL_FAMILIES = {
+    "tw_mofa_en": "taiwan",
     "ph_afp_articles": "philippines",
     "ph_nsc_official_statements": "philippines",
     "id_kemhan_news": "indonesia",
@@ -88,7 +89,7 @@ class TestRegistration(unittest.TestCase):
         self.assertEqual(set(SOURCES) - registered, unregistered)
         for family in unregistered:
             self.assertNotIn(family, pipeline._governed_admissions())
-        self.assertEqual(registered | {jp.FAMILY} | set(pipeline._US_METADATA_FAMILIES),
+        self.assertEqual(registered | {jp.FAMILY, "tw_mofa_en"} | set(pipeline._US_METADATA_FAMILIES),
                          set(MANUAL_FAMILIES) | {"sg_mindef_releases"})
         registry = load_registry()
         for slug, desk in MANUAL_FAMILIES.items():
@@ -106,7 +107,7 @@ class TestRegistration(unittest.TestCase):
 
     def test_manual_manifests_declare_no_adapter_and_no_active_desk(self):
         desks = load_all_desks()
-        for desk in ("philippines", "indonesia", "japan", "us-indopacific"):
+        for desk in ("philippines", "indonesia", "japan", "taiwan", "us-indopacific"):
             with self.subTest(desk=desk):
                 cfg = desks[desk]
                 self.assertEqual(cfg.desk.public_status, "shadow")

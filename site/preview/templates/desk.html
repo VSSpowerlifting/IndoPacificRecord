@@ -23,8 +23,8 @@
 <div class="status-panel status-panel--{{ desk.state }}">
   <span class="status-glyph desk-state desk-state--{{ desk.state }}" aria-hidden="true"></span>
   <div>
-    <h2>{% if desk.slug == 'philippines' %}Official links and machine explanations, published automatically{% elif desk.slug == 'vietnam' and vietnam_records | default([]) %}Verified official-source links admitted · English machine explanations published{% elif desk.slug == 'japan' and daily_machine_records | default([]) %}Japan Coast Guard official links and machine explanations, published automatically{% elif desk.slug == 'japan' and regional_official_links | default([]) %}Japan MOD news official links admitted automatically{% elif desk.slug in ('indonesia', 'vietnam') and regional_official_links | default([]) %}Verified official-source links admitted — original publisher references{% elif desk.slug == 'korea' and not korea_preview | default(false) and (korea_production_link_count | default(0) > 0 or korea_published_originals | default([])) %}{% if korea_dapa_production_link_count | default(0) > 0 %}MND and DAPA official-source archive{% else %}MND official-source production live{% endif %}{% elif desk.slug == 'us-indopacific' and us_bis_authenticated_links | default([]) %}Official USCC, Treasury and BIS link metadata feeds live — PACOM collection blocked{% elif desk.slug == 'us-indopacific' and us_treasury_official_links | default([]) %}Official congressional and Treasury metadata feeds live — PACOM collection blocked{% elif desk.slug == 'us-indopacific' and uscc_official_links | default([]) %}Official congressional metadata feed live — PACOM collection blocked{% elif published_research | default([]) and desk.status == 'shadow' %}IPR research published — official originals linked{% else %}{{ "Trial collection — no public archive records" if desk.slug == "indonesia" else ('Official references available — collection is on trial' if desk.slug == 'korea' and not korea_preview | default(false) else desk.status_label) }}{% endif %}</h2>
-    {% if desk.state == 'research' %}
+    <h2>{% if desk.slug == 'taiwan' %}Foreign ministry releases and statements{% elif desk.slug == 'philippines' %}Official links and machine explanations, published automatically{% elif desk.slug == 'vietnam' and vietnam_records | default([]) %}Verified official-source links admitted · English machine explanations published{% elif desk.slug == 'japan' and daily_machine_records | default([]) %}Japan Coast Guard official links and machine explanations, published automatically{% elif desk.slug == 'japan' and regional_official_links | default([]) %}Japan MOD news official links admitted automatically{% elif desk.slug in ('indonesia', 'vietnam') and regional_official_links | default([]) %}Verified official-source links admitted — original publisher references{% elif desk.slug == 'korea' and not korea_preview | default(false) and (korea_production_link_count | default(0) > 0 or korea_published_originals | default([])) %}{% if korea_dapa_production_link_count | default(0) > 0 %}MND and DAPA official-source archive{% else %}MND official-source production live{% endif %}{% elif desk.slug == 'us-indopacific' and us_bis_authenticated_links | default([]) %}Official USCC, Treasury and BIS link metadata feeds live — PACOM collection blocked{% elif desk.slug == 'us-indopacific' and us_treasury_official_links | default([]) %}Official congressional and Treasury metadata feeds live — PACOM collection blocked{% elif desk.slug == 'us-indopacific' and uscc_official_links | default([]) %}Official congressional metadata feed live — PACOM collection blocked{% elif published_research | default([]) and desk.status == 'shadow' %}IPR research published — official originals linked{% else %}{{ "Trial collection — no public archive records" if desk.slug == "indonesia" else ('Official references available — collection is on trial' if desk.slug == 'korea' and not korea_preview | default(false) else desk.status_label) }}{% endif %}</h2>
+    {% if desk.slug == 'taiwan' or desk.state == 'research' %}
     <p>{{ desk.status_explanation }}</p>
     {% else %}
     <p>{% if desk.slug == 'singapore' and daily_machine_records | default([]) %}This desk lists independently written, source-grounded English readings of Ministry of Defence, Singapore releases, each bound to an admitted official link. MINDEF titles, article text and media are not republished; historical records keep their original identities and dates.{% elif desk.slug == 'singapore' %}This desk preserves historical source identities and dates. MINDEF titles, article text and media are not republished. Official MINDEF outbound hyperlinks follow IPR's standing official-host link rule; that linking authority does not extend to copying original text or model processing. Official links and independently written explanations appear here only after they pass authenticated admission; none has been admitted yet.{% elif desk.slug == 'philippines' or (desk.slug == 'vietnam' and vietnam_records | default([])) %}{% elif desk.slug == 'japan' and daily_machine_records | default([]) %}This desk lists independently written, source-grounded English readings of Japan Coast Guard English press releases, each bound to an admitted official link and made from the published page text only. Japan Coast Guard titles, article text, linked documents and media are not republished.{% if regional_official_links | default([]) %} Ministry of Defense news RSS links below are metadata only; the Ministry of Defense original texts are not published on this site.{% endif %}{% elif desk.slug == 'japan' and regional_official_links | default([]) %}The Ministry of Defense news RSS supplies the official PDF links below through the shared Daily system. RSS dates and institutional attribution are metadata only. The original texts are not published on this site, and other Japanese sources are outside this feed.{% elif desk.slug in ('indonesia', 'vietnam') and regional_official_links | default([]) %}These references have been individually admitted to IPR's official-source link index. They identify publisher URLs and dates, not independently verified defense outcomes, and do not include copied original articles or images.{% elif desk.slug == 'korea' and not korea_preview | default(false) and (korea_production_link_count | default(0) > 0 or korea_published_originals | default([])) %}The live Korea government-link database contains {{ korea_production_link_count | default(0) }} separately admitted official-link metadata records, and this desk links to {{ korea_published_originals | default([]) | length }} licensed Korean original-text releases and {{ korea_english_publications | default([]) | length }} editor-approved English translation and source-grounded analysis pairs. Historical references can overlap with production metadata and are counted only once. Different content lanes have different permissions: original documents and media are not mirrored automatically, {% if desk.status == 'live' %}editor-approved English assessments require editorial approval, MND releases that enter the article record are screened for machine translation and summary, with any result shown only if it passes IPR's checks and labeled as unreviewed machine output, {% else %}English assessments require editorial approval, {% endif %}and DAPA original documents and English assessments require separate review. {% if desk.status == 'live' %}Not every MND release with published Korean text enters the article record; the reasons are given below. {% endif %}Collection may be incomplete or interrupted.{% elif desk.slug == 'us-indopacific' and us_bis_authenticated_links | default([]) %}The U.S. Desk displays automatically admitted official URL, publisher date and issuer metadata from the U.S.-China Economic and Security Review Commission (congressional), U.S. Treasury (executive) and Commerce Bureau of Industry and Security (executive). BIS references come only from its bounded first-party homepage teasers, not the full BIS publication directory. Direct PACOM collection remains access-blocked and DVIDS paused; these neutral external links are neither comprehensive Indo-Pacific military-source coverage nor automatic republication of headlines, source bodies, translations, photographs or analysis.{% elif desk.slug == 'us-indopacific' and us_treasury_official_links | default([]) %}The U.S. Desk now automatically collects verified official URL, date and issuer metadata from two distinct sources: the U.S.-China Economic and Security Review Commission (congressional) and U.S. Department of the Treasury (executive). Direct PACOM collection remains access-blocked and DVIDS paused; this is not full military-source coverage and no publisher bodies, headlines, translations or analysis are automatically republished.{% elif desk.slug == 'us-indopacific' and uscc_official_links | default([]) %}The U.S. Desk now automatically collects verified official URL, date and issuer metadata from the U.S.-China Economic and Security Review Commission, a congressional commission. Direct U.S. Pacific Command collection remains access-blocked and DVIDS remains paused; original publisher headlines, article text, photographs and analysis are not automatically republished.{% elif published_research | default([]) and desk.status == 'shadow' %}IPR's approved original research is publicly available. Its cited government originals remain on the official publishers' sites; this is not a production source-text archive or a claim of comprehensive collecting coverage.{% else %}{% if desk.slug == "korea" and not korea_preview | default(false) %}Public official-source directory: five original headline/date entries, nine additional historical links, and separately admitted new official-link metadata when available. Original document bodies and substantive analysis remain outside the production archive.{% endif %}{% endif %}</p>
@@ -35,11 +35,27 @@
   </div>
 </div>
 
+{% if taiwan_links | default([]) %}
+<section class="desk-references" aria-labelledby="tw-releases">
+  <h2 id="tw-releases">Latest from Taipei</h2>
+  <p class="meta">Titles and publication dates from the <a href="https://en.mofa.gov.tw/cp.aspx?n=1390" rel="noopener noreferrer">Ministry of Foreign Affairs, Republic of China (Taiwan)</a> under <a href="https://data.gov.tw/license" rel="noopener noreferrer">OGDL-Taiwan 1.0</a>. Each link opens the ministry’s account.</p>
+  <ol class="desk-reference-list">
+  {% for item in taiwan_links[:5] %}
+    <li>
+      <h3><a href="{{ item.source_url }}" rel="noopener noreferrer">{{ item.title_original }}</a></h3>
+      <p class="meta"><time datetime="{{ item.published_date }}">{{ item.published_date }}</time> · {{ item.source_name.split(' · ')[-1] }}</p>
+    </li>
+  {% endfor %}
+  </ol>
+  <p><a href="archive.html?scope=published&amp;desk=taiwan&amp;record_type=official_link">View {{ taiwan_links | length | count }} official links in the Archive</a></p>
+</section>
+{% endif %}
+
 {% set reading = (desk_reading | default({})).get(desk.slug) %}
 {% if reading %}
 <section class="desk-references" aria-labelledby="related-briefs">
   <h2 id="related-briefs">Related Briefs</h2>
-  <p class="meta"><a href="archive.html?scope=published&amp;desk={{ desk.slug }}&amp;record_type=human_analysis">View {{ reading.briefs | length }} Brief{% if reading.briefs | length != 1 %}s{% endif %} in the Archive</a>{% if desk.state == 'research' %} · <a href="#source-guide">Official source guide</a>{% endif %}</p>
+  <p class="meta"><a href="archive.html?scope=published&amp;desk={{ desk.slug }}&amp;record_type=human_analysis">View {{ reading.briefs | length }} Brief{% if reading.briefs | length != 1 %}s{% endif %} in the Archive</a>{% if desk.slug == 'taiwan' or desk.state == 'research' %} · <a href="#source-guide">Official source guide</a>{% endif %}</p>
   <ol class="desk-reference-list">
   {% for b in reading.briefs %}
     <li>
@@ -1155,6 +1171,13 @@ None of these feeds collects a PACOM or other U.S. military statement.</p>
   <div class="stat-row"><dt>{{ 'Sources enabled in production' if not desk.sources else 'Sources enabled for governed admission' }}</dt><dd>{{ desk.enabled_source_count }}</dd></div>
 </dl>
 <p class="meta">Machine explanations and official-link metadata are not archive records and are counted separately here. Originals that IPR collects and does not publish here are also separate, and no number on this page counts them.</p>
+{% elif desk.slug == 'taiwan' %}
+<dl class="stat-rows">
+  <div class="stat-row"><dt>Foreign ministry links</dt><dd>{{ taiwan_links | default([]) | length | count }}</dd></div>
+  <div class="stat-row"><dt>Sources configured</dt><dd>{{ desk.configured_source_count }}</dd></div>
+  <div class="stat-row"><dt>Sources enabled for governed admission</dt><dd>{{ desk.enabled_source_count }}</dd></div>
+</dl>
+<p class="meta">IPR counts these links separately from archive records that include article text.</p>
 {% elif desk.state != 'research' %}
 <dl class="stat-rows">
   <div class="stat-row"><dt>Archive records</dt><dd>None</dd></div>
@@ -1189,7 +1212,9 @@ None of these feeds collects a PACOM or other U.S. military statement.</p>
   </tbody>
 </table>
 </div>
-{% if desk.status == 'shadow' %}
+{% if desk.slug == 'taiwan' %}
+<p class="meta">Daily checks the ministry’s two English feeds and their indexes. Only matching titles, dates, and links enter the Archive.</p>
+{% elif desk.status == 'shadow' %}
 <p class="meta">The public pipeline never fetches these sources. Each is enabled only for governed
 admission of verified link metadata or signed machine output.{% if not desk.sources | selectattr('slug', 'in', text_shown | default({})) | list %} No original document enters the public
 record through it.{% endif %}</p>
@@ -1216,7 +1241,7 @@ qualification evidence, not a current gate.</p>
 {% endif %}
 
 {% if desk.research %}
-{% if desk.state == 'research' %}
+{% if desk.slug == 'taiwan' or desk.state == 'research' %}
 <h2 id="source-guide">Where to look</h2>
 {% elif desk.slug == 'philippines' %}
 <h2>Source scope</h2>
@@ -1226,10 +1251,10 @@ qualification evidence, not a current gate.</p>
 <p>The declared source universe distinguishes source families under trial collection from merely researched or blocked institutions. It is not coverage. Trial preservation does not enter the public corpus before independent source admission.</p>
 {% endif %}
 
-{% if desk.state != 'research' %}<h3>Sources identified</h3>{% endif %}
+{% if desk.slug != 'taiwan' and desk.state != 'research' %}<h3>Sources identified</h3>{% endif %}
 <div class="table-scroll">
 <table class="stacking">
-  {% if desk.state == 'research' %}<caption>Official publications for individual research. The links open the publishers’ own indexes.</caption>
+  {% if desk.slug == 'taiwan' or desk.state == 'research' %}<caption>Official publications for individual research. The links open the publishers’ own indexes.</caption>
   {% else %}<caption>Declared source families and, where verified, official publisher entrypoints. These are external institution pages, not IPR-reviewed individual publications or admitted archive records.</caption>{% endif %}
   <thead><tr><th scope="col">Source</th><th scope="col">Item format</th><th scope="col">Note</th></tr></thead>
   <tbody>
@@ -1264,7 +1289,7 @@ qualification evidence, not a current gate.</p>
 <p class="meta">{{ desk.research.volume_caveat }}</p>
 {% endif %}
 
-<h3>{{ 'Collection limits' if desk.state == 'research' else 'Conditions and limits that still apply' if desk.slug == 'philippines' or desk.is_collecting else 'Remaining barriers to source admission' if desk.status == 'shadow' else 'What has to be solved before this desk can collect' }}</h3>
+<h3>{{ 'Collection limits' if desk.slug == 'taiwan' or desk.state == 'research' else 'Conditions and limits that still apply' if desk.slug == 'philippines' or desk.is_collecting else 'Remaining barriers to source admission' if desk.status == 'shadow' else 'What has to be solved before this desk can collect' }}</h3>
 <dl class="blockers">
 {% for head, body in desk.research.blockers %}
   <dt><strong>{{ head }}</strong></dt>

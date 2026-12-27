@@ -50,6 +50,11 @@ def _sections(slug: str) -> str:
 
 
 SOURCE_SCOPE = {
+    "tw_mofa_en":
+        "Taiwan’s Ministry of Foreign Affairs publishes English press releases and statements. "
+        "Each day IPR compares the first page of each index with its RSS feed. Only matching "
+        "titles, dates, and official links appear here. Items can fall outside that overlap. "
+        "IPR does not collect the linked articles or attachments.",
     "pla_daily": _sections("pla_daily"),
     "china_mil_online": _sections("china_mil_online"),
     "mod_china": _sections("mod_china"),

@@ -459,11 +459,11 @@
       "slug": "taiwan",
       "name": "Taiwan Desk",
       "route": "taiwan.html",
-      "scope": "How Taiwan responds to pressure at sea, equips its armed forces, and accounts for defense spending. The desk starts with Coast Guard reports and notices to mariners.",
-      "status": "research",
-      "status_explanation": "Editors consult individual publications for Briefs. IPR does not routinely collect from these institutions. A gap here says nothing about activity around Taiwan.",
+      "scope": "How Taiwan responds to pressure at sea, equips its armed forces, and accounts for defense spending. Compare Taipei’s statements with accounts from other capitals.",
+      "status": "shadow",
+      "status_explanation": "The daily check compares the foreign ministry’s English press releases and statements with its RSS feeds. IPR lists a title, date, and official link only when both versions agree. A feed can lag behind the ministry’s website. Editors consult the other institutions individually.",
       "public": true,
-      "manifest": null,
+      "manifest": "desks/taiwan/manifest.json",
       "has_production_records": false,
       "research": {
         "related_briefs": [
@@ -500,7 +500,7 @@
           },
           {
             "name": "Ministry of Foreign Affairs",
-            "format": "Press releases in English",
+            "format": "Press releases and statements in English",
             "note": "Read Taipei’s account of a diplomatic exchange alongside the other government’s statement.",
             "publisher_url": "https://en.mofa.gov.tw/News.aspx?n=1329&sms=272"
           },
@@ -514,11 +514,11 @@
         "blockers": [
           [
             "Maritime sources",
-            "IPR has identified the two official indexes. Automated access and the terms for each proposed use still need review."
+            "Coast Guard news and notices to mariners remain outside daily collection until IPR can verify automated access and the format of each publication."
           ],
           [
             "Defense ministry",
-            "In September 2026 the ministry’s crawler rules barred IPR’s automated reader. IPR has not confirmed a change."
+            "The ministry’s crawler rules bar IPR’s automated reader. Editors check individual releases for Briefs."
           ]
         ]
       }
