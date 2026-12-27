@@ -485,8 +485,13 @@ class IndonesiaPublicStatusWithoutCorpus(DeskCase):
         # explanations, so it is not counted as adding records.
         adding = sorted(x.slug for x in load_registry() if x.adds_archive_records)
         self.assertEqual(adding, ["china", "korea", "vietnam"])
+        rows = json.loads(self.page("archive-research-index.json"))["records"]
+        kinds = {"archive_record", "preserved_original", "machine_explanation", "official_link"}
+        publishing = {d.slug for d in load_registry().public_entries
+                      if any(r["record_type"] in kinds and d.slug in r["desks"] for r in rows)}
+        self.assertEqual(publishing, {d.slug for d in load_registry().public_entries})
         self.assertEqual(tally, {"Desks": "9",
-                                 "With published material": "8",
+                                 "With published material": str(len(publishing)),
                                  "Adding archive records": str(len(adding))})
         self.assertEqual(
             sorted(x.slug for x in load_registry() if x.is_collecting),
