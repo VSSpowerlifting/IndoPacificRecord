@@ -1,4 +1,4 @@
-"""Phase 4A browser gate for the rendered eight-desk directory (2026-11-16).
+"""Phase 4A browser gate for the rendered desk directory (2026-11-16).
 
 Builds the atlas and directory into a disposable folder from the tracked DB
 through the renderer's safe path. Every state and count is checked against
@@ -88,7 +88,7 @@ class DesksDirectoryBrowser(unittest.TestCase):
             with self.subTest(width=width):
                 rows, doc_width = self._rows(viewport={"width": width, "height": 900},
                                              reduced_motion="reduce")
-                self.assertEqual(len(rows), 8, rows)
+                self.assertEqual(len(rows), len(self.registry), rows)
                 self.assertEqual({r["slug"] for r in rows}, set(self.registry))
                 for row in rows:
                     entry = self.registry[row["slug"]]
@@ -230,7 +230,7 @@ class DesksDirectoryBrowser(unittest.TestCase):
     def test_no_javascript_still_exposes_every_public_desk(self):
         rows, doc_width = self._rows(viewport={"width": 375, "height": 812},
                                      java_script_enabled=False)
-        self.assertEqual(len(rows), 8)
+        self.assertEqual(len(rows), len(self.registry))
         self.assertTrue(all(r["href"] for r in rows))
         self.assertLessEqual(doc_width, 376)
 

@@ -386,7 +386,13 @@ class TestCandidateBuild(unittest.TestCase):
                 self.assertEqual({s.access_method for s in entry.sources}, {"manual"})
                 self.assertFalse(entry.has_production_records)
                 self.assertTrue((self.out / entry.route).is_file())
-        for absent in ("Australia Desk", "Taiwan Desk", "India Desk",
+        taiwan = declared["Taiwan Desk"]
+        self.assertEqual(taiwan.status, "research")
+        self.assertFalse(taiwan.is_collecting)
+        self.assertFalse(taiwan.has_production_records)
+        self.assertIn(taiwan.name, html)
+        self.assertTrue((self.out / taiwan.route).is_file())
+        for absent in ("Australia Desk", "Thailand Desk", "India Desk",
                        "Cross-Regional Desk"):
             with self.subTest(undeclared=absent):
                 self.assertNotIn(absent, declared)

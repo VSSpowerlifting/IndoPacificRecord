@@ -268,7 +268,8 @@ def published_artifacts(originals, english_publications):
 
 
 def analysis_records(collection, catalog, historical, *, brief_publication_dates,
-                     edition_citation, state_labels, state_order, language_label):
+                     edition_citation, state_labels, state_order, language_label,
+                     brief_topics=None):
     from core.brief_collection import brief_view, brief_citation
     from core.edition_identity import resolve_identity
     catalog = {ORIGIN + '/' + r['ipr_page']: r for r in catalog}
@@ -280,7 +281,9 @@ def analysis_records(collection, catalog, historical, *, brief_publication_dates
                 desk_names={}, state_labels=state_labels, state_order=state_order,
                 language_label=language_label)
             citation = brief_citation(view, origin=ORIGIN)
-            desks = e['desks']
+            # Topic navigation for the analysis only. The edition's evidence
+            # desks and its independently cited Records stay exactly as issued.
+            desks = e['desks'] + (brief_topics or {}).get(e['slug'], [])
         else:
             citation = edition_citation(e)
             desks = ['china']

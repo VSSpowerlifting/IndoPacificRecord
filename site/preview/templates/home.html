@@ -56,7 +56,7 @@
   {% set china_front = home_desks.rows | selectattr('desk.slug', 'equalto', 'china') | first | default(none) %}
   <p class="home-desks-note">{{ home_desks.rows | length }} of {{ desks | length }} desks have published official material{% if china_front and china_front.desk.record_count and china_front.desk.record_count * 2 > corpus_total %}; most of the archive records come from Chinese sources{% endif %}. Coverage is selective: <a href="coverage.html">scope and coverage</a>.</p>
   {% if home_desks.empty %}
-  <p class="home-desks-empty">Nothing published yet: {% for d in home_desks.empty %}<a href="{{ d.route }}">{{ d.name }}</a> <span>({{ d.status_label }})</span>{{ ', ' if not loop.last else '.' }}{% endfor %} <a href="desks.html">All desks</a></p>
+  <p class="home-desks-empty">Other desks: {% for d in home_desks.empty %}<a href="{{ d.route }}">{{ d.name }}</a> <span>({{ d.status_label }})</span>{{ ', ' if not loop.last else '.' }}{% endfor %} <a href="desks.html">All desks</a></p>
   {% endif %}
 </section>
 {% set lead = collection.lead if collection else none %}

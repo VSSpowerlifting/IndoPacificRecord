@@ -568,6 +568,10 @@ def desk_lines(facts):
              "|---|---|---|"]
     links = []
     for slug, name, route in facts["desks"]:
+        if slug in facts.get("research_desks", ()):
+            lines.append("| [%s](%s%s#source-guide) | Manual research | No scheduled collection |"
+                         % (name, SITE, route))
+            continue
         if facts["index"] is None:
             lines.append("| [%s](%s%s) | Unknown | Unknown |" % (name, SITE, route))
             continue
@@ -651,8 +655,8 @@ def render(facts):
         out += ["", "Examples of what is new:", ""] + links
     out += ["", "## What this page cannot tell you", ""]
     if facts["gaps"] is not None:  # no warning means nothing if health was not read
-        out.append("- A desk with no warning is checked for new material from the sources "
-                   "IPR collects. U.S. Pacific Command is not one of them. That does not prove "
+        out.append("- Scheduled sources are checked for new material. Manual research is "
+                   "outside those checks, as is U.S. Pacific Command. That does not prove "
                    "that every release is on the site: some are held or out of scope.")
     out += [unexplained_line(facts["index"]),
             "- It does not judge whether a summary or a Brief is right.",
@@ -789,6 +793,7 @@ def gather(db_path, now, pages="origin/gh-pages"):
 
     gaps = attempt(liveness)
     run = attempt(last_run)
+    desks = get_desk_registry().public_entries
     return {
         "now": now, "gaps": gaps, "korea_run": attempt(korea_run),
         "key_check": attempt(key_check),
@@ -800,8 +805,8 @@ def gather(db_path, now, pages="origin/gh-pages"):
         "live_matches": attempt(live_matches),
         "published_cleanly": attempt(published_cleanly),
         "index": attempt(lambda: index(pages)), "index_before": attempt(before),
-        "desks": [(desk.slug, desk.name, desk.route)
-                  for desk in get_desk_registry().public_entries],
+        "desks": [(desk.slug, desk.name, desk.route) for desk in desks],
+        "research_desks": [d.slug for d in desks if d.status == "research"],
     }
 
 

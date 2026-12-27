@@ -50,6 +50,14 @@ def facts(**changes):
 
 
 class Reassurance(unittest.TestCase):
+    def test_manual_research_does_not_report_a_quiet_or_failed_collection(self):
+        day = facts(desks=[("taiwan", "Taiwan Desk", "taiwan.html")],
+                    research_desks=["taiwan"], index=[row("2", "taiwan", "human_analysis")])
+        table, links = page.desk_lines(day)
+        self.assertIn("Manual research | No scheduled collection", table[-1])
+        self.assertNotIn("Nothing new", table[-1])
+        self.assertFalse(links)
+
     def test_a_routine_day_asks_nothing_of_anyone(self):
         text = page.render(facts())
         self.assertIn(ACT + "**No.**", text)
@@ -615,7 +623,7 @@ class DailyPageFacts(unittest.TestCase):
                 self.assertTrue(line.endswith(": none."), line)
 
     def test_unread_source_health_claims_nothing_about_quiet_desks(self):
-        claim = "A desk with no warning is checked for new material from the sources IPR collects."
+        claim = "Scheduled sources are checked for new material."
         self.assertIn(claim, page.render(facts()))
         self.assertNotIn(claim, page.render(facts(gaps=None)))
 
@@ -919,7 +927,11 @@ class Gathering(unittest.TestCase):
                      "published_cleanly", "index", "index_before", "run_days", "originals",
                      "korea_run"):
             self.assertIsNone(found[name], name)
-        self.assertEqual(8, len(found["desks"]))
+        self.assertEqual(9, len(found["desks"]))
+        self.assertIn(("taiwan", "Taiwan Desk", "taiwan.html"), found["desks"])
+        self.assertEqual(["taiwan"], found["research_desks"])
+        self.assertIn("taiwan.html#source-guide) | Manual research | No scheduled collection |",
+                      page.render(found))
         self.assertNotIn(ACT + "**No.**", page.render(found))
 
 

@@ -456,6 +456,74 @@
    ]
   },
     {
+      "slug": "taiwan",
+      "name": "Taiwan Desk",
+      "route": "taiwan.html",
+      "scope": "How Taiwan responds to pressure at sea, equips its armed forces, and accounts for defense spending. The desk starts with Coast Guard reports and notices to mariners.",
+      "status": "research",
+      "status_explanation": "Editors consult individual publications for Briefs. IPR does not routinely collect from these institutions. A gap here says nothing about activity around Taiwan.",
+      "public": true,
+      "manifest": null,
+      "has_production_records": false,
+      "research": {
+        "related_briefs": [
+          "taiwan-f16-deliveries-costs-of-delay",
+          "china-western-pacific-deployment-coordination-2026"
+        ],
+        "citation_hosts": [
+          "www.mnd.gov.tw",
+          "mna.mnd.gov.tw",
+          "www.ly.gov.tw",
+          "ppg.ly.gov.tw",
+          "ivod.ly.gov.tw",
+          "www.audit.gov.tw",
+          "ws.dgbas.gov.tw",
+          "law.moj.gov.tw"
+        ],
+        "source_families": [
+          {
+            "name": "Coast Guard Administration",
+            "format": "Coast Guard news · 海巡新聞",
+            "note": "For an encounter near Kinmen or Matsu, check where the Coast Guard placed the vessels and what it says its crews did.",
+            "publisher_url": "https://www.cga.gov.tw/GipOpen/wSite/lp?ctNode=650&mp=999"
+          },
+          {
+            "name": "Maritime and Port Bureau",
+            "format": "Notices to mariners · 航船布告",
+            "note": "Check the affected waters, effective dates, and any amendment or cancellation. A warning to shipping alone does not establish that an exercise took place.",
+            "publisher_url": "https://www.motcmpb.gov.tw/Home/Node?nodeId=17&siteId=1"
+          },
+          {
+            "name": "Ministry of National Defense",
+            "format": "Activity reports and procurement statements",
+            "note": "Compare the reporting window and the units counted. Distinguish aircraft observed from crossings reported. For procurement, check whether the ministry describes a payment, a handover, or an arrival."
+          },
+          {
+            "name": "Ministry of Foreign Affairs",
+            "format": "Press releases in English",
+            "note": "Read Taipei’s account of a diplomatic exchange alongside the other government’s statement.",
+            "publisher_url": "https://en.mofa.gov.tw/News.aspx?n=1329&sms=272"
+          },
+          {
+            "name": "Legislative Yuan",
+            "format": "Budget Center reports · 預算中心研究成果",
+            "note": "Check the fiscal year, proposed appropriation, and actual expenditure. A Budget Center assessment alone cannot establish what legislators approved.",
+            "publisher_url": "https://www.ly.gov.tw/Pages/List.aspx?nodeid=6594"
+          }
+        ],
+        "blockers": [
+          [
+            "Maritime sources",
+            "IPR has identified the two official indexes. Automated access and the terms for each proposed use still need review."
+          ],
+          [
+            "Defense ministry",
+            "In September 2026 the ministry’s crawler rules barred IPR’s automated reader. IPR has not confirmed a change."
+          ]
+        ]
+      }
+    },
+    {
       "slug": "us-indopacific",
       "name": "US Indo-Pacific Reference Desk",
       "route": "us-indopacific.html",

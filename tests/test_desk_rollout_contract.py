@@ -111,6 +111,74 @@ class TestRosterMatchesConfiguration(DeskCase):
         live = [e for e in load_registry() if e.is_collecting]
         self.assertEqual(sorted(e.slug for e in live), ["china", "korea", "singapore", "vietnam"])
 
+    def test_taiwan_research_is_navigable_without_enabling_a_collector(self):
+        from bs4 import BeautifulSoup
+        from core.manifests import load_all_desks
+        desk = load_registry().get("taiwan")
+        self.assertEqual(desk.status, "research")
+        self.assertIsNone(desk.manifest_path)
+        self.assertEqual(desk.sources, [])
+        self.assertNotIn(desk.slug, load_all_desks())
+        self.assertFalse(desk.may_show_record_count)
+        for route in ("index.html", "desks.html", "coverage.html"):
+            self.assertIn('href="taiwan.html"', self.page(route))
+        page = BeautifulSoup(self.page(desk.route), "html.parser")
+        self.assertIn("Taipei", page.select_one(".locator").get_text())
+        self.assertIn(desk.status_label, page.select_one(".status-panel").get_text())
+        self.assertEqual([td.contents[0].strip() for td in page.select('td[data-label="Source"]')],
+                         ["Coast Guard Administration", "Maritime and Port Bureau",
+                          "Ministry of National Defense", "Ministry of Foreign Affairs",
+                          "Legislative Yuan"])
+        self.assertFalse(page.select('a[href*="mnd.gov.tw"]'))
+        self.assertTrue(page.select_one("#source-guide"))
+        self.assertNotIn("Last collected", page.get_text())
+
+    def test_taiwan_reading_links_only_to_existing_public_material(self):
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(self.page("taiwan.html"), "html.parser")
+        slugs = {"taiwan-f16-deliveries-costs-of-delay",
+                 "china-western-pacific-deployment-coordination-2026"}
+        rows = json.loads(self.page("archive-research-index.json"))["records"]
+        associated = [r for r in rows if "taiwan" in r["desks"]]
+        self.assertEqual({r["record_type"] for r in associated}, {"human_analysis"})
+        self.assertLessEqual({"analysis:" + s for s in slugs}, {r["id"] for r in associated})
+        paths = {a["href"] for a in soup.select("main h3 a")}
+        for slug in slugs:
+            route = "briefs/" + slug + ".html"
+            self.assertIn(route, paths)
+            self.assertIn('id="s-publishers"', self.page(route))
+        cited = [a["href"] for a in soup.select("#cited-publications li a")]
+        self.assertTrue(cited)
+        self.assertEqual(len(cited), len(set(cited)))
+        by_url = {r["ipr_url"]: r for r in rows if r["id"].startswith("cited:")}
+        for path in cited:
+            self.assertTrue((self.out / path).is_file())
+            record = by_url["https://indopacificrecord.org/" + path]
+            self.assertEqual(record["record_type"], "official_link")
+            self.assertNotIn("taiwan", record["desks"])
+        self.assertIn('value="taiwan"', self.page("archive.html"))
+        self.assertIn('archive.html?scope=published&desk=taiwan&record_type=human_analysis',
+                      {a["href"] for a in soup.select("main a[href]")})
+
+    def test_desk_reading_excludes_unpublished_items_and_unrelated_hosts(self):
+        from types import SimpleNamespace
+        desk = SimpleNamespace(slug="test", research={
+            "related_briefs": ["released", "review", "fixture", "absent"],
+            "citation_hosts": ["official.example"]})
+        def brief(slug, **kw):
+            return dict(slug=slug, source_linked=True, **kw)
+        released = brief("released")
+        collection = SimpleNamespace(briefs=[released, brief("review", is_review=True),
+                                              brief("fixture", synthetic=True), brief("other")])
+        item = dict(independence="official", url="https://official.example/a",
+                    cited_in=[{"slug": "released"}])
+        linked = gp.desk_reading([desk], collection, [
+            item, dict(item, url="https://official.example.invalid/a"),
+            dict(item, independence="independent"), dict(item, cited_in=[{"slug": "review"}])])
+        self.assertEqual(linked, {"test": {"briefs": [released], "citations": [item]}})
+        collection.briefs.remove(released)
+        self.assertEqual(gp.desk_reading([desk], collection, [item]), {})
+
     def test_a_collecting_desk_must_have_an_enabled_source(self):
         """Derived, not declared: the count comes from the desk's manifest."""
         for entry in load_registry():
@@ -410,7 +478,7 @@ class IndonesiaPublicStatusWithoutCorpus(DeskCase):
         # explanations, so it is not counted as adding records.
         adding = sorted(x.slug for x in load_registry() if x.adds_archive_records)
         self.assertEqual(adding, ["china", "korea", "vietnam"])
-        self.assertEqual(tally, {"Desks": "8",
+        self.assertEqual(tally, {"Desks": "9",
                                  "With published material": "8",
                                  "Adding archive records": str(len(adding))})
         self.assertEqual(
@@ -722,7 +790,7 @@ class TestPhilippinesShadowIsNotPublicCoverage(DeskCase):
 
     def test_public_desk_roster_does_not_change_which_desks_are_live(self):
         self.assertEqual({d.slug for d in load_registry().public_entries},
-            {"china", "singapore", "japan", "korea", "philippines", "vietnam", "indonesia", "us-indopacific"})
+            {"china", "singapore", "japan", "korea", "philippines", "vietnam", "indonesia", "taiwan", "us-indopacific"})
         self.assertEqual(sorted(d.slug for d in load_registry() if d.is_collecting),
                          ["china", "korea", "singapore", "vietnam"])
 

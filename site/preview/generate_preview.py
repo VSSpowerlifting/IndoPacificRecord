@@ -2281,6 +2281,34 @@ def us_link_counts(rows, archive_links) -> dict:
             "explained": sum(r["source_identity"] in explained for r in collected)}
 
 
+def desk_reading(desks, collection, cited_records):
+    """Related reading is navigation, never a source assignment or an approval.
+
+    Resolve editorial selections against the public collection before review
+    drafts are added. Only link to citation pages that this build actually
+    admits, with exact publisher hosts and a citation by a selected Brief.
+    """
+    reading = {}
+    for desk in desks:
+        research = desk.research or {}
+        selected = set(research.get("related_briefs", []))
+        if not selected:
+            continue
+        briefs = [b for b in collection.briefs if b["slug"] in selected
+                  and b.get("source_linked") and not b.get("synthetic")
+                  and not b.get("is_review")]
+        if not briefs:
+            continue
+        slugs = {b["slug"] for b in briefs}
+        hosts = set(research.get("citation_hosts", []))
+        citations = [r for r in cited_records
+                     if r["independence"] == "official"
+                     and urlsplit(r["url"]).hostname in hosts
+                     and any(c["slug"] in slugs for c in r["cited_in"])]
+        reading[desk.slug] = {"briefs": briefs, "citations": citations}
+    return reading
+
+
 def desk_front_rows(desks, desk_newest, corpus, machine_records=()):
     """Each publishing desk's newest material, in registry order; and the
     desks with nothing published.
@@ -4262,12 +4290,18 @@ def build(out_dir: Path, title: str, db_path: Path,
                                        dossier_records as dossier_archive_records,
                                        digest as archive_digest, encoded as archive_encoded)
     index = corpus_index(data["corpus"], data["sources"], snapshot, desks, focus=focus)
+    reading = desk_reading(desks, public_archive_collection, cited_records)
+    brief_topics = {}
+    for slug, group in reading.items():
+        for brief in group["briefs"]:
+            brief_topics.setdefault(brief["slug"], []).append(slug)
     public_analyses = list(analysis_records(
         public_archive_collection, editorial_research,
         {row["entry"]["slug"]: json.loads((REPO_ROOT / "output/the-pla-watch/posts" /
             (row["entry"]["slug"] + ".json")).read_text(encoding="utf-8"))
          for row in public_archive_collection.rows if row["kind"] == "issue"},
         brief_publication_dates=catalogue_dates["published_on"],
+        brief_topics=brief_topics,
         edition_citation=edition_citation, state_labels=STATE_LABELS,
         state_order=STATE_ORDER, language_label=language_label))
     public_analyses.extend(dossier_archive_records(dossiers))
@@ -4357,6 +4391,7 @@ def build(out_dir: Path, title: str, db_path: Path,
         # Where each desk's publishing institutions are based, on the atlas.
         "atlas": atlas_view(desks),
         "editorial_published_desks": editorial_published_desks,
+        "desk_reading": reading,
         "metrics": metrics,
         "source_views": source_views,
         "source_contributions": source_contribution_bars(
