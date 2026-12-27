@@ -272,7 +272,8 @@ a.trail-tag:visited { color: var(--editorial-ink); }
 .desk-state--shadow::before { content: "◐"; }
 .desk-state--access_blocked { color: var(--warning); }
 .desk-state--access_blocked::before { content: "▣"; }
-.desk-state--research::before { content: "◻"; }
+.desk-state--research::before { content: "◻"; font-variant-emoji: text; }
+.seat-mark--research::before { font-variant-emoji: text; }
 .desk-state--planned::before { content: "▫"; }
 .desk-state--paused::before { content: "□"; }
 .desk-newest-link { margin: .5rem 0 0; font-size: .875rem; }
