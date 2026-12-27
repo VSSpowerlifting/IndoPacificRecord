@@ -713,14 +713,14 @@ class SourceLinkedTests(unittest.TestCase):
         records_only = "Each Brief cites the records it rests on and names its editor."
         boundary = ("A link to a publisher's page belongs to the Brief that cites it. "
                     "It adds no record to a desk and does not change what a desk collects.")
-        self.assertIn('<p class="evidence evidence--analysis">Human-controlled analysis</p>', html)
+        self.assertIn('<p class="evidence evidence--analysis">Analysis</p>', html)
         self.assertIn('<p class="lede">%s</p>' % linked, html)
         self.assertIn(boundary, html)
         self.assertIn("0 published · 1 unapproved review candidate", html)
         self.assertNotIn(records_only, html)
         row["source_linked"] = False
         plain = render()
-        self.assertIn('<p class="evidence evidence--analysis">Human-controlled analysis</p>', plain)
+        self.assertIn('<p class="evidence evidence--analysis">Analysis</p>', plain)
         self.assertIn('<p class="lede">%s</p>' % records_only, plain)
         self.assertNotIn(linked, plain)
         self.assertNotIn(boundary, plain)

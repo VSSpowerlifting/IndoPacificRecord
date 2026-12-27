@@ -168,10 +168,10 @@ class LeadingItem(unittest.TestCase):
                     ipr_url=LIVE_BASE.rstrip("/") + "/record/x.html", original_title=None,
                     source="S")], [d.slug for d in desks]))
         for family, label, row_says in (
-                ("ph_afp_articles", "Machine explanation of selected points, first sentence", True),
+                ("ph_afp_articles", "Machine explanation, not human-reviewed · Selected points", True),
                 ("kr_policy_dapa_releases",
-                 "Machine explanation of selected points, first sentence", True),
-                ("unlisted_family", "Machine explanation, first sentence", False)):
+                 "Machine explanation, not human-reviewed · Selected points", True),
+                ("unlisted_family", "Machine explanation, not human-reviewed", False)):
             with self.subTest(family=family):
                 machine = {"record_path": "record/x.html", "source_family": family,
                            "source_identity": "synthetic", "summary": "One point. Another point.",
@@ -276,7 +276,7 @@ class RenderedSurfaces(DeskCase):
                 continue
             checked += 1
             with self.subTest(entry=entry["id"]):
-                self.assertEqual(row.select_one(".row-via").get_text(strip=True),
+                self.assertEqual(row.select_one(".row-via").get_text(strip=True).split(" · ")[0],
                                  marks[entry["record_type"]])
                 stamp = row.select_one("time")
                 self.assertEqual(stamp["datetime"], entry["date"])

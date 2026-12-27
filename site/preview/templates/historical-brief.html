@@ -19,7 +19,7 @@
 <section class="brief-hero band{% if article_media.kind in ('photograph', 'signal-veil') or (article_media.kind == 'preserved' and (edition.pw_veil or (edition.cover_media_item and edition.cover_media_item.src))) %} brief-hero--photo{% endif %}" aria-labelledby="brief-title">
   <div class="wrap brief-hero-inner">
     <div class="brief-heading">
-      <p class="evidence evidence--analysis">Human-controlled analysis</p>
+      <p class="evidence evidence--analysis">Analysis</p>
       <p class="brief-eyebrow"><a href="{{ root }}analysis.html">{{ collection_name }}</a></p>
       <p class="brief-edition">{% if edition.issue_number %}<span class="ed-no">No. {{ edition.issue_number }}</span> · {% endif %}Week ending <time datetime="{{ edition.week_ending }}">{{ edition.week_ending|reader_date }}</time>{% if edition.edition_label %} <span class="brief-badge">{{ edition.edition_label }}</span>{% endif %}{% if edition.is_retrospective %} <span class="brief-badge">{{ edition.retrospective_label }}</span>{% endif %}</p>
       <h1 id="brief-title" class="brief-title">{{ display_title }}</h1>

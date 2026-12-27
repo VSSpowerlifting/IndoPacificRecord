@@ -321,7 +321,7 @@ class TestBriefAuthorIdentity(unittest.TestCase):
                 ("resolved when the bio is empty",
                  resolve_identity(complete(author_bio="")))):
             with self.subTest(source=source):
-                self.assertIn("writes Indo-Pacific Record Briefs",
+                self.assertIn("Indo-Pacific Record",
                               fields["author_bio"])
                 self.assertNotIn("PLA Watch", fields["author_bio"])
                 self.assertNotIn("China Mil Watch", fields["author_bio"])

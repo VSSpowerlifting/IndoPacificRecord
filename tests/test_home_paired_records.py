@@ -460,10 +460,9 @@ class TestReviewedHome(HomeCase):
         # count, and the note says what else the search covers.
         self.assertEqual(form.select_one('input[name=scope]')['value'], 'published')
         self.assertEqual(flat(form.select_one('label[for=home-q]')),
-                         'Search titles, source and issuer names, and summaries')
+                         'Keywords or web address')
         self.assertEqual(form.select_one('#home-q')['aria-describedby'], 'home-search-scope')
-        self.assertIn('It also covers Briefs and everything else the Archive lists, including links '
-                      'to official pages and the sources Briefs cite.',
+        self.assertIn('Search also covers Briefs and their sources.',
                       flat(soup.select_one('#home-search-scope')))
         self.assertIn('a link to the original', flat(soup.select_one('dl.home-legend')))
         self.assertIn('Coverage is selective', flat(soup.select_one('.footer-standing')))
@@ -563,7 +562,7 @@ class TestReviewedHome(HomeCase):
         briefs = soup.select_one('section#analysis.home-briefs')
         self.assertEqual(
             briefs.select_one('.home-head .evidence--analysis').get_text(strip=True),
-            'Human-controlled analysis')
+            'Analysis')
         self.assertEqual(briefs.h2.get_text(strip=True), 'Briefs')
         # This build has no native Brief, so the feature is an earlier issue
         # and says so; it never borrows the "Latest" label.
@@ -667,5 +666,5 @@ class TestTheHomeBriefCoverIsCredited(unittest.TestCase):
         # The section stays under the human-analysis mark.
         self.assertEqual(
             section.select_one(".home-head .evidence--analysis").get_text(strip=True),
-            "Human-controlled analysis")
+            "Analysis")
 
