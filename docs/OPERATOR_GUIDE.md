@@ -29,6 +29,27 @@ Open the [daily page](https://github.com/VSSpowerlifting/ipr-source-evidence-pri
 - **When to look again:** the next page. If a repair item is still listed after a week, ask the person it names for a date.
 - **Korea original texts:** the page counts those waiting to be published and sometimes says why. Leave the hold in place; the ministry's official links remain available. While originals are waiting, the page lists a numbered item for the owner if an official licence page changed, and one for the engineer if it could not read why the latest attempt failed. If the latest two or more attempts failed, the page lists one item under "Waiting for repair". It names the owner when the latest attempt could not read a licence page, and the engineer otherwise. After any other single failed attempt there is nothing to send: the site tries again every day.
 
+### Taiwan in the weekly Brief discussion
+
+Use the [Taiwan Desk source guide](https://indopacificrecord.org/taiwan.html#source-guide)
+when reviewing a Taiwan lead. The daily page labels this desk **Manual research**.
+Nobody has scheduled a collector. A blank week cannot establish that the
+authorities issued no statement.
+
+1. The editor handling the lead opens Coast Guard news for a reported encounter
+   and the Maritime and Port Bureau notices for restrictions on shipping.
+   Record who issued each account, its original URL, the publication date,
+   and the time and place of the event. Check whether a later notice supersedes it.
+2. Compare Taipei’s account with the other party’s account of the same episode.
+   Keep each party’s vessel counts, reporting window, and jurisdictional claims
+   attributed. For a procurement story, check the ministry’s milestone against
+   the Legislative Yuan’s budget review. Distinguish payment from delivery.
+3. Bring the strongest supported finding and any discrepancy to the existing
+   Brief discussion. Use the [manuscript workflow](#draft-revision-word-manuscript-to-published-brief)
+   for a selected story. Leave Chinese publications on the China Desk. After
+   release the maintainer can add the published Brief slug to the Taiwan
+   reading list in [the registry](../desks/registry.json) without editing the issue.
+
 ## Late publication
 - **You see:** "Daily update: Not finished" or "No", or "Public site: Partly", "No", or "Unknown".
 - **Still works:** the site keeps its last good version, and saved material is kept.

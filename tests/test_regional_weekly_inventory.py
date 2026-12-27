@@ -72,7 +72,7 @@ class RegionalInventoryTests(unittest.TestCase):
                          ["china", "singapore", "japan", "vietnam", "philippines"])
         self.assertEqual([c["state"] for c in r["coverage"]],
                          ["reviewable", "reviewable", "awaiting_validation",
-                          "awaiting_validation", "collector_unavailable"])
+                          "collector_unavailable", "collector_unavailable"])
         self.assertEqual(r["production_preflight"],
                          "candidate_for_no_send_model_preview_not_approved")
         self.assertFalse(r["model_input_authorized"])
@@ -80,6 +80,20 @@ class RegionalInventoryTests(unittest.TestCase):
         self.assertFalse(r["editor_email_authorized"])
         self.assertIsNone(r["empty_editorial_slate"]["provisional_lead"])
         self.assertEqual(len(r["empty_editorial_slate"]["evidence"]), 32)
+
+    def test_research_desk_keeps_absent_and_pending_evidence_distinct(self):
+        from core.desk_registry import load_registry
+        desks = registry() + [load_registry().get("taiwan")]
+        empty = make(registry=desks)
+        self.assertEqual(empty["coverage"][-1]["state"], "collector_unavailable")
+        self.assertIn("Manual research only", empty["coverage"][-1]["reason"])
+        candidate = pending("TW-01", "taiwan")
+        candidate["source_url"] = "https://official.example/notice"
+        waiting = make(registry=desks, research_rows=[candidate])
+        self.assertEqual(waiting["coverage"][-1]["state"], "awaiting_validation")
+        self.assertEqual(waiting["empty_editorial_slate"]["evidence"],
+                         empty["empty_editorial_slate"]["evidence"])
+        self.assertFalse(waiting["model_input_authorized"])
 
     def test_partial_week_and_missing_success_marker_remain_visible(self):
         r = make(as_of="2026-10-08", review_day="2026-10-08", marker="",

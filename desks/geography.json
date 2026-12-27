@@ -33,6 +33,7 @@
     "singapore": {"seat": "Singapore", "anchor": [103.8, 1.3], "short": "Singapore", "label": "right"},
     "vietnam": {"seat": "Hanoi", "anchor": [105.8, 21.0], "short": "Vietnam", "label": "left", "label_narrow": "right"},
     "indonesia": {"seat": "Jakarta", "anchor": [106.85, -6.2], "short": "Indonesia", "label": "right"},
+    "taiwan": {"seat": "Taipei", "anchor": [121.56, 25.04], "short": "Taiwan", "label": "right"},
     "us-indopacific": {"outside": "United States", "short": "US Indo-Pacific"}
   }
 }

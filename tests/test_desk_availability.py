@@ -219,6 +219,10 @@ class LastCollected(unittest.TestCase):
             finally:
                 con.close()
             dates = {d.slug: d.last_successful_run for d in PublicView(db).desk_directory()}
+        # A research directory has no run. A missing date on any of the
+        # eight desks with configured sources is still a regression.
+        self.assertIsNone(dates.pop("taiwan"))
+        self.assertEqual(set(dates), {d.slug for d in load_registry() if d.sources})
         self.assertTrue(all(dates.values()), dates)
         self.assertLessEqual(max(dates.values()), last)
 
@@ -284,7 +288,8 @@ class RenderedSurfaces(DeskCase):
                 self.assertEqual(stamp.get_text(strip=True),
                                  "%d %s %d" % (day.day, calendar.month_name[day.month], day.year))
         self.assertTrue(checked, "no desk leads with an explanation or original")
-        headings = {"machine_explanation": "Newest machine explanation",
+        headings = {"human_analysis": "Related Brief",
+                    "machine_explanation": "Newest machine explanation",
                     "preserved_original": "Newest licensed original text",
                     "archive_record": "Newest record"}
         plates = self.soup("desks.html").select("section[data-desk] .desks-latest")

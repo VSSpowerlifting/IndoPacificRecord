@@ -195,6 +195,10 @@ def build_inventory(*, registry, rows, week_ending, as_of, review_day,
                 state = "awaiting_validation"
                 reason = ("No qualifying stored records observed; reporting window or "
                           "Sunday production-success receipt not confirmed")
+        elif desk.status == "research" and not counts["pending_research"]:
+            state = "collector_unavailable"
+            reason = ("Manual research only. No collection is scheduled and no research "
+                      "candidate was supplied. Publisher activity cannot be inferred.")
         elif desk.status in ("research", "shadow"):
             state = "awaiting_validation"
             reason = ("Not a production desk; private research is pending independent "
