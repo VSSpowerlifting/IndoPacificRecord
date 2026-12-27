@@ -42,7 +42,7 @@
       published brief: its number, title, records and image are invented to test
       rendering, and it never appears on the public site.</p>
     {% endif %}
-    <p class="evidence evidence--analysis">Human-controlled analysis</p>
+    <p class="evidence evidence--analysis">Analysis</p>
     <p class="brief-eyebrow"><a href="../analysis.html">{{ brief.series_name }}</a></p>
     <p class="brief-edition">{% if brief.number %}<span class="ed-no">No. {{ brief.number }}</span> · {% endif %}<span>Week ending <time datetime="{{ brief.week_ending }}">{{ brief.week_ending|reader_date }}</time></span>{% if brief.edition_type or brief.is_retrospective %} <span class="brief-status">{% if brief.edition_type %}<span class="brief-badge">{{ brief.edition_type }}</span>{% endif %}{% if brief.is_retrospective %} <span class="brief-badge">{{ brief.timing_label }}</span>{% endif %}</span>{% endif %}</p>
     <h1 id="brief-title" class="brief-title">{{ brief.title }}</h1>
@@ -261,8 +261,11 @@
     <section class="brief-author" aria-label="{{ 'Co-author' if brief.research_contributor and brief.research_contributor.credit_role == 'co-author' else 'Author' }}">
       <p class="brief-author-label">{{ 'Co-author' if brief.research_contributor and brief.research_contributor.credit_role == 'co-author' else 'Author' }}</p>
       <p class="brief-author-name">{% set author_member = (team_by_name|default({})).get(brief.author_card_name|default(brief.author_name)) %}{% if author_member %}<a href="../{{ author_member.route }}">{{ brief.author_card_name|default(brief.author_name) }}</a>{% else %}{{ brief.author_card_name|default(brief.author_name) }}{% endif %}</p>
+      {% set earlier_profile = author_member and author_member.slug == 'benjamin-yang' and brief.author_bio and brief.author_bio != author_member.bio %}
+      {% if earlier_profile %}<details><summary>Biography at publication</summary>{% endif %}
       {% if brief.author_title %}<p class="brief-author-title">{{ brief.author_title }}</p>{% endif %}
       {% if brief.author_bio %}<p class="brief-author-bio">{{ brief.author_bio }}</p>{% endif %}
+      {% if earlier_profile %}</details>{% endif %}
       {% set author_contact_links = author_member.links if author_member else brief.author_links %}
       {% if author_contact_links %}
       <ul class="brief-author-links">

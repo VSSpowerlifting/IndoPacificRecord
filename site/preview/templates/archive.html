@@ -14,7 +14,7 @@
 <header class="page-head">
   <h1>The record.</h1>
   <p class="lede">{{ corpus_total | count }} records of official publications. Some include the source text; others only describe the publication.</p>
-  <p class="archive-about">The search box reads titles, source and issuer names, the summaries shown in these results, and web addresses if you include a dot or a slash, as in pacom.mil. You can also <a href="corpus.html">browse every record by week</a>.</p>
+  <p class="archive-about">Search by keyword or web address, or <a href="corpus.html">browse every record by week</a>.</p>
 </header>
 <noscript><p class="nojs-note">Search and filters need JavaScript. Without it, the newest records are listed below and every record is open <a href="corpus.html">week by week</a>.</p></noscript>
 {# The finder. `#browse` and the form both ship `hidden`; browse.js reveals
@@ -87,7 +87,7 @@
             <option value="archive_record">Source record</option><option value="official_link">Link to an official page</option><option value="independent_link">Link to an independent publication</option><option value="ipr_link">Link to an IPR publication</option>
             <option value="preserved_original">Published original</option><option value="reviewed_translation">Reviewed translation</option>
             {% if has_machine_explanations | default(false) %}<option value="machine_explanation">Machine explanation</option>{% endif %}
-            <option value="reviewed_analysis">Reviewed analysis</option>{% if has_dossiers | default(false) %}<option value="living_dossier">Dossier</option>{% endif %}<option value="human_analysis">Human-controlled analysis</option></select>
+            <option value="reviewed_analysis">Reviewed analysis</option>{% if has_dossiers | default(false) %}<option value="living_dossier">Dossier</option>{% endif %}<option value="human_analysis">Briefs</option></select>
           </div>
           <div class="finder-field">
             <label for="f-source">Source</label>
@@ -178,7 +178,7 @@ accessible through the week-by-week browse above.</p>
    first button switches to that scope keeping the query; if not, the second
    keeps the scope and clears the search and filters. archive.css shows only
    the line that fits. #}
-<div id="no-results" class="no-results" hidden><p><b>No records match.</b> Include a dot or a slash to search by web address. An item another outlet also carried may be held under that outlet's address, so try its title too. IPR does not read every section of a source: <a href="sources.html#source-directory">each source's page</a> says what it reads. You can also <a href="corpus.html">browse every record by week</a>.</p>
+<div id="no-results" class="no-results" hidden><p><b>No records match.</b> Try fewer words or remove a filter.</p>
 <p class="no-results-wide"><button type="button" value="published"><span>Search all published material (<span id="wider-count"></span> matching)</span></button></p>
 <p class="no-results-clear"><button type="button" value="clear">Clear the search and filters</button></p></div>
 
@@ -237,11 +237,11 @@ accessible through the week-by-week browse above.</p>
 
 <div class="archive-notes">
 <details class="archive-more" id="search-help"><summary><h2>How search and counts work</h2></summary>
-  <p id="research-help"><b>Title, source or summary</b> matches the English title where one
+  <p>Another publisher may have carried the same item under a different address. Try its title or check <a href="sources.html#source-directory">source coverage</a>.</p>
+  <p id="research-help">Use quotes for an exact phrase. <b>Title, source or summary</b> matches the English title where one
   exists, and the original title unless a source-use decision withholds it. It also matches source and
   issuer names and the summaries shown in the results. It does not match a desk's name; use the desk
-  filter for that. A search with a dot or a slash in it also matches the official web
-  address. It does not search stored source text or the summaries on source record pages.
+  filter for that. Search also matches an official web address if you include a dot or a slash, as in pacom.mil. It does not search stored source text or the summaries on source record pages.
   <b>Keywords</b>, under More filters, must all appear; put a phrase in quotes to match it exactly. They also read
   the names of the source, institution and desk, and official web addresses, except those of source records. Dates are the publication dates each source stated,
   except that an issue of The PLA Watch with no recorded publication date is filed under its week ending date.</p>
@@ -265,6 +265,6 @@ accessible through the week-by-week browse above.</p>
 {% include "_volume.html" %}
 {% endblock %}
 {% block scripts %}
-<template id="archive-row"><li class="record-row"><div><h3><a data-text="title"></a></h3><p class="original" data-text="original"></p><p class="meta title-mark" data-text="title_published"></p><p class="meta" data-text="title_note"></p><p class="row-tags"><span data-text="analyzed"></span><span class="trail-tag" data-text="trail_label"></span></p><p class="archive-snippet" data-text="summary"></p><p class="archive-hold" data-text="hold"></p><div class="archive-actions"><details><summary>Citation and provenance</summary><p data-text="processing"></p><p data-text="date_info"></p><p class="archive-citation" tabindex="0" data-text="citation"></p><button type="button" aria-live="polite" aria-atomic="true">Copy citation</button></details><label class="keep-record"><input type="checkbox">Keep in research list</label></div></div><p class="row-side"><span class="row-who" data-text="who"></span><span class="row-via" data-text="via"></span><a data-text="desk_name"></a><span data-text="state"></span></p></li></template>
+<template id="archive-row"><li class="record-row"><div><h3><a data-text="title"></a></h3><p class="original" data-text="original"></p><p class="meta title-mark" data-text="title_published"></p><p class="meta" data-text="title_note"></p><p class="row-tags"><span data-state data-text="analyzed"></span><span class="trail-tag" data-text="trail_label"></span></p><p class="archive-snippet" data-text="summary"></p><p class="archive-hold" data-text="hold"></p><div class="archive-actions"><details><summary>Citation and provenance</summary><p data-text="processing"></p><p data-text="date_info"></p><p class="archive-citation" tabindex="0" data-text="citation"></p><button type="button" aria-live="polite" aria-atomic="true">Copy citation</button></details><label class="keep-record"><input type="checkbox">Keep in research list</label></div></div><p class="row-side"><span class="row-who" data-text="who"></span><span class="row-via" data-text="via"></span><a data-text="desk_name"></a><span data-state data-text="state"></span></p></li></template>
 <template id="archive-day"><section class="records-day"><p class="day-date"><time><span class="day-num"></span><span class="day-month"></span><span class="day-week"></span></time></p><ul class="record-list"></ul></section></template>
 <script src="browse.js" defer></script>{% endblock %}

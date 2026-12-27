@@ -76,6 +76,7 @@ if str(REPO_ROOT) not in sys.path:
 from config import SITE_ORIGIN                                    # noqa: E402
 
 from jinja2 import Environment, FileSystemLoader                    # noqa: E402
+from core.staff_directory import founder_profile
 from core.viewmodel import PublicView                               # noqa: E402
 from core.archive_research import as_held_citation                   # noqa: E402
 from core.collection import status as collection_status              # noqa: E402
@@ -208,22 +209,14 @@ PREDECESSOR_SERIES = "The PLA Watch"
 #: must be able to tell which one they are holding.
 BUILD_MODE = "indo-pacific-record"
 
-#: Maintainer. Name, role, contact and biography are owner-approved
-#: (2026-08-15); the last sentence of the bio was updated on the owner's
-#: direction (PR #72) so that it no longer says he writes The PLA Watch, and
-#: says nothing of a brief. The historical sidecar `author_bio` and `author_title` values
-#: are NOT changed by this — they are the canonical record of what each
-#: published edition said at the time.
+# The directory and the corpus citation share the current staff identity.
+_founder = founder_profile()
 MAINTAINER = {
-    "name": "Benjamin Yang",
-    "role": "Founder & Executive Director",
-    "bio": ("Benjamin Yang studies International Affairs at George Washington "
-            "University’s Elliott School, with interests in U.S.–China "
-            "relations, public diplomacy, and security affairs. He founded "
-            "Indo-Pacific Record, writes source-linked security and policy "
-            "analysis, and maintains the project’s collection pipeline."),
-    "email": "ben.yang@gwmail.gwu.edu",
-    "linkedin": "https://www.linkedin.com/in/benjamin-w-yang/",
+    "name": _founder["name"],
+    "role": _founder["role"],
+    "bio": _founder["bio"],
+    "email": _founder["links"]["Email"].removeprefix("mailto:"),
+    "linkedin": _founder["links"]["LinkedIn"],
 }
 
 #: The desk roster is NOT a constant here any more. It is loaded from

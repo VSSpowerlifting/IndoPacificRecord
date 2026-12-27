@@ -1363,11 +1363,8 @@ class RenderedTruth(DeskCase):
         self.assertIn("Title, source or summary", words)
         self.assertIn("It does not match a desk's name", words)
         self.assertNotIn("cannot be found by address", words)
-        self.assertIn("No records match. Include a dot or a slash to search by web address. "
-                      "An item another outlet also carried may be held under that outlet's "
-                      "address, so try its title too. IPR does not read every section of a "
-                      "source: each source's page says what it reads. You can also browse "
-                      "every record by week", words)
+        self.assertIn("No records match. Try fewer words or remove a filter.", words)
+        self.assertIn("Try its title or check source coverage", words)
         self.assertIn("the original title unless a source-use decision withholds it", words)
         self.assertNotIn("original title always", words)
         # The field reads an address only when the query has a dot or a slash.

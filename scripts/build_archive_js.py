@@ -23,7 +23,7 @@ def bundle():
     # Fuse the pure helpers and controller in one lexical scope: unused CLI
     # helpers disappear, without changing readable source or runtime behavior.
     body = body.replace('function selected(', 'function exportRecords(').replace('selected(records, ids)', 'exportRecords(records, ids)')
-    for name in ('prepare', 'search', 'csv', 'SCHEMA'):
+    for name in ('prepare', 'search', 'csv', 'SCHEMA', 'normalize', 'terms'):
         controller = controller.replace('E.' + name, name)
     controller = controller.replace('E.selected', 'exportRecords')
     script = '(function(){"use strict";' + body + controller + '})();'

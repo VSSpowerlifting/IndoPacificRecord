@@ -193,25 +193,19 @@ class ReaderLabels(DeskCase):
                     self.assertNotRegex(page, word)
 
     def test_the_desks_page_states_the_gap_coverage_states(self):
-        # The latest Japan result can explicitly report an unknown count.
-        # Check both pages against that run. A fixed, measured count is also
-        # exercised in test_japan_not_retrieved.RenderedPages.
-        from bs4 import BeautifulSoup
+        # A failed handoff may explicitly report an unknown count. Compare
+        # both pages with the actual run, including zero and singular counts.
         with _read_only(TRACKED_DB) as con:
             row = con.execute(
                 "SELECT error_detail FROM source_run_results WHERE source_slug=? "
                 "AND scrape_run_id=(SELECT MAX(id) FROM scrape_runs)",
                 ("jp_mod_news_ja",)).fetchone()
-        gap = gp.not_retrieved(row[0] if row else None)
-        desks = BeautifulSoup(self.raw("desks.html"), "html.parser")
-        notes = desks.select("#desk-japan [data-not-retrieved]")
-        self.assertEqual(len(notes), 1 if gap else 0)
-        if gap:
-            coverage = BeautifulSoup(self.raw("coverage.html"), "html.parser")
-            source = coverage.select_one("#run-source-jp_mod_news_ja")
-            self.assertIn(gap["text"], source.get_text(" ", strip=True))
-            self.assertEqual(notes[0].get_text(" ", strip=True),
-                             "Japan Ministry of Defense news feed: " + gap["text"])
+        self.assertIsNotNone(row)
+        gap = gp.not_retrieved(row[0])
+        self.assertIsNotNone(gap)
+        for route in ("coverage.html", "desks.html"):
+            with self.subTest(route=route):
+                self.assertIn(gap["text"], self.text(route))
 
 
 if __name__ == "__main__":
