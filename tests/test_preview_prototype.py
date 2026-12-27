@@ -1521,7 +1521,7 @@ class TestTrancheOneIdentityAndStructure(PreviewCase):
         self.assertIn('href="team.html"', html)
         self.assertIn(gp.MAINTAINER["email"], html)
         profile = self.page("authors/benjamin-yang.html")
-        self.assertIn("Founder &amp; Executive Director", profile)
+        self.assertIn("Founder and Executive Director", profile)
         self.assertIn(gp.MAINTAINER["linkedin"], profile)
 
     def test_the_lead_edition_carries_a_byline(self):
@@ -4109,7 +4109,7 @@ class TestCorpusBrowserMarkup(PreviewCase):
     def test_search_declares_titles_and_official_addresses_only(self):
         html = re.sub(r"\s+", " ", self.page("archive.html"))
         self.assertIn("Title, source or summary", html)
-        self.assertIn("also matches the official web address.", html)
+        self.assertIn("also matches an official web address if you include a dot or a slash", html)
         self.assertIn("It does not search stored source text or the summaries "
                       "on source record pages.", html)
 
@@ -5887,7 +5887,7 @@ class TestSnapshotScopedCitations(PreviewCase):
         self.assertEqual(
             gp.corpus_citation("Test Title", gp.DECLARED_SNAPSHOT),
             "Test Title. Records archive, snapshot of "
-            "%s. %s records. Benjamin Yang, Founder & Executive Director."
+            "%s. %s records. Benjamin Yang, Founder and Executive Director."
             % (gp.DECLARED_SNAPSHOT["date"],
                "{:,}".format(gp.DECLARED_SNAPSHOT["expected_records"])))
 

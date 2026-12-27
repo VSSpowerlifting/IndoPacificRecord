@@ -47,7 +47,7 @@ class EditorialStaffTests(unittest.TestCase):
     def test_public_roster_is_exact_and_domain_focused(self):
         people = load_staff(ROSTER)
         self.assertEqual([(p["name"], p["role"]) for p in people], [
-            ("Benjamin Yang", "Founder & Executive Director"),
+            ("Benjamin Yang", "Founder and Executive Director"),
             ("Dylan Tanzi", "Lead Research Analyst"),
             ("Jophy Lin", "Communications Editor"),
         ])
@@ -64,8 +64,8 @@ class EditorialStaffTests(unittest.TestCase):
         self.assertEqual(founder["links"]["LinkedIn"], "https://www.linkedin.com/in/benjamin-w-yang/")
         self.assertEqual(founder["links"]["Email"], "mailto:ben.yang@gwmail.gwu.edu")
         self.assertIn("Indo-Pacific Record", founder["bio"])
-        self.assertIn("primary-source evidence", founder["bio"])
-        self.assertIn("As Executive Director", founder["bio"])
+        self.assertIn("defense procurement", founder["bio"])
+        self.assertNotRegex(founder["bio"], "International (Affairs|Business)")
         self.assertNotIn("Director of Research and Editorial", founder["bio"])
         self.assertNotIn("Editor-in-Chief", founder["bio"])
         self.assertNotIn("Strategic Materials Policy Tracker", founder["bio"])
@@ -246,13 +246,13 @@ class StaffBuildTests(unittest.TestCase):
 
     def test_founder_title_propagates_to_current_public_surfaces(self):
         from bs4 import BeautifulSoup
-        title = "Founder & Executive Director"
+        title = "Founder and Executive Director"
         old_title = "Director of Research and Editorial"
         self.assertEqual(self.gp.MAINTAINER["role"], title)
         team = BeautifulSoup((self.out / 'team.html').read_text(), 'html.parser')
         founder = team.select_one('.staff-entry')
         self.assertEqual(founder.select_one('.staff-role').get_text(), title)
-        self.assertIn("As Executive Director", founder.select_one('.staff-bio').get_text())
+        self.assertEqual(self.gp.MAINTAINER["bio"], founder.select_one('.staff-bio').get_text())
         profile = BeautifulSoup((self.out / 'authors/benjamin-yang.html').read_text(), 'html.parser')
         self.assertEqual(profile.select_one('.staff-person-role').get_text(), title)
         self.assertIn(title, profile.select_one('meta[name="description"]')['content'])

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ member.name }} — {{ title }}{% endblock %}
-{% block description %}{{ member.name }}, {{ member.role }} at Indo-Pacific Record. Biography and explicitly credited published work.{% endblock %}
+{% block description %}{{ member.name }}, {{ member.role }} at Indo-Pacific Record.{% endblock %}
 {% block stylesheets %}{{ super() }}<link rel="stylesheet" href="../staff.css">{% endblock %}
 {% block head_scripts %}{% if staff_schema %}<script type="application/ld+json">{{ staff_schema|tojson }}</script>{% endif %}{% endblock %}
 {% block content %}
@@ -19,7 +19,7 @@
 </section>
 {% if works.authored %}
 <section class="doc-section staff-work" aria-labelledby="staff-authored">
-<h2 class="plain" id="staff-authored">Authored Briefs</h2>
+<h2 class="plain" id="staff-authored">Briefs</h2>
 <ol class="staff-work-list">
 {% for item in works.authored %}<li><a href="../{{ item.url }}">{{ item.title }}</a><span>Week ending {{ item.date|reader_date }}</span></li>{% endfor %}
 </ol></section>

@@ -8,6 +8,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import unicodedata
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from playwright.sync_api import sync_playwright
@@ -191,6 +192,18 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
                 self.assertIn('({:,})'.format(held),
                               page.locator('#f-desk option[value="%s"]' % desk).text_content())
 
+    def test_plain_search_finds_briefs_across_words_and_apostrophes(self):
+        page = self.context(viewport={"width": 375, "height": 812}).new_page()
+        for q, title in (("Taiwan F-16", "Taiwan’s F-16 Deliveries and the Costs of Delay"),
+                         ("Taiwan's F-16 Deliveries and the Costs of Delay",
+                          "Taiwan’s F-16 Deliveries and the Costs of Delay"),
+                         ("Singapore's Rules on Fighting Abroad", "Singapore’s Rules on Fighting Abroad")):
+            with self.subTest(q=q):
+                self.open(page, dict(q=q))
+                self.assertTrue(page.locator("#results h3").filter(has_text=title).count())
+        self.open(page, dict(q='"Taiwan F-16"'))
+        self.assertFalse(page.locator("#results h3").filter(has_text="Taiwan’s F-16 Deliveries").count())
+
     def test_source_names_and_explanations_are_found_and_labelled(self):
         row = next(r for r in self.index['records'] if r['record_type'] == 'machine_explanation')
         words = row['summary'][-40:].strip()
@@ -294,7 +307,7 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
                  dict(scope='all',**{'from':first[1], 'to':first[1]})]
         original_only = next(r for r in data['records'] if not r[4] and r[5])
         # Legacy title matching must not duplicate an absent English title.
-        cases.append(dict(scope='all', q=original_only[5]+' '+original_only[5]))
+        cases.append(dict(scope='all', q='"' + original_only[5] + ' ' + original_only[5] + '"'))
         page = self.context().new_page()
         for query in cases:
             with self.subTest(query=query):
@@ -307,7 +320,8 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
                     if any(query.get(k) and query[k]!=v for k,v in values.items()): continue
                     q = query.get('q', '').strip().lower()
                     names = (s['label']+' '+data['institutions'][s['institution']]['label']).lower()
-                    if q and q not in (r[4]+' '+r[5]).lower() and q not in names: continue
+                    terms = [q[1:-1]] if q.startswith('"') else q.split()
+                    if not all(t in (r[4]+' '+r[5]).lower() or t in names for t in terms): continue
                     if query.get('trail') and r[0] not in data['trail_ids']: continue
                     if query.get('from') and r[1]<query['from'] or query.get('to') and r[1]>query['to']: continue
                     expected.append('record/%d.html' % r[0])
@@ -338,7 +352,7 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
             # The first list holds source records only. It offers the wider one.
             self.open(page, dict(scope='focus', q=address))
             self.assertTrue(page.locator('#no-results').is_visible())
-            self.assertIn('Include a dot or a slash to search by web address', page.locator('#no-results').inner_text())
+            self.assertIn('Try fewer words or remove a filter', page.locator('#no-results').inner_text())
             self.assertTrue(page.locator('#no-results button[value=published]').is_visible())
         # A stored record is found by the address its own page shows, and neither
         # the exported record nor a search by title carries that address.
@@ -408,16 +422,18 @@ class ArchiveIntegrationBrowser(unittest.TestCase):
         self.assertEqual(errors,[])
 
     def title_matches(self, query):
-        """The controller's `q` rule: a literal, case-insensitive substring of
+        """All search terms must match the reader-visible fields of
         the English title (where one is shown), the original title, the summary
         a row shows and the source and issuer names. Not the desk's name."""
-        display, q = self.index['display'], query.lower()
+        def fold(text):
+            return unicodedata.normalize("NFKC", text).lower().replace("’", "'").replace("‘", "'")
+        display, words = self.index['display'], fold(query).split()
         def hay(r):
             m = display.get(r['id'])
             return ' '.join(v or '' for v in (
                 None if m and not m['english'] else r['title'], r['original_title'],
                 r['summary'], r['source'], r['issuer']))
-        return [r for r in self.index['records'] if q in hay(r).lower()]
+        return [r for r in self.index['records'] if all(w in fold(hay(r)) for w in words)]
 
     def published_only_title(self):
         """A real published item whose title is found only outside the

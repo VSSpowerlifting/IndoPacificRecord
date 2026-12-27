@@ -3,7 +3,7 @@
   'use strict';
   const SCHEMA = 'ipr-archive-research/1';
   const FIELDS = 'id title original_title summary text date date_kind desks source issuer record_type processing ipr_url source_url citation'.split(' ');
-  const normalize = s => String(s || '').normalize('NFKC').toLowerCase();
+  const normalize = s => String(s || '').normalize('NFKC').toLowerCase().replace(/[‘’]/g, "'");
   const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
   function validDate(s) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
@@ -59,7 +59,7 @@
     const ts = terms(q || ''), fields = [record.summary, record.text, record.original_title, record.title];
     const value = fields.find(s => s && ts.some(t => normalize(s).includes(t))) || fields.find(Boolean) || '';
     const matching = ts.find(t => normalize(value).includes(t));
-    const offset = matching ? value.toLowerCase().indexOf(matching) : 0;
+    const offset = matching ? normalize(value).indexOf(matching) : 0;
     const pos = offset > 0 ? Array.from(value.slice(0, offset)).length : 0;
     const start = Math.max(0, pos - 65);
     return (start ? '…' : '') + Array.from(value).slice(start, start + 240).join('') + (Array.from(value).length > start + 240 ? '…' : '');

@@ -19,7 +19,7 @@ from jinja2 import Environment, StrictUndefined
 
 from core.reader_format import reader_date
 from scripts.reconcile_db import _read_only
-from tests.test_desk_rollout_contract import TRACKED_DB, DeskCase
+from tests.test_desk_rollout_contract import TRACKED_DB, DeskCase, gp
 from tests.test_reader_truth import text_of
 
 
@@ -193,11 +193,19 @@ class ReaderLabels(DeskCase):
                     self.assertNotRegex(page, word)
 
     def test_the_desks_page_states_the_gap_coverage_states(self):
-        sentence = re.search(
-            r"As of the collection for [^.]+, [\d,]+ listed items[^.]+\.",
-            self.text("coverage.html"))
-        self.assertTrue(sentence, "no blocked-item count in the tracked corpus")
-        self.assertIn(sentence.group(0), self.text("desks.html"))
+        # A failed handoff may explicitly report an unknown count. Compare
+        # both pages with the actual run, including zero and singular counts.
+        with _read_only(TRACKED_DB) as con:
+            row = con.execute(
+                "SELECT error_detail FROM source_run_results WHERE source_slug=? "
+                "AND scrape_run_id=(SELECT MAX(id) FROM scrape_runs)",
+                ("jp_mod_news_ja",)).fetchone()
+        self.assertIsNotNone(row)
+        gap = gp.not_retrieved(row[0])
+        self.assertIsNotNone(gap)
+        for route in ("coverage.html", "desks.html"):
+            with self.subTest(route=route):
+                self.assertIn(gap["text"], self.text(route))
 
 
 if __name__ == "__main__":

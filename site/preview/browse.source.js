@@ -58,11 +58,12 @@
   find("h3 a").href = meta ? "record/" + r.id.slice(7) + ".html" : r.ipr_url || r.source_url;
   if (meta) {
    if (meta.title_lang) find("h3").lang = meta.title_lang;
-   if (find(".original") && meta.lang) find(".original").lang = meta.lang;
+   const original = find(".original");
+   if (original && meta.lang) original.lang = meta.lang;
    if (meta.desk_route) find(".row-side a").href = meta.desk_route;
-   const state = find('[data-text="analyzed"],[data-text="state"]'); state.className = meta.state_class;
+   find("[data-state]").className = meta.state_class;
   }
-  if (!find(".row-tags").children.length) find(".row-tags").remove();
+  find(".row-tags:empty")?.remove();
   const citation = find(".archive-citation"), copy = find("details button"), check = find("input");
   check.checked = selected.has(r.id); check.ariaLabel = "Keep: " + fields.title;
   check.onchange = () => { check.checked ? selected.add(r.id) : selected.delete(r.id); updateList(); };
@@ -83,9 +84,10 @@
  // show, not desk names. A query with a dot or a slash can also be part of the official web address.
  // Publishers answer on http and https, so the scheme is left out of the match.
  // `s` is a scope: the empty state also asks whether the widest one has matches.
- function matches(r, s) {
-  const m = display[r.id], q = get("q").toLowerCase().split("://").pop();
-  return [m && !m.english ? "" : r.title, r.original_title, r.summary, r.source, r.issuer, /[./]/.test(q) ? r.source_url || m?.url : ""].join(" ").toLowerCase().includes(q) &&
+ function matches(r, s, words) {
+  const m = display[r.id];
+  const text = E.normalize([m && !m.english ? "" : r.title, r.original_title, r.summary, r.source, r.issuer].join(" "));
+  return words.every(w => text.includes(w) || /[./]/.test(w) && E.normalize(r.source_url || m?.url).includes(w)) &&
    (s === "published" || m && (s === "all" || m.focus)) &&
    ["source","status","institution","language"].every(k => !get(k) || get(k) === (m || r)[k]) && (!get("trail") || m && m.trail);
  }
@@ -152,9 +154,9 @@
   load().then(() => {
    try {
     error.hidden = true;
-    const scope = get("scope"), hits = E.search(prepared, {q:get("keywords"), desk:get("desk"), issuer:get("issuer"), record_type:get("record_type"),
+    const words = E.terms(get("q").replace(/^https?:\/\//i, "")), scope = get("scope"), hits = E.search(prepared, {q:get("keywords"), desk:get("desk"), issuer:get("issuer"), record_type:get("record_type"),
       from:get("from"), to:get("to"), sort:{relevance:"relevance", old:"oldest"}[get("sort")] || "newest"}).map(h => h.record),
-     inScope = s => hits.filter(r => matches(r, s));
+     inScope = s => hits.filter(r => matches(r, s, words));
     view = inScope(scope);
     if (scope !== "published" && get("sort") !== "relevance") {
      view.sort((a,b) => display[a.id].order-display[b.id].order); if (get("sort") === "old") view.reverse();
@@ -179,7 +181,7 @@
  list.onchange = () => { render(); list.firstElementChild.focus(); };
  $("selection-clear").onclick = () => { selected.clear(); updateList(); out.querySelectorAll("input").forEach(e => { e.checked = false; }); };
  let timer;
- F.q.onfocus = load; F.q.oninput = F.keywords.oninput = () => { clearTimeout(timer); timer = setTimeout(() => go(false, true), 200); };
+ F.q.onfocus = load; F.q.oninput = F.keywords.oninput = () => { clearTimeout(timer); timer = setTimeout(go, 200, false, true); };
  KEYS.filter(k => F[k].type !== "search").forEach(k => { F[k].onchange = () => { own ||= k === "scope"; go(true, true); }; });
  form.onsubmit = e => { e.preventDefault(); go(true, true); };
  reset.onclick = () => { own = false; KEYS.forEach(k => put(k, "")); again(); };

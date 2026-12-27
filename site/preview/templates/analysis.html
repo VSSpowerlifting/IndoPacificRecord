@@ -24,7 +24,7 @@
 
     Reading order: title and latest Brief, the full list, how analysis is kept
     apart from the record, and the collection tables last. The page is paper,
-    rules and type: the jade rule and the one "Human-controlled analysis" label
+    rules and type: the jade rule and the one "Analysis" label
     mark the whole page as authored, so no row repeats it. A photograph appears
     only where the catalogue-media decision admits one (core/catalogue_media.py);
     a Brief without one has no picture. -#}
@@ -36,7 +36,7 @@
   <div class="wrap">
     {% if timelines or dossiers %}{% set analysis_current = 'briefs' %}{% include '_analysis_nav.html' %}{% endif %}
     <header class="page-head collection-head">
-      <p class="evidence evidence--analysis">Human-controlled analysis</p>
+      <p class="evidence evidence--analysis">Analysis</p>
       <h1 id="briefs-title" class="page-name">{{ collection_name }}</h1>
       <p class="lede">{% if has_source_linked %}Each Brief names its author and links to the pages it cites.{% else %}Each Brief cites the records it rests on and names its editor.{% endif %}</p>
     </header>
