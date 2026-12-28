@@ -1,0 +1,38 @@
+{
+  "version": "brief-presentation-v1",
+  "article": "competing-instructions-for-ships-east-of-taiwan",
+  "manuscript_fingerprint": "12f076617a3b8d19b1d82df74e5f48e89738ff6dce93a7d66dd724083a8cb3d4",
+  "status": "approved",
+  "sections": [
+    {
+      "id": "reading-section-1",
+      "start": 1,
+      "end": 3,
+      "heading": "Introduction"
+    },
+    {
+      "id": "reading-section-2",
+      "start": 4,
+      "end": 8,
+      "heading": "The Japan–Philippines Boundary Talks"
+    },
+    {
+      "id": "reading-section-3",
+      "start": 9,
+      "end": 12,
+      "heading": "The June and December Patrols"
+    }
+  ],
+  "approval": {
+    "reviewed_by": "Benjamin Yang",
+    "reviewed_on": "2026-12-28",
+    "reference": "Benjamin Yang’s reply to the December 28, 2026 v4 review request, “I completed the human review and approve both v4 briefs as shown”. The v4 review included the rendered text and headings, cover, and catalogue crop. This presentation has no separate excerpts.",
+    "fingerprint": "a4a0bbd2fcfbc7d10cf05690133baa932843c5864cd9e3085d6337f6fdaa2eac",
+    "checks": {
+      "headings": true,
+      "excerpts": true,
+      "media": true,
+      "rendered_page": true
+    }
+  }
+}

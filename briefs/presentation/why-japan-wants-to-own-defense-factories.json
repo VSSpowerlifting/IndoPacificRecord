@@ -1,0 +1,44 @@
+{
+  "version": "brief-presentation-v1",
+  "article": "why-japan-wants-to-own-defense-factories",
+  "manuscript_fingerprint": "33f29f9aa2815325ceffc4501bf34ee6e4895b391ec480ee64e6a5aa6459ec81",
+  "status": "approved",
+  "sections": [
+    {
+      "id": "reading-section-1",
+      "start": 1,
+      "end": 3,
+      "heading": "Introduction"
+    },
+    {
+      "id": "reading-section-2",
+      "start": 4,
+      "end": 7,
+      "heading": "The Cost of a Second Production Line"
+    },
+    {
+      "id": "reading-section-3",
+      "start": 8,
+      "end": 10,
+      "heading": "Financing a Government-Owned Factory"
+    },
+    {
+      "id": "reading-section-4",
+      "start": 11,
+      "end": 12,
+      "heading": "Civilian Orders in Wartime"
+    }
+  ],
+  "approval": {
+    "reviewed_by": "Benjamin Yang",
+    "reviewed_on": "2026-12-28",
+    "reference": "Benjamin Yang’s reply to the December 28, 2026 v4 review request, “I completed the human review and approve both v4 briefs as shown”. The v4 review included the rendered text and headings, cover, and catalogue crop. This presentation has no separate excerpts.",
+    "fingerprint": "7f243345462cfafd9b8567b67e7b0f62a28137ec98e77cd851475cdfd273f577",
+    "checks": {
+      "headings": true,
+      "excerpts": true,
+      "media": true,
+      "rendered_page": true
+    }
+  }
+}
