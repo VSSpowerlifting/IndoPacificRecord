@@ -13,9 +13,13 @@
 {% endif %}
 {%- endmacro %}
 
+{% macro linked_credit(parts) -%}
+{% for p in parts %}{{ p.before }}{% if p.href %}<a href="{{ p.href }}" rel="{{ p.rel }}">{{ p.text }}</a>{% elif p.native %}{{ p.native.pre }}<span lang="{{ p.native.lang }}">{{ p.native.text }}</span>{{ p.native.post }}{% else %}{{ p.text }}{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}
+{%- endmacro %}
+
 {#- The one attribution for an admitted catalogue photograph. Rows omit the
     caption, not the creator, licence, source, change note or required notice. -#}
 {% macro photo_credit(ph, caption=true) -%}
 {% if caption %}{{ compact_caption(ph.caption, ph.date_note, ph.depicts, ph.alt) }}
-{% endif %}<p class="brief-photo-attribution">Photo: {{ ph.creator }}{% if ph.creator_native %} (<span lang="{{ ph.creator_native_lang }}">{{ ph.creator_native }}</span>){% endif %} · {% if ph.license_url %}<a href="{{ ph.license_url }}" rel="noopener">{{ ph.license }}</a>{% else %}{{ ph.license }}{% endif %} · <a href="{{ ph.source_page }}" rel="noopener">{{ ph.source_label }}</a>. {{ ph.change_note }} Visual context, not evidence.</p>{% if ph.notice %}<p class="brief-photo-notice">{{ ph.notice }}</p>{% endif %}
+{% endif %}<p class="brief-photo-attribution">Photo: {% if ph.credit_parts is defined %}{{ linked_credit(ph.credit_parts) }}{% else %}{{ ph.creator }}{% if ph.creator_native %} (<span lang="{{ ph.creator_native_lang }}">{{ ph.creator_native }}</span>){% endif %} · {% if ph.license_url %}<a href="{{ ph.license_url }}" rel="noopener">{{ ph.license }}</a>{% else %}{{ ph.license }}{% endif %} · <a href="{{ ph.source_page }}" rel="noopener">{{ ph.source_label }}</a>{% endif %}. {{ ph.change_note }} Visual context, not evidence.</p>{% if ph.notice %}<p class="brief-photo-notice">{{ ph.notice }}</p>{% endif %}
 {%- endmacro %}

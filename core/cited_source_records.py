@@ -149,6 +149,13 @@ def omission(ref: dict):
     return _link_gate(ref) or _new_page_gate(ref)
 
 
+def _add_citation(backlinks, citing):
+    """A single document can support several page-specific references in one Brief."""
+    if not any(c["slug"] == citing["slug"] and c.get("anchor") == citing["anchor"]
+               and c.get("kind") == "brief_reference" for c in backlinks):
+        backlinks.append(citing)
+
+
 def resolve(collection, *, corpus_by_url=None, machine_by_url=None):
     """Admit approved Briefs' eligible official and independent citations.
 
@@ -188,17 +195,12 @@ def resolve(collection, *, corpus_by_url=None, machine_by_url=None):
                       "kind": "brief_reference", "anchor": "publisher-" + ref["id"]}
             if key in corpus_by_key:
                 rec = corpus_by_key[key]
-                trails = rec.setdefault("in_trails", [])
-                if not any(t["slug"] == brief["slug"] and t.get("kind") == "brief_reference"
-                           for t in trails):
-                    trails.append(citing)
+                _add_citation(rec.setdefault("in_trails", []), citing)
                 links[ref["id"]] = moved[cited_path(url)] = "%s/%d.html" % (ROUTE_DIR, rec["id"])
                 continue
             if key in machine_by_key:
                 rec = machine_by_key[key]
-                backlinks = rec.setdefault("cited_in", [])
-                if not any(c["slug"] == brief["slug"] for c in backlinks):
-                    backlinks.append(citing)
+                _add_citation(rec.setdefault("cited_in", []), citing)
                 links[ref["id"]] = moved[cited_path(url)] = rec["record_path"]
                 continue
             reason = _new_page_gate(ref)
@@ -216,8 +218,7 @@ def resolve(collection, *, corpus_by_url=None, machine_by_url=None):
                 # discrepancy to resolve, never one to paper over silently.
                 # The URL itself may differ only by what url_key ignores.
                 raise ValueError("cited_source_metadata_conflict: %s" % url)
-            if not any(c["slug"] == brief["slug"] for c in record["cited_in"]):
-                record["cited_in"].append(citing)
+            _add_citation(record["cited_in"], citing)
             links[ref["id"]] = record["record_path"]
         if links:
             brief_links[brief["slug"]] = links
@@ -248,7 +249,8 @@ def citation(record: dict, origin: str) -> str:
 def archive_rows(records):
     from core.archive_research import projection, ORIGIN
     for r in records:
-        briefs = ", ".join("%s No. %s" % (c["series_name"], c["issue"]) for c in r["cited_in"])
+        briefs = ", ".join(dict.fromkeys(
+            "%s No. %s" % (c["series_name"], c["issue"]) for c in r["cited_in"]))
         if is_ipr(r["url"]):
             record_type = "ipr_link"
             processing = ("IPR publication citation metadata cited in %s; this Record "

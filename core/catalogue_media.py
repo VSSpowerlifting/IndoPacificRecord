@@ -42,6 +42,7 @@ from pathlib import Path
 from typing import Mapping, Optional
 
 from core import brief_cover as bcv
+from core.article_media import cover_credit
 from core.brief_cover import TREATMENT_NOTES
 from core.source_terms import notice_problem
 
@@ -256,6 +257,13 @@ def resolve_catalogue_media(row: Mapping, admissions: Mapping, *,
         "license", "license_url", "source_page", "source_label", "date_note",
         "change_note", "served", "width", "height", "focal", "notice",
         "cover_treatment", "depicts")}
+    # Preserve the compact layout where it carries the full attribution. For
+    # credits with a unit or a named dedication, show the cover's exact wording.
+    native = " (%s)" % photo["creator_native"] if photo["creator_native"] else ""
+    standard = "%s%s · %s · via %s" % (photo["creator"], native, photo["license"],
+                                       photo["source_label"])
+    if photo["credit"] != standard:
+        photo["credit_parts"] = cover_credit(photo)
     return CatalogueMedia(KIND_PHOTOGRAPH, "admitted", issue, (), photo)
 
 

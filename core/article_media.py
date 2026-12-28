@@ -119,6 +119,23 @@ def credit_parts(credit: str, *, license_name: str = "",
     return parts
 
 
+def cover_credit(entry: Mapping) -> list:
+    """Render the approved credit verbatim and keep the recorded rights link visible."""
+    label = entry["license"]
+    url = entry.get("license_url") or ""
+    segments = entry["credit"].split(" · ")
+    if (label == "Public domain" and "CC0 1.0" in segments
+            and url == "https://creativecommons.org/publicdomain/zero/1.0/"):
+        label = "CC0 1.0"
+    parts = credit_parts(entry["credit"], license_name=label, license_url=url,
+                         source_page=entry["source_page"],
+                         native=entry.get("creator_native") or "",
+                         native_lang=entry.get("creator_native_lang") or "")
+    if label not in segments:
+        parts.append(_part(label, url, "license noopener nofollow"))
+    return parts
+
+
 def _image(veil: Mapping) -> dict:
     return {"id": veil.get("id"), "src": veil.get("duo"),
             "alt": veil.get("alt") or "",
@@ -212,10 +229,7 @@ def cover_view(cover: Mapping, root: str) -> dict:
             "alt": entry["alt"], "focus": entry.get("focal") or "",
             "caption": entry["caption"], "date_note": entry.get("date_note") or "",
             "depicts": entry["depicts"],
-            "credit": credit_parts(
-                entry["credit"], license_name=entry["license"],
-                license_url=entry.get("license_url") or "",
-                source_page=entry["source_page"]),
+            "credit": cover_credit(entry),
             "notes": (TREATMENT_NOTES[treatment], CONTEXT_NOTE),
             "notice": entry.get("notice") or ""}
 

@@ -19,7 +19,7 @@
     </figure>
 {% endif %}
 {%- endmacro %}
-{% from "_catalogue_credit.html" import compact_caption %}
+{% from "_catalogue_credit.html" import compact_caption, linked_credit %}
 {#- A brief's cover photograph, granted by `core.brief_cover` and shown by
     `core.article_media.cover_view`. The authoritative caption, then the
     full credit with its licence and source linked, IPR's change note and any
@@ -30,6 +30,6 @@
     <figure class="brief-cover brief-cover--{{ m.treatment }}" data-editorial-id="{{ m.id }}" data-article-media="photograph" aria-label="{{ aria_label }}">
       <span class="brief-cover-frame"><picture><source type="image/webp" srcset="{{ m.srcset }}" sizes="(max-width:900px) calc(100vw - 44px), 46vw"><img src="{{ m.src }}" width="{{ m.width }}" height="{{ m.height }}" alt="{{ m.alt }}"{% if m.focus %} style="object-position:{{ m.focus }}"{% endif %} fetchpriority="high" decoding="async"></picture></span>
       <figcaption>{{ compact_caption(m.caption, m.date_note, m.depicts, m.alt) }}
-        <span class="brief-cover-credit brief-photo-attribution">Photo: {% for p in m.credit %}{{ p.before }}{% if p.href %}<a href="{{ p.href }}" rel="{{ p.rel }}">{{ p.text }}</a>{% else %}{{ p.text }}{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}. {{ m.notes | join(' ') }}</span>{% if m.notice %}<span class="brief-photo-notice">{{ m.notice }}</span>{% endif %}</figcaption>
+        <span class="brief-cover-credit brief-photo-attribution">Photo: {{ linked_credit(m.credit) }}. {{ m.notes | join(' ') }}</span>{% if m.notice %}<span class="brief-photo-notice">{{ m.notice }}</span>{% endif %}</figcaption>
     </figure>
 {%- endmacro %}

@@ -105,6 +105,23 @@ class ResolveTests(unittest.TestCase):
                                  "b": {"s4": cited.cited_path(url)}})
         self.assertEqual(omitted, [])
 
+    def test_page_links_share_a_record_and_retain_each_return_anchor(self):
+        url = "https://www.mod.go.jp/budget.pdf"
+        first = ref("s1", url + "#page=2")
+        refs = [first, dict(first, id="s2", url=url + "#page=3")]
+        one = collection(brief("a", 1, refs))
+        records, links, omitted, _ = cited.resolve(one)
+        self.assertEqual(len(records), 1)
+        self.assertEqual(links["a"]["s1"], links["a"]["s2"])
+        self.assertEqual(omitted, [])
+        corpus = {"id": 7, "url": url}
+        machine = {"record_path": "record/m-1.html"}
+        for _ in range(2):
+            cited.resolve(one, corpus_by_url={url: corpus})
+            cited.resolve(one, machine_by_url={url: machine})
+        for targets in [records[0]["cited_in"], corpus["in_trails"], machine["cited_in"]]:
+            self.assertEqual([c["anchor"] for c in targets], ["publisher-s1", "publisher-s2"])
+
     def test_record_never_carries_verification_notes(self):
         records, _, _, _ = cited.resolve(collection(brief("a", 1, [ref("s1", "https://x.gov/a")])))
         self.assertNotIn("verification", records[0])
@@ -417,7 +434,7 @@ class ApprovedBriefsTests(unittest.TestCase):
             tag = ("IPR publication" if ipr
                    else "Independent publication" if record["independence"] == "independent"
                    else issued)
-            self.assertIn('<span class="evidence evidence--record">%s</span>' % tag, page)
+            self.assertIn('<span class="evidence evidence--record">%s</span>' % escape(tag), page)
             self.assertNotIn("Official source", page)
             self.assertEqual("This is the issuer's own account" in page,
                              not ipr and record["independence"] == "official")

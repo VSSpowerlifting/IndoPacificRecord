@@ -489,8 +489,48 @@ class CommittedRecordTests(unittest.TestCase):
                 self.assertEqual(e["license_url"], m.get("license_url", ""))
                 self.assertEqual(e["source_page"], m["source_page"])
                 native = " (%s)" % e["creator_native"] if e["creator_native"] else ""
-                rebuilt = "%s%s · %s · via %s" % (e["creator"], native, e["license"], e["source_label"])
+                author = e["creator"] + native
+                label = e["license"]
+                if label == "Public domain" and e["license_url"] == "https://creativecommons.org/publicdomain/zero/1.0/":
+                    label = "CC0 1.0"
+                if e["source_label"] == "DVIDS" and e["credit"].startswith(author + ", "):
+                    # A service credit can include the issuing unit instead of
+                    # the rights category. Verify that unit against the source.
+                    self.assertEqual(label, "Public domain")
+                    unit = e["credit"].split(" · ")[0][len(author) + 2:]
+                    self.assertTrue(unit)
+                    self.assertIn(unit, m["source_title"])
+                    rebuilt = "%s, %s · via DVIDS" % (author, unit)
+                else:
+                    rebuilt = "%s · %s · via %s" % (author, label, e["source_label"])
                 self.assertEqual(rebuilt, e["credit"])
+
+    def test_nonstandard_cover_credits_keep_the_approved_words_and_both_links(self):
+        from bs4 import BeautifulSoup
+        from jinja2 import Environment, FileSystemLoader, select_autoescape
+        from core.article_media import cover_credit
+        env = Environment(loader=FileSystemLoader(str(REPO_ROOT / "site/preview/templates")),
+                          autoescape=select_autoescape(["html"]))
+        macro = env.get_template("_catalogue_credit.html").module.photo_credit
+        admissions = cm.load_admissions(repo_root=REPO_ROOT)
+        for entry in self.record["entries"]:
+            if entry["status"] != "admitted":
+                continue
+            manifest = self.manifest[entry["source_manifest_id"]]
+            if not cm.bcv.is_cover(manifest):
+                continue
+            with self.subTest(issue=entry["issue"]):
+                row = _row(entry["issue"], entry["week_ending"])
+                row["entry"]["slug"] = manifest["match"]["briefs"][0]
+                media = cm.resolve_catalogue_media(row, admissions, repo_root=REPO_ROOT)
+                self.assertTrue(media.is_photograph, media.reason)
+                if entry["license"] in entry["credit"].split(" · "):
+                    continue
+                self.assertEqual(media.photo["credit_parts"], cover_credit(manifest))
+                cap = BeautifulSoup(str(macro(media.photo)), "html.parser").select_one(".brief-photo-attribution")
+                self.assertIn(manifest["credit"], cap.get_text())
+                self.assertEqual(cap.select_one("a[rel~=license]")["href"], manifest["license_url"])
+                self.assertEqual(cap.find("a", string=entry["source_label"])["href"], manifest["source_page"])
 
     def test_served_files_match_their_recorded_hashes_and_size(self):
         from PIL import Image
