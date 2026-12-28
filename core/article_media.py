@@ -119,7 +119,7 @@ def credit_parts(credit: str, *, license_name: str = "",
     return parts
 
 
-def cover_credit(entry: Mapping) -> list:
+def cover_credit(entry: Mapping, *, native="", native_lang="") -> list:
     """Render the approved credit verbatim and keep the recorded rights link visible."""
     label = entry["license"]
     url = entry.get("license_url") or ""
@@ -129,8 +129,7 @@ def cover_credit(entry: Mapping) -> list:
         label = "CC0 1.0"
     parts = credit_parts(entry["credit"], license_name=label, license_url=url,
                          source_page=entry["source_page"],
-                         native=entry.get("creator_native") or "",
-                         native_lang=entry.get("creator_native_lang") or "")
+                         native=native, native_lang=native_lang)
     if label not in segments:
         parts.append(_part(label, url, "license noopener nofollow"))
     return parts

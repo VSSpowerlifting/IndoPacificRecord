@@ -263,7 +263,8 @@ def resolve_catalogue_media(row: Mapping, admissions: Mapping, *,
     standard = "%s%s · %s · via %s" % (photo["creator"], native, photo["license"],
                                        photo["source_label"])
     if photo["credit"] != standard:
-        photo["credit_parts"] = cover_credit(photo)
+        photo["credit_parts"] = cover_credit(photo, native=photo["creator_native"],
+                                             native_lang=photo["creator_native_lang"])
     return CatalogueMedia(KIND_PHOTOGRAPH, "admitted", issue, (), photo)
 
 
