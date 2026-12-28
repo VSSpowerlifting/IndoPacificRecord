@@ -99,6 +99,20 @@
       "first_deploy_commit": "83027c46dac6e420379bf42033a4c167df2de758",
       "first_deploy_utc": "2026-12-21T19:20:03Z",
       "published_on": "2026-12-21"
+    },
+    {
+      "issue": 32,
+      "slug": "why-japan-wants-to-own-defense-factories",
+      "first_deploy_commit": "e053fa0d7bbc2da2f6d7b46b9d9827ba753a6b1d",
+      "first_deploy_utc": "2026-12-28T20:17:16Z",
+      "published_on": "2026-12-28"
+    },
+    {
+      "issue": 33,
+      "slug": "competing-instructions-for-ships-east-of-taiwan",
+      "first_deploy_commit": "e053fa0d7bbc2da2f6d7b46b9d9827ba753a6b1d",
+      "first_deploy_utc": "2026-12-28T20:17:16Z",
+      "published_on": "2026-12-28"
     }
   ]
 }
