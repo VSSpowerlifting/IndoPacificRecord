@@ -1720,5 +1720,128 @@
     "built_with": {
       "pillow": "11.3.0"
     }
+  },
+  {
+    "id": "whipple-scranton-9601652",
+    "file": "whipple-scranton-9601652.jpg",
+    "sha256": "07ecbb4ced29912162f2e442da80cc4c1fd0b7a5915e61bb2755c935a2875c51",
+    "license": "Public domain",
+    "source_page": "https://www.dvidshub.net/image/9601652/scranton-army-ammunition-plant-manufacturing",
+    "original_url": "https://d1ldvf68ux039x.cloudfront.net/thumbs/photos/2604/9601652/1000w_q95.jpg",
+    "retrieval": {
+      "url": "https://d1ldvf68ux039x.cloudfront.net/thumbs/photos/2604/9601652/1000w_q95.jpg",
+      "status": 200,
+      "bytes": 210220,
+      "etag": "\"f2ee2f84577bb74bd5a986a9eb423643\"",
+      "retrieved_at": "2026-12-28T19:09:15+00:00",
+      "user_agent": "IndoPacificRecord/1.0 (editorial verification; https://indopacificrecord.org/)"
+    },
+    "depicts": "context",
+    "cover_treatment": "photograph",
+    "derivative_builder": "scripts/build_brief_cover.py",
+    "match": {
+      "briefs": [
+        "why-japan-wants-to-own-defense-factories"
+      ]
+    },
+    "surfaces": [
+      "article",
+      "catalogue"
+    ],
+    "derivatives": [
+      {
+        "file": "derivatives/whipple-scranton-9601652-1600.jpg",
+        "width": 999,
+        "height": 562,
+        "sha256": "8e5cbdd7abacfad946ddd5961eb56aa297f11663ee10f42ed7090d3e0e780e42"
+      },
+      {
+        "file": "derivatives/whipple-scranton-9601652-800.webp",
+        "width": 800,
+        "height": 450,
+        "sha256": "97d15fe8fdd48a6c45c89c5abc839c253ae80edaaa01b57aa7caad13626a09ac"
+      },
+      {
+        "file": "derivatives/whipple-scranton-9601652-1600.webp",
+        "width": 999,
+        "height": 562,
+        "sha256": "5291503fc75bb7fbb39250cb31d330c3fd079f3167fcd4aefd34ce9cf424b8da"
+      }
+    ],
+    "built_with": {
+      "pillow": "13.0.0"
+    },
+    "credit": "Dori Whipple, Scranton Army Ammunition Plant · via DVIDS",
+    "source_label": "DVIDS",
+    "creator": "Dori Whipple",
+    "license_url": "https://www.dvidshub.net/about/copyright",
+    "license_basis": "DVIDS identifies this U.S. Army photograph as public domain. Editorial use with nonendorsement notice. No advertising, promotional or fundraising use.",
+    "caption": "155 mm projectiles on the heat quench line at Scranton Army Ammunition Plant in Pennsylvania on April 6, 2026. Japan cites the U.S. Army’s plants as a precedent.",
+    "alt": "A row of artillery projectiles at the Scranton Army Ammunition Plant in Pennsylvania.",
+    "date_note": "DVIDS dates the photograph to April 6, 2026.",
+    "source_title": "Scranton Army Ammunition Plant Manufacturing",
+    "notice": "The appearance of U.S. Department of War (DoW) visual information does not imply or constitute DoW endorsement.",
+    "dod_id": "9601652",
+    "virin": "260406-A-YZ466-5192"
+  },
+  {
+    "id": "jordanroderick-taiwan-pp3567",
+    "file": "jordanroderick-taiwan-pp3567.jpg",
+    "sha256": "510795d11572de99e568418bbdf33a246b2bcc49a0ed53f68ef8da6d9e60aaf5",
+    "license": "Public domain",
+    "source_page": "https://commons.wikimedia.org/wiki/File:Taiwan_Coast_Guard_patrol_boat_PP-3567_in_2024.jpg",
+    "original_url": "https://upload.wikimedia.org/wikipedia/commons/f/ff/Taiwan_Coast_Guard_patrol_boat_PP-3567_in_2024.jpg?utm_source=commons.wikimedia.org&utm_campaign=index&utm_content=original",
+    "retrieval": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/f/ff/Taiwan_Coast_Guard_patrol_boat_PP-3567_in_2024.jpg?utm_source=commons.wikimedia.org&utm_campaign=index&utm_content=original",
+      "status": 200,
+      "bytes": 1350304,
+      "etag": "6b2aa19487c5362fe398f970a6b79343",
+      "retrieved_at": "2026-12-28T19:09:15+00:00",
+      "user_agent": "IndoPacificRecord/1.0 (editorial verification; https://indopacificrecord.org/)"
+    },
+    "depicts": "context",
+    "cover_treatment": "photograph",
+    "derivative_builder": "scripts/build_brief_cover.py",
+    "match": {
+      "briefs": [
+        "competing-instructions-for-ships-east-of-taiwan"
+      ]
+    },
+    "surfaces": [
+      "article",
+      "catalogue"
+    ],
+    "derivatives": [
+      {
+        "file": "derivatives/jordanroderick-taiwan-pp3567-1600.jpg",
+        "width": 1600,
+        "height": 1067,
+        "sha256": "e3c47e2adfd5985189c21500c5546f4d0257000163f68323e46b8e38a83516af"
+      },
+      {
+        "file": "derivatives/jordanroderick-taiwan-pp3567-800.webp",
+        "width": 800,
+        "height": 534,
+        "sha256": "917a923127d116cff80591bf8b3d3589200d5757521dafb6537602f4555a857a"
+      },
+      {
+        "file": "derivatives/jordanroderick-taiwan-pp3567-1600.webp",
+        "width": 1600,
+        "height": 1067,
+        "sha256": "74fa700facd3274a150c2ea3b38dee3e20d7f9c05fbc1dcb8b9b754fb848a4a3"
+      }
+    ],
+    "built_with": {
+      "pillow": "13.0.0"
+    },
+    "credit": "Jordanroderick · CC0 1.0 · via Wikimedia Commons",
+    "source_label": "Wikimedia Commons",
+    "creator": "Jordanroderick",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "license_basis": "The original photographer placed the work under the CC0 1.0 Universal Public Domain Dedication on Wikimedia Commons.",
+    "caption": "Taiwan Coast Guard patrol boat PP-3567 at its berth on April 27, 2024. The Hsinbei, a different vessel, answered the calls on Christmas Day in 2026.",
+    "alt": "The white Taiwan Coast Guard patrol boat PP-3567 moored in front of waterfront buildings.",
+    "date_note": "Wikimedia Commons dates the photograph to April 27, 2024.",
+    "source_title": "Taiwan Coast Guard patrol boat PP-3567 in 2024"
   }
 ]

@@ -1,5 +1,27 @@
 # DECISION_LOG — Indo-Pacific Record
 
+## 2026-12-28 — Owner approves Briefs No. 32 and No. 33
+
+Benjamin Yang authorized publication under his sole byline, with research
+and analysis by Peter Nguyen and Dylan Tanzi on both Briefs. He confirmed
+human review and approved the exact v4 manuscripts, linked sources, reporting
+periods, rendered presentations, covers, and catalogue crops. The manuscript
+and presentation records identify the versions he reviewed.
+
+No. 32, “Why Japan Wants to Own Defense Factories,” covers December 20–26.
+The photograph by Dori Whipple of Scranton Army Ammunition Plant shows the
+U.S. example discussed in the article. DVIDS image 9601652 is marked public
+domain. The article and catalogue carry the required nonendorsement notice.
+
+No. 33, “Competing Instructions for Ships East of Taiwan,” covers December
+21–27, including Taipei’s Sunday response. Jordanroderick’s April 2024
+photograph of patrol boat PP-3567 is available under CC0 1.0 via Wikimedia
+Commons. Its caption distinguishes the boat from the Hsinbei.
+
+Both approvals cover the photographs in their editorial context and the
+corresponding 3:2 catalogue crops. The existing Briefs workflow assigned
+the issue numbers. The approvals make no change to collection permissions.
+
 ## 2026-12-25 — Engineering: weekend drafting accepts a full week, and never a withdrawn Record
 
 Recorded under the delegated engineering authority.
