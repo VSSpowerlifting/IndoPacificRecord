@@ -367,7 +367,7 @@ class TestConfigSyncIsIdempotent(unittest.TestCase):
         conn.close()
         self.assertEqual(n, 18)         # Includes Taiwan foreign ministry metadata
         self.assertEqual(desks, 9)
-        self.assertEqual(insts, 17)     # Korea adds Policy Briefing and MND; Vietnam the Government Office; PH AFP+NSC, ID Kemhan, JP MOD+JCG, US USCC+Treasury
+        self.assertEqual(insts, 40)     # Korea adds Policy Briefing and MND; Vietnam the Government Office; PH AFP+NSC, ID Kemhan, JP MOD+JCG, US USCC+Treasury; plus 23 source-less dossier issuers (DECISION_LOG.md 2026-11-14)
 
     def test_sync_populates_authority_and_originality(self):
         conn = connect(self.db_path)
